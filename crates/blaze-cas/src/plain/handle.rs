@@ -16,6 +16,7 @@
 //! table. A record is visible to its own worker from its put, and to every other reader from
 //! its commit's flip; never before.
 
+use blaze_own::cap::VecCompat;
 use core::{
     alloc::Allocator,
     sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
@@ -195,7 +196,7 @@ impl<D: Driver, S: Allocator + Clone> PlainStore<D, S> {
         let rows = core.named_rows();
         let owner = Erased::new(Global);
         { let alloc = owner.handle();
-            let mut live_ids = cap::Vec::with_capacity(rows.len(), alloc);
+            let mut live_ids = cap::Vec::with_capacity(rows.len());
             live_ids.extend_from_iter(rows.iter().filter(|it| it.local && !core.is_segment_dropped(it.id)).map(|it| it.digest), alloc);
             live_ids.sort_unstable();
             let is_live = |seg: &Segment| live_ids.binary_search(&seg.digest).is_ok();
@@ -236,7 +237,7 @@ impl<D: Driver, S: Allocator + Clone> PlainStore<D, S> {
                         if want {
                             mapped.live.store(true, Ordering::Release);
                         } else {
-                            retired.push(mapped, alloc);
+                            retired.push(mapped);
                         }
                     }
                 }
@@ -446,7 +447,7 @@ impl<D: Driver, S: Allocator + Clone> PlainStore<D, S> {
                 let open = core::mem::replace(&mut state.open, fresh);
                 let flushing = Arc::new_in(open, Global);
                 state.flushing = Some(Arc::clone(&flushing));
-                taken.push((lane, flushing), alloc);
+                taken.push((lane, flushing));
             }
             let outcome = {
                 let mut batches = cap::Vec::new();
@@ -587,7 +588,7 @@ impl<D: Driver, S: Allocator + Clone> Store for PlainStore<D, S> {
         let mut writer = self.writer.lock();
         let owner = Erased::new(Global);
         { let alloc = owner.handle();
-            let mut keys = cap::Vec::with_capacity(roots.len(), alloc);
+            let mut keys = cap::Vec::with_capacity(roots.len());
             keys.extend_from_iter(roots.iter().map(|it| Key(it.key)), alloc);
             writer.root("compact", &keys)?;
         }

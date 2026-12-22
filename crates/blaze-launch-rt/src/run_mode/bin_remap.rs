@@ -128,7 +128,7 @@ fn derive_host_root(entries: &[Entry], alloc: Alloc<'static>) -> Guarded<'static
             return out;
         }
     }
-    { out.get_mut().0.extend_from_slice(root, alloc); }
+    { out.get_mut().0.extend_from_slice(root); }
     out
 }
 
@@ -194,16 +194,16 @@ fn install_scratch(alloc: Alloc<'static>) -> Result<&'static ScratchPool, BinRem
 fn derive_dir_entries(entries: &[Entry], host_root: &[u8], alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<Entry>> {
     let mut dirs = guard(cap::Vec::new(), alloc);
     if !host_root.is_empty() {
-        let mut g = guard({ cap::Vec::with_capacity(GUEST_ROOT.len(), alloc) }, alloc);
-        g.get_mut().0.extend_from_slice(GUEST_ROOT, alloc);
-        let mut h = guard({ cap::Vec::with_capacity(host_root.len() + 1, alloc) }, alloc);
-        h.get_mut().0.extend_from_slice(host_root, alloc);
-        h.get_mut().0.push(0, alloc);
-        { dirs.get_mut().0.push(Entry { source_line: 0, guest: g, host: h }, alloc); }
+        let mut g = guard({ cap::Vec::with_capacity(GUEST_ROOT.len()) }, alloc);
+        g.get_mut().0.extend_from_slice(GUEST_ROOT);
+        let mut h = guard({ cap::Vec::with_capacity(host_root.len() + 1) }, alloc);
+        h.get_mut().0.extend_from_slice(host_root);
+        h.get_mut().0.push(0);
+        { dirs.get_mut().0.push(Entry { source_line: 0, guest: g, host: h }); }
     }
     // Sort borrowed directory names once, preserving the first usable mapping
     // for duplicate names. Avoid scanning every prior package for every binary.
-    let mut parents = guard({ cap::Vec::with_capacity(entries.len(), alloc) }, alloc);
+    let mut parents = guard({ cap::Vec::with_capacity(entries.len()) }, alloc);
     for entry in entries.iter() {
         let Some(slash_g) = entry.guest.get().0.iter().rposition(|&b| b == b'/') else { continue };
         let Some(guest_dir) = entry.guest.get().0.get(..slash_g) else { continue };
@@ -216,19 +216,19 @@ fn derive_dir_entries(entries: &[Entry], host_root: &[u8], alloc: Alloc<'static>
         if host_dir.is_empty() {
             continue;
         }
-        { parents.get_mut().0.push((guest_dir, entry.source_line, host_dir), alloc); }
+        { parents.get_mut().0.push((guest_dir, entry.source_line, host_dir)); }
     }
     parents.as_mut_slice().sort_unstable();
     for &(guest_dir, source_line, host_dir) in parents.as_slice().iter() {
         if dirs.as_slice().last().is_some_and(|d| d.guest.as_slice() == guest_dir) {
             continue;
         }
-        let mut g = guard({ cap::Vec::with_capacity(guest_dir.len(), alloc) }, alloc);
-        g.get_mut().0.extend_from_slice(guest_dir, alloc);
-        let mut h = guard({ cap::Vec::with_capacity(host_dir.len() + 1, alloc) }, alloc);
-        h.get_mut().0.extend_from_slice(host_dir, alloc);
-        h.get_mut().0.push(0, alloc);
-        { dirs.get_mut().0.push(Entry { source_line, guest: g, host: h }, alloc); }
+        let mut g = guard({ cap::Vec::with_capacity(guest_dir.len()) }, alloc);
+        g.get_mut().0.extend_from_slice(guest_dir);
+        let mut h = guard({ cap::Vec::with_capacity(host_dir.len() + 1) }, alloc);
+        h.get_mut().0.extend_from_slice(host_dir);
+        h.get_mut().0.push(0);
+        { dirs.get_mut().0.push(Entry { source_line, guest: g, host: h }); }
     }
     dirs
 }
@@ -282,12 +282,12 @@ fn parse_entries(raw: &[u8], alloc: Alloc<'static>) -> Result<Guarded<'static, c
         if guest.contains(&0) || host.contains(&0) {
             return Err(BinRemapError::NulByte);
         }
-        let mut guest_buf = guard({ cap::Vec::with_capacity(guest.len(), alloc) }, alloc);
-        guest_buf.get_mut().0.extend_from_slice(guest, alloc);
-        let mut host_buf = guard({ cap::Vec::with_capacity(host.len() + 1, alloc) }, alloc);
-        host_buf.get_mut().0.extend_from_slice(host, alloc);
-        host_buf.get_mut().0.push(0, alloc);
-        { out.get_mut().0.push(Entry { source_line, guest: guest_buf, host: host_buf }, alloc); }
+        let mut guest_buf = guard({ cap::Vec::with_capacity(guest.len()) }, alloc);
+        guest_buf.get_mut().0.extend_from_slice(guest);
+        let mut host_buf = guard({ cap::Vec::with_capacity(host.len() + 1) }, alloc);
+        host_buf.get_mut().0.extend_from_slice(host);
+        host_buf.get_mut().0.push(0);
+        { out.get_mut().0.push(Entry { source_line, guest: guest_buf, host: host_buf }); }
     }
     out.as_mut_slice().sort_unstable_by(|a, b| {
         a.guest.as_slice().cmp(b.guest.as_slice()).then(a.source_line.cmp(&b.source_line))
@@ -910,8 +910,8 @@ pub fn install_workspace(host: &[u8], alloc: Alloc<'static>) -> Result<(), Works
         return Err(WorkspaceRemapError::TooLong { len: trimmed.len() });
     }
     install_scratch(alloc).map_err(|_| WorkspaceRemapError::ScratchAllocFailed)?;
-    let mut bytes = guard({ cap::Vec::with_capacity(trimmed.len(), alloc) }, alloc);
-    bytes.get_mut().0.extend_from_slice(trimmed, alloc);
+    let mut bytes = guard({ cap::Vec::with_capacity(trimmed.len()) }, alloc);
+    bytes.get_mut().0.extend_from_slice(trimmed);
     let mut root = { guard(cap::Box::new(WorkspaceRoot { host: bytes }, alloc), alloc) };
     let ptr = core::ptr::from_mut(&mut *root.get_mut().0);
     if WORKSPACE.compare_exchange(ptr::null_mut(), ptr, Ordering::Release, Ordering::Relaxed).is_err() {
@@ -1815,17 +1815,17 @@ mod tests {
         let plain = c"arg".as_ptr();
         let exact = c"/target/debug/bin/app/cli".as_ptr();
         let embedded = c"RUN=/target/debug/bin/app/cli --flag".as_ptr();
-        let mut raw = guard({ cap::Vec::with_capacity(402, alloc) }, alloc);
+        let mut raw = guard({ cap::Vec::with_capacity(402) }, alloc);
         for i in 0..400usize {
             if i == 300 {
-                raw.get_mut().0.push(exact, alloc);
+                raw.get_mut().0.push(exact);
             } else if i == 350 {
-                raw.get_mut().0.push(embedded, alloc);
+                raw.get_mut().0.push(embedded);
             } else {
-                raw.get_mut().0.push(plain, alloc);
+                raw.get_mut().0.push(plain);
             }
         }
-        { raw.get_mut().0.push(ptr::null(), alloc); }
+        { raw.get_mut().0.push(ptr::null()); }
 
         {
             let mut guard = SlotGuard::EMPTY;

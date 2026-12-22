@@ -1,5 +1,6 @@
 //! Scalar half and quad ABI locations and legalization decisions.
 
+use blaze_own::cap::VecCompat;
 use blaze_lir::{Op, Scalar, Ty, Value, View, flags::{FloatCond, IntCond}, func::{Conv, ParamKind, SigId, SigRec}, legalize::SoftFloat};
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 
@@ -154,8 +155,8 @@ pub fn classify_fp_sig(target: FpAbiTarget, params: &[Ty], returns: &[Ty], alloc
     if returns.len() > 1 {
         return None;
     }
-    let mut args = LinearGuard::new(Vec::with_capacity(params.len(), alloc), |v| v.drop_with(alloc));
-    let mut rets = LinearGuard::new(Vec::with_capacity(returns.len(), alloc), |v| v.drop_with(alloc));
+    let mut args = LinearGuard::new(Vec::with_capacity(params.len()), |v| v.drop_with(alloc));
+    let mut rets = LinearGuard::new(Vec::with_capacity(returns.len()), |v| v.drop_with(alloc));
     let mut stack_bytes = 0u32;
     let (mut gpr, mut fp) = (0, 0);
     for &ty in params {
@@ -169,13 +170,13 @@ pub fn classify_fp_sig(target: FpAbiTarget, params: &[Ty], returns: &[Ty], alloc
             let Ok(bytes) = u8::try_from(bytes) else { return None };
             AbiLocation::Stack { offset, bytes }
         };
-        args.push(loc, alloc);
+        args.push(loc);
     }
     let (mut gpr, mut fp) = (0, 0);
     for &ty in returns {
         natural(ty)?;
         // AAPCS64 HFAs are aggregates and go through the enclosing ABI.
-        rets.push(next_reg(ty, target, target.ret_gprs(), 1, &mut gpr, &mut fp)?, alloc);
+        rets.push(next_reg(ty, target, target.ret_gprs(), 1, &mut gpr, &mut fp)?);
     }
     Some(FpSignature {
         params: LinearGuard::dismiss(args),
@@ -449,14 +450,14 @@ pub fn plan_soft_fp_function(view: &View<'_>, target: FpAbiTarget, has_native_fp
     let signature = if compatible && sig.bits & SigRec::VARIADIC == 0
         && (carry || sig.params.iter().chain(sig.rets).all(|p| ParamKind::from_byte(p.kind) == Some(ParamKind::Value)))
     {
-        let mut params = LinearGuard::new(Vec::<Ty>::with_capacity(sig.params.len(), alloc), |v| v.drop_with(alloc));
-        let mut rets = LinearGuard::new(Vec::<Ty>::with_capacity(sig.rets.len(), alloc), |v| v.drop_with(alloc));
+        let mut params = LinearGuard::new(Vec::<Ty>::with_capacity(sig.params.len()), |v| v.drop_with(alloc));
+        let mut rets = LinearGuard::new(Vec::<Ty>::with_capacity(sig.rets.len()), |v| v.drop_with(alloc));
         params.extend_from_iter(sig.params.iter().map(|p| Ty(p.ty)), alloc);
         rets.extend_from_iter(sig.register_returns(carry).iter().map(|p| Ty(p.ty)), alloc);
         let mut classified = classify_fp_sig(target, params.as_slice(), rets.as_slice(), alloc);
         if carry {
             if let Some(plan) = &mut classified {
-                plan.returns.push(AbiLocation::Carry, alloc);
+                plan.returns.push(AbiLocation::Carry);
             }
         }
         classified
@@ -487,7 +488,7 @@ pub fn plan_soft_fp_function(view: &View<'_>, target: FpAbiTarget, has_native_fp
         let mut require = |helper: SoftFpHelper| {
             let symbol = helper.symbol();
             if !plan.required_symbols.contains(&symbol) {
-                plan.required_symbols.push(symbol, alloc);
+                plan.required_symbols.push(symbol);
             }
         };
         match lowering {
@@ -514,7 +515,7 @@ pub fn plan_soft_fp_function(view: &View<'_>, target: FpAbiTarget, has_native_fp
             | ScalarFpLowering::Native | ScalarFpLowering::ConstantComparison(_)
             | ScalarFpLowering::Bitwise128(_) | ScalarFpLowering::Unsupported => {}
         }
-        plan.instructions.push((inst, lowering), alloc);
+        plan.instructions.push((inst, lowering));
     }
     LinearGuard::dismiss(plan)
 }

@@ -13,6 +13,7 @@
 //! addresses held in values and memory, loops, ifs: every kept slot there conflicts with every
 //! other it meets) run with it in `a_split_body_runs_as_its_body_on_every_schedule`.
 
+use blaze_own::cap::VecCompat;
 use crate::tests::must_ok_msg;
 use super::{
     Block, BlockKind, Broke, BuildError, Builder, Config, Conv, DIVERGED, Flags, Full, Func,
@@ -50,14 +51,14 @@ fn awaits_body(t: &Tape) -> Result<(Func<TestHeap>, Shape), BuildError> {
     );
     for _ in 0..count {
         let cells = 1 + must_ok_msg(u32::try_from(t.below(FUTURE_CELLS_MOST, "a future's cells")), "test cell count");
-        { let alloc = test_alloc; futures.push((b.slot(8 * cells, 3, SlotKind::Temp), cells), alloc) };
+        { let alloc = test_alloc; futures.push((b.slot(8 * cells, 3, SlotKind::Temp), cells)) };
     }
     let mut live = blaze_own::LinearGuard::new(
         blaze_own::cap::Vec::new(),
         move |v: blaze_own::cap::Vec<bool>| { let alloc = test_alloc; v.free(alloc) },
     );
     for _ in 0..count {
-        { let alloc = test_alloc; live.push(false, alloc) };
+        { let alloc = test_alloc; live.push(false) };
     }
     let (mut made, mut points) = (0u64, 0u32);
     let finish = |b: &mut Builder<TestHeap, Full>, (slot, cells): (SlotId, u32)| {

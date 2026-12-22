@@ -4,6 +4,7 @@
 //!
 //! Zero recursion, zero integer `as` casts, zero `.clone()`, zero panicking slice indexes.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 

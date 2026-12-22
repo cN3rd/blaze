@@ -93,7 +93,7 @@ fn run_unit<'o>(line: &'o [u8], unit: usize, out: &mut cap::Vec<Read<'o>>, alloc
     let mut files = guard(cap::Vec::new(), alloc);
     while line[at] != 0 {
         let name = cstr(line, at);
-        files.get_mut().0.push(name, alloc);
+        files.get_mut().0.push(name);
         at += name.len() + 1;
         for _ in 0..3 {
             blaze_leb128::read_u64(line, &mut at).unwrap();
@@ -110,12 +110,12 @@ fn run_unit<'o>(line: &'o [u8], unit: usize, out: &mut cap::Vec<Read<'o>>, alloc
                 let len = usize::from_ne_bytes(blaze_leb128::read_u64(line, &mut at).unwrap().to_ne_bytes());
                 match line[at] {
                     2 => address = u64_at(line, at + 1),
-                    1 => out.push((address, b"", 0, 0), alloc),
+                    1 => out.push((address, b"", 0, 0)),
                     other => panic!("extended opcode {other}"),
                 }
                 at += len;
             }
-            1 => out.push((address, files.as_slice()[usize::from_ne_bytes(file.to_ne_bytes()) - 1], row, column), alloc),
+            1 => out.push((address, files.as_slice()[usize::from_ne_bytes(file.to_ne_bytes()) - 1], row, column)),
             2 => address += blaze_leb128::read_u64(line, &mut at).unwrap(),
             3 => row += blaze_leb128::read_i64(line, &mut at).unwrap(),
             4 => file = blaze_leb128::read_u64(line, &mut at).unwrap(),
@@ -239,12 +239,12 @@ fn the_descriptor_lists_what_is_registered() {
     { let alloc = crate::PROCESS_ALLOC.handle();
         let jit = Jit::claim().expect("the claim");
         assert!(matches!(Jit::claim(), Err(Taken)));
-        let one = cap::Vec::from_slice(b"one object", alloc);
+        let one = <[_]>::to_vec(b"one object");
         let one_at = one.as_ptr();
         let first = jit.register(one, alloc).expect("register one");
         assert_eq!(descriptor_now(), (one_at, 10, super::JIT_REGISTER_FN));
         let second = { let alloc = blaze_own::testing::heap().alloc();
-            jit.register(cap::Vec::from_slice(b"two", alloc), alloc).expect("register two")
+            jit.register(<[_]>::to_vec(b"two"), alloc).expect("register two")
         };
         assert_eq!(second._object.as_slice(), b"two");
         let two_at = second._object.as_slice().as_ptr();

@@ -37,6 +37,7 @@
 //! first puts `sp` back where the prologue left it ([`Pass::restore_sp`]), from `x29` and the
 //! frame's size, patched once the frame is known.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_lir::{Ty, Value};
@@ -218,7 +219,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
     /// (the unwinder restored `sp` to its value at the call, lower by an open area). The two
     /// `sub`s are patched with the frame's size in `finish` ([`Pass::patch_restores`]).
     pub(super) fn restore_sp(&mut self) {
-        { let alloc = self.scratch; self.sp_fixes.push(self.here(), alloc); }
+        { let alloc = self.scratch; self.sp_fixes.push(self.here()); }
         self.put(enc::sub_imm(X16, FP, 0, true));
         self.put(enc::sub_imm(X16, X16, 0, false));
         if self.most_align > 16 {

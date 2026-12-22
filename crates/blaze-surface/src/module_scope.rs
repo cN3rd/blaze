@@ -16,6 +16,7 @@
 //! members are solved together, and which modules that was depends on the schedule): two
 //! builders of one module write equal bytes whatever their order.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::mem::{align_of, size_of};
 
@@ -1216,9 +1217,9 @@ impl<'alloc, 'a> ScopeBuilder<'alloc, &'a str> {
         out.bindings.extend_from_iter(view.bindings(), alloc);
         out.globs.extend_from_iter(view.globs(), alloc);
         let errors = view.errors();
-        out.errors.reserve(errors.len(), alloc);
+        out.errors.reserve(errors.len());
         for error in errors {
-            out.errors.push(error.into_owned_path(alloc), alloc);
+            out.errors.push(error.into_owned_path(alloc));
         }
         out.textual.extend_from_iter(view.textual(), alloc);
         out.marks.extend_from_iter(view.marks(), alloc);
@@ -1477,11 +1478,11 @@ mod prefix_probe {
                 if bound.contains(&(ns, name.as_str())) {
                     continue;
                 }
-                bound.push((ns, name.as_str()), alloc);
+                bound.push((ns, name.as_str()));
                 let byte = u8::try_from(n).map_err(|why| Broke::Oracle(format!("name index {n}: {why}")))?;
                 let key = ItemKey(ContentId([byte; 32]));
                 let binding = Binding { def: Def { key, kind: DefKind::Other }, vis: Visibility::Public, origin: Origin::Declared, expansion: 0, state: BindingState::Determined };
-                builder.bindings.push(ScopeEntry { ns, name: name.as_str(), binding }, alloc);
+                builder.bindings.push(ScopeEntry { ns, name: name.as_str(), binding });
             }
             let bytes = builder.write_sorted(true, heap).map_err(|why| Broke::Oracle(format!("{why:?}")))?;
             let buffer = AlignedIn::copy_from(&bytes, heap);
@@ -1523,36 +1524,31 @@ mod prefix_probe {
                     expansion: 0,
                     state: BindingState::Determined,
                 },
-            },
-            alloc);
+            });
             builder.macro_exports.push(TextualDef {
                 name: "exported_macro_with_long_identifier_name",
                 def: ItemKey(ContentId([2; 32])),
                 expansion: 0,
                 shapes: MacroShapes::FN_LIKE,
-            },
-            alloc);
+            });
             builder.textual.push(TextualDef {
                 name: "local_macro",
                 def: ItemKey(ContentId([4; 32])),
                 expansion: 0,
                 shapes: MacroShapes::FN_LIKE,
-            },
-            alloc);
+            });
             builder.globs.push(GlobEdge {
                 source: Def { key: ItemKey(ContentId([5; 32])), kind: DefKind::Module },
                 vis: Visibility::Restricted(vis_mod),
                 expansion: 0,
-            },
-            alloc);
+            });
             builder.errors.push(ScopeError::Import {
                 site: UseSite { expansion: None, index: 0 },
                 path: Path::from_segments(crate::path::PathKind::Plain, ["missing_mod", "missing_item"], alloc),
                 segment: 1,
                 why: Unresolved::NotFound,
-            },
-            alloc);
-            builder.errors.push(ScopeError::ExternCrate { name: "absent_extern_crate" }, alloc);
+            });
+            builder.errors.push(ScopeError::ExternCrate { name: "absent_extern_crate" });
 
             let expected = match builder.write(heap) {
                 Ok(bytes) => bytes,

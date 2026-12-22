@@ -11,6 +11,7 @@
 //! [`StencilDigest`] while keeping distinct [`RelocParams`], enabling one shared machine-code
 //! stencil in the code cache and zero-COW `.text` hygiene verification ([`is_clean_zero_cow_text`]).
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_code::record::{OWN_CODE, OWN_RELRO, PositionPart, Target};
@@ -200,15 +201,15 @@ pub fn extract_stencil<'a>(
         is_x86_64: view.is_x86_64(),
     }, alloc);
     let stencil = &mut stencil_guard.inner.0;
-    stencil.code.reserve_exact(view.code().len(), alloc);
-    stencil.code.extend_from_slice(view.code(), alloc);
-    stencil.relro.reserve_exact(view.relro().len(), alloc);
-    stencil.relro.extend_from_slice(view.relro(), alloc);
+    stencil.code.reserve_exact(view.code().len());
+    stencil.code.extend_from_slice(view.code());
+    stencil.relro.reserve_exact(view.relro().len());
+    stencil.relro.extend_from_slice(view.relro());
     let n_relocs = view.relocs();
     let n_words = view.words();
-    stencil.relocs.reserve_exact(n_relocs, alloc);
-    stencil.relro_words.reserve_exact(n_words, alloc);
-    let mut remap = LinearGuard::new(cap::Vec::from_elem(LOCAL_OWN_CODE, view.targets(), alloc), move |v| v.drop_with(alloc));
+    stencil.relocs.reserve_exact(n_relocs);
+    stencil.relro_words.reserve_exact(n_words);
+    let mut remap = LinearGuard::new(cap::Vec::from_iter(core::iter::repeat_n(LOCAL_OWN_CODE, view.targets())), move |v| v.drop_with(alloc));
     let mut params_guard = StencilGuard::new(RelocParams { targets: cap::Vec::new() }, alloc);
     let params = &mut params_guard.inner.0;
 
@@ -233,14 +234,14 @@ pub fn extract_stencil<'a>(
                 *slot = local_idx;
                 let target = view.target(idx);
                 // Grow before taking ownership of the name so a failed reserve cannot strand it.
-                params.targets.reserve(1, alloc);
+                params.targets.reserve(1);
                 let name = if target.space.is_outside() {
                     let text = view.name(target.symbol).ok_or(FormError::NameMissing { symbol: target.symbol })?;
-                    Some(cap::String::from_str(text, alloc))
+                    Some(cap::String::from(text))
                 } else {
                     None
                 };
-                params.targets.push(RelocParam { target, name }, alloc);
+                params.targets.push(RelocParam { target, name });
                 Ok(local_idx)
             }
         }
@@ -249,7 +250,7 @@ pub fn extract_stencil<'a>(
     for i in 0..n_relocs {
         let r = view.reloc(i);
         let local_target_idx = intern_target(r.at, r.target)?;
-        stencil.relocs.push(RelocSlot { offset: r.at, kind: r.kind, local_target_idx, addend: r.addend }, alloc);
+        stencil.relocs.push(RelocSlot { offset: r.at, kind: r.kind, local_target_idx, addend: r.addend });
     }
     for i in 0..n_words {
         let w = view.word(i);
@@ -259,8 +260,7 @@ pub fn extract_stencil<'a>(
             kind: RelocKind::Abs64,
             local_target_idx,
             addend: w.addend,
-        },
-        alloc);
+        });
     }
 
     Ok((stencil_guard, params_guard))
@@ -308,14 +308,14 @@ pub fn stencil_digest(view: RecordView<'_>, alloc: Alloc<'_>) -> StencilDigest {
             return digest;
         }
     } else {
-        let mut remap = LinearGuard::new(cap::Vec::from_elem(LOCAL_OWN_CODE, targets, alloc), move |v| v.drop_with(alloc));
+        let mut remap = LinearGuard::new(cap::Vec::from_iter(core::iter::repeat_n(LOCAL_OWN_CODE, targets)), move |v| v.drop_with(alloc));
         if let Ok(digest) = narrow(remap.as_mut_slice()) {
             return digest;
         }
     }
     // Extraction rejects this record as TooLarge. The infallible digest must still
     // distinguish sharing patterns, so use the full wire ID space in a separate domain.
-    let mut remap = LinearGuard::new(cap::Vec::from_elem(OWN_CODE, targets, alloc), move |v| v.drop_with(alloc));
+    let mut remap = LinearGuard::new(cap::Vec::from_iter(core::iter::repeat_n(OWN_CODE, targets)), move |v| v.drop_with(alloc));
     let mut next = 0u32;
     if let Ok(digest) = digest_with_remap(view, "blaze-tier function stencil digest wide 1", |raw| {
         normalize_stream_target(remap.as_mut_slice(), &mut next, raw, OWN_CODE, OWN_RELRO)
@@ -432,11 +432,11 @@ mod tests {
             }
             let t_out = e.outside(first_outside);
             let t_fn = e.target(Target { space: Space::Func, symbol: Symbol::of_name(second_func) });
-            e.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: t_out, addend: 0 }, alloc);
-            e.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t_out, addend: 0 }, alloc);
-            e.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::Branch26, target: t_fn, addend: 0 }, alloc);
+            e.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: t_out, addend: 0 });
+            e.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t_out, addend: 0 });
+            e.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::Branch26, target: t_fn, addend: 0 });
             // Different source positions must be stripped from StencilDigest.
-            e.positions.push(Position { at: 0, frame: OUTERMOST, span_lo: 0, span_hi }, alloc);
+            e.positions.push(Position { at: 0, frame: OUTERMOST, span_lo: 0, span_hi });
             must_ok(declare(&mut e, &BasicDeclares));
             let sealed = must_ok(seal(e));
             encoded(&sealed, alloc)
@@ -481,14 +481,13 @@ mod tests {
                 symbol[..4].copy_from_slice(&i.to_be_bytes());
                 let target = e.target(Target { space: Space::Func, symbol: Symbol(symbol) });
                 if i == limit {
-                    e.relro.extend_from_slice(&[0u8; 8], alloc);
+                    e.relro.extend_from_slice(&[0u8; 8]);
                     e.words.push(blaze_code::record::Word {
                         at: 0, target: if reuse_last { target - 1 } else { target }, addend: 0,
-                    },
-                    alloc);
+                    });
                 } else {
                     e.code.extend_from_slice(&BL.to_le_bytes());
-                    e.relocs.push(Reloc { at: i * 4, in_relro: false, kind: RelocKind::Branch26, target, addend: 0 }, alloc);
+                    e.relocs.push(Reloc { at: i * 4, in_relro: false, kind: RelocKind::Branch26, target, addend: 0 });
                 }
             }
             must_ok(declare(&mut e, &BasicDeclares));
@@ -518,7 +517,7 @@ mod tests {
                 symbol[..4].copy_from_slice(&i.min(1024).to_le_bytes());
                 let target = e.target(Target { space: Space::Func, symbol: Symbol(symbol) });
                 e.code.extend_from_slice(&BL.to_le_bytes());
-                e.relocs.push(Reloc { at: i * 4, in_relro: false, kind: RelocKind::Branch26, target, addend: 0 }, alloc);
+                e.relocs.push(Reloc { at: i * 4, in_relro: false, kind: RelocKind::Branch26, target, addend: 0 });
             }
             must_ok(declare(&mut e, &BasicDeclares));
             let bytes = encoded(&must_ok(seal(e)), alloc);
@@ -609,8 +608,7 @@ mod tests {
             item: 0x42,
             site: 1,
             field: PositionField::Line,
-        },
-        alloc);
+        });
         let sealed = must_ok(seal(e));
         let pos_bytes = encoded(&sealed, alloc);
         let pos_view = must_ok(read(pos_bytes.as_slice()));

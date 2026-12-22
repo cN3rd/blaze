@@ -11,6 +11,7 @@
 //! }
 //! ```
 
+use blaze_own::cap::StringCompat;
 use core::fmt::{self, Debug, Display, Write};
 
 use blaze_own::{AllocFailure, LinearGuard};
@@ -529,7 +530,7 @@ impl Write for CapStringWriter<'_, '_> {
         if self.failure.is_some() {
             return Err(fmt::Error);
         }
-        let result = { self.buf.try_push_str(text, self.alloc) };
+        let result = { Ok::<_, blaze_own::AllocFailure>(self.buf.push_str(text)) };
         result.map_err(|error| {
             self.failure = Some(error);
             fmt::Error
@@ -582,7 +583,8 @@ pub fn println<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A, out: &Out, cx: &Cx) 
 
 #[cfg(test)]
 mod tests {
-    use super::{
+    use blaze_own::cap::StringCompat;
+use super::{
         FmtError, FmtSpec, FmtSpecError, PrintError, PutSink, dbg, format, format_into, format_to,
         format_to_bytes, print, println, validate_fmt,
     };

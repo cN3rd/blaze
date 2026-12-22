@@ -507,17 +507,17 @@ impl<'a> Property<'a> {
         };
         if replay {
             self.phase = Phase::Replay(rerun);
-            out.push(PropAct::Replay(rerun), alloc);
+            out.push(PropAct::Replay(rerun));
         } else {
             self.phase = Phase::Shrinking(rerun);
-            out.push(PropAct::RunCandidate(rerun), alloc);
+            out.push(PropAct::RunCandidate(rerun));
         }
         Ok(())
     }
 
     fn done(&mut self, verdict: PropVerdict, out: &mut Vec<PropAct>, alloc: Alloc<'_>) -> Result<(), PropertyError> {
         self.phase = Phase::Done;
-        out.push(PropAct::Done(verdict), alloc);
+        out.push(PropAct::Done(verdict));
         Ok(())
     }
 

@@ -165,16 +165,16 @@ fn draw_file(tape: &Tape, alloc: Alloc<'static>) -> Drawn {
         let named = tape.coin("named");
         let written = name(tape);
         if named {
-            text.0.push_str(written, alloc);
+            text.0.push_str(written);
         }
         for _ in 0..small(tape, 40, "filler") {
-            text.0.push('.', alloc);
+            text.0.push('.');
         }
         let len = fixture_len(text.0.len()) - start;
         let attrs_at = fixture_len(attrs.len());
         let (mut previous, mut inner) = (0, false);
         for _ in 0..small(tape, 3, "attributes") {
-            attrs.push(attr(tape, text.0.as_str(), start, &mut previous, &mut inner), alloc);
+            attrs.push(attr(tape, text.0.as_str(), start, &mut previous, &mut inner));
         }
         let attrs_end = fixture_len(attrs.len());
         let name_len = fixture_len(written.len());
@@ -193,9 +193,8 @@ fn draw_file(tape: &Tape, alloc: Alloc<'static>) -> Drawn {
             hash: id(tape, "hash"),
             signature_hash: id(tape, "signature hash"),
             flags: flags(tape),
-        },
-        alloc);
-        open.push(index, alloc);
+        });
+        open.push(index);
     }
     let text_len = fixture_len(text.0.len());
     for &index in open.iter() {
@@ -204,19 +203,19 @@ fn draw_file(tape: &Tape, alloc: Alloc<'static>) -> Drawn {
     let file_at = fixture_len(attrs.len());
     let (mut previous, mut inner) = (0, true);
     for _ in 0..small(tape, 3, "file attributes") {
-        attrs.push(attr(tape, text.0.as_str(), 0, &mut previous, &mut inner), alloc);
+        attrs.push(attr(tape, text.0.as_str(), 0, &mut previous, &mut inner));
     }
     let file_attrs = AttrSpan { start: file_at, end: fixture_len(attrs.len()) };
     let (mut errors, mut messages) = (ScratchVec::new_in(alloc), ScratchVec::new_in(alloc));
     for _ in 0..small(tape, 3, "errors") {
         let start = fixture_len(messages.len());
-        messages.extend_from_slice(name(tape).as_bytes(), alloc);
+        messages.extend_from_slice(name(tape).as_bytes());
         let message = Range::new(start, fixture_len(messages.len()));
         let origin = match tape.coin("lexer") {
             true => ErrorOrigin::Lexer,
             false => ErrorOrigin::Parser,
         };
-        errors.push(SyntaxError { range: range_in(tape, text_len), origin, message }, alloc);
+        errors.push(SyntaxError { range: range_in(tape, text_len), origin, message });
     }
     let file_flags = flags(tape);
     Drawn { text, items, attrs, file_attrs, errors, messages, file_flags }

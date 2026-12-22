@@ -10,6 +10,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::time::Duration;
 
 use blaze_core::wait::Deadline;

@@ -24,6 +24,7 @@
 #![forbid(unsafe_code)]
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::fmt;
 use core::hash::{Hash, Hasher};
@@ -419,26 +420,26 @@ impl<T> Table<T> {
     /// Creates an empty table with pre-reserved room for at least `capacity` rows.
     #[inline]
     pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        Ok(Self { rows: CapVec::try_with_capacity(capacity, alloc)? })
+        Ok(Self { rows: Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(capacity))? })
     }
 
     /// Creates an empty table with pre-reserved room for at least `capacity` rows.
     #[inline]
     #[must_use]
     pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
-        Self { rows: CapVec::with_capacity(capacity, alloc) }
+        Self { rows: CapVec::with_capacity(capacity) }
     }
 
     /// Ensures room for at least `additional` more rows, returning [`AllocFailure`] on OOM.
     #[inline]
     pub fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-        self.rows.try_reserve(additional, alloc)
+        self.rows.try_reserve(additional).map_err(blaze_own::AllocFailure::from)
     }
 
     /// Ensures room for at least `additional` more rows.
     #[inline]
     pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
-        self.rows.reserve(additional, alloc);
+        self.rows.reserve(additional);
     }
 
     /// Appends `row` and returns its branded [`RowId<T>`], returning ownership on failure.
@@ -462,7 +463,7 @@ impl<T> Table<T> {
             .ok()
             .filter(|&r| r < u32::MAX)
             .expect("Table<T> exceeded maximum 2^32 - 1 rows");
-        self.rows.push(row, alloc);
+        self.rows.push(row);
         RowId::from_raw(raw)
     }
 
@@ -626,7 +627,7 @@ impl<T> Table<T> {
         lens: FieldLens<T, V>,
         alloc: Alloc<'_>,
     ) -> Result<CapVec<V>, AllocFailure> {
-        let mut out = CapVec::try_with_capacity(self.rows.len(), alloc)?;
+        let mut out = Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(self.rows.len()))?;
         for row in self.rows.as_slice() {
             if let Err(refused) = out.try_push(*lens.get(row), alloc) {
                 out.free(alloc);
@@ -876,7 +877,8 @@ impl<'a, T, V: 'a> FusedIterator for LensProjMut<'a, T, V> {}
 
 #[cfg(test)]
 mod tests {
-    use core::mem::size_of;
+    use blaze_own::cap::VecCompat;
+use core::mem::size_of;
 
     use blaze_own::{DropWith as _, Erased, Inline};
 

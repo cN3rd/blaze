@@ -41,6 +41,7 @@
 //! `SeqCst`, which is what makes "the reader saw `current == side` after counting itself" mean
 //! "the writer's drain will see the count".
 
+use blaze_own::cap::VecCompat;
 use core::cell::UnsafeCell;
 use core::fmt;
 use core::marker::PhantomData;
@@ -171,7 +172,7 @@ pub fn find(spans: &[Span], pc: u64) -> Option<Span> {
 pub fn insert(spans: &mut cap::Vec<Span>, span: Span, alloc: Alloc<'_>) -> Result<(), RegError> {
     let at = insertion_at(spans.as_slice(), spans.capacity(), span)?;
     if at == spans.len() {
-        spans.push(span, alloc);
+        spans.push(span);
     } else {
         spans.insert_shift(at, span, alloc);
     }
@@ -282,8 +283,8 @@ impl Registry {
         let shared = alloc;
         let local = alloc.local();
         {
-        let first = guard(cap::Vec::try_with_capacity(cap, local).map_err(|_| RegError::Alloc { cap })?, local);
-        let second = guard(cap::Vec::try_with_capacity(cap, local).map_err(|_| RegError::Alloc { cap })?, local);
+        let first = guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(cap)).map_err(|_| RegError::Alloc { cap })?, local);
+        let second = guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(cap)).map_err(|_| RegError::Alloc { cap })?, local);
         let (first, _) = first.dismiss();
         let (second, _) = second.dismiss();
         Ok(Registry {

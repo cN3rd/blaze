@@ -92,6 +92,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_drive::key::{self, Name};
 use blaze_id::ContentId;
 use blaze_own::{DropWith, LinearGuard, SharedAlloc, Vec, cap::Vec as CapVec};

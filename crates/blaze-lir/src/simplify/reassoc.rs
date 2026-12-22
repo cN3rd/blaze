@@ -148,7 +148,7 @@ fn order(leaves: &mut [u32], scratch: &mut Vec<u32>, depth: impl Fn(u32) -> u64,
         }
         return Some(());
     }
-    scratch.resize(leaves.len(), 0, alloc);
+    scratch.resize(leaves.len(), 0);
     for byte in 0..8 {
         let digit = |v| depth(v).to_le_bytes().get(byte).copied().map(usize::from);
         let mut offsets = [0usize; 256];
@@ -306,9 +306,9 @@ fn plan(
                     stack.push(b);
                     stack.push(a);
                 } else if let Role::Alias(target) = nodes.get(j)?.role {
-                    leaves.push(target, alloc);
+                    leaves.push(target);
                 } else {
-                    leaves.push(v, alloc);
+                    leaves.push(v);
                 }
             }
             let tree = leaves.get_mut(start..)?;

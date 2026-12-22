@@ -15,6 +15,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use blaze_int::Int;
 use blaze_own::{Alloc, AllocFailure, DropWith, Erased, cap::Vec, replace_linear};
 use core::alloc::Allocator;
@@ -248,13 +249,13 @@ impl Line {
     }
 
     fn write(&self, bytes: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), Error> {
-        bytes.try_reserve(SEGMENT, alloc).map_err(Error::Allocation)?;
-        bytes.extend_from_slice(&self.key.to_le_bytes(), alloc);
-        bytes.extend_from_slice(&self.anchor.to_le_bytes(), alloc);
-        bytes.extend_from_slice(&self.run.to_le_bytes(), alloc);
-        bytes.extend_from_slice(&self.rise.to_le_bytes(), alloc);
-        bytes.extend_from_slice(&self.anchor_rank.to_le_bytes(), alloc);
-        bytes.extend_from_slice(&self.rank.to_le_bytes(), alloc);
+        bytes.try_reserve(SEGMENT).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
+        bytes.extend_from_slice(&self.key.to_le_bytes());
+        bytes.extend_from_slice(&self.anchor.to_le_bytes());
+        bytes.extend_from_slice(&self.run.to_le_bytes());
+        bytes.extend_from_slice(&self.rise.to_le_bytes());
+        bytes.extend_from_slice(&self.anchor_rank.to_le_bytes());
+        bytes.extend_from_slice(&self.rank.to_le_bytes());
         Ok(())
     }
 
@@ -349,14 +350,14 @@ impl<A: Allocator + Clone> RePgm<A> {
         alloc: Alloc<'_>,
     ) -> Result<(Vec<u8>, usize), Error> {
         let count = u32::try_from(len).map_err(Error::TooLarge)?;
-        let mut bytes = match Vec::try_with_capacity(HEADER, alloc) {
+        let mut bytes = match Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(HEADER)) {
             Ok(bytes) => bytes,
-            Err(error) => return Err(Error::Allocation(error)),
+            Err(error) => return Err(Error::Allocation(error.into())),
         };
-        bytes.extend_from_slice(MAGIC, alloc);
-        bytes.extend_from_slice(&count.to_le_bytes(), alloc);
-        bytes.extend_from_slice(&epsilon.to_le_bytes(), alloc);
-        bytes.extend_from_slice(&[0; HEADER - 14], alloc);
+        bytes.extend_from_slice(MAGIC);
+        bytes.extend_from_slice(&count.to_le_bytes());
+        bytes.extend_from_slice(&epsilon.to_le_bytes());
+        bytes.extend_from_slice(&[0; HEADER - 14]);
         let mut cone = Cone::new();
         let mut directory = Vec::new();
         if len != 0 {
@@ -388,10 +389,10 @@ impl<A: Allocator + Clone> RePgm<A> {
         let layers = u16::try_from(directory.len()).map_err(Error::TooLarge)?;
         bytes.get_mut(14..16).ok_or(Error::InvalidHeader)?.copy_from_slice(&layers.to_le_bytes());
         let split = bytes.len();
-        bytes.try_reserve(directory.len() * DIRECTORY, alloc).map_err(Error::Allocation)?;
+        bytes.try_reserve(directory.len() * DIRECTORY).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
         for &(size, step) in directory.iter() {
-            bytes.extend_from_slice(&size.to_le_bytes(), alloc);
-            bytes.extend_from_slice(&step.to_le_bytes(), alloc);
+            bytes.extend_from_slice(&size.to_le_bytes());
+            bytes.extend_from_slice(&step.to_le_bytes());
         }
         let integrity = checksum(&bytes);
         bytes.get_mut(CHECKSUM_AT..HEADER).ok_or(Error::InvalidHeader)?.copy_from_slice(&integrity.to_le_bytes());

@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::hash::{Hash, Hasher};
 
@@ -185,7 +186,7 @@ impl<V> QueryStore<V> for ArenaQueryStore<V> {
                 previous.value = value;
             }
             Entry::Vacant(entry) => {
-                let reads = Vec::try_from_slice(reads, alloc)?;
+                let reads = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(reads))?;
                 let _ = entry.insert(QueryEntry { value, reads });
             }
         }
@@ -233,7 +234,7 @@ where
     let () = const { assert!(F::INFO.is_pure, "query requires a pure function") };
     let key = QueryKey::derive(F::INFO.code_digest, fingerprint(input));
     // A completed put must always have room for its edge in the caller.
-    caller.keys.try_reserve(1, alloc)?;
+    caller.keys.try_reserve(1)?;
     let value = match store.get(key).filter(|record| record.input == *input) {
         Some(record) => record.output.clone(),
         None => {
@@ -654,7 +655,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
         K: Clone,
     {
         let revision = self.next_revision()?;
-        let owned = Vec::try_from_slice(deps, alloc)?;
+        let owned = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(deps))?;
         self.install(key, NodeKind::Derived { deps: owned, compute }, None, revision, alloc)
     }
 
@@ -1179,7 +1180,7 @@ mod tests {
 
             // Leave room for the DFS stack but not 128 argument references.
             let mut pressure = crate::cap::Vec::<u8>::new();
-            assert_eq!(pressure.try_reserve_exact(scratch.remaining().saturating_sub(256), handle), Ok(()));
+            assert_eq!(pressure.try_reserve_exact(scratch.remaining().saturating_sub(256)), Ok(()));
             assert!(matches!(graph.eval(&2, handle), Err(MemoError::Alloc(_))));
             assert_eq!(graph.recomputations(&0), Some(1));
             assert_eq!(graph.recomputations(&1), Some(0));
@@ -1213,7 +1214,7 @@ mod tests {
 
             assert_eq!(graph.set_input("A", 4, handle), Ok(true));
             let mut pressure = crate::cap::Vec::<u8>::new();
-            assert_eq!(pressure.try_reserve_exact(scratch.remaining(), handle), Ok(()));
+            assert_eq!(pressure.try_reserve_exact(scratch.remaining()), Ok(()));
             assert!(matches!(graph.eval(&"B", handle), Err(MemoError::Alloc(_))));
             pressure.drop_with(handle);
             assert_eq!(graph.eval(&"B", handle), Ok(&400));

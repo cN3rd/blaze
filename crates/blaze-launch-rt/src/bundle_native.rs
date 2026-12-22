@@ -736,7 +736,8 @@ pub fn load_bundle_natives(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use blaze_own::cap::VecCompat;
+use super::*;
     use blaze_launch::bundle_archive::{NativeArtifactInput, encode_into, host_target_triple};
     use blaze_own::cap;
 

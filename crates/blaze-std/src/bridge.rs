@@ -14,6 +14,7 @@
 
 #![blaze::bound_root = "std-bridge entry constructor: hands a bounded scratch Frame to ordinary std crates that have no bstd::Cx"]
 
+use blaze_own::cap::VecCompat;
 extern crate std;
 
 /// Host paths for adapters to native filesystem APIs.
@@ -197,7 +198,7 @@ pub fn into_std_vec<T>(#[blaze::consumes] v: Vec<T>, alloc: Alloc<'_>) -> StdVec
 /// Move a standard vector into the active allocator without cloning its elements.
 #[inline]
 pub fn from_std_vec<T>(v: StdVec<T>, alloc: Alloc<'_>) -> Result<Vec<T>, AllocFailure> {
-    let mut out = LinearGuard::new(Vec::try_with_capacity(v.len(), alloc)?, move |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(v.len()))?, move |v| v.drop_with(alloc));
     out.try_extend_from_iter(v, alloc)?;
     Ok(LinearGuard::dismiss(out))
 }
@@ -205,7 +206,7 @@ pub fn from_std_vec<T>(v: StdVec<T>, alloc: Alloc<'_>) -> Result<Vec<T>, AllocFa
 /// Clone a borrowed slice into the active allocator.
 #[inline]
 pub fn from_std_slice<T: Clone>(slice: &[T], alloc: Alloc<'_>) -> Result<Vec<T>, AllocFailure> {
-    Vec::try_from_slice(slice, alloc)
+    Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(slice))
 }
 
 /// Converts a `blaze_own::String<A>` into a `std::string::String` in one allocation with no
@@ -234,7 +235,9 @@ pub fn scratch_frame(limit: usize) -> Result<Frame, MemError> {
 
 #[cfg(test)]
 mod tests {
-    use core::sync::atomic::{AtomicUsize, Ordering};
+    use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
+use core::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc as StdArc;
 
     use super::{
@@ -276,7 +279,7 @@ mod tests {
         let a: blaze_own::Alloc<'static> = STD_HEAP.into();
         {
             let mut av = CapVec::new();
-            av.push(7u8, a);
+            av.push(7u8);
             assert_eq!(into_std_vec(av, a), std::vec![7u8]);
         }
     }
@@ -441,12 +444,12 @@ mod tests {
         let frame = scratch_frame(64 * 1024).expect("scratch_frame");
         { let alloc = mem::Alloc::of(&frame);
             let mut fv: CapVec<u32> = CapVec::new();
-            fv.push(1, alloc);
-            fv.push(2, alloc);
+            fv.push(1);
+            fv.push(2);
             assert_eq!(fv.as_slice(), &[1, 2]);
             fv.drop_in_bump();
             let mut fs = CapString::new();
-            fs.push_str("bump-hello", alloc);
+            fs.push_str("bump-hello");
             assert_eq!(fs.as_str(), "bump-hello");
             fs.drop_in_bump();
         }

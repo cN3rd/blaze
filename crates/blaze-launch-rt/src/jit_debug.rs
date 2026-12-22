@@ -26,6 +26,7 @@
 //! spliced body named by its instance, then each call site it was spliced at, out to the
 //! function's own body.
 
+use blaze_own::cap::VecCompat;
 use core::cell::UnsafeCell;
 use core::fmt;
 use core::marker::PhantomData;
@@ -209,15 +210,15 @@ mod c {
 }
 
 fn u16le(out: &mut cap::Vec<u8>, value: u16, alloc: Alloc<'_>) {
-    out.extend_from_slice(&value.to_le_bytes(), alloc);
+    out.extend_from_slice(&value.to_le_bytes());
 }
 
 fn u32le(out: &mut cap::Vec<u8>, value: u32, alloc: Alloc<'_>) {
-    out.extend_from_slice(&value.to_le_bytes(), alloc);
+    out.extend_from_slice(&value.to_le_bytes());
 }
 
 fn u64le(out: &mut cap::Vec<u8>, value: u64, alloc: Alloc<'_>) {
-    out.extend_from_slice(&value.to_le_bytes(), alloc);
+    out.extend_from_slice(&value.to_le_bytes());
 }
 
 fn size32(len: usize, what: &'static str) -> Result<u32, JitError> {
@@ -403,9 +404,9 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'
         Arch::X86_64 => c::EM_X86_64,
         Arch::Nvptx64 | Arch::Amdgpu => return Err(JitError::UnsupportedArch(arch)),
     };
-    let mut out_owner = guard(cap::Vec::try_with_capacity(total, alloc).map_err(JitError::Allocation)?, alloc);
+    let mut out_owner = guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(total)).map_err(blaze_own::AllocFailure::from).map_err(JitError::Allocation)?, alloc);
     let out = &mut out_owner.get_mut().0;
-    out.extend_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], alloc);
+    out.extend_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     u16le(out, c::ET_EXEC, alloc);
     u16le(out, em, alloc);
     u32le(out, 1, alloc);
@@ -420,10 +421,10 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'
     u16le(out, 8, alloc);
     u16le(out, 7, alloc);
     for (&offset, part) in offsets.iter().zip(parts.iter()) {
-        out.resize(offset, 0, alloc);
-        out.extend_from_slice(part, alloc);
+        out.resize(offset, 0);
+        out.extend_from_slice(part);
     }
-    out.resize(shoff, 0, alloc);
+    out.resize(shoff, 0);
     let [sym_off, str_off, abbrev_off, info_off, line_off, names_off] = offsets.map(crate::wide);
     // (type, flags, addr, offset, size, link, info, align, entsize) for sections 0 to 7.
     let headers: [(u32, u64, u64, u64, u64, u32, u32, u64, u64); 8] = [
@@ -528,7 +529,7 @@ impl Jit {
             guard(object, heap)
         } else {
             let source = guard(object, alloc);
-            { let alloc = heap; guard(cap::Vec::try_from_slice(source.as_slice(), alloc).map_err(JitError::Allocation)?, heap) }
+            { let alloc = heap; guard(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(source.as_slice())).map_err(JitError::Allocation)?, heap) }
         };
         let entry = CodeEntry { next: null_mut(), prev: null_mut(), symfile_addr: object.as_slice().as_ptr(), symfile_size: crate::wide(object.as_slice().len()) };
         let mut entry = { let alloc = heap; guard(cap::Box::try_new(entry, alloc).map_err(|err| JitError::Allocation(err.why))?, heap) };

@@ -9,6 +9,7 @@
 //!   `blaze_sha1` and `blaze_base64::STANDARD`.
 //! - Zero `unsafe`, zero integer `as` casts, zero `.clone()`, zero panicking slice indexing.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -323,7 +324,7 @@ pub fn encode_frame_into(
     let needed = header_extra
         .saturating_add(mask_len)
         .saturating_add(payload.len());
-    out.try_reserve(needed, alloc).map_err(WsError::Alloc)?;
+    out.try_reserve(needed).map_err(blaze_own::AllocFailure::from).map_err(WsError::Alloc)?;
 
     out.try_push(b0, alloc).map_err(|r| WsError::Alloc(r.why))?;
 

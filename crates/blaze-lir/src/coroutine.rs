@@ -262,11 +262,11 @@ impl StateLayout {
             return Err(CoroutineError::StampStorage { points: self.points });
         }
         {
-            self.suspend_point_ids.try_reserve_exact(points, alloc).map_err(CoroutineError::Allocation)?;
+            self.suspend_point_ids.try_reserve_exact(points).map_err(blaze_own::AllocFailure::from).map_err(CoroutineError::Allocation)?;
         }
         let layout_digest = self.layout_digest();
         for ordinal in 0..self.points {
-            self.suspend_point_ids.push(SuspendPointId::derive(fn_identity, ordinal, layout_digest), alloc);
+            self.suspend_point_ids.push(SuspendPointId::derive(fn_identity, ordinal, layout_digest));
         }
         Ok(())
     }
@@ -782,7 +782,7 @@ pub(crate) fn matrix_words(len: usize, width: usize) -> Result<usize, CoroutineE
 }
 
 pub(super) fn try_scratch_vec<'s, T>(len: usize, alloc: Alloc<'s>) -> Result<GuardedVec<'s, T>, CoroutineError> {
-    let buffer = ({ cap::Vec::try_with_capacity(len, alloc) }).map_err(CoroutineError::Allocation)?;
+    let buffer = ({ Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(len)) }).map_err(blaze_own::AllocFailure::from).map_err(CoroutineError::Allocation)?;
     Ok(guard_vec(buffer, alloc))
 }
 
@@ -795,7 +795,7 @@ pub(super) fn try_filled<'s, T: Clone>(
     item: T,
     alloc: Alloc<'s>,
 ) -> Result<GuardedVec<'s, T>, CoroutineError> {
-    let buffer = ({ cap::Vec::try_from_elem(item, len, alloc) }).map_err(CoroutineError::Allocation)?;
+    let buffer = ({ Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(item, len))) }).map_err(CoroutineError::Allocation)?;
     Ok(guard_vec(buffer, alloc))
 }
 

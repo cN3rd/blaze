@@ -5,6 +5,7 @@
 //! (`cmd.1`, `cmd-sub.1`, `cmd-sub-leaf.1`, ...) iteratively up to [`MAX_SUBCOMMAND_DEPTH`]
 //! ([`render_all_man_pages_in`]).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt::{self, Write as _};
 

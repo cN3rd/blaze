@@ -1,5 +1,6 @@
 //! Verify builder-generated LIR while its operations and operand words are borrowed.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::ops::Range;
 
@@ -161,8 +162,7 @@ impl<A: Allocator + Copy> StreamVerifier<A> {
                     predecessor_count: 0,
                     kind,
                     has_return_edge: false,
-                },
-                alloc);
+                });
             }
         }
         id
@@ -287,7 +287,7 @@ impl<A: Allocator + Copy> StreamVerifier<A> {
         facts.first_value = first;
         let edge_start = u32::try_from(self.successors.len()).map_err(|_| func(TOO_MANY_EDGES))?;
         facts.successors = edge_start..edge_start;
-        { let alloc = self.alloc.handle(); self.layout.push(id, alloc) };
+        { let alloc = self.alloc.handle(); self.layout.push(id) };
         self.params_open = true;
         self.ended = false;
         Ok(())
@@ -326,7 +326,7 @@ impl<A: Allocator + Copy> StreamVerifier<A> {
             }
         }
         // The builder still reads types after a refusal to return its first error on finish.
-        { let alloc = self.alloc.handle(); self.tys.push(ty.0, alloc) };
+        { let alloc = self.alloc.handle(); self.tys.push(ty.0) };
     }
 
     #[expect(
@@ -457,7 +457,7 @@ impl<A: Allocator + Copy> StreamVerifier<A> {
                         .ok_or("a value without a defining block")?
                 };
                 if defining != current {
-                    { let alloc = self.alloc.handle(); cross_uses.push(CrossBlockUse { defining, user: current, at }, alloc) };
+                    { let alloc = self.alloc.handle(); cross_uses.push(CrossBlockUse { defining, user: current, at }) };
                 }
             }
             Ok(())
@@ -488,7 +488,7 @@ impl<A: Allocator + Copy> StreamVerifier<A> {
         })?;
         if op == Op::SlotAddr || Ty::int(view.head.ptr_bits) == Some(ty) {
             if let Some(fact) = memory_fact(op, operands, view.head.ptr_bits) {
-                { let alloc = self.alloc.handle(); self.memory_facts.push((val, fact), alloc) };
+                { let alloc = self.alloc.handle(); self.memory_facts.push((val, fact)) };
             }
         }
         let current_facts = self.blocks.get_mut(current.index()).ok_or("an undeclared current block")?;
@@ -531,7 +531,7 @@ impl<A: Allocator + Copy> StreamVerifier<A> {
                     return;
                 };
                 target.predecessor_count = count;
-                { let alloc = self.alloc.handle(); self.successors.push(edge.to.0, alloc) };
+                { let alloc = self.alloc.handle(); self.successors.push(edge.to.0) };
                 match edge.kind {
                     EdgeKind::Plain(args) if !landing => {
                         let types = args.iter().map(|arg| self.tys.get(arg.index()).copied());
@@ -550,7 +550,7 @@ impl<A: Allocator + Copy> StreamVerifier<A> {
                                     result = Err("an argument past the value table");
                                     return;
                                 };
-                                { let alloc = self.alloc.handle(); self.argument_types.push(ty, alloc) };
+                                { let alloc = self.alloc.handle(); self.argument_types.push(ty) };
                             }
                             target.first_arguments = start..self.argument_types.len();
                         }
@@ -561,7 +561,7 @@ impl<A: Allocator + Copy> StreamVerifier<A> {
                     EdgeKind::Normal if !landing => {
                         target.has_return_edge = true;
                         if !ty.is_none() {
-                            { let alloc = self.alloc.handle(); self.edge_definitions.push((val, edge.to), alloc) };
+                            { let alloc = self.alloc.handle(); self.edge_definitions.push((val, edge.to)) };
                         }
                         result = require_no_arguments(target);
                     }
@@ -687,7 +687,7 @@ fn record_suffix<T: Copy>(
     alloc: Alloc<'_>,
 ) -> core::result::Result<(), &'static str> {
     let suffix = live.get(saved.len()..).ok_or(rule)?;
-    saved.extend_from_slice(suffix, alloc);
+    saved.extend_from_slice(suffix);
     Ok(())
 }
 

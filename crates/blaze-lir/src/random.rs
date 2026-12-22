@@ -24,6 +24,7 @@
 //! build. Every buffer is in the allocator the caller names (what `Tape::vec` hands back is
 //! blaze-sim's, copied out at once).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Alloc, Erased, cap};
@@ -595,10 +596,10 @@ pub fn flat<A: Allocator + Copy>(tape: &Tape, vocab: &Vocab, alloc: A) -> Result
         blocks.push(b.create_block(BlockKind::Normal));
     }
     let mut block_params = crate::scratch_vec(n, scratch);
-    block_params.push(guard_vec({ let alloc = scratch; cap::Vec::from_slice(&params, alloc) }, scratch));
+    block_params.push(guard_vec({ let alloc = scratch; <[_]>::to_vec(&params) }, scratch));
     for _ in 1..n {
         let drawn = tape.vec(0..=3, "block parameters", |tape| *tape.one_of(vocab.ints, "block parameter"));
-        block_params.push(guard_vec({ let alloc = scratch; cap::Vec::from_slice(&drawn, alloc) }, scratch));
+        block_params.push(guard_vec({ let alloc = scratch; <[_]>::to_vec(&drawn) }, scratch));
     }
     let mut loops = crate::scratch_vec(n, scratch);
     for at in 0..n {
@@ -671,7 +672,7 @@ pub fn flat<A: Allocator + Copy>(tape: &Tape, vocab: &Vocab, alloc: A) -> Result
     let args = {
         let out_arena = Erased::new(func.allocator());
         { let alloc = out_arena.handle();
-            cap::Vec::try_from_slice(args.as_slice(), alloc).map_err(|cause| BuildError::Allocation {
+            Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(args.as_slice())).map_err(|cause| BuildError::Allocation {
                 inst: func.view().len(),
                 table: "flat program arguments",
                 cause,

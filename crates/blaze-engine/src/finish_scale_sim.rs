@@ -22,6 +22,7 @@
 //! reader's row is of serial 1: each reader is stale for each owed cell it reads. The scope runs
 //! class 0, so its owed cells, and only those, have every reader made again and settle.
 
+use blaze_own::cap::VecCompat;
 use crate::test_support::Require;
 use ::alloc::format;
 use ::alloc::vec::Vec as StdVec;
@@ -315,9 +316,9 @@ impl<'s> LastAnswer for &'s ScaleLast {
     }
 
     fn owed_cells(&self, alloc: Alloc<'_>) -> Result<cap::Vec<(u32, Serial)>, LastError> {
-        let mut out = cap::Vec::with_capacity(sat_usize(self.shape.owed_cells), alloc);
+        let mut out = cap::Vec::with_capacity(sat_usize(self.shape.owed_cells));
         for cell in 0..self.shape.owed_cells {
-            out.push((cell, Serial(2)), alloc);
+            out.push((cell, Serial(2)));
         }
         Ok(out)
     }

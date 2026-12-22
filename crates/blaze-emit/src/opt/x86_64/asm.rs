@@ -399,7 +399,7 @@ fn render_and_assemble<'a>(
     let id = view.operands(inst).asm();
     for piece in view.asm_pieces_of(id) {
         match piece.kind {
-            AsmPieceRec::TEXT => text.0.extend_from_slice(view.asm_str(piece.a, piece.b), alloc),
+            AsmPieceRec::TEXT => text.0.extend_from_slice(view.asm_str(piece.a, piece.b)),
             AsmPieceRec::OPERAND => {
                 let p = block
                     .placed
@@ -411,7 +411,7 @@ fn render_and_assemble<'a>(
                     if piece.b != 0 {
                         return Err(refused(inst, "a template modifier on a `sym` operand of an x86-64 `asm!`"));
                     }
-                    text.0.extend_from_slice(b"$sym", alloc);
+                    text.0.extend_from_slice(b"$sym");
                     let mut digits = [0u8; 3];
                     let mut nd = 0usize;
                     let mut v = sym_idx.get() - 1;
@@ -426,12 +426,12 @@ fn render_and_assemble<'a>(
                     }
                     if let Some(written) = digits.get(..nd) {
                         for &d in written.iter().rev() {
-                            text.0.push(d, alloc);
+                            text.0.push(d);
                         }
                     }
                     continue;
                 }
-                text.0.extend_from_slice(render(p, piece.b).map_err(|why| refused(inst, why))?.as_bytes(), alloc);
+                text.0.extend_from_slice(render(p, piece.b).map_err(|why| refused(inst, why))?.as_bytes());
             }
             _ => return Err(refused(inst, "an `asm!` template piece of no known kind")),
         }
@@ -460,8 +460,7 @@ fn render_and_assemble<'a>(
             kind: reloc_kind,
             target,
             addend: -4,
-        },
-        alloc);
+        });
     }
     Ok(effects)
 }

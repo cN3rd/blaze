@@ -11,6 +11,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use std::alloc::Global;
 
 use blaze_format::rows;
@@ -929,7 +930,7 @@ pub fn seal_segment<A: core::alloc::Allocator + Clone>(namespace: Namespace, rec
     let owner = Erased::new(out.allocator().clone());
     let alloc = owner.handle();
     {
-        let mut order = CapVec::with_capacity(records.len(), alloc);
+        let mut order = CapVec::with_capacity(records.len());
         order.extend_from_iter(records.iter(), alloc);
         // Stable: of two records of one key the first given stays first, and is the one kept.
         order.sort_by_key(|row| row.0.key);
@@ -963,7 +964,7 @@ pub fn seal_segment<A: core::alloc::Allocator + Clone>(namespace: Namespace, rec
         if isize::try_from(total_len).is_err() {
             return Err(too_large(total_len));
         }
-        let mut entries = CapVec::with_capacity(laid.len(), alloc);
+        let mut entries = CapVec::with_capacity(laid.len());
         let sealed = seal_into(
             namespace,
             Temperature::for_namespace(namespace),
@@ -975,8 +976,7 @@ pub fn seal_segment<A: core::alloc::Allocator + Clone>(namespace: Namespace, rec
                     entries.push(Entry {
                         key: record.key, tag: record.tag, at: bytes.len().widen_to::<u64>(),
                         len: payload.len().narrow_or_stop::<u32>(), crc: record_crc(&record.key, record.tag, payload),
-                    },
-                    alloc);
+                    });
                     bytes.extend_from_slice(payload);
                     // fits: the aligned end lies within the reserved segment.
                     bytes.resize(aligned(bytes.len().widen_to::<u64>()).narrow_or_stop::<usize>(), 0);
@@ -1126,13 +1126,13 @@ pub(super) fn check_index<P: Par, A: core::alloc::Allocator + Copy>(
         let owner = Erased::new(alloc);
         { let alloc = owner.handle();
             let mut occupied = CapVec::new();
-            occupied.try_reserve_exact(words, alloc).map_err(|failure| StoreError::Other {
+            occupied.try_reserve_exact(words).map_err(|failure| StoreError::Other {
                 what: match failure {
                     AllocFailure::CapacityOverflow { .. } => "segment payload overlap bitmap capacity overflow",
                     AllocFailure::Refused { .. } => "could not allocate the segment payload overlap bitmap",
                 },
             })?;
-            occupied.resize(words, 0u64, alloc);
+            occupied.resize(words, 0u64);
             for (i, row) in run.chunks_exact(ENTRY).enumerate() {
                 let entry = Entry::read(row);
                 let first = (entry.at - header_len) / ALIGN;
@@ -1403,8 +1403,8 @@ pub(crate) fn find_ranged(
     let max_window = PROBE_WINDOW.min(u64::from(count)).narrow_or_stop::<usize>();
     let owner = Erased::new(Global);
     { let alloc = owner.handle();
-        let mut bytes = CapVec::with_capacity(max_window * ENTRY, alloc);
-        bytes.resize(max_window * ENTRY, 0, alloc);
+        let mut bytes = CapVec::with_capacity(max_window * ENTRY);
+        bytes.resize(max_window * ENTRY, 0);
         while lo < hi {
             let span = hi - lo;
             let window = PROBE_WINDOW.min(span);
@@ -1861,12 +1861,12 @@ impl Manifest {
                 if !(MANIFEST_COMPRESS_MIN..=MANIFEST_COMPRESS_MAX).contains(&len) || len <= bytes.len() {
                     return Err(bad("the decoded manifest length is outside the compressed format's bounds", MANIFEST_PREFIX));
                 }
-                decoded.try_reserve_exact(len, alloc).map_err(|failure| match failure {
+                decoded.try_reserve_exact(len).map_err(|failure| match failure {
                     AllocFailure::CapacityOverflow { .. } => bad("decoded manifest buffer capacity overflow", MANIFEST_PREFIX),
                     AllocFailure::Refused { .. } => bad("could not allocate the decoded manifest buffer", MANIFEST_PREFIX),
                 })?;
-                decoded.extend_from_slice(bytes.get(..MANIFEST_PREFIX).ok_or_else(short)?, alloc);
-                decoded.resize(len, 0, alloc);
+                decoded.extend_from_slice(bytes.get(..MANIFEST_PREFIX).ok_or_else(short)?);
+                decoded.resize(len, 0);
                 rans::decode(bytes.get(MANIFEST_COMPRESSED_HEADER..).ok_or_else(short)?, decoded.get_mut(MANIFEST_PREFIX..).ok_or_else(short)?)
                     .map_err(|error| bad(rans_why(error), MANIFEST_COMPRESSED_HEADER))?;
                 decoded.as_slice()
@@ -2082,7 +2082,7 @@ impl<K: Eq> Edits<K> {
         }
         let owner = Erased::new(Global);
         { let alloc = owner.handle();
-            let mut keys = CapVec::with_capacity(added.len(), alloc);
+            let mut keys = CapVec::with_capacity(added.len());
             keys.extend_from_iter(added.iter().map(&key), alloc);
             keys.sort_unstable();
             keys.windows(2).all(|pair| matches!(pair, [a, b] if a != b))
@@ -2536,7 +2536,7 @@ pub fn find_many<'a, A: core::alloc::Allocator + Clone>(n: usize, keys: &[Conten
     found.resize(keys.len(), None);
     let owner = Erased::new(alloc);
     { let alloc = owner.handle();
-        let mut order = CapVec::with_capacity(keys.len(), alloc);
+        let mut order = CapVec::with_capacity(keys.len());
         order.extend_from_iter(keys.iter().zip(found.iter_mut()), alloc);
         order.sort_unstable_by(|a, b| a.0.cmp(b.0));
         // Each key sought from where the one before it ended: every entry before has a key below.

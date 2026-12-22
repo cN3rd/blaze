@@ -1,3 +1,4 @@
+use blaze_own::cap::StringCompat;
 use core::fmt::Write;
 
 use crate::gpu::{
@@ -500,7 +501,7 @@ fn check_mil_abi(graph: &ComputeGraph, workload: Workload, m: u32, k: u32, alloc
             assert_tensor(node.shape, abi, name.as_str(), "")?;
         }
     }
-    returns.push_str("} -> (", alloc);
+    returns.push_str("} -> (");
     for (slot, &id) in graph.outputs().iter().enumerate() {
         let slot = u16::try_from(slot).map_err(|_| AneEmitError::Ineligible(NpuIneligibleReason::AbiOverflow))?;
         let shape = graph.node(id).ok_or(AneEmitError::UnknownSlot { slot })?.shape;
@@ -510,11 +511,11 @@ fn check_mil_abi(graph: &ComputeGraph, workload: Workload, m: u32, k: u32, alloc
         write!(Sink(&mut name, alloc), "v{}", id.0)?;
         assert_tensor(shape, abi, name.as_str(), " =")?;
         if slot > 0 {
-            returns.push_str(", ", alloc);
+            returns.push_str(", ");
         }
-        returns.push_str(name.as_str(), alloc);
+        returns.push_str(name.as_str());
     }
-    returns.push_str(");", alloc);
+    returns.push_str(");");
     assert!(mil.as_str().contains(returns.as_str()));
 
     let mut other = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));

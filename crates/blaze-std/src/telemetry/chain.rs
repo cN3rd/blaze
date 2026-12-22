@@ -238,22 +238,22 @@ fn walk(
     };
     // Tasks by id, for a wait's lookup.
     let mut by_id = LinearGuard::new(
-        cap::Vec::<u32>::try_with_capacity(n, alloc)
-            .map_err(|cause| TelemetryError::reservation::<u32>("the chain's index", cause))?,
+        Ok::<_, blaze_own::AllocFailure>(cap::Vec::<u32>::with_capacity(n))
+            .map_err(|cause| TelemetryError::reservation::<u32>("the chain's index", cause.into()))?,
         move |v| v.drop_with(alloc),
     );
     for at in 0..task_count {
-        by_id.push(at, alloc);
+        by_id.push(at);
     }
     by_id.sort_unstable_by_key(|at| tasks[idx(*at)].task);
     // Waits by waiter, then start, then position: one task's waits are a run.
     let mut by_waiter = LinearGuard::new(
-        cap::Vec::<u32>::try_with_capacity(w, alloc)
-            .map_err(|cause| TelemetryError::reservation::<u32>("the chain's wait index", cause))?,
+        Ok::<_, blaze_own::AllocFailure>(cap::Vec::<u32>::with_capacity(w))
+            .map_err(|cause| TelemetryError::reservation::<u32>("the chain's wait index", cause.into()))?,
         move |v| v.drop_with(alloc),
     );
     for at in 0..wait_count {
-        by_waiter.push(at, alloc);
+        by_waiter.push(at);
     }
     by_waiter.sort_unstable_by(|a, b| {
         let (x, y) = (&waits[idx(*a)], &waits[idx(*b)]);
@@ -271,30 +271,30 @@ fn walk(
         (first, end)
     };
     let mut value = LinearGuard::new(
-        cap::Vec::<u64>::try_with_capacity(n, alloc)
-            .map_err(|cause| TelemetryError::reservation::<u64>("the chain's values", cause))?,
+        Ok::<_, blaze_own::AllocFailure>(cap::Vec::<u64>::with_capacity(n))
+            .map_err(|cause| TelemetryError::reservation::<u64>("the chain's values", cause.into()))?,
         move |v| v.drop_with(alloc),
     );
     let mut best = LinearGuard::new(
-        cap::Vec::<(u64, Back)>::try_with_capacity(n, alloc)
-            .map_err(|cause| TelemetryError::reservation::<(u64, Back)>("the chain's links", cause))?,
+        Ok::<_, blaze_own::AllocFailure>(cap::Vec::<(u64, Back)>::with_capacity(n))
+            .map_err(|cause| TelemetryError::reservation::<(u64, Back)>("the chain's links", cause.into()))?,
         move |v| v.drop_with(alloc),
     );
     // 0: not met, 1: on the walk's stack, 2: valued.
     let mut state = LinearGuard::new(
-        cap::Vec::<u8>::try_with_capacity(n, alloc)
-            .map_err(|cause| TelemetryError::reservation::<u8>("the chain's marks", cause))?,
+        Ok::<_, blaze_own::AllocFailure>(cap::Vec::<u8>::with_capacity(n))
+            .map_err(|cause| TelemetryError::reservation::<u8>("the chain's marks", cause.into()))?,
         move |v| v.drop_with(alloc),
     );
     for _ in 0..n {
-        value.push(0, alloc);
-        best.push((0, Back::Nothing), alloc);
-        state.push(0, alloc);
+        value.push(0);
+        best.push((0, Back::Nothing));
+        state.push(0);
     }
     // The walk's stack: a task and the next of its waits to look at.
     let mut stack = LinearGuard::new(
-        cap::Vec::<(u32, usize, usize)>::try_with_capacity(n, alloc)
-            .map_err(|cause| TelemetryError::reservation::<(u32, usize, usize)>("the chain's walk", cause))?,
+        Ok::<_, blaze_own::AllocFailure>(cap::Vec::<(u32, usize, usize)>::with_capacity(n))
+            .map_err(|cause| TelemetryError::reservation::<(u32, usize, usize)>("the chain's walk", cause.into()))?,
         move |v| v.drop_with(alloc),
     );
     for root_id in 0..task_count {
@@ -304,7 +304,7 @@ fn walk(
         }
         let (first, end) = runs(tasks[root].task);
         state[root] = 1;
-        stack.push((root_id, first, end), alloc);
+        stack.push((root_id, first, end));
         while let Some(&(at, next, end)) = stack.last() {
             let at = idx(at);
             if next < end {
@@ -318,7 +318,7 @@ fn walk(
                             _ => {
                                 let (f, e) = runs(id);
                                 state[idx(j)] = 1;
-                                stack.push((j, f, e), alloc);
+                                stack.push((j, f, e));
                                 continue;
                             }
                         },

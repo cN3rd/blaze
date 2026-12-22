@@ -34,6 +34,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_drive::table::{Hashed, Table, TableError};
 pub use blaze_drive::Key as CodeKey;
 use blaze_id::ContentId;
@@ -373,13 +374,13 @@ impl<'a> CodePool<'a> {
             plant: Plant::None,
         };
         { let alloc = a.local();
-            pool.children.try_reserve_exact(opts.children, alloc).map_err(|cause| Error::Allocation { column: "children", cause })?;
-            pool.workers.try_reserve_exact(opts.workers, alloc).map_err(|cause| Error::Allocation { column: "workers", cause })?;
-            pool.worker_affinity.try_reserve_exact(opts.workers, alloc).map_err(|cause| Error::Allocation { column: "affinity", cause })?;
-            pool.workers.resize(opts.workers, WorkerState::Unavailable { warm: false }, alloc);
-            pool.worker_affinity.resize(opts.workers, [None; WORKER_AFFINITY_SLOTS], alloc);
+            pool.children.try_reserve_exact(opts.children).map_err(|cause| Error::Allocation { column: "children", cause: cause.into() })?;
+            pool.workers.try_reserve_exact(opts.workers).map_err(|cause| Error::Allocation { column: "workers", cause: cause.into() })?;
+            pool.worker_affinity.try_reserve_exact(opts.workers).map_err(|cause| Error::Allocation { column: "affinity", cause: cause.into() })?;
+            pool.workers.resize(opts.workers, WorkerState::Unavailable { warm: false });
+            pool.worker_affinity.resize(opts.workers, [None; WORKER_AFFINITY_SLOTS]);
             for i in 0..opts.children {
-                pool.children.push(ChildState { slots: SMap::new_in(a), pending: VecDeque::new_in(a) }, alloc);
+                pool.children.push(ChildState { slots: SMap::new_in(a), pending: VecDeque::new_in(a) });
                 pool.live.try_insert(Child(i)).map_err(|err| Error::Allocation { column: "live children", cause: err.why })?;
             }
         };
@@ -435,11 +436,11 @@ impl<'a> CodePool<'a> {
 
     fn claim(&mut self, key: CodeKey, out: &mut CapVec<Action>, alloc: Alloc<'_>) -> Result<RowId, Error> {
         // Reserve in the caller's allocator before publishing a lookup in the pool.
-        out.try_reserve(1, alloc).map_err(|cause| Error::Allocation { column: "actions", cause })?;
+        out.try_reserve(1).map_err(|cause| Error::Allocation { column: "actions", cause: cause.into() })?;
         let id = self.rows.len();
         let a = self.opts.alloc;
         { let alloc = a.local();
-            self.rows.try_reserve(1, alloc).map_err(|cause| Error::Allocation { column: "rows", cause })?;
+            self.rows.try_reserve(1).map_err(|cause| Error::Allocation { column: "rows", cause: cause.into() })?;
             let probe = Probe { key, seed: self.opts.hash_seed };
             if let Some(previous) = self.index.insert(probe, id).map_err(Error::Index)? {
                 return Err(Error::InvalidRow(previous));
@@ -454,8 +455,7 @@ impl<'a> CodePool<'a> {
                 callers: SSet::new_in(a),
                 sponsors: SSet::new_in(a),
                 direct: CapVec::new(),
-            },
-            alloc);
+            });
         };
         Self::emit(out, Action::Lookup(key), alloc)?;
         Ok(id)
@@ -633,7 +633,7 @@ impl<'a> CodePool<'a> {
                 Self::emit(out, Action::AwaitProducer { key, producer }, alloc)?;
                 row.state = State::WaitingForProducer(producer);
             } else if row.state.outcome().is_some() && state.pending.is_empty() {
-                out.try_reserve(1, alloc).map_err(|cause| Error::Allocation { column: "actions", cause })?;
+                out.try_reserve(1).map_err(|cause| Error::Allocation { column: "actions", cause: cause.into() })?;
             }
             Ok(())
         };
@@ -795,7 +795,7 @@ impl<'a> CodePool<'a> {
                 replies = replies.checked_add(1).ok_or(Error::Capacity("replies"))?;
             }
         }
-        out.try_reserve(replies, alloc).map_err(|cause| Error::Allocation { column: "actions", cause })?;
+        out.try_reserve(replies).map_err(|cause| Error::Allocation { column: "actions", cause: cause.into() })?;
         let row = self.rows.get_mut(id).ok_or(Error::InvalidRow(id))?;
         row.state = state;
         row.sponsors.clear();
@@ -838,7 +838,7 @@ impl<'a> CodePool<'a> {
                 break;
             }
             // No worker may become busy without a Build action for its driver.
-            out.try_reserve(1, alloc).map_err(|cause| Error::Allocation { column: "actions", cause })?;
+            out.try_reserve(1).map_err(|cause| Error::Allocation { column: "actions", cause: cause.into() })?;
             let mut selected = first;
             let head = self.rows.get(head_id).ok_or(Error::InvalidRow(head_id))?;
             let mut preferred = self.idle.preferred(head.affinity);
@@ -933,7 +933,7 @@ impl<'a> CodePool<'a> {
         self.live(child)?;
         // At most one cancellation per speculative row. Do not detach the
         // child until the driver can receive every withdrawal.
-        out.try_reserve(self.frontier.len(), alloc).map_err(|cause| Error::Allocation { column: "actions", cause })?;
+        out.try_reserve(self.frontier.len()).map_err(|cause| Error::Allocation { column: "actions", cause: cause.into() })?;
         self.live.remove(&child);
         self.waiting.remove(&child);
         let state = self.children.get_mut(child.0).ok_or(Error::UnknownChild(child))?;

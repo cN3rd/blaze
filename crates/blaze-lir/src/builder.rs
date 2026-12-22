@@ -27,6 +27,7 @@
 //! [`Builder::finish`] returns it, naming the operation and block. In debug builds `finish`
 //! also runs the verifier.
 
+use blaze_own::cap::VecCompat;
 use alloc::{alloc::Global, vec::Vec};
 use core::alloc::Allocator;
 use core::hash::BuildHasher;
@@ -187,12 +188,12 @@ impl<A: Allocator> BlockScratch<A> {
 
     fn push_tag(&mut self, tag: u8) {
         let owner = Erased::new(&self.alloc);
-        { let alloc = owner.handle(); self.tags.push(tag, alloc) }
+        { let alloc = owner.handle(); self.tags.push(tag) }
     }
 
     fn push_index(&mut self, index: u32) {
         let owner = Erased::new(&self.alloc);
-        { let alloc = owner.handle(); self.indices.push(index, alloc) }
+        { let alloc = owner.handle(); self.indices.push(index) }
     }
 }
 

@@ -11,6 +11,7 @@
 //! [`Net`]: crate::net::Net
 //! [`Net::resolver`]: crate::net::Net::resolver
 
+use blaze_own::cap::VecCompat;
 use alloc::{format, string::ToString};
 use core::{fmt, net::SocketAddr};
 

@@ -7,6 +7,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_ids::{ContentId, crc32c};
@@ -240,8 +241,8 @@ impl<'a> Schedule<'a> {
             mapping: cap::Vec::new(),
             next: Heap4::try_with_capacity_in(capacity, alloc).map_err(Error::Allocation)?,
         };
-        schedule.items.try_reserve_exact(capacity, alloc).map_err(Error::Allocation)?;
-        schedule.mapping.try_reserve_exact(capacity, alloc).map_err(Error::Allocation)?;
+        schedule.items.try_reserve_exact(capacity).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
+        schedule.mapping.try_reserve_exact(capacity).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
         Ok(schedule)
     }
 
@@ -277,7 +278,7 @@ pub struct Encoder<'a> {
 impl<'a> Encoder<'a> {
     pub fn new(keys: &[Digest], alloc: Alloc<'a>) -> Result<Self, Error> {
         {
-            let mut sorted = match cap::Vec::try_from_slice(keys, alloc) {
+            let mut sorted = match Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(keys)) {
                 Ok(sorted) => sorted,
                 Err(cause) => return Err(Error::Allocation(cause)),
             };

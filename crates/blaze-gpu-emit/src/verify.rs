@@ -18,6 +18,7 @@
 //! 7. **Deterministic BLAKE3 proof token:** mints [`VerifiedGpuAir`] (private fields; cannot be
 //!    forged outside this module).
 
+use blaze_own::cap::VecCompat;
 use blaze_blake3::{Engine, Hasher, Mode};
 use blaze_own::cap::CompactVec;
 use blaze_own::{Alloc, DropWith, LinearGuard};

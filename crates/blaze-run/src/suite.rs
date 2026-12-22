@@ -42,9 +42,9 @@ pub fn entered<'a>(
             continue;
         }
         if let Some(id) = ids.get(slot.index()) {
-            out.push(*id, alloc);
+            out.push(*id);
         }
-        out.extend_from_slice(inlined(*slot), alloc);
+        out.extend_from_slice(inlined(*slot));
     }
     sort_tail(out, first);
 }
@@ -152,7 +152,7 @@ impl<'a> Tests<'a> {
         self.affected(changed, &mut ids.0, alloc);
         for &test in ids.0.as_slice() {
             if let Some(dispatch) = self.dispatch_of(test) {
-                out.push(dispatch, alloc);
+                out.push(dispatch);
             }
         }
     }
@@ -223,12 +223,12 @@ impl<'a> Tests<'a> {
             }
             if let Some(tests) = self.postings.get(id) {
                 for &test in tests.iter() {
-                    out.push(test, alloc);
+                    out.push(test);
                 }
             }
         }
         for &test in self.unrecorded.iter() {
-            out.push(test, alloc);
+            out.push(test);
         }
         sort_tail(out, first);
     }

@@ -208,7 +208,7 @@ fn expand(
 
 /// Adds `candidate` to the binary heap whose best is at index 0.
 fn push(heap: &mut Vec<Candidate>, candidate: Candidate, alloc: Alloc<'_>) {
-    heap.push(candidate, alloc);
+    heap.push(candidate);
     let mut at = heap.len() - 1;
     while at > 0 {
         let parent = (at - 1) / 2;

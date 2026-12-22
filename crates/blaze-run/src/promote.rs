@@ -28,6 +28,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::blaze_int::{Cast, idx};
@@ -326,14 +327,14 @@ impl<'a> Promote<'a> {
             return Some(order);
         }
         // The batch's slots, sorted: an edge's caller is found in the batch by a search.
-        let mut by_slot = LinearGuard::new(Vec::with_capacity(count, alloc), |v: Vec<(SlotId, usize)>| v.drop_with(alloc));
+        let mut by_slot = LinearGuard::new(Vec::with_capacity(count), |v: Vec<(SlotId, usize)>| v.drop_with(alloc));
         by_slot.extend_from_iter(self.ready.iter().enumerate().map(|(at, it)| (it.slot, at)), alloc);
         by_slot.sort_unstable();
         let mut nodes = GuardedVec::from_slice(clusters.as_slice(), alloc);
         nodes.sort_unstable_by(densest_first);
-        let mut leader = LinearGuard::new(Vec::with_capacity(count, alloc), |v: Vec<usize>| v.drop_with(alloc));
+        let mut leader = LinearGuard::new(Vec::with_capacity(count), |v: Vec<usize>| v.drop_with(alloc));
         leader.extend_from_iter(0..count, alloc);
-        let mut next = LinearGuard::new(Vec::from_elem(None, count, alloc), |v: Vec<Option<usize>>| v.drop_with(alloc));
+        let mut next = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(None, count)), |v: Vec<Option<usize>>| v.drop_with(alloc));
         for node in nodes.iter() {
             let callee = node.slot;
             // The heaviest caller in the batch; ties to the lower slot (the range is by caller).

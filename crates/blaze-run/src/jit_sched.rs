@@ -1761,7 +1761,7 @@ impl<'a> JitScheduler<'a> {
                 && job.waiters.is_empty()
                 && job.dependents.is_empty()
             {
-                keys.push(key, alloc);
+                keys.push(key);
             }
         }
 
@@ -1794,7 +1794,7 @@ impl<'a> JitScheduler<'a> {
                 now.0 < dl.0
             });
             if blk.waiters.is_empty() {
-                keys.push(key, alloc);
+                keys.push(key);
             }
         }
         for key in keys.as_slice().iter().copied() {
@@ -1829,7 +1829,7 @@ impl<'a> JitScheduler<'a> {
         let mut keys = LinearGuard::new(CapVec::<JobKey>::new(), |v| v.drop_with(alloc));
         self.spec_queue.retain(|&key| {
             if key.run == run {
-                keys.push(key, alloc);
+                keys.push(key);
             }
             key.run != run
         });
@@ -1858,7 +1858,7 @@ impl<'a> JitScheduler<'a> {
         keys.clear();
         for (&key, _) in self.blocked.iter() {
             if key.run == run {
-                keys.push(key, alloc);
+                keys.push(key);
             }
         }
         for key in keys.as_slice().iter().copied() {
@@ -1883,7 +1883,7 @@ impl<'a> JitScheduler<'a> {
                                 why: TierUpSkipWhy::RunClosed,
                             }]);
                         }
-                        keys.push(key, alloc);
+                        keys.push(key);
                     }
                     TierUpStatus::Running(worker) => {
                         entry.status = TierUpStatus::Closing(worker);
@@ -1898,7 +1898,7 @@ impl<'a> JitScheduler<'a> {
                         }
                     }
                     TierUpStatus::Done | TierUpStatus::Skipped => {
-                        keys.push(key, alloc);
+                        keys.push(key);
                     }
                     TierUpStatus::Closing(_) => {}
                 }
@@ -1913,7 +1913,7 @@ impl<'a> JitScheduler<'a> {
         keys.clear();
         for (&key, _) in self.osr_urgency.iter() {
             if key.run == run {
-                keys.push(key, alloc);
+                keys.push(key);
             }
         }
         for key in keys.as_slice().iter().copied() {
@@ -1925,7 +1925,7 @@ impl<'a> JitScheduler<'a> {
                 if entry.status == OsrJobStatus::InFlight {
                     self.osr_inflight = self.osr_inflight.saturating_sub(1);
                 }
-                dead_osr.push(key, alloc);
+                dead_osr.push(key);
             }
         }
         for key in dead_osr.as_slice().iter().copied() {

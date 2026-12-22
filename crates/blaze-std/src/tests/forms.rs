@@ -7,6 +7,8 @@
 //! blaze-kit; a wrong export (another type under the name, or none) fails here to build or to
 //! give the value asserted. Each passes with the harness's `ok` line and prints nothing else.
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use super::{root, world};
 use crate::{
     Plant,
@@ -124,8 +126,8 @@ fn many_strings_are_one_buffer() {
     let (_io, cx) = task();
     let erased = Erased::new(cx.frame());
     { let alloc = erased.handle();
-        let mut s = CapString::from_str("blaze", alloc);
-        s.push_str("-cap", alloc);
+        let mut s = CapString::from("blaze");
+        s.push_str("-cap");
         assert_eq!(s.as_str(), "blaze-cap");
         s.drop_in_bump();
     }
@@ -259,9 +261,9 @@ fn canonical_containers_round_trip_with_an_allocator_capability() {
 
         let mut soa = Soa::<(u32, u8)>::new();
         let mut vec = Vec::new();
-        let string = String::from_str("seven", alloc);
+        let string = String::from("seven");
         soa.push((7, 3), alloc);
-        vec.push(7u32, alloc);
+        vec.push(7u32);
         assert_eq!(soa.columns(), (&[7][..], &[3][..]));
         assert_eq!(vec.as_slice(), &[7]);
         assert_eq!(string.as_str(), "seven");
@@ -713,12 +715,12 @@ fn unified_using_alloc_soa_table_and_columnar_primitives_round_trip() -> Result<
         assert_eq!(tags.get(0), Some(15));
         tags.drop_with(handle);
 
-        let s = String::from_str("ok=1", alloc);
+        let s = String::from("ok=1");
         assert_eq!(s.as_str(), "ok=1");
         let mut v = LinearGuard::new(Vec::<String>::new(), move |vec: Vec<String>| {
             vec.drop_with_alloc_elems(handle);
         });
-        v.push(s, alloc);
+        v.push(s);
         assert_eq!(v[0].as_str(), "ok=1");
         drop(v);
     }

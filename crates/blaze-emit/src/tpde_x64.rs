@@ -265,7 +265,7 @@ fn edge(
     }
     if Some(target) != next_block {
         let disp = x64::jmp_rel32(&mut *code);
-        patches.push((disp, target), alloc);
+        patches.push((disp, target));
     }
     Ok(())
 }
@@ -275,16 +275,16 @@ fn edge(
 fn postorder<'a>(view: View<'_>, alloc: Alloc<'a>) -> Result<ScratchVecGuard<'a, u32>, Bail> {
     let mut seen = [false; MAX_BLOCKS];
     let seen = seen.get_mut(..view.blocks()).ok_or(Bail::Limit)?;
-    let mut order = { guard_scratch(cap::Vec::with_capacity(view.blocks(), alloc), alloc) };
-    let mut work = { guard_scratch(cap::Vec::with_capacity(view.blocks(), alloc), alloc) };
-    work.0.push((0u32, false), alloc);
+    let mut order = { guard_scratch(cap::Vec::with_capacity(view.blocks()), alloc) };
+    let mut work = { guard_scratch(cap::Vec::with_capacity(view.blocks()), alloc) };
+    work.0.push((0u32, false));
     while let Some((b, exit)) = work.0.pop() {
         if exit {
-            order.0.push(b, alloc);
+            order.0.push(b);
         } else if !core::mem::replace(seen.get_mut(to_idx(b)).ok_or(Bail::Abi)?, true) {
-            work.0.push((b, true), alloc);
+            work.0.push((b, true));
             blaze_lir::cfg::for_each_succ(&view, b, |succ| {
-                work.0.push((succ, false), alloc);
+                work.0.push((succ, false));
             });
         }
     }
@@ -314,14 +314,14 @@ fn emit_body<'a>(
     let (abi, entry_carry) = signature(sig)?;
     let high_words = view.tys.iter().rposition(|&t| Ty(t) == Ty::I128).map_or(0, |i| i + 1);
     let mut locals = u32_of(view.len() + high_words) * 8;
-    let mut slots = guard_scratch(cap::Vec::<i32>::with_capacity(view.slots.len(), alloc), alloc);
+    let mut slots = guard_scratch(cap::Vec::<i32>::with_capacity(view.slots.len()), alloc);
     for slot in view.slots {
         if slot.align > 4 || slot.size > MAX_FRAME {
             return Err(Bail::Limit);
         }
         // The low address of a downward-growing allocation must be aligned.
         locals = align_u32(locals + slot.size, 1 << slot.align).ok_or(Bail::Limit)?;
-        slots.0.push(-locals.cast_signed(), alloc);
+        slots.0.push(-locals.cast_signed());
     }
     if locals > MAX_FRAME {
         return Err(Bail::Limit);
@@ -345,12 +345,12 @@ fn emit_body<'a>(
     let offsets: &mut [(usize, u32)] = if view.blocks() == 1 {
         &mut entry
     } else {
-        table.0.reserve_exact(view.blocks(), alloc);
+        table.0.reserve_exact(view.blocks());
         // #3710: source ordinals count original Unreachable terminators, including
         // dead blocks. The DFS and the machine layout can both differ from this order.
         let mut ordinal = 0u32;
         for b in 0..view.blocks() {
-            table.0.push((0usize, ordinal), alloc);
+            table.0.push((0usize, ordinal));
             ordinal += u32::from(view.op(view.terminator(Block(u32_of(b)))) == Op::Unreachable);
         }
         table.as_mut_slice()
@@ -388,7 +388,7 @@ fn emit_body<'a>(
                 }
                 if callee.rets.len() == 2 {
                     if second.is_empty() {
-                        second.0.resize(view.len(), 0, alloc);
+                        second.0.resize(view.len(), 0);
                     }
                     locals = align_u32(locals, 8).ok_or(Bail::Limit)? + 8;
                     *second.as_mut_slice().get_mut(i).ok_or(Bail::Abi)? = -locals.cast_signed();
@@ -520,7 +520,7 @@ fn relocated_call<'a>(
         CallMode::GotSlot => (x64::call_rip_got(&mut *code), RelocKind::GotPc32),
         CallMode::DirectBl => (x64::call_rel32(&mut *code), RelocKind::Pc32),
     };
-    out.relocs.push(Reloc { at: u32_of(disp), in_relro: false, kind, target, addend: -4 }, alloc);
+    out.relocs.push(Reloc { at: u32_of(disp), in_relro: false, kind, target, addend: -4 });
 }
 
 /// Inputs are zero-extended bit patterns, including sub-word ints and f32.

@@ -10,6 +10,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use alloc::alloc::Global;
 use alloc::borrow::ToOwned;
 use alloc::format;
@@ -187,7 +188,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> B
     let pkg_count = lock.packages.len();
 
     let mut is_root_mask = crate::scratch(alloc);
-    is_root_mask.resize(pkg_count, false, alloc);
+    is_root_mask.resize(pkg_count, false);
     let mut roots = crate::scratch(alloc);
 
     for ((idx, pkg), root_slot) in lock.packages.iter().enumerate().zip(is_root_mask.iter_mut()) {
@@ -195,7 +196,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> B
             && (members.is_empty() || members.iter().any(|&member| member == pkg.name.as_str()));
         if is_root {
             *root_slot = true;
-            roots.push(idx, alloc);
+            roots.push(idx);
         }
     }
 
@@ -203,19 +204,19 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> B
     // across every candidate, including when the caller supplies a bump allocator.
     let mut queue = LinearGuard::new(VecDeque::new(), |q: VecDeque<usize>| q.drop_with(alloc));
     let mut reachable_all = crate::scratch(alloc);
-    reachable_all.resize(pkg_count, false, alloc);
+    reachable_all.resize(pkg_count, false);
     reachable_from(lock, &roots, &is_root_mask, None, None, &mut reachable_all, &mut queue, alloc);
     let mut remaining = crate::scratch(alloc);
-    remaining.resize(pkg_count, false, alloc);
+    remaining.resize(pkg_count, false);
 
     // Direct dependency mask (edges out of any workspace root) and reverse-dependent adjacency.
     let mut is_direct_mask = crate::scratch(alloc);
-    is_direct_mask.resize(pkg_count, false, alloc);
-    let mut reverse_deps = LinearGuard::new(CapVec::with_capacity(pkg_count, alloc), |rows: CapVec<CapVec<usize>>| {
+    is_direct_mask.resize(pkg_count, false);
+    let mut reverse_deps = LinearGuard::new(CapVec::with_capacity(pkg_count), |rows: CapVec<CapVec<usize>>| {
         rows.drop_with_alloc_elems(alloc);
     });
     for _ in 0..pkg_count {
-        reverse_deps.push(CapVec::new(), alloc);
+        reverse_deps.push(CapVec::new());
     }
 
     for ((idx, pkg), (&is_reachable, &is_root)) in
@@ -232,7 +233,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> B
                 }
             }
             if let Some(rev) = reverse_deps.get_mut(dep) {
-                rev.push(idx, alloc);
+                rev.push(idx);
             }
         }
     }
@@ -245,7 +246,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> B
         .count();
 
     let mut matched_direct_mask = crate::scratch(alloc);
-    matched_direct_mask.resize(pkg_count, false, alloc);
+    matched_direct_mask.resize(pkg_count, false);
     let mut findings = LinearGuard::new(CapVec::new(), |v: CapVec<BatteryFinding>| {
         v.drop_with_alloc_elems(alloc);
     });
@@ -301,7 +302,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> B
         }
 
         // Grow before transferring ownership of the dependent names.
-        findings.reserve(1, alloc);
+        findings.reserve(1);
         findings.push(BatteryFinding {
             package_name: pkg.name.as_str().to_owned(),
             version: pkg.version.to_string(),
@@ -313,8 +314,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> B
             note: replacement.note,
             exclusive_transitive_count,
             required_by: LinearGuard::dismiss(required_by),
-        },
-        alloc);
+        });
     }
 
     // Exact aggregate reduction when swapping all matched direct workspace dependencies.

@@ -218,7 +218,7 @@ impl CapStrWriter<'_> {
 #[cfg(any(test, feature = "cert"))]
 impl fmt::Write for CapStrWriter<'_> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        { let alloc = self.1; self.0.push_str(s, alloc) };
+        { let alloc = self.1; self.0.push_str(s) };
         Ok(())
     }
 }
@@ -232,7 +232,7 @@ impl Drop for CapStrWriter<'_> {
 
 #[cfg(any(test, feature = "cert"))]
 fn cap_str_writer<'a>(alloc: Alloc<'a>, capacity: usize) -> CapStrWriter<'a> {
-    let buf = { cap::String::with_capacity(capacity, alloc) };
+    let buf = { cap::String::with_capacity(capacity) };
     CapStrWriter(buf, alloc)
 }
 

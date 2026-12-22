@@ -18,6 +18,7 @@
 //! the copy and no use waits on a fixup. The output is verified ([`verify`]) before it is
 //! returned.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use super::{SimplifyError, to_idx, to_u32, trunc_u32, trunc_u64};
@@ -230,13 +231,13 @@ pub(crate) fn incoming<'a>(
         return Err(SimplifyError::Refused { inst: 0, what: "incoming edge offsets exceed allocation range" });
     }
     let mut starts = crate::guard_vec(
-        ({ blaze_own::cap::Vec::try_from_elem(0u32, offsets, alloc) })
+        ({ Ok::<_, blaze_own::AllocFailure>(blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0u32, offsets))) })
             .map_err(|cause| SimplifyError::allocation(0, "incoming edge offsets", cause))?,
         alloc,
     );
     let mut args = super::scratch_vec(0, alloc);
     let mut targets_only = crate::guard_vec(
-        ({ blaze_own::cap::Vec::try_from_elem(true, blocks, alloc) })
+        ({ Ok::<_, blaze_own::AllocFailure>(blaze_own::cap::Vec::from_iter(core::iter::repeat_n(true, blocks))) })
             .map_err(|cause| SimplifyError::allocation(0, "incoming edge kinds", cause))?,
         alloc,
     );
@@ -391,10 +392,10 @@ pub(super) fn rebuild<A: Allocator + Copy>(view: View<'_>, edit: &Edit<'_>, allo
     // Coalescing path: merge `A -> Jump(B, args)` chains into single blocks.
     let mut merged_into_pred = super::scratch_filled(blocks, false, wave_alloc);
     let mut resolved_stands = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(len, alloc) },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(len) },
         move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
     );
-    { let alloc = wave_alloc; resolved_stands.extend_from_slice(&edit.stands, alloc) };
+    { let alloc = wave_alloc; resolved_stands.extend_from_slice(&edit.stands) };
 
     for a in 0..blocks {
         if !*edit.block_kept.get(a).ok_or(invalid)? {

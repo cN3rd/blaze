@@ -19,6 +19,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use alloc::{borrow::ToOwned, string::String, string::ToString};
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 use core::fmt;
@@ -235,8 +236,7 @@ pub(crate) fn check_packages(
                         version: package.version.to_string(),
                         // The registry as `Cargo.lock` names it: its `source`, prefix and all.
                         registry: package.source_text.as_str().to_owned(),
-                    },
-                    alloc);
+                    });
                 }
             }
             Source::Git { url, commit, .. } => {
@@ -244,7 +244,7 @@ pub(crate) fn check_packages(
                 let recorded = match require_git(pins, name, url, commit) {
                     Ok(it) => it,
                     Err(why) => {
-                        refused.push(why, alloc);
+                        refused.push(why);
                         continue;
                     }
                 };
@@ -256,27 +256,26 @@ pub(crate) fn check_packages(
                     verified,
                 };
                 match trees.tree(url, commit, recorded.algo()) {
-                    Ok(None) => passed.push(pinned(false), alloc),
+                    Ok(None) => passed.push(pinned(false)),
                     Ok(Some(found)) => match verify_git(recorded, &found, name, url, commit) {
-                        Ok(()) => passed.push(pinned(true), alloc),
-                        Err(why) => refused.push(why, alloc),
+                        Ok(()) => passed.push(pinned(true)),
+                        Err(why) => refused.push(why),
                     },
                     Err(why) => refused.push(PinRefused::Tree {
                         package: name.to_owned(),
                         url: url.clone(),
                         commit: commit.clone(),
                         why,
-                    },
-                    alloc),
+                    }),
                 }
             }
         }
     }
     for path in outside {
         if settings.allows_unpinned_path(&path.package) {
-            passed.push(Pinned::AllowedPath { package: path.package.clone(), path: path.path.clone() }, alloc);
+            passed.push(Pinned::AllowedPath { package: path.package.clone(), path: path.path.clone() });
         } else {
-            refused.push(PinRefused::OutsidePath { package: path.package.clone(), path: path.path.clone() }, alloc);
+            refused.push(PinRefused::OutsidePath { package: path.package.clone(), path: path.path.clone() });
         }
     }
     refused.sort_by(|a, b| (a.package(), a.to_string()).cmp(&(b.package(), b.to_string())));

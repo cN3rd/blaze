@@ -216,11 +216,11 @@ impl<'a> RingView<'a> {
 /// driver needs them for the rest of the process (`&'static`: a leaked vector).
 pub fn slots_in(workers: u32, period: Option<Period>, alloc: Alloc<'_>) -> Result<cap::Vec<Slot>, SamplerError> {
     let n = if period.is_some() { idx(workers) } else { 0 };
-    let mut slots = cap::Vec::<Slot>::try_with_capacity(n, alloc).map_err(|error| SamplerError::Reserve {
-        bytes: crate::mem::allocation_bytes::<Slot>(error),
+    let mut slots = Ok::<_, blaze_own::AllocFailure>(cap::Vec::<Slot>::with_capacity(n)).map_err(|error| SamplerError::Reserve {
+        bytes: crate::mem::allocation_bytes::<Slot>(error.into()),
     })?;
     for _ in 0..n {
-        slots.push(Slot::new(), alloc);
+        slots.push(Slot::new());
     }
     Ok(slots)
 }
@@ -518,7 +518,7 @@ fn top<const N: usize>(rows: &mut [(u32, u64)], symbols: &impl Symbolize) -> ([O
 }
 
 fn reserve<T>(rows: &mut cap::Vec<T>, more: usize, alloc: Alloc<'_>) -> Result<(), TelemetryError> {
-    rows.try_reserve(more, alloc).map_err(|cause| TelemetryError::reservation::<T>("the sampler's fold", cause))
+    rows.try_reserve(more).map_err(|cause| TelemetryError::reservation::<T>("the sampler's fold", cause.into()))
 }
 
 /// The rings folded into the report's profile: `symbols` names the functions (a caller's
@@ -558,7 +558,7 @@ fn fold_rings<'r>(
                 Some(ret) => key_of(symbols, ret.wrapping_sub(1)),
                 None => NO_CALLER,
             };
-            entries.push(Entry { leaf: key_of(symbols, sample.pc), caller, span: sample.span, weight: ring.stride }, alloc);
+            entries.push(Entry { leaf: key_of(symbols, sample.pc), caller, span: sample.span, weight: ring.stride });
         }
     }
     let kept = Cast::<usize, u64>::widen(entries.len());
@@ -571,7 +571,7 @@ fn fold_rings<'r>(
     let mut at = 0;
     while at < entries.len() {
         let (end, weight) = run(&entries, at, |a, b| a.leaf == b.leaf);
-        leaves.push((entries[at].leaf, weight), alloc);
+        leaves.push((entries[at].leaf, weight));
         at = end;
     }
     let (funcs, other_funcs) = top::<TOP_FUNCS>(&mut leaves, symbols);
@@ -586,7 +586,7 @@ fn fold_rings<'r>(
         let mut at = start;
         while at < end {
             let (next, weight) = run(&entries[..end], at, |a, b| a.caller == b.caller);
-            rows.push((entries[at].caller, weight), alloc);
+            rows.push((entries[at].caller, weight));
             at = next;
         }
         let (named, other) = top::<CALLERS>(&mut rows, symbols);
@@ -600,7 +600,7 @@ fn fold_rings<'r>(
     let mut at = 0;
     while at < entries.len() {
         let (end, weight) = run(&entries, at, |a, b| a.span == b.span);
-        groups.push((entries[at].span, weight, at, end), alloc);
+        groups.push((entries[at].span, weight, at, end));
         at = end;
     }
     groups.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -616,7 +616,7 @@ fn fold_rings<'r>(
         let mut at = start;
         while at < end {
             let (next, weight) = run(&entries[..end], at, |a, b| a.leaf == b.leaf);
-            rows.push((entries[at].leaf, weight), alloc);
+            rows.push((entries[at].leaf, weight));
             at = next;
         }
         let (named, other) = top::<SPAN_FUNCS>(&mut rows, symbols);

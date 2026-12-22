@@ -230,29 +230,29 @@ pub fn export_flat_pic(
     }
 
     let mut members = LinearGuard::new(
-        Vec::<Member<'_>>::try_with_capacity(functions.len(), alloc)
-            .map_err(|cause| FlatPicError::Export(ExportError::Allocation { what: "flat PIC members", cause }))?,
+        Ok::<_, blaze_own::AllocFailure>(Vec::<Member<'_>>::with_capacity(functions.len()))
+            .map_err(|cause| FlatPicError::Export(ExportError::Allocation { what: "flat PIC members", cause: cause.into() }))?,
         move |v| v.drop_with(alloc),
     );
     let mut canonical = LinearGuard::new(
-        Vec::<Symbol>::try_with_capacity(functions.len(), alloc)
-            .map_err(|cause| FlatPicError::Export(ExportError::Allocation { what: "flat PIC symbols", cause }))?,
+        Ok::<_, blaze_own::AllocFailure>(Vec::<Symbol>::with_capacity(functions.len()))
+            .map_err(|cause| FlatPicError::Export(ExportError::Allocation { what: "flat PIC symbols", cause: cause.into() }))?,
         move |v| v.drop_with(alloc),
     );
     for f in functions {
-        members.push(Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) }, alloc);
-        canonical.push(f.symbol, alloc);
+        members.push(Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) });
+        canonical.push(f.symbol);
     }
     canonical.sort_unstable();
 
     let mut hot_order = LinearGuard::new(
-        Vec::<Symbol>::try_with_capacity(functions.len(), alloc)
-            .map_err(|cause| FlatPicError::Export(ExportError::Allocation { what: "flat PIC order", cause }))?,
+        Ok::<_, blaze_own::AllocFailure>(Vec::<Symbol>::with_capacity(functions.len()))
+            .map_err(|cause| FlatPicError::Export(ExportError::Allocation { what: "flat PIC order", cause: cause.into() }))?,
         move |v| v.drop_with(alloc),
     );
     if let Some(order) = function_order {
         let mut seen = LinearGuard::new(
-            Vec::<bool>::try_from_elem(false, canonical.len(), alloc)
+            Ok::<_, blaze_own::AllocFailure>(Vec::<bool>::from_iter(core::iter::repeat_n(false, canonical.len())))
                 .map_err(|cause| FlatPicError::Export(ExportError::Allocation { what: "flat PIC visited flags", cause }))?,
             move |v| v.drop_with(alloc),
         );
@@ -261,18 +261,18 @@ pub fn export_flat_pic(
                 let visited = seen.get_mut(idx).ok_or(FlatPicError::SizeOverflow)?;
                 if !*visited {
                     *visited = true;
-                    hot_order.push(sym, alloc);
+                    hot_order.push(sym);
                 }
             }
         }
         for (idx, &sym) in canonical.as_slice().iter().enumerate() {
             if seen.get(idx).copied() == Some(false) {
-                hot_order.push(sym, alloc);
+                hot_order.push(sym);
             }
         }
     } else {
         for &sym in canonical.as_slice() {
-            hot_order.push(sym, alloc);
+            hot_order.push(sym);
         }
     }
 
@@ -358,15 +358,15 @@ pub fn export_flat_pic(
     }
 
     let additional = total_usize.saturating_sub(out.len());
-    out.try_reserve_exact(additional, alloc).map_err(|cause| FlatPicError::Export(
-        ExportError::Allocation { what: "flat PIC output", cause },
+    out.try_reserve_exact(additional).map_err(|cause| FlatPicError::Export(
+        ExportError::Allocation { what: "flat PIC output", cause: cause.into() },
     ))?;
     out.clear();
-    out.extend_from_slice(&stub, alloc);
-    out.extend_from_slice(laid.text.as_slice(), alloc);
+    out.extend_from_slice(&stub);
+    out.extend_from_slice(laid.text.as_slice());
     if rodata_len > 0 {
         crate::par::extend_zeros(out, rodata_pad, alloc).map_err(FlatPicError::Export)?;
-        out.extend_from_slice(laid.konst.as_slice(), alloc);
+        out.extend_from_slice(laid.konst.as_slice());
     }
 
     if out.len() != total_usize {

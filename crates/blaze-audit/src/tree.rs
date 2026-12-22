@@ -21,6 +21,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use alloc::{borrow::ToOwned, string::String, string::ToString};
 use alloc::alloc::Global;
 use core::{cmp::Ordering, fmt};
@@ -146,7 +147,7 @@ fn resolves_outside(path: &str, target: &str, links: &[(&str, &str)], alloc: All
             return true;
         }
         if parents.peek().is_some() {
-            offsets.push(resolved.len(), alloc);
+            offsets.push(resolved.len());
             if !resolved.is_empty() {
                 resolved.push('/');
             }
@@ -156,7 +157,7 @@ fn resolves_outside(path: &str, target: &str, links: &[(&str, &str)], alloc: All
 
     let mut hops = 1;
     let mut pending = crate::scratch(alloc);
-    pending.push((path, target.split('/')), alloc);
+    pending.push((path, target.split('/')));
     while let Some((_, parts)) = pending.last_mut() {
         match parts.next() {
             None => {
@@ -192,9 +193,9 @@ fn resolves_outside(path: &str, target: &str, links: &[(&str, &str)], alloc: All
                         if pending.iter().any(|(active, _)| *active == key) {
                             return true;
                         }
-                        pending.push((key, next.split('/')), alloc);
+                        pending.push((key, next.split('/')));
                     }
-                    Err(_) => offsets.push(offset, alloc),
+                    Err(_) => offsets.push(offset),
                 }
             }
         }
@@ -233,9 +234,9 @@ pub fn digest(files: &[TreeFile<'_>], algo: Algo) -> Result<Digest, TreeRefused>
         // Saturate individual lengths like the total. Either overflow exceeds MOST_BYTES.
         let len = u64::try_from(file.bytes.len()).unwrap_or(u64::MAX);
         bytes = bytes.saturating_add(len);
-        included.push((file, len), alloc);
+        included.push((file, len));
         if file.kind == Kind::Link {
-            targets.push((file.path, file.bytes), alloc);
+            targets.push((file.path, file.bytes));
         }
     }
     if bytes > MOST_BYTES {
@@ -247,7 +248,7 @@ pub fn digest(files: &[TreeFile<'_>], algo: Algo) -> Result<Digest, TreeRefused>
     }
     targets.sort_unstable_by(|a, b| link_order(a.0, b.0).then_with(|| a.cmp(b)));
     let mut links = crate::scratch(alloc);
-    links.reserve_exact(targets.len(), alloc);
+    links.reserve_exact(targets.len());
     for &(path, raw) in targets.iter() {
         let target = core::str::from_utf8(raw).map_err(|why| TreeRefused::Escapes {
             path: path.to_owned(),
@@ -256,7 +257,7 @@ pub fn digest(files: &[TreeFile<'_>], algo: Algo) -> Result<Digest, TreeRefused>
         if bad_target(target) {
             return Err(TreeRefused::Escapes { path: path.to_owned(), target: target.to_owned() });
         }
-        { links.push((path, target), alloc); }
+        { links.push((path, target)); }
     }
     drop(targets);
     let mut entries = crate::scratch(alloc);

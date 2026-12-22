@@ -72,7 +72,7 @@ fn draw_bindings(tape: &Tape, alloc: Alloc<'static>) -> ScratchVec<'static, Scop
                 panic!("expansion exceeds u16")
             };
             let binding = Binding { def: def(tape), vis: vis(tape), origin, expansion, state };
-            out.push(ScopeEntry { ns, name, binding }, alloc);
+            out.push(ScopeEntry { ns, name, binding });
         }
     }
     let turn = tape.index(out.len() + 1, "turn");
@@ -94,8 +94,8 @@ pub(super) fn write_scope(rows: &[ScopeEntry<&str>], plant: Plant) -> std::vec::
     let heap = blaze_own::testing::heap().alloc();
     { let alloc = heap;
         let mut out = LinearGuard::new(ScopeBuilder::new(key(200)), |scope| scope.drop_with(heap));
-        out.bindings.extend_from_slice(rows, alloc);
-        out.marks.extend_from_slice(&[TextualMark { child: key(202), len: 1 }, TextualMark { child: key(201), len: 0 }], alloc);
+        out.bindings.extend_from_slice(rows);
+        out.marks.extend_from_slice(&[TextualMark { child: key(202), len: 1 }, TextualMark { child: key(201), len: 0 }]);
         match out.write_sorted(matches!(plant, Plant::None), heap) {
             Ok(bytes) => bytes,
             Err(error) => panic!("writing drawn scope failed: {error}"),
@@ -165,7 +165,7 @@ fn site(tape: &Tape) -> UseSite {
 /// definitions, marks, traits and expanded `#[macro_export]`s.
 fn full_scope<'alloc>(tape: &Tape, alloc: Alloc<'alloc>) -> ScopeBuilder<'alloc, &'static str> {
     let mut out = LinearGuard::new(ScopeBuilder::new(key(200)), |builder| builder.drop_with(alloc));
-    out.bindings.extend_from_slice(&bindings(tape), alloc);
+    out.bindings.extend_from_slice(&bindings(tape));
     for _ in 0..tape.below(6, "errors") {
         let (ns, name_) = (SPACES[tape.index(SPACES.len(), "ns")], name(tape));
         let error = match tape.below(9, "error") {
@@ -184,21 +184,21 @@ fn full_scope<'alloc>(tape: &Tape, alloc: Alloc<'alloc>) -> ScopeBuilder<'alloc,
             7 => ScopeError::Inconsistent { site: Site::Import(site(tape)), ns, name: name_, early: def(tape), last: def(tape) },
             _ => ScopeError::RecursionLimit { call: key(92) },
         };
-        out.errors.push(error, alloc);
+        out.errors.push(error);
     }
     let Ok(textual) = u8::try_from(tape.below(4, "textual")) else { panic!("textual count exceeds u8") };
     for n in 0..textual {
-        out.textual.push(TextualDef { name: name(tape), def: key(100 + n), expansion: 0, shapes: shapes(tape) }, alloc);
+        out.textual.push(TextualDef { name: name(tape), def: key(100 + n), expansion: 0, shapes: shapes(tape) });
     }
     let Ok(marks) = u8::try_from(tape.below(3, "marks")) else { panic!("mark count exceeds u8") };
     for n in 0..marks {
-        out.marks.push(TextualMark { child: key(120 + n), len: small(tape, 4, "mark") }, alloc);
+        out.marks.push(TextualMark { child: key(120 + n), len: small(tape, 4, "mark") });
     }
     if tape.coin("a trait import") {
-        out.traits.push(AnonImport { site: site(tape), def: def(tape), vis: vis(tape) }, alloc);
+        out.traits.push(AnonImport { site: site(tape), def: def(tape), vis: vis(tape) });
     }
     if tape.coin("an expanded export") {
-        out.macro_exports.push(TextualDef { name: name(tape), def: key(130), expansion: 1, shapes: shapes(tape) }, alloc);
+        out.macro_exports.push(TextualDef { name: name(tape), def: key(130), expansion: 1, shapes: shapes(tape) });
     }
     LinearGuard::dismiss(out)
 }
@@ -266,12 +266,12 @@ fn module_decls_round_trip_in_source_order() {
         let mut decls = LinearGuard::new(DeclsBuilder::new(), |decls| decls.drop_with(heap));
         for _ in 0..tape.below(4, "items") {
             let ns = SPACES[tape.index(SPACES.len(), "ns")];
-            decls.items.push(DeclaredItem { name: name(tape), ns, def: def(tape), vis: written(tape) }, alloc);
+            decls.items.push(DeclaredItem { name: name(tape), ns, def: def(tape), vis: written(tape) });
         }
         let Ok(mods) = u8::try_from(tape.below(3, "mods")) else { panic!("module count exceeds u8") };
         for n in 0..mods {
             let macro_use = tape.coin("macro_use");
-            decls.mods.push(ChildModDecl { name: name(tape), module: key(140 + n), vis: written(tape), macro_use, pos: u32::from(n) }, alloc);
+            decls.mods.push(ChildModDecl { name: name(tape), module: key(140 + n), vis: written(tape), macro_use, pos: u32::from(n) });
         }
         for n in 0..small(tape, 4, "uses") {
             let leaf = match tape.coin("glob") {
@@ -279,7 +279,7 @@ fn module_decls_round_trip_in_source_order() {
                 false => UseForm::Named { rename: rename(tape), types_only: tape.coin("types only") },
             };
             let pos = 10 + n;
-            decls.uses.push(UseDecl { path: path(tape, alloc), leaf, vis: written(tape), pos }, alloc);
+            decls.uses.push(UseDecl { path: path(tape, alloc), leaf, vis: written(tape), pos });
         }
         if tape.coin("an extern crate") {
             let target = match tape.coin("self") {
@@ -294,10 +294,10 @@ fn module_decls_round_trip_in_source_order() {
                     MacroUse::Only(NameList::from_iter_in(names, heap))
                 }
             };
-            decls.extern_crates.push(ExternCrateDecl { target, rename: rename(tape), vis: written(tape), macro_use, pos: 15 }, alloc);
+            decls.extern_crates.push(ExternCrateDecl { target, rename: rename(tape), vis: written(tape), macro_use, pos: 15 });
         }
         if tape.coin("a macro_rules") {
-            decls.macro_rules.push(MacroRulesDecl { name: name(tape), def: key(150), pos: 20, export: tape.coin("export"), shapes: shapes(tape) }, alloc);
+            decls.macro_rules.push(MacroRulesDecl { name: name(tape), def: key(150), pos: 20, export: tape.coin("export"), shapes: shapes(tape) });
         }
         let Ok(calls) = u8::try_from(tape.below(3, "calls")) else { panic!("call count exceeds u8") };
         for n in 0..calls {
@@ -308,7 +308,7 @@ fn module_decls_round_trip_in_source_order() {
                     [tape.index(4, "role")],
                 CallShape::FnLike | CallShape::Derive => CallRole::Call,
             };
-            decls.calls.push(MacroCallDecl { call: key(160 + n), path: path(tape, alloc), kind, pos: 30 + u32::from(n), item, role }, alloc);
+            decls.calls.push(MacroCallDecl { call: key(160 + n), path: path(tape, alloc), kind, pos: 30 + u32::from(n), item, role });
         }
         let info = ModuleInfo { krate: KRATE, parent: Some(key(199)), name: Some(name(tape)), no_implicit_prelude: tape.coin("nip") };
         let bytes = decls.write(key(200), &info, heap).map_err(|error| Broke::Oracle(error.to_string()))?;
@@ -337,26 +337,22 @@ fn moved_names_keep_their_allocator_across_declarations_and_errors() {
             let mut decls = LinearGuard::new(DeclsBuilder::new(), |decls| decls.drop_with(heap));
             decls.items.push(DeclaredItem {
                 name: "m", ns: crate::Namespace::Types, def: Def::module(key(2)), vis: WrittenVis::In(path()),
-            },
-            alloc);
+            });
             decls.mods.push(ChildModDecl {
                 name: "m", module: key(2), vis: WrittenVis::In(path()), macro_use: false, pos: 0,
-            },
-            alloc);
-            decls.uses.push(UseDecl { path: path(), leaf: UseForm::Glob, vis: WrittenVis::In(path()), pos: 1 }, alloc);
+            });
+            decls.uses.push(UseDecl { path: path(), leaf: UseForm::Glob, vis: WrittenVis::In(path()), pos: 1 });
             decls.extern_crates.push(ExternCrateDecl {
                 target: ExternTarget::Dep("dep"), rename: Rename::Same, vis: WrittenVis::In(path()),
                 macro_use: MacroUse::Only(NameList::from_iter_in(["mac"], names.handle())), pos: 2,
-            },
-            alloc);
+            });
             decls.calls.push(MacroCallDecl {
                 call: key(3), path: path(), kind: CallShape::FnLike, pos: 3, item: None, role: CallRole::Call,
-            },
-            alloc);
+            });
             let Some(call) = decls.calls.last_mut() else { panic!("missing macro call") };
             let mut moved = core::mem::replace(&mut call.path, path());
             moved.segments.push("mac");
-            scope.errors.push(ScopeError::RestrictedNotAncestor { path: moved }, alloc);
+            scope.errors.push(ScopeError::RestrictedNotAncestor { path: moved });
             assert_eq!(names.inner().live(), 8);
         }
         assert_eq!(names.inner().live(), 1);
@@ -383,16 +379,16 @@ fn a_crate_root_reads_back_sorted_and_refuses_two_crates_of_one_name() -> Result
     let build = |deps: [Dep<&'static str>; 2]| { let alloc = heap;
         let mut out = LinearGuard::new(CrateRootBuilder::new(head, heap), move |root| root.drop_with(heap));
         for dep in deps {
-            out.extern_prelude.push((dep.name, dep.root), alloc);
-            out.deps.push(dep, alloc);
+            out.extern_prelude.push((dep.name, dep.root));
+            out.deps.push(dep);
         }
-        out.extern_prelude.push(("me", key(200)), alloc);
-        out.tools.extend_from_slice(&["blaze", "blaze"], alloc);
-        out.features.extend_from_slice(&["never_type", "default_field_values", "never_type"], alloc);
+        out.extern_prelude.push(("me", key(200)));
+        out.tools.extend_from_slice(&["blaze", "blaze"]);
+        out.features.extend_from_slice(&["never_type", "default_field_values", "never_type"]);
         out.macro_use.push_all(key(7));
         out.macro_use.push_only(key(8), ["b", "a", "b"]);
         out.macro_use.push_only(key(9), []);
-        out.macro_exports.push(("m", key(30), MacroShapes::ATTR.with(CallShape::FnLike)), alloc);
+        out.macro_exports.push(("m", key(30), MacroShapes::ATTR.with(CallShape::FnLike)));
         out
     };
     { let alloc = heap;
@@ -421,7 +417,7 @@ fn a_crate_root_reads_back_sorted_and_refuses_two_crates_of_one_name() -> Result
         let second = blaze_own::Erased::new(blaze_own::testing::Counting::new(heap));
         {
             let mut root = LinearGuard::new(CrateRootBuilder::new(head, first.handle()), |root| root.drop_with(heap));
-            root.features.push("never_type", alloc);
+            root.features.push("never_type");
             root.macro_use.push_only(key(7), ["a"]);
             assert_eq!(first.inner().live(), 2);
             root.macro_use = crate::MacroUsePrelude::new(second.handle());
@@ -435,7 +431,7 @@ fn a_crate_root_reads_back_sorted_and_refuses_two_crates_of_one_name() -> Result
         assert_eq!(second.inner().check(), Ok(()));
 
         let mut twice = LinearGuard::new(CrateRootBuilder::new(head, heap), |root| root.drop_with(heap));
-        twice.extern_prelude.extend_from_slice(&[("core", key(7)), ("core", key(8))], alloc);
+        twice.extern_prelude.extend_from_slice(&[("core", key(7)), ("core", key(8))]);
         assert!(matches!(twice.write(heap).err(), Some(BuildError::Twice { .. })));
     }
     Ok(())

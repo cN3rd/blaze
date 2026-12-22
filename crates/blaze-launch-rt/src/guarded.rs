@@ -1,3 +1,4 @@
+use blaze_own::cap::VecCompat;
 use core::mem::ManuallyDrop;
 use core::ops::Deref;
 
@@ -81,7 +82,7 @@ pub(crate) fn write_fmt(text: &mut blaze_own::cap::String, args: core::fmt::Argu
 
     impl core::fmt::Write for Writer<'_, '_> {
         fn write_str(&mut self, text: &str) -> core::fmt::Result {
-            { let alloc = self.alloc; self.text.push_str(text, alloc); }
+            { let alloc = self.alloc; self.text.push_str(text); }
             Ok(())
         }
     }
@@ -89,7 +90,7 @@ pub(crate) fn write_fmt(text: &mut blaze_own::cap::String, args: core::fmt::Argu
     // Writer never refuses a string. Surface a broken Display implementation
     // in the diagnostic itself instead of unwinding the viewer.
     if core::fmt::write(&mut Writer { text, alloc }, args).is_err() {
-        text.push_str("<formatting failed>", alloc);
+        text.push_str("<formatting failed>");
     }
 }
 

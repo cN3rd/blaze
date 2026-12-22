@@ -16,6 +16,7 @@
 //! once measured (docs/plan/design/lir.md, open question 3): this is the record that is kept
 //! then, and what the round-trip tests hold to its bytes now.
 
+use blaze_own::cap::VecCompat;
 use core::mem::size_of;
 
 use blaze_format::{
@@ -644,7 +645,8 @@ impl<const N: usize> SectionTableWriter<N> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
+    use blaze_own::cap::VecCompat;
+use super::{
         PackWireError, ReadError, SectionTableError, SectionTableView, SectionTableWriter,
         SectionWriteError, decode_packed, encode_packed, read_to_func_in, section_header_len,
         to_bytes_in,
@@ -687,7 +689,7 @@ mod tests {
         assert!(writer.try_start_section(&mut bytes, 1, arena).is_err());
         must_ok(writer.try_start_section(&mut bytes, 0, arena));
         assert!(writer.try_start_section(&mut bytes, 0, arena).is_err());
-        { let alloc = arena; bytes.push(42, alloc) };
+        { let alloc = arena; bytes.push(42) };
         assert!(writer.try_end_section(&bytes, 1).is_err());
         must_ok(writer.try_end_section(&bytes, 0));
         must_ok(writer.try_start_section(&mut bytes, 1, arena));
@@ -751,14 +753,14 @@ mod tests {
         for bytes in [&raw[..], &packed[..]] {
             assert_eq!(must_ok(read_to_func_in(bytes, TestHeap)).view(), view);
             let mut shifted = blaze_own::LinearGuard::new(
-                { let alloc = arena; blaze_own::cap::Vec::<u8>::with_capacity(bytes.len() + 1, alloc) },
+                { let alloc = arena; blaze_own::cap::Vec::<u8>::with_capacity(bytes.len() + 1) },
                 |v: blaze_own::cap::Vec<u8>| { let alloc = arena; v.free(alloc) },
             );
             let offset =
                 usize::from(shifted.as_ptr().addr() % blaze_format::ALIGN == 0);
             { let alloc = arena;
-                shifted.resize(offset, 0, alloc);
-                shifted.extend_from_slice(bytes, alloc);
+                shifted.resize(offset, 0);
+                shifted.extend_from_slice(bytes);
             };
             assert_eq!(must_ok(read_to_func_in(&shifted[offset..], TestHeap)).view(), view);
         }

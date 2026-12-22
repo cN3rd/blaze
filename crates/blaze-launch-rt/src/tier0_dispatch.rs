@@ -20,6 +20,7 @@
 //!    calls observe the native address via 1 `Ordering::Acquire` load and jump directly to native
 //!    machine code.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
@@ -381,13 +382,13 @@ impl<'a> Tier0DispatchRuntime<'a> {
             metrics: DispatchMetrics::new(),
         };
         { let alloc = alloc.local();
-            runtime.slot_words.try_reserve_exact(slot_count, alloc)
+            runtime.slot_words.try_reserve_exact(slot_count)
                 .map_err(|_| DispatchInitError::Allocation { what: "dispatch words", slots: slot_count })?;
-            runtime.slot_meta.try_reserve_exact(slot_count, alloc)
+            runtime.slot_meta.try_reserve_exact(slot_count)
                 .map_err(|_| DispatchInitError::Allocation { what: "promotion metadata", slots: slot_count })?;
             for _ in 0..slot_count {
-                runtime.slot_words.push(AtomicUsize::new(0), alloc);
-                runtime.slot_meta.push(SlotPromoteMeta::cold(), alloc);
+                runtime.slot_words.push(AtomicUsize::new(0));
+                runtime.slot_meta.push(SlotPromoteMeta::cold());
             }
         }
         Ok(runtime)

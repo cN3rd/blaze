@@ -28,6 +28,7 @@
 //! as byte ranges in the item's text, values by LIR index. Sorted at the boundary (rule 25), as
 //! each row's documentation says; the seal refuses an unsorted list by name.
 
+use blaze_own::cap::VecCompat;
 use alloc::vec::Vec as StdVec;
 use blaze_code::record::{InstanceKey, LEAST_CODE_ALIGN, LEAST_RELRO_ALIGN, Pad, PositionRow, Read, Space, Symbol, Target, TrapRow, Word};
 use blaze_code::unwind::{Frame, Row};
@@ -341,7 +342,7 @@ impl<'a> Emitted<'a> {
                 return blaze_code::record::OWN_CODE;
             }
         };
-        { let alloc = self.alloc; self.targets.push(target, alloc); }
+        { let alloc = self.alloc; self.targets.push(target); }
         idx
     }
 
@@ -389,8 +390,8 @@ impl<'a> Emitted<'a> {
                 if !self.name_index.is_empty() {
                     let _ = self.name_index.insert(symbol, self.names.len(), alloc);
                 }
-                self.text.extend_from_slice(name.as_bytes(), alloc);
-                self.names.push((symbol, at, len), alloc);
+                self.text.extend_from_slice(name.as_bytes());
+                self.names.push((symbol, at, len));
             }
         }
         self.target(Target { space, symbol })

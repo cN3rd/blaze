@@ -15,6 +15,7 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_hash::{FixedState, Map, MapOpts};
@@ -884,18 +885,18 @@ fn materialize_class<A: Allocator + Copy>(
     let wave_allocator = blaze_own::Erased::new(alloc);
     let wave_alloc = wave_allocator.handle();
     let mut frames = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(32, alloc) },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(32) },
         move |v: blaze_own::cap::Vec<MatFrame>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut results = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(32, alloc) },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(32) },
         move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut active = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(32, alloc) },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(32) },
         move |v: blaze_own::cap::Vec<EId>| { let alloc = wave_alloc; v.free(alloc) },
     );
-    { let alloc = wave_alloc; frames.push(MatFrame::Enter(cid), alloc) };
+    { let alloc = wave_alloc; frames.push(MatFrame::Enter(cid)) };
 
     while let Some(frame) = frames.pop() {
         match frame {
@@ -904,7 +905,7 @@ fn materialize_class<A: Allocator + Copy>(
                 let ri = to_idx(root);
                 let existing = class_emitted.get(ri).copied().unwrap_or(NONE);
                 if existing != NONE {
-                    { let alloc = wave_alloc; results.push(existing, alloc) };
+                    { let alloc = wave_alloc; results.push(existing) };
                     continue;
                 }
                 if at(visiting, ri) {
@@ -935,25 +936,25 @@ fn materialize_class<A: Allocator + Copy>(
                             return None;
                         }
                         set_at(class_emitted, ri, mapped);
-                        { let alloc = wave_alloc; results.push(mapped, alloc) };
+                        { let alloc = wave_alloc; results.push(mapped) };
                     }
                     ENode::Const(c) => {
                         let id = push_const(func, ty, ptr_bits, c, loc);
                         set_at(class_emitted, ri, id);
-                        { let alloc = wave_alloc; results.push(id, alloc) };
+                        { let alloc = wave_alloc; results.push(id) };
                     }
                     ENode::Unary(op, a) => {
                         set_at(visiting, ri, true);
-                        { let alloc = wave_alloc; active.push(root, alloc) };
-                        { let alloc = wave_alloc; frames.push(MatFrame::FinishUnary { root, op, ty }, alloc) };
-                        { let alloc = wave_alloc; frames.push(MatFrame::Enter(a), alloc) };
+                        { let alloc = wave_alloc; active.push(root) };
+                        { let alloc = wave_alloc; frames.push(MatFrame::FinishUnary { root, op, ty }) };
+                        { let alloc = wave_alloc; frames.push(MatFrame::Enter(a)) };
                     }
                     ENode::Binary(op, a, b) => {
                         set_at(visiting, ri, true);
-                        { let alloc = wave_alloc; active.push(root, alloc) };
-                        { let alloc = wave_alloc; frames.push(MatFrame::FinishBinary { root, op: op.op(), ty }, alloc) };
-                        { let alloc = wave_alloc; frames.push(MatFrame::Enter(b), alloc) };
-                        { let alloc = wave_alloc; frames.push(MatFrame::Enter(a), alloc) };
+                        { let alloc = wave_alloc; active.push(root) };
+                        { let alloc = wave_alloc; frames.push(MatFrame::FinishBinary { root, op: op.op(), ty }) };
+                        { let alloc = wave_alloc; frames.push(MatFrame::Enter(b)) };
+                        { let alloc = wave_alloc; frames.push(MatFrame::Enter(a)) };
                     }
                 }
             }
@@ -975,7 +976,7 @@ fn materialize_class<A: Allocator + Copy>(
                 set_at(visiting, ri, false);
                 let _ = active.pop();
                 set_at(class_emitted, ri, idx);
-                { let alloc = wave_alloc; results.push(idx, alloc) };
+                { let alloc = wave_alloc; results.push(idx) };
             }
             MatFrame::FinishBinary { root, op, ty } => {
                 let (Some(mb), Some(ma)) = (results.pop(), results.pop()) else {
@@ -998,7 +999,7 @@ fn materialize_class<A: Allocator + Copy>(
                 set_at(visiting, ri, false);
                 let _ = active.pop();
                 set_at(class_emitted, ri, idx);
-                { let alloc = wave_alloc; results.push(idx, alloc) };
+                { let alloc = wave_alloc; results.push(idx) };
             }
         }
     }
@@ -1032,14 +1033,14 @@ pub fn superopt_a64<A: Allocator + Copy>(
         move |v: blaze_own::cap::Vec<bool>| { let alloc = wave_alloc; v.free(alloc) },
     );
     if opts.hot_only {
-        { let alloc = wave_alloc; hot_blocks.reserve(view.blocks(), alloc) };
+        { let alloc = wave_alloc; hot_blocks.reserve(view.blocks()) };
         let mut any_hot = false;
         for b in 0..view.blocks() {
             let h = is_hot(to_u32(b));
             if h {
                 any_hot = true;
             }
-            { let alloc = wave_alloc; hot_blocks.push(h, alloc) };
+            { let alloc = wave_alloc; hot_blocks.push(h) };
         }
         if !any_hot {
             return Ok(SuperoptOutput {
@@ -1295,7 +1296,8 @@ pub fn superopt_a64<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::TestHeap;
+    use blaze_own::cap::VecCompat;
+use blaze_own::testing::TestHeap;
 
     use super::{EGraph, ENode, SuperoptOpts, superopt_a64};
     use crate::simplify::sound_tests::{must_ok, must_some};
@@ -1357,11 +1359,11 @@ mod tests {
         let wave_allocator_ops = blaze_own::Erased::new(alloc);
         let wave_alloc_ops = wave_allocator_ops.handle();
         let mut ops = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc_ops; blaze_own::cap::Vec::with_capacity(out.func.ops.len(), alloc) },
+            { let alloc = wave_alloc_ops; blaze_own::cap::Vec::with_capacity(out.func.ops.len()) },
             move |v: blaze_own::cap::Vec<Op>| { let alloc = wave_alloc_ops; v.free(alloc) },
         );
         for i in 0..out.func.ops.len() {
-            { let alloc = wave_alloc_ops; ops.push(out.func.view().op(i), alloc) };
+            { let alloc = wave_alloc_ops; ops.push(out.func.view().op(i)) };
         }
         let ops = ops.as_slice();
         assert!(!ops.contains(&Op::Mul), "expected Mul-by-10 factored & synthesized to shift-add: {ops:?}");

@@ -11,6 +11,7 @@
 //! Every probe is counted ([`Table::ops`]): the linearity test reads the machine's bookkeeping
 //! as a count, not a time.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cell::Cell;
 
@@ -113,7 +114,7 @@ impl TableIndices {
                     }
                 }
                 // Widen before publishing the new control byte.
-                let mut wide = CapVec::try_with_capacity(indices.len(), alloc).map_err(TableError::Alloc)?;
+                let mut wide = Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(indices.len())).map_err(blaze_own::AllocFailure::from).map_err(TableError::Alloc)?;
                 for &index in indices.iter() {
                     let Ok(index) = usize::try_from(index) else {
                         wide.drop_with(alloc);
@@ -293,19 +294,19 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
         let additional = target_entries.checked_sub(self.entries.len()).ok_or(TableError::Capacity)?;
         // At most one shift per remaining entry. Removal cannot allocate midway through eviction.
         self.buckets.shifts.clear();
-        self.entries.try_reserve(additional, alloc).map_err(TableError::Alloc)?;
-        self.buckets.shifts.try_reserve(target_entries, alloc).map_err(TableError::Alloc)?;
+        self.entries.try_reserve(additional).map_err(blaze_own::AllocFailure::from).map_err(TableError::Alloc)?;
+        self.buckets.shifts.try_reserve(target_entries).map_err(blaze_own::AllocFailure::from).map_err(TableError::Alloc)?;
         // The same bucket owner handles refused growth and unwinding from a key's hash.
         let mut next = Buckets {
-            ctrl: { CapVec::try_from_elem(EMPTY, size, alloc) }.map_err(TableError::Alloc)?,
+            ctrl: { Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(EMPTY, size))) }.map_err(TableError::Alloc)?,
             indices: TableIndices::U32(CapVec::new()),
             shifts: CapVec::new(),
             alloc: &self.buckets.alloc,
         };
         let indices = {
             match &self.buckets.indices {
-                TableIndices::U32(_) => TableIndices::U32(CapVec::try_from_elem(0, size, alloc).map_err(TableError::Alloc)?),
-                TableIndices::Usize(_) => TableIndices::Usize(CapVec::try_from_elem(0, size, alloc).map_err(TableError::Alloc)?),
+                TableIndices::U32(_) => TableIndices::U32(Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0, size))).map_err(TableError::Alloc)?),
+                TableIndices::Usize(_) => TableIndices::Usize(Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0, size))).map_err(TableError::Alloc)?),
             }
         };
         replace_linear(&mut next.indices, indices).drop_with(alloc);
@@ -358,7 +359,7 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
             let idx = self.buckets.indices.at(next)?;
             let origin = home(self.entries.get(idx)?.0.hash(), mask);
             if (next.wrapping_sub(origin) & mask) >= (next.wrapping_sub(hole) & mask) {
-                self.buckets.shifts.push(next, alloc);
+                self.buckets.shifts.push(next);
                 hole = next;
             }
             next = next.wrapping_add(1) & mask;
@@ -468,7 +469,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let limit = usize::try_from(u32::MAX)?;
         {
-            let mut indices = TableIndices::U32(blaze_own::cap::Vec::from_elem(0, 3, alloc));
+            let mut indices = TableIndices::U32(blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0, 3)));
             let first = indices.set(0, limit - 1, alloc);
             let compact = matches!(&indices, TableIndices::U32(_));
             let second = indices.set(1, limit, alloc);

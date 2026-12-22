@@ -1303,7 +1303,8 @@ pub unsafe extern "C-unwind" fn unwind_raise_exception(exception: *mut core::ffi
 /// `CLOCK_MONOTONIC` / CPU clocks are `Rule::Own`; `CLOCK_REALTIME` marks `NotKept::Clock`.
 #[cfg(unix)]
 pub mod test_reads {
-    use core::ffi::{CStr, c_char, c_int, c_uint};
+    use blaze_own::cap::VecCompat;
+use core::ffi::{CStr, c_char, c_int, c_uint};
 
     use blaze_core::lock::Lock;
     use blaze_own::cap::{BTreeSet, String, Vec};
@@ -1424,7 +1425,7 @@ pub mod test_reads {
                         } else {
                             self.reads.try_push(RecordedRead {
                                 kind: spec.kind,
-                                name: keep(String::try_from_str(spec.name, alloc)?),
+                                name: keep(Ok::<_, blaze_own::AllocFailure>(String::from(spec.name))?),
                             },
                             alloc).map_err(|failure| failure.why)?;
                         }
@@ -1438,7 +1439,7 @@ pub mod test_reads {
                 }
                 CheckoutClass::Refused { refusal, what } => {
                     if self.refused.is_none() {
-                        self.refused = Some((refusal, keep(String::try_from_str(what, alloc)?)));
+                        self.refused = Some((refusal, keep(Ok::<_, blaze_own::AllocFailure>(String::from(what))?)));
                     }
                     Allowed::Stop
                 }
@@ -1497,14 +1498,14 @@ pub mod test_reads {
     /// Installs the per-process sandboxed test read recorder for the current test run.
     pub fn install_test_recorder(checkout_root: &str, temp_dir: &str, bins: &[(&str, &str)]) -> Result<(), AllocFailure> {
         let rec = { let alloc = PROCESS_ALLOC.handle();
-            let mut owned_bins = keep(Vec::try_with_capacity(bins.len(), alloc)?);
+            let mut owned_bins = keep(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(bins.len()))?);
             for &(stub, name) in bins {
-                let pair = (keep(String::try_from_str(stub, alloc)?), keep(String::try_from_str(name, alloc)?));
+                let pair = (keep(Ok::<_, blaze_own::AllocFailure>(String::from(stub))?), keep(Ok::<_, blaze_own::AllocFailure>(String::from(name))?));
                 owned_bins.try_push(pair, alloc).map_err(|failure| failure.why)?;
             }
             TestRecorder {
-                checkout_root: keep(String::try_from_str(checkout_root, alloc)?),
-                temp_dir: keep(String::try_from_str(temp_dir, alloc)?),
+                checkout_root: keep(Ok::<_, blaze_own::AllocFailure>(String::from(checkout_root))?),
+                temp_dir: keep(Ok::<_, blaze_own::AllocFailure>(String::from(temp_dir))?),
                 bins: owned_bins,
                 reads: keep(Vec::new()),
                 allocation_failure: None,
@@ -1627,10 +1628,10 @@ pub mod test_reads {
         let norm_erased = Erased::new(&norm_inline);
         let alloc = norm_erased.handle();
         {
-            let mut norm = match String::try_with_capacity(8194, alloc) {
+            let mut norm = match Ok::<_, blaze_own::AllocFailure>(String::with_capacity(8194)) {
                 Ok(text) => crate::guarded::guard(text, alloc),
                 Err(error) => {
-                    rec.record_failure(error);
+                    rec.record_failure(error.into());
                     return Allowed::Stop;
                 }
             };

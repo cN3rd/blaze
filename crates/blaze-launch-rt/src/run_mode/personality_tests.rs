@@ -62,10 +62,10 @@ fn record(alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
             r.code.extend_from_slice(&inst.to_le_bytes());
         }
         let g = r.target(Target { space: Space::Func, symbol: G });
-        r.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: g, addend: 0 }, alloc);
-        r.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target: g, addend: 0 }, alloc);
+        r.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: g, addend: 0 });
+        r.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target: g, addend: 0 });
         r.unwind_frame = Some(Frame::PLAIN);
-        r.unwind.push(Row { start: 8, len: 4, landing: 12, action: Action::Cleanup }, alloc);
+        r.unwind.push(Row { start: 8, len: 4, landing: 12, action: Action::Cleanup });
     }
     declare(&mut r, &BasicDeclares).expect("the record declares");
     let sealed = seal(r).expect("the record seals");
@@ -98,7 +98,7 @@ struct Sim {
 
 impl Memory for Sim {
     fn stub(&mut self, slot: SlotId) -> Result<(), RunModeError> {
-        self.stubbed.get_mut().0.push(slot, self.alloc);
+        self.stubbed.get_mut().0.push(slot);
         Ok(())
     }
 
@@ -133,11 +133,11 @@ impl Memory for Sim {
         match step {
             Step::Copy => {
                 if let Some((_, bytes, _)) = placing.entry {
-                    let kept = guard({ cap::Vec::from_slice(bytes, self.alloc) }, self.alloc);
-                    self.entries.get_mut().0.push((placing.slot, kept), self.alloc);
+                    let kept = guard({ <[_]>::to_vec(bytes) }, self.alloc);
+                    self.entries.get_mut().0.push((placing.slot, kept));
                 }
             }
-            Step::Register => { self.registered.get_mut().0.push(placing.slot, self.alloc) },
+            Step::Register => { self.registered.get_mut().0.push(placing.slot) },
             Step::Flush | Step::Store => {}
         }
         Ok(())

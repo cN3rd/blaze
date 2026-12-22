@@ -80,6 +80,7 @@
 //! to its maps ([`Work::apply_to`]); a form by generation takes [`Work::generations`] with it
 //! (last_gen_sim.rs `GenLast`, blaze-cli's `RowsAnswer` through `NextAnswer`).
 
+use blaze_own::cap::VecCompat;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use blaze_answer::{CellDigest, Flags, Serial};
@@ -1683,9 +1684,9 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
     pub fn last_readers_into(&self, id: CellId, out: &mut CapVec<Name>, alloc: Alloc<'_>) -> Result<(), EngineError> {
         if let Some(cell) = self.last.cell(&id) {
             let readers = guard_column(self.last.readers(cell, alloc)?, alloc);
-            out.try_reserve(readers.len(), alloc)?;
+            out.try_reserve(readers.len()).map_err(blaze_own::AllocFailure::from)?;
             for task in readers.iter() {
-                out.push(self.name_of(*task, id.of)?, alloc);
+                out.push(self.name_of(*task, id.of)?);
             }
         }
         Ok(())
@@ -1747,8 +1748,8 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
                     continue;
                 }
                 if let Some(task) = self.last.task(&reader) {
-                    query_tasks.push(task, alloc);
-                    query_indices.push(index, alloc);
+                    query_tasks.push(task);
+                    query_indices.push(index);
                 }
             }
             if !query_tasks.is_empty() {
@@ -1888,7 +1889,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
             let mut names = try_guarded_column(members.len(), cap)?;
             for &(one, key) in members.iter() {
                 let name = self.name_of(one, file)?;
-                { let alloc = cap; names.push(name, alloc) };
+                { let alloc = cap; names.push(name) };
                 if let Some(key) = key {
                     standing.try_reserve(1)?;
                     standing.insert(NameKey(name), key);
@@ -1906,16 +1907,16 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
     pub fn take_file(&mut self, file: Name, alloc: Alloc<'_>) -> Result<CapVec<Name>, EngineError> {
         if let Some(slot) = self.work.by_file.get_mut(&file) {
             let Some(names) = slot.as_ref() else { return Ok(CapVec::new()) };
-            let out = CapVec::try_from_slice(names, alloc)?;
+            let out = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(names))?;
             *slot = None;
             return Ok(out);
         }
         let mut out = guard_column(CapVec::new(), alloc);
         if let Some(task) = self.last.task(&file) {
             let tasks = guard_column(self.last.file_tasks(task, alloc)?, alloc);
-            out.try_reserve_exact(tasks.len(), alloc)?;
+            out.try_reserve_exact(tasks.len()).map_err(blaze_own::AllocFailure::from)?;
             for one in tasks.iter() {
-                out.push(self.name_of(*one, file)?, alloc);
+                out.push(self.name_of(*one, file)?);
             }
         }
         canonicalize(&mut out, alloc, |&name| name_order(name))?;

@@ -1,6 +1,7 @@
 //! `memcpy`, `memmove` and `memset` (lib.rs, "Bulk memory"): inline for a constant length up
 //! to the bound, else a call of the system routine; and the copies of `byval` arguments.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_lir::{Op, Value};
@@ -131,7 +132,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                     self.mem(true, size, X0, X9, off);
                     self.mem(true, size, X1, X10, off);
                     self.put(enc::cmp(X0, X1));
-                    { let alloc = scratch; to_end.push(self.here(), alloc); }
+                    { let alloc = scratch; to_end.push(self.here()); }
                     self.put(enc::b_cond(Cond::Ne, 0));
                 }
                 for &at in to_end.iter() {

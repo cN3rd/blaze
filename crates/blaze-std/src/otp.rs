@@ -467,7 +467,8 @@ pub mod base32 {
 
 /// RFC 7468 PEM textual encoding and decoding over `blaze_base64::STANDARD`.
 pub mod pem {
-    use core::alloc::Allocator;
+    use blaze_own::cap::VecCompat;
+use core::alloc::Allocator;
     use core::fmt;
 
     use blaze_base64::{DecodeError as Base64DecodeError, STANDARD};

@@ -2,6 +2,7 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Alloc, Erased, LinearGuard, SharedAlloc, cap::Vec};
@@ -166,7 +167,7 @@ impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody<SharedAll
                             });
                         };
                         { let alloc = Alloc::from(alloc);
-                            sites.push(SiteEntry { caller: mb.id, site_inst, weight: site_w }, alloc)
+                            sites.push(SiteEntry { caller: mb.id, site_inst, weight: site_w })
                         }
                     }
                 }
@@ -182,8 +183,8 @@ impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody<SharedAll
             })?;
         }
         let scratch = Alloc::from(alloc);
-        let buffer = ({ let alloc = scratch; Vec::try_with_capacity(total_sites, alloc) })
-            .map_err(|cause| SimplifyError::allocation(0, "PGO sites", cause))?;
+        let buffer = ({ let alloc = scratch; Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(total_sites)) })
+            .map_err(|cause| SimplifyError::allocation(0, "PGO sites", cause.into()))?;
         let mut raw_sites = guard_vec(buffer, scratch);
         let mut raw_bodies = crate::scratch_vec(module.len(), scratch);
         for result in per_body {

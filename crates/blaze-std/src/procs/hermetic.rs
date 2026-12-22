@@ -33,6 +33,7 @@
 //! folders tree roots, `OUT_DIR` the output root, its jobserver fifo and fact folder
 //! [`HermeticOpts::channels`], run by [`Hermetic::run`] (blaze-proc-macro native_script.rs).
 
+use blaze_own::cap::VecCompat;
 use core::time::Duration;
 
 use blaze_core::wait::Deadline;

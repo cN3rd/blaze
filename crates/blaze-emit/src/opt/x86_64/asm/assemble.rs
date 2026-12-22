@@ -364,7 +364,7 @@ impl<S: ByteSink> State<'_, S> {
                 self.labels.insert(num, LocalLabel { last: None, pending: Some(index) }, alloc);
                 None
             };
-            self.forward.push((disp_at, previous), alloc);
+            self.forward.push((disp_at, previous));
             Ok(())
         } else {
             let target = self
@@ -380,7 +380,7 @@ impl<S: ByteSink> State<'_, S> {
         let Ok(disp_at) = u32::try_from(disp_at) else {
             return Err("an x86-64 `asm!` symbol displacement offset past u32");
         };
-        self.sym_sites.push(SymSite { disp_at, sym }, alloc);
+        self.sym_sites.push(SymSite { disp_at, sym });
         Ok(())
     }
 }

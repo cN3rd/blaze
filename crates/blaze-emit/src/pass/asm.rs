@@ -33,6 +33,7 @@
 //! and the prologue saved the incoming link register. A literal `bl name` still needs the
 //! function reference place to which the call site will be bound.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use blaze_own::blaze_int::idx;
 
@@ -229,7 +230,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                     let Ok(sym) = u32::try_from(syms.len()) else {
                         return Err(unsupported(inst, op, "the inline assembly symbol index exceeds u32"));
                     };
-                    { let alloc = scratch; syms.push(target, alloc); }
+                    { let alloc = scratch; syms.push(target); }
                     *slot = Some(Placed { bank: Bank::X, reg: 0, class: false, sym, input: None, member: None });
                     continue;
                 }
@@ -361,7 +362,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                     };
                     let to = Label::Literal(index);
                     { let alloc = self.scratch;
-                        self.patches.push(Patch { at: s.at, field: Field::Imm19, to }, alloc);
+                        self.patches.push(Patch { at: s.at, field: Field::Imm19, to });
                     }
                     self.note_pending(patch, Field::Imm19, to);
                 }

@@ -3,6 +3,7 @@
 //! - [`super::join_all`] (deterministic input-order collection + lowest-index fail-fast)
 //! - [`super::race`] & [`super::race2`] (cooperative cancellation + guaranteed loser cleanup before return)
 
+use blaze_own::cap::VecCompat;
 use core::{
     sync::atomic::{AtomicBool, AtomicU32, Ordering},
     time::Duration,

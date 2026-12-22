@@ -49,6 +49,7 @@
 //! the glob sources whose traits are in scope too (module keys, sorted); the findings, 16 bytes
 //! each, sorted (the `use`'s index u32, the failed segment u32, the reason and ambiguity bytes).
 
+use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::fmt;
 
@@ -265,7 +266,7 @@ impl<'n> LinksBuilder<'n> {
     /// The cell `(ns, name)` (its key `cell`) is the definition `def`.
     #[expect(clippy::too_many_arguments, reason = "one row's fields, each named at the call")]
     pub fn def(&mut self, cell: [u8; CELL], ns: Namespace, name: &'n str, def: Def, vis: Visibility, origin: Origin, expansion: u16, alloc: Alloc<'_>) {
-        self.names.push(NameRow { cell, ns, name, to: To::Def(def), vis, origin, expansion, order: 0, first: 0, written: None }, alloc);
+        self.names.push(NameRow { cell, ns, name, to: To::Def(def), vis, origin, expansion, order: 0, first: 0, written: None });
     }
 
     /// The cell `(ns, name)` is the definition `def`, whose visibility is the `pub(in kind
@@ -285,7 +286,7 @@ impl<'n> LinksBuilder<'n> {
         alloc: Alloc<'_>,
     ) {
         let written = Some(self.take_path(kind, segments, alloc));
-        self.names.push(NameRow { cell, ns, name, to: To::Def(def), vis: Visibility::Public, origin, expansion, order: 0, first: 0, written }, alloc);
+        self.names.push(NameRow { cell, ns, name, to: To::Def(def), vis: Visibility::Public, origin, expansion, order: 0, first: 0, written });
     }
 
     /// A `Textual` row: `name`'s last `macro_rules!` in the module's textual sequence, at place
@@ -293,7 +294,7 @@ impl<'n> LinksBuilder<'n> {
     /// it sees none of them).
     pub fn textual(&mut self, cell: [u8; CELL], name: &'n str, def: Def, expansion: u16, order: u32, first: u32, alloc: Alloc<'_>) {
         let row = NameRow { cell, ns: Namespace::Macros, name, to: To::Def(def), vis: Visibility::Public, origin: Origin::Declared, expansion, order, first, written: None };
-        self.names.push(row, alloc);
+        self.names.push(row);
     }
 
     /// A `Textual` mark row: `child`'s `mod` line falls after the first `len` entries.
@@ -310,7 +311,7 @@ impl<'n> LinksBuilder<'n> {
             first: 0,
             written: None,
         };
-        self.names.push(row, alloc);
+        self.names.push(row);
     }
 
     /// The cell `(ns, name)` is what the written path `kind segments` names (a `use`).
@@ -328,18 +329,18 @@ impl<'n> LinksBuilder<'n> {
         alloc: Alloc<'_>,
     ) {
         let to = self.take_path(kind, segments, alloc);
-        self.names.push(NameRow { cell, ns, name, to, vis, origin, expansion, order: 0, first: 0, written: None }, alloc);
+        self.names.push(NameRow { cell, ns, name, to, vis, origin, expansion, order: 0, first: 0, written: None });
     }
 
     /// A glob link whose source the writer knows by identity (a module or an enum).
     pub fn glob_def(&mut self, source: Def, vis: Visibility, expansion: u16, alloc: Alloc<'_>) {
-        self.globs.push(GlobRow { to: To::Def(source), vis, expansion }, alloc);
+        self.globs.push(GlobRow { to: To::Def(source), vis, expansion });
     }
 
     /// A glob link as written: `use kind segments::*`.
     pub fn glob_path<I: IntoIterator<Item = &'n str>>(&mut self, kind: PathKind, segments: I, vis: Visibility, expansion: u16, alloc: Alloc<'_>) {
         let to = self.take_path(kind, segments, alloc);
-        self.globs.push(GlobRow { to, vis, expansion }, alloc);
+        self.globs.push(GlobRow { to, vis, expansion });
     }
 
     fn take_path<I: IntoIterator<Item = &'n str>>(&mut self, kind: PathKind, segments: I, alloc: Alloc<'_>) -> To {
@@ -359,7 +360,7 @@ impl<'n> LinksBuilder<'n> {
     {
         let mut order: ScratchVec<'o, usize> = ScratchVec::with_capacity_in(self.names.len(), alloc);
         for i in 0..self.names.len() {
-            order.push(i, alloc);
+            order.push(i);
         }
         order.sort_unstable_by(|&a, &b| self.names[a].cell.cmp(&self.names[b].cell));
         for pair in order.windows(2) {
@@ -399,12 +400,12 @@ impl<'n> LinksBuilder<'n> {
                 row[44..48].copy_from_slice(&r.first.to_le_bytes());
             }
             scratch.clear();
-            scratch.extend_from_slice(&row[16..24], alloc);
-            scratch.extend_from_slice(&row[40..112], alloc);
+            scratch.extend_from_slice(&row[16..24]);
+            scratch.extend_from_slice(&row[40..112]);
             text_part(&mut scratch, r.name, alloc)?;
             self.path_part(&mut scratch, r.written.unwrap_or(r.to), alloc)?;
             row[112..].copy_from_slice(&ContentId::of(LINK_DOMAIN, &scratch).0);
-            rows.extend_from_slice(&row, alloc);
+            rows.extend_from_slice(&row);
         }
         // Assign tail offsets only after canonicalizing the set of logical links.
         let mut globs: ScratchVec<'o, ([u8; KEY], &GlobRow)> = ScratchVec::with_capacity_in(self.globs.len(), alloc);
@@ -412,10 +413,10 @@ impl<'n> LinksBuilder<'n> {
             let mut row = [0u8; GLOB_ROW];
             code_link(&mut row, g.to, g.vis, g.expansion);
             scratch.clear();
-            scratch.extend_from_slice(&row[16..24], alloc);
-            scratch.extend_from_slice(&row[48..112], alloc);
+            scratch.extend_from_slice(&row[16..24]);
+            scratch.extend_from_slice(&row[48..112]);
             self.path_part(&mut scratch, g.to, alloc)?;
-            globs.push((ContentId::of(LINK_DOMAIN, &scratch).0, g), alloc);
+            globs.push((ContentId::of(LINK_DOMAIN, &scratch).0, g));
         }
         // Two equal digests are one link written twice (`use a::*;` twice): one fact, one row.
         globs.sort_unstable_by(|a, b| a.0.cmp(&b.0));
@@ -425,13 +426,13 @@ impl<'n> LinksBuilder<'n> {
         } else {
             scratch.clear();
             for (digest, g) in globs.iter() {
-                scratch.extend_from_slice(digest, alloc);
+                scratch.extend_from_slice(digest);
                 let list = self.segment_list(g.to, &mut tail, &mut interned.0, &mut spans, alloc)?;
                 let mut row = [0u8; GLOB_ROW];
                 code_link(&mut row, g.to, g.vis, g.expansion);
                 row[32..36].copy_from_slice(&list.0.to_le_bytes());
                 row[36..40].copy_from_slice(&list.1.to_le_bytes());
-                rows.extend_from_slice(&row, alloc);
+                rows.extend_from_slice(&row);
             }
             ContentId::of(GLOB_LINKS_DOMAIN, &scratch)
         };
@@ -462,15 +463,15 @@ impl<'n> LinksBuilder<'n> {
         let To::Path { at, len, .. } = to else { return Ok((0, 0)) };
         spans.clear();
         for &s in self.segs[at..at + len].iter() {
-            spans.push(intern(tail, interned, s, alloc)?, alloc);
+            spans.push(intern(tail, interned, s, alloc)?);
         }
         while tail.len() % 4 != 0 {
-            tail.push(0, alloc);
+            tail.push(0);
         }
         let start = len32(tail.len(), "ModuleLinks tail")?;
         for &(a, l) in spans.iter() {
-            tail.extend_from_slice(&a.to_le_bytes(), alloc);
-            tail.extend_from_slice(&l.to_le_bytes(), alloc);
+            tail.extend_from_slice(&a.to_le_bytes());
+            tail.extend_from_slice(&l.to_le_bytes());
         }
         Ok((start, len32(len, "ModuleLinks path")?))
     }
@@ -478,7 +479,7 @@ impl<'n> LinksBuilder<'n> {
     /// The text of a path link's segments, length-prefixed, for its digest.
     fn path_part(&self, scratch: &mut ScratchVec<'_, u8>, to: To, alloc: Alloc<'_>) -> Result<(), BuildError> {
         if let To::Path { at, len, .. } = to {
-            scratch.extend_from_slice(&len32(len, "ModuleLinks path")?.to_le_bytes(), alloc);
+            scratch.extend_from_slice(&len32(len, "ModuleLinks path")?.to_le_bytes());
             for &s in self.segs[at..at + len].iter() {
                 text_part(scratch, s, alloc)?;
             }
@@ -499,8 +500,8 @@ fn len32(n: usize, table: &'static str) -> Result<u32, BuildError> {
 }
 
 fn text_part(scratch: &mut ScratchVec<'_, u8>, text: &str, alloc: Alloc<'_>) -> Result<(), BuildError> {
-    scratch.extend_from_slice(&len32(text.len(), "ModuleLinks name")?.to_le_bytes(), alloc);
-    scratch.extend_from_slice(text.as_bytes(), alloc);
+    scratch.extend_from_slice(&len32(text.len(), "ModuleLinks name")?.to_le_bytes());
+    scratch.extend_from_slice(text.as_bytes());
     Ok(())
 }
 
@@ -510,7 +511,7 @@ fn intern<'n>(tail: &mut ScratchVec<'_, u8>, interned: &mut Map<&'n str, (u32, u
         return Ok(span);
     }
     let span = (len32(tail.len(), "ModuleLinks tail")?, len32(text.len(), "ModuleLinks name")?);
-    tail.extend_from_slice(text.as_bytes(), alloc);
+    tail.extend_from_slice(text.as_bytes());
     interned.insert(text, span, alloc);
     Ok(span)
 }
@@ -846,28 +847,28 @@ impl<'a> ImportsBuilder<'a> {
     /// The `use` at `index` binds the cell `(ns, ..)` (key `cell`) to `def`, as visible as `vis`.
     pub fn resolved(&mut self, cell: [u8; CELL], ns: Namespace, def: Def, vis: Visibility, index: u32) {
         { let alloc = self.rows.alloc();
-            self.rows.push((cell, ns, def, vis, index), alloc);
+            self.rows.push((cell, ns, def, vis, index));
         }
     }
 
     /// A trait whose methods are in scope here (declared, imported, `as _`).
     pub fn trait_in_scope(&mut self, def: ItemKey) {
         { let alloc = self.traits.alloc();
-            self.traits.push(def, alloc);
+            self.traits.push(def);
         }
     }
 
     /// A glob's source module or enum: its traits are in scope here too.
     pub fn glob_source(&mut self, source: ItemKey) {
         { let alloc = self.sources.alloc();
-            self.sources.push(source, alloc);
+            self.sources.push(source);
         }
     }
 
     /// The `use` at `index` failed at `segment`.
     pub fn finding(&mut self, index: u32, segment: u32, why: Unresolved) {
         { let alloc = self.findings.alloc();
-            self.findings.push((index, segment, why), alloc);
+            self.findings.push((index, segment, why));
         }
     }
 
@@ -900,11 +901,11 @@ impl<'a> ImportsBuilder<'a> {
         self.findings.dedup();
         let mut scratch: ScratchVec<'o, u8> = ScratchVec::new_in(alloc);
         for t in self.traits.iter() {
-            scratch.extend_from_slice(&t.0.0, alloc);
+            scratch.extend_from_slice(&t.0.0);
         }
-        scratch.extend_from_slice(&len32(self.sources.len(), "Imports sources")?.to_le_bytes(), alloc);
+        scratch.extend_from_slice(&len32(self.sources.len(), "Imports sources")?.to_le_bytes());
         for s in self.sources.iter() {
-            scratch.extend_from_slice(&s.0.0, alloc);
+            scratch.extend_from_slice(&s.0.0);
         }
         let traits_digest = ContentId::of(TRAITS_DOMAIN, &scratch);
         let mut out = RecordBytes::new_in(alloc);
@@ -932,9 +933,9 @@ impl<'a> ImportsBuilder<'a> {
             row[64..96].copy_from_slice(&key.0);
             // Moving a use preserves its meaning. DECLARED_VIS changes the row's role.
             scratch.clear();
-            scratch.extend_from_slice(&row[16..20], alloc);
-            scratch.push(u8::from(index == DECLARED_VIS), alloc);
-            scratch.extend_from_slice(&row[32..96], alloc);
+            scratch.extend_from_slice(&row[16..20]);
+            scratch.push(u8::from(index == DECLARED_VIS));
+            scratch.extend_from_slice(&row[32..96]);
             row[96..].copy_from_slice(&ContentId::of(IMPORT_DOMAIN, &scratch).0);
             out.extend_from_slice(&row);
         }

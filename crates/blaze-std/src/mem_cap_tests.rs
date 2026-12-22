@@ -1,20 +1,22 @@
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::mem::size_of;
 
 use super::{Alloc, Frame, Provide, ScratchBuf, Tag, with_alloc};
 use crate::cap::{Box as CapBox, String as CapString, Vec as CapVec};
 
 fn build_packet_payload(count: u8, alloc: Alloc<'_>) -> CapVec<u8> {
-    let mut v = CapVec::with_capacity(usize::from(count), alloc);
+    let mut v = CapVec::with_capacity(usize::from(count));
     for i in 0..count {
-        v.push(i, alloc);
+        v.push(i);
     }
     v
 }
 
 fn format_label(prefix: &str, suffix: &str, alloc: Alloc<'_>) -> CapString {
-    let mut s = CapString::with_capacity(prefix.len() + suffix.len(), alloc);
-    s.push_str(prefix, alloc);
-    s.push_str(suffix, alloc);
+    let mut s = CapString::with_capacity(prefix.len() + suffix.len());
+    s.push_str(prefix);
+    s.push_str(suffix);
     s
 }
 

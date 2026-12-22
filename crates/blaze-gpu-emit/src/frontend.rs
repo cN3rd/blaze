@@ -2,6 +2,7 @@
 //! verified [`ComputeGraph`], running bounded e-graph fusion, hardware schedule synthesis, and
 //! automatic CPU/GPU placement.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use crate::gpu::{
@@ -1098,7 +1099,7 @@ fn lower_grad_builtin(
 
     let invalid = FrontendError::DiffFailed { line, error: DiffError::InvalidNode };
     let mut slot_to_existing = LinearGuard::new(
-        Vec::try_from_elem(None, usize::from(ctx.next_slot), alloc).map_err(FrontendError::Allocation)?,
+        Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(None, usize::from(ctx.next_slot)))).map_err(FrontendError::Allocation)?,
         |v: Vec<Option<ComputeNodeId>>| v.drop_with(alloc),
     );
     for (idx, node) in ctx.graph.nodes().iter().enumerate() {
@@ -1112,7 +1113,7 @@ fn lower_grad_builtin(
 
     let rev_nodes = rev.graph.nodes();
     let mut remap = LinearGuard::new(
-        Vec::try_from_elem(None, rev_nodes.len(), alloc).map_err(FrontendError::Allocation)?,
+        Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(None, rev_nodes.len()))).map_err(FrontendError::Allocation)?,
         |v: Vec<Option<ComputeNodeId>>| v.drop_with(alloc),
     );
     // Reverse differentiation produces every input's gradient. Mark the requested

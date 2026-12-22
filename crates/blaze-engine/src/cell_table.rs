@@ -1,6 +1,7 @@
 //! The cell index shared by a phase's workers. A view borrows it immutably. Insertion,
 //! replacement, removal and growth all require an exclusive borrow on the engine thread.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{AllocFailure, DropWith, SharedAlloc, cap::Vec, replace_linear, take_option};
 
 use crate::engine::CellId;
@@ -173,12 +174,12 @@ impl<'a, V> CellTable<'a, V> {
                 return Ok(Some(core::mem::replace(old, value)));
             }
             { let alloc = self.alloc.local();
-                self.rows.try_reserve(1, alloc)?;
+                self.rows.try_reserve(1)?;
                 if self.order.len() == row {
-                    self.order.try_reserve(1, alloc)?;
+                    self.order.try_reserve(1)?;
                 }
                 if grow {
-                    let slots = Vec::try_from_elem(Slot::EMPTY, self.next_size(), alloc)?;
+                    let slots = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(Slot::EMPTY, self.next_size())))?;
                     self.replace_slots(slots);
                 }
             }
@@ -192,7 +193,7 @@ impl<'a, V> CellTable<'a, V> {
             match self.probe::<false>(&id, tag) {
                 Ok((_, row)) => return Some(core::mem::replace(&mut self.rows.get_mut(row)?.1, value)),
                 Err(_) if self.len() == self.slots.len() / 2 => {
-                    let slots = { let alloc = self.alloc.local(); Vec::from_elem(Slot::EMPTY, self.next_size(), alloc) };
+                    let slots = { let alloc = self.alloc.local(); Vec::from_iter(core::iter::repeat_n(Slot::EMPTY, self.next_size())) };
                     self.replace_slots(slots);
                 }
                 Err(at) => break at,
@@ -204,15 +205,15 @@ impl<'a, V> CellTable<'a, V> {
         let slot = self.slots.get_mut(at)?;
         { let alloc = self.alloc.local();
             if ordered {
-                self.order.reserve(1, alloc);
+                self.order.reserve(1);
             }
-            self.rows.push((id, value), alloc);
+            self.rows.push((id, value));
         }
         *slot = Slot { tag, row };
         // A cold answer is filled by the sorted fold. Keep its order as we append, so
         // encoding it needs no second sort. Unordered writes are sorted together at fold.
         if ordered {
-            { let alloc = self.alloc.local(); self.order.push(row, alloc) };
+            { let alloc = self.alloc.local(); self.order.push(row) };
         } else {
             self.order.clear();
         }
@@ -257,7 +258,7 @@ impl<'a, V> CellTable<'a, V> {
 
     fn sorted_index(&self) -> Vec<usize> {
         let cap = self.alloc.local();
-        let mut order = { let alloc = cap; Vec::with_capacity(self.len(), alloc) };
+        let mut order = { let alloc = cap; Vec::with_capacity(self.len()) };
         { let alloc = cap; order.extend_from_iter(0..self.len(), alloc) };
         order.sort_unstable_by_key(|&at| self.rows.get(at).map(|row| &row.0));
         order
@@ -349,11 +350,11 @@ impl<'a, V> CellTable<'a, Option<V>> {
             return Ok(dense);
         }
         let cap = self.alloc.local();
-        { let alloc = cap; dense.rows.try_reserve_exact(present, alloc)?; }
+        { let alloc = cap; dense.rows.try_reserve_exact(present)?; }
         if present == old_len {
             for (id, value) in self.rows.iter_mut() {
                 if let Some(value) = value.take() {
-                    { let alloc = cap; dense.rows.push((*id, value), alloc) };
+                    { let alloc = cap; dense.rows.push((*id, value)) };
                 }
             }
             blaze_own::brand::swap_linear(&mut dense.slots, &mut self.slots);
@@ -371,14 +372,14 @@ impl<'a, V> CellTable<'a, Option<V>> {
             dense.slots.try_resize(size, Slot::EMPTY, alloc)?;
             if keep_order {
                 remap.try_resize(old_len, usize::MAX, alloc)?;
-                dense.order.try_reserve_exact(present, alloc)?;
+                dense.order.try_reserve_exact(present)?;
             }
         }
         for (old_row, (id, value)) in self.rows.iter_mut().enumerate() {
             let Some(value) = value.take() else { continue };
             let new_row = dense.rows.len();
             place(&mut dense.slots, Slot { tag: tag(id), row: new_row });
-            { let alloc = cap; dense.rows.push((*id, value), alloc) };
+            { let alloc = cap; dense.rows.push((*id, value)) };
             if let Some(slot) = remap.get_mut(old_row) {
                 *slot = new_row;
             }
@@ -386,7 +387,7 @@ impl<'a, V> CellTable<'a, Option<V>> {
         if keep_order {
             for &old_row in self.order.iter() {
                 if let Some(&new_row) = remap.get(old_row).filter(|&&row| row != usize::MAX) {
-                    { let alloc = cap; dense.order.push(new_row, alloc) };
+                    { let alloc = cap; dense.order.push(new_row) };
                 }
             }
         }
@@ -487,9 +488,9 @@ mod into_present_tests {
                     let val = (ContentId::of("val", &i.to_le_bytes()), Gen(i + 1));
                     src.insert(id, Some(val));
                     reference.insert(id, val);
-                    { let alloc = alloc.local(); probes.push(id, alloc) };
+                    { let alloc = alloc.local(); probes.push(id) };
                 }
-                { let alloc = alloc.local(); probes.push(make_key(seed, count + 17), alloc) };
+                { let alloc = alloc.local(); probes.push(make_key(seed, count + 17)) };
                 if finish_first {
                     src.finish_order();
                 }
@@ -542,9 +543,9 @@ mod into_present_tests {
                 if let Some(val) = entry {
                     reference.insert(id, val);
                 }
-                { let alloc = alloc.local(); probes.push(id, alloc) };
+                { let alloc = alloc.local(); probes.push(id) };
             }
-            { let alloc = alloc.local(); probes.push(make_key(seed, count + 99), alloc) };
+            { let alloc = alloc.local(); probes.push(make_key(seed, count + 99)) };
             if finish_first {
                 src.finish_order();
             }

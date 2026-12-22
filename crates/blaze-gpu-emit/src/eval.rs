@@ -5,6 +5,7 @@
 //! be differentially verified bit-for-bit (`Map -> Reduce`) and within `1e-5` (online-softmax
 //! `FusedFlashAttention`).
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use crate::gpu::{
@@ -145,7 +146,7 @@ fn eval_graph(
 ) -> Result<EvalOutputs, EvalError> {
     let nodes = graph.nodes();
     let mut values = LinearGuard::new(
-        Vec::try_with_capacity(nodes.len(), alloc).map_err(EvalError::Allocation)?,
+        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(nodes.len())).map_err(blaze_own::AllocFailure::from).map_err(EvalError::Allocation)?,
         move |v: Vec<Vec<f32>>| v.drop_with_alloc_elems(alloc),
     );
 
@@ -153,7 +154,7 @@ fn eval_graph(
         let Ok(raw) = u32::try_from(idx) else { return Err(EvalError::ProofGraphMismatch) };
         let id = ComputeNodeId(raw);
         if graph.is_dead(id) {
-            values.push(Vec::new(), alloc);
+            values.push(Vec::new());
             continue;
         }
 
@@ -175,7 +176,7 @@ fn eval_graph(
                         actual: slice.len(),
                     });
                 }
-                Vec::try_from_slice(slice, alloc).map_err(EvalError::Allocation)?
+                Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(slice)).map_err(EvalError::Allocation)?
             }
             ComputeOp::Map { inputs: [a_id, b_id], arity, kind, .. } => {
                 let a = operand(a_id)?;
@@ -237,7 +238,7 @@ fn eval_graph(
                 alloc,
             )?,
             ComputeOp::Worklist { initial, .. } => {
-                Vec::try_from_slice(operand(initial)?, alloc).map_err(EvalError::Allocation)?
+                Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(operand(initial)?)).map_err(EvalError::Allocation)?
             }
             ComputeOp::Fft2d { input, width, height, inverse } => eval_fft2d(
                 operand(input)?,
@@ -269,16 +270,16 @@ fn eval_graph(
             }
         };
 
-        values.push(buf, alloc);
+        values.push(buf);
     }
 
     let mut buffers = LinearGuard::new(
-        Vec::try_with_capacity(graph.outputs().len(), alloc).map_err(EvalError::Allocation)?,
+        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(graph.outputs().len())).map_err(blaze_own::AllocFailure::from).map_err(EvalError::Allocation)?,
         move |v: Vec<Vec<f32>>| v.drop_with_alloc_elems(alloc),
     );
     for &out_id in graph.outputs() {
         let value = values.get(out_id.index()).ok_or(EvalError::ProofGraphMismatch)?;
-        buffers.push(Vec::try_from_slice(value.as_slice(), alloc).map_err(EvalError::Allocation)?, alloc);
+        buffers.push(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(value.as_slice())).map_err(EvalError::Allocation)?);
     }
 
     Ok(EvalOutputs { buffers: LinearGuard::dismiss(buffers) })
@@ -292,32 +293,32 @@ fn eval_map(
     target_ty: ScalarTy,
     alloc: Alloc<'_>,
 ) -> Result<Vec<f32>, EvalError> {
-    let mut out = Vec::try_with_capacity(a.len(), alloc).map_err(EvalError::Allocation)?;
+    let mut out = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(a.len())).map_err(blaze_own::AllocFailure::from).map_err(EvalError::Allocation)?;
     match kind {
         ElemOp::Add => {
             for (&x, &y) in a.iter().zip(b.iter()) {
-                out.push(x + y, alloc);
+                out.push(x + y);
             }
         }
         ElemOp::Sub => {
             for (&x, &y) in a.iter().zip(b.iter()) {
-                out.push(x - y, alloc);
+                out.push(x - y);
             }
         }
         ElemOp::Mul => {
             for (&x, &y) in a.iter().zip(b.iter()) {
-                out.push(x * y, alloc);
+                out.push(x * y);
             }
         }
         ElemOp::Scale(bits) => {
             let s = f32::from_bits(bits);
             for &x in a {
-                out.push(x * s, alloc);
+                out.push(x * s);
             }
         }
         ElemOp::Exp => {
             for &x in a {
-                out.push(exp_f32(x), alloc);
+                out.push(exp_f32(x));
             }
         }
         ElemOp::NegInfMask => {
@@ -325,12 +326,12 @@ fn eval_map(
             for (idx, &x) in a.iter().enumerate() {
                 let row = idx / cols;
                 let col = idx % cols;
-                out.push(if col > row { f32::NEG_INFINITY } else { x }, alloc);
+                out.push(if col > row { f32::NEG_INFINITY } else { x });
             }
         }
         ElemOp::Cast => {
             for &x in a {
-                out.push(cast_f32(x, target_ty), alloc);
+                out.push(cast_f32(x, target_ty));
             }
         }
     }
@@ -346,7 +347,7 @@ fn eval_matmul(
     transpose_rhs: bool,
     alloc: Alloc<'_>,
 ) -> Result<Vec<f32>, EvalError> {
-    let mut out = Vec::try_from_elem(0.0_f32, output_len, alloc).map_err(EvalError::Allocation)?;
+    let mut out = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0.0_f32, output_len))).map_err(EvalError::Allocation)?;
     if out.is_empty() || k == 0 {
         return Ok(out);
     }
@@ -375,7 +376,7 @@ fn eval_softmax(
     cols: usize,
     alloc: Alloc<'_>,
 ) -> Result<Vec<f32>, EvalError> {
-    let mut out = Vec::try_from_elem(0.0_f32, input.len(), alloc).map_err(EvalError::Allocation)?;
+    let mut out = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0.0_f32, input.len()))).map_err(EvalError::Allocation)?;
     if input.is_empty() {
         return Ok(out);
     }
@@ -467,7 +468,7 @@ fn eval_reduce(
     if count.checked_mul(axis_len) != Some(input.len()) {
         return Err(EvalError::ProofGraphMismatch);
     }
-    let mut out = Vec::try_from_elem(op.identity_f32(), count, alloc).map_err(EvalError::Allocation)?;
+    let mut out = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(op.identity_f32(), count))).map_err(EvalError::Allocation)?;
     if input.is_empty() {
         return Ok(out);
     }
@@ -506,11 +507,11 @@ struct FlashEval<'b> {
 /// materializing the `O(seq_len^2)` attention matrix).
 fn eval_flash_attention(p: FlashEval<'_>, alloc: Alloc<'_>) -> Result<Vec<f32>, EvalError> {
     let FlashEval { q, k, v, seq_len, head_dim, causal, tile_k, scale } = p;
-    let mut out = Vec::try_from_elem(0.0_f32, q.len(), alloc).map_err(EvalError::Allocation)?;
+    let mut out = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0.0_f32, q.len()))).map_err(EvalError::Allocation)?;
     if out.is_empty() {
         return Ok(out);
     }
-    let mut scores = match Vec::try_from_elem(0.0_f32, tile_k, alloc) {
+    let mut scores = match Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0.0_f32, tile_k))) {
         Ok(scores) => scores,
         Err(err) => {
             out.free(alloc);
@@ -797,11 +798,11 @@ fn eval_fft2d(
         return Err(EvalError::ProofGraphMismatch);
     }
     let mut re = LinearGuard::new(
-        Vec::try_from_elem(0.0_f64, total, alloc).map_err(EvalError::Allocation)?,
+        Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0.0_f64, total))).map_err(EvalError::Allocation)?,
         move |v: Vec<f64>| v.drop_with(alloc),
     );
     let mut im = LinearGuard::new(
-        Vec::try_from_elem(0.0_f64, total, alloc).map_err(EvalError::Allocation)?,
+        Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0.0_f64, total))).map_err(EvalError::Allocation)?,
         move |v: Vec<f64>| v.drop_with(alloc),
     );
 
@@ -824,11 +825,11 @@ fn eval_fft2d(
 
     // Column pass.
     let mut col_re = LinearGuard::new(
-        Vec::try_from_elem(0.0_f64, height, alloc).map_err(EvalError::Allocation)?,
+        Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0.0_f64, height))).map_err(EvalError::Allocation)?,
         move |v: Vec<f64>| v.drop_with(alloc),
     );
     let mut col_im = LinearGuard::new(
-        Vec::try_from_elem(0.0_f64, height, alloc).map_err(EvalError::Allocation)?,
+        Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0.0_f64, height))).map_err(EvalError::Allocation)?,
         move |v: Vec<f64>| v.drop_with(alloc),
     );
     for x in 0..width {
@@ -845,11 +846,11 @@ fn eval_fft2d(
         }
     }
 
-    let mut out = Vec::try_with_capacity(input.len(), alloc).map_err(EvalError::Allocation)?;
+    let mut out = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(input.len())).map_err(blaze_own::AllocFailure::from).map_err(EvalError::Allocation)?;
     for (&r, &i) in re.iter().zip(im.iter()) {
-        out.push(f64_to_f32(r), alloc);
+        out.push(f64_to_f32(r));
         if is_complex {
-            out.push(f64_to_f32(i), alloc);
+            out.push(f64_to_f32(i));
         }
     }
     Ok(out)
@@ -896,7 +897,7 @@ fn eval_stencil2d(
         return Err(EvalError::ProofGraphMismatch);
     }
     let mut out = LinearGuard::new(
-        Vec::try_with_capacity(input.len(), alloc).map_err(EvalError::Allocation)?,
+        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(input.len())).map_err(blaze_own::AllocFailure::from).map_err(EvalError::Allocation)?,
         move |v: Vec<f32>| v.drop_with(alloc),
     );
     let r = i64::from(radius);
@@ -924,7 +925,7 @@ fn eval_stencil2d(
                 }
                 dy += 1;
             }
-            out.push(acc * inv_area, alloc);
+            out.push(acc * inv_area);
         }
     }
     Ok(LinearGuard::dismiss(out))

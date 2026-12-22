@@ -16,6 +16,7 @@
 //! Built for AArch64. On x86-64 [`thunk`] is absent and a thread-local static is refused by
 //! name when it is defined (`records`): nothing here has run on x86-64.
 
+use blaze_own::cap::VecCompat;
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicUsize, Ordering};
 

@@ -35,6 +35,7 @@
 //! connection nor an answer's error can be dropped unseen. A followed redirect finishes as the
 //! next hop's `Exchange`, already sent. [`Http::request`] is the two together, hop by hop.
 
+use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 use core::{fmt, time::Duration};
 
@@ -551,9 +552,9 @@ fn send(cx: &Cx, line: &Line, request: &Request<'_>, url: &Url) -> Result<Conn, 
         // alloc: once per request, in the task's frame, its headers as the core takes them:
         // the user agent, then the request's.
         let alloc = Alloc::of(frame);
-        let headers = { cap::Vec::with_capacity(1 + request.headers.len(), alloc) };
+        let headers = { cap::Vec::with_capacity(1 + request.headers.len()) };
         let mut headers = LinearGuard::new(headers, move |v| v.drop_with(alloc));
-        headers.push(("user-agent", wire.user_agent), alloc);
+        headers.push(("user-agent", wire.user_agent));
         headers.extend_from_iter(request.headers.iter().map(|it| (it.name(), it.value())), alloc);
         let body = crate::int::Cast::<usize, u64>::widen(request.body.len());
         let carries = matches!(request.method, Method::Post | Method::Put | Method::Patch);

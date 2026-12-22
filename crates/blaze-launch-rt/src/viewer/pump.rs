@@ -18,6 +18,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use core::time::Duration;
 
 use blaze_own::{Alloc, cap::{String, Vec}};
@@ -80,7 +81,7 @@ impl<'a> RunMeta<'a> {
         {
             let mut meta = RunMeta {
                 pid: 0,
-                package: guard(String::from_str(stem, alloc), alloc),
+                package: guard(String::from(stem), alloc),
                 started_ms: now_ms,
                 slots: Covariant::new(Vec::new(), alloc),
             };
@@ -91,14 +92,14 @@ impl<'a> RunMeta<'a> {
                         meta.pid = pid;
                     }
                 } else if let Some(value) = line.strip_prefix("package=") {
-                    meta.package = guard(String::from_str(value.trim(), alloc), alloc);
+                    meta.package = guard(String::from(value.trim()), alloc);
                 } else if let Some(value) = line.strip_prefix("started_ms=") {
                     if let Ok(at) = value.trim().parse::<u64>() {
                         meta.started_ms = at;
                     }
                 } else if let Some((id, name)) = line.strip_prefix("slot=").and_then(|value| value.split_once(':')) {
                     if let Ok(id) = id.trim().parse::<u32>() {
-                        slots.get_mut().0.push((id, line_no, name.trim()), alloc);
+                        slots.get_mut().0.push((id, line_no, name.trim()));
                     }
                 }
             }
@@ -108,7 +109,7 @@ impl<'a> RunMeta<'a> {
                 if slots.as_slice().get(at + 1).is_some_and(|next| next.0 == id) {
                     continue;
                 }
-                meta.slots.get_mut().0.push((id, guard(String::from_str(name, alloc), alloc)), alloc);
+                meta.slots.get_mut().0.push((id, guard(String::from(name), alloc)));
             }
             meta
         }
@@ -308,12 +309,12 @@ impl<'a, R: Ring> Pump<'a, R> {
         { let alloc = self.alloc;
             if self.runs_changed {
                 let text = self.runs_json();
-                self.actions.get_mut().0.push(Action::BroadcastText { text }, alloc);
+                self.actions.get_mut().0.push(Action::BroadcastText { text });
                 self.runs_changed = false;
             }
             if self.builds_changed {
                 let text = self.builds_json();
-                self.actions.get_mut().0.push(Action::BroadcastText { text }, alloc);
+                self.actions.get_mut().0.push(Action::BroadcastText { text });
                 self.builds_changed = false;
             }
         }
@@ -377,8 +378,8 @@ impl<'a, R: Ring> Pump<'a, R> {
             for attaching in self.attaching.get_mut().0.iter_mut() {
                 if attaching.at.is_some_and(|at| at <= now) {
                     attaching.at = None;
-                    let stem = guard(String::from_str(attaching.stem.as_str(), alloc), self.alloc);
-                    self.actions.get_mut().0.push(Action::Attach { stem }, alloc);
+                    let stem = guard(String::from(attaching.stem.as_str()), self.alloc);
+                    self.actions.get_mut().0.push(Action::Attach { stem });
                 }
             }
             if self.next_tick.is_some_and(|at| at <= now) {
@@ -392,7 +393,7 @@ impl<'a, R: Ring> Pump<'a, R> {
             runs.retain_mut(|run| {
                 if run.dead_since.is_some_and(|dead| dead.saturating_add(collect_after) <= now) {
                     let stem = core::mem::replace(&mut run.id, guard(String::new(), owner));
-                    actions.push(Action::Remove { stem }, owner);
+                    actions.push(Action::Remove { stem });
                     false
                 } else {
                     true
@@ -426,11 +427,11 @@ impl<'a, R: Ring> Pump<'a, R> {
                     self.scratch.get_mut().0.clear();
                 }
             }
-            self.viewers.get_mut().0.push(conn, alloc);
+            self.viewers.get_mut().0.push(conn);
             let runs = self.runs_json();
-            self.actions.get_mut().0.push(Action::SendText { to: conn, text: runs }, alloc);
+            self.actions.get_mut().0.push(Action::SendText { to: conn, text: runs });
             let builds = self.builds_json();
-            self.actions.get_mut().0.push(Action::SendText { to: conn, text: builds }, alloc);
+            self.actions.get_mut().0.push(Action::SendText { to: conn, text: builds });
             self.settle();
         }
     }
@@ -447,7 +448,7 @@ impl<'a, R: Ring> Pump<'a, R> {
         { let alloc = self.alloc;
             self.listing = match self.listing {
                 Listing::Idle => {
-                    self.actions.get_mut().0.push(Action::ListDir, alloc);
+                    self.actions.get_mut().0.push(Action::ListDir);
                     Listing::Out
                 }
                 Listing::Out | Listing::OutAgain => Listing::OutAgain,
@@ -470,14 +471,14 @@ impl<'a, R: Ring> Pump<'a, R> {
                             true
                         }
                         Err(_) => {
-                            let name = guard(String::from_str(entry.name, alloc), self.alloc);
-                            self.actions.get_mut().0.push(Action::Report { error: PumpError::TooManyBuilds { name } }, alloc);
+                            let name = guard(String::from(entry.name), self.alloc);
+                            self.actions.get_mut().0.push(Action::Report { error: PumpError::TooManyBuilds { name } });
                             false
                         }
                     };
                     if read {
-                        let name = guard(String::from_str(entry.name, alloc), self.alloc);
-                        self.actions.get_mut().0.push(Action::ReadBuild { name, modified: entry.modified }, alloc);
+                        let name = guard(String::from(entry.name), self.alloc);
+                        self.actions.get_mut().0.push(Action::ReadBuild { name, modified: entry.modified });
                     }
                     continue;
                 }
@@ -488,17 +489,17 @@ impl<'a, R: Ring> Pump<'a, R> {
                     continue;
                 }
                 if self.runs.get().0.len() + self.attaching.get().0.len() >= self.config.runs_most {
-                    let stem = guard(String::from_str(stem, alloc), self.alloc);
-                    self.actions.get_mut().0.push(Action::Report { error: PumpError::TooManyRuns { stem } }, alloc);
+                    let stem = guard(String::from(stem), self.alloc);
+                    self.actions.get_mut().0.push(Action::Report { error: PumpError::TooManyRuns { stem } });
                     continue;
                 }
-                self.actions.get_mut().0.push(Action::Attach { stem: guard(String::from_str(stem, alloc), self.alloc) }, alloc);
-                let stem = guard(String::from_str(stem, alloc), self.alloc);
-                self.attaching.get_mut().0.push(Attaching { stem, tries: 0, at: None }, alloc);
+                self.actions.get_mut().0.push(Action::Attach { stem: guard(String::from(stem), self.alloc) });
+                let stem = guard(String::from(stem), self.alloc);
+                self.attaching.get_mut().0.push(Attaching { stem, tries: 0, at: None });
             }
             self.listing = match self.listing {
                 Listing::OutAgain => {
-                    self.actions.get_mut().0.push(Action::ListDir, alloc);
+                    self.actions.get_mut().0.push(Action::ListDir);
                     Listing::Out
                 }
                 Listing::Idle | Listing::Out => Listing::Idle,
@@ -519,7 +520,7 @@ impl<'a, R: Ring> Pump<'a, R> {
             if !(text.starts_with('{') && text.ends_with('}')) {
                 return;
             }
-            let json = guard(String::from_str(text, alloc), self.alloc);
+            let json = guard(String::from(text), self.alloc);
             match self.builds.get().0.binary_search_by(|build| build.name.get().0.as_str().cmp(name)) {
                 Ok(at) => {
                     if let Some(build) = self.builds.get_mut().0.get_mut(at) {
@@ -528,11 +529,11 @@ impl<'a, R: Ring> Pump<'a, R> {
                     }
                 }
                 Err(at) => {
-                    let name = guard(String::from_str(name, alloc), self.alloc);
+                    let name = guard(String::from(name), self.alloc);
                     // A reply from an earlier listing can arrive after a later
                     // listing filled the last slot. Updates still fit above.
                     if self.builds.get().0.len() >= self.config.builds_most {
-                        self.actions.get_mut().0.push(Action::Report { error: PumpError::TooManyBuilds { name } }, alloc);
+                        self.actions.get_mut().0.push(Action::Report { error: PumpError::TooManyBuilds { name } });
                         return;
                     }
                     self.builds.get_mut().0.insert_shift(at, Build { name, modified, json }, alloc);
@@ -552,17 +553,17 @@ impl<'a, R: Ring> Pump<'a, R> {
                 return;
             };
             if meta.pid != 0 {
-                self.actions.get_mut().0.push(Action::WatchExit { pid: meta.pid }, alloc);
+                self.actions.get_mut().0.push(Action::WatchExit { pid: meta.pid });
             }
-            let id = guard(String::from_str(stem, alloc), self.alloc);
+            let id = guard(String::from(stem), self.alloc);
             self.runs.get_mut().0.insert_shift(at, Run { id, meta, ring, alive: true, ended: false, dead_since: None }, alloc);
             let mut text = guard(String::new(), self.alloc);
-            text.get_mut().0.push_str(r#"{"type":"run_started","run":"#, alloc);
+            text.get_mut().0.push_str(r#"{"type":"run_started","run":"#);
             if let Some(run) = self.runs.get().0.get(at) {
                 write_run(&mut text.get_mut().0, run, alloc);
             }
-            text.get_mut().0.push('}', alloc);
-            self.actions.get_mut().0.push(Action::BroadcastText { text }, alloc);
+            text.get_mut().0.push('}');
+            self.actions.get_mut().0.push(Action::BroadcastText { text });
             self.runs_changed = true;
             self.settle();
         }
@@ -586,10 +587,10 @@ impl<'a, R: Ring> Pump<'a, R> {
                 attaching.at = Some(now.saturating_add(wait));
             } else {
                 let attaching = self.attaching.get_mut().0.remove_shift(at);
-                let why = guard(String::from_str(why, alloc), self.alloc);
+                let why = guard(String::from(why), self.alloc);
                 let stem = attaching.stem;
                 let error = PumpError::AttachRefused { stem, tries: attaching.tries, why };
-                self.actions.get_mut().0.push(Action::Report { error }, alloc);
+                self.actions.get_mut().0.push(Action::Report { error });
             }
             self.settle();
         }
@@ -615,8 +616,8 @@ impl<'a, R: Ring> Pump<'a, R> {
     pub(super) fn watch_failed(&mut self, pid: u32, errno: u16, name: &'static str) {
         { let alloc = self.alloc;
             for run in self.runs.get().0.iter().filter(|run| run.meta.pid == pid) {
-                let stem = guard(String::from_str(run.id.get().0.as_str(), alloc), self.alloc);
-                self.actions.get_mut().0.push(Action::Report { error: PumpError::WatchRefused { stem, pid, errno, name } }, alloc);
+                let stem = guard(String::from(run.id.get().0.as_str()), self.alloc);
+                self.actions.get_mut().0.push(Action::Report { error: PumpError::WatchRefused { stem, pid, errno, name } });
             }
         }
     }
@@ -625,14 +626,14 @@ impl<'a, R: Ring> Pump<'a, R> {
     pub(super) fn runs_json(&self) -> Guarded<'a, String> {
         { let alloc = self.alloc;
             let mut out = guard(String::new(), self.alloc);
-            out.get_mut().0.push_str(r#"{"type":"runs","runs":["#, alloc);
+            out.get_mut().0.push_str(r#"{"type":"runs","runs":["#);
             for (at, run) in self.runs.get().0.iter().enumerate() {
                 if at > 0 {
-                    out.get_mut().0.push(',', alloc);
+                    out.get_mut().0.push(',');
                 }
                 write_run(&mut out.get_mut().0, run, alloc);
             }
-            out.get_mut().0.push_str("]}", alloc);
+            out.get_mut().0.push_str("]}");
             out
         }
     }
@@ -641,14 +642,14 @@ impl<'a, R: Ring> Pump<'a, R> {
     pub(super) fn builds_json(&self) -> Guarded<'a, String> {
         { let alloc = self.alloc;
             let mut out = guard(String::new(), self.alloc);
-            out.get_mut().0.push_str(r#"{"type":"builds","builds":["#, alloc);
+            out.get_mut().0.push_str(r#"{"type":"builds","builds":["#);
             for (at, build) in self.builds.get().0.iter().enumerate() {
                 if at > 0 {
-                    out.get_mut().0.push(',', alloc);
+                    out.get_mut().0.push(',');
                 }
-                out.get_mut().0.push_str(build.json.get().0.as_str(), alloc);
+                out.get_mut().0.push_str(build.json.get().0.as_str());
             }
-            out.get_mut().0.push_str("]}", alloc);
+            out.get_mut().0.push_str("]}");
             out
         }
     }
@@ -671,15 +672,15 @@ impl<'a, R: Ring> Pump<'a, R> {
                 let drained = run.ring.drain_into(most, &mut self.scratch.get_mut().0, alloc);
                 if drained > 0 {
                     full |= drained >= most;
-                    let bytes = guard(Vec::from_slice(self.scratch.as_slice(), alloc), self.alloc);
-                    self.actions.get_mut().0.push(Action::BroadcastBinary { bytes }, alloc);
+                    let bytes = guard(<[_]>::to_vec(self.scratch.as_slice()), self.alloc);
+                    self.actions.get_mut().0.push(Action::BroadcastBinary { bytes });
                 } else if !run.alive {
                     run.ended = true;
                     let mut text = guard(String::new(), self.alloc);
-                    text.get_mut().0.push_str(r#"{"type":"run_ended","id":""#, alloc);
+                    text.get_mut().0.push_str(r#"{"type":"run_ended","id":""#);
                     push_json_text(&mut text.get_mut().0, run.id.get().0.as_str(), alloc);
-                    text.get_mut().0.push_str(r#"","status":0}"#, alloc);
-                    self.actions.get_mut().0.push(Action::BroadcastText { text }, alloc);
+                    text.get_mut().0.push_str(r#"","status":0}"#);
+                    self.actions.get_mut().0.push(Action::BroadcastText { text });
                     changed = true;
                 }
             }
@@ -709,7 +710,7 @@ impl<'a, R: Ring> Pump<'a, R> {
             let since = *self.idle_since.get_or_insert(self.now);
             if !self.stopped && self.now.saturating_sub(since) >= self.config.idle_expiry {
                 self.stopped = true;
-                self.actions.get_mut().0.push(Action::Stop, alloc);
+                self.actions.get_mut().0.push(Action::Stop);
             }
         }
     }
@@ -720,18 +721,18 @@ fn batch_header(frame: &mut Vec<u8>, id: &str, alloc: Alloc<'_>) {
     let id = id.as_bytes();
     let id = id.get(..usize::from(u16::MAX)).unwrap_or(id);
     let len = u16::try_from(id.len()).unwrap_or(u16::MAX);
-    frame.push(BIN_EVENT_MAGIC, alloc);
-    frame.push(BIN_EVENT_VERSION, alloc);
-    frame.extend_from_slice(&len.to_le_bytes(), alloc);
-    frame.extend_from_slice(id, alloc);
+    frame.push(BIN_EVENT_MAGIC);
+    frame.push(BIN_EVENT_VERSION);
+    frame.extend_from_slice(&len.to_le_bytes());
+    frame.extend_from_slice(id);
     let header = (4 + id.len()).next_multiple_of(8);
-    frame.resize(header, 0, alloc);
+    frame.resize(header, 0);
 }
 
 /// One run as `/api/runs` lists it.
 fn write_run<R: Ring>(out: &mut String, run: &Run<'_, R>, alloc: Alloc<'_>) {
     let stats = run.ring.stats();
-    out.push_str(r#"{"id":""#, alloc);
+    out.push_str(r#"{"id":""#);
     push_json_text(out, run.id.get().0.as_str(), alloc);
     write_fmt(out, format_args!(r#"","pid":{},"package":""#, run.meta.pid), alloc);
     push_json_text(out, run.meta.package.as_str(), alloc);
@@ -749,13 +750,13 @@ fn write_run<R: Ring>(out: &mut String, run: &Run<'_, R>, alloc: Alloc<'_>) {
     alloc);
     for (at, (id, name)) in run.meta.slots.get().0.iter().enumerate() {
         if at > 0 {
-            out.push(',', alloc);
+            out.push(',');
         }
         write_fmt(out, format_args!(r#""{id}":""#), alloc);
         push_json_text(out, name.as_str(), alloc);
-        out.push('"', alloc);
+        out.push('"');
     }
-    out.push_str("}}", alloc);
+    out.push_str("}}");
 }
 
 #[cfg(test)]

@@ -17,6 +17,7 @@
 //! `OpVariable` placement, structured merge-before-branch/switch discipline, and full CFG SSA
 //! dominance via [`blaze_lir::cfg::CfgAnalysis`].
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeMap, CompactVec};
 use blaze_own::{Alloc, DropWith, LinearGuard};
 
@@ -2124,21 +2125,21 @@ pub fn emit_spirv(
 
                     let mut sw_ops =
                         LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-                    sw_ops.try_reserve(2 + 3 * arm_slice.len(), alloc).map_err(LowerGpuError::Allocation)?;
-                    sw_ops.push(sc_ssa, alloc);
-                    sw_ops.push(default_lbl, alloc);
+                    sw_ops.try_reserve(2 + 3 * arm_slice.len()).map_err(blaze_own::AllocFailure::from).map_err(LowerGpuError::Allocation)?;
+                    sw_ops.push(sc_ssa);
+                    sw_ops.push(default_lbl);
                     for (arm, &lbl) in arm_slice.iter().zip(arm_lbls.iter()) {
-                        sw_ops.push(u64_low_u32(arm.value), alloc);
+                        sw_ops.push(u64_low_u32(arm.value));
                         if sc_ty.byte_width() == 8 {
-                            sw_ops.push(u64_high_u32(arm.value), alloc);
+                            sw_ops.push(u64_high_u32(arm.value));
                         }
-                        sw_ops.push(lbl, alloc);
+                        sw_ops.push(lbl);
                     }
                     emit_inst(ctx.sec_body, OP_SELECTION_MERGE, &[merge_lbl, 0], alloc)?;
                     let wc = instruction_words(sw_ops.len())?;
-                    ctx.sec_body.try_reserve(usize::from(wc), alloc).map_err(LowerGpuError::Allocation)?;
-                    ctx.sec_body.push((u32::from(wc) << 16) | u32::from(OP_SWITCH), alloc);
-                    ctx.sec_body.extend_from_slice(sw_ops.as_slice(), alloc);
+                    ctx.sec_body.try_reserve(usize::from(wc)).map_err(blaze_own::AllocFailure::from).map_err(LowerGpuError::Allocation)?;
+                    ctx.sec_body.push((u32::from(wc) << 16) | u32::from(OP_SWITCH));
+                    ctx.sec_body.extend_from_slice(sw_ops.as_slice());
 
                     if arm_slice.is_empty() {
                         emit_inst(ctx.sec_body, OP_LABEL, &[default_lbl], alloc)?;
@@ -2573,9 +2574,9 @@ fn emit_inst<const N: usize>(
 ) -> Result<(), LowerGpuError> {
     const { assert!(N <= 8) };
     let wc = usize_to_u32_sat(1 + N);
-    out.try_reserve(1 + N, alloc).map_err(LowerGpuError::Allocation)?;
-    out.push((wc << 16) | u32::from(opcode), alloc);
-    out.extend_from_slice(operands, alloc);
+    out.try_reserve(1 + N).map_err(blaze_own::AllocFailure::from).map_err(LowerGpuError::Allocation)?;
+    out.push((wc << 16) | u32::from(opcode));
+    out.extend_from_slice(operands);
     Ok(())
 }
 
@@ -2609,9 +2610,9 @@ fn emit_inst_str(
             what: "SPIR-V: embedded NUL in instruction string",
         });
     }
-    out.try_reserve(usize::from(wc), alloc).map_err(LowerGpuError::Allocation)?;
-    out.push((u32::from(wc) << 16) | u32::from(opcode), alloc);
-    out.extend_from_slice(prefix, alloc);
+    out.try_reserve(usize::from(wc)).map_err(blaze_own::AllocFailure::from).map_err(LowerGpuError::Allocation)?;
+    out.push((u32::from(wc) << 16) | u32::from(opcode));
+    out.extend_from_slice(prefix);
     for w in 0..str_words {
         let mut word = 0u32;
         for b in 0..4 {
@@ -2619,9 +2620,9 @@ fn emit_inst_str(
             let byte = bytes.get(idx).copied().unwrap_or(0);
             word |= u32::from(byte) << (b * 8);
         }
-        out.push(word, alloc);
+        out.push(word);
     }
-    out.extend_from_slice(suffix, alloc);
+    out.extend_from_slice(suffix);
     Ok(())
 }
 
@@ -3453,7 +3454,8 @@ pub fn validate_spirv(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use blaze_own::cap::StringCompat;
+use super::*;
     use crate::gpu::{EffectMask, NumericPolicy, RegionKind, SwitchArm, Uniformity};
     use crate::verify_module;
     use blaze_own::{Erased, testing::{Counting, TestHeap}};
@@ -3464,7 +3466,7 @@ mod tests {
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
             let mut words = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-            words.extend_from_slice(&[SPIRV_MAGIC, SPIRV_VERSION_1_6, 0, 9, 0], alloc);
+            words.extend_from_slice(&[SPIRV_MAGIC, SPIRV_VERSION_1_6, 0, 9, 0]);
             emit_inst_str(&mut words, OP_EXTENSION, &[], "abcé", &[], alloc)?;
             assert!(validate_spirv(words.as_slice(), alloc).is_ok());
             for malformed in [0x0000_00c3, 0x0061_0062, 0x6161_6161] {
@@ -3525,7 +3527,7 @@ mod tests {
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
             let mut words = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-            words.extend_from_slice(&[SPIRV_MAGIC, SPIRV_VERSION_1_6, 0, 8, 0], alloc);
+            words.extend_from_slice(&[SPIRV_MAGIC, SPIRV_VERSION_1_6, 0, 8, 0]);
             emit_inst(&mut words, OP_TYPE_INT, &[1, 32], alloc)?;
             assert!(matches!(
                 validate_spirv(words.as_slice(), alloc),

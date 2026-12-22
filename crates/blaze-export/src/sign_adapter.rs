@@ -1,5 +1,6 @@
 //! Mach-O signing with exporter storage, parallel execution and patch spans.
 
+use blaze_own::cap::VecCompat;
 pub use crate::sign_core::{
     BLOB_HEADER, CODE_DIRECTORY, DIRECTORY_HEADER, HASH, PAGE, SUPER_BLOB, VERSION, len, page_digest,
 };

@@ -8,6 +8,7 @@
 //! [`Bump`](blaze_own::Bump) handle, and handed back as a slice of the arena, so they are the
 //! bytes the allocator-carrying builder wrote.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::hash::BuildHasher;
 use core::mem::size_of_val;
@@ -132,13 +133,13 @@ fn append_column<T: Copy>(
             .ok_or(BuildError::TooLarge { what: "token column length" })?;
         let doubled = capacity.saturating_mul(2).min(crate::form::at(u32::MAX));
         let mut next = LinearGuard::new(
-            CompactVec::with_capacity(required.max(doubled), alloc),
+            CompactVec::with_capacity(required.max(doubled)),
             |v: CompactVec<T>| v.drop_in_bump(),
         );
-        next.extend_from_slice(column.as_slice(), alloc);
+        next.extend_from_slice(column.as_slice());
         replace_linear(column, LinearGuard::dismiss(next)).drop_in_bump();
     }
-    column.extend_from_slice(values, alloc);
+    column.extend_from_slice(values);
     Ok(())
 }
 

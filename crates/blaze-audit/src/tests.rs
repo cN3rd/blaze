@@ -534,7 +534,7 @@ impl Index for NoYanks {
             "bar" => "{\"name\":\"bar\",\"vers\":\"0.3.1\",\"yanked\":true}\n",
             _ => return false,
         };
-        out.extend_from_slice(line.as_bytes(), alloc);
+        out.extend_from_slice(line.as_bytes());
         true
     }
 }
@@ -624,8 +624,7 @@ fn registry_checksum_conflicts_and_yanks_are_independent() {
                 r#"{{"name":"foo","vers":"1.2.0+a","cksum":"{SUM}","yanked":true}}
 {{"name":"foo","vers":"1.2.0+b","cksum":"{}"}}
 {{"name":"foo","vers":"1.2.0+c","cksum":null,"yanked":true}}"#, "A".repeat(64)
-            ).as_bytes(),
-            alloc);
+            ).as_bytes());
             true
         }
     }

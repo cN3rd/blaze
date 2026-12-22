@@ -149,7 +149,7 @@ impl TaskKind<'static> for Model<'_> {
                 }
                 continue;
             }
-            { let alloc = alloc().local(); placed.push((*read, *digest), alloc) };
+            { let alloc = alloc().local(); placed.push((*read, *digest)) };
         }
         if let Err(refusal) = src.placed(&placed) {
             return Ran::Failed(refusal);
@@ -788,7 +788,7 @@ fn refused_tick_leaves_no_partial_actions() {
     let fail = blaze_own::testing::FailAt::never(alloc());
     let erased = blaze_own::Erased::new(&fail);
     let cap = erased.handle();
-    let mut actions = guard_column({ let alloc = cap; CapVec::with_capacity(1, alloc) }, cap);
+    let mut actions = guard_column({ let alloc = cap; CapVec::with_capacity(1) }, cap);
     fail.fail_at(fail.seen());
     let result = { let alloc = cap; ready.step(Time(0), Event::Start, &mut actions, alloc) };
     assert!(matches!(result, Err(Error::Engine(_))));

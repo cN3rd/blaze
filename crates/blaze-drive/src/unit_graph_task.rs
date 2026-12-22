@@ -16,6 +16,7 @@
 //! changes no resolution gives byte-equal bytes, so every task keyed by the record's digest is
 //! cut off early.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_id::ContentId;

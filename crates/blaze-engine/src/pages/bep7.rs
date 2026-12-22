@@ -121,10 +121,10 @@ pub(super) fn put_varint(out: &mut Vec<u8>, mut v: u32, alloc: Alloc<'_>) {
     loop {
         let [low, ..] = v.to_le_bytes();
         if v < 0x80 {
-            out.push(low, alloc);
+            out.push(low);
             return;
         }
-        out.push(low | 0x80, alloc);
+        out.push(low | 0x80);
         v >>= 7;
     }
 }
@@ -276,7 +276,7 @@ impl<'r, 't, 's> DictBuilder<'r, 't, 's> {
         let key = NameKey(name);
         if self.name_map.get(&key).is_none() {
             self.name_map.insert(key, 0);
-            self.names.push(name, alloc);
+            self.names.push(name);
         }
     }
 
@@ -288,7 +288,7 @@ impl<'r, 't, 's> DictBuilder<'r, 't, 's> {
         self.add_name(cell.of, alloc);
         if self.cell_map.get(&cell).is_none() {
             self.cell_map.insert(cell, 0);
-            self.cells.push(cell, alloc);
+            self.cells.push(cell);
         }
     }
 
@@ -297,7 +297,7 @@ impl<'r, 't, 's> DictBuilder<'r, 't, 's> {
         let key = IdKey(id);
         if self.id_map.get(&key).is_none() {
             self.id_map.insert(key, 0);
-            self.ids.push(id, alloc);
+            self.ids.push(id);
         }
     }
 
@@ -694,7 +694,7 @@ fn pre_encode_compact_row(
     };
     let (v_start, v_end, b_start, b_count) = if !has_any_bloom {
         u32_buf.clear();
-        u32_buf.try_reserve(row.reads.len(), alloc).map_err(|why| EntryError::Allocation("row read", why))?;
+        u32_buf.try_reserve(row.reads.len()).map_err(|why| EntryError::Allocation("row read", why.into()))?;
         let mut sorted = true;
         let mut prev = 0u32;
         for (i, &(cid, _)) in row.reads.iter().enumerate() {
@@ -703,7 +703,7 @@ fn pre_encode_compact_row(
                 sorted = false;
             }
             prev = cno;
-            u32_buf.push(cno, alloc);
+            u32_buf.push(cno);
         }
         if !sorted {
             u32_buf.sort_unstable();
@@ -712,7 +712,7 @@ fn pre_encode_compact_row(
         (vs, ve, 0usize, 0u16)
     } else {
         pair_buf.clear();
-        pair_buf.try_reserve(row.reads.len(), alloc).map_err(|why| EntryError::Allocation("row bloom", why))?;
+        pair_buf.try_reserve(row.reads.len()).map_err(|why| EntryError::Allocation("row bloom", why.into()))?;
         let mut bc = 0usize;
         let mut sorted = true;
         let mut prev = 0u32;
@@ -732,7 +732,7 @@ fn pre_encode_compact_row(
             if b.is_some() {
                 bc = bc.saturating_add(1);
             }
-            pair_buf.push((cno, b), alloc);
+            pair_buf.push((cno, b));
         }
         if !sorted {
             pair_buf.sort_unstable_by_key(|&(cno, _)| cno);
@@ -748,8 +748,8 @@ fn pre_encode_compact_row(
                     break;
                 }
                 if let Some(bloom) = b {
-                    bloom_arena.extend_from_slice(&idx.to_le_bytes(), alloc);
-                    bloom_arena.extend_from_slice(&bloom.0.to_le_bytes(), alloc);
+                    bloom_arena.extend_from_slice(&idx.to_le_bytes());
+                    bloom_arena.extend_from_slice(&bloom.0.to_le_bytes());
                     emitted += 1;
                 }
             }
@@ -784,7 +784,7 @@ fn pre_encode_compact_readers_names(
     let (v_start, v_end, rflags, b_start, b_end) = match blooms {
         None => {
             u32_buf.clear();
-            u32_buf.try_reserve(count, alloc).map_err(|why| EntryError::Allocation("reader ID", why))?;
+            u32_buf.try_reserve(count).map_err(|why| EntryError::Allocation("reader ID", why.into()))?;
             let mut sorted = true;
             let mut prev = 0u32;
             for (i, &name) in names.iter().enumerate() {
@@ -793,7 +793,7 @@ fn pre_encode_compact_readers_names(
                     sorted = false;
                 }
                 prev = tid;
-                u32_buf.push(tid, alloc);
+                u32_buf.push(tid);
             }
             if !sorted {
                 u32_buf.sort_unstable();
@@ -803,7 +803,7 @@ fn pre_encode_compact_readers_names(
         }
         Some(bs) => {
             pair_buf.clear();
-            pair_buf.try_reserve(count, alloc).map_err(|why| EntryError::Allocation("reader bloom", why))?;
+            pair_buf.try_reserve(count).map_err(|why| EntryError::Allocation("reader bloom", why.into()))?;
             let mut non_all = 0usize;
             let mut sorted = true;
             let mut prev = 0u32;
@@ -820,7 +820,7 @@ fn pre_encode_compact_readers_names(
                 } else {
                     None
                 };
-                pair_buf.push((tid, opt), alloc);
+                pair_buf.push((tid, opt));
             }
             if !sorted {
                 pair_buf.sort_unstable_by_key(|&(tid, _)| tid);
@@ -829,17 +829,17 @@ fn pre_encode_compact_readers_names(
             let (rflags, _) = readers_bloom_layout(count, non_all);
             let bs_off = bloom_arena.len();
             if rflags == READER_FLAG_SPARSE_BLOOMS {
-                bloom_arena.extend_from_slice(&sat_u32(non_all).to_le_bytes(), alloc);
+                bloom_arena.extend_from_slice(&sat_u32(non_all).to_le_bytes());
                 for (i, &(_, b_opt)) in pair_buf.iter().enumerate() {
                     if let Some(b) = b_opt {
-                        bloom_arena.extend_from_slice(&sat_u32(i).to_le_bytes(), alloc);
-                        bloom_arena.extend_from_slice(&b.0.to_le_bytes(), alloc);
+                        bloom_arena.extend_from_slice(&sat_u32(i).to_le_bytes());
+                        bloom_arena.extend_from_slice(&b.0.to_le_bytes());
                     }
                 }
             } else if rflags == READER_FLAG_BLOOMS {
                 for &(_, b_opt) in pair_buf.iter() {
                     let b = b_opt.unwrap_or(ModBloom::ALL);
-                    bloom_arena.extend_from_slice(&b.0.to_le_bytes(), alloc);
+                    bloom_arena.extend_from_slice(&b.0.to_le_bytes());
                 }
             }
             (vs, ve, rflags, bs_off, bloom_arena.len())
@@ -876,16 +876,16 @@ fn pre_encode_compact_readers_ids(
             let (rf, _) = readers_bloom_layout(count, non_all);
             let bs_off = bloom_arena.len();
             if rf == READER_FLAG_SPARSE_BLOOMS {
-                bloom_arena.extend_from_slice(&sat_u32(non_all).to_le_bytes(), alloc);
+                bloom_arena.extend_from_slice(&sat_u32(non_all).to_le_bytes());
                 for (i, &b) in bs.iter().enumerate() {
                     if b != ModBloom::ALL {
-                        bloom_arena.extend_from_slice(&sat_u32(i).to_le_bytes(), alloc);
-                        bloom_arena.extend_from_slice(&b.0.to_le_bytes(), alloc);
+                        bloom_arena.extend_from_slice(&sat_u32(i).to_le_bytes());
+                        bloom_arena.extend_from_slice(&b.0.to_le_bytes());
                     }
                 }
             } else if rf == READER_FLAG_BLOOMS {
                 for &b in bs.iter() {
-                    bloom_arena.extend_from_slice(&b.0.to_le_bytes(), alloc);
+                    bloom_arena.extend_from_slice(&b.0.to_le_bytes());
                 }
             }
             (rf, bs_off, bloom_arena.len())
@@ -1165,11 +1165,11 @@ fn write_entry_v8(
             put_u32(out, members.len() / FILE_MEMBER)?;
             if dicts.is_task_table() {
                 let mut rows = guard_column(
-                    Vec::try_with_capacity(members.len() / FILE_MEMBER, alloc).map_err(|why| EntryError::Allocation("file member", why))?,
+                    Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(members.len() / FILE_MEMBER)).map_err(|why| EntryError::Allocation("file member", why.into()))?,
                     alloc,
                 );
                 for m in members.chunks_exact(FILE_MEMBER) {
-                    rows.push((dicts.name_idx(view::name(m).ok_or("file member name")?)?, m), alloc);
+                    rows.push((dicts.name_idx(view::name(m).ok_or("file member name")?)?, m));
                 }
                 rows.sort_unstable_by_key(|&(tid, _)| tid);
                 for &(tid, m) in rows.iter() {
@@ -1737,15 +1737,15 @@ pub(super) fn write_flat_file_member_from_v7(
         let phase = m.get(9..12).ok_or(raw_id)?;
         let source = dicts.get_id(view::word(m.get(12..).ok_or(raw_id)?)).ok_or(raw_id)?;
         super::put_flat_name(out, member_name, alloc);
-        out.push(standing, alloc);
-        out.extend_from_slice(&key.0, alloc);
-        out.extend_from_slice(phase, alloc);
-        out.extend_from_slice(&source.0, alloc);
+        out.push(standing);
+        out.extend_from_slice(&key.0);
+        out.extend_from_slice(phase);
+        out.extend_from_slice(&source.0);
         Ok(true)
     } else if standing == 0 {
         super::put_flat_name(out, member_name, alloc);
-        out.push(standing, alloc);
-        out.extend_from_slice(&[0u8; ID + 3 + ID], alloc);
+        out.push(standing);
+        out.extend_from_slice(&[0u8; ID + 3 + ID]);
         Ok(false)
     } else {
         Err(raw_id)
@@ -1798,11 +1798,11 @@ pub(super) fn encode_page_from_sources<'a>(
     let mut u32_buf = guarded_column(0, alloc);
     let mut pair_buf = guarded_column(0, alloc);
     let mut lengths = guard_column(
-        Vec::try_with_capacity(entries, alloc).map_err(|why| PagesError::allocation(index, "page length", why))?,
+        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(entries)).map_err(|why| PagesError::allocation(index, "page length", why.into()))?,
         alloc,
     );
     let mut pre_encoded = guard_column(
-        Vec::try_with_capacity(entries, alloc).map_err(|why| PagesError::allocation(index, "page entry", why))?,
+        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(entries)).map_err(|why| PagesError::allocation(index, "page entry", why.into()))?,
         alloc,
     );
     let mut body_len = 0usize;
@@ -1825,8 +1825,8 @@ pub(super) fn encode_page_from_sources<'a>(
                 &mut pair_buf,
                 alloc,
             ).map_err(|why| why.at(index))?;
-            lengths.push(len, alloc);
-            pre_encoded.push(pre, alloc);
+            lengths.push(len);
+            pre_encoded.push(pre);
             body_len = body_len.checked_add(len).ok_or_else(|| invalid("page body size"))?;
         }
     }
@@ -1848,7 +1848,7 @@ pub(super) fn encode_page_from_sources<'a>(
     let record_count = *counts.get(RECORDS).ok_or_else(|| invalid("record section"))?;
     let mut records = PageMetadata::empty(out_alloc);
     { let alloc = out_alloc.local();
-        records.rows.try_reserve_exact(record_count, alloc).map_err(|why| PagesError::allocation(index, "record", why))?;
+        records.rows.try_reserve_exact(record_count).map_err(|why| PagesError::allocation(index, "record", why.into()))?;
     }
     let mut prepared = pre_encoded.iter().copied();
     for (section, items) in sections.iter().enumerate() {
@@ -1866,7 +1866,7 @@ pub(super) fn encode_page_from_sources<'a>(
                 &mut page,
                 alloc,
             ).map_err(|why| why.at(index))? {
-                { let alloc = out_alloc.local(); records.rows.push(rec, alloc) };
+                { let alloc = out_alloc.local(); records.rows.push(rec) };
             }
         }
     }

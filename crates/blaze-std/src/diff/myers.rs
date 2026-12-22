@@ -5,6 +5,7 @@
 //! divide step via an explicit worklist stack (zero recursion, zero stack overflow risk, zero
 //! panicking indexes).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard, Vec, cap};
@@ -48,11 +49,11 @@ pub(crate) fn diff_myers<T: Eq, A: Allocator + Copy>(
             let scratch = Erased::new(alloc);
             let grant = scratch.handle();
             let mut vf = LinearGuard::new(
-                { cap::Vec::try_from_elem(0isize, scratch_len, grant) }.map_err(DiffError::Alloc)?,
+                { Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(0isize, scratch_len))) }.map_err(DiffError::Alloc)?,
                 move |v| v.drop_with(grant),
             );
             let mut vb = LinearGuard::new(
-                { cap::Vec::try_from_elem(0isize, scratch_len, grant) }.map_err(DiffError::Alloc)?,
+                { Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(0isize, scratch_len))) }.map_err(DiffError::Alloc)?,
                 move |v| v.drop_with(grant),
             );
 
@@ -118,7 +119,7 @@ pub(crate) fn edit_distance_myers<T: Eq, A: Allocator + Copy>(
     let scratch = Erased::new(alloc);
     let grant = scratch.handle();
     let mut v = LinearGuard::new(
-        { cap::Vec::try_from_elem(0isize, v_len, grant) }.map_err(DiffError::Alloc)?,
+        { Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(0isize, v_len))) }.map_err(DiffError::Alloc)?,
         move |v| v.drop_with(grant),
     );
 

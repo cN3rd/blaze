@@ -38,6 +38,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_id::ContentId;
 use blaze_own::LinearGuard;
 use blaze_own::{SharedAlloc, VecDeque, cap::Vec as CapVec};
@@ -257,16 +258,16 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
         relay.jobs.try_reserve(opts.workers)
             .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "jobs", cause }))?;
         { let alloc = a.local();
-            relay.actions.try_reserve_exact(opts.children.min(opts.asks).max(2), alloc)
-                .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "actions", cause }))?;
-            relay.askers.try_reserve_exact(opts.children, alloc)
-                .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "askers", cause }))?;
+            relay.actions.try_reserve_exact(opts.children.min(opts.asks).max(2))
+                .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "actions", cause: cause.into() }))?;
+            relay.askers.try_reserve_exact(opts.children)
+                .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "askers", cause: cause.into() }))?;
             for _ in 0..opts.children {
-                relay.askers.push(Asker { end: End::Live, asked: None, got: None }, alloc);
+                relay.askers.push(Asker { end: End::Live, asked: None, got: None });
             }
-            relay.building.try_reserve_exact(opts.workers, alloc)
-                .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "building", cause }))?;
-            relay.building.resize(opts.workers, None, alloc);
+            relay.building.try_reserve_exact(opts.workers)
+                .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "building", cause: cause.into() }))?;
+            relay.building.resize(opts.workers, None);
         };
         for worker in 0..opts.workers {
             relay.feed(now, Event::Free(Worker(worker)))?;

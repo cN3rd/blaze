@@ -11,6 +11,7 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::cap;
@@ -372,11 +373,11 @@ fn compute_hot_first_rpo<'a, A: Allocator + Copy>(
     let blocks = cfg.blocks;
     let mut visited = super::scratch_filled(blocks, false, wave_alloc);
     let mut post = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks, alloc) },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks) },
         move |v: blaze_own::cap::Vec<usize>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut stack = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks, alloc) },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks) },
         move |v: blaze_own::cap::Vec<(usize, usize, bool)>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut rpo = super::scratch_vec(blocks, wave_alloc);
@@ -390,20 +391,20 @@ fn compute_hot_first_rpo<'a, A: Allocator + Copy>(
         // Each frame resumes its reverse edge scan after the child finishes.
         // A pending sibling may itself be reachable through that child.
         let end = cfg.succs(u32_of(root)).len();
-        { let alloc = wave_alloc; stack.push((root, end, true), alloc) };
+        { let alloc = wave_alloc; stack.push((root, end, true)) };
         while let Some((b, end, cold_pass)) = stack.pop() {
             let succs = cfg.succs(u32_of(b));
             if let Some((&s, rest)) = succs.get(..end).and_then(|row| row.split_last()) {
-                { let alloc = wave_alloc; stack.push((b, rest.len(), cold_pass), alloc) };
+                { let alloc = wave_alloc; stack.push((b, rest.len(), cold_pass)) };
                 let si = to_idx(s);
                 if !at(&visited, si, true) && at(is_cold, si, false) == cold_pass {
                     set_at(&mut visited, si, true);
-                    { let alloc = wave_alloc; stack.push((si, cfg.succs(s).len(), true), alloc) };
+                    { let alloc = wave_alloc; stack.push((si, cfg.succs(s).len(), true)) };
                 }
             } else if cold_pass {
-                { let alloc = wave_alloc; stack.push((b, succs.len(), false), alloc) };
+                { let alloc = wave_alloc; stack.push((b, succs.len(), false)) };
             } else {
-                { let alloc = wave_alloc; post.push(b, alloc) };
+                { let alloc = wave_alloc; post.push(b) };
             }
         }
         for &b in post.iter().rev() {
@@ -433,11 +434,11 @@ pub fn reorder_blocks_rpo<A: Allocator + Copy>(
     let cfg = CfgAnalysis::build(&view, alloc);
     let mut is_cold = super::scratch_filled(blocks, false, wave_alloc);
     let mut identity = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks, alloc) },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks) },
         move |v: blaze_own::cap::Vec<usize>| { let alloc = wave_alloc; v.free(alloc) },
     );
     for b in 0..blocks {
-        { let alloc = wave_alloc; identity.push(b, alloc) };
+        { let alloc = wave_alloc; identity.push(b) };
         let blk = Block(u32_of(b));
         if b > 0 && view.block_kind(blk) != BlockKind::Normal {
             set_at(&mut is_cold, b, true);

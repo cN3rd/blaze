@@ -8,6 +8,7 @@
 //!   invariant both pre-RA (SSA) and post-RA.
 //! - Instruction metadata ([`MNote`]) stays attached through allocation for final encoding.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::ops::Range;
 
@@ -1531,9 +1532,9 @@ impl<'a> MFunc<'a> {
     pub fn copy_metadata_from(&mut self, src: &MFunc<'_>) {
         self.build_limit_exceeded |= src.build_limit_exceeded;
         { let alloc = self.metadata.alloc;
-            self.metadata.notes.extend_from_slice(src.notes(), alloc);
-            self.metadata.vreg_class.extend_from_slice(src.vreg_class(), alloc);
-            self.copy_pairs.extend_from_slice(src.copy_pairs.as_slice(), alloc);
+            self.metadata.notes.extend_from_slice(src.notes());
+            self.metadata.vreg_class.extend_from_slice(src.vreg_class());
+            self.copy_pairs.extend_from_slice(src.copy_pairs.as_slice());
         }
     }
 
@@ -1543,7 +1544,7 @@ impl<'a> MFunc<'a> {
             self.build_limit_exceeded = true;
             return;
         }
-        { let alloc = self.metadata.alloc; self.metadata.notes.push(note, alloc); }
+        { let alloc = self.metadata.alloc; self.metadata.notes.push(note); }
     }
 
     /// Declared ABI result registers, excluding callee-saved live-outs.
@@ -1600,17 +1601,17 @@ impl<'a> MFunc<'a> {
             entry_live_phys: 0,
         };
         { let alloc = func.allocator();
-            func.ops.reserve_exact(inst_cap, alloc);
-            func.flags.reserve_exact(inst_cap, alloc);
-            func.vflag_def.reserve_exact(inst_cap, alloc);
-            func.vflag_use.reserve_exact(inst_cap, alloc);
-            func.note_idx.reserve_exact(inst_cap, alloc);
-            func.block_insts.reserve_exact(block_cap, alloc);
-            func.block_order.reserve_exact(block_cap, alloc);
-            func.block_align16.reserve_exact(block_cap, alloc);
-            func.metadata.notes.reserve_exact(note_cap, alloc);
-            func.metadata.vreg_class.reserve_exact(vreg_cap, alloc);
-            func.copy_pairs.reserve_exact(copy_pair_cap, alloc);
+            func.ops.reserve_exact(inst_cap);
+            func.flags.reserve_exact(inst_cap);
+            func.vflag_def.reserve_exact(inst_cap);
+            func.vflag_use.reserve_exact(inst_cap);
+            func.note_idx.reserve_exact(inst_cap);
+            func.block_insts.reserve_exact(block_cap);
+            func.block_order.reserve_exact(block_cap);
+            func.block_align16.reserve_exact(block_cap);
+            func.metadata.notes.reserve_exact(note_cap);
+            func.metadata.vreg_class.reserve_exact(vreg_cap);
+            func.copy_pairs.reserve_exact(copy_pair_cap);
         }
         func
     }
@@ -1676,7 +1677,7 @@ impl<'a> MFunc<'a> {
             self.build_limit_exceeded = true;
             return VReg(u32::MAX);
         };
-        { let alloc = self.metadata.alloc; self.metadata.vreg_class.push(class, alloc); }
+        { let alloc = self.metadata.alloc; self.metadata.vreg_class.push(class); }
         VReg(id)
     }
 
@@ -1688,8 +1689,8 @@ impl<'a> MFunc<'a> {
             return MBlock(u32::MAX);
         };
         { let alloc = self.allocator();
-            self.block_insts.push((0, 0), alloc);
-            self.block_align16.push(align16, alloc);
+            self.block_insts.push((0, 0));
+            self.block_align16.push(align16);
         }
         MBlock(id)
     }
@@ -1704,7 +1705,7 @@ impl<'a> MFunc<'a> {
         if let Some(slot) = self.block_insts.get_mut(to_idx(block.0)) {
             *slot = (cur, cur);
         }
-        { let alloc = self.allocator(); self.block_order.push(block, alloc); }
+        { let alloc = self.allocator(); self.block_order.push(block); }
     }
 
     /// Closes `block` at the current instruction cursor.
@@ -1732,11 +1733,11 @@ impl<'a> MFunc<'a> {
     pub fn try_push_inst(&mut self, op: MOp, flags: MInstFlags) -> Option<MInst> {
         let idx = u32_of(self.ops.len()).filter(|&idx| idx != u32::MAX)?;
         { let alloc = self.allocator();
-            self.ops.push(op, alloc);
-            self.flags.push(flags, alloc);
-            self.vflag_def.push(NO_VFLAG, alloc);
-            self.vflag_use.push(NO_VFLAG, alloc);
-            self.note_idx.push(NO_NOTE, alloc);
+            self.ops.push(op);
+            self.flags.push(flags);
+            self.vflag_def.push(NO_VFLAG);
+            self.vflag_use.push(NO_VFLAG);
+            self.note_idx.push(NO_NOTE);
         }
         Some(MInst(idx))
     }
@@ -1768,7 +1769,7 @@ impl<'a> MFunc<'a> {
             self.build_limit_exceeded = true;
             return;
         };
-        { let alloc = self.metadata.alloc; self.metadata.notes.push(MNote { kind, next }, alloc); }
+        { let alloc = self.metadata.alloc; self.metadata.notes.push(MNote { kind, next }); }
         *head = idx;
     }
 
@@ -1790,7 +1791,7 @@ impl<'a> MFunc<'a> {
         let Ok(len) = u16::try_from(pairs.len()) else { return None };
         start.checked_add(u32::from(len))?;
         let inst = self.try_push_inst(MOp::ParallelCopy { start, len }, flags)?;
-        { let alloc = self.allocator(); self.copy_pairs.extend_from_slice(pairs, alloc); }
+        { let alloc = self.allocator(); self.copy_pairs.extend_from_slice(pairs); }
         Some(inst)
     }
 
@@ -1859,10 +1860,10 @@ impl<'a> MFunc<'a> {
 
         { let alloc = self.allocator();
             // Pass 1: build `block_succs_off` / `block_succs_data` and count predecessors.
-            self.block_succs_off.reserve(num_blocks + 1, alloc);
-            self.block_succs_data.reserve(num_blocks.saturating_mul(2), alloc);
+            self.block_succs_off.reserve(num_blocks + 1);
+            self.block_succs_data.reserve(num_blocks.saturating_mul(2));
             for b in 0..num_blocks {
-                self.block_succs_off.push(u32_of(self.block_succs_data.len()).unwrap_or(u32::MAX), alloc);
+                self.block_succs_off.push(u32_of(self.block_succs_data.len()).unwrap_or(u32::MAX));
                 let b_stamp = u32_of(b).unwrap_or(u32::MAX);
                 let (start, end) = self.block_insts.get(b).copied().unwrap_or((0, 0));
                 let s = to_idx(start);
@@ -1876,7 +1877,7 @@ impl<'a> MFunc<'a> {
                             let t_idx = to_idx(target.0);
                             if let Some(stamp_slot) = seen_stamp.get_mut(t_idx).filter(|stamp| **stamp != b_stamp) {
                                 *stamp_slot = b_stamp;
-                                self.block_succs_data.push(target, alloc);
+                                self.block_succs_data.push(target);
                                 if let Some(c) = pred_cursor.get_mut(t_idx) {
                                     *c = c.saturating_add(1);
                                 }
@@ -1894,7 +1895,7 @@ impl<'a> MFunc<'a> {
                         let ft_idx = to_idx(ft);
                         if let Some(stamp_slot) = seen_stamp.get_mut(ft_idx).filter(|stamp| **stamp != b_stamp) {
                             *stamp_slot = b_stamp;
-                            self.block_succs_data.push(ft_blk, alloc);
+                            self.block_succs_data.push(ft_blk);
                             if let Some(c) = pred_cursor.get_mut(ft_idx) {
                                 *c = c.saturating_add(1);
                             }
@@ -1902,23 +1903,23 @@ impl<'a> MFunc<'a> {
                     }
                 }
             }
-            self.block_succs_off.push(u32_of(self.block_succs_data.len()).unwrap_or(u32::MAX), alloc);
+            self.block_succs_off.push(u32_of(self.block_succs_data.len()).unwrap_or(u32::MAX));
 
             // Pass 2: prefix-sum `pred_cursor` in place into `block_preds_off` and fill `block_preds_data`.
-            self.block_preds_off.reserve(num_blocks + 1, alloc);
+            self.block_preds_off.reserve(num_blocks + 1);
             let mut total: u32 = 0;
             for slot in pred_cursor.iter_mut() {
                 let c = *slot;
-                self.block_preds_off.push(total, alloc);
+                self.block_preds_off.push(total);
                 *slot = total;
                 total = total.saturating_add(c);
             }
-            self.block_preds_off.push(total, alloc);
+            self.block_preds_off.push(total);
 
             let total_usize = to_idx(total);
-            self.block_preds_data.reserve(total_usize, alloc);
+            self.block_preds_data.reserve(total_usize);
             for _ in 0..total_usize {
-                self.block_preds_data.push(MBlock(0), alloc);
+                self.block_preds_data.push(MBlock(0));
             }
         }
         for b in 0..num_blocks {
@@ -2062,7 +2063,7 @@ pub fn mverify(func: &MFunc<'_>) -> Result<(), MVerifyError> {
     } else {
         let words = ceil_usize(n_blocks, 64);
         large = { let alloc = func.metadata.alloc;
-            crate::scratch_vec(cap::Vec::from_elem(0u64, words, alloc), alloc)
+            crate::scratch_vec(cap::Vec::from_iter(core::iter::repeat_n(0u64, words)), alloc)
         };
         large.as_mut_slice()
     };
@@ -3079,8 +3080,8 @@ mod tests {
     fn rejects_nonzero_predecessor_prefix() {
         let mut func = single_block();
         { let alloc = func.allocator();
-            func.block_preds_off.extend_from_slice(&[1, 1], alloc);
-            func.block_preds_data.push(MBlock(1), alloc);
+            func.block_preds_off.extend_from_slice(&[1, 1]);
+            func.block_preds_data.push(MBlock(1));
         }
         assert_eq!(mverify(&func), Err(MVerifyError::InvalidCfgCsr { block: MBlock(0) }));
     }
@@ -3089,8 +3090,8 @@ mod tests {
     fn rejects_nonzero_successor_prefix() {
         let mut func = single_block();
         { let alloc = func.allocator();
-            func.block_succs_off.extend_from_slice(&[1, 1], alloc);
-            func.block_succs_data.push(MBlock(1), alloc);
+            func.block_succs_off.extend_from_slice(&[1, 1]);
+            func.block_succs_data.push(MBlock(1));
         }
         assert_eq!(mverify(&func), Err(MVerifyError::InvalidCfgCsr { block: MBlock(0) }));
     }

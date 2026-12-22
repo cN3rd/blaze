@@ -9,6 +9,7 @@
 //! `test offer_tests::the_oracle_catches_an_offer_over_the_total ... ok` with stderr
 //! "plant IgnoreTotal: caught at case k of 512".
 
+use blaze_own::cap::VecCompat;
 use std::collections::VecDeque as StdDeque;
 
 use blaze_own::Alloc;
@@ -51,7 +52,7 @@ impl Graph for Nodes {
         if self.reversed {
             out.extend_from_iter(edges.iter().rev().copied(), alloc);
         } else {
-            out.extend_from_slice(edges, alloc);
+            out.extend_from_slice(edges);
         }
     }
 }

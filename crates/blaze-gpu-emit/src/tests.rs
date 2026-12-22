@@ -6,6 +6,7 @@
 //! - Deterministic `binary_archive_key` sensitivity across device name, content, and target.
 //! - Zero-leak verification under `blaze_own::testing::Counting::assert_empty()` on every test.
 
+use blaze_own::cap::StringCompat;
 use core::fmt;
 
 use crate::gpu::{
@@ -36,7 +37,7 @@ pub(crate) struct Sink<'s, 'a>(pub(crate) &'s mut String, pub(crate) Alloc<'a>);
 
 impl fmt::Write for Sink<'_, '_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        let result = { let alloc = self.1; self.0.try_push_str(text, alloc) };
+        let result = { let alloc = self.1; Ok::<_, blaze_own::AllocFailure>(self.0.push_str(text)) };
         match result {
             Ok(()) => Ok(()),
             Err(_) => Err(fmt::Error),
@@ -480,8 +481,7 @@ fn air_safety_enforces_pod_loop_fuel_and_shared_budget_zero_leaks() -> Result<()
             layout: crate::gpu::CuteLayoutAnnotation::new_2d(1, 256, 256, 1),
             swizzle: None,
             shared_bytes: 1024,
-        }),
-        alloc);
+        }));
         let verified = verify_module(&shared, alloc)
             .unwrap_or_else(|e| panic!("verify shared buffer: {}", e.describe()));
         let policy = GpuSafetyPolicy { max_shared_bytes: 1024, ..GpuSafetyPolicy::default() };
@@ -533,8 +533,7 @@ fn fused_streams_require_writable_sinks_and_fit_their_allocations() -> Result<()
                 layout: CuteLayoutAnnotation::new_2d(1, 4, 4, 1),
                 swizzle: None,
                 shared_bytes: 16,
-            }),
-            alloc);
+            }));
             let pipeline = m.push_node(
                 NodeKind::FusedPipeline {
                     source_buf, rhs_buf: None, len, elem, state, stages: RangeU32::EMPTY,

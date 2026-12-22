@@ -13,6 +13,7 @@
 //! inference (`egraph.rs`), and dominating branch upper-bound analysis (`vectorize.rs`) under
 //! one deterministic, `#![forbid(unsafe_code)]`, sans-IO analysis pass.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{
@@ -1661,11 +1662,11 @@ impl<'c, 'id> CompactCfg<'c, 'id> {
         let blocks = view.blocks();
 
         let mut in_start = LinearGuard::new(
-            { let alloc = scratch_alloc; Vec::from_elem(0u32, blocks + 1, alloc) },
+            { let alloc = scratch_alloc; Vec::from_iter(core::iter::repeat_n(0u32, blocks + 1)) },
             move |v: Vec<_>| { let alloc = scratch_alloc; v.free(alloc) },
         );
         let mut targets_only = LinearGuard::new(
-            { let alloc = scratch_alloc; Vec::from_elem(true, blocks, alloc) },
+            { let alloc = scratch_alloc; Vec::from_iter(core::iter::repeat_n(true, blocks)) },
             move |v: Vec<_>| { let alloc = scratch_alloc; v.free(alloc) },
         );
         set_at(targets_only.as_mut_slice(), 0, false);
@@ -1689,7 +1690,7 @@ impl<'c, 'id> CompactCfg<'c, 'id> {
         build_csr::<InEdge, _>(
             in_start.as_mut_slice(),
             &mut *in_edges,
-            |v, n| { let alloc = scratch_alloc; v.resize(n, dummy, alloc); },
+            |v, n| { let alloc = scratch_alloc; v.resize(n, dummy); },
             |emit| {
                 for &pred in &inner.rpo {
                     each(view, view.terminator(Block(pred)), |item| {
@@ -1713,7 +1714,7 @@ impl<'c, 'id> CompactCfg<'c, 'id> {
 
         let mut dom_preorder = LinearGuard::new(
             if inner.dom_settled && blocks > 0 {
-                { let alloc = scratch_alloc; Vec::from_elem(NONE, inner.rpo.len(), alloc) }
+                { let alloc = scratch_alloc; Vec::from_iter(core::iter::repeat_n(NONE, inner.rpo.len())) }
             } else {
                 Vec::new()
             },
@@ -3272,7 +3273,7 @@ impl<'v, 'a, 'c, 'id> Analyzer<'v, 'a, 'c, 'id> {
                             }
                             let span = (to_u32(assumptions.len()), to_u32(out.len));
                             set_at(self.block_state.assume_spans_mut(), pi, span);
-                            { let alloc = scratch_alloc; assumptions.extend_from_slice(out.entries(), alloc); }
+                            { let alloc = scratch_alloc; assumptions.extend_from_slice(out.entries()); }
                         } else {
                             let offset = to_idx(start);
                             if let Some(entries) = assumptions.get(offset..offset + to_idx(len)) {
@@ -3283,7 +3284,7 @@ impl<'v, 'a, 'c, 'id> Analyzer<'v, 'a, 'c, 'id> {
                         }
                         self.derive_edge_refinements(edge, out, &mut work)
                     };
-                    { let alloc = scratch_alloc; edge_refs_buf.push(er, alloc); }
+                    { let alloc = scratch_alloc; edge_refs_buf.push(er); }
                 }
             }
 
@@ -3391,7 +3392,7 @@ impl<'v, 'a, 'c, 'id> Analyzer<'v, 'a, 'c, 'id> {
                     set_at(ref_stamps, to_idx(entry.val), self.cur_round_id);
                 }
             }
-            { let alloc = scratch_alloc; self.next_entries.extend_from_slice(refs.entries(), alloc); }
+            { let alloc = scratch_alloc; self.next_entries.extend_from_slice(refs.entries()); }
             let rlen = to_u32(refs.entries().len());
             let nrd = if rlen > 0 {
                 b
@@ -3428,7 +3429,7 @@ impl<'v, 'a, 'c, 'id> Analyzer<'v, 'a, 'c, 'id> {
                     let n_params = params.end - params.start;
                     param_acc.clear();
                     for _ in 0..n_params {
-                        { let alloc = scratch_alloc; param_acc.push((ValFact::UNKNOWN_ANY, false), alloc); }
+                        { let alloc = scratch_alloc; param_acc.push((ValFact::UNKNOWN_ANY, false)); }
                     }
                     for (ei, edge) in edges.iter().enumerate() {
                         let er_opt = edge_refs_buf.get(ei).filter(|er| !er.is_empty());
@@ -3817,7 +3818,7 @@ impl<'id> ValueInfo<'id> {
             if analyzer.cur_entries.is_empty() {
                 Vec::new()
             } else {
-                { let alloc = scratch_alloc; Vec::from_elem(0u64, crate::arith::ceil_div_usize(len, 64), alloc) }
+                { let alloc = scratch_alloc; Vec::from_iter(core::iter::repeat_n(0u64, crate::arith::ceil_div_usize(len, 64))) }
             },
             move |v: Vec<_>| { let alloc = scratch_alloc; v.free(alloc) },
         );
@@ -3825,7 +3826,7 @@ impl<'id> ValueInfo<'id> {
             if analyzer.cur_entries.is_empty() {
                 Vec::new()
             } else {
-                { let alloc = scratch_alloc; Vec::from_elem(0u32, len + 1, alloc) }
+                { let alloc = scratch_alloc; Vec::from_iter(core::iter::repeat_n(0u32, len + 1)) }
             },
             move |v: Vec<_>| { let alloc = scratch_alloc; v.free(alloc) },
         );
@@ -3857,7 +3858,7 @@ impl<'id> ValueInfo<'id> {
                 }
             }
             let total_refs = to_idx(at(val_ref_off.as_slice(), len, 0));
-            { let alloc = scratch_alloc; val_ref_entries.resize(total_refs, ValRefEntry::EMPTY, alloc); }
+            { let alloc = scratch_alloc; val_ref_entries.resize(total_refs, ValRefEntry::EMPTY); }
             let mut val_csr = LinearGuard::new(
                 { let alloc = scratch_alloc; Soa::<(u32, u32)>::from_elem((0u32, NONE), len, alloc) },
                 move |s: Soa<(u32, u32)>| { let alloc = scratch_alloc; s.free(alloc) },

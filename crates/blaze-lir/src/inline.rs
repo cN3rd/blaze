@@ -11,6 +11,7 @@
 //!   `allow_external_refs` is enabled) lifts the CLOSED barrier by importing external `RefRec`s
 //!   and remapping `DataRec` relocations and source positions.
 
+use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 use core::alloc::Allocator;
 use core::cmp::Ordering;

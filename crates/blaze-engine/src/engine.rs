@@ -151,6 +151,7 @@
 //! reaches and everything a buffer holds is over a [`SharedAlloc`] (a `Sync` allocator's
 //! handle); the work is `&(dyn Fn(..) + Sync)`, called from any worker.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_answer::CellDigest;
@@ -633,9 +634,9 @@ impl<'a> DropWith<Alloc<'a>> for IndexVec {
 impl IndexVec {
     fn try_column(len: usize, compact: bool, alloc: Alloc<'_>) -> Result<Self, blaze_own::AllocFailure> {
         if compact {
-            Ok(Self::U32(CapVec::try_with_capacity(len, alloc)?))
+            Ok(Self::U32(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(len))?))
         } else {
-            Ok(Self::Usize(CapVec::try_with_capacity(len, alloc)?))
+            Ok(Self::Usize(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(len))?))
         }
     }
 
@@ -661,16 +662,16 @@ impl IndexVec {
     fn push_end(&mut self, end: usize, alloc: Alloc<'_>) {
         match self {
             Self::U32(v) => match u32::try_from(end) {
-                Ok(n) => v.push(n, alloc),
+                Ok(n) => v.push(n),
                 Err(_) => {
                     // Only a host wider than u32 can reach this arm.
-                    let mut wide = CapVec::<usize>::with_capacity(v.len().saturating_add(1), alloc);
+                    let mut wide = CapVec::<usize>::with_capacity(v.len().saturating_add(1));
                     wide.extend_from_iter(v.iter().map(|&n| usize::try_from(n).unwrap_or(usize::MAX)), alloc);
-                    wide.push(end, alloc);
+                    wide.push(end);
                     replace_linear(self, Self::Usize(wide)).drop_with(alloc);
                 }
             },
-            Self::Usize(v) => v.push(end, alloc),
+            Self::Usize(v) => v.push(end),
         }
     }
 }
@@ -716,10 +717,10 @@ impl<'a> Readers<'a> {
         // Install the owner before the first reservation so every allocation is guarded.
         let mut out = Self::new_in(alloc);
         { let alloc = alloc.local();
-            out.keys.reserve_exact(cells, alloc);
-            out.items.reserve_exact(edges, alloc);
+            out.keys.reserve_exact(cells);
+            out.items.reserve_exact(edges);
             if let IndexVec::U32(ends) = &mut out.ends {
-                ends.reserve_exact(cells, alloc);
+                ends.reserve_exact(cells);
             }
         }
         out
@@ -761,7 +762,7 @@ impl<'a> Readers<'a> {
         let Some(size) = Self::slot_count(keys.len()) else {
             return;
         };
-        slots.resize(size, empty, alloc);
+        slots.resize(size, empty);
         for (id, row) in keys.iter().zip(rows) {
             let home = Self::home(id, size);
             for at in (home..size).chain(0..home) {
@@ -796,8 +797,8 @@ impl<'a> Readers<'a> {
     #[inline]
     fn push_csr_slice(&mut self, id: CellId, slice: &[Name]) {
         { let alloc = self.alloc.local();
-            self.keys.push(id, alloc);
-            self.items.extend_from_slice(slice, alloc);
+            self.keys.push(id);
+            self.items.extend_from_slice(slice);
             self.ends.push_end(self.items.len(), alloc);
         }
     }
@@ -881,9 +882,9 @@ impl<'a> Readers<'a> {
                     if !self.keys.is_empty() {
                         self.ends.push_end(self.items.len(), alloc);
                     }
-                    self.keys.push(cell, alloc);
+                    self.keys.push(cell);
                 }
-                self.items.push(reader, alloc);
+                self.items.push(reader);
             }
             if !self.keys.is_empty() {
                 self.ends.push_end(self.items.len(), alloc);
@@ -900,7 +901,7 @@ impl<'a> Readers<'a> {
         { let alloc = alloc.local();
             for (&name, row) in rows.iter() {
                 for &(id, _) in row.reads.iter() {
-                    pairs.push((id, name), alloc);
+                    pairs.push((id, name));
                 }
             }
         }
@@ -928,8 +929,8 @@ impl<'a> Readers<'a> {
         let mut out = Self::new_in(alloc);
         let cap = alloc.local();
         { let alloc = cap;
-            out.keys.try_reserve_exact(cells, alloc)?;
-            out.items.try_reserve_exact(pairs.len(), alloc)?;
+            out.keys.try_reserve_exact(cells)?;
+            out.items.try_reserve_exact(pairs.len())?;
             let ends = IndexVec::try_column(cells, u32::try_from(pairs.len()).is_ok(), alloc)?;
             replace_linear(&mut out.ends, ends).drop_with(cap);
             let index = IndexVec::try_column(slots, Self::compact_slots(cells), alloc)?;
@@ -969,7 +970,7 @@ impl<'a> Readers<'a> {
                     let start = next.items.len();
                     next.items.extend_from_iter(delta.iter().filter_map(|(reader, added)| added.then_some(reader)), alloc);
                     if next.items.len() != start {
-                        next.keys.push(id, alloc);
+                        next.keys.push(id);
                         next.ends.push_end(next.items.len(), alloc);
                     }
                 }
@@ -1009,7 +1010,7 @@ impl<'a> Readers<'a> {
                         scratch.clear();
                         for (reader, added) in delta.iter() {
                             if added {
-                                { let alloc = alloc.local(); scratch.push(reader, alloc) }
+                                { let alloc = alloc.local(); scratch.push(reader) }
                             }
                         }
                         if !scratch.is_empty() {
@@ -1028,7 +1029,7 @@ impl<'a> Readers<'a> {
                             scratch.clear();
                             for (reader, added) in delta.iter() {
                                 if added {
-                                    { let alloc = alloc.local(); scratch.push(reader, alloc) }
+                                    { let alloc = alloc.local(); scratch.push(reader) }
                                 }
                             }
                             if !scratch.is_empty() {
@@ -1046,29 +1047,29 @@ impl<'a> Readers<'a> {
                             match (oi.peek().copied(), di.peek().copied()) {
                                 (None, None) => break,
                                 (Some(o), None) => {
-                                    { let alloc = alloc.local(); scratch.push(o, alloc) }
+                                    { let alloc = alloc.local(); scratch.push(o) }
                                     let _ = oi.next();
                                 }
                                 (None, Some((d, added))) => {
                                     if added {
-                                        { let alloc = alloc.local(); scratch.push(d, alloc) }
+                                        { let alloc = alloc.local(); scratch.push(d) }
                                     }
                                     let _ = di.next();
                                 }
                                 (Some(o), Some((d, added))) => match o.cmp(&d) {
                                     core::cmp::Ordering::Less => {
-                                        { let alloc = alloc.local(); scratch.push(o, alloc) }
+                                        { let alloc = alloc.local(); scratch.push(o) }
                                         let _ = oi.next();
                                     }
                                     core::cmp::Ordering::Greater => {
                                         if added {
-                                            { let alloc = alloc.local(); scratch.push(d, alloc) }
+                                            { let alloc = alloc.local(); scratch.push(d) }
                                         }
                                         let _ = di.next();
                                     }
                                     core::cmp::Ordering::Equal => {
                                         if added {
-                                            { let alloc = alloc.local(); scratch.push(o, alloc) }
+                                            { let alloc = alloc.local(); scratch.push(o) }
                                         }
                                         let _ = oi.next();
                                         let _ = di.next();
@@ -1213,7 +1214,7 @@ impl<'a> Answer<'a> {
         for name in self.with_findings.iter() {
             let row = self.row_facts(*name)?.ok_or(LastError::FindingRow { task: *name })?;
             if row.inline || scope.runs(&row.planned(*name)) {
-                out.push((*name, row.findings), alloc);
+                out.push((*name, row.findings));
             }
         }
         Ok(LinearGuard::dismiss(out))
@@ -1941,7 +1942,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         if engine.plant == Plant::None {
             let mut retire_stack = guarded_column(0, alloc.local());
             let mut file_entries = LinearGuard::new(
-                { let alloc = cap; CapVec::try_with_capacity(edit.files.len(), alloc)? },
+                { let alloc = cap; Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(edit.files.len())).map_err(blaze_own::AllocFailure::from)? },
                 |v: CapVec<(Name, Option<crate::overlay::StandingKeys<'a>>, SVec<'a, Name>, &[Planned])>| v.drop_with(alloc.local()),
             );
             for (file, plan) in edit.files.iter() {
@@ -1974,7 +1975,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                     engine.view.unowe(name);
                     { let alloc = alloc.local(); retire_stack.try_push(name, alloc).map_err(|refused| refused.why)?; }
                 }
-                { let alloc = alloc.local(); file_entries.push((*file, old.standing.take(), names, *plan), alloc) }
+                { let alloc = alloc.local(); file_entries.push((*file, old.standing.take(), names, *plan)) }
             }
             batch.detached = Some(Set::new(SetOpts { hasher: DigestState, alloc, capacity: None }));
             engine.retire_batch(&mut retire_stack, None, Some((&mut batch, &cells)))?;
@@ -2196,16 +2197,16 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 let _deferred_for = self.consider(phase, *name)?;
             }
             let cap = self.alloc.local();
-            let mut pairs = guard_column({ let alloc = cap; CapVec::try_with_capacity(self.scratch.tasks.len(), alloc)? }, cap);
+            let mut pairs = guard_column({ let alloc = cap; Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(self.scratch.tasks.len())).map_err(blaze_own::AllocFailure::from)? }, cap);
             for (task, cause) in self.scratch.tasks.iter().zip(self.scratch.opened.iter()) {
-                { let alloc = self.alloc.local(); pairs.push((*task, *cause), alloc) }
+                { let alloc = self.alloc.local(); pairs.push((*task, *cause)) }
             }
             pairs.sort_unstable_by_key(|(task, _)| task.planned.name);
             self.scratch.tasks.clear();
             self.scratch.opened.clear();
             for (task, cause) in pairs.iter() {
-                { let alloc = self.alloc.local(); self.scratch.tasks.push(*task, alloc) }
-                { let alloc = self.alloc.local(); self.scratch.opened.push(*cause, alloc) }
+                { let alloc = self.alloc.local(); self.scratch.tasks.push(*task) }
+                { let alloc = self.alloc.local(); self.scratch.opened.push(*cause) }
             }
         }
         if self.scratch.tasks.is_empty() {
@@ -2302,10 +2303,10 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             }
         }
         { let alloc = self.alloc.local();
-            self.scratch.opened.try_reserve(1, alloc)?;
-            self.scratch.tasks.try_reserve(1, alloc)?;
-            self.scratch.opened.push(cause, alloc);
-            self.scratch.tasks.push(Task { planned, key }, alloc);
+            self.scratch.opened.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+            self.scratch.tasks.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+            self.scratch.opened.push(cause);
+            self.scratch.tasks.push(Task { planned, key });
         }
         Ok(None)
     }
@@ -2736,7 +2737,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             }
             // A failed first append must not leave an empty membership entry
             // that bars later growth, replanning or retirement of this file.
-            let first = guard_column({ let alloc = cap; CapVec::try_from_slice(&[name], alloc) }?, cap);
+            let first = guard_column({ let alloc = cap; Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&[name])) }?, cap);
             self.view.ensure_body_plan(file)?;
             let blaze_own::btree::Entry::Vacant(slot) = self.scratch.body_members.entry(file) else {
                 return Err(EngineError::OutOfTurn);
@@ -3038,14 +3039,14 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         self.scratch.tasks.clear();
         self.scratch.opened.clear();
         { let alloc = self.alloc.local();
-            self.scratch.tasks.try_reserve(count, alloc)?;
-            self.scratch.opened.try_reserve(count, alloc)?;
+            self.scratch.tasks.try_reserve(count).map_err(blaze_own::AllocFailure::from)?;
+            self.scratch.opened.try_reserve(count).map_err(blaze_own::AllocFailure::from)?;
         }
         let tasks = self.saved.remove(&phase).ok_or(EngineError::OutOfTurn)?;
         self.merge_error = Some(EngineError::OutOfTurn);
         for (_, (task, cause)) in tasks {
-            { let alloc = self.alloc.local(); self.scratch.tasks.push(task, alloc) }
-            { let alloc = self.alloc.local(); self.scratch.opened.push(cause, alloc) }
+            { let alloc = self.alloc.local(); self.scratch.tasks.push(task) }
+            { let alloc = self.alloc.local(); self.scratch.opened.push(cause) }
         }
         self.merge_saved(phase, buffers)
     }
@@ -3076,14 +3077,14 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         self.scratch.tasks.clear();
         self.scratch.opened.clear();
         { let alloc = self.alloc.local();
-            self.scratch.tasks.try_reserve(names.len(), alloc)?;
-            self.scratch.opened.try_reserve(names.len(), alloc)?;
+            self.scratch.tasks.try_reserve(names.len()).map_err(blaze_own::AllocFailure::from)?;
+            self.scratch.opened.try_reserve(names.len()).map_err(blaze_own::AllocFailure::from)?;
         }
         self.merge_error = Some(EngineError::OutOfTurn);
         for &name in names.iter() {
             let (task, cause) = saved.remove(&name).ok_or(EngineError::Unplanned { name })?;
-            { let alloc = self.alloc.local(); self.scratch.tasks.push(task, alloc) }
-            { let alloc = self.alloc.local(); self.scratch.opened.push(cause, alloc) }
+            { let alloc = self.alloc.local(); self.scratch.tasks.push(task) }
+            { let alloc = self.alloc.local(); self.scratch.opened.push(cause) }
         }
         if saved.is_empty() {
             self.saved.remove(&phase);
@@ -3742,9 +3743,9 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         }
         if !orphan_candidates.is_empty() {
             let cap = alloc.local();
-            let mut sorted_orphans = guard_column({ let alloc = cap; CapVec::try_with_capacity(orphan_candidates.len(), alloc)? }, cap);
+            let mut sorted_orphans = guard_column({ let alloc = cap; Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(orphan_candidates.len())).map_err(blaze_own::AllocFailure::from)? }, cap);
             for key in orphan_candidates.iter() {
-                { let alloc = self.alloc.local(); sorted_orphans.push(key.0, alloc) }
+                { let alloc = self.alloc.local(); sorted_orphans.push(key.0) }
             }
             canonicalize(&mut sorted_orphans, Alloc::from(alloc), |&name| name_order(name))?;
             for &definer in sorted_orphans.iter() {
@@ -4185,7 +4186,8 @@ pub fn drive_growing<'a, S: Scope, P: Pool<'a>, L: LastAnswer + Sync, R: ReaderI
 
 #[cfg(test)]
 mod readers_csr_tests {
-    use super::{
+    use blaze_own::cap::VecCompat;
+use super::{
         ABSENT, Answer, BodyAdmission, Buffer, Cause, Cell, CellId, ContentId, Done, Edit, Engine,
         EngineError, Everything, Gen, IndexVec, LinearGuard, Made, Name, Phase, Planned, Plant,
         ReaderEdits, Readers, Row, Scope, Stage, Stands, Task, Tool, Tools, Vec, by_cell, guarded_column,
@@ -4491,7 +4493,7 @@ mod readers_csr_tests {
             let fail = blaze_own::testing::FailAt::at(heap, at);
             let erased = blaze_own::Erased::new(&fail);
             let mut pairs = guarded_column(3, heap.local());
-            { let alloc = heap.local(); pairs.extend_from_slice(&[b, a, b], alloc) }
+            { let alloc = heap.local(); pairs.extend_from_slice(&[b, a, b]) }
             assert!(matches!(Readers::try_from_cap_pairs(&mut pairs, erased.shared()),
                 Err(blaze_own::AllocFailure::Refused { .. })));
             let restored = Readers::try_from_cap_pairs(&mut pairs, erased.shared()).require("retry after refusal");
@@ -4530,12 +4532,12 @@ mod readers_csr_tests {
             let cid = cell(c, u8::try_from(c % 3).require("remainder below 3"));
             for r in 0..6u32 {
                 if (c + r) % 2 == 0 {
-                    { let alloc = alloc.local(); cold_raw.push(((cid, reader(r)), true), alloc) }
+                    { let alloc = alloc.local(); cold_raw.push(((cid, reader(r)), true)) }
                     oracle.entry(cid).or_default().insert(reader(r));
                 }
             }
         }
-        { let alloc = alloc.local(); cold_raw.push(((cell(99, 1), reader(0)), false), alloc) }
+        { let alloc = alloc.local(); cold_raw.push(((cell(99, 1), reader(0)), false)) }
         cold_raw.sort_unstable_by_key(|&(k, _)| k);
         let cold_edits = ReaderEdits::from_sorted_flat(LinearGuard::dismiss(cold_raw), alloc);
         csr.apply_edits(&cold_edits);
@@ -4562,19 +4564,19 @@ mod readers_csr_tests {
         let mut inc_raw = guarded_column(0, alloc.local());
         let c0 = cell(0, 0);
         for &r in oracle[&c0].iter() {
-            { let alloc = alloc.local(); inc_raw.push(((c0, r), false), alloc) }
+            { let alloc = alloc.local(); inc_raw.push(((c0, r), false)) }
         }
         oracle.remove(&c0);
 
         let c2 = cell(2, 2);
-        { let alloc = alloc.local(); inc_raw.push(((c2, reader(0)), false), alloc) }
-        { let alloc = alloc.local(); inc_raw.push(((c2, reader(10)), true), alloc) }
+        { let alloc = alloc.local(); inc_raw.push(((c2, reader(0)), false)) }
+        { let alloc = alloc.local(); inc_raw.push(((c2, reader(10)), true)) }
         oracle.entry(c2).or_default().remove(&reader(0));
         oracle.entry(c2).or_default().insert(reader(10));
 
         let c_new = cell(50, 7);
-        { let alloc = alloc.local(); inc_raw.push(((c_new, reader(3)), true), alloc) }
-        { let alloc = alloc.local(); inc_raw.push(((c_new, reader(1)), true), alloc) }
+        { let alloc = alloc.local(); inc_raw.push(((c_new, reader(3)), true)) }
+        { let alloc = alloc.local(); inc_raw.push(((c_new, reader(1)), true)) }
         oracle.entry(c_new).or_default().insert(reader(3));
         oracle.entry(c_new).or_default().insert(reader(1));
 
@@ -4970,11 +4972,11 @@ mod readers_csr_tests {
         prior.by_file.insert(hub_file, hub_members);
 
         let mut edit_files = guarded_column::<(Name, &[Planned])>(100, alloc.local());
-        { let alloc = alloc.local(); edit_files.push((hub_file, &[]), alloc) }
+        { let alloc = alloc.local(); edit_files.push((hub_file, &[])) }
         let mut prev_chain: Option<(CellId, ContentId)> = None;
         for f in 1u32..100 {
             let file = Name::new(Kind::FileItems, make_id(1, f));
-            { let alloc = alloc.local(); edit_files.push((file, &[]), alloc) }
+            { let alloc = alloc.local(); edit_files.push((file, &[])) }
             let mut members = Vec::with_capacity_in(10, alloc);
             for k in 0u32..10 {
                 let idx = (f - 1) * 10 + k + 1;
@@ -4993,10 +4995,10 @@ mod readers_csr_tests {
                 prior.cells.insert(own_cid, (out, Gen(1)));
                 let mut reads = Vec::with_capacity_in(2, alloc);
                 reads.push((hub_cid, hub_out));
-                { let alloc = alloc.local(); reader_pairs.push((hub_cid, name), alloc) }
+                { let alloc = alloc.local(); reader_pairs.push((hub_cid, name)) }
                 if let Some((prev_cid, prev_out)) = prev_chain {
                     reads.push((prev_cid, prev_out));
-                    { let alloc = alloc.local(); reader_pairs.push((prev_cid, name), alloc) }
+                    { let alloc = alloc.local(); reader_pairs.push((prev_cid, name)) }
                 }
                 let bc = by_cell(name, &reads, alloc).require("by_cell");
                 prev_chain = Some((own_cid, out));
@@ -5030,7 +5032,7 @@ mod readers_csr_tests {
         let mut grown_reads = Vec::with_capacity_in(1, alloc);
         grown_reads.push((hub_cid, hub_out));
         let grown_bc = by_cell(grown_child, &grown_reads, alloc).require("grown by_cell");
-        { let alloc = alloc.local(); reader_pairs.push((hub_cid, grown_child), alloc) }
+        { let alloc = alloc.local(); reader_pairs.push((hub_cid, grown_child)) }
         prior.rows.insert(
             grown_child,
             Row {

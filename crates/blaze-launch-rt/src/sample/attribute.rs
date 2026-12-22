@@ -34,6 +34,7 @@
 //! sorted by symbol and edges by (caller, callee), each unique: a function of the multiset of
 //! entries, whatever order the rings gave them in.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_code::record::Symbol;
@@ -176,15 +177,15 @@ pub(crate) fn attribute_with<'a>(
 ) -> Result<(Profile<'a>, Summary), AttributeError> {
     {
     let mut summary = Summary::default();
-    let mut leaves = guard(cap::Vec::try_with_capacity(entries.len(), alloc).map_err(AttributeError::Alloc)?, alloc);
-    let mut pairs = guard(cap::Vec::try_with_capacity(entries.len(), alloc).map_err(AttributeError::Alloc)?, alloc);
+    let mut leaves = guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(entries.len())).map_err(blaze_own::AllocFailure::from).map_err(AttributeError::Alloc)?, alloc);
+    let mut pairs = guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(entries.len())).map_err(blaze_own::AllocFailure::from).map_err(AttributeError::Alloc)?, alloc);
     for entry in entries {
         let Some(leaf) = placed.find(entry.pc) else {
             summary.outside += 1;
             continue;
         };
         summary.attributed += 1;
-        leaves.get_mut().0.push(leaf.symbol, alloc);
+        leaves.get_mut().0.push(leaf.symbol);
         let ret = match caller_from_with(entry, leaf, plant) {
             CallerFrom::Lr => entry.lr,
             CallerFrom::Frame => entry.frame_ret,
@@ -196,7 +197,7 @@ pub(crate) fn attribute_with<'a>(
         match ret.checked_sub(WORD).and_then(|pc| placed.find(pc)) {
             Some(caller) => {
                 summary.edges += 1;
-                pairs.get_mut().0.push((caller.symbol, leaf.symbol), alloc);
+                pairs.get_mut().0.push((caller.symbol, leaf.symbol));
             }
             None => summary.caller_outside += 1,
         }
@@ -248,9 +249,9 @@ impl<'a> FirstCalls<'a> {
         let (seen, alloc) = self.seen.get_mut();
         { let alloc = *alloc;
             // Reserve before inserting. Either failure must leave the symbol retryable.
-            self.startup.order.try_reserve(1, alloc)?;
+            self.startup.order.try_reserve(1)?;
             if seen.try_insert(symbol, (), alloc).map_err(|err| err.why)?.is_none() {
-                self.startup.order.push(symbol, alloc);
+                self.startup.order.push(symbol);
             }
         }
         Ok(())

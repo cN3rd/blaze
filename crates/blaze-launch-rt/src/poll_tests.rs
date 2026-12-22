@@ -81,10 +81,10 @@ fn record(rows: u32) -> RecordBytes<'static> {
     e.frame = 256;
     e.unwind_frame = Some(Frame { x_pairs: 1, d_pairs: 0 });
     for i in 0..rows {
-        e.live.push(Live { value: 3 * i, place: place_of(i) }, alloc);
+        e.live.push(Live { value: 3 * i, place: place_of(i) });
     }
-    e.loops.push(LoopHeader { at: 0, first: 0, count: rows }, alloc);
-    e.polls.push(Poll { at: 8, header: 0 }, alloc);
+    e.loops.push(LoopHeader { at: 0, first: 0, count: rows });
+    e.polls.push(Poll { at: 8, header: 0 });
     let sealed = seal(e).expect("the record seals");
     encoded(&sealed, alloc)
 }

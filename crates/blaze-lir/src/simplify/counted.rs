@@ -28,7 +28,7 @@ pub(super) fn edge_args_in<'a>(
     alloc: Alloc<'a>,
 ) -> Option<GuardedVec<'a, u32>> {
     let args = view.extra.get(start..start.checked_add(count)?)?;
-    Some(guard_vec({ Vec::from_slice(args, alloc) }, alloc))
+    Some(guard_vec({ <[_]>::to_vec(args) }, alloc))
 }
 
 /// Bound CFG, instruction and variable-length operand scans before building
@@ -76,7 +76,7 @@ impl<'a, A: Allocator + Copy> CfgInfo<'a, A> {
         let mut unique = true;
         for &pred in self.graph.preds(header) {
             if self.dominates(header, pred) {
-                latches.push(pred, alloc);
+                latches.push(pred);
             } else {
                 unique = outside.is_none();
                 outside = Some(pred);

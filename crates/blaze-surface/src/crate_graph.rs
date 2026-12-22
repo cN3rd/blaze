@@ -28,6 +28,7 @@
 //! The record is built here and read here; the lookups across it (`blaze_impls::candidates`,
 //! `blaze_impls::lang_item`) are blaze-impls'.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 #[cfg(test)]
 use core::mem::offset_of;
@@ -399,7 +400,7 @@ fn build_graph<'a>(crates: &[CrateInput<'_>], alloc: Alloc<'a>) -> Result<Record
             if dep.name.is_empty() || dep.name.len() > MAX_EXTERN_NAME {
                 return Err(GraphError::ExternName { krate: krate.key, on: dep.on, len: dep.name.len() });
             }
-            targets.push(q.truncate_to::<u32>(), alloc);
+            targets.push(q.truncate_to::<u32>());
         }
     }
     starts[n] = targets.len();
@@ -450,18 +451,18 @@ fn build_graph<'a>(crates: &[CrateInput<'_>], alloc: Alloc<'a>) -> Result<Record
                     continue;
                 }
                 index[wide(root)] = VISITED;
-                stack.push(root, alloc);
+                stack.push(root);
                 while let Some(&top) = stack.last() {
                     let p = wide(top);
                     if cursor[p] == starts[p + 1] {
-                        finish.push(p, alloc);
+                        finish.push(p);
                         let _ = stack.pop();
                     } else {
                         let dep = targets[cursor[p]];
                         cursor[p] += 1;
                         if index[wide(dep)] == UNPLACED {
                             index[wide(dep)] = VISITED;
-                            stack.push(dep, alloc);
+                            stack.push(dep);
                         }
                     }
                 }
@@ -474,7 +475,7 @@ fn build_graph<'a>(crates: &[CrateInput<'_>], alloc: Alloc<'a>) -> Result<Record
                     continue;
                 }
                 index[root] = 0;
-                stack.push(root.truncate_to::<u32>(), alloc);
+                stack.push(root.truncate_to::<u32>());
                 while let Some(top) = stack.pop() {
                     let p = wide(top);
                     for &other in &rev[rev_starts[p]..rev_starts[p + 1]] {
@@ -483,7 +484,7 @@ fn build_graph<'a>(crates: &[CrateInput<'_>], alloc: Alloc<'a>) -> Result<Record
                             // Discovering a second member proves both are cyclic.
                             krate = krate.min(crates[root].key).min(crates[q].key);
                             index[q] = 0;
-                            stack.push(other, alloc);
+                            stack.push(other);
                         }
                     }
                 }
@@ -498,7 +499,7 @@ fn build_graph<'a>(crates: &[CrateInput<'_>], alloc: Alloc<'a>) -> Result<Record
         }
         let p = wide(by_key[r]);
         index[p] = i.truncate_to::<u32>();
-        order.push(p.truncate_to::<u32>(), alloc);
+        order.push(p.truncate_to::<u32>());
         for &d in &rev[rev_starts[p]..rev_starts[p + 1]] {
             let d = wide(d);
             remaining[d] -= 1;
@@ -538,8 +539,7 @@ fn build_graph<'a>(crates: &[CrateInput<'_>], alloc: Alloc<'a>) -> Result<Record
             edges_len: slots.len().truncate_to::<u32>(),
             edition: year_of(krate.edition),
             flags: krate.flags.bits(),
-        },
-        alloc);
+        });
         for &slot in slots.iter() {
             let dep = &krate.deps[slot];
             edge_rows.push(EdgeRow {
@@ -547,9 +547,8 @@ fn build_graph<'a>(crates: &[CrateInput<'_>], alloc: Alloc<'a>) -> Result<Record
                 name_len: dep.name.len().truncate_to::<u32>(),
                 dep: target_index(slot),
                 flags: u32::from(dep.flags.bits()),
-            },
-            alloc);
-            names.extend_from_slice(dep.name.as_bytes(), alloc);
+            });
+            names.extend_from_slice(dep.name.as_bytes());
         }
     }
     // What each crate loads, its dependencies' rows before its own; and the transpose.

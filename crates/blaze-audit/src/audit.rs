@@ -6,6 +6,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use alloc::{borrow::ToOwned, format, string::String, string::ToString};
 use alloc::alloc::Global;
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::{Vec as CapVec, VecDeque}};
@@ -102,9 +103,9 @@ fn parents<'a>(
     alloc: Alloc<'_>,
 ) -> CapVec<Option<usize>> {
     let mut parent = crate::scratch(alloc);
-    parent.resize(lock.packages.len(), None, alloc);
+    parent.resize(lock.packages.len(), None);
     let mut seen = crate::scratch(alloc);
-    seen.resize(lock.packages.len(), false, alloc);
+    seen.resize(lock.packages.len(), false);
     let mut queue = LinearGuard::new(VecDeque::new(), |q: VecDeque<_>| q.drop_with(alloc));
     for &(at, it) in packages {
         if it.source == Source::Path && (members.is_empty() || members.iter().any(|m| m.as_str() == it.name.as_str())) {
@@ -122,13 +123,13 @@ fn parents<'a>(
             let (Some(child), Some(marked), Some(slot)) =
                 (lock.packages.get(dep), seen.get_mut(dep), parent.get_mut(dep))
             else {
-                not_checked.push(format!("dependency chain: {} refers to absent lock package {dep}", named(package)), alloc);
+                not_checked.push(format!("dependency chain: {} refers to absent lock package {dep}", named(package)));
                 continue;
             };
             if !*marked {
                 *marked = true;
                 *slot = Some(at);
-                children.push((dep, child), alloc);
+                children.push((dep, child));
             }
         }
         children.sort_by(|(_, a), (_, b)| package_order(a, b));
@@ -147,7 +148,7 @@ fn chain(lock: &Lock<'_>, parent: &[Option<usize>], at: usize, out: &mut CapVec<
             break;
         }
         let Some(package) = lock.packages.get(it) else { break };
-        out.push(named(package), alloc);
+        out.push(named(package));
         here = parent.get(it).copied().flatten();
     }
     out.reverse();
@@ -208,8 +209,8 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
         if let Some((at, _)) = at {
             chain(lock, &parent, at, &mut finding.chain, alloc);
         }
-        findings.reserve(1, alloc);
-        findings.push(LinearGuard::dismiss(finding), alloc);
+        findings.reserve(1);
+        findings.push(LinearGuard::dismiss(finding));
     }
     pinned.reverse();
     while let Some(pin) = pinned.pop() {
@@ -220,15 +221,13 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
             Pinned::AllowedPath { package, path } => {
                 PinnedFacts { package, source: path, pin: "allow-unpinned-paths".to_owned(), verified: false }
             }
-        },
-        alloc);
+        });
     }
     let unverified = pinned_facts.iter().filter(|it| it.source.starts_with("git ") && !it.verified).count();
     if unverified > 0 {
         not_checked.push(format!(
             "the trees of {unverified} pinned git sources, which are not on disk yet: the build verifies each when it fetches it"
-        ),
-        alloc);
+        ));
     }
 
     // Advisories.
@@ -243,15 +242,15 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
     };
     let facts = match database {
         DatabaseInput::Unset(why) => {
-            not_checked.push(format!("advisories: {why}"), alloc);
+            not_checked.push(format!("advisories: {why}"));
             None
         }
         DatabaseInput::Refused(why) => {
             let mut finding = Finding::new(Severity::Error, WEAK_SOURCE_PIN, "advisory database", "", why.said, alloc);
             finding.title = "an advisory database that is not its pin".to_owned();
-            findings.reserve(1, alloc);
-            findings.push(LinearGuard::dismiss(finding), alloc);
-            not_checked.push(format!("advisories: the database at `{}` was not read, as it is not its pin", why.path), alloc);
+            findings.reserve(1);
+            findings.push(LinearGuard::dismiss(finding));
+            not_checked.push(format!("advisories: the database at `{}` was not read, as it is not its pin", why.path));
             None
         }
         DatabaseInput::Read { path, tree, database } => {
@@ -275,7 +274,7 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
                     };
                     let accept = settings.accepted(&advisory.id);
                     if accept.is_some() {
-                        used.push(&advisory.id, alloc);
+                        used.push(&advisory.id);
                     }
                     let (severity, expired) = judged(base, accept, today);
                     let version = package.version.to_string();
@@ -320,15 +319,14 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
                     finding.date = Some(advisory.date.to_string());
                     finding.accepted = accept.cloned();
                     finding.expired = expired.map(|it| it.to_string());
-                    findings.reserve(1, alloc);
-                    findings.push(LinearGuard::dismiss(finding), alloc);
+                    findings.reserve(1);
+                    findings.push(LinearGuard::dismiss(finding));
                 }
             }
             if elsewhere > 0 {
                 not_checked.push(format!(
                     "advisories of {elsewhere} packages from git or another registry that share a name with an advised crates.io crate: RustSec's advisories are of crates.io's"
-                ),
-                alloc);
+                ));
             }
             let newest = database.newest;
             Some(DatabaseFacts {
@@ -358,14 +356,14 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
             );
             finding.advisory = Some(accept.id.clone());
             finding.accepted = Some(accept.clone());
-            findings.reserve(1, alloc);
-            findings.push(LinearGuard::dismiss(finding), alloc);
+            findings.reserve(1);
+            findings.push(LinearGuard::dismiss(finding));
         }
     }
 
     // Yanked versions.
     match index {
-        None => not_checked.push("yanked versions: no index".to_owned(), alloc),
+        None => not_checked.push("yanked versions: no index".to_owned()),
         Some(index) => {
             let mut missing = 0usize;
             let mut bytes = crate::scratch(alloc);
@@ -401,8 +399,8 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
                     );
                     finding.title = "registry checksum mismatch".to_owned();
                     chain(lock, &parent, at, &mut finding.chain, alloc);
-                    findings.reserve(1, alloc);
-                    findings.push(LinearGuard::dismiss(finding), alloc);
+                    findings.reserve(1);
+                    findings.push(LinearGuard::dismiss(finding));
                 }
                 match said {
                     Yanked::No => {}
@@ -421,8 +419,8 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
                         );
                         finding.title = "a yanked version".to_owned();
                         chain(lock, &parent, at, &mut finding.chain, alloc);
-                        findings.reserve(1, alloc);
-                        findings.push(LinearGuard::dismiss(finding), alloc);
+                        findings.reserve(1);
+                        findings.push(LinearGuard::dismiss(finding));
                     }
                     Yanked::NotChecked(why) => {
                         missing += 1;
@@ -431,11 +429,11 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
                 }
             }
             if let Some(first) = first_why {
-                not_checked.push(format!("yanked versions of {missing} registry packages, the first {first}"), alloc);
+                not_checked.push(format!("yanked versions of {missing} registry packages, the first {first}"));
             }
         }
     }
-    not_checked.push("reachability: whether the build reaches an advisory's affected functions".to_owned(), alloc);
+    not_checked.push("reachability: whether the build reaches an advisory's affected functions".to_owned());
     Report::new(
         today.to_string(), lock.packages.len(), facts,
         LinearGuard::dismiss(not_checked),

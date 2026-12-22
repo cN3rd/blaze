@@ -21,6 +21,7 @@
 //! Pure sans-IO, `#![no_std]`, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit
 //! allocator only. Scratch storage is scoped to a validation run.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{AllocFailure, cap::Vec};
@@ -256,7 +257,7 @@ fn check_compatible_abi<'a>(
     }
 
     let mut param_bits = crate::guard_vec(
-        { Vec::try_with_capacity(b_params.len(), alloc)? },
+        { Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(b_params.len()))? },
         alloc,
     );
     for idx in 0..b_params.len() {
@@ -414,7 +415,7 @@ fn boundary_values_for_width(
 ) -> Result<crate::GuardedVec<'_, u64>, AllocFailure> {
     let m = mask_u64(bits);
     let mut out = crate::guard_vec(
-        { Vec::try_with_capacity(BOUNDARY_SEEDS.len() + 4, alloc)? },
+        { Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(BOUNDARY_SEEDS.len() + 4))? },
         alloc,
     );
     let mut push_unique = |v: u64| {
@@ -463,11 +464,11 @@ pub fn validate_equivalence<A: Allocator + Copy>(
 
     let n_params = abi.param_bits.len();
     let mut args_u64 = crate::guard_vec(
-        { let alloc = wave_alloc; Vec::try_from_elem(0u64, n_params, alloc)? },
+        { let alloc = wave_alloc; Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0u64, n_params)))? },
         wave_alloc,
     );
     let mut args_vals = crate::guard_vec(
-        { let alloc = wave_alloc; Vec::try_from_elem(Val::Int(0), n_params, alloc)? },
+        { let alloc = wave_alloc; Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(Val::Int(0), n_params)))? },
         wave_alloc,
     );
 
@@ -520,7 +521,7 @@ pub fn validate_equivalence<A: Allocator + Copy>(
     {
         // Each domain contains at least 0 and 1. A 64th factor overflows cart_total.
         let mut domains = crate::guard_vec(
-            { let alloc = wave_alloc; Vec::try_with_capacity(n_params.min(63), alloc)? },
+            { let alloc = wave_alloc; Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(n_params.min(63)))? },
             wave_alloc,
         );
         let mut cart_total = 1u64;

@@ -7,6 +7,7 @@
 //! alone with [`Flags::UNMADE`] (last.rs), as the page form's (blaze-cli `PagesAnswer`).
 //! The driver counts reads where its page source opens each record.
 
+use blaze_own::cap::VecCompat;
 use core::sync::atomic::Ordering;
 
 use blaze_answer::{CellDigest, Flags, Serial, TreeDigest};
@@ -883,7 +884,7 @@ impl<'a> LastAnswer for Answer<'a> {
 
     fn file_tasks(&self, file: Name, alloc: Alloc<'_>) -> Result<Vec<Name>, LastError> {
         if let Some(names) = self.resident_file_tasks(file) {
-            return Ok(Vec::try_from_slice(names, alloc)?);
+            return Ok(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(names))?);
         }
         let mut out = try_guarded_column(0, alloc)?;
         if let Some(page) = self.page(file, Ask::File)? {
@@ -918,24 +919,24 @@ impl<'a> LastAnswer for Answer<'a> {
                 let tasks = self.task_table()?;
                 let _ = page.try_file_members(file, Some(tasks)).map_err(|error| self.page_refusal(error))?;
                 let (cap, members) = page.file_member_keys_with_tasks_counted(file, tasks);
-                out.try_reserve(cap, alloc)?;
+                out.try_reserve(cap).map_err(blaze_own::AllocFailure::from)?;
                 for (name, page_key) in members {
                     let key = match row_key(name) {
                         Some(overridden) => overridden,
                         None => page_key,
                     };
-                    out.push((name, key), alloc);
+                    out.push((name, key));
                 }
                 crate::readers::canonicalize(&mut out, alloc, |&(name, _)| crate::readers::name_order(name))?;
             } else {
                 let members = page.file_member_keys(file);
-                out.try_reserve(members.len(), alloc)?;
+                out.try_reserve(members.len()).map_err(blaze_own::AllocFailure::from)?;
                 for (name, page_key) in members {
                     let key = match row_key(name) {
                         Some(overridden) => overridden,
                         None => page_key,
                     };
-                    out.push((name, key), alloc);
+                    out.push((name, key));
                 }
             }
         }
@@ -977,7 +978,7 @@ impl<'a> LastAnswer for Answer<'a> {
                 },
             };
             let count = count.ok_or(LastError::FindingRow { task: name })?;
-            rows.push((name, count), alloc);
+            rows.push((name, count));
         }
         Ok(LinearGuard::dismiss(rows))
     }

@@ -44,7 +44,7 @@ fn check_held(tape: &Tape, held: Held, alloc: Alloc<'static>) -> Result<(), Brok
     let count = 2 + tape.index(3, "worlds");
     let mut worlds: ScratchVec<'static, ScratchVec<'static, Spec>> = ScratchVec::new_in(alloc);
     for _ in 0..count {
-        worlds.push(draw(tape), alloc);
+        worlds.push(draw(tape));
     }
     let root = Def::module(item(0));
     let mut scratch = ThroughScratch::new_in(heap());
@@ -96,24 +96,24 @@ fn ring_graph(chain: u32, repeat: u32, alloc: Alloc<'static>) -> ScratchVec<'sta
     for i in 0..NODES {
         let mut edges: ScratchVec<'static, GlobEdge> = ScratchVec::new_in(alloc);
         let mut targets: ScratchVec<'static, u32> = ScratchVec::new_in(alloc);
-        targets.push((i + 1) % NODES, alloc);
-        targets.push((i + 2) % NODES, alloc);
+        targets.push((i + 1) % NODES);
+        targets.push((i + 2) % NODES);
         if i == NODES - 1 {
-            targets.push(NODES, alloc);
+            targets.push(NODES);
         }
         for _ in 0..repeat {
             for &to in targets.iter() {
-                edges.push(GlobEdge { source: Def::module(item(to)), vis: Visibility::Public, expansion: 0 }, alloc);
+                edges.push(GlobEdge { source: Def::module(item(to)), vis: Visibility::Public, expansion: 0 });
             }
         }
         let mut modules: ScratchVec<'static, blaze_id::ItemKey> = ScratchVec::new_in(alloc);
-        modules.push(item(i), alloc);
+        modules.push(item(i));
         for j in 1..chain {
-            modules.push(item(500_000 + j), alloc);
+            modules.push(item(500_000 + j));
         }
-        graph.push(Spec::Edges { edges, krate: K1, chain: modules }, alloc);
+        graph.push(Spec::Edges { edges, krate: K1, chain: modules });
     }
-    graph.push(Spec::Value(Some(found())), alloc);
+    graph.push(Spec::Value(Some(found())));
     graph
 }
 

@@ -11,6 +11,7 @@
 //! first of two declarations of one name is kept, a `use`'s index names it). The string table
 //! and the path columns are laid out in the record's own order as it is written.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_format::{FormatError, Record, Slice, Writer, WriterOpts};
@@ -616,15 +617,14 @@ impl<'alloc, 'a> DeclsBuilder<'alloc, &'a str> {
     pub fn from(view: &ModuleDeclsView<'a>, alloc: Alloc<'alloc>) -> Self {
         let mut out = LinearGuard::new(DeclsBuilder::new(), |builder| builder.drop_with(alloc));
         let items = view.items();
-        out.items.reserve(items.len(), alloc);
+        out.items.reserve(items.len());
         for it in items {
             out.items.push(DeclaredItem {
                 name: it.name, ns: it.ns, def: it.def, vis: it.vis.into_owned_path(alloc),
-            },
-            alloc);
+            });
         }
         let mods = view.mods();
-        out.mods.reserve(mods.len(), alloc);
+        out.mods.reserve(mods.len());
         for m in mods {
             out.mods.push(ChildModDecl {
                 name: m.name,
@@ -632,19 +632,17 @@ impl<'alloc, 'a> DeclsBuilder<'alloc, &'a str> {
                 vis: m.vis.into_owned_path(alloc),
                 macro_use: m.macro_use,
                 pos: m.pos,
-            },
-            alloc);
+            });
         }
         let uses = view.uses();
-        out.uses.reserve(uses.len(), alloc);
+        out.uses.reserve(uses.len());
         for u in uses {
             out.uses.push(UseDecl {
                 path: u.path.to_path(alloc), leaf: u.leaf, vis: u.vis.into_owned_path(alloc), pos: u.pos,
-            },
-            alloc);
+            });
         }
         let externs = view.extern_crates();
-        out.extern_crates.reserve(externs.len(), alloc);
+        out.extern_crates.reserve(externs.len());
         for ec in externs {
             out.extern_crates.push(ExternCrateDecl {
                 target: ec.target,
@@ -656,12 +654,11 @@ impl<'alloc, 'a> DeclsBuilder<'alloc, &'a str> {
                     MacroUse::Only(list) => MacroUse::Only(NameList::from_iter_in(list.iter(), alloc)),
                 },
                 pos: ec.pos,
-            },
-            alloc);
+            });
         }
         out.macro_rules.extend_from_iter(view.macro_rules(), alloc);
         let calls = view.calls();
-        out.calls.reserve(calls.len(), alloc);
+        out.calls.reserve(calls.len());
         for c in calls {
             out.calls.push(MacroCallDecl {
                 call: c.call,
@@ -670,8 +667,7 @@ impl<'alloc, 'a> DeclsBuilder<'alloc, &'a str> {
                 pos: c.pos,
                 item: c.item,
                 role: c.role,
-            },
-            alloc);
+            });
         }
         LinearGuard::dismiss(out)
     }

@@ -10,6 +10,7 @@
 //! The packed bytes can start at any address. Word alignment is relative
 //! to the start of the record.
 
+use blaze_own::cap::VecCompat;
 use crate::func::{
     AsmOperandRec, AsmPieceRec, AsmRec, COLUMNS, CompoundRec, DataPositionRec, DataRec,
     DataRelocRec, InlinedRec, IntrinsicRec, MemAttrsRec, ParamFactsRec, ParamRec, RangeRec, RefRec,
@@ -919,7 +920,7 @@ pub fn pack_lir(view: &View<'_>, arena: Alloc<'_>) -> Result<cap::Vec<u8>> {
     let mut size = 0usize;
     let measured = encode_columns(view, &mut size)?;
     let capacity = HEADER + size + DIGEST;
-    let bytes = ({ let alloc = arena; cap::Vec::<u8>::try_with_capacity(capacity, alloc) })
+    let bytes = ({ let alloc = arena; Ok::<_, blaze_own::AllocFailure>(cap::Vec::<u8>::with_capacity(capacity)) }).map_err(blaze_own::AllocFailure::from)
         .map_err(Error::Allocation)?;
     let mut bytes = LinearGuard::new(bytes, move |v: cap::Vec<u8>| {
         { let alloc = arena; v.free(alloc) }
@@ -1459,7 +1460,8 @@ mod round_trips {
 
 #[cfg(test)]
 mod codec_tests {
-    use super::{
+    use blaze_own::cap::VecCompat;
+use super::{
         Column, DIGEST, Error, HEADER, LIMIT, PAIR, PAIRS, PAIR_TOKEN, PREFIX, PackedSample, RUN,
         charge, get_flags, get_ops, get_types, get_words, pack_lir, pack_sample, put_flags,
         put_groups, put_ops, put_types, token_index, unpack_lir_in, unzig, word, zig,
@@ -1550,7 +1552,7 @@ mod codec_tests {
         for n in 0..bytes.len() {
             assert!(unpack_lir_in(&bytes[..n], TestHeap).is_err(), "accepted {n} bytes");
         }
-        { let alloc = blaze_own::testing::heap().alloc(); bytes.push(0, alloc) };
+        { let alloc = blaze_own::testing::heap().alloc(); bytes.push(0) };
         assert_eq!(reject(&bytes), Error::TrailingBytes);
         assert_eq!(bytes.pop(), Some(0));
         for (i, expected) in [

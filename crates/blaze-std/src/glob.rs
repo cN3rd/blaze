@@ -9,6 +9,7 @@
 //!   [`crate::fs::Dir::own_entries`] and [`crate::fs::Dir::entries`] — never leaves the granted
 //!   directory and works identically under `Io`'s simulation.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 

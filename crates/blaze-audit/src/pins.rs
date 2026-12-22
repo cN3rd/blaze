@@ -23,6 +23,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use alloc::{borrow::ToOwned, format, string::{String, ToString}};
 use alloc::alloc::Global;
 

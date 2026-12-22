@@ -24,6 +24,7 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 #[cfg(any(test, feature = "cert"))]
 use blaze_own::text::format_into;
@@ -1092,11 +1093,11 @@ fn apply_proofs<A: Allocator + Copy>(
         { hoist_into.push(super::scratch_vec(0, wave_alloc)) };
     }
     let mut effective_block = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(len, alloc) },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(len) },
         move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
     );
     for v in 0..len {
-        { let alloc = wave_alloc; effective_block.push(def_block_of(&view, &block_of, v), alloc) };
+        { let alloc = wave_alloc; effective_block.push(def_block_of(&view, &block_of, v)) };
     }
     let mut hoisted = super::scratch_filled(len, false, wave_alloc);
     let mut parent = super::scratch_filled(blocks, NONE, wave_alloc);

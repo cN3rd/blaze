@@ -3,6 +3,7 @@
 //! planted-bug control); a second walk in the same scratch neither differs nor grows it; and
 //! each edge's source is looked up once, however many fixpoint rounds the walk takes.
 
+use blaze_own::cap::VecCompat;
 use std::format;
 
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
@@ -73,7 +74,7 @@ impl<'g> Sources<'g> for Reader<'g> {
 
     fn node(&mut self, source: Def) -> Result<Node<'g>, Halt> {
         { let alloc = heap();
-            self.calls.push(source.key, alloc);
+            self.calls.push(source.key);
         }
         let graph: &'g [Spec] = self.graph;
         match &graph[number(source.key)] {
@@ -118,8 +119,8 @@ fn reference_walk<'w, W: Sources<'w>>(
     };
     let mut keys: ScratchVec<'_, ItemKey> = ScratchVec::new_in(alloc);
     let mut nodes: ScratchVec<'_, Node<'w>> = ScratchVec::new_in(alloc);
-    keys.push(source.key, alloc);
-    nodes.push(first, alloc);
+    keys.push(source.key);
+    nodes.push(first);
     let mut open: Option<W::Stop> = None;
     let mut at = 0;
     while at < nodes.len() {
@@ -141,8 +142,8 @@ fn reference_walk<'w, W: Sources<'w>>(
                     }
                     Err(stop) => return Err(Through::Stop(stop)),
                 };
-                keys.push(e.source.key, alloc);
-                nodes.push(node, alloc);
+                keys.push(e.source.key);
+                nodes.push(node);
             }
         }
         at += 1;
@@ -231,20 +232,20 @@ fn draw_graph(tape: &Tape, alloc: Alloc<'static>) -> ScratchVec<'static, Spec> {
                 let mut edges = ScratchVec::new_in(alloc);
                 for _ in 0..tape.below(6, "edges") {
                     let to = small(tape, n, "edge to");
-                    edges.push(GlobEdge { source: Def::module(item(to)), vis: vis(tape), expansion: 0 }, alloc);
+                    edges.push(GlobEdge { source: Def::module(item(to)), vis: vis(tape), expansion: 0 });
                 }
                 let mut chain = ScratchVec::new_in(alloc);
-                chain.push(item(i), alloc);
+                chain.push(item(i));
                 for m in MODULES {
                     if tape.coin("in chain") {
-                        chain.push(item(m), alloc);
+                        chain.push(item(m));
                     }
                 }
                 let krate = if tape.coin("second crate") { K2 } else { K1 };
                 Spec::Edges { edges, krate, chain }
             }
         };
-        graph.push(spec, alloc);
+        graph.push(spec);
     }
     graph
 }
@@ -365,10 +366,10 @@ fn merge_joins_visibility_independently_of_the_canonical_def() {
 
 fn imports(i: u32, targets: &[u32], alloc: Alloc<'static>) -> Spec {
     let mut chain = ScratchVec::new_in(alloc);
-    chain.push(item(i), alloc);
+    chain.push(item(i));
     let mut edges = ScratchVec::new_in(alloc);
     for &to in targets {
-        edges.push(GlobEdge { source: Def::module(item(to)), vis: Visibility::Public, expansion: 0 }, alloc);
+        edges.push(GlobEdge { source: Def::module(item(to)), vis: Visibility::Public, expansion: 0 });
     }
     Spec::Edges { edges, krate: K1, chain }
 }
@@ -438,10 +439,10 @@ fn a_chain_recomputes_each_importer_once() {
     { let alloc = heap();
         let mut graph = ScratchVec::new_in(heap());
         for i in 0..256 {
-            graph.push(imports(i, &[i + 1], alloc), alloc);
+            graph.push(imports(i, &[i + 1], alloc));
         }
         let value = Passed { def: Def::module(item(256)), vis: Visibility::Public, state: BindingState::Determined };
-        graph.push(Spec::Value(Some(value)), alloc);
+        graph.push(Spec::Value(Some(value)));
         let mut scratch = ThroughScratch::new_in(heap());
         let got = through_in(&mut Reader::new(&graph), Def::module(item(0)), &mut scratch);
         assert_eq!(got, Ok(Some(value)));
@@ -467,15 +468,15 @@ fn check_ring(ring: u32, alloc: Alloc<'static>) {
     let mut graph: ScratchVec<'static, Spec> = ScratchVec::new_in(alloc);
     for i in 0..ring {
         let mut edges = ScratchVec::new_in(alloc);
-        edges.push(GlobEdge { source: Def::module(item((i + 1) % ring)), vis: Visibility::Public, expansion: 0 }, alloc);
+        edges.push(GlobEdge { source: Def::module(item((i + 1) % ring)), vis: Visibility::Public, expansion: 0 });
         if i == ring - 1 {
-            edges.push(GlobEdge { source: Def::module(item(ring)), vis: Visibility::Public, expansion: 0 }, alloc);
+            edges.push(GlobEdge { source: Def::module(item(ring)), vis: Visibility::Public, expansion: 0 });
         }
         let mut chain = ScratchVec::new_in(alloc);
-        chain.push(item(i), alloc);
-        graph.push(Spec::Edges { edges, krate: K1, chain }, alloc);
+        chain.push(item(i));
+        graph.push(Spec::Edges { edges, krate: K1, chain });
     }
-    graph.push(Spec::Value(Some(value)), alloc);
+    graph.push(Spec::Value(Some(value)));
     let root = Def::module(item(0));
     let mut scratch = ThroughScratch::new_in(heap());
     let got = through_in(&mut Reader::new(&graph), root, &mut scratch);

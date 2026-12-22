@@ -33,6 +33,7 @@
 //! mark bitmaps, the wait table) beyond the code; a store to one goes through
 //! `sys::Code::store`, as a gate's flag does.
 
+use blaze_own::cap::VecCompat;
 use core::mem::ManuallyDrop;
 use core::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -308,7 +309,7 @@ pub struct Driver {
 
 impl blaze_launch::sink::Items<Write> for SharedBuffer<Write> {
     fn push(&mut self, write: Write) {
-        { let alloc = self.alloc(); self.get_mut().push(write, alloc); }
+        { let alloc = self.alloc(); self.get_mut().push(write); }
     }
 }
 
@@ -454,8 +455,8 @@ impl Driver {
             *entry = Some(body_addr);
         } else {
             { let alloc = self.initial_targets.alloc();
-                self.initial_targets.get_mut().resize(idx, None, alloc);
-                self.initial_targets.get_mut().push(Some(body_addr), alloc);
+                self.initial_targets.get_mut().resize(idx, None);
+                self.initial_targets.get_mut().push(Some(body_addr));
             }
         }
     }
@@ -705,12 +706,12 @@ impl Driver {
             return Err(refuse(format!("its entry is slot {}, which is not declared", image.entry.0)));
         };
         // alloc: the addresses of the program's initializer statics, once a process
-        let addresses = CapVec::try_with_capacity(image.inits.len(), alloc)
+        let addresses = Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(image.inits.len()))
             .map_err(|why| refuse(format!("initializer addresses: {why}")))?;
         let mut inits = crate::guarded::guard(addresses, alloc);
         for number in &image.inits {
             match records.static_at(*number) {
-                Some(address) => inits.get_mut().0.push(address, alloc),
+                Some(address) => inits.get_mut().0.push(address),
                 None => return Err(refuse(format!("static {number} is an initializer and has no address here"))),
             }
         }

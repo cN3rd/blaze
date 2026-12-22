@@ -57,6 +57,7 @@
 //!
 //! Work lists only, no recursion. Every list is in the caller's allocator.
 
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, fmt};
 
 use blaze_own::{Alloc, Erased, cap};
@@ -299,10 +300,10 @@ impl HeaderKeys<'_> {
             let desc = OsrHeaderDesc { header: Block(block), live_start: total, live_len };
             write(&mut self.counts, h, Some(index(total)?))?;
             total = total.checked_add(live_len).ok_or(LoopEntryError::TooLarge)?;
-            { let alloc = plan.alloc; plan.headers.push(desc, alloc); }
+            { let alloc = plan.alloc; plan.headers.push(desc); }
         }
         let len = index(total)?;
-        { let alloc = plan.alloc; plan.live.resize(len, LiveKey(0), alloc); }
+        { let alloc = plan.alloc; plan.live.resize(len, LiveKey(0)); }
         // Walks visit keys in ascending order and stamp each block once per
         // key. Stable scatter therefore produces strictly increasing rows.
         for &(h, key) in self.pairs.iter() {

@@ -22,6 +22,7 @@
 //! The pass keeps what it found as rows of reference places ([`Form`]); `crate::record` turns
 //! them into `blaze_code` targets by symbol.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_code::record::{PositionField, PositionPart, PositionRow};
@@ -106,7 +107,7 @@ pub(crate) struct Form<A: Allocator> {
 
 impl<A: Allocator> Form<A> {
     pub(super) fn unreachable(&mut self, at: u32, held: blaze_code::record::Held) {
-        { let alloc = self.unwind.alloc.handle(); self.unreachables.push((at, held), alloc); }
+        { let alloc = self.unwind.alloc.handle(); self.unreachables.push((at, held)); }
     }
 
     pub(crate) fn new_in(alloc: A) -> Form<A> {
@@ -150,7 +151,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
 
     pub(super) fn site(&mut self, at: u32, call: bool, to: SiteTo) {
         if let Some(form) = self.record.as_mut() {
-            { let alloc = form.unwind.alloc.handle(); form.sites.push(SiteRow { at, call, to }, alloc); }
+            { let alloc = form.unwind.alloc.handle(); form.sites.push(SiteRow { at, call, to }); }
         }
     }
 
@@ -241,16 +242,16 @@ impl<A: Allocator> Pass<'_, '_, A> {
             } else {
                 form.relro_align = form.relro_align.max(log2);
                 while form.relro.len() % align != 0 {
-                    { let alloc = form.unwind.alloc.handle(); form.relro.push(0, alloc); }
+                    { let alloc = form.unwind.alloc.handle(); form.relro.push(0); }
                 }
                 let start = form.relro.len();
-                { let alloc = form.unwind.alloc.handle(); form.relro.extend_from_slice(bytes, alloc); }
+                { let alloc = form.unwind.alloc.handle(); form.relro.extend_from_slice(bytes); }
                 (PositionPart::Relro, start, form.relro.get_mut(start..).ok_or(EmitError::Data { row, why: "missing relro bytes" })?)
             };
             let Ok(start) = u32::try_from(start) else {
                 return Err(EmitError::Data { row, why: "row offset exceeds u32 in its record part" });
             };
-            { let alloc = form.unwind.alloc.handle(); form.data_at.push(start, alloc); }
+            { let alloc = form.unwind.alloc.handle(); form.data_at.push(start); }
             for p in view.data_positions_of(DataId(row)) {
                 let field = match blaze_lir::PositionField::from_word(p.field) {
                     Some(blaze_lir::PositionField::Line) => PositionField::Line,
@@ -263,7 +264,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                 slot.fill(0);
                 let at = start.checked_add(p.offset)
                     .ok_or(EmitError::TooLarge { what: "a source position's offset in its record part (4 GiB)" })?;
-                { let alloc = form.unwind.alloc.handle(); form.positions.push(PositionRow { part, at, item: p.item_key(), site: p.site, field }, alloc); }
+                { let alloc = form.unwind.alloc.handle(); form.positions.push(PositionRow { part, at, item: p.item_key(), site: p.site, field }); }
             }
             for r in relocs {
                 if u64::from(r.offset) + 8 > u64::from(rec.bytes_len) {
@@ -284,14 +285,14 @@ impl<A: Allocator> Pass<'_, '_, A> {
                     Some(RefKind::Func) => RelocTo::Func(target.place),
                     Some(RefKind::Data) => {
                         let index = self.place_data(target.place)?;
-                        { let alloc = scratch; inner.0.push((word, index, r.addend), alloc); }
+                        { let alloc = scratch; inner.0.push((word, index, r.addend)); }
                         continue;
                     }
                     Some(RefKind::Tls) | None => {
                         return Err(EmitError::Data { row, why: "the address of a thread-local in data (it differs per thread)" });
                     }
                 };
-                { let alloc = form.unwind.alloc.handle(); form.words.push(WordRow { at: word, to: WordTo::Import(to), addend: r.addend }, alloc); }
+                { let alloc = form.unwind.alloc.handle(); form.words.push(WordRow { at: word, to: WordTo::Import(to), addend: r.addend }); }
             }
             at += 1;
         }
@@ -308,7 +309,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                 .ok_or(EmitError::Data { row, why: "missing relocation target offset" })?)
                 .checked_add(addend)
                 .ok_or(EmitError::Data { row, why: "an addend past what a word holds" })?;
-            { let alloc = form.unwind.alloc.handle(); form.words.push(WordRow { at: word, to, addend }, alloc); }
+            { let alloc = form.unwind.alloc.handle(); form.words.push(WordRow { at: word, to, addend }); }
         }
         self.settle(0, 0, &form.data_at)
     }

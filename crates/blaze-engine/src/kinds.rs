@@ -29,6 +29,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::cell::RefCell;
 use core::fmt;
 

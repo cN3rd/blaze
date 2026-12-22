@@ -172,7 +172,7 @@ fn gather_os<'a>(raw: i32, facts: &mut Resources<'a>, alloc: Alloc<'a>) -> Resul
                 continue;
             };
             match fs::read_link(entry.path()) {
-                Ok(target) => links.get_mut().0.push((fd, guard(Vec::from_slice(target.as_os_str().as_bytes(), alloc), alloc)), alloc),
+                Ok(target) => links.get_mut().0.push((fd, guard(<[_]>::to_vec(target.as_os_str().as_bytes()), alloc))),
                 // Closed since the listing: no longer open.
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 Err(error) => return Err(io_refused("readlink(/proc/<pid>/fd/<n>)", pid, &error)),
@@ -182,7 +182,7 @@ fn gather_os<'a>(raw: i32, facts: &mut Resources<'a>, alloc: Alloc<'a>) -> Resul
         let mut wanted = guard(Vec::new(), alloc);
         for (_, target) in links.as_slice().iter() {
             if let FdLink::Socket(inode) = fd_link(target.get().0.as_slice()) {
-                wanted.get_mut().0.push(inode, alloc);
+                wanted.get_mut().0.push(inode);
             }
         }
         wanted.as_mut_slice().sort_unstable();

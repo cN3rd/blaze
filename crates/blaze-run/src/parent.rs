@@ -44,6 +44,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 pub mod declare;
 
 use core::alloc::Allocator;
@@ -355,7 +356,7 @@ impl<'id, 'a> Parent<'id, 'a> {
             }
             return Ok(ids);
         }
-        let mut pairs = LinearGuard::new(Vec::with_capacity(functions.len(), alloc), |v| v.drop_with(alloc));
+        let mut pairs = LinearGuard::new(Vec::with_capacity(functions.len()), |v| v.drop_with(alloc));
         pairs.extend_from_iter(functions.iter().map(|function| (function.instance, function.code)), alloc);
         pairs.sort_unstable_by_key(|(instance, _)| *instance);
         if let Some(at) = pairs.iter().zip(pairs.iter().skip(1)).position(|(a, b)| a.0 >= b.0) {

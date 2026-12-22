@@ -13,6 +13,7 @@
 //! into its [`Mutator`], whose drop says the thread ended. This is the order the core asks
 //! of its driver (`blaze_launch::launch`, "The driver's part").
 
+use blaze_own::cap::VecCompat;
 use core::cell::Cell;
 #[cfg(target_os = "macos")]
 use core::ffi::c_char;

@@ -531,10 +531,10 @@ impl Env {
     pub fn pairs_in(&self, alloc: blaze_own::Alloc<'_>) -> Result<blaze_own::cap::Vec<(&OsStr, &OsStr)>, Stopped>
 {
         let count = self.each_os().count();
-        let mut pairs = blaze_own::cap::Vec::try_with_capacity(count, alloc)
-            .map_err(|error| crate::mem::scratch_oom(error, "bstd::env pairs_in"))?;
+        let mut pairs = Ok::<_, blaze_own::AllocFailure>(blaze_own::cap::Vec::with_capacity(count))
+            .map_err(|error| crate::mem::scratch_oom(error.into(), "bstd::env pairs_in"))?;
         for pair in self.each_os() {
-            pairs.push(pair, alloc);
+            pairs.push(pair);
         }
         Ok(pairs)
     }
@@ -604,7 +604,8 @@ impl fmt::Debug for Env {
 /// refuses, and the pairs handed down as a `blaze_own::EnvView` answering as the `Env` does.
 #[cfg(test)]
 mod tests {
-    use std::{borrow::ToOwned, vec::Vec};
+    use blaze_own::cap::VecCompat;
+use std::{borrow::ToOwned, vec::Vec};
 
     use blaze_own::{EnvView, OsStr};
 

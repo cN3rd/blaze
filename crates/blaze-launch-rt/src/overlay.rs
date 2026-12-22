@@ -179,7 +179,7 @@ pub unsafe fn apply_overlay_from_paths(
 
     let exe_path = std::env::current_exe().map_err(StartupOverlayError::CurrentExe)?;
     let alloc = crate::PROCESS_ALLOC.handle();
-    let bytes = { blaze_own::cap::Vec::try_from_elem(0u8, 64 * 1024, alloc) }
+    let bytes = { Ok::<_, blaze_own::AllocFailure>(blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0u8, 64 * 1024))) }
         .map_err(|cause| StartupOverlayError::Plan(OverlayApplyError::Allocation { what: "executable header", cause }))?;
     let mut exe_head = crate::guarded::guard(bytes, alloc);
     let read_error = |error| StartupOverlayError::ReadCurrentExe { path: exe_path.clone(), error };
@@ -523,8 +523,8 @@ impl GotPageRwGuard {
     ) -> Result<Self, StartupOverlayError> {
         let mask = !(page_size - 1);
         let alloc = crate::PROCESS_ALLOC.handle();
-        let pages = { blaze_own::cap::Vec::try_with_capacity(swaps.len(), alloc) }
-            .map_err(|cause| StartupOverlayError::Plan(OverlayApplyError::Allocation { what: "GOT pages", cause }))?;
+        let pages = { Ok::<_, blaze_own::AllocFailure>(blaze_own::cap::Vec::with_capacity(swaps.len())) }
+            .map_err(|cause| StartupOverlayError::Plan(OverlayApplyError::Allocation { what: "GOT pages", cause: cause.into() }))?;
         let mut guard = Self { pages: crate::guarded::guard(pages, alloc), unlocked: 0, page_size };
         let addrs = &mut guard.pages.get_mut().0;
         for swap in swaps {
@@ -533,7 +533,7 @@ impl GotPageRwGuard {
             let ptr = NonNull::new(core::ptr::with_exposed_provenance_mut::<u8>(page_addr)).ok_or(
                 StartupOverlayError::MprotectFailed { addr: page_addr, len: page_size, errno: 14 },
             )?;
-            addrs.push(ptr, alloc);
+            addrs.push(ptr);
         }
         // Swaps are in symbol order. Avoid scanning all prior pages for each slot.
         addrs.sort_unstable();

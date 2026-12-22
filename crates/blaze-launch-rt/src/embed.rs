@@ -16,6 +16,7 @@
 //!   registrations pin the code mapping until the last shared table is dropped.
 //!   The cache retains at most one authenticated immutable image.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::sync::atomic::Ordering;
 use std::collections::BTreeMap;
@@ -125,7 +126,7 @@ impl<'a> BootImage<'a> {
                     .ok_or_else(|| invalid(lo, len))?;
                 code.copy_raw(lo, bytes)?;
                 if lo < exec_end {
-                    dirty.get_mut().0.push(lo..hi.min(exec_end), alloc);
+                    dirty.get_mut().0.push(lo..hi.min(exec_end));
                 }
             }
             Ok(())
@@ -987,7 +988,7 @@ impl EmbeddedRuntime {
 
         // 2. Resolve deduplicated external symbols explicitly via `resolver`.
         let outside_count = view.outside_count();
-        let mut outside_addrs = guard({ cap::Vec::with_capacity(outside_count, alloc) }, alloc);
+        let mut outside_addrs = guard({ cap::Vec::with_capacity(outside_count) }, alloc);
         for i in 0..outside_count {
             let entry = view.outside_entry(i).map_err(EmbedError::Bzex)?;
             let name = view
@@ -1002,7 +1003,7 @@ impl EmbeddedRuntime {
                 .map_err(|_| EmbedError::Bzex(BzexError::Overflow { what: "outside index" }))?;
             let word_off = usize::from_ne_bytes(geom.outside_word_off(index).to_ne_bytes());
             driver.code_mut().store(word_off, addr).map_err(EmbedError::Sys)?;
-            outside_addrs.get_mut().0.push(addr, alloc);
+            outside_addrs.get_mut().0.push(addr);
         }
 
         image.rebase(driver.code_mut(), data_base, outside_addrs.as_slice(), |off, delta| {
@@ -1042,7 +1043,7 @@ impl EmbeddedRuntime {
 
         let mut by_symbol = BTreeMap::new();
         let mut placed_slots = SharedBuffer::new(opts.alloc);
-        placed_slots.get_mut().reserve(slot_count, alloc);
+        placed_slots.get_mut().reserve(slot_count);
         for i in 0..slot_count_u32 {
             let slot = Slot(i);
             let entry = view.slot(idx(i));
@@ -1059,7 +1060,7 @@ impl EmbeddedRuntime {
                 driver.code_mut().store(slot_word_off, wide(body_addr)).map_err(EmbedError::Sys)?;
                 driver.set_initial_target(slot, body_addr);
             }
-            { placed_slots.get_mut().push(entry.code_off != NONE_U32, alloc); }
+            { placed_slots.get_mut().push(entry.code_off != NONE_U32); }
             by_symbol.insert(entry.symbol, slot);
         }
 
@@ -1412,7 +1413,7 @@ impl EmbeddedRuntime {
             tier: Tier,
         }
         let alloc = self.placed_slots.alloc();
-        let mut prepared = guard({ cap::Vec::with_capacity(items.len(), alloc) }, alloc);
+        let mut prepared = guard({ cap::Vec::with_capacity(items.len()) }, alloc);
         for item in items {
             let row = match item.payload {
                 ReloadPayload::RawCode { id, code, align } => {
@@ -1473,7 +1474,7 @@ impl EmbeddedRuntime {
                     }
                 }
             };
-            prepared.get_mut().0.push(row, alloc);
+            prepared.get_mut().0.push(row);
         }
 
         // Assign one slot per symbol before declaring any. A failed edit leaves
@@ -1485,7 +1486,7 @@ impl EmbeddedRuntime {
         };
         let mut next = driver.declared_slots() - self.spare_slots;
         let prepared = prepared.as_slice();
-        let mut target_slots = guard({ cap::Vec::with_capacity(prepared.len(), alloc) }, alloc);
+        let mut target_slots = guard({ cap::Vec::with_capacity(prepared.len()) }, alloc);
         let mut newly_declared = BTreeMap::new();
         for p in prepared {
             let slot = if let Some(&existing) = self.by_symbol.get(&p.symbol) {
@@ -1500,7 +1501,7 @@ impl EmbeddedRuntime {
                 })?;
                 slot
             };
-            target_slots.get_mut().0.push(slot, alloc);
+            target_slots.get_mut().0.push(slot);
         }
         let declared = driver.declared_slots();
         if next > declared {
@@ -1534,7 +1535,7 @@ impl EmbeddedRuntime {
 
         // Preparation and slot assignment each preserve input order.
         let target_slots = target_slots.as_slice();
-        let mut binds = guard({ cap::Vec::with_capacity(prepared.len(), alloc) }, alloc);
+        let mut binds = guard({ cap::Vec::with_capacity(prepared.len()) }, alloc);
         for ((p, &slot), item) in prepared.iter().zip(target_slots).zip(items) {
             let refs = match item.payload {
                 ReloadPayload::RawCode { .. } => List::of(&[]),
@@ -1549,7 +1550,7 @@ impl EmbeddedRuntime {
                 align: p.align,
                 refs,
             };
-            binds.get_mut().0.push(bind, alloc);
+            binds.get_mut().0.push(bind);
         }
 
         let txn = Txn(self.next_txn);
@@ -1577,8 +1578,8 @@ impl EmbeddedRuntime {
             if let Some(placed) = slots.get_mut_at(idx) {
                 *placed = true;
             } else {
-                slots.resize(idx, false, alloc);
-                slots.push(true, alloc);
+                slots.resize(idx, false);
+                slots.push(true);
             }
             if let Some(ref name) = p.name {
                 self.by_name.insert(name.clone(), slot);
@@ -1933,7 +1934,7 @@ mod tests {
         fn read_record(&self, id: RecordId, out: &mut blaze_own::cap::Vec<u8>, alloc: blaze_own::Alloc<'_>) -> Result<bool, StoreReadError> {
             match self.entries.get(&id.0) {
                 Some(bytes) => {
-                    out.extend_from_slice(bytes, alloc);
+                    out.extend_from_slice(bytes);
                     Ok(true)
                 }
                 None => Ok(false),

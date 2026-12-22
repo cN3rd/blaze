@@ -148,7 +148,7 @@ pub(super) fn insert(
             flags_defined |= writes;
         }
 
-        let mut metered = { crate::scratch_vec(Vec::with_capacity(old.len(), alloc), alloc) };
+        let mut metered = { crate::scratch_vec(Vec::with_capacity(old.len()), alloc) };
         let words = &mut metered.0;
         let mut targets = LinearGuard::new(BrandedVec::with_capacity_in(cx, old.len()), |v| v.free(cx));
         let mut payload = LinearGuard::new(BrandedVec::with_capacity_in(cx, old.len()), |v| v.free(cx));
@@ -164,17 +164,17 @@ pub(super) fn insert(
                 while cost != 0 {
                     let part = cost.min(4095);
                     let imm = crate::scalar::u32_of(part).ok_or_else(|| refuse(at, "invalid SFI fuel charge"))?;
-                    words.push(enc::subs_imm(fuel, fuel, imm, false), alloc);
+                    words.push(enc::subs_imm(fuel, fuel, imm, false));
                     guards.push(cx, words.len());
-                    words.push(enc::b_cond(enc::Cond::Lo, 0), alloc);
+                    words.push(enc::b_cond(enc::Cond::Lo, 0));
                     cost -= part;
                 }
             }
             payload.push(cx, words.len());
-            words.push(word, alloc);
+            words.push(word);
         }
         let trap = words.len();
-        words.push(enc::brk(blaze_code::trap::OUT_OF_FUEL), alloc);
+        words.push(enc::brk(blaze_code::trap::OUT_OF_FUEL));
         for &at in guards.iter() {
             let guard = words.get_mut(at).ok_or_else(|| refuse(at, "missing SFI fuel guard"))?;
             *guard = patch_branch(*guard, at, trap, 19, 5)?;

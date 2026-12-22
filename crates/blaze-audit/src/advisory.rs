@@ -24,6 +24,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use alloc::{borrow::ToOwned, format, string::String, string::ToString};
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 use alloc::alloc::Global;
@@ -400,8 +401,8 @@ impl Advisory {
                         let mut ranges = crate::scratch(grant);
                         found.read_list(function, &mut ranges, grant)?;
                         reqs(file, &format!("affected.functions.{path}"), &ranges, None, grant)?;
-                        item.functions.try_reserve(1, grant).map_err(AdvisoryRefused::Allocation)?;
-                        item.functions.push((path.to_owned(), LinearGuard::dismiss(ranges)), grant);
+                        item.functions.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(AdvisoryRefused::Allocation)?;
+                        item.functions.push((path.to_owned(), LinearGuard::dismiss(ranges)));
                     }
                     // Sorted by path, whatever order the file names them in.
                     item.functions.sort_unstable_by(|a, b| a.0.cmp(&b.0));
@@ -557,7 +558,7 @@ impl Database {
             return Err(AdvisoryRefused::TooMany { files: count });
         }
         let mut ours = crate::scratch(alloc);
-        ours.try_reserve_exact(count, alloc).map_err(AdvisoryRefused::Allocation)?;
+        ours.try_reserve_exact(count).map_err(blaze_own::AllocFailure::from).map_err(AdvisoryRefused::Allocation)?;
         ours.try_extend_from_iter(matching, alloc).map_err(AdvisoryRefused::Allocation)?;
         let bytes = ours
             .iter()
@@ -582,7 +583,7 @@ impl Database {
                 why: "appears more than once in the database".to_owned(),
             });
         }
-        let rows = Vec::try_with_capacity(ours.len(), alloc).map_err(AdvisoryRefused::Allocation)?;
+        let rows = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(ours.len())).map_err(blaze_own::AllocFailure::from).map_err(AdvisoryRefused::Allocation)?;
         let mut advisories = LinearGuard::new(rows, |v: Vec<Advisory>| {
             v.drop_with_alloc_elems(alloc);
         });
@@ -596,13 +597,13 @@ impl Database {
                 let package = core::mem::take(&mut advisory.package);
                 withdrawn_entries.try_push((id, package), alloc).map_err(|e| AdvisoryRefused::Allocation(e.why))?;
             } else {
-                advisories.push(LinearGuard::dismiss(advisory), alloc);
+                advisories.push(LinearGuard::dismiss(advisory));
             }
         }
         drop(ours);
         advisories.sort_by(|a, b| package_order(&a.package, &b.package).then_with(|| a.id.cmp(&b.id)));
         let mut ids = crate::scratch(alloc);
-        ids.try_reserve_exact(count, alloc).map_err(AdvisoryRefused::Allocation)?;
+        ids.try_reserve_exact(count).map_err(blaze_own::AllocFailure::from).map_err(AdvisoryRefused::Allocation)?;
         ids.extend_from_iter(advisories.iter().map(|it| (it.id.as_str(), it.package.as_str())), alloc);
         ids.extend_from_iter(withdrawn_entries.iter().map(|(id, package)| (id.as_str(), package.as_str())), alloc);
         ids.sort_unstable();
@@ -614,9 +615,9 @@ impl Database {
         }
         drop(ids);
         let mut withdrawn = crate::scratch(alloc);
-        withdrawn.try_reserve_exact(withdrawn_entries.len(), alloc).map_err(AdvisoryRefused::Allocation)?;
+        withdrawn.try_reserve_exact(withdrawn_entries.len()).map_err(blaze_own::AllocFailure::from).map_err(AdvisoryRefused::Allocation)?;
         while let Some((id, _)) = withdrawn_entries.pop() {
-            withdrawn.push(id, alloc);
+            withdrawn.push(id);
         }
         withdrawn.sort_unstable();
         Ok(Database {

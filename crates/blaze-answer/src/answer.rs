@@ -210,19 +210,19 @@ fn root_limits_are_checked_before_following_children() {
 
 /// The root's bytes: the commit record of one answer.
 pub(crate) fn encode_root(serial: Serial, tree: &TreeDigest, lines: &LinesKey, summary: &[u8], segments: &[SegmentRef], alloc: Alloc<'_>) -> CapVec<u8> {
-    let mut out = CapVec::with_capacity(ROOT_HEAD + summary.len().min(MAX_SUMMARY) + 4 + ROOT_ENTRY * segments.len().min(MAX_SEGMENTS), alloc);
-    out.extend_from_slice(&ROOT_MAGIC, alloc);
+    let mut out = CapVec::with_capacity(ROOT_HEAD + summary.len().min(MAX_SUMMARY) + 4 + ROOT_ENTRY * segments.len().min(MAX_SEGMENTS));
+    out.extend_from_slice(&ROOT_MAGIC);
     put_u32(&mut out, FORMAT, alloc);
     put_u64(&mut out, serial.0, alloc);
-    out.extend_from_slice(&tree.0, alloc);
-    out.extend_from_slice(&lines.0, alloc);
+    out.extend_from_slice(&tree.0);
+    out.extend_from_slice(&lines.0);
     put_u32(&mut out, u32::try_from(summary.len()).unwrap_or(u32::MAX), alloc);
-    out.extend_from_slice(summary, alloc);
+    out.extend_from_slice(summary);
     put_u32(&mut out, u32::try_from(segments.len()).unwrap_or(u32::MAX), alloc);
     for one in segments.iter() {
-        out.push(one.kind.as_u8(), alloc);
+        out.push(one.kind.as_u8());
         put_u64(&mut out, one.len, alloc);
-        out.extend_from_slice(&one.id.0, alloc);
+        out.extend_from_slice(&one.id.0);
     }
     out
 }
@@ -383,20 +383,20 @@ impl<'a> AnswerView<'a> {
             }
             kinds |= bit;
             match one.kind {
-                SegmentKind::Dict => view.tables.dicts.push(((segment, segment), DictView::open(bytes, segment)?), alloc),
+                SegmentKind::Dict => view.tables.dicts.push(((segment, segment), DictView::open(bytes, segment)?)),
                 SegmentKind::Rows => {
                     let rows = RowsView::open(bytes, segment)?;
                     view.row_totals = view.row_totals.checked_add(rows.bytes())?;
-                    view.tables.rows.push((segment, rows), alloc);
+                    view.tables.rows.push((segment, rows));
                 }
-                SegmentKind::Cells => view.tables.cells.push((segment, CellsView::open(bytes, SegmentKind::Cells, segment)?), alloc),
-                SegmentKind::Run => view.tables.runs.push((segment, RunView::open(bytes, SegmentKind::Run, segment)?), alloc),
-                SegmentKind::Plans => view.tables.plans.push((segment, RunView::open(bytes, SegmentKind::Plans, segment)?), alloc),
-                SegmentKind::Findings => view.tables.findings.push((segment, RunView::open(bytes, SegmentKind::Findings, segment)?), alloc),
+                SegmentKind::Cells => view.tables.cells.push((segment, CellsView::open(bytes, SegmentKind::Cells, segment)?)),
+                SegmentKind::Run => view.tables.runs.push((segment, RunView::open(bytes, SegmentKind::Run, segment)?)),
+                SegmentKind::Plans => view.tables.plans.push((segment, RunView::open(bytes, SegmentKind::Plans, segment)?)),
+                SegmentKind::Findings => view.tables.findings.push((segment, RunView::open(bytes, SegmentKind::Findings, segment)?)),
                 SegmentKind::Owed => view.owed = Some((segment, OwedView::open(bytes, segment)?)),
                 SegmentKind::OwedCells => view.owed_cells = Some((segment, CellsView::open(bytes, SegmentKind::OwedCells, segment)?)),
             }
-            view.tables.segments.push(one, alloc);
+            view.tables.segments.push(one);
             if kinds & (1u16 << SegmentKind::Dict.as_u8()) != 0 {
                 if let Some(((_, end), _)) = view.tables.dicts.as_mut_slice().last_mut() {
                     *end = segment;
@@ -733,7 +733,7 @@ fn summed(kind: SegmentKind, runs: &[(u32, RunView<'_>)], key: u32, mut emit: im
     if runs.len() > MAX_RUNS {
         return Err(cap);
     }
-    let mut cursors = CapVec::with_capacity(runs.len(), alloc);
+    let mut cursors = CapVec::with_capacity(runs.len());
     let mut tree = [END; 2 * MAX_RUNS];
     // AnswerView::open and Commit::finish cap the total number of runs at MAX_RUNS.
     let leaves = runs.len().next_power_of_two();
@@ -742,7 +742,7 @@ fn summed(kind: SegmentKind, runs: &[(u32, RunView<'_>)], key: u32, mut emit: im
         if let Some((_, (task, sign))) = cursor.next() {
             let slot = cursors.len();
             *tree.get_mut(leaves + slot).ok_or(cap)? = (task.0, slot, sign);
-            cursors.push((*segment, cursor), alloc);
+            cursors.push((*segment, cursor));
         }
     }
     for parent in (1..leaves).rev() {
@@ -870,8 +870,8 @@ fn dictionary_extensions_cannot_reassign_names_or_cells() {
         for (add_name, section) in [(true, "duplicate task name"), (false, "duplicate cell key")] {
             let next = make(1, add_name);
             let mut view = AnswerView::empty(Plant::None, heap.shared());
-            view.tables.dicts.push(((1, 1), must_ok(DictView::open(&first, 1), "open initial dictionary")), alloc);
-            view.tables.dicts.push(((0, 0), must_ok(DictView::open(&next, 0), "open dictionary extension")), alloc);
+            view.tables.dicts.push(((1, 1), must_ok(DictView::open(&first, 1), "open initial dictionary")));
+            view.tables.dicts.push(((0, 0), must_ok(DictView::open(&next, 0), "open dictionary extension")));
             assert_eq!(view.verify(), Err(AnswerError::Unsorted { segment: 0, section, at: 0 }));
         }
     }
@@ -895,11 +895,11 @@ fn later_addition_cannot_hide_an_initial_removal() {
         let remove = make(-1, 1);
         let mut view = AnswerView::empty(Plant::None, heap.shared());
         view.tasks = 1;
-        view.tables.runs.push((0, must_ok(RunView::open(&add, kind, 0), "open addition")), alloc);
+        view.tables.runs.push((0, must_ok(RunView::open(&add, kind, 0), "open addition")));
         assert_eq!(view.verify(), Err(AnswerError::Bounds { segment: 0, section: "run key or task", at: 0 }));
         view.cell_count = 1;
         assert_eq!(view.verify(), Ok(()));
-        view.tables.runs.push((1, must_ok(RunView::open(&remove, kind, 1), "open removal")), alloc);
+        view.tables.runs.push((1, must_ok(RunView::open(&remove, kind, 1), "open removal")));
         assert_eq!(view.verify(), Err(AnswerError::ReadersSum { kind, cell: CellNo(0), task: TaskId(0), sum: -1 }));
     }
 }
@@ -935,8 +935,8 @@ fn a_row_cannot_define_another_tasks_cell() {
         let mut view = AnswerView::empty(Plant::None, heap.shared());
         view.tasks = 2;
         view.cell_count = 1;
-        view.tables.dicts.push(((1, 1), must_ok(DictView::open(&names, 1), "open dictionary")), alloc);
-        view.tables.rows.push((0, must_ok(RowsView::open(&bytes, 0), "open rows")), alloc);
+        view.tables.dicts.push(((1, 1), must_ok(DictView::open(&names, 1), "open dictionary")));
+        view.tables.rows.push((0, must_ok(RowsView::open(&bytes, 0), "open rows")));
         assert_eq!(view.verify(), Err(AnswerError::NotDefiner { task: TaskId(1), cell: CellNo(0) }));
     }
 }

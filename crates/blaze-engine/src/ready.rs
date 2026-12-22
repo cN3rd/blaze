@@ -151,6 +151,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::cell::{Cell, RefCell};
 use core::fmt;
 
@@ -861,7 +862,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
         // The previous tick has closed, so every worker is free. Assign
         // dense IDs anew, independent of the order in which they returned.
         let runs = self.tick.workers.min(self.tick.queue.len());
-        out.try_reserve(runs, alloc)?;
+        out.try_reserve(runs).map_err(blaze_own::AllocFailure::from)?;
         let before = out.len();
         for at in 0..runs {
             if let Err(error) = self.start(Worker(at), out, alloc) {
@@ -1074,7 +1075,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
             for name in self.held.iter() {
                 match self.kinds.of(name.kind) {
                     None => return Err(Error::NoKind { name: *name }),
-                    Some(facts) if facts.stage == stage => { let alloc = self.alloc.local(); names.push(*name, alloc) },
+                    Some(facts) if facts.stage == stage => { let alloc = self.alloc.local(); names.push(*name) },
                     Some(_) => {}
                 }
             }
@@ -1120,7 +1121,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
                         waits_on = Some(*read);
                     }
                 }
-                { let alloc = alloc.local(); looked.push((*name, waits_on), alloc) };
+                { let alloc = alloc.local(); looked.push((*name, waits_on)) };
             }
         }
         self.absorb(&memo)?;
@@ -1271,7 +1272,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
         let count = answered.len();
         let mut entered = try_guarded_column(count, alloc.local())?;
         let mut buffers = LinearGuard::new(
-            { let alloc = alloc.local(); CapVec::try_with_capacity(count, alloc) }?,
+            { let alloc = alloc.local(); Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(count)) }.map_err(blaze_own::AllocFailure::from)?,
             |v: CapVec<Buffer<'a>>| v.drop_with(alloc.local()),
         );
         let mut merged = try_guarded_column(count, alloc.local())?;
@@ -1281,9 +1282,9 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
                 let count = self.live_by_stage.get_mut(entry.stage.index()).ok_or(Error::Accounting("live_by_stage"))?;
                 *count = count.checked_sub(1).ok_or(Error::Accounting("live_by_stage"))?;
                 { let alloc = alloc.local();
-                    entered.push((entry.task, entry.cause), alloc);
-                    buffers.push(buffer, alloc);
-                    merged.push(*name, alloc);
+                    entered.push((entry.task, entry.cause));
+                    buffers.push(buffer);
+                    merged.push(*name);
                 }
             }
         }

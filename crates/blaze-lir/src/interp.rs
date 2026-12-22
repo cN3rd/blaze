@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::num::NonZeroU8;
 use core::ops::Range;
 
@@ -236,18 +237,18 @@ impl EvalMem {
             return Err(exhausted);
         }
         {
-            let Ok(_) = self.bufs.try_reserve(1, alloc) else {
+            let Ok(_) = self.bufs.try_reserve(1) else {
                 return Err(EvalOutcome::EvalFailed("allocation table exhausted"));
             };
-            let Ok(bytes) = Vec::try_from_elem(0, len, alloc) else {
+            let Ok(bytes) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0, len))) else {
                 return Err(EvalOutcome::EvalFailed("allocation bytes exhausted"));
             };
             let bytes = guard_vec(bytes, alloc);
-            let Ok(states) = Vec::try_from_elem(state, len, alloc) else {
+            let Ok(states) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(state, len))) else {
                 return Err(EvalOutcome::EvalFailed("byte states exhausted"));
             };
             let states = guard_vec(states, alloc);
-            let Ok(provenance) = Vec::try_from_elem(None, len, alloc) else {
+            let Ok(provenance) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(None, len))) else {
                 return Err(EvalOutcome::EvalFailed("pointer provenance exhausted"));
             };
             self.bufs.push(Buffer {
@@ -259,8 +260,7 @@ impl EvalMem {
                 readonly,
                 is_stack_slot: false,
                 is_static_data: false,
-            },
-            alloc);
+            });
         }
         self.next_base = Ok(end);
         Ok(id)
@@ -1169,7 +1169,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
             }
         }
         let mut vals = guard_vec({
-            let Ok(values) = Vec::try_from_elem(SimVal::Uninit, view.len(), alloc) else {
+            let Ok(values) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(SimVal::Uninit, view.len()))) else {
                 return Err(EvalOutcome::EvalFailed("frame allocation failed"));
             };
             values
@@ -1177,7 +1177,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
         let second = guard_vec(Vec::<Option<SimVal>>::new(), alloc);
         // Mark freeze and ordinary uses separately so each load checks its users in O(1).
         let mut uses = guard_vec({
-            let Ok(values) = Vec::try_from_elem(0u8, view.len(), alloc) else {
+            let Ok(values) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0u8, view.len()))) else {
                 return Err(EvalOutcome::EvalFailed("frame allocation failed"));
             };
             values

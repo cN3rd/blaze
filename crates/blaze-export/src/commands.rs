@@ -10,6 +10,7 @@
 //! [`CommandsError::Room`], never a debug assertion. [`CommandsError::Integer`] and
 //! [`CommandsError::Field`] name the field that cannot hold a value.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, cap::Vec};
 
 use crate::bytes;
@@ -262,7 +263,7 @@ fn name16(out: &mut Vec<u8>, name: &str, what: &'static str, alloc: Alloc<'_>) -
     for (dst, byte) in field.iter_mut().zip(name.bytes()) {
         *dst = byte;
     }
-    out.extend_from_slice(&field, alloc);
+    out.extend_from_slice(&field);
     Ok(())
 }
 
@@ -273,7 +274,7 @@ fn padded(out: &mut Vec<u8>, name: &str, len: u64, alloc: Alloc<'_>) -> Result<(
     // alignment padding take between one and eight bytes.
     let padding = width.checked_sub(name.len()).filter(|n| (1..=8).contains(n))
         .ok_or(CommandsError::Field { what: "command name padding", value: len })?;
-    out.extend_from_slice(name.as_bytes(), alloc);
+    out.extend_from_slice(name.as_bytes());
     for _ in 0..padding {
         bytes::u8(out, 0, alloc);
     }
@@ -296,11 +297,11 @@ impl<'n> Commands<'n> {
     pub(crate) fn segment(&mut self, segment: Segment<'n>, sections: impl IntoIterator<Item = Section<'n>>, alloc: Alloc<'_>) {
         let first = self.sections.len();
         self.sections.extend_from_iter(sections, alloc);
-        self.items.push(Item::Segment { segment, first, count: self.sections.len() - first }, alloc);
+        self.items.push(Item::Segment { segment, first, count: self.sections.len() - first });
     }
 
     pub(crate) fn push(&mut self, command: Command<'n>, alloc: Alloc<'_>) {
-        self.items.push(Item::Other(command), alloc);
+        self.items.push(Item::Other(command));
     }
 
     /// `ncmds`.
@@ -418,7 +419,7 @@ impl<'n> Commands<'n> {
                             bytes::u32(out, macho::LC_UUID, alloc);
                             bytes::u32(out, field("uuid_command.cmdsize", cmdsize)?, alloc);
                             uuid_at = Some(out.len());
-                            out.extend_from_slice(&[0u8; UUID_LEN], alloc);
+                            out.extend_from_slice(&[0u8; UUID_LEN]);
                         }
                         Command::BuildVersion { platform, minos, sdk } => {
                             bytes::u32(out, macho::LC_BUILD_VERSION, alloc);

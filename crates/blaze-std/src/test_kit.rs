@@ -64,6 +64,7 @@
 //! interleavings; a plain spawn is a `cx.scope` task in a world); `Vec<T>` values handed to an
 //! API that takes `Vec<T>` (port the API, or pass `&list[..]`).
 
+use blaze_own::cap::StringCompat;
 use core::{
     borrow::Borrow,
     cmp::Ordering,
@@ -397,15 +398,15 @@ impl Text {
     }
 
     pub fn with_capacity(bytes: usize) -> Text {
-        { let alloc = arena().alloc(); Text(String::with_capacity(bytes, alloc)) }
+        { let alloc = arena().alloc(); Text(String::with_capacity(bytes)) }
     }
 
     pub fn push_str(&mut self, text: &str) {
-        { let alloc = arena().alloc(); self.0.push_str(text, alloc) }
+        { let alloc = arena().alloc(); self.0.push_str(text) }
     }
 
     pub fn push(&mut self, char: char) {
-        { let alloc = arena().alloc(); self.0.push(char, alloc) }
+        { let alloc = arena().alloc(); self.0.push(char) }
     }
 
     pub fn as_str(&self) -> &str {
@@ -440,7 +441,7 @@ impl Borrow<str> for Text {
 
 impl From<&str> for Text {
     fn from(text: &str) -> Text {
-        { let alloc = arena().alloc(); Text(String::from_str(text, alloc)) }
+        { let alloc = arena().alloc(); Text(String::from(text)) }
     }
 }
 

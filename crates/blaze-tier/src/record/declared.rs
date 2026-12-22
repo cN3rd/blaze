@@ -183,8 +183,8 @@ pub fn declare(e: &mut Emitted<'_>, by: &dyn Declares) -> Result<(), FormError> 
         }
         let (at, len) = text_range(e.text.len(), d.name.len())?;
         { let alloc = e.alloc;
-            e.text.extend_from_slice(d.name, alloc);
-            e.declared.push(DeclaredRow { symbol: target.symbol, kind: d.kind, item: d.item, at, len }, alloc);
+            e.text.extend_from_slice(d.name);
+            e.declared.push(DeclaredRow { symbol: target.symbol, kind: d.kind, item: d.item, at, len });
         }
     }
     Ok(())
@@ -211,7 +211,7 @@ pub(super) fn seal_rows(e: &mut Emitted<'_>, old: &[u8], alloc: Alloc<'_>) -> Re
             }
         }
         let (at, _) = text_range(e.text.len(), bytes.len())?;
-        e.text.extend_from_slice(bytes, alloc);
+        e.text.extend_from_slice(bytes);
         r.at = at;
         last = Some((*r, bytes));
     }

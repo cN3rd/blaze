@@ -64,21 +64,21 @@ pub fn encode(input: &[u8], alloc: Alloc<'_>) -> Result<Vec<u8>, Error> {
     let frequencies = frequencies(input);
     let present = frequencies.iter().filter(|&&frequency| frequency != 0).count();
     let header = if present == 1 { 3 } else { 2 + present * 3 + LANES * 4 };
-    let mut out = match Vec::try_with_capacity(header, alloc) {
+    let mut out = match Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(header)) {
         Ok(out) => out,
-        Err(error) => return Err(Error::Allocation(error)),
+        Err(error) => return Err(Error::Allocation(error.into())),
     };
-    out.extend_from_slice(&present.narrow::<u16>().map_err(Error::Narrow)?.to_le_bytes(), alloc);
+    out.extend_from_slice(&present.narrow::<u16>().map_err(Error::Narrow)?.to_le_bytes());
     for (symbol, &frequency) in (0..=u8::MAX).zip(frequencies.iter()).filter(|&(_, &frequency)| frequency != 0) {
-        out.push(symbol, alloc);
+        out.push(symbol);
         if present > 1 {
-            out.extend_from_slice(&frequency.narrow::<u16>().map_err(Error::Narrow)?.to_le_bytes(), alloc);
+            out.extend_from_slice(&frequency.narrow::<u16>().map_err(Error::Narrow)?.to_le_bytes());
         }
     }
     if present == 1 {
         return Ok(out);
     }
-    out.resize(header, 0, alloc);
+    out.resize(header, 0);
     let starts = starts(&frequencies);
     // A floor reciprocal may underestimate by one. Correct it after the
     // widening multiply so the four hot lanes need no integer division.
@@ -104,8 +104,8 @@ pub fn encode(input: &[u8], alloc: Alloc<'_>) -> Result<Vec<u8>, Error> {
             *state = ((quotient + correction) << SCALE) + remainder - correction * frequency + start;
         }
         let emitted = words.get(..len).ok_or(Error::State)?;
-        out.try_reserve(emitted.len(), alloc).map_err(Error::Allocation)?;
-        out.extend_from_slice(emitted, alloc);
+        out.try_reserve(emitted.len()).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
+        out.extend_from_slice(emitted);
     }
     out.get_mut(header..).ok_or(Error::Length)?.reverse();
     let initial = out.get_mut(header - LANES * 4..header).ok_or(Error::Length)?;

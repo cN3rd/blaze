@@ -269,7 +269,7 @@ impl<'a> CompactImplTable<'a> {
             let flags = header.flags.intersect(ImplFlags::HEADER);
             let offset = count(i, table)?;
             let row = CompactImplRow::new(0, 0, 0, offset, flags).ok_or(BuildError::TooLarge { table })?;
-            rows.push(row, alloc);
+            rows.push(row);
         }
 
         // Assign collision-free IDs in place. Never sort or copy the large cold rows.

@@ -2,6 +2,7 @@
 //! one, or the simulation in tests), reads into a caller's buffer by `pread`, the fetch-on-miss
 //! seam (blaze-keyed's [`Source`] and [`Verifier`]: one home, rule 30).
 
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, ops::Range, time::Duration};
 // Rust std's, each a bstd gap of the native driver (the report of 2026-11-27's wave): the
 // effect queues' process heap (blaze-core's `Driver`), the pread files, the paths, the pid.
@@ -179,7 +180,7 @@ impl Source for LocalDir {
                             error: format!("{}: {e}", entry.path().display()),
                         })?
                         .len();
-                    digests.push((digest, len), alloc);
+                    digests.push((digest, len));
                 }
             }
             // By digest, so the answer does not depend on the directory's order.
@@ -1464,12 +1465,12 @@ impl<D: Driver, A: Allocator + Clone> Driven<D, A> {
         { let alloc = owner.handle();
             let segments = {
                 let mut missing = cap::Vec::new();
-                missing.try_reserve_exact(keys.len(), alloc).map_err(|e| StoreError::Io {
+                missing.try_reserve_exact(keys.len()).map_err(|e| StoreError::Io {
                     doing: "allocating missing fetch records", file: StoreFile::Directory, error: format!("{} records: {e}", keys.len()),
                 })?;
                 for ask in keys {
                     match self.core.get_in(&[namespace], &Key(ask.key)) {
-                        None => missing.push(*ask, alloc),
+                        None => missing.push(*ask),
                         Some(got) if got.tag != ask.tag => return Err(StoreError::TwoValues(TwoValues {
                             key: ask.key, tag: ask.tag, len: None, held_tag: got.tag, held_len: got.bytes.len().widen_to::<u64>(),
                             held: if self.core.held_get(namespace, &Key(ask.key)).is_some() { Holder::ThisProcess } else { Holder::Committed },
@@ -1487,15 +1488,15 @@ impl<D: Driver, A: Allocator + Clone> Driven<D, A> {
                     return Ok(Vec::new_in(output_alloc.clone()));
                 }
                 let mut found = cap::Vec::new();
-                found.try_reserve_exact(missing.len(), alloc).map_err(|e| StoreError::Io {
+                found.try_reserve_exact(missing.len()).map_err(|e| StoreError::Io {
                     doing: "allocating fetch locations", file: StoreFile::Directory, error: format!("{} locations: {e}", missing.len()),
                 })?;
-                found.resize(missing.len(), None, alloc);
+                found.resize(missing.len(), None);
                 source.find(namespace, &missing, &mut found)?;
                 fetch_segments(&found)?
             };
             let mut wanted = cap::Vec::new();
-            wanted.try_reserve_exact(segments.len(), alloc).map_err(|e| StoreError::Io {
+            wanted.try_reserve_exact(segments.len()).map_err(|e| StoreError::Io {
                 doing: "allocating fetch references", file: StoreFile::Directory, error: format!("{} segments: {e}", segments.len()),
             })?;
             wanted.extend_from_iter(segments.into_values(), alloc);

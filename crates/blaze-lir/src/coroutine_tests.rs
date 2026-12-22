@@ -23,6 +23,7 @@
 //! (Destructors) "When control flow leaves a drop scope all variables associated to that
 //! scope are dropped": the cancel path is the builder's, and the pass must run exactly it.
 
+use blaze_own::cap::VecCompat;
 use crate::tests::must_ok_msg;
 use core::alloc::Allocator;
 
@@ -229,7 +230,7 @@ fn enter(frame: &mut Frame, view: View<'_>, to: Target<'_>) -> Result<Block, Fau
         move |v: blaze_own::cap::Vec<Val>| { let alloc = blaze_own::testing::heap().alloc(); v.free(alloc) },
     );
     for value in to.args.iter() {
-        { let alloc = blaze_own::testing::heap().alloc(); args.push(get(frame, value)?, alloc) };
+        { let alloc = blaze_own::testing::heap().alloc(); args.push(get(frame, value)?) };
     }
     for (param, &arg) in view.params(to.block).zip(args.iter()) {
         frame.values[param] = Some(arg);
@@ -550,12 +551,12 @@ fn agree<A: Allocator>(view: View<'_>, shape: Shape, split: &Split<A>, upvars: [
         blaze_own::cap::Vec::new(),
         move |v: blaze_own::cap::Vec<Option<u32>>| { let alloc = blaze_own::testing::heap().alloc(); v.free(alloc) },
     );
-    { let alloc = blaze_own::testing::heap().alloc(); schedules.push(None, alloc) };
+    { let alloc = blaze_own::testing::heap().alloc(); schedules.push(None) };
     for k in 0..=yields.min(4) {
-        { let alloc = blaze_own::testing::heap().alloc(); schedules.push(Some(k), alloc) };
+        { let alloc = blaze_own::testing::heap().alloc(); schedules.push(Some(k)) };
     }
     if yields > 4 {
-        { let alloc = blaze_own::testing::heap().alloc(); schedules.push(Some(yields), alloc) };
+        { let alloc = blaze_own::testing::heap().alloc(); schedules.push(Some(yields)) };
     }
     for &cancel in schedules.iter() {
         let want = direct(view, shape, upvars, cancel)

@@ -20,6 +20,7 @@
 //! Only the HC12 test fixtures in blaze-cli's `engine_answer.rs` and
 //! `store/published.rs` still use `Deref` in the CLI. It panics on refusal.
 
+use blaze_own::cap::VecCompat;
 use blaze_id::ContentId;
 use blaze_own::{Alloc, DropWith, cap::Vec, replace_linear};
 
@@ -147,9 +148,9 @@ impl Drop for Encoded<'_> {
 
 impl<'a> Encoded<'a> {
     fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
-        let (bytes, error) = match Vec::try_with_capacity(capacity, alloc) {
+        let (bytes, error) = match Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(capacity)) {
             Ok(bytes) => (bytes, None),
-            Err(cause) => (Vec::new(), Some(EncodeError::Alloc(cause))),
+            Err(cause) => (Vec::new(), Some(EncodeError::Alloc(cause.into()))),
         };
         Self { bytes, alloc, error }
     }

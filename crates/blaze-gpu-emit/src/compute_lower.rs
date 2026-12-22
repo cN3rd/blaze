@@ -1,5 +1,6 @@
 //! Verified Stage A compute graph lowering, target-aware fusion, and backend emission.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -262,11 +263,11 @@ fn lower_compute_body(
     module.nodes.try_reserve_exact(node_bound, alloc).map_err(air_allocation)?;
     module.regions.try_reserve_exact(region_bound, alloc).map_err(air_allocation)?;
     module.vals.try_reserve_exact(value_bound, alloc).map_err(air_allocation)?;
-    module.val_pool.try_reserve_exact(value_bound, alloc).map_err(air_allocation)?;
-    module.node_pool.try_reserve_exact(node_bound, alloc).map_err(air_allocation)?;
-    module.fused_stages.try_reserve_exact(stage_bound, alloc).map_err(air_allocation)?;
-    module.names.try_reserve(func_name.len(), alloc).map_err(air_allocation)?;
-    module.funcs.try_reserve(1, alloc).map_err(air_allocation)?;
+    module.val_pool.try_reserve_exact(value_bound).map_err(blaze_own::AllocFailure::from).map_err(air_allocation)?;
+    module.node_pool.try_reserve_exact(node_bound).map_err(blaze_own::AllocFailure::from).map_err(air_allocation)?;
+    module.fused_stages.try_reserve_exact(stage_bound).map_err(blaze_own::AllocFailure::from).map_err(air_allocation)?;
+    module.names.try_reserve(func_name.len()).map_err(blaze_own::AllocFailure::from).map_err(air_allocation)?;
+    module.funcs.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(air_allocation)?;
     let root = module.create_region(RegionKind::FuncRoot, param_slice, alloc);
     let Some(&out_buf_val) = module.region_params(root).get(out_buf_param_idx) else {
         return Err(ComputeAirLowerError::TooManyInputs { max: MAX_INPUTS });
@@ -278,7 +279,7 @@ fn lower_compute_body(
 
     let mut root_nodes =
         LinearGuard::new(CompactVec::new(), |v: CompactVec<NodeId>| v.drop_with(alloc));
-    root_nodes.try_reserve_exact(node_bound, alloc).map_err(air_allocation)?;
+    root_nodes.try_reserve_exact(node_bound).map_err(blaze_own::AllocFailure::from).map_err(air_allocation)?;
     let mut node_vals =
         LinearGuard::new(CompactVec::new(), |v: CompactVec<ValId>| v.drop_with(alloc));
     node_vals.try_resize(n_count, ValId(u32::MAX), alloc).map_err(air_allocation)?;
@@ -336,7 +337,7 @@ fn lower_compute_body(
                         ],
                         alloc,
                     );
-                    root_nodes.push(src_n, alloc);
+                    root_nodes.push(src_n);
                     let &[stream, state] = module.node_outputs(src_n) else { return Err(AIR_PORT) };
                     *entry = stream;
                     cur_state = state;
@@ -365,7 +366,7 @@ fn lower_compute_body(
                         )],
                         alloc,
                     );
-                    root_nodes.push(zip_n, alloc);
+                    root_nodes.push(zip_n);
                     let r = build_binary_elem_region(&mut module, kind, elem, policy, alloc)?;
                     (*module.node_outputs(zip_n).first().ok_or(AIR_PORT)?, r)
                 } else {
@@ -388,7 +389,7 @@ fn lower_compute_body(
                     &[(AirGpuTy::Stream { elem, len }, Uniformity::Uniform, EffectMask::PURE)],
                     alloc,
                 );
-                root_nodes.push(map_n, alloc);
+                root_nodes.push(map_n);
                 *node_vals.as_mut_slice().get_mut(idx).ok_or(AIR_PORT)? =
                     *module.node_outputs(map_n).first().ok_or(AIR_PORT)?;
             }
@@ -397,7 +398,7 @@ fn lower_compute_body(
                 check_scalar_reduction(graph, id, input)?;
                 let in_val = read(node_vals.as_slice(), input)?;
                 let init_n = push_monoid_identity(&mut module, op, elem, policy, alloc)?;
-                root_nodes.push(init_n, alloc);
+                root_nodes.push(init_n);
                 let init_v = *module.node_outputs(init_n).first().ok_or(AIR_PORT)?;
 
                 let red_n = module.push_node(
@@ -408,7 +409,7 @@ fn lower_compute_body(
                     &[(AirGpuTy::Scalar(elem), Uniformity::Uniform, EffectMask::PURE)],
                     alloc,
                 );
-                root_nodes.push(red_n, alloc);
+                root_nodes.push(red_n);
                 *node_vals.as_mut_slice().get_mut(idx).ok_or(AIR_PORT)? =
                     *module.node_outputs(red_n).first().ok_or(AIR_PORT)?;
             }
@@ -421,7 +422,7 @@ fn lower_compute_body(
                     return Err(ComputeAirLowerError::UnsupportedNode { node: id });
                 };
                 let init_n = push_monoid_identity(&mut module, reduce_op, elem, policy, alloc)?;
-                root_nodes.push(init_n, alloc);
+                root_nodes.push(init_n);
                 let init_v = *module.node_outputs(init_n).first().ok_or(AIR_PORT)?;
 
                 let map_r = build_unary_elem_region(
@@ -452,7 +453,7 @@ fn lower_compute_body(
                     ],
                     alloc,
                 );
-                root_nodes.push(fused_n, alloc);
+                root_nodes.push(fused_n);
                 let &[value, state] = module.node_outputs(fused_n) else { return Err(AIR_PORT) };
                 *node_vals.as_mut_slice().get_mut(idx).ok_or(AIR_PORT)? = value;
                 cur_state = state;
@@ -552,7 +553,7 @@ fn lower_compute_body(
                 &[(AirGpuTy::U32, Uniformity::Uniform, EffectMask::PURE)],
                 alloc,
             );
-            root_nodes.push(zero_idx, alloc);
+            root_nodes.push(zero_idx);
             let idx0 = *module.node_outputs(zero_idx).first().ok_or(AIR_PORT)?;
             let store_n = module.push_node(
                 NodeKind::Store { buf: out_buf_val, idx: idx0, val: primary_val, state: cur_state },
@@ -562,7 +563,7 @@ fn lower_compute_body(
                 &[(AirGpuTy::State, Uniformity::Uniform, EffectMask::WRITE_MEM)],
                 alloc,
             );
-            root_nodes.push(store_n, alloc);
+            root_nodes.push(store_n);
             cur_state = *module.node_outputs(store_n).first().ok_or(AIR_PORT)?;
             primary_val
         } else if pointwise
@@ -579,7 +580,7 @@ fn lower_compute_body(
                 &[(AirGpuTy::U32, Uniformity::Uniform, EffectMask::PURE)],
                 alloc,
             );
-            root_nodes.push(zero_u, alloc);
+            root_nodes.push(zero_u);
             *module.node_outputs(zero_u).first().ok_or(AIR_PORT)?
         } else {
             return Err(ComputeAirLowerError::UnsupportedNode { node: output_id });
@@ -662,11 +663,11 @@ fn append_for<const N: usize>(
     alloc: Alloc<'_>,
 ) -> Result<[ValId; N], ComputeAirLowerError> {
     let mut params = LinearGuard::new(CompactVec::new(), |v: CompactVec<_>| v.drop_with(alloc));
-    params.try_reserve_exact(N.checked_add(1).ok_or(AIR_CAPACITY)?, alloc)
+    params.try_reserve_exact(N.checked_add(1).ok_or(AIR_CAPACITY)?).map_err(blaze_own::AllocFailure::from)
         .map_err(air_allocation)?;
-    params.push((AirGpuTy::U32, Uniformity::Uniform, EffectMask::PURE), alloc);
+    params.push((AirGpuTy::U32, Uniformity::Uniform, EffectMask::PURE));
     for ty in types {
-        params.push((ty, Uniformity::Uniform, EffectMask::PURE), alloc);
+        params.push((ty, Uniformity::Uniform, EffectMask::PURE));
     }
     let body_region = module.create_region(RegionKind::ForBody, params.as_slice(), alloc);
     let (&iv, tail) = module.region_params(body_region).split_first().ok_or(AIR_PORT)?;
@@ -1367,7 +1368,7 @@ fn build_structured_matmul(
         alloc,
     );
     for &nid in &[c0, c1, cm, cn, ck, fzero] {
-        root_nodes.push(nid, alloc);
+        root_nodes.push(nid);
     }
     let v0 = *module.node_outputs(c0).first().ok_or(AIR_PORT)?;
     let v1 = *module.node_outputs(c1).first().ok_or(AIR_PORT)?;
@@ -1609,7 +1610,7 @@ fn build_structured_matmul(
         &[(AirGpuTy::State, Uniformity::Uniform, EffectMask::READ_MEM | EffectMask::WRITE_MEM)],
         alloc,
     );
-    root_nodes.push(i_for, alloc);
+    root_nodes.push(i_for);
     Ok((*module.node_outputs(i_for).first().ok_or(AIR_PORT)?, v0))
 }
 

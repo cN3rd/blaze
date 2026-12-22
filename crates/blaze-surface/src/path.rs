@@ -3,6 +3,7 @@
 //! and what an `extern crate` names ([`ExternTarget`]); and the columns a record keeps its
 //! paths in, read back as a [`PathView`].
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_format::FormatError;
@@ -175,7 +176,7 @@ impl<'alloc, N> NameList<'alloc, N> {
     }
 
     pub fn push(&mut self, name: N) {
-        { let alloc = self.alloc; self.names.push(name, alloc); }
+        { let alloc = self.alloc; self.names.push(name); }
     }
 }
 

@@ -1,5 +1,6 @@
 //! Mach-O constants and export trie encoding, independent of native C images.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 use crate::bytes;
 
@@ -82,9 +83,9 @@ pub(crate) fn encode_export_trie<'n>(
     }
 
     // Each unique name adds one leaf, plus a branch only when splitting an edge.
-    let mut nodes = LinearGuard::new(Vec::<Node<'n>>::try_with_capacity(entries.len().saturating_add(1), alloc)
+    let mut nodes = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<Node<'n>>::with_capacity(entries.len().saturating_add(1))).map_err(blaze_own::AllocFailure::from)
         .map_err(TrieError::Alloc)?, move |v| v.drop_with_alloc_elems(alloc));
-    nodes.push(Node { terminal: None, edges: Vec::new() }, alloc);
+    nodes.push(Node { terminal: None, edges: Vec::new() });
     for &(name, flags, at) in entries.iter() {
         let terminal = Some((flags, at));
         let mut node = 0usize;
@@ -94,8 +95,8 @@ pub(crate) fn encode_export_trie<'n>(
             let found = nodes.get(node).and_then(|n| n.edges.last()).copied();
             let Some(edge) = found.filter(|e| e.label.first() == rest.first()) else {
                 let leaf = node_count(nodes.len())?;
-                nodes.try_reserve(1, alloc).map_err(TrieError::Alloc)?;
-                nodes.push(Node { terminal, edges: Vec::new() }, alloc);
+                nodes.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
+                nodes.push(Node { terminal, edges: Vec::new() });
                 let parent = nodes.get_mut_at(node)
                     .ok_or(TrieError::Shape { what: "export trie parent missing", at })?;
                 parent.edges.try_push(Edge { label: rest, child: leaf }, alloc)
@@ -109,10 +110,10 @@ pub(crate) fn encode_export_trie<'n>(
                 let bad_prefix = TrieError::Shape { what: "export trie prefix exceeds edge", at };
                 let head = edge.label.get(..common).ok_or(bad_prefix)?;
                 let tail = edge.label.get(common..).ok_or(bad_prefix)?;
-                nodes.try_reserve(1, alloc).map_err(TrieError::Alloc)?;
-                let mut edges = Vec::<Edge<'n>>::try_with_capacity(2, alloc).map_err(TrieError::Alloc)?;
-                edges.push(Edge { label: tail, child: edge.child }, alloc);
-                nodes.push(Node { terminal: None, edges }, alloc);
+                nodes.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
+                let mut edges = Ok::<_, blaze_own::AllocFailure>(Vec::<Edge<'n>>::with_capacity(2)).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
+                edges.push(Edge { label: tail, child: edge.child });
+                nodes.push(Node { terminal: None, edges });
                 let branch = nodes.get_mut_at(node)
                     .and_then(|n| n.edges.as_mut_slice().last_mut())
                     .ok_or(TrieError::Shape { what: "export trie edge index out of bounds", at })?;
@@ -136,11 +137,11 @@ pub(crate) fn encode_export_trie<'n>(
     }
 
     // Preorder, children in name order.
-    let mut order = LinearGuard::new(Vec::<u32>::try_with_capacity(nodes.len(), alloc).map_err(TrieError::Alloc)?, move |v| v.drop_with(alloc));
-    let mut stack = LinearGuard::new(Vec::<u32>::try_with_capacity(1, alloc).map_err(TrieError::Alloc)?, move |v| v.drop_with(alloc));
-    stack.push(0, alloc);
+    let mut order = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<u32>::with_capacity(nodes.len())).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?, move |v| v.drop_with(alloc));
+    let mut stack = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<u32>::with_capacity(1)).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?, move |v| v.drop_with(alloc));
+    stack.push(0);
     while let Some(n) = stack.pop() {
-        order.push(n, alloc);
+        order.push(n);
         let n_idx = node_index(n, "export trie node index")?;
         let cur = nodes.get(n_idx).ok_or(TrieError::Shape { what: "export trie node missing", at: u64::from(n) })?;
         if cur.edges.len() > usize::from(u8::MAX) {
@@ -149,9 +150,9 @@ pub(crate) fn encode_export_trie<'n>(
                 len: u64::try_from(cur.edges.len()).unwrap_or(u64::MAX),
             });
         }
-        stack.try_reserve(cur.edges.len(), alloc).map_err(TrieError::Alloc)?;
+        stack.try_reserve(cur.edges.len()).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
         for e in cur.edges.iter().rev() {
-            stack.push(e.child, alloc);
+            stack.push(e.child);
         }
     }
     let leb_len = |value| {
@@ -165,8 +166,8 @@ pub(crate) fn encode_export_trie<'n>(
             None => Ok(0),
         }
     };
-    let mut offset = LinearGuard::new(Vec::<u64>::try_with_capacity(nodes.len(), alloc).map_err(TrieError::Alloc)?, move |v| v.drop_with(alloc));
-    offset.resize(nodes.len(), 0, alloc);
+    let mut offset = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<u64>::with_capacity(nodes.len())).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?, move |v| v.drop_with(alloc));
+    offset.resize(nodes.len(), 0);
     let mut passes = 0u32;
     let total = loop {
         passes += 1;
@@ -208,7 +209,7 @@ pub(crate) fn encode_export_trie<'n>(
 
     let total_usize = usize::try_from(total).map_err(|cause| TrieError::Integer { what: "export trie size", len: total, cause })?;
     let mut trie = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-    trie.try_reserve(total_usize, alloc).map_err(TrieError::Alloc)?;
+    trie.try_reserve(total_usize).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
     for &n in order.iter() {
         let n_idx = node_index(n, "export trie node index")?;
         let Some(node) = nodes.get(n_idx) else {
@@ -224,10 +225,10 @@ pub(crate) fn encode_export_trie<'n>(
             what: "an export trie node's one-byte child count",
             len: u64::try_from(node.edges.len()).unwrap_or(u64::MAX),
         })?;
-        trie.push(child_count, alloc);
+        trie.push(child_count);
         for e in node.edges.iter() {
-            trie.extend_from_slice(e.label, alloc);
-            trie.push(0, alloc);
+            trie.extend_from_slice(e.label);
+            trie.push(0);
             let child_idx = node_index(e.child, "export trie child index")?;
             let child_off = offset.get(child_idx).copied().ok_or(TrieError::Shape { what: "export trie child offset missing", at: u64::from(e.child) })?;
             bytes::uleb(&mut trie, child_off, alloc);

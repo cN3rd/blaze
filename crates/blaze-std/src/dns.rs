@@ -10,6 +10,7 @@
 //! - Zero `unsafe`, zero integer `as` casts, zero `.clone()`, zero recursion, zero panicking
 //!   slice indexing.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 use core::net::{Ipv4Addr, Ipv6Addr};
@@ -648,7 +649,7 @@ pub fn encode_query_into(
     let wire_name_len = validate_name_wire_len(name)?;
     let start_len = out.len();
     let total_add = HEADER_LEN + wire_name_len + 4;
-    out.try_reserve(total_add, alloc)?;
+    out.try_reserve(total_add).map_err(blaze_own::AllocFailure::from)?;
 
     let header = Header {
         id,
@@ -1088,7 +1089,7 @@ fn validate_name_wire_len(name: &str) -> Result<usize, DnsError> {
 
 fn encode_name_into(name: &str, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), DnsError> {
     let wire_len = validate_name_wire_len(name)?;
-    out.try_reserve(wire_len, alloc)?;
+    out.try_reserve(wire_len).map_err(blaze_own::AllocFailure::from)?;
     if name.is_empty() || name == "." {
         if let Err(refused) = out.try_push(0, alloc) {
             return Err(DnsError::Alloc(refused.why));

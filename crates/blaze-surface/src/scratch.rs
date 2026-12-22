@@ -1,3 +1,4 @@
+use blaze_own::cap::VecCompat;
 use core::ops::{Deref, DerefMut};
 
 use blaze_hash::cap::Map;
@@ -44,21 +45,21 @@ impl<'a, T> ScratchVec<'a, T> {
     }
 
     pub(crate) fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
-        Self::guard(Vec::with_capacity(capacity, alloc), alloc)
+        Self::guard(Vec::with_capacity(capacity), alloc)
     }
 
     pub(crate) fn from_elem_in(value: T, len: usize, alloc: Alloc<'a>) -> Self
     where
         T: Clone,
     {
-        Self::guard(Vec::from_elem(value, len, alloc), alloc)
+        Self::guard(Vec::from_iter(core::iter::repeat_n(value, len)), alloc)
     }
 
     pub(crate) fn from_slice_in(values: &[T], alloc: Alloc<'a>) -> Self
     where
         T: Clone,
     {
-        Self::guard(Vec::from_slice(values, alloc), alloc)
+        Self::guard(<[_]>::to_vec(values), alloc)
     }
 
     pub(crate) fn from_iter_in(values: impl IntoIterator<Item = T>, alloc: Alloc<'a>) -> Self {

@@ -34,6 +34,7 @@
 //!   a sub-folder is known to be a folder from its parent's listing and is listed at once.
 //!   A folder gone between its parent's listing and its own fails naming it (not retried).
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_core::DirName;
@@ -245,7 +246,7 @@ impl<P: Rights> Dir<P> {
             } else {
                 chosen.len()
             };
-            ({ stack.try_reserve(needed, grant) }).map_err(|error| out_of_room(&folder, error))?;
+            ({ stack.try_reserve(needed) }).map_err(|error| out_of_room(&folder, error.into()))?;
             let mut dirs = kinds.iter().enumerate()
                 .filter_map(|(i, kind)| (*kind == EntryKind::Dir).then_some(i))
                 .peekable();

@@ -7,6 +7,7 @@
 //! Merkle hashing, and Mach-O ad-hoc SHA-256 page signing across all host cores with bit-for-bit
 //! deterministic output (Rule 25).
 
+use blaze_own::cap::VecCompat;
 use core::convert::Infallible;
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
@@ -142,23 +143,23 @@ impl SliceOutputSink for MemSliceSink<'_, '_> {
         emit: impl FnOnce(&Self::Writer<'_>) -> Result<R, ExportError>,
     ) -> Result<Result<R, ExportError>, Self::Error> {
         {
-            let mut cells = match Vec::try_with_capacity(len, self.alloc) {
+            let mut cells = match Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(len)) {
                 Ok(cells) => cells,
-                Err(cause) => return Ok(Err(ExportError::Allocation { what: "image staging", cause })),
+                Err(cause) => return Ok(Err(ExportError::Allocation { what: "image staging", cause: cause.into() })),
             };
             for _ in 0..len {
-                cells.push(AtomicU8::new(0), self.alloc);
+                cells.push(AtomicU8::new(0));
             }
             let result = emit(&MemSliceWriter(cells.as_slice()));
             if result.is_ok() {
                 let additional = len.saturating_sub(self.bytes.len());
-                if let Err(cause) = self.bytes.try_reserve_exact(additional, self.alloc) {
+                if let Err(cause) = self.bytes.try_reserve_exact(additional) {
                     cells.free(self.alloc);
-                    return Ok(Err(ExportError::Allocation { what: "published image", cause }));
+                    return Ok(Err(ExportError::Allocation { what: "published image", cause: cause.into() }));
                 }
                 self.bytes.clear();
                 for cell in cells.iter_mut() {
-                    self.bytes.push(*cell.get_mut(), self.alloc);
+                    self.bytes.push(*cell.get_mut());
                 }
             }
             cells.free(self.alloc);
@@ -212,8 +213,8 @@ impl ImageSink for VecImageSink<'_, '_> {
     ) -> Result<Result<R, ExportError>, Self::Error> {
         { let alloc = self.alloc;
             self.bytes.clear();
-            if let Err(cause) = self.bytes.try_reserve_exact(len, alloc) {
-                return Ok(Err(ExportError::Allocation { what: "output image", cause }));
+            if let Err(cause) = self.bytes.try_reserve_exact(len) {
+                return Ok(Err(ExportError::Allocation { what: "output image", cause: cause.into() }));
             }
             if let Err(error) = resize_zero(self.bytes, len, alloc) {
                 return Ok(Err(error));
@@ -472,11 +473,11 @@ pub(crate) fn for_each_job<R: ExportRunner, E: From<ExportError> + Send>(
     runner: &R, jobs: usize, run: impl Fn(usize) -> Result<(), E> + Sync,
     alloc: Alloc<'_>,
 ) -> Result<(), E> {
-    let outcomes = Vec::try_with_capacity(jobs, alloc)
-        .map_err(|cause| ExportError::Allocation { what: "image emission jobs", cause })?;
+    let outcomes = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(jobs))
+        .map_err(|cause| ExportError::Allocation { what: "image emission jobs", cause: cause.into() })?;
     let mut outcomes = LinearGuard::new(outcomes, move |v| v.drop_with(alloc));
     for _ in 0..jobs {
-        outcomes.push(None, alloc);
+        outcomes.push(None);
     }
     runner.try_for_each_chunk_mut(outcomes.as_mut_slice(), 1, |start, chunk| {
         for (i, outcome) in chunk.iter_mut().enumerate() {
@@ -532,15 +533,15 @@ pub(crate) fn usize_to_u64(v: usize) -> u64 {
 
 /// Appends `count` zero bytes to `buf` using bulk 64 KiB `memcpy` chunks.
 pub(crate) fn extend_zeros(buf: &mut Vec<u8>, mut count: usize, alloc: Alloc<'_>) -> Result<(), ExportError> {
-    buf.try_reserve(count, alloc)
-        .map_err(|cause| ExportError::Allocation { what: "zero padding", cause })?;
+    buf.try_reserve(count)
+        .map_err(|cause| ExportError::Allocation { what: "zero padding", cause: cause.into() })?;
     while count >= ZERO_CHUNK.len() {
-        buf.extend_from_slice(&ZERO_CHUNK, alloc);
+        buf.extend_from_slice(&ZERO_CHUNK);
         count -= ZERO_CHUNK.len();
     }
     if count > 0 {
         let tail = ZERO_CHUNK.get(..count).ok_or_else(|| bad_image_range(usize_to_u64(count)))?;
-        buf.extend_from_slice(tail, alloc);
+        buf.extend_from_slice(tail);
     }
     Ok(())
 }
@@ -557,8 +558,8 @@ pub(crate) fn resize_zero(buf: &mut Vec<u8>, new_len: usize, alloc: Alloc<'_>) -
 
 /// Allocates an exact-size zero-filled byte buffer using bulk `memcpy` chunks.
 pub(crate) fn alloc_zeroed(len: usize, alloc: Alloc<'_>) -> Result<Vec<u8>, ExportError> {
-    let out = Vec::try_with_capacity(len, alloc)
-        .map_err(|cause| ExportError::Allocation { what: "zeroed text buffer", cause })?;
+    let out = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(len))
+        .map_err(|cause| ExportError::Allocation { what: "zeroed text buffer", cause: cause.into() })?;
     let mut out = LinearGuard::new(out, move |v| v.drop_with(alloc));
     resize_zero(&mut out, len, alloc)?;
     Ok(LinearGuard::dismiss(out))
@@ -610,7 +611,7 @@ pub(crate) fn parallel_blake3_seeded<R: ExportRunner>(
     }
     let ctx_key = b3::context_key(domain);
     let num_stripes = total / STRIPE_BYTES + usize::from(total % STRIPE_BYTES != 0);
-    let cvs = Vec::try_from_elem([0u32; 8], num_stripes, alloc)
+    let cvs = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n([0u32; 8], num_stripes)))
         .map_err(|cause| ExportError::Allocation { what: "BLAKE3 image subtrees", cause })?;
     let mut cvs = LinearGuard::new(cvs, move |v| v.drop_with(alloc));
     let invalid = AtomicBool::new(false);
@@ -673,12 +674,12 @@ fn parallel_blake3_seeded_from_reader<R: ExportRunner, W: BulkSliceWriter + ?Siz
     let key = b3::context_key(domain);
     let count = total / STRIPE_BYTES + usize::from(total % STRIPE_BYTES != 0);
     let mut outcomes = LinearGuard::new(
-        Vec::<Option<Result<[u32; 8], EmitError<W::Error>>>>::try_with_capacity(count, alloc)
-            .map_err(|cause| ExportError::Allocation { what: "BLAKE3 read outcomes", cause })?,
+        Ok::<_, blaze_own::AllocFailure>(Vec::<Option<Result<[u32; 8], EmitError<W::Error>>>>::with_capacity(count))
+            .map_err(|cause| ExportError::Allocation { what: "BLAKE3 read outcomes", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
     for _ in 0..count {
-        outcomes.push(None, alloc);
+        outcomes.push(None);
     }
     runner.try_for_each_chunk_mut(outcomes.as_mut_slice(), 1, |first, chunk| {
         let mut scratch = [0; READ_BYTES];
@@ -702,13 +703,13 @@ fn parallel_blake3_seeded_from_reader<R: ExportRunner, W: BulkSliceWriter + ?Siz
             })());
         }
     }).map_err(|error| ExportError::Runner { what: "BLAKE3 image read", error })?;
-    let mut cvs = Vec::try_with_capacity(count, alloc)
-        .map_err(|cause| ExportError::Allocation { what: "BLAKE3 read subtrees", cause })?;
+    let mut cvs = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(count))
+        .map_err(|cause| ExportError::Allocation { what: "BLAKE3 read subtrees", cause: cause.into() })?;
     let result = outcomes.iter_mut().try_for_each(|outcome| {
         let done = outcome.take().ok_or(EmitError::Export(ExportError::IncompleteWorker {
             what: "parallel BLAKE3 image digest",
         }))?;
-        cvs.push(done?, alloc);
+        cvs.push(done?);
         Ok(())
     });
     let digest = result.and_then(|()| {
@@ -763,7 +764,7 @@ fn parallel_prefix_sum<T: Copy + Send + Sync, R: ExportRunner>(
         return Ok(acc);
     }
     let num_blocks = n / PREFIX_BLOCK + usize::from(n % PREFIX_BLOCK != 0);
-    let block_totals = Vec::try_from_elem(None::<T>, num_blocks, alloc)
+    let block_totals = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(None::<T>, num_blocks)))
         .map_err(|cause| ExportError::Allocation { what: "prefix sum blocks", cause })?;
     let mut block_totals = LinearGuard::new(block_totals, move |v| v.drop_with(alloc));
     runner.try_for_each_chunk_mut(block_totals.as_mut_slice(), 1, |start_b, chunk| {

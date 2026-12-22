@@ -1288,7 +1288,8 @@ fn emit_ptx_boundary_coord<W: Write>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use blaze_own::cap::StringCompat;
+use super::*;
     use crate::gpu::{ComputeNode, ScalarTy, Shape};
     use crate::tests::Sink;
     use blaze_own::{Erased, cap::String, testing::{Counting, TestHeap}};

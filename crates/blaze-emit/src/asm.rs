@@ -147,7 +147,7 @@ struct Local {
 impl Local {
     fn new(spellings: &mut cap::Vec<u8>, token: &[u8], at: usize, line: u32, alloc: Alloc<'_>) -> Self {
         let start = spellings.len();
-        spellings.extend_from_slice(token, alloc);
+        spellings.extend_from_slice(token);
         Self { token: start..spellings.len(), at, line }
     }
 
@@ -318,7 +318,7 @@ impl<'out, 'syms, 's, A: Allocator> Assembler<'out, 'syms, 's, A> {
                         let digits = token.strip_suffix(b":").unwrap_or_default();
                         if !digits.is_empty() && digits.iter().all(u8::is_ascii_digit) {
                             { let alloc = self.scratch;
-                                self.definitions.0.push(Local::new(&mut self.spellings.0, token, self.out.bytes.len(), self.statement_line, alloc), alloc);
+                                self.definitions.0.push(Local::new(&mut self.spellings.0, token, self.out.bytes.len(), self.statement_line, alloc));
                             };
                             self.len = 0;
                             self.blank = true;
@@ -381,7 +381,7 @@ impl<'out, 'syms, 's, A: Allocator> Assembler<'out, 'syms, 's, A> {
             table::Instruction::Branch { word, field, target } => {
                 { let alloc = self.scratch;
                     let local = Local::new(&mut self.spellings.0, target, self.out.bytes.len(), line, alloc);
-                    self.branches.0.push((local, field, word), alloc);
+                    self.branches.0.push((local, field, word));
                 };
                 self.out.bytes.extend_from_slice(&word.to_le_bytes());
             }
@@ -393,7 +393,7 @@ impl<'out, 'syms, 's, A: Allocator> Assembler<'out, 'syms, 's, A> {
                     return Err(AsmError { line, why: "assembly past 4 GiB", token: AsmToken::of(text) });
                 };
                 { let alloc = self.scratch;
-                    self.sym_sites.0.push(SymSite { at, sym, link }, alloc);
+                    self.sym_sites.0.push(SymSite { at, sym, link });
                 };
                 let branch_word = if link { enc::blr(X16) } else { enc::br(X16) };
                 match target {

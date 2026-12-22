@@ -52,6 +52,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 extern crate alloc;
 
 use blaze_own::{Alloc, cap, replace_linear};
@@ -99,11 +100,11 @@ fn guard_vec<'a, T>(#[blaze::consumes] v: cap::Vec<T>, alloc: Alloc<'a>) -> Guar
 }
 
 fn guard_filled<'a, T: Clone>(len: usize, value: T, alloc: Alloc<'a>) -> GuardedVec<'a, T> {
-    guard_vec({ cap::Vec::from_elem(value, len, alloc) }, alloc)
+    guard_vec({ cap::Vec::from_iter(core::iter::repeat_n(value, len)) }, alloc)
 }
 
 fn scratch_vec<T>(capacity: usize, alloc: Alloc<'_>) -> GuardedVec<'_, T> {
-    guard_vec({ cap::Vec::with_capacity(capacity, alloc) }, alloc)
+    guard_vec({ cap::Vec::with_capacity(capacity) }, alloc)
 }
 
 impl<T> core::ops::Deref for GuardedVec<'_, T> {
@@ -122,11 +123,11 @@ impl<T> core::ops::DerefMut for GuardedVec<'_, T> {
 
 impl<T> GuardedVec<'_, T> {
     fn try_reserve(&mut self, additional: usize) -> Result<(), blaze_own::AllocFailure> {
-        { let alloc = self.1; self.0.try_reserve(additional, alloc) }
+        { let alloc = self.1; self.0.try_reserve(additional).map_err(blaze_own::AllocFailure::from) }
     }
 
     fn try_reserve_exact(&mut self, additional: usize) -> Result<(), blaze_own::AllocFailure> {
-        { let alloc = self.1; self.0.try_reserve_exact(additional, alloc) }
+        { let alloc = self.1; self.0.try_reserve_exact(additional).map_err(blaze_own::AllocFailure::from) }
     }
 
     fn try_push(&mut self, #[blaze::consumes] value: T) -> Result<(), blaze_own::Refused<T>> {
@@ -134,14 +135,14 @@ impl<T> GuardedVec<'_, T> {
     }
 
     fn push(&mut self, #[blaze::consumes] value: T) {
-        { let alloc = self.1; self.0.push(value, alloc) }
+        { let alloc = self.1; self.0.push(value) }
     }
 
     fn extend_from_slice(&mut self, other: &[T])
     where
         T: Clone,
     {
-        { let alloc = self.1; self.0.extend_from_slice(other, alloc) }
+        { let alloc = self.1; self.0.extend_from_slice(other) }
     }
 
     fn extend_from_iter(&mut self, iter: impl IntoIterator<Item = T>) {
@@ -152,7 +153,7 @@ impl<T> GuardedVec<'_, T> {
     where
         T: Clone,
     {
-        { let alloc = self.1; self.0.resize(len, value, alloc) }
+        { let alloc = self.1; self.0.resize(len, value) }
     }
 
     #[blaze::consumes]

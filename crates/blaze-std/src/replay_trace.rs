@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::cap::Vec;
@@ -273,7 +274,7 @@ impl CapabilityRecorder {
     /// Creates a recorder with pre-reserved body byte capacity.
     pub fn try_with_capacity(code_id: [u8; 32], body_bytes: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
     {
-        let body = Vec::try_with_capacity(body_bytes, alloc)?;
+        let body = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(body_bytes))?;
         Ok(Self { code_id, event_count: 0, body })
     }
 
@@ -322,7 +323,7 @@ impl CapabilityRecorder {
                 max: MAX_EVENT_PAYLOAD_BYTES,
             });
         };
-        self.body.try_reserve(frame_len, alloc).map_err(RecordError::Alloc)?;
+        self.body.try_reserve(frame_len).map_err(blaze_own::AllocFailure::from).map_err(RecordError::Alloc)?;
 
         let seq = self.event_count;
         let (tag, custom_id) = kind.encode_wire();
@@ -344,7 +345,7 @@ impl CapabilityRecorder {
     pub fn seal(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, AllocFailure> {
         let digest = compute_trace_blake3(&self.code_id, self.event_count, self.body.as_slice());
         let total = TRACE_HEADER_LEN.saturating_add(self.body.len());
-        let mut out = LinearGuard::new(Vec::try_with_capacity(total, alloc)?, |v: Vec<u8>| {
+        let mut out = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(total))?, |v: Vec<u8>| {
             v.drop_with(alloc);
         });
         out.try_extend_from_slice(&TRACE_MAGIC, alloc)?;
@@ -469,7 +470,7 @@ impl<'a> CapabilityReplayer<'a> {
         }
 
         let mut index = LinearGuard::new(
-            Vec::try_with_capacity(event_count_usize, alloc).map_err(ReplayError::Alloc)?,
+            Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(event_count_usize)).map_err(blaze_own::AllocFailure::from).map_err(ReplayError::Alloc)?,
             |v: Vec<IndexedEvent>| v.drop_with(alloc),
         );
 
@@ -634,7 +635,8 @@ impl<'a> CapabilityReplayer<'a> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::Vec;
+    use blaze_own::cap::VecCompat;
+use blaze_own::cap::Vec;
     use blaze_own::testing::heap;
     use blaze_own::{DropWith, LinearGuard};
 

@@ -275,7 +275,7 @@ fn compute_superblock_weights<'s, A: Allocator + Copy>(
     for b in 0..blocks {
         own_cost.push(block_weighted_cost(view, to_u32(b)?));
     }
-    let mut max_path = guard_vec({ let alloc = scratch; cap::Vec::from_slice(&own_cost, alloc) }, scratch);
+    let mut max_path = guard_vec({ let alloc = scratch; <[_]>::to_vec(&own_cost) }, scratch);
 
     // Traverse reachable blocks in reverse RPO (topological order of the DAG with backedges
     // removed; bounded fixpoint guarantees convergence even on non-tree cross-edges).

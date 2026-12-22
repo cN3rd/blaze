@@ -27,6 +27,7 @@
 //!    parameters passed unchanged across internal SCCs and call chains and pins them to dedicated
 //!    callee-preserved registers (`x19..=x22`, descending) with zero argument moves or reloads.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_lir::{
@@ -353,7 +354,7 @@ pub fn plan_module_abi<'a>(
 
     // Own each row before populating any of its three buffers.
     let mut plans = LinearGuard::new(
-        { cap::Vec::<CustomCallPlan>::with_capacity(n, alloc) },
+        { cap::Vec::<CustomCallPlan>::with_capacity(n) },
         |rows| rows.drop_with_alloc_elems(alloc),
     );
 
@@ -381,8 +382,7 @@ pub fn plan_module_abi<'a>(
             scratch_gpr_order: DEFAULT_SCRATCH_GPR_ORDER,
             scratch_fp_order: DEFAULT_SCRATCH_FP_ORDER,
             conv,
-        },
-        alloc);
+        });
     }
 
     // Phase 2: Build deterministic CSR forward call graph, reverse caller lists, and Tarjan SCCs.
@@ -391,7 +391,7 @@ pub fn plan_module_abi<'a>(
         |rows| rows.drop_with(alloc),
     );
     let mut adj = LinearGuard::new(
-        { cap::Vec::with_capacity(n.saturating_mul(2), alloc) },
+        { cap::Vec::with_capacity(n.saturating_mul(2)) },
         |v| v.drop_with(alloc),
     );
     let (adj_offsets, rev_offsets, rev_cursor, fn_scc) = fn_abi.columns_mut();
@@ -415,7 +415,7 @@ pub fn plan_module_abi<'a>(
             }
             *stamp = caller_idx + 1;
             if let Ok(callee_u32) = u32::try_from(callee) {
-                adj.push(callee_u32, alloc);
+                adj.push(callee_u32);
                 if let Some(cnt) = rev_cursor.get_mut(callee) {
                     *cnt += 1;
                 }
@@ -448,7 +448,7 @@ pub fn plan_module_abi<'a>(
         }
     }
     let mut rev_adj = LinearGuard::new(
-        { cap::Vec::from_elem(0usize, total_edges, alloc) },
+        { cap::Vec::from_iter(core::iter::repeat_n(0usize, total_edges)) },
         |v| v.drop_with(alloc),
     );
     for caller in 0..n {
@@ -832,7 +832,7 @@ fn assign_slots(
     };
 
     let param_slots = &mut plan.param_slots;
-    param_slots.reserve_exact(params.len(), alloc);
+    param_slots.reserve_exact(params.len());
     let mut next_gpr = 0u8;
     let mut next_fp = 0u8;
     let mut stack_off = 0u32;
@@ -845,13 +845,13 @@ fn assign_slots(
                 // Promoted to direct return registers; keep slot marker out of arg GPRs.
                 continue;
             }
-            param_slots.push(ArgSlot::Gpr(A64_SRET_REG), alloc);
+            param_slots.push(ArgSlot::Gpr(A64_SRET_REG));
             continue;
         }
 
         if let Some(pin) = next_pin {
             if usize::from(pin.param_index) == p_idx {
-                param_slots.push(ArgSlot::Gpr(pin.reg), alloc);
+                param_slots.push(ArgSlot::Gpr(pin.reg));
                 next_pin = pinned.next();
                 continue;
             }
@@ -866,21 +866,21 @@ fn assign_slots(
                 None
             };
             if let Some(fp_reg) = reg {
-                param_slots.push(ArgSlot::Fp(fp_reg), alloc);
+                param_slots.push(ArgSlot::Fp(fp_reg));
                 next_fp += 1;
             } else {
                 let step = stack_arg_step(ty);
                 stack_off = align_up(stack_off, step);
-                param_slots.push(ArgSlot::StackOff(stack_off), alloc);
+                param_slots.push(ArgSlot::StackOff(stack_off));
                 stack_off = stack_off.saturating_add(step);
                 custom_stack_args += 1;
             }
         } else if let Some((gpr_reg, _)) = take_arg_gpr(&mut next_gpr, gpr_cap, ty, !fast) {
-            param_slots.push(ArgSlot::Gpr(gpr_reg), alloc);
+            param_slots.push(ArgSlot::Gpr(gpr_reg));
         } else {
             let step = stack_arg_step(ty);
             stack_off = align_up(stack_off, step);
-            param_slots.push(ArgSlot::StackOff(stack_off), alloc);
+            param_slots.push(ArgSlot::StackOff(stack_off));
             stack_off = stack_off.saturating_add(step);
             custom_stack_args += 1;
         }
@@ -895,17 +895,17 @@ fn assign_slots(
 
     // Assign return slots (expanding compound return types into their scalar/vector members).
     let return_slots = &mut plan.return_slots;
-    return_slots.reserve_exact(rets.len().max(usize::from(promoted_sret_words.unwrap_or(0))), alloc);
+    return_slots.reserve_exact(rets.len().max(usize::from(promoted_sret_words.unwrap_or(0))));
     let mut sret_eliminated = 0usize;
 
     if view.try_sig(blaze_lir::func::SigId(view.head.sig)).is_some_and(|sig| sig.is_blaze_result()) {
         if rets.len() == 2 {
-            return_slots.push(ArgSlot::Gpr(0), alloc);
+            return_slots.push(ArgSlot::Gpr(0));
         }
-        return_slots.push(ArgSlot::Carry, alloc);
+        return_slots.push(ArgSlot::Carry);
     } else if let Some(words) = promoted_sret_words {
         for r in 0..words {
-            return_slots.push(ArgSlot::Gpr(r), alloc);
+            return_slots.push(ArgSlot::Gpr(r));
         }
         sret_eliminated = 1;
     } else {
@@ -1023,12 +1023,12 @@ fn push_return_slot(
     if is_fp_or_vec(ty) {
         *total_ret_fps = total_ret_fps.saturating_add(1);
         if *ret_fp < ret_fp_cap {
-            out.push(ArgSlot::Fp(*ret_fp), alloc);
+            out.push(ArgSlot::Fp(*ret_fp));
             *ret_fp += 1;
         } else {
             let step = stack_arg_step(ty);
             *ret_stack = align_up(*ret_stack, step);
-            out.push(ArgSlot::StackOff(*ret_stack), alloc);
+            out.push(ArgSlot::StackOff(*ret_stack));
             *ret_stack = ret_stack.saturating_add(step);
             *spilled = true;
         }
@@ -1037,14 +1037,14 @@ fn push_return_slot(
         *total_ret_gprs = total_ret_gprs.saturating_add(words);
         if ret_gpr_cap - *ret_gpr >= words {
             for _ in 0..words {
-                out.push(ArgSlot::Gpr(*ret_gpr), alloc);
+                out.push(ArgSlot::Gpr(*ret_gpr));
                 *ret_gpr += 1;
             }
         } else {
             *ret_gpr = ret_gpr_cap;
             let step = stack_arg_step(ty);
             *ret_stack = align_up(*ret_stack, step);
-            out.push(ArgSlot::StackOff(*ret_stack), alloc);
+            out.push(ArgSlot::StackOff(*ret_stack));
             *ret_stack = ret_stack.saturating_add(step);
             *spilled = true;
         }
@@ -1712,7 +1712,7 @@ fn compute_scc_pinned_params(
                     *used |= bit;
                 }
                 if let Some(plan) = plans.get_mut(node.fn_idx) {
-                    plan.pinned_globals.push(PinnedReg { param_index: node.param_index, reg }, alloc);
+                    plan.pinned_globals.push(PinnedReg { param_index: node.param_index, reg });
                     total_pinned += 1;
                 }
             }
@@ -1759,11 +1759,11 @@ mod tests {
         let alloc = test_alloc();
         let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
         let params = LinearGuard::new(
-            { cap::Vec::from_elem(Param::of(Ty::I64), n_params, alloc) },
+            { cap::Vec::from_iter(core::iter::repeat_n(Param::of(Ty::I64), n_params)) },
             |v| v.drop_with(alloc),
         );
         let rets = LinearGuard::new(
-            { cap::Vec::from_elem(Param::of(Ty::I64), n_rets, alloc) },
+            { cap::Vec::from_iter(core::iter::repeat_n(Param::of(Ty::I64), n_rets)) },
             |v| v.drop_with(alloc),
         );
         let sig = b.sig(conv, variadic, &params, &rets);
@@ -1772,17 +1772,17 @@ mod tests {
         let entry = b.create_block(BlockKind::Normal);
         b.begin(entry);
         let mut ret_vals = LinearGuard::new(
-            { cap::Vec::with_capacity(n_rets, alloc) },
+            { cap::Vec::with_capacity(n_rets) },
             |v| v.drop_with(alloc),
         );
         for i in 0..n_params {
             let value = b.param(Ty::I64);
             if i < n_rets {
-                ret_vals.push(value, alloc);
+                ret_vals.push(value);
             }
         }
         for i in n_params..n_rets {
-            ret_vals.push(b.iconst(Ty::I64, u128::try_from(i).unwrap_or(0)), alloc);
+            ret_vals.push(b.iconst(Ty::I64, u128::try_from(i).unwrap_or(0)));
         }
         b.ret(&ret_vals);
         crate::must_ok(b.finish_checked())
@@ -1796,7 +1796,7 @@ mod tests {
         let alloc = test_alloc();
         let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
         let params = LinearGuard::new(
-            { cap::Vec::from_elem(Param::of(Ty::F64), n_params, alloc) },
+            { cap::Vec::from_iter(core::iter::repeat_n(Param::of(Ty::F64), n_params)) },
             |v| v.drop_with(alloc),
         );
         let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::F64)]);
@@ -1825,12 +1825,12 @@ mod tests {
             facts: Facts { size: size_bytes, align: 3, ..Facts::default() },
         };
         let mut params = LinearGuard::new(
-            { cap::Vec::with_capacity(1 + n_i64_params, alloc) },
+            { cap::Vec::with_capacity(1 + n_i64_params) },
             |v| v.drop_with(alloc),
         );
-        params.push(sret, alloc);
+        params.push(sret);
         for _ in 0..n_i64_params {
-            params.push(Param::of(Ty::I64), alloc);
+            params.push(Param::of(Ty::I64));
         }
         let sig = b.sig(Conv::C, Variadic::No, &params, &[]);
         b.set_signature(sig);
@@ -2062,8 +2062,8 @@ mod tests {
         ] {
             let order = {
                 SccOrder {
-                    nodes: cap::Vec::from_slice(nodes, alloc),
-                    offsets: cap::Vec::from_slice(offsets, alloc),
+                    nodes: <[_]>::to_vec(nodes),
+                    offsets: <[_]>::to_vec(offsets),
                 }
             };
             let mut ids = [usize::MAX; 2];
@@ -2359,19 +2359,19 @@ mod tests {
         let alloc = test_alloc();
         let leaf = pointer_calls(&[]);
         let mut callers = LinearGuard::new(
-            { cap::Vec::with_capacity(N / 2, alloc) },
+            { cap::Vec::with_capacity(N / 2) },
             |v| v.drop_with(alloc),
         );
         for target in (1..N).step_by(2) {
-            callers.push((pointer_calls(&[(crate::must_ok(u32::try_from(target)), [1, 0])]), [target]), alloc);
+            callers.push((pointer_calls(&[(crate::must_ok(u32::try_from(target)), [1, 0])]), [target]));
         }
         let mut inputs = LinearGuard::new(
-            { cap::Vec::with_capacity(N, alloc) },
+            { cap::Vec::with_capacity(N) },
             |v| v.drop_with(alloc),
         );
         for (caller, targets) in callers.iter() {
-            inputs.push(pin_input(caller, targets), alloc);
-            inputs.push(pin_input(&leaf, &[]), alloc);
+            inputs.push(pin_input(caller, targets));
+            inputs.push(pin_input(&leaf, &[]));
         }
         let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), alloc);
         assert_eq!(out.stats.pinned_scc_params, 2 * N);

@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::cap::Vec;
@@ -170,7 +171,7 @@ impl PureIr {
         assert!(self.nodes.len() < int::idx(u32::MAX), "PureIr node count overflow");
         assert!(self.params.len() < int::idx(u32::MAX), "PureIr parameter count overflow");
         let param_idx = self.params.len().trunc_u32();
-        self.params.push(ty, alloc);
+        self.params.push(ty);
         self.push(ty, PureOp::Param(param_idx), alloc)
     }
 
@@ -178,7 +179,7 @@ impl PureIr {
     pub fn push(&mut self, ty: PureTy, op: PureOp, alloc: Alloc<'_>) -> PureValId {
         assert!(self.nodes.len() < int::idx(u32::MAX), "PureIr node count overflow");
         let id = self.nodes.len().trunc_u32();
-        self.nodes.push(PureNode { ty, op }, alloc);
+        self.nodes.push(PureNode { ty, op });
         PureValId(id)
     }
 
@@ -204,12 +205,12 @@ impl PureIr {
 
     pub fn set_returns(&mut self, returns: &[PureValId], alloc: Alloc<'_>) {
         self.returns.clear();
-        self.returns.extend_from_slice(returns, alloc);
+        self.returns.extend_from_slice(returns);
     }
 
     #[inline]
     pub fn push_return(&mut self, value: PureValId, alloc: Alloc<'_>) {
-        self.returns.push(value, alloc);
+        self.returns.push(value);
     }
 
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
@@ -542,106 +543,106 @@ pub fn encode_pure_ir_v1(verified: &VerifiedPureIr<'_>, alloc: Alloc<'_>) -> Vec
         .and_then(|n| n.checked_add(ir.returns.len().checked_mul(4)?))
         .and_then(|n| n.checked_add(6 + 4 + 12))
         .filter(|&n| isize::try_from(n).is_ok());
-    let mut out = Vec::with_capacity(est.unwrap_or(0), alloc);
-    out.extend_from_slice(&PURE_IR_WIRE_MAGIC, alloc);
-    out.extend_from_slice(&ir.version.to_le_bytes(), alloc);
-    out.extend_from_slice(&ir.params.len().trunc_u32().to_le_bytes(), alloc);
-    out.extend_from_slice(&ir.nodes.len().trunc_u32().to_le_bytes(), alloc);
-    out.extend_from_slice(&ir.returns.len().trunc_u32().to_le_bytes(), alloc);
+    let mut out = Vec::with_capacity(est.unwrap_or(0));
+    out.extend_from_slice(&PURE_IR_WIRE_MAGIC);
+    out.extend_from_slice(&ir.version.to_le_bytes());
+    out.extend_from_slice(&ir.params.len().trunc_u32().to_le_bytes());
+    out.extend_from_slice(&ir.nodes.len().trunc_u32().to_le_bytes());
+    out.extend_from_slice(&ir.returns.len().trunc_u32().to_le_bytes());
     for &ty in ir.params.iter() {
-        out.push(ty.wire_tag(), alloc);
+        out.push(ty.wire_tag());
     }
     for &PureNode { ty, op } in ir.nodes.iter() {
-        out.push(ty.wire_tag(), alloc);
+        out.push(ty.wire_tag());
         match op {
             PureOp::Param(p) => {
-                out.push(0, alloc);
-                out.extend_from_slice(&p.to_le_bytes(), alloc);
+                out.push(0);
+                out.extend_from_slice(&p.to_le_bytes());
             }
             PureOp::ConstF32(bits) => {
-                out.push(1, alloc);
-                out.extend_from_slice(&bits.to_le_bytes(), alloc);
+                out.push(1);
+                out.extend_from_slice(&bits.to_le_bytes());
             }
             PureOp::ConstF64(bits) => {
-                out.push(2, alloc);
-                out.extend_from_slice(&bits.to_le_bytes(), alloc);
+                out.push(2);
+                out.extend_from_slice(&bits.to_le_bytes());
             }
             PureOp::ConstI64(v) => {
-                out.push(3, alloc);
-                out.extend_from_slice(&v.to_le_bytes(), alloc);
+                out.push(3);
+                out.extend_from_slice(&v.to_le_bytes());
             }
             PureOp::ConstBool(b) => {
-                out.push(4, alloc);
-                out.push(u8::from(b), alloc);
+                out.push(4);
+                out.push(u8::from(b));
             }
             PureOp::Add(a, b) => {
-                out.push(5, alloc);
-                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
-                out.extend_from_slice(&b.0.to_le_bytes(), alloc);
+                out.push(5);
+                out.extend_from_slice(&a.0.to_le_bytes());
+                out.extend_from_slice(&b.0.to_le_bytes());
             }
             PureOp::Sub(a, b) => {
-                out.push(6, alloc);
-                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
-                out.extend_from_slice(&b.0.to_le_bytes(), alloc);
+                out.push(6);
+                out.extend_from_slice(&a.0.to_le_bytes());
+                out.extend_from_slice(&b.0.to_le_bytes());
             }
             PureOp::Mul(a, b) => {
-                out.push(7, alloc);
-                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
-                out.extend_from_slice(&b.0.to_le_bytes(), alloc);
+                out.push(7);
+                out.extend_from_slice(&a.0.to_le_bytes());
+                out.extend_from_slice(&b.0.to_le_bytes());
             }
             PureOp::Div(a, b) => {
-                out.push(8, alloc);
-                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
-                out.extend_from_slice(&b.0.to_le_bytes(), alloc);
+                out.push(8);
+                out.extend_from_slice(&a.0.to_le_bytes());
+                out.extend_from_slice(&b.0.to_le_bytes());
             }
             PureOp::Neg(a) => {
-                out.push(9, alloc);
-                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
+                out.push(9);
+                out.extend_from_slice(&a.0.to_le_bytes());
             }
             PureOp::Abs(a) => {
-                out.push(10, alloc);
-                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
+                out.push(10);
+                out.extend_from_slice(&a.0.to_le_bytes());
             }
             PureOp::Select { cond, then_val, else_val } => {
-                out.push(11, alloc);
-                out.extend_from_slice(&cond.0.to_le_bytes(), alloc);
-                out.extend_from_slice(&then_val.0.to_le_bytes(), alloc);
-                out.extend_from_slice(&else_val.0.to_le_bytes(), alloc);
+                out.push(11);
+                out.extend_from_slice(&cond.0.to_le_bytes());
+                out.extend_from_slice(&then_val.0.to_le_bytes());
+                out.extend_from_slice(&else_val.0.to_le_bytes());
             }
             PureOp::CmpLt(a, b) => {
-                out.push(12, alloc);
-                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
-                out.extend_from_slice(&b.0.to_le_bytes(), alloc);
+                out.push(12);
+                out.extend_from_slice(&a.0.to_le_bytes());
+                out.extend_from_slice(&b.0.to_le_bytes());
             }
             PureOp::Exp(a) => {
-                out.push(13, alloc);
-                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
+                out.push(13);
+                out.extend_from_slice(&a.0.to_le_bytes());
             }
             PureOp::Ln(a) => {
-                out.push(14, alloc);
-                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
+                out.push(14);
+                out.extend_from_slice(&a.0.to_le_bytes());
             }
             PureOp::Sin(a) => {
-                out.push(15, alloc);
-                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
+                out.push(15);
+                out.extend_from_slice(&a.0.to_le_bytes());
             }
             PureOp::Cos(a) => {
-                out.push(16, alloc);
-                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
+                out.push(16);
+                out.extend_from_slice(&a.0.to_le_bytes());
             }
             PureOp::Sqrt(a) => {
-                out.push(17, alloc);
-                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
+                out.push(17);
+                out.extend_from_slice(&a.0.to_le_bytes());
             }
             PureOp::PowI { base, exp } => {
-                out.push(18, alloc);
-                out.extend_from_slice(&base.0.to_le_bytes(), alloc);
-                out.extend_from_slice(&exp.to_le_bytes(), alloc);
+                out.push(18);
+                out.extend_from_slice(&base.0.to_le_bytes());
+                out.extend_from_slice(&exp.to_le_bytes());
             }
         }
     }
     for &PureValId(ret) in ir.returns.iter() {
-        out.extend_from_slice(&ret.to_le_bytes(), alloc);
+        out.extend_from_slice(&ret.to_le_bytes());
     }
     out
 }
@@ -723,18 +724,16 @@ pub fn decode_pure_ir_v1(bytes: &[u8], alloc: Alloc<'_>) -> Result<OwnedVerified
     ir.version = version;
     ir.params.reserve(
         r.0.checked_reserve_count(int::idx(n_params), 1).ok_or(PureIrWireError::Truncated)?,
-        alloc,
     );
     for _ in 0..n_params {
         let tag = r.u8()?;
         let ty = PureTy::from_byte(tag).ok_or(PureIrWireError::InvalidTypeTag(tag))?;
-        ir.params.push(ty, alloc);
+        ir.params.push(ty);
     }
 
     // The shortest node is a type tag, a ConstBool tag and one value byte.
     ir.nodes.reserve(
         r.0.checked_reserve_count(int::idx(n_nodes), 3).ok_or(PureIrWireError::Truncated)?,
-        alloc,
     );
     for _ in 0..n_nodes {
         let ty_tag = r.u8()?;
@@ -770,15 +769,14 @@ pub fn decode_pure_ir_v1(bytes: &[u8], alloc: Alloc<'_>) -> Result<OwnedVerified
             18 => PureOp::PowI { base: r.val_id()?, exp: r.i32()? },
             other => return Err(PureIrWireError::InvalidOpTag(other)),
         };
-        ir.nodes.push(PureNode { ty, op }, alloc);
+        ir.nodes.push(PureNode { ty, op });
     }
 
     ir.returns.reserve(
         r.0.checked_reserve_count(int::idx(n_returns), 4).ok_or(PureIrWireError::Truncated)?,
-        alloc,
     );
     for _ in 0..n_returns {
-        ir.returns.push(r.val_id()?, alloc);
+        ir.returns.push(r.val_id()?);
     }
 
     if !r.0.is_empty() {
@@ -1137,16 +1135,16 @@ impl PureTransform for ReverseGrad {
         }
 
         let mut b = LinearGuard::new(SimpBuilder::new(), |sb: SimpBuilder| sb.drop_with(alloc));
-        b.ir.params.extend_from_slice(src.params.as_slice(), alloc);
-        b.ir.nodes.extend_from_slice(src.nodes.as_slice(), alloc);
+        b.ir.params.extend_from_slice(src.params.as_slice());
+        b.ir.nodes.extend_from_slice(src.nodes.as_slice());
 
         let n = src.nodes.len();
         let mut adjoints = LinearGuard::new(
-            Vec::<Option<PureValId>>::from_elem(None, n, alloc),
+            Vec::<Option<PureValId>>::from_iter(core::iter::repeat_n(None, n)),
             |v: Vec<Option<PureValId>>| v.drop_with(alloc),
         );
         let mut param_grads = LinearGuard::new(
-            Vec::<Option<PureValId>>::from_elem(None, src.params.len(), alloc),
+            Vec::<Option<PureValId>>::from_iter(core::iter::repeat_n(None, src.params.len())),
             |v: Vec<Option<PureValId>>| v.drop_with(alloc),
         );
 
@@ -1337,15 +1335,15 @@ impl PureTransform for ForwardJvp {
             .filter(|&n| n.checked_mul(2).is_some())
             .ok_or(AutodiffError::ParamCountOverflow)?;
         let mut b = LinearGuard::new(SimpBuilder::new(), |sb: SimpBuilder| sb.drop_with(alloc));
-        b.ir.params.extend_from_slice(src.params.as_slice(), alloc);
-        b.ir.params.extend_from_slice(src.params.as_slice(), alloc);
+        b.ir.params.extend_from_slice(src.params.as_slice());
+        b.ir.params.extend_from_slice(src.params.as_slice());
 
         let mut primal = LinearGuard::new(
-            Vec::<PureValId>::with_capacity(src.nodes.len(), alloc),
+            Vec::<PureValId>::with_capacity(src.nodes.len()),
             |v: Vec<PureValId>| v.drop_with(alloc),
         );
         let mut tangent = LinearGuard::new(
-            Vec::<Option<PureValId>>::with_capacity(src.nodes.len(), alloc),
+            Vec::<Option<PureValId>>::with_capacity(src.nodes.len()),
             |v: Vec<Option<PureValId>>| v.drop_with(alloc),
         );
 
@@ -1542,8 +1540,8 @@ impl PureTransform for ForwardJvp {
                     (pv, Some(tv))
                 }
             };
-            primal.push(pv, alloc);
-            tangent.push(tv, alloc);
+            primal.push(pv);
+            tangent.push(tv);
         }
 
         for &ret_id in src.returns.iter() {
@@ -1666,16 +1664,16 @@ impl PureTransform for IntervalBounds {
 
         let mut b = LinearGuard::new(SimpBuilder::new(), |sb: SimpBuilder| sb.drop_with(alloc));
         for &p_ty in src.params.iter() {
-            b.ir.params.push(p_ty, alloc);
-            b.ir.params.push(p_ty, alloc);
+            b.ir.params.push(p_ty);
+            b.ir.params.push(p_ty);
         }
 
         let mut lo_map = LinearGuard::new(
-            Vec::<Option<PureValId>>::with_capacity(src.nodes.len(), alloc),
+            Vec::<Option<PureValId>>::with_capacity(src.nodes.len()),
             |v: Vec<Option<PureValId>>| v.drop_with(alloc),
         );
         let mut hi_map = LinearGuard::new(
-            Vec::<Option<PureValId>>::with_capacity(src.nodes.len(), alloc),
+            Vec::<Option<PureValId>>::with_capacity(src.nodes.len()),
             |v: Vec<Option<PureValId>>| v.drop_with(alloc),
         );
 
@@ -1852,8 +1850,8 @@ impl PureTransform for IntervalBounds {
                     }
                 }
             };
-            lo_map.push(pair.map(|(l, _)| l), alloc);
-            hi_map.push(pair.map(|(_, h)| h), alloc);
+            lo_map.push(pair.map(|(l, _)| l));
+            hi_map.push(pair.map(|(_, h)| h));
         }
 
         for &ret_id in src.returns.iter() {
@@ -1967,7 +1965,7 @@ pub fn eval_pure_ir(
 
     // Mark nodes reachable from `ir.returns` so dead integer divisions cannot fault evaluation.
     let mut live = LinearGuard::new(
-        Vec::<bool>::from_elem(false, ir.nodes.len(), alloc),
+        Vec::<bool>::from_iter(core::iter::repeat_n(false, ir.nodes.len())),
         |v: Vec<bool>| v.drop_with(alloc),
     );
     for &ret_id in ir.returns.iter() {
@@ -2010,13 +2008,13 @@ pub fn eval_pure_ir(
     }
 
     let mut vals = LinearGuard::new(
-        Vec::<PureVal>::with_capacity(ir.nodes.len(), alloc),
+        Vec::<PureVal>::with_capacity(ir.nodes.len()),
         |v: Vec<PureVal>| v.drop_with(alloc),
     );
 
     for (idx, &PureNode { ty: _, op }) in ir.nodes.iter().enumerate() {
         if !live[idx] {
-            vals.push(PureVal::Bool(false), alloc);
+            vals.push(PureVal::Bool(false));
             continue;
         }
         let v = match op {
@@ -2140,22 +2138,23 @@ pub fn eval_pure_ir(
                 PureVal::I64(_) | PureVal::Bool(_) => unreachable!("verified PowI operand"),
             },
         };
-        vals.push(v, alloc);
+        vals.push(v);
     }
 
     let mut out = LinearGuard::new(
-        Vec::<PureVal>::with_capacity(ir.returns.len(), alloc),
+        Vec::<PureVal>::with_capacity(ir.returns.len()),
         |v: Vec<PureVal>| v.drop_with(alloc),
     );
     for &ret_id in ir.returns.iter() {
-        out.push(vals[ret_id.index()], alloc);
+        out.push(vals[ret_id.index()]);
     }
     Ok(LinearGuard::dismiss(out))
 }
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::Vec;
+    use blaze_own::cap::VecCompat;
+use blaze_own::cap::Vec;
     use blaze_own::testing::heap;
     use blaze_own::{Alloc, DropWith, LinearGuard};
 
@@ -2373,9 +2372,9 @@ mod tests {
             fn transform(&self, _input: &super::VerifiedPureIr<'_>, alloc: Alloc<'_>) -> Result<PureIr, ()>
 {
                 let mut ir = PureIr::new();
-                ir.params.push(PureTy::F64, alloc);
-                ir.nodes.push(PureNode { ty: PureTy::F64, op: PureOp::Sin(PureValId(1)) }, alloc);
-                ir.nodes.push(PureNode { ty: PureTy::F64, op: PureOp::Param(0) }, alloc);
+                ir.params.push(PureTy::F64);
+                ir.nodes.push(PureNode { ty: PureTy::F64, op: PureOp::Sin(PureValId(1)) });
+                ir.nodes.push(PureNode { ty: PureTy::F64, op: PureOp::Param(0) });
                 ir.set_returns(&[PureValId(0)], alloc);
                 Ok(ir)
             }

@@ -24,6 +24,7 @@
 //! Every proof type ([`FuelProof`], [`SlhProof`], [`VerifiedTenantCert`]) has private fields
 //! (rule 74 `verify-once`) so downstream loaders take the proof by type and never re-verify.
 
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, fmt};
 
 use blaze_ids::{ContentId, Hasher};
@@ -876,7 +877,7 @@ fn proof_column<'a, T: Clone>(
     initial: T,
     scratch: Alloc<'a>,
 ) -> Result<GuardedVec<'a, T>, TenantViolation> {
-    let column = { let alloc = scratch; cap::Vec::try_from_elem(initial, len, alloc) };
+    let column = { let alloc = scratch; Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(initial, len))) };
     Ok(guard_vec(column.map_err(TenantViolation::Allocation)?, scratch))
 }
 
@@ -1947,8 +1948,7 @@ mod tests {
                 size: 8,
                 align: 3,
                 ty: Ty::I64,
-            },
-            alloc);
+            });
         }
         must_ok_msg(
             layout.stamp_suspend_point_ids(clean_attestation().item_id, scratch),
@@ -2111,7 +2111,7 @@ mod tests {
         let actual = SuspendPointId(expected.0 ^ 1);
         assert_eq!(layout.suspend_point_ids.pop(), Some(expected));
         { let alloc = owner.handle();
-            layout.suspend_point_ids.push(actual, alloc);
+            layout.suspend_point_ids.push(actual);
         }
         assert_eq!(
             TenantProofCheck::certify(func.view(), &layout, att, policy, alloc),
@@ -2358,8 +2358,7 @@ mod tests {
                 size: 8,
                 align: 3,
                 ty: Ty::NONE,
-            },
-            alloc);
+            });
         }
         assert!(matches!(
             TenantProofCheck::certify(func.view(), &pinned, clean_attestation(), policy, alloc),

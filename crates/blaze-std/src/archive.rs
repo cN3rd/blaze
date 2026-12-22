@@ -21,6 +21,7 @@
 #![blaze::sans_io]
 #![blaze::wire_codec_impl]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::hash::{Hash, Hasher};
 use core::iter::FusedIterator;
@@ -2298,7 +2299,9 @@ fn resolve_ptr_at<'a, U: ArchiveValidate>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::{String as CapString, Vec as CapVec};
+    use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
+use blaze_own::cap::{String as CapString, Vec as CapVec};
     use blaze_own::testing::heap;
     use blaze_own::{Alloc, DropWith, LinearGuard};
 
@@ -2524,11 +2527,11 @@ mod tests {
                 super::resolve_ptr_at::<ArchivedMeta>(bytes, bytes.len(), pos + META_OFF, pkt.meta)?;
 
             let host = LinearGuard::new(
-                CapString::try_from_str(host_s, alloc)?,
+                Ok::<_, blaze_own::AllocFailure>(CapString::from(host_s))?,
                 move |s: CapString| { s.free(alloc) },
             );
             let path = LinearGuard::new(
-                CapString::try_from_str(path_s, alloc)?,
+                Ok::<_, blaze_own::AllocFailure>(CapString::from(path_s))?,
                 move |s: CapString| { s.free(alloc) },
             );
             let mut ids = LinearGuard::new(
@@ -2630,7 +2633,7 @@ mod tests {
 
             // 1. Tampered out-of-bounds RelPtr -> rejected.
             let mut oob = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(clean.as_bytes())).expect("copy"),
                 move |v: CapVec<u8>| { v.free(alloc) },
             );
             let meta_field_pos = ARCHIVE_HEADER_LEN + META_OFF;
@@ -2643,7 +2646,7 @@ mod tests {
 
             // 2. Tampered negative RelPtr -> rejected as NegativeRelOffset.
             let mut neg = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(clean.as_bytes())).expect("copy"),
                 move |v: CapVec<u8>| { v.free(alloc) },
             );
             neg.as_mut_slice()[meta_field_pos..meta_field_pos + 4]
@@ -2655,7 +2658,7 @@ mod tests {
 
             // 3. Tampered zero/cyclic RelPtr -> rejected as CyclicPointer.
             let mut cyc = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(clean.as_bytes())).expect("copy"),
                 move |v: CapVec<u8>| { v.free(alloc) },
             );
             cyc.as_mut_slice()[meta_field_pos..meta_field_pos + 4]
@@ -2667,7 +2670,7 @@ mod tests {
 
             // 4. Tampered overlapping RelStr (`path` pointed into `host`'s byte range) -> rejected.
             let mut overlap = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(clean.as_bytes())).expect("copy"),
                 move |v: CapVec<u8>| { v.free(alloc) },
             );
             let path_field_pos = ARCHIVE_HEADER_LEN + PATH_OFF;
@@ -2681,7 +2684,7 @@ mod tests {
 
             // 5. Tampered invalid UTF-8 bytes inside `RelStr` -> rejected as InvalidUtf8.
             let mut bad_utf8 = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(clean.as_bytes())).expect("copy"),
                 move |v: CapVec<u8>| { v.free(alloc) },
             );
             let host_target = ARCHIVE_HEADER_LEN + ArchivedPacket::WIRE_SIZE;
@@ -2694,7 +2697,7 @@ mod tests {
 
             // 6. Tampered enum discriminant byte -> rejected as InvalidDiscriminant.
             let mut bad_enum = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(clean.as_bytes())).expect("copy"),
                 move |v: CapVec<u8>| { v.free(alloc) },
             );
             bad_enum.as_mut_slice()[ARCHIVE_HEADER_LEN + METHOD_OFF] = 99;
@@ -2709,7 +2712,7 @@ mod tests {
 
             // 7. Trailing unverified bytes past `payload_len` are truncated away on verify.
             let mut trailing = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(clean.as_bytes())).expect("copy"),
                 move |v: CapVec<u8>| { v.free(alloc) },
             );
             trailing.try_extend_from_slice(&[0xAA; 32], alloc).expect("append trailing");

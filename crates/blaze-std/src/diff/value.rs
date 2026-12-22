@@ -5,6 +5,7 @@
 //!   nested JSON/TOML/YAML/CBOR documents).
 //! - Deterministic order: map keys are visited in sorted byte order (`Map::sorted`).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt::{self, Write as _};
 
@@ -409,7 +410,7 @@ pub fn apply_value_patch<A: Allocator + Copy>(
                     root = value.copy_in(alloc);
                     edits.clear();
                     let entry = PatchEdits::new(alloc);
-                    edits.push(entry, grant);
+                    edits.push(entry);
                 }
                 ValuePatchOp::Remove { .. } => {
                     return Err(ValuePatchError::TargetNotFound { op_index });

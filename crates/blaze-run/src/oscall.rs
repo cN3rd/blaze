@@ -200,8 +200,8 @@ pub fn resolve_path<'a>(
                     out.clear();
                 }
             } else {
-                out.push('/', alloc);
-                out.push_str(seg, alloc);
+                out.push('/');
+                out.push_str(seg);
             }
         }
     };
@@ -212,7 +212,7 @@ pub fn resolve_path<'a>(
         push_part(raw);
     }
     if out.is_empty() {
-        out.push('/', alloc);
+        out.push('/');
     }
 
     match out.as_str() {

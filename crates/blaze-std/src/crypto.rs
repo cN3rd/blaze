@@ -51,6 +51,7 @@
 //! Zero `unsafe`, zero integer `as` casts, zero panicking slice indexes, zero recursion, and
 //! constant-time tag verification via [`crate::digest::ct_eq`].
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 pub use blaze_ed25519 as ed25519;
@@ -568,7 +569,7 @@ impl ChaCha20Poly1305 {
         alloc: Alloc<'_>,
     ) -> Result<Vec<u8>, AllocFailure> {
         let total = plaintext.len().saturating_add(TAG_LEN);
-        let mut out = LinearGuard::new(Vec::<u8>::try_with_capacity(total, alloc)?, move |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<u8>::with_capacity(total))?, move |v| v.drop_with(alloc));
         out.try_extend_from_slice(plaintext, alloc)?;
         let tag = self.seal_in_place(nonce, aad, out.as_mut_slice());
         out.try_extend_from_slice(&tag, alloc)?;
@@ -592,7 +593,7 @@ impl ChaCha20Poly1305 {
         let Ok(tag): Result<[u8; TAG_LEN], _> = tag_slice.try_into() else {
             return Err(CryptoError::CiphertextTooShort { len: ciphertext_and_tag.len() });
         };
-        let bytes = Vec::try_from_slice(ct, alloc).map_err(CryptoError::Alloc)?;
+        let bytes = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(ct)).map_err(CryptoError::Alloc)?;
         let mut out = LinearGuard::new(bytes, move |v| v.drop_with(alloc));
         self.open_in_place(nonce, aad, out.as_mut_slice(), &tag).map_err(CryptoError::Auth)?;
         Ok(LinearGuard::dismiss(out))

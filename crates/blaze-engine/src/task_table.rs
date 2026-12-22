@@ -32,6 +32,7 @@
 //! incremental edit, only chunks that received new tasks, tombstones, or new cells (`dirty == true`)
 //! are re-encoded and put.
 
+use blaze_own::cap::VecCompat;
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{KINDS, Key, Kind, Name, content_key};
 use blaze_hash::{DigestKey, DigestState, Map, MapOpts};
@@ -381,7 +382,7 @@ impl<'a> TaskChunk<'a> {
             return Err(PagesError::Count { page: ROOT_PAGE, count: u32::from(live_count) });
         }
         let mut chunk = Self::new_in(index, alloc);
-        { let alloc = alloc.local(); chunk.names.try_reserve_exact(count, alloc).map_err(|why| PagesError::allocation(ROOT_PAGE, "decoded names", why))?; }
+        { let alloc = alloc.local(); chunk.names.try_reserve_exact(count).map_err(|why| PagesError::allocation(ROOT_PAGE, "decoded names", why.into()))?; }
         for at in (names_off..cells_off).step_by(NAME_BYTES) {
             let [kind_byte] = chunk_field::<1>(bytes, at)?;
             let kind = Kind::from_wire_byte(kind_byte).ok_or(PagesError::Tag {
@@ -390,13 +391,13 @@ impl<'a> TaskChunk<'a> {
                 byte: kind_byte,
             })?;
             let subject = chunk_field(bytes, at.saturating_add(1))?;
-            { let alloc = alloc.local(); chunk.names.push(Name::new(kind, ContentId(subject)), alloc); }
+            { let alloc = alloc.local(); chunk.names.push(Name::new(kind, ContentId(subject))); }
         }
-        { let alloc = alloc.local(); chunk.cells.try_reserve_exact(cell_count, alloc).map_err(|why| PagesError::allocation(ROOT_PAGE, "decoded cells", why))?; }
+        { let alloc = alloc.local(); chunk.cells.try_reserve_exact(cell_count).map_err(|why| PagesError::allocation(ROOT_PAGE, "decoded cells", why.into()))?; }
         for at in (cells_off..expected_len).step_by(COMPACT_CELL_BYTES) {
             let of = u32::from_le_bytes(chunk_field(bytes, at)?);
             let c = chunk_field(bytes, at.saturating_add(4))?;
-            { let alloc = alloc.local(); chunk.cells.push((TaskId(of), Cell(c)), alloc); }
+            { let alloc = alloc.local(); chunk.cells.push((TaskId(of), Cell(c))); }
         }
         chunk.tombstones = tombstones;
         chunk.live_count = live_count;
@@ -408,8 +409,8 @@ impl<'a> TaskChunk<'a> {
     fn clone_in<'out>(&self, alloc: SharedAlloc<'out>) -> TaskChunk<'out> {
         let mut chunk = TaskChunk::new_in(self.index, alloc);
         { let alloc = alloc.local();
-            chunk.names.extend_from_slice(self.names.as_slice(), alloc);
-            chunk.cells.extend_from_slice(self.cells.as_slice(), alloc);
+            chunk.names.extend_from_slice(self.names.as_slice());
+            chunk.cells.extend_from_slice(self.cells.as_slice());
         }
         chunk.tombstones = self.tombstones;
         chunk.live_count = self.live_count;
@@ -491,7 +492,7 @@ fn build_name_index_from_chunks<'a>(
     if total_buckets == 0 {
         return Ok((kind_index, CapVec::new()));
     }
-    let mut name_buckets = { let alloc = alloc.local(); CapVec::try_from_elem(0u32, total_buckets, alloc) }
+    let mut name_buckets = { let alloc = alloc.local(); Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0u32, total_buckets))) }
         .map_err(|why| PagesError::allocation(ROOT_PAGE, "name buckets", why))?;
     for meta in kind_index.iter() {
         if meta.bits == 0 || meta.start >= meta.end {
@@ -545,7 +546,7 @@ fn build_cell_offsets_from_chunks<'a>(
         return Ok(CapVec::new());
     }
     let offset_tasks = crate::pages::bep7::sat_usize(max_tid).saturating_add(1);
-    let mut offsets = { let alloc = alloc.local(); CapVec::try_from_elem(0u32, offset_tasks.saturating_add(1), alloc) }
+    let mut offsets = { let alloc = alloc.local(); Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0u32, offset_tasks.saturating_add(1)))) }
         .map_err(|why| PagesError::allocation(ROOT_PAGE, "cell offsets", why))?;
     let mut cur_t = 0usize;
     let mut cno = 0u32;
@@ -666,7 +667,7 @@ fn append_task_slot<'a>(
             let next_idx = PagesError::wire_u32(ROOT_PAGE, "task chunk index", target_c)?;
             let mut chunk = TaskChunk::new_in(next_idx, alloc);
             { let alloc = alloc.local();
-                chunk.names.try_reserve(1, alloc).map_err(|why| PagesError::allocation(ROOT_PAGE, "task slot", why))?;
+                chunk.names.try_reserve(1).map_err(|why| PagesError::allocation(ROOT_PAGE, "task slot", why.into()))?;
                 chunks.try_push(chunk, alloc).map_err(|r| PagesError::allocation(ROOT_PAGE, "task chunks", r.why))?;
             }
         }
@@ -712,7 +713,7 @@ fn append_cell_slot<'a>(
             let next_idx = PagesError::wire_u32(ROOT_PAGE, "cell chunk index", target_c)?;
             let mut chunk = TaskChunk::new_in(next_idx, alloc);
             { let alloc = alloc.local();
-                chunk.cells.try_reserve(1, alloc).map_err(|why| PagesError::allocation(ROOT_PAGE, "cell slot", why))?;
+                chunk.cells.try_reserve(1).map_err(|why| PagesError::allocation(ROOT_PAGE, "cell slot", why.into()))?;
                 chunks.try_push(chunk, alloc).map_err(|r| PagesError::allocation(ROOT_PAGE, "cell chunks", r.why))?;
             }
         }
@@ -1184,20 +1185,20 @@ impl<'a> TaskTable<'a> {
             let sorted_tasks_usize = crate::pages::bep7::sat_usize(self.sorted_tasks);
             let local = self.alloc.local();
             let mut offsets = guard_column(
-                { let alloc = local; CapVec::try_from_elem(0u32, sorted_tasks_usize.saturating_add(1), alloc) }
+                { let alloc = local; Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0u32, sorted_tasks_usize.saturating_add(1)))) }
                     .map_err(|why| PagesError::allocation(ROOT_PAGE, "cold offsets", why))?,
                 local,
             );
             // Guard every staged column until the order check succeeds. Swapping
             // transfers the buffers without copying cells or leaving two owners.
             let mut out_chunks = LinearGuard::new(
-                { let alloc = local; CapVec::try_with_capacity(need_chunks, alloc) }
-                    .map_err(|why| PagesError::allocation(ROOT_PAGE, "cold chunks", why))?,
+                { let alloc = local; Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(need_chunks)) }
+                    .map_err(|why| PagesError::allocation(ROOT_PAGE, "cold chunks", why.into()))?,
                 |v: CapVec<CapVec<(TaskId, Cell)>>| v.drop_with_alloc_elems(local),
             );
             let mut cur_cells = guard_column(
-                { let alloc = local; CapVec::try_with_capacity(cell_ids.len().min(CELL_CHUNK_SIZE), alloc) }
-                    .map_err(|why| PagesError::allocation(ROOT_PAGE, "cold cells", why))?,
+                { let alloc = local; Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(cell_ids.len().min(CELL_CHUNK_SIZE))) }
+                    .map_err(|why| PagesError::allocation(ROOT_PAGE, "cold cells", why.into()))?,
                 local,
             );
 
@@ -1228,12 +1229,12 @@ impl<'a> TaskTable<'a> {
                             if cur_cells.len() == CELL_CHUNK_SIZE {
                                 let rem = cell_ids.len().saturating_sub(idx);
                                 { let alloc = local;
-                                    let next = CapVec::try_with_capacity(rem.min(CELL_CHUNK_SIZE), alloc)
-                                        .map_err(|why| PagesError::allocation(ROOT_PAGE, "cold cells", why))?;
-                                    out_chunks.push(replace_linear(&mut *cur_cells, next), alloc);
+                                    let next = Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(rem.min(CELL_CHUNK_SIZE)))
+                                        .map_err(|why| PagesError::allocation(ROOT_PAGE, "cold cells", why.into()))?;
+                                    out_chunks.push(replace_linear(&mut *cur_cells, next));
                                 }
                             }
-                            { let alloc = local; cur_cells.push((cur_of, cid.cell), alloc); }
+                            { let alloc = local; cur_cells.push((cur_of, cid.cell)); }
                             written = written.saturating_add(1);
                         }
                         continue;
@@ -1281,18 +1282,18 @@ impl<'a> TaskTable<'a> {
                 if cur_cells.len() == CELL_CHUNK_SIZE {
                     let rem = cell_ids.len().saturating_sub(idx);
                     { let alloc = local;
-                        let next = CapVec::try_with_capacity(rem.min(CELL_CHUNK_SIZE), alloc)
-                            .map_err(|why| PagesError::allocation(ROOT_PAGE, "cold cells", why))?;
-                        out_chunks.push(replace_linear(&mut *cur_cells, next), alloc);
+                        let next = Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(rem.min(CELL_CHUNK_SIZE)))
+                            .map_err(|why| PagesError::allocation(ROOT_PAGE, "cold cells", why.into()))?;
+                        out_chunks.push(replace_linear(&mut *cur_cells, next));
                     }
                 }
-                { let alloc = local; cur_cells.push((cur_of, cid.cell), alloc); }
+                { let alloc = local; cur_cells.push((cur_of, cid.cell)); }
                 written = written.saturating_add(1);
             }
 
             if strictly_ascending {
                 if !cur_cells.is_empty() {
-                    { let alloc = local; out_chunks.push(LinearGuard::dismiss(cur_cells), alloc); }
+                    { let alloc = local; out_chunks.push(LinearGuard::dismiss(cur_cells)); }
                 }
                 let actual_chunks = out_chunks.len();
                 while self.chunks.len() < actual_chunks {
@@ -1953,13 +1954,13 @@ impl<'a> TaskTable<'a> {
     pub fn clone_in<'out>(&self, alloc: SharedAlloc<'out>) -> TaskTable<'out> {
         let mut table = TaskTable::with_plant_in(self.plant, alloc);
         { let alloc = alloc.local();
-            table.chunks.reserve_exact(self.chunks.len(), alloc);
-            table.name_buckets.extend_from_slice(self.name_buckets.as_slice(), alloc);
-            table.cell_offsets.extend_from_slice(self.cell_offsets.as_slice(), alloc);
+            table.chunks.reserve_exact(self.chunks.len());
+            table.name_buckets.extend_from_slice(self.name_buckets.as_slice());
+            table.cell_offsets.extend_from_slice(self.cell_offsets.as_slice());
         }
         for chunk in self.chunks.iter() {
             let copy = chunk.clone_in(alloc);
-            { let alloc = alloc.local(); table.chunks.push(copy, alloc); }
+            { let alloc = alloc.local(); table.chunks.push(copy); }
         }
         table.name_to_id.reserve(self.name_to_id.len());
         for (&key, &id) in self.name_to_id.iter() {
@@ -2110,7 +2111,8 @@ impl Drop for TaskEdit<'_, '_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
+    use blaze_own::cap::VecCompat;
+use super::{
         CELL_CHUNK_SIZE, Cell, CellId, CellNo, ContentId, Key, Kind,
         NAME_BYTES, Name, PagesError, ROOT_PAGE, Sealed, SharedAlloc, TASK_CHUNK_HEAD, TASK_CHUNK_SIZE,
         TOMBSTONE_BYTES, TaskChunk, TaskId, TaskTable, TaskTablePlant, content_key,
@@ -2330,7 +2332,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().shared();
         let mut chunk = TaskChunk::new_in(0, alloc);
         for kind in Kind::ALL {
-            { let alloc = alloc.local(); chunk.names.push(Name::new(kind, ContentId([7; 32])), alloc); }
+            { let alloc = alloc.local(); chunk.names.push(Name::new(kind, ContentId([7; 32]))); }
             chunk.live_count += 1;
         }
         let (key, mut bytes) = chunk.encode(alloc).require("encode task chunks");
@@ -2408,11 +2410,11 @@ mod tests {
         let mut names = guarded_column::<Name>(4_300, alloc.local());
         // 1. Small Kind (<= 16 items, bits == 0 direct search).
         for i in 0u32..8 {
-            { let alloc = alloc.local(); names.push(Name::new(Kind::Units, ContentId::of("w16b units", &i.to_le_bytes())), alloc); }
+            { let alloc = alloc.local(); names.push(Name::new(Kind::Units, ContentId::of("w16b units", &i.to_le_bytes()))); }
         }
         // 2. Large Kind spanning > 1 task chunk (crosses 4,096 boundary).
         for i in 0u32..4_200 {
-            { let alloc = alloc.local(); names.push(Name::new(Kind::BodyCheck, ContentId::of("w16b body", &i.to_le_bytes())), alloc); }
+            { let alloc = alloc.local(); names.push(Name::new(Kind::BodyCheck, ContentId::of("w16b body", &i.to_le_bytes()))); }
         }
         // 3. Adversarial colliding 4-byte prefix (> LINEAR_TASK_SCAN_MAX in one bucket, forces binary search).
         for i in 0u32..32 {
@@ -2423,7 +2425,7 @@ mod tests {
             if let Some(tail) = subj.get_mut(28..32) {
                 tail.copy_from_slice(&i.to_be_bytes());
             }
-            { let alloc = alloc.local(); names.push(Name::new(Kind::Signature, ContentId(subj)), alloc); }
+            { let alloc = alloc.local(); names.push(Name::new(Kind::Signature, ContentId(subj))); }
         }
         names.sort_unstable();
         names.dedup();
@@ -2437,7 +2439,7 @@ mod tests {
                 let mut raw = [0u8; 16];
                 raw[..4].copy_from_slice(&u32::try_from(idx).unwrap_or(0).to_le_bytes());
                 raw[4..8].copy_from_slice(&c.to_le_bytes());
-                { let alloc = alloc.local(); cell_ids.push(CellId { of: owner, cell: Cell(raw) }, alloc); }
+                { let alloc = alloc.local(); cell_ids.push(CellId { of: owner, cell: Cell(raw) }); }
             }
         }
         cell_ids.sort_unstable();
@@ -2469,7 +2471,7 @@ mod tests {
         let mut pairs = guarded_column::<(TaskId, Cell)>(cell_ids.len(), alloc.local());
         for cid in cell_ids.iter() {
             let tid = inc.id_of(cid.of).require("tid");
-            { let alloc = alloc.local(); pairs.push((tid, cid.cell), alloc); }
+            { let alloc = alloc.local(); pairs.push((tid, cid.cell)); }
         }
         let mut bulk_pairs = TaskTable::new_in(alloc);
         bulk_pairs.intern_sorted_names(&names).require("bulk_pairs names");
@@ -2599,9 +2601,9 @@ mod tests {
         // Duplicate live name: [lo, hi, lo] in chunk 0 (live lo in prefix collides with lo in tail).
         let mut bad_name_chunk = TaskChunk::new_in(0, alloc);
         { let alloc = alloc.local();
-            bad_name_chunk.names.push(lo, alloc);
-            bad_name_chunk.names.push(hi, alloc);
-            bad_name_chunk.names.push(lo, alloc);
+            bad_name_chunk.names.push(lo);
+            bad_name_chunk.names.push(hi);
+            bad_name_chunk.names.push(lo);
         }
         bad_name_chunk.live_count = 3;
         let (k, b) = bad_name_chunk.encode(alloc).require("encode task chunks");
@@ -2618,14 +2620,14 @@ mod tests {
         // Duplicate cell: [(0, c0), (1, c0), (0, c0)] in chunk 0 (prefix collides with tail).
         let mut bad_cell_chunk = TaskChunk::new_in(0, alloc);
         { let alloc = alloc.local();
-            bad_cell_chunk.names.push(lo, alloc);
-            bad_cell_chunk.names.push(hi, alloc);
+            bad_cell_chunk.names.push(lo);
+            bad_cell_chunk.names.push(hi);
         }
         bad_cell_chunk.live_count = 2;
         { let alloc = alloc.local();
-            bad_cell_chunk.cells.push((TaskId(0), c0), alloc);
-            bad_cell_chunk.cells.push((TaskId(1), c0), alloc);
-            bad_cell_chunk.cells.push((TaskId(0), c0), alloc);
+            bad_cell_chunk.cells.push((TaskId(0), c0));
+            bad_cell_chunk.cells.push((TaskId(1), c0));
+            bad_cell_chunk.cells.push((TaskId(0), c0));
         }
         let (kc, bc) = bad_cell_chunk.encode(alloc).require("encode task chunks");
         let err_c = TaskTable::decode_all(&[kc], |want| (want == kc).then(|| Sealed::hashed(kc, &bc)), alloc).err();
@@ -2659,7 +2661,7 @@ mod tests {
                 h ^= h >> 31;
                 chunk.copy_from_slice(&h.to_le_bytes());
             }
-            { let alloc = alloc.local(); names.push(Name::new(kinds[i % kinds.len()], ContentId(subj)), alloc); }
+            { let alloc = alloc.local(); names.push(Name::new(kinds[i % kinds.len()], ContentId(subj))); }
         }
         names.sort_unstable();
         names.dedup();
@@ -2670,7 +2672,7 @@ mod tests {
             let mut raw = [0u8; 16];
             raw[..8].copy_from_slice(&i_u64.to_le_bytes());
             raw[8..].copy_from_slice(&i_u64.wrapping_mul(0x517C_C1B7).to_le_bytes());
-            { let alloc = alloc.local(); cell_ids.push(CellId { of: owner, cell: Cell(raw) }, alloc); }
+            { let alloc = alloc.local(); cell_ids.push(CellId { of: owner, cell: Cell(raw) }); }
         }
         cell_ids.sort_unstable();
         cell_ids.dedup();

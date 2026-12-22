@@ -45,6 +45,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_hash::cap::Set;
@@ -425,13 +426,13 @@ impl<'id> Slots<'id> {
 
     fn retire(&mut self, stamp: u64, body: Body, alloc: Alloc<'_>) {
         // Reserve before taking ownership of the linear wait list.
-        self.batches.reserve(1, alloc);
+        self.batches.reserve(1);
         // A clone preserves capacity. Avoid copying a past thread peak into every batch.
         if self.threads.capacity() / 2 > self.threads.len() {
             self.threads.shrink_to_fit(alloc);
         }
         let waiting = self.threads.clone_in(alloc);
-        self.batches.push(Batch { stamp, body, waiting }, alloc);
+        self.batches.push(Batch { stamp, body, waiting });
     }
 
     /// Turns `watch` on for `slot`: its slot word becomes the stub for the slot's whole watch.

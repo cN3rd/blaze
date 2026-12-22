@@ -13,6 +13,7 @@
 #![deny(blaze::sans_io_core)]
 #![deny(blaze::discarded_error)]
 
+use blaze_own::cap::VecCompat;
 use core::sync::atomic::{AtomicU8, Ordering};
 
 use blaze_core::Mapping;
@@ -88,7 +89,7 @@ pub(crate) struct SidecarRecord(CapVec<u8>);
 
 impl SidecarRecord {
     fn copy_frame(bytes: &[u8]) -> Self {
-        { let alloc = SIDECAR_OWNER.handle(); Self(CapVec::from_slice(bytes, alloc)) }
+        { let alloc = SIDECAR_OWNER.handle(); Self(<[_]>::to_vec(bytes)) }
     }
 
     pub(crate) fn new() -> Self {
@@ -137,11 +138,11 @@ impl SidecarRecord {
     }
 
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        { let alloc = SIDECAR_OWNER.handle(); self.0.extend_from_slice(bytes, alloc); }
+        { let alloc = SIDECAR_OWNER.handle(); self.0.extend_from_slice(bytes); }
     }
 
     fn resize(&mut self, len: usize, byte: u8) {
-        { let alloc = SIDECAR_OWNER.handle(); self.0.resize(len, byte, alloc); }
+        { let alloc = SIDECAR_OWNER.handle(); self.0.resize(len, byte); }
     }
 
     fn as_mut_slice(&mut self) -> &mut [u8] {
@@ -179,12 +180,12 @@ impl SidecarBuilder {
     }
 
     pub(crate) fn with_width(count: usize, width: Width) -> Self {
-        let keys = { let alloc = SIDECAR_OWNER.handle(); CapVec::with_capacity(count.min(PAR_MIN_KEYS), alloc) };
+        let keys = { let alloc = SIDECAR_OWNER.handle(); CapVec::with_capacity(count.min(PAR_MIN_KEYS)) };
         Self { keys, width }
     }
 
     pub(crate) fn insert(&mut self, key: &[u8; 32]) {
-        { let alloc = SIDECAR_OWNER.handle(); self.keys.push(*key, alloc); }
+        { let alloc = SIDECAR_OWNER.handle(); self.keys.push(*key); }
     }
 
     pub(crate) fn finish(self, digest: &ContentId) -> SidecarRecord {
@@ -202,7 +203,7 @@ impl SidecarBuilder {
 
     fn build_from_run(run: &[u8], digest: &ContentId, flags: u32) -> SidecarRecord {
         let count = run.len() / ENTRY;
-        let keys = { let alloc = SIDECAR_OWNER.handle(); CapVec::try_with_capacity(count, alloc) };
+        let keys = { let alloc = SIDECAR_OWNER.handle(); Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(count)) };
         let Ok(keys) = keys else {
             return SidecarRecord::new();
         };
@@ -222,14 +223,14 @@ impl SidecarBuilder {
     ) -> SidecarRecord {
         if !Self::supports(count, width) { return SidecarRecord::new(); }
         // A representable filter can still exceed the allocator's budget.
-        let keys = { let alloc = SIDECAR_OWNER.handle(); CapVec::try_with_capacity(count, alloc) };
+        let keys = { let alloc = SIDECAR_OWNER.handle(); Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(count)) };
         let Ok(keys) = keys else {
             return SidecarRecord::new();
         };
         let mut builder = Self { keys, width };
         if count >= PAR_MIN_KEYS && par.workers() > 1 {
             let grain = crate::ceil_ratio(count, par.workers().saturating_mul(2)).max(1024);
-            { let alloc = SIDECAR_OWNER.handle(); builder.keys.resize(count, [0; 32], alloc); }
+            { let alloc = SIDECAR_OWNER.handle(); builder.keys.resize(count, [0; 32]); }
             par.for_each_mut_chunks(builder.keys.as_mut_slice(), grain, |lo, keys| {
                 for (i, key) in keys.iter_mut().enumerate() {
                     *key = key_at(lo + i);
@@ -289,20 +290,20 @@ impl SidecarBuilder {
                 .checked_add(repgm.len())?;
             let capacity = raw_len.checked_add(ALIGN - 1)? & !(ALIGN - 1);
             { let alloc = SIDECAR_OWNER.handle();
-                let mut record = match CapVec::try_with_capacity(capacity, alloc) {
+                let mut record = match Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(capacity)) {
                     Ok(record) => record,
                     Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => {
                         return None;
                     }
                 };
-                record.extend_from_slice(&MAGIC, alloc);
-                record.extend_from_slice(&VERSION.to_le_bytes(), alloc);
-                record.extend_from_slice(&digest.0, alloc);
+                record.extend_from_slice(&MAGIC);
+                record.extend_from_slice(&VERSION.to_le_bytes());
+                record.extend_from_slice(&digest.0);
                 for value in [count, ribbon, hash, learned] {
-                    record.extend_from_slice(&value.to_le_bytes(), alloc);
+                    record.extend_from_slice(&value.to_le_bytes());
                 }
-                record.extend_from_slice(&flags.to_le_bytes(), alloc);
-                record.extend_from_slice(&[0; 4], alloc);
+                record.extend_from_slice(&flags.to_le_bytes());
+                record.extend_from_slice(&[0; 4]);
                 Some(record)
             }
         };
@@ -989,7 +990,7 @@ impl SidecarIndex {
         }
         let Some(map) = self.mapping.take() else { return };
         let states = { let alloc = SIDECAR_OWNER.handle();
-            let mut states = CapVec::with_capacity(self.segments.len() + self.filter_refs.len(), alloc);
+            let mut states = CapVec::with_capacity(self.segments.len() + self.filter_refs.len());
             let mut at = 0;
             while let Some((digest, mut layout)) = SidecarRef::parse(map.bytes(), at, states.len()) {
                 if layout.flags == FLAG_COVERAGE {
@@ -1013,7 +1014,7 @@ impl SidecarIndex {
                             self.entries.insert(digest.0, SnapshotSidecar::Mapped(layout));
                         }
                         None => {
-                            states.push(AtomicU8::new(STATE_UNVERIFIED), alloc);
+                            states.push(AtomicU8::new(STATE_UNVERIFIED));
                             self.entries.insert(digest.0, SnapshotSidecar::Mapped(layout));
                         }
                     }

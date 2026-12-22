@@ -9,6 +9,7 @@
 //! The caller names each cause by its item and maps each waited task to its crate (blaze-cli,
 //! main.rs's failure printing); this file only groups, sans IO.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap::Vec};
 
 use crate::key::Name;
@@ -72,8 +73,8 @@ pub fn by_cause(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<NotRun
             continue;
         }
         // Reserve before creating the list so insertion cannot allocate while it is unowned.
-        ({ result.try_reserve(1, alloc) }).map_err(NotRunError::Alloc)?;
-        let waited = { Vec::try_from_slice(&[name], alloc) }.map_err(NotRunError::Alloc)?;
+        ({ result.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(NotRunError::Alloc)?;
+        let waited = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&[name])) }.map_err(NotRunError::Alloc)?;
         let pushed = { result.try_push(NotRun { cause, waited }, alloc) };
         if let Err(refused) = pushed {
             refused.value.drop_with(alloc);

@@ -126,7 +126,7 @@ fn a_key_index_answers_each_key_in_one_probe() {
                 true => Place::Expansion { expansion: ContentId([n; 32]), index },
             };
             let parent = tape.coin("has a parent").then(|| key(n.wrapping_add(100)));
-            entries.push(KeyEntry { key: key(n), place, parent }, alloc);
+            entries.push(KeyEntry { key: key(n), place, parent });
         }
         let turn = tape.index(25, "turn").min(entries.len());
         let write = |rows: &[KeyEntry]| {

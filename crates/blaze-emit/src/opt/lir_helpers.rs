@@ -319,16 +319,15 @@ impl DataOutput<'_, '_> {
                 item: p.item_key(),
                 site: p.site,
                 field,
-            },
-            alloc);
+            });
         }
         Ok(())
     }
 
     fn push_word(&mut self, word: Word, alloc: Alloc<'_>) {
         match self {
-            Self::Emitted(out) => out.words.push(word, alloc),
-            Self::Selected(out, _) | Self::Direct(out, _) => out.words.0.push(word, alloc),
+            Self::Emitted(out) => out.words.push(word),
+            Self::Selected(out, _) | Self::Direct(out, _) => out.words.0.push(word),
         }
     }
 }
@@ -426,14 +425,14 @@ pub(super) fn place_data_rows<'a>(
             }
             {
                 for _ in cur..start {
-                    bytes.push(0, alloc);
+                    bytes.push(0);
                 }
                 *align_pow = (*align_pow).max(pow);
                 let payload = tables.data_bytes_of(row);
                 if !direct && payload.is_empty() {
-                    bytes.extend_from_slice(&[0; 8], alloc);
+                    bytes.extend_from_slice(&[0; 8]);
                 } else {
-                    bytes.extend_from_slice(payload, alloc);
+                    bytes.extend_from_slice(payload);
                 }
             }
             *slot = Some(start);

@@ -668,8 +668,7 @@ pub fn judge(change: &Change<'_>, out: &mut Vec<JudgeFinding>, alloc: Alloc<'_>)
                 tree: change.tree_checkout,
                 reach: Reach::Gone,
                 changed: Changed::TestDeleted { last: WasLast::of(last.map(|row| row.kept.last)) },
-            },
-            alloc),
+            }),
             Some(tree) => {
                 at += 1;
                 both_sides(change, base, tree, last, out, alloc);
@@ -715,14 +714,13 @@ fn both_sides(
         changed,
     };
     if base.asked.ignore.is_none() && tree.asked.ignore.is_some() {
-        out.push(finding(Changed::IgnoreAdded), alloc);
+        out.push(finding(Changed::IgnoreAdded));
     }
     if base.asked.should_panic != tree.asked.should_panic {
         out.push(finding(Changed::ShouldPanicChanged {
             from: Panics::of(base.asked.should_panic),
             to: Panics::of(tree.asked.should_panic),
-        }),
-        alloc);
+        }));
     }
     if let Some(from) = base.budget {
         let lowered = match tree.budget {
@@ -730,7 +728,7 @@ fn both_sides(
             None => true,
         };
         if lowered {
-            out.push(finding(Changed::BudgetLowered { from, to: tree.budget }), alloc);
+            out.push(finding(Changed::BudgetLowered { from, to: tree.budget }));
         }
     }
     // The last two read the head's asks, and so need its row.
@@ -747,10 +745,10 @@ fn both_sides(
         }
     }
     if let Some(read) = read {
-        out.push(finding(Changed::ExpectationChanged { read, more }), alloc);
+        out.push(finding(Changed::ExpectationChanged { read, more }));
     }
     if change.moved.binary_search(&base.own).is_ok() {
-        out.push(finding(Changed::JudgeAndCodeMoved), alloc);
+        out.push(finding(Changed::JudgeAndCodeMoved));
     }
 }
 

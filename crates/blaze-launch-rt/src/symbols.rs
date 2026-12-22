@@ -24,6 +24,7 @@
 
 #![cfg(target_os = "linux")]
 
+use blaze_own::cap::VecCompat;
 use blaze_sys::Errno;
 use blaze_sys::linux::fdctl::{MemfdFlags, memfd_create};
 use blaze_sys::posix::proc::{Elf64_Phdr, PF_R, PF_X, PT_LOAD};
@@ -88,15 +89,15 @@ pub fn add(base: usize, mapping: usize, offset: u64, len: u64, name: &str) -> Re
 
 /// One section header.
 fn section(out: &mut cap::Vec<u8>, name: u32, kind: u32, offset: u64, size: u64, link: u32, info: u32, entry: u64, alloc: Alloc<'_>) {
-    out.extend_from_slice(&name.to_le_bytes(), alloc);
-    out.extend_from_slice(&kind.to_le_bytes(), alloc);
-    out.extend_from_slice(&[0; 16], alloc); // flags and virtual address
-    out.extend_from_slice(&offset.to_le_bytes(), alloc);
-    out.extend_from_slice(&size.to_le_bytes(), alloc);
-    out.extend_from_slice(&link.to_le_bytes(), alloc);
-    out.extend_from_slice(&info.to_le_bytes(), alloc);
-    out.extend_from_slice(&1u64.to_le_bytes(), alloc);
-    out.extend_from_slice(&entry.to_le_bytes(), alloc);
+    out.extend_from_slice(&name.to_le_bytes());
+    out.extend_from_slice(&kind.to_le_bytes());
+    out.extend_from_slice(&[0; 16]); // flags and virtual address
+    out.extend_from_slice(&offset.to_le_bytes());
+    out.extend_from_slice(&size.to_le_bytes());
+    out.extend_from_slice(&link.to_le_bytes());
+    out.extend_from_slice(&info.to_le_bytes());
+    out.extend_from_slice(&1u64.to_le_bytes());
+    out.extend_from_slice(&entry.to_le_bytes());
 }
 
 /// The ELF file of `bodies`: a header, four section headers (null, `.symtab`, `.strtab`,
@@ -114,38 +115,38 @@ pub fn file(bodies: &[(u64, u64, Box<str>)], alloc: Alloc<'_>) -> Result<cap::Ve
         strings = strings.checked_add(name.len()).and_then(|n| n.checked_add(1)).ok_or(overflow)?;
     }
     let total = names.checked_add(strings).ok_or(overflow)?;
-    let mut owner = crate::guarded::guard(cap::Vec::try_with_capacity(total, alloc).map_err(SymbolsError::Allocation)?, alloc);
+    let mut owner = crate::guarded::guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(total)).map_err(blaze_own::AllocFailure::from).map_err(SymbolsError::Allocation)?, alloc);
     let out = &mut owner.get_mut().0;
-    out.extend_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1, 0], alloc);
-    out.extend_from_slice(&[0; 8], alloc);
-    out.extend_from_slice(&3u16.to_le_bytes(), alloc); // ET_DYN
-    out.extend_from_slice(&MACHINE.to_le_bytes(), alloc);
-    out.extend_from_slice(&1u32.to_le_bytes(), alloc);
-    out.extend_from_slice(&[0; 16], alloc); // entry and program headers
-    out.extend_from_slice(&64u64.to_le_bytes(), alloc); // the section headers
-    out.extend_from_slice(&[0; 4], alloc); // flags
+    out.extend_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1, 0]);
+    out.extend_from_slice(&[0; 8]);
+    out.extend_from_slice(&3u16.to_le_bytes()); // ET_DYN
+    out.extend_from_slice(&MACHINE.to_le_bytes());
+    out.extend_from_slice(&1u32.to_le_bytes());
+    out.extend_from_slice(&[0; 16]); // entry and program headers
+    out.extend_from_slice(&64u64.to_le_bytes()); // the section headers
+    out.extend_from_slice(&[0; 4]); // flags
     for field in [64u16, 56, 0, 64, 4, 3] {
-        out.extend_from_slice(&field.to_le_bytes(), alloc);
+        out.extend_from_slice(&field.to_le_bytes());
     }
-    out.extend_from_slice(&[0; 64], alloc);
+    out.extend_from_slice(&[0; 64]);
     section(out, 1, 2, crate::wide(symbols), crate::wide(names - symbols), 2, 1, crate::wide(SYMBOL), alloc);
     section(out, 9, 3, crate::wide(names), crate::wide(strings), 0, 0, 0, alloc);
     section(out, 17, 3, 64 + 4 * 64, 27, 0, 0, 0, alloc);
-    out.extend_from_slice(NAMES, alloc);
-    out.extend_from_slice(&[0; SYMBOL], alloc); // null symbol
+    out.extend_from_slice(NAMES);
+    out.extend_from_slice(&[0; SYMBOL]); // null symbol
     let mut name_at = 1usize;
     for (offset, len, name) in bodies {
-        out.extend_from_slice(&u32::try_from(name_at).map_err(|_| overflow)?.to_le_bytes(), alloc);
-        out.extend_from_slice(&[0x12, 0], alloc); // global function, default visibility
-        out.extend_from_slice(&0xfff1u16.to_le_bytes(), alloc); // SHN_ABS
-        out.extend_from_slice(&offset.to_le_bytes(), alloc);
-        out.extend_from_slice(&len.to_le_bytes(), alloc);
+        out.extend_from_slice(&u32::try_from(name_at).map_err(|_| overflow)?.to_le_bytes());
+        out.extend_from_slice(&[0x12, 0]); // global function, default visibility
+        out.extend_from_slice(&0xfff1u16.to_le_bytes()); // SHN_ABS
+        out.extend_from_slice(&offset.to_le_bytes());
+        out.extend_from_slice(&len.to_le_bytes());
         name_at += name.len() + 1; // bounded by strings above
     }
-    out.push(0, alloc);
+    out.push(0);
     for (_, _, name) in bodies {
-        out.extend_from_slice(name.as_bytes(), alloc);
-        out.push(0, alloc);
+        out.extend_from_slice(name.as_bytes());
+        out.push(0);
     }
     Ok(owner.dismiss().0)
 }

@@ -4,6 +4,7 @@
 //! part out of order, a part of another record between two of one, a record sent twice, a total
 //! past the run's bound, and a mix of the two ways a run reads records.
 
+use blaze_own::cap::VecCompat;
 use blaze_launch::wire::run::{BYTES_HELD_MOST, BYTES_PART_MOST, Declared, Down, Symbol as WireSymbol};
 use blaze_launch::wire::{List, RecordId};
 use blaze_launch::{Slot, Tier};
@@ -43,7 +44,7 @@ impl RecordSource for OneFile {
 
 /// Record `n`'s bytes: distinct per `n`, of a length that takes several parts of `part`.
 fn record<'a>(n: u8, len: usize, alloc: Alloc<'a>) -> Guarded<'a, cap::Vec<u8>> {
-    let mut bytes = guard(cap::Vec::with_capacity(len, alloc), alloc);
+    let mut bytes = guard(cap::Vec::with_capacity(len), alloc);
     bytes.get_mut().0.extend_from_iter((0..len).map(|i| {
         blaze_own::blaze_int::Cast::<usize, u8>::truncate(i).wrapping_mul(31).wrapping_add(n)
     }),
@@ -80,9 +81,9 @@ fn n_records_are_held_as_their_ids_name_with_no_file() {
     let mut received = Received::new(alloc());
     let allocator = alloc();
     let records = {
-        let mut records = guard(cap::Vec::with_capacity(12, allocator), allocator);
+        let mut records = guard(cap::Vec::with_capacity(12), allocator);
         for n in 0..12u8 {
-            records.get_mut().0.push(record(n, 100 + 37 * usize::from(n), allocator), allocator);
+            records.get_mut().0.push(record(n, 100 + 37 * usize::from(n), allocator));
         }
         records
     };

@@ -25,6 +25,7 @@
 //! with std loads no system framework. Linux confines each test with namespaces, Landlock
 //! and seccomp. A denied kernel stack read ends the walk with the frames collected so far.
 
+use blaze_own::cap::VecCompat;
 use core::ffi::{c_char, c_int};
 use core::fmt::{self, Write as _};
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicUsize, Ordering};
@@ -482,7 +483,7 @@ fn grace_decision_retires_a_pipe_even_without_eof() {
         for (row, child, fd) in [(4, ChildId(24), output), (5, ChildId(25), other)] {
             pool.forked(row, child, Nanos(0)).unwrap();
             pool.closed(child, Stream::Report, Nanos(1)).unwrap();
-            pipes.get_mut().0.push(Pipes { row, child, report: None, output: Some(fd) }, alloc);
+            pipes.get_mut().0.push(Pipes { row, child, report: None, output: Some(fd) });
         }
         pool.exited(ChildId(24), Status::Exited { code: 0 }, Nanos(2), &mut effects).unwrap();
         pool.tick(Nanos(2).after(blaze_run::zygote::GRACE), &mut effects);
@@ -610,9 +611,9 @@ pub fn run<'s, S: Suite>(
                     if pipes.as_slice().iter().any(|old| old.child == made.child) {
                         return Err(sys_err("fork reused a draining child's pid", Errno::Busy, Some(row)));
                     }
-                    children.get_mut().0.push(child, alloc);
+                    children.get_mut().0.push(child);
                     pool.forked(row, made.child, read_clock(clock)?).map_err(DriverError::Pool)?;
-                    pipes.get_mut().0.push(made, alloc);
+                    pipes.get_mut().0.push(made);
                 }
                 Effect::Stacks { child } => {
                     // Signal to a child of ours; ESRCH (already gone) changes nothing.
@@ -640,13 +641,13 @@ pub fn run<'s, S: Suite>(
 
         polled.get_mut().0.clear();
         sources.get_mut().0.clear();
-        polled.get_mut().0.push(io::PollFd::new(wake, io::PollEvents::IN), alloc);
-        sources.get_mut().0.push(None, alloc);
+        polled.get_mut().0.push(io::PollFd::new(wake, io::PollEvents::IN));
+        sources.get_mut().0.push(None);
         // Pipe indices stay valid until compaction after this poll batch.
         for (index, one) in pipes.as_slice().iter().enumerate() {
             for (stream, fd) in one.streams() {
-                polled.get_mut().0.push(io::PollFd::new(fd, io::PollEvents::IN), alloc);
-                sources.get_mut().0.push(Some((index, stream)), alloc);
+                polled.get_mut().0.push(io::PollFd::new(fd, io::PollEvents::IN));
+                sources.get_mut().0.push(Some((index, stream)));
             }
         }
         let until = pool.next_wake();
@@ -1169,9 +1170,9 @@ fn close_above_three(alloc: Alloc<'_>) -> Option<i32> {
 /// A NUL-terminated copy of `text` in `alloc`.
 fn c_text(text: &str, alloc: Alloc<'_>) -> Option<cap::Vec<u8>> {
     let size = text.len().checked_add(1).filter(|n| *n <= isize::MAX.cast_unsigned())?;
-    let mut out = cap::Vec::with_capacity(size, alloc);
-    out.extend_from_slice(text.as_bytes(), alloc);
-    out.push(0, alloc);
+    let mut out = cap::Vec::with_capacity(size);
+    out.extend_from_slice(text.as_bytes());
+    out.push(0);
     Some(out)
 }
 
@@ -1198,22 +1199,22 @@ fn environment<'a>(
     {
         return Some(i32::from(Errno::Overflow.raw()));
     }
-    let mut lines = Covariant::new(cap::Vec::with_capacity(slots - 1, alloc), alloc);
-    let mut texts = guard(cap::Vec::with_capacity(slots, alloc), alloc);
+    let mut lines = Covariant::new(cap::Vec::with_capacity(slots - 1), alloc);
+    let mut texts = guard(cap::Vec::with_capacity(slots), alloc);
     for (name, value) in vars.iter().copied().chain([("TMPDIR", temp)]) {
         let size = name.len().checked_add(value.len()).and_then(|n| n.checked_add(2));
         let Some(size) = size.filter(|n| *n <= isize::MAX.cast_unsigned()) else {
             return Some(i32::from(Errno::Overflow.raw()));
         };
-        let mut line = guard(cap::Vec::with_capacity(size, alloc), alloc);
-        line.get_mut().0.extend_from_slice(name.as_bytes(), alloc);
-        line.get_mut().0.push(b'=', alloc);
-        line.get_mut().0.extend_from_slice(value.as_bytes(), alloc);
-        line.get_mut().0.push(0, alloc);
-        texts.get_mut().0.push(line.get_mut().0.as_mut_ptr().cast::<c_char>(), alloc);
-        lines.get_mut().0.push(line, alloc);
+        let mut line = guard(cap::Vec::with_capacity(size), alloc);
+        line.get_mut().0.extend_from_slice(name.as_bytes());
+        line.get_mut().0.push(b'=');
+        line.get_mut().0.extend_from_slice(value.as_bytes());
+        line.get_mut().0.push(0);
+        texts.get_mut().0.push(line.get_mut().0.as_mut_ptr().cast::<c_char>());
+        lines.get_mut().0.push(line);
     }
-    texts.get_mut().0.push(core::ptr::null_mut(), alloc);
+    texts.get_mut().0.push(core::ptr::null_mut());
     let kept = keep.insert(Environment { _lines: lines, texts });
     let table = kept.texts.get_mut().0.as_mut_ptr();
     #[cfg(target_os = "macos")]

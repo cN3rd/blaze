@@ -1,6 +1,7 @@
 //! [`Commit`] derives cell moves and reverse postings from each row or tombstone.
 //! Both [`Commit::finish`] and [`compact`] produce [`Effects`], the segments followed by the root.
 
+use blaze_own::cap::VecCompat;
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{Key, Name};
 use blaze_id::ContentId;
@@ -103,9 +104,9 @@ impl<'m> Effects<'m> {
             // Own the bytes locally until neither table can fail to grow.
             let segment = bytes;
             let at = SegmentRef::of(kind, &segment);
-            buffers.writes.reserve(1, alloc);
-            buffers.segments.push(at, alloc);
-            buffers.writes.push(Write::Segment { at, bytes: segment }, alloc);
+            buffers.writes.reserve(1);
+            buffers.segments.push(at);
+            buffers.writes.push(Write::Segment { at, bytes: segment });
         }
     }
 
@@ -116,9 +117,9 @@ impl<'m> Effects<'m> {
         buffers.records.sort_unstable_by_key(|&(name, record)| (name.kind, record, name.subject));
         let alloc = buffers.alloc;
         {
-            buffers.writes.reserve(1, alloc);
+            buffers.writes.reserve(1);
             let bytes = encode_root(self.serial, tree, &self.lines, summary, &buffers.segments, alloc);
-            buffers.writes.push(Write::Root { bytes }, alloc);
+            buffers.writes.push(Write::Root { bytes });
             if plant == Plant::RootFirst {
                 buffers.writes.as_mut_slice().rotate_right(1);
             }
@@ -237,18 +238,18 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
         if was != now {
             if let Some(file) = was {
                 if !(self.plant == Plant::PlanKeptOnRetire && new.is_none()) {
-                    self.buffers.plans.push((file, task.0, -1), alloc);
+                    self.buffers.plans.push((file, task.0, -1));
                 }
             }
             if let Some(file) = now {
-                self.buffers.plans.push((file, task.0, 1), alloc);
+                self.buffers.plans.push((file, task.0, 1));
             }
         }
         let had = old.is_some_and(|row| has_findings(row.findings(), row.flags()));
         let has = new.is_some_and(|(_, flags, findings)| has_findings(findings, flags));
         match (had, has) {
-            (false, true) => self.buffers.findings.push((0, task.0, 1), alloc),
-            (true, false) if self.plant != Plant::FindingsKeptOnClear => self.buffers.findings.push((0, task.0, -1), alloc),
+            (false, true) => self.buffers.findings.push((0, task.0, 1)),
+            (true, false) if self.plant != Plant::FindingsKeptOnClear => self.buffers.findings.push((0, task.0, -1)),
             (false, false) | (true, true) | (true, false) => {}
         }
         let owed_now = new.is_some_and(|(_, flags, _)| flags.0 & Flags::OWED != 0);
@@ -261,7 +262,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
     pub fn owe_cells(&mut self, cells: &[(CellNo, Serial)]) -> Result<(), AnswerError> {
         let alloc = self.buffers.alloc;
         {
-            let mut sorted = Vec::with_capacity(cells.len().min(4096), alloc);
+            let mut sorted = Vec::with_capacity(cells.len().min(4096));
             for (i, (cell, at)) in cells.iter().enumerate() {
                 if cell.0 >= self.cells() {
                     return Err(AnswerError::UnknownCell { cell: *cell });
@@ -269,7 +270,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
                 if at.0 == 0 || *at > self.serial {
                     return Err(AnswerError::Bounds { segment: crate::ROOT, section: "owed cell movement serial", at: i });
                 }
-                sorted.push((cell.0, at.0), alloc);
+                sorted.push((cell.0, at.0));
             }
             sorted.sort_unstable();
             for (prev, next) in sorted.iter().zip(sorted.iter().skip(1)) {
@@ -398,7 +399,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
         }
         let alloc = self.buffers.alloc;
         {
-            let mut sorted = Vec::from_slice(defines, alloc);
+            let mut sorted = <[_]>::to_vec(defines);
             sorted.sort_unstable_by_key(|(cell, _)| *cell);
             let mut previous = None;
             for &(cell, _) in sorted.iter() {
@@ -433,8 +434,8 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
             let (base, top) = reads.iter().fold((u32::MAX, 0u32), |(lo, hi), cell| (lo.min(cell.0), hi.max(cell.0)));
             let base = if reads.is_empty() { 0 } else { base };
             let width = if reads.is_empty() { 0 } else { bits(top - base) };
-            let mut packed = Vec::with_capacity(4 + packed_bytes(reads.len(), width), alloc);
-            packed.extend_from_slice(&base.to_le_bytes(), alloc);
+            let mut packed = Vec::with_capacity(4 + packed_bytes(reads.len(), width));
+            packed.extend_from_slice(&base.to_le_bytes());
             pack(&mut packed, reads.iter().map(|cell| cell.0), base, width, alloc);
             let meta = read_count | (width << 24);
             let head = RowHead {
@@ -452,7 +453,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
             };
             self.buffers.rows.push(head, meta, &packed, sorted.iter().map(|(cell, digest)| (cell.0, digest.0)), alloc);
             if row.record != Key::default() {
-                self.buffers.records.push((name, row.record), alloc);
+                self.buffers.records.push((name, row.record));
             }
             self.index(task, old, Some((row.file, row.flags, row.findings)), alloc);
             Ok(())
@@ -507,7 +508,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
             let mut added = now.iter().copied().peekable();
             for cell in was.iter().copied() {
                 while let Some(next) = added.next_if(|next| *next < cell) {
-                    self.buffers.entries.push((next.0, task.0, 1), alloc);
+                    self.buffers.entries.push((next.0, task.0, 1));
                 }
                 if added.next_if_eq(&cell).is_some() {
                     continue;
@@ -515,7 +516,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
                 if self.plant == Plant::LastReaderRemovalDropped && self.last.readers(cell, alloc)?.as_slice() == [task] {
                     continue;
                 }
-                self.buffers.entries.push((cell.0, task.0, -1), alloc);
+                self.buffers.entries.push((cell.0, task.0, -1));
             }
             self.buffers.entries.extend_from_iter(added.map(|cell| (cell.0, task.0, 1)), alloc);
             Ok(())
@@ -560,7 +561,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
                 }
             }
             if !self.moved.is_empty() {
-                let mut moved = Vec::with_capacity(self.moved.len().min(4096), alloc);
+                let mut moved = Vec::with_capacity(self.moved.len().min(4096));
                 moved.extend_from_iter(self.moved.iter().map(|(cell, at)| (*cell, *at)), alloc);
                 effects.push_segment(SegmentKind::Cells, encode_cells(SegmentKind::Cells, &moved, serial, alloc)?);
             }
@@ -593,7 +594,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
         }
         let refs = &mut effects.buffers.segments;
         let replaced = refs.iter().filter(|one| one.kind.is_whole()).fold(0u16, |mask, one| mask | (1 << one.kind.as_u8()));
-        refs.reserve(self.last.segments().len().min(MAX_SEGMENTS), alloc);
+        refs.reserve(self.last.segments().len().min(MAX_SEGMENTS));
         refs.extend_from_iter(self.last.segments().iter().filter(|one| replaced & (1 << one.kind.as_u8()) == 0).copied(), alloc);
         let runs = refs.iter().filter(|one| one.kind.is_run()).count();
         if runs > MAX_RUNS {
@@ -638,7 +639,7 @@ pub fn compact<'m>(last: &AnswerView<'_>, plant: Plant, alloc: Alloc<'m>) -> Res
             let (meta, packed) = row.packed();
             let record = Key(ContentId(head.record));
             if record != Key::default() {
-                effects.buffers.records.push((name, record), alloc);
+                effects.buffers.records.push((name, record));
             }
             rows.push(head, meta, packed, row.defines().map(|(cell, digest)| (cell.0, digest.0)), alloc);
         }
@@ -649,7 +650,7 @@ pub fn compact<'m>(last: &AnswerView<'_>, plant: Plant, alloc: Alloc<'m>) -> Res
             dict.push_cell(definer, key, alloc);
             let at = last.moved(cell);
             if at.0 > 0 {
-                moved.push((c, at.0), alloc);
+                moved.push((c, at.0));
             }
         }
         let mut entries = Vec::new();
@@ -688,7 +689,8 @@ pub fn compact<'m>(last: &AnswerView<'_>, plant: Plant, alloc: Alloc<'m>) -> Res
 
 #[cfg(test)]
 mod tests {
-    use blaze_drive::cells::Cell;
+    use blaze_own::cap::VecCompat;
+use blaze_drive::cells::Cell;
     use blaze_drive::key::{Key, Kind, Name};
     use blaze_id::ContentId;
     use blaze_own::cap::Vec;

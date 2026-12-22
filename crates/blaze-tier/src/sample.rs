@@ -2,6 +2,7 @@
 //! profile and startup records. Records are keyed by instance SYMBOLS (names that survive edits)
 //! and hold no address and no time (point 6).
 
+use blaze_own::cap::VecCompat;
 use blaze_code::record::Symbol;
 use blaze_own::{Alloc, cap::Vec};
 

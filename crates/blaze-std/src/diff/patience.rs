@@ -2,6 +2,7 @@
 //! via longest increasing subsequence (`O(K log K)`), then diff the gaps between anchors with
 //! Myers using an explicit worklist stack (zero recursion, zero panicking indexes).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::hash::Hash;
 
@@ -208,9 +209,9 @@ fn unique_lis_anchors<T: Eq + Hash, A: Allocator + Copy>(
 
     let k = pairs.len();
     let mut tails = LinearGuard::new(cap::Vec::<usize>::new(), move |v| v.drop_with(alloc));
-    tails.try_reserve(k, alloc).map_err(DiffError::Alloc)?;
+    tails.try_reserve(k).map_err(blaze_own::AllocFailure::from).map_err(DiffError::Alloc)?;
     let mut prev = LinearGuard::new(
-        cap::Vec::try_from_elem(usize::MAX, k, alloc).map_err(DiffError::Alloc)?,
+        Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(usize::MAX, k))).map_err(DiffError::Alloc)?,
         move |v| v.drop_with(alloc),
     );
 
@@ -242,7 +243,7 @@ fn unique_lis_anchors<T: Eq + Hash, A: Allocator + Copy>(
     }
 
     let mut lis = LinearGuard::new(
-        cap::Vec::try_with_capacity(tails.len(), alloc).map_err(DiffError::Alloc)?,
+        Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(tails.len())).map_err(blaze_own::AllocFailure::from).map_err(DiffError::Alloc)?,
         move |v| v.drop_with(alloc),
     );
     let mut cur = tails.last().copied().unwrap_or(usize::MAX);

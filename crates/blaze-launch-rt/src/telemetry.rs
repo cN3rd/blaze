@@ -24,6 +24,7 @@
 //! words also keep accesses race-free if a damaged file violates the turn protocol.
 //! Like any file mapping, the backing file must remain sized while mapped.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::marker::PhantomData;
 use core::ptr::{self, NonNull};
@@ -560,7 +561,7 @@ pub(crate) fn install_global(base: NonNull<u8>, bytes: usize) -> Result<(), Tele
     // only after clear_global has drained readers and dropped the descriptors.
     let ring = std::sync::Arc::new(unsafe { Telemetry::attach(base, bytes) }?);
     let raw = std::sync::Arc::as_ptr(&ring).cast_mut();
-    { let alloc = blaze_own::testing::heap().alloc(); owners.push(ring, alloc); }
+    { let alloc = blaze_own::testing::heap().alloc(); owners.push(ring); }
     ACTIVE_RING.store(raw, Ordering::SeqCst);
     Ok(())
 }

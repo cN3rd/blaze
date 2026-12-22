@@ -344,11 +344,11 @@ fn tail_call_sites<'a>(
     alloc: Alloc<'a>,
 ) -> ScratchVecGuard<'a, bool> {
     let len = view.len();
-    let mut is_tail = { scratch_vec(Vec::with_capacity(len, alloc), alloc) };
+    let mut is_tail = { scratch_vec(Vec::with_capacity(len), alloc) };
     let mut may_escape = false;
     for inst in 0..len {
         let op = view.op(inst);
-        is_tail.0.push(matches!(op, Op::TailCall | Op::TailCallIndirect), alloc);
+        is_tail.0.push(matches!(op, Op::TailCall | Op::TailCallIndirect));
         may_escape |= frame_address(op) || matches!(op, Op::TargetIntrinsic | Op::Asm | Op::AsmBr);
     }
     let func_sig = view.sig(SigId(view.head.sig));

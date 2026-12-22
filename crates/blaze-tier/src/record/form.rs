@@ -68,6 +68,7 @@
 //! Relocation kinds by byte: Page21 0, PageOff12 1, Branch26 2, GotPage21 3, GotPageOff12 4, Abs64
 //! 5, Pc32 6, GotPc32 7 (piece 0's discriminants).
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_code::record::{
@@ -514,19 +515,19 @@ fn seal_for_arch<'a>(mut e: Emitted<'a>, is_x64: bool, alloc: Alloc<'a>) -> Resu
         // The targets by value through an index list; equal targets become one; every index renumbered.
         // finish_emission bounded the target count before these scratch allocations.
         let too_many = FormError::TooLarge { what: section_name(TARGETS) };
-        let mut order = LinearGuard::new(cap::Vec::<u32>::with_capacity(e.targets.len(), alloc), move |v| v.drop_with(alloc));
+        let mut order = LinearGuard::new(cap::Vec::<u32>::with_capacity(e.targets.len()), move |v| v.drop_with(alloc));
         for i in 0..e.targets.len() {
-            order.push(u32::try_from(i).map_err(|_| too_many)?, alloc);
+            order.push(u32::try_from(i).map_err(|_| too_many)?);
         }
         let target = |index: u32| e.targets.get(idx(index));
         order.sort_unstable_by(|&a, &b| target(a).cmp(&target(b)));
-        let mut renumber = LinearGuard::new(cap::Vec::from_elem(0u32, e.targets.len(), alloc), move |v| v.drop_with(alloc));
-        let mut sorted = LinearGuard::new(cap::Vec::with_capacity(e.targets.len(), alloc), move |v| v.drop_with(alloc));
+        let mut renumber = LinearGuard::new(cap::Vec::from_iter(core::iter::repeat_n(0u32, e.targets.len())), move |v| v.drop_with(alloc));
+        let mut sorted = LinearGuard::new(cap::Vec::with_capacity(e.targets.len()), move |v| v.drop_with(alloc));
         for &old in order.iter() {
             let old = idx(old);
             let &t = e.targets.get(old).ok_or(too_many)?;
             if sorted.last() != Some(&t) {
-                sorted.push(t, alloc);
+                sorted.push(t);
             }
             let last = sorted.len().checked_sub(1).ok_or(too_many)?;
             *renumber.get_mut(old).ok_or(too_many)? = u32::try_from(last).map_err(|_| too_many)?;
@@ -587,8 +588,8 @@ fn seal_for_arch<'a>(mut e: Emitted<'a>, is_x64: bool, alloc: Alloc<'a>) -> Resu
             }
         }
         let (at, len) = declared::text_range(e.text.len(), bytes.len())?;
-        e.text.extend_from_slice(bytes, alloc);
-        e.names.push((symbol, at, len), alloc);
+        e.text.extend_from_slice(bytes);
+        e.names.push((symbol, at, len));
     }
     drop(names);
     // The declared rows by symbol, equal rows merged, their names after the C names.
@@ -667,10 +668,10 @@ impl RecordSink for RecordBytes<'_> {
         RecordBytes::as_slice(self)
     }
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        { let alloc = self.1; self.0.extend_from_slice(bytes, alloc) }
+        { let alloc = self.1; self.0.extend_from_slice(bytes) }
     }
     fn push(&mut self, byte: u8) {
-        { let alloc = self.1; self.0.push(byte, alloc) }
+        { let alloc = self.1; self.0.push(byte) }
     }
 }
 
@@ -1685,56 +1686,56 @@ impl<'b> RecordView<'b> {
             let mut e = Emitted::new_in(alloc);
             e.is_x86_64 = self.is_x86_64();
             e.code.extend_from_slice(self.code());
-            e.relro.extend_from_slice(self.relro(), alloc);
+            e.relro.extend_from_slice(self.relro());
             e.frame = self.frame;
             e.unwind_frame = self.unwind_frame;
             for i in 0..self.targets() {
-                e.targets.push(self.target(i), alloc);
+                e.targets.push(self.target(i));
             }
             for i in 0..self.relocs() {
-                e.relocs.push(self.reloc(i), alloc);
+                e.relocs.push(self.reloc(i));
             }
             for i in 0..self.words() {
-                e.words.push(self.word(i), alloc);
+                e.words.push(self.word(i));
             }
             for i in 0..self.pads() {
-                e.pads.push(self.pad(i), alloc);
+                e.pads.push(self.pad(i));
             }
             for i in 0..self.unwind_rows() {
-                e.unwind.push(self.unwind_row(i), alloc);
+                e.unwind.push(self.unwind_row(i));
             }
             for i in 0..self.loops() {
-                e.loops.push(self.loop_header(i), alloc);
+                e.loops.push(self.loop_header(i));
             }
             for i in 0..self.lives() {
-                e.live.push(self.live(i), alloc);
+                e.live.push(self.live(i));
             }
             for i in 0..self.polls() {
-                e.polls.push(self.poll(i), alloc);
+                e.polls.push(self.poll(i));
             }
             for i in 0..self.inline_frames() {
-                e.frames.push(Rows::inline_frame(self, i), alloc);
+                e.frames.push(Rows::inline_frame(self, i));
             }
             for i in 0..self.positions() {
-                e.positions.push(self.position_row(i), alloc);
+                e.positions.push(self.position_row(i));
             }
             for i in 0..self.reads() {
-                e.reads.push(Rows::read_row(self, i), alloc);
+                e.reads.push(Rows::read_row(self, i));
             }
             for i in 0..self.names() {
-                e.names.push(Rows::name_row(self, i), alloc);
+                e.names.push(Rows::name_row(self, i));
             }
             for i in 0..self.declared_count() {
-                e.declared.push(self.declared_raw(i), alloc);
+                e.declared.push(self.declared_raw(i));
             }
-            e.text.extend_from_slice(self.parts[TEXT], alloc);
+            e.text.extend_from_slice(self.parts[TEXT]);
             e.code_align = self.code_align;
             e.relro_align = self.relro_align;
             for i in 0..self.traps() {
-                e.traps.push(Rows::trap(self, i), alloc);
+                e.traps.push(Rows::trap(self, i));
             }
             for i in 0..self.position_slots() {
-                e.position_slots.push(self.position_slot(i), alloc);
+                e.position_slots.push(self.position_slot(i));
             }
             e
         }
@@ -2089,10 +2090,10 @@ mod arch_reloc_tests {
             let mut e = Emitted::new_in(alloc);
             e.code.extend_from_slice(&[0; 4]);
             let symbol = Symbol::of_name("puts");
-            e.targets.push(Target { space: Space::Outside, symbol }, alloc);
-            e.text.extend_from_slice(b"puts", alloc);
-            e.names.push((symbol, 0, 4), alloc);
-            e.relocs.push(Reloc { at: 0, in_relro: false, kind, target: 0, addend }, alloc);
+            e.targets.push(Target { space: Space::Outside, symbol });
+            e.text.extend_from_slice(b"puts");
+            e.names.push((symbol, 0, 4));
+            e.relocs.push(Reloc { at: 0, in_relro: false, kind, target: 0, addend });
             let mut bytes = encoded(&must_ok(seal(e)), alloc);
             let raw = bytes.as_mut_slice();
             must_ok(read(raw));
@@ -2127,11 +2128,11 @@ mod arch_reloc_tests {
                 let mut e = Emitted::new_in(alloc);
                 e.code.extend_from_slice(&[0; 12]);
                 for value in [0, 1, 2, last] {
-                    e.live.push(Live { value, place: Place::Reg(Reg(9)) }, alloc);
+                    e.live.push(Live { value, place: Place::Reg(Reg(9)) });
                 }
-                e.loops.push(LoopHeader { at: 0, first: 1, count: 2 }, alloc);
-                e.loops.push(LoopHeader { at: 4, first: 1, count: 2 }, alloc);
-                e.loops.push(LoopHeader { at: 8, first, count: 2 }, alloc);
+                e.loops.push(LoopHeader { at: 0, first: 1, count: 2 });
+                e.loops.push(LoopHeader { at: 4, first: 1, count: 2 });
+                e.loops.push(LoopHeader { at: 8, first, count: 2 });
                 seal(e)
             };
             assert!(make(2, 3).is_ok());
@@ -2140,7 +2141,7 @@ mod arch_reloc_tests {
 
             let mut e = Emitted::new_in(alloc);
             e.code.extend_from_slice(&[0; 5]);
-            e.loops.push(LoopHeader { at: 4, first: 0, count: 0 }, alloc);
+            e.loops.push(LoopHeader { at: 4, first: 0, count: 0 });
             assert_eq!(seal(e).err(), Some(FormError::LoopOutside { at: 4 }));
         }
     }
@@ -2153,13 +2154,13 @@ mod arch_reloc_tests {
             for (x64, reg) in [(false, 31), (false, 64), (true, 16), (true, 48)] {
                 let mut e = Emitted::new_in(alloc);
                 e.is_x86_64 = x64;
-                e.live.push(Live { value: 0, place: Place::Reg(Reg(reg)) }, alloc);
+                e.live.push(Live { value: 0, place: Place::Reg(Reg(reg)) });
                 assert_eq!(seal(e).err(), Some(FormError::Tag { section: "live values", row: 0, byte: reg }));
             }
             let mut e = Emitted::new_in(alloc);
             e.is_x86_64 = true;
             e.code.extend_from_slice(&[0x0f, 0x0b]);
-            e.traps.push(TrapRow { at: 0, kind: TrapKind::Intrinsic, site: None, held: Held::Reg(16), subject: None }, alloc);
+            e.traps.push(TrapRow { at: 0, kind: TrapKind::Intrinsic, site: None, held: Held::Reg(16), subject: None });
             assert_eq!(seal(e).err(), Some(FormError::HeldReg { at: 0, reg: 16 }));
         }
     }
@@ -2220,16 +2221,16 @@ mod arch_reloc_tests {
             let row = Row { start: 8, len: 4, landing: 16, action: Action::Cleanup };
             for raw in [true, false] {
                 let mut e = make();
-                if raw { e.pads.push(row.pad(), alloc); } else { e.unwind.push(row, alloc); }
+                if raw { e.pads.push(row.pad()); } else { e.unwind.push(row); }
                 assert!(matches!(seal(e), Err(FormError::Unwind(UnwindError::PadLanding { landing: 16, .. }))));
             }
             let mut e = make();
             let pad = Row { landing: 12, ..row }.pad();
-            e.pads.push(pad, alloc);
-            e.pads.push(pad, alloc);
+            e.pads.push(pad);
+            e.pads.push(pad);
             assert_eq!(seal(e).err(), Some(FormError::Unwind(UnwindError::PadsOverlap { start: 8 })));
             let mut e = make();
-            e.pads.push(super::Pad { action: 99, ..pad }, alloc);
+            e.pads.push(super::Pad { action: 99, ..pad });
             assert_eq!(seal(e).err(), Some(FormError::Unwind(UnwindError::PadAction { start: 8, action: 99 })));
         }
     }

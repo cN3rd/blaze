@@ -10,6 +10,7 @@
 //! machine must clear it). Each act takes [`STEP`] of virtual time; [`Act::Sleep`] and
 //! [`Act::Burn`] take theirs, and `Burn` accrues CPU time as it goes.
 
+use blaze_own::cap::VecCompat;
 use core::{cell::RefCell, time::Duration};
 
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec, replace_linear, take_option};
@@ -80,13 +81,13 @@ impl<'a> SimOs<'a> {
     pub fn put(&mut self, path: &[u8], bytes: &[u8]) -> Result<(), Fault> {
         let alloc = self.alloc;
         {
-            let content = Vec::try_from_slice(bytes, alloc).map_err(|_| Fault::OutOfMemory)?;
+            let content = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(bytes)).map_err(|_| Fault::OutOfMemory)?;
             match self.find(path) {
                 Ok(at) => replace_linear(&mut self.files[at].1, content).drop_with(alloc),
                 Err(at) => {
                     let content = LinearGuard::new(content, move |v| v.drop_with(alloc));
-                    self.files.try_reserve(1, alloc).map_err(|_| Fault::OutOfMemory)?;
-                    let name = Vec::try_from_slice(path, alloc).map_err(|_| Fault::OutOfMemory)?;
+                    self.files.try_reserve(1).map_err(|_| Fault::OutOfMemory)?;
+                    let name = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(path)).map_err(|_| Fault::OutOfMemory)?;
                     self.files.insert_shift(at, (name, LinearGuard::dismiss(content)), alloc);
                 }
             }

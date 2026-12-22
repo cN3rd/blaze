@@ -152,15 +152,15 @@ const X16: enc::Reg = enc::X16;
 fn a64_load_guard(code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, source: CanarySource, alloc: Alloc<'_>) -> Option<()> {
     match source {
         CanarySource::Aarch64TpidrEl0 { offset } => {
-            code.push(0xd53b_d050, alloc); // mrs x16, tpidr_el0
+            code.push(0xd53b_d050); // mrs x16, tpidr_el0
             a64_access(code, true, X16, X16, X17, offset, alloc);
         }
         CanarySource::GotSymbol { name } => {
-            relocs.push(CanaryReloc { byte_offset: code.len() * 4, kind: CanaryRelocKind::GotPage, symbol: name }, alloc);
-            code.push(enc::adrp(X16, 0), alloc);
-            relocs.push(CanaryReloc { byte_offset: code.len() * 4, kind: CanaryRelocKind::GotPageOffset, symbol: name }, alloc);
-            code.push(enc::ldr(enc::Size::X, X16, X16, 0), alloc);
-            code.push(enc::ldr(enc::Size::X, X16, X16, 0), alloc);
+            relocs.push(CanaryReloc { byte_offset: code.len() * 4, kind: CanaryRelocKind::GotPage, symbol: name });
+            code.push(enc::adrp(X16, 0));
+            relocs.push(CanaryReloc { byte_offset: code.len() * 4, kind: CanaryRelocKind::GotPageOffset, symbol: name });
+            code.push(enc::ldr(enc::Size::X, X16, X16, 0));
+            code.push(enc::ldr(enc::Size::X, X16, X16, 0));
         }
         CanarySource::X86_64FsSegment { .. } => return None,
     }
@@ -173,26 +173,23 @@ fn a64_access(code: &mut Vec<u32>, load: bool, reg: enc::Reg, base: enc::Reg, sc
             enc::ldr(enc::Size::X, reg, base, offset / 8)
         } else {
             enc::str(enc::Size::X, reg, base, offset / 8)
-        },
-        alloc);
+        });
     } else if offset <= 255 {
         code.push(if load {
             enc::ldur(enc::Size::X, reg, base, offset.cast_signed())
         } else {
             enc::stur(enc::Size::X, reg, base, offset.cast_signed())
-        },
-        alloc);
+        });
     } else {
-        code.push(enc::movz(scratch, offset & 0xffff, 0), alloc);
+        code.push(enc::movz(scratch, offset & 0xffff, 0));
         if offset >> 16 != 0 {
-            code.push(enc::movk(scratch, offset >> 16, 1), alloc);
+            code.push(enc::movk(scratch, offset >> 16, 1));
         }
         code.push(if load {
             enc::ldr_reg(enc::Size::X, reg, base, scratch)
         } else {
             enc::str_reg(enc::Size::X, reg, base, scratch)
-        },
-        alloc);
+        });
     }
 }
 
@@ -213,17 +210,17 @@ pub fn emit_aarch64_epilogue_check(
 ) -> Option<usize> {
     a64_load_guard(code, relocs, source, alloc)?;
     a64_access(code, true, X17, enc::SP, X17, guard_offset, alloc);
-    code.push(enc::eor(X16, X16, X17), alloc);
-    code.push(enc::cbz(X16, 2), alloc);
+    code.push(enc::eor(X16, X16, X17));
+    code.push(enc::cbz(X16, 2));
     let branch = code.len();
-    code.push(enc::b(0), alloc);
+    code.push(enc::b(0));
     Some(branch)
 }
 
 pub fn emit_aarch64_fail_block(code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, alloc: Alloc<'_>) {
-    relocs.push(CanaryReloc { byte_offset: code.len() * 4, kind: CanaryRelocKind::Call, symbol: STACK_CHK_FAIL }, alloc);
-    code.push(enc::bl(0), alloc);
-    code.push(enc::brk(0xfffe), alloc);
+    relocs.push(CanaryReloc { byte_offset: code.len() * 4, kind: CanaryRelocKind::Call, symbol: STACK_CHK_FAIL });
+    code.push(enc::bl(0));
+    code.push(enc::brk(0xfffe));
 }
 
 /// Close the cold block for a machine-code stream whose caller owns the

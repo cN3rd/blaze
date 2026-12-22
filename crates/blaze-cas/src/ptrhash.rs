@@ -2,6 +2,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use crate::splitmix64 as mix;
 use blaze_int::{Int, Narrowed};
 use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard, cap::Vec, replace_linear};
@@ -74,7 +75,7 @@ fn slot(hash: u64, salt: u64, slots: usize) -> usize {
 }
 
 fn scratch<T: Clone>(len: usize, value: T, alloc: Alloc<'_>) -> Option<Vec<T>> {
-    match Vec::try_from_elem(value, len, alloc) {
+    match Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(value, len))) {
         Ok(out) => Some(out),
         Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => None,
     }
@@ -107,7 +108,7 @@ impl<A: Allocator + Clone> PtrHash<A> {
             bytes.get_mut(..4)?.copy_from_slice(&n.to_le_bytes());
             // Hashes escape with their allocator, independently of the table.
             let hashes = { let alloc = owner.handle();
-                let mut hashes = match Vec::try_with_capacity(keys.len(), alloc) {
+                let mut hashes = match Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(keys.len())) {
                     Ok(hashes) => hashes,
                     Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => return None,
                 };
@@ -139,7 +140,7 @@ impl<A: Allocator + Clone> PtrHash<A> {
         let mut order = scratch(buckets, 0usize, alloc)?;
         let mut owner = scratch(slots, EMPTY, alloc)?;
         // A displaced bucket is either queued or placed, never both.
-        let mut pending = match Vec::try_with_capacity(buckets, alloc) {
+        let mut pending = match Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(buckets)) {
             Ok(pending) => pending,
             Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => return None,
         };
@@ -173,7 +174,7 @@ impl<A: Allocator + Clone> PtrHash<A> {
             order.sort_unstable_by_key(|&b| offsets.get(b + 1).copied());
             for &b in order.iter() {
                 if *offsets.get(b + 1)? != 0 {
-                    pending.push(b, alloc);
+                    pending.push(b);
                 }
             }
             let mut total = 0;
@@ -241,7 +242,7 @@ impl<A: Allocator + Clone> PtrHash<A> {
                         for &(_, old) in members_of(displaced)? {
                             *owner.get_mut(slot(old, old_salt, slots))? = EMPTY;
                         }
-                        pending.push(displaced, alloc);
+                        pending.push(displaced);
                         *recent.get_mut(recent_at)? = displaced;
                         recent_at = (recent_at + 1) % recent.len();
                     }

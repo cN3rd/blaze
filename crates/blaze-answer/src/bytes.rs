@@ -38,15 +38,15 @@ pub(crate) fn arr<const N: usize>(b: &[u8], at: usize) -> [u8; N] {
 }
 
 pub(crate) fn put_u16(out: &mut cap::Vec<u8>, v: u16, alloc: Alloc<'_>) {
-    out.extend_from_slice(&v.to_le_bytes(), alloc);
+    out.extend_from_slice(&v.to_le_bytes());
 }
 
 pub(crate) fn put_u32(out: &mut cap::Vec<u8>, v: u32, alloc: Alloc<'_>) {
-    out.extend_from_slice(&v.to_le_bytes(), alloc);
+    out.extend_from_slice(&v.to_le_bytes());
 }
 
 pub(crate) fn put_u64(out: &mut cap::Vec<u8>, v: u64, alloc: Alloc<'_>) {
-    out.extend_from_slice(&v.to_le_bytes(), alloc);
+    out.extend_from_slice(&v.to_le_bytes());
 }
 
 /// The bits `x` needs: 0 for 0, 32 for `u32::MAX`.
@@ -73,14 +73,14 @@ pub(crate) fn pack(out: &mut cap::Vec<u8>, values: impl Iterator<Item = u32>, ba
         held += width;
         while held >= 8 {
             let [low, ..] = acc.to_le_bytes();
-            out.push(low, alloc);
+            out.push(low);
             acc >>= 8;
             held -= 8;
         }
     }
     if held > 0 {
         let [low, ..] = acc.to_le_bytes();
-        out.push(low, alloc);
+        out.push(low);
     }
 }
 

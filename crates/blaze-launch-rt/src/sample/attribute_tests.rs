@@ -6,6 +6,7 @@
 //! the summary accounts for every entry. The control: the link register taken as the caller
 //! everywhere (`Plant::LrAlways`) names the function itself in a body, and the oracle says so.
 
+use blaze_own::cap::VecCompat;
 use std::format;
 use std::string::String;
 
@@ -58,14 +59,14 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     for at in 0..functions {
         let low = 0x10_0000 + at * 0x1000;
         let len = 16 + 4 * tape.below(64, "length");
-        ranges.get_mut().0.push(Range { low, high: low + len, symbol: symbol(at) }, alloc);
+        ranges.get_mut().0.push(Range { low, high: low + len, symbol: symbol(at) });
     }
-    let mut given = guard(cap::Vec::with_capacity(ranges.as_slice().len(), alloc), alloc);
+    let mut given = guard(cap::Vec::with_capacity(ranges.as_slice().len()), alloc);
     // Given in an order the tape chooses: `from_ranges` sorts.
     let mut left = guard(ranges.get().0.clone_in(alloc), alloc);
     while !left.as_slice().is_empty() {
         let pick = tape.index(left.as_slice().len(), "range order");
-        given.get_mut().0.push(left.get_mut().0.remove_swap(pick), alloc);
+        given.get_mut().0.push(left.get_mut().0.remove_swap(pick));
     }
     let placed = Placed::from_ranges(given.as_mut_slice()).map_err(|error| Broke::Harness(format!("{error}")))?;
     let ranges = ranges.as_slice();
@@ -73,7 +74,7 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let mut expected = Expected::default();
     for _ in 0..tape.range(1..40, "entries") {
         if tape.one_in(10, "outside placed code") {
-            entries.get_mut().0.push(SampleEntry { pc: 0x8000, lr: 0, fp: 0, frame_ret: 0, word: 0, thread: 0 }, alloc);
+            entries.get_mut().0.push(SampleEntry { pc: 0x8000, lr: 0, fp: 0, frame_ret: 0, word: 0, thread: 0 });
             expected.summary.outside += 1;
             continue;
         }
@@ -106,7 +107,7 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
             // At a `ret`: the epilogue loaded the caller's x29; the link register is the return.
             _ => (leaf.low + 4 * tape.range(2..words, "ret word"), into_caller, grand, RET),
         };
-        entries.get_mut().0.push(SampleEntry { pc, lr, fp: 0x7000_0000, frame_ret, word, thread: 1 }, alloc);
+        entries.get_mut().0.push(SampleEntry { pc, lr, fp: 0x7000_0000, frame_ret, word, thread: 1 });
         expected.summary.attributed += 1;
         let rows = &mut expected.rows.get_mut().0;
         match rows.get_mut(&leaf.symbol) {

@@ -1083,15 +1083,15 @@ where
     })?;
 
     let mut slots = LinearGuard::new(cap::Vec::<Option<T>>::new(), move |v| v.drop_with(alloc));
-    if let Err(error) = slots.try_reserve(count, alloc) {
+    if let Err(error) = slots.try_reserve(count) {
         return Err(TaskError {
             scope: cx.name(),
             task: "join_all",
-            why: TaskWhy::OutOfMemory(crate::mem::scratch_oom(error, cx.name())),
+            why: TaskWhy::OutOfMemory(crate::mem::scratch_oom(error.into(), cx.name())),
         });
     }
     for _ in 0..count {
-        slots.push(None, alloc);
+        slots.push(None);
     }
 
     let scope = cx.scope();
@@ -1144,11 +1144,11 @@ where
     }
 
     let mut out = LinearGuard::new(cap::Vec::<T>::new(), move |v| v.drop_with(alloc));
-    if let Err(error) = out.try_reserve(count, alloc) {
+    if let Err(error) = out.try_reserve(count) {
         return Err(TaskError {
             scope: cx.name(),
             task: "join_all",
-            why: TaskWhy::OutOfMemory(crate::mem::scratch_oom(error, cx.name())),
+            why: TaskWhy::OutOfMemory(crate::mem::scratch_oom(error.into(), cx.name())),
         });
     }
     for slot in slots.as_mut_slice() {
@@ -1159,7 +1159,7 @@ where
                 why: TaskWhy::Failed(String::from("join_all missing task output slot")),
             });
         };
-        out.push(val, alloc);
+        out.push(val);
     }
     Ok(LinearGuard::dismiss(out))
 }
@@ -1207,16 +1207,16 @@ where
         cap::Vec::<Option<(&'static str, Result<T, TaskError>)>>::new(),
         move |v| v.drop_with(scratch_alloc),
     );
-    let reserved = { let alloc = scratch_alloc; outcomes.try_reserve(count, alloc) };
+    let reserved = { let alloc = scratch_alloc; outcomes.try_reserve(count) };
     if let Err(error) = reserved {
         return Err(TaskError {
             scope: cx.name(),
             task: "race",
-            why: TaskWhy::OutOfMemory(crate::mem::scratch_oom(error, cx.name())),
+            why: TaskWhy::OutOfMemory(crate::mem::scratch_oom(error.into(), cx.name())),
         });
     }
     for _ in 0..count {
-        { let alloc = scratch_alloc; outcomes.push(None, alloc); }
+        { let alloc = scratch_alloc; outcomes.push(None); }
     }
 
     let winner = AtomicU32::new(u32::MAX);

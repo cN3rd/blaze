@@ -8,6 +8,7 @@
 //! is the source's, is sorted when it is written, so the order it was given in moves no byte.
 
 
+use blaze_own::cap::VecCompat;
 use blaze_format::{FormatError, Record, Slice, Writer, WriterOpts};
 use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
 use blaze_own::cap::{BrandedVecIdx, Vec};
@@ -112,14 +113,14 @@ impl<'a, N> MacroUsePrelude<'a, N> {
     }
 
     pub fn push_all(&mut self, root: ItemKey) {
-        { let alloc = self.alloc; self.entries.push((root, None), alloc); }
+        { let alloc = self.alloc; self.entries.push((root, None)); }
     }
 
     pub fn push_only(&mut self, root: ItemKey, names: impl IntoIterator<Item = N>) {
         let start = self.names.len();
         { let alloc = self.alloc;
             self.names.extend_from_iter(names, alloc);
-            self.entries.push((root, Some(start..self.names.len())), alloc);
+            self.entries.push((root, Some(start..self.names.len())));
         }
     }
 

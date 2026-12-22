@@ -9,6 +9,8 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::ops::{BitAnd, BitOr};
 
 use blaze_ids::Hasher;
@@ -1713,7 +1715,7 @@ impl AirGpuModule {
     /// Interns a function name string and returns its [`RangeU32`].
     pub fn push_name(&mut self, name: &str, alloc: Alloc<'_>) -> RangeU32 {
         let start = usize_to_u32_sat(self.names.len());
-        if self.names.try_push_str(name, alloc).is_err() {
+        if Ok::<_, blaze_own::AllocFailure>(self.names.push_str(name)).is_err() {
             return RangeU32::INVALID;
         }
         RangeU32::new(start, usize_to_u32_sat(name.len()))
@@ -1768,7 +1770,7 @@ impl AirGpuModule {
     fn reserve_ports(&mut self, count: usize, alloc: Alloc<'_>) -> bool {
         count <= usize::from(u16::MAX) + 1
             && self.vals.try_reserve(count, alloc).is_ok()
-            && self.val_pool.try_reserve(count, alloc).is_ok()
+            && self.val_pool.try_reserve(count).is_ok()
     }
 
     /// Allocates a new region slot with formal parameters `(ty, uniformity, effects)`.
@@ -1791,7 +1793,7 @@ impl AirGpuModule {
                 (ty, unif, eff, ValDef::RegionParam { region: rid, index: usize_to_u16_sat(i) }),
                 alloc,
             );
-            self.val_pool.push(vid, alloc);
+            self.val_pool.push(vid);
         }
         let params = RangeU32::new(p_start, usize_to_u32_sat(param_specs.len()));
         self.regions.push((kind, params, RangeU32::EMPTY, RangeU32::EMPTY), alloc);
@@ -1837,7 +1839,7 @@ impl AirGpuModule {
                 (ty, unif, eff, ValDef::NodeOutput { node: nid, output: usize_to_u16_sat(i) }),
                 alloc,
             );
-            self.val_pool.push(vid, alloc);
+            self.val_pool.push(vid);
         }
         let outputs = RangeU32::new(out_start, usize_to_u32_sat(out_specs.len()));
         self.nodes.push((kind, outputs, effects, uniformity, policy), alloc);
@@ -1853,14 +1855,13 @@ impl AirGpuModule {
         workgroup_size: [u32; 3],
         alloc: Alloc<'_>,
     ) -> usize {
-        if self.funcs.try_reserve(1, alloc).is_err() {
+        if self.funcs.try_reserve(1).is_err() {
             return usize::MAX;
         }
         let name_range = self.push_name(name, alloc);
         let idx = self.funcs.len();
         self.funcs.push(
             AirGpuFunc { name: name_range, root_region, is_gpu_kernel, workgroup_size },
-            alloc,
         );
         idx
     }
@@ -2053,8 +2054,8 @@ fn shared_tile_lookup_distinguishes_sparse_bindings() {
             shared_bytes: 4,
         };
         let padded = CuteTileAnnotation { shared_bytes: 16, ..tile };
-        module.shared_tiles.push((ValId(1), tile), alloc);
-        module.shared_tiles.push((ValId(7), padded), alloc);
+        module.shared_tiles.push((ValId(1), tile));
+        module.shared_tiles.push((ValId(7), padded));
         assert_eq!(module.shared_tile(ValId(1)), Some(tile));
         assert_eq!(module.shared_tile(ValId(7)), Some(padded));
         for id in [0, 4, 8] {

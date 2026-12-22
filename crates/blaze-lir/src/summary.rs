@@ -263,8 +263,8 @@ fn compute_impl<A: Allocator>(
     let scratch = Erased::new(alloc);
     let grant = scratch.handle();
     let mut const_dep = if tracked_params > 0 {
-        let buffer = ({ let alloc = grant; Vec::try_with_capacity(len, alloc) })
-            .map_err(|cause| SimplifyError::allocation(0, "summary dependencies", cause))?;
+        let buffer = ({ let alloc = grant; Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(len)) })
+            .map_err(|cause| SimplifyError::allocation(0, "summary dependencies", cause.into()))?;
         let mut dep = guard_vec(buffer, grant);
         dep.resize(len, 0u64);
         dep
@@ -283,8 +283,8 @@ fn compute_impl<A: Allocator>(
     }
 
     let mut ptr_origin = if ptr_candidate != 0 {
-        let buffer = ({ let alloc = grant; Vec::try_with_capacity(len, alloc) })
-            .map_err(|cause| SimplifyError::allocation(0, "pointer origins", cause))?;
+        let buffer = ({ let alloc = grant; Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(len)) })
+            .map_err(|cause| SimplifyError::allocation(0, "pointer origins", cause.into()))?;
         let mut v = guard_vec(buffer, grant);
         v.resize(len, 0u64);
         for i in 0..tracked_params {
@@ -606,8 +606,8 @@ fn is_acyclic_kahn<A: Allocator>(
     let blocks = view.blocks();
     let scratch = Erased::new(alloc);
     let grant = scratch.handle();
-    let buffer = ({ let alloc = grant; Vec::try_with_capacity(blocks, alloc) })
-        .map_err(|cause| SimplifyError::allocation(0, "cycle incoming counts", cause))?;
+    let buffer = ({ let alloc = grant; Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(blocks)) })
+        .map_err(|cause| SimplifyError::allocation(0, "cycle incoming counts", cause.into()))?;
     let mut incoming = guard_vec(buffer, grant);
     incoming.resize(blocks, 0usize);
     let invalid = SimplifyError::Refused { inst: 0, what: "invalid successor or edge count" };
@@ -622,8 +622,8 @@ fn is_acyclic_kahn<A: Allocator>(
         });
         valid.ok_or(invalid)?;
     }
-    let buffer = ({ let alloc = grant; Vec::try_with_capacity(blocks, alloc) })
-        .map_err(|cause| SimplifyError::allocation(0, "cycle ready queue", cause))?;
+    let buffer = ({ let alloc = grant; Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(blocks)) })
+        .map_err(|cause| SimplifyError::allocation(0, "cycle ready queue", cause.into()))?;
     let mut ready = guard_vec(buffer, grant);
     for (b, &count) in (0..block_count).zip(incoming.iter()) {
         if count == 0 {

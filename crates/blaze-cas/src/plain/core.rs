@@ -23,6 +23,7 @@
 // The process heap only where bytes cross into blaze-core's effects, which own process-heap
 // vectors (`Effect::Append { bytes: Vec<u8> }`): a batch's payloads, a segment's pieces, a
 // manifest's encoding. Everything else the store keeps is in the caller's `A` (rule 75).
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, time::Duration};
 use std::{
     alloc::Global,
@@ -277,17 +278,17 @@ fn joins_planned(name: &str, planned: impl Fn(&str) -> bool, planned_family: imp
 fn share_fate_expiry<A: Allocator>(roots: &mut [Root], alloc: &A) {
     let storage = Erased::new(alloc);
     { let alloc = storage.handle();
-        let mut updates = CapVec::with_capacity(roots.len(), alloc);
+        let mut updates = CapVec::with_capacity(roots.len());
         {
-            let mut names = CapVec::with_capacity(roots.len(), alloc);
+            let mut names = CapVec::with_capacity(roots.len());
             for (at, root) in roots.iter().enumerate() {
-                names.push((root.name.as_str(), at), alloc);
+                names.push((root.name.as_str(), at));
             }
             names.sort_unstable();
-            let mut grouped = CapVec::with_capacity(names.len(), alloc);
+            let mut grouped = CapVec::with_capacity(names.len());
             for &(name, at) in names.iter() {
                 let group = fate_head(name, |prefix| names.binary_search_by(|(it, _)| (*it).cmp(prefix)).is_ok());
-                grouped.push((group, at), alloc);
+                grouped.push((group, at));
             }
             grouped.sort_unstable();
             let mut from = 0usize;
@@ -297,7 +298,7 @@ fn share_fate_expiry<A: Allocator>(roots: &mut [Root], alloc: &A) {
                 let run = grouped.get(from..to).unwrap_or(&[]);
                 let latest = run.iter().filter_map(|&(_, at)| roots.get(at)).map(|root| root.expires_ns).max().unwrap_or(0);
                 for &(_, at) in run {
-                    updates.push((at, latest), alloc);
+                    updates.push((at, latest));
                 }
                 from = to.max(from + 1);
             }
@@ -976,9 +977,9 @@ impl<A: Allocator + Clone> MachineNeedles<A> {
         }
         let storage = Erased::new(&self.alloc);
         { let alloc = storage.handle();
-            self.ends.reserve(1, alloc);
-            self.bytes.extend_from_slice(needle, alloc);
-            self.ends.push(self.bytes.len(), alloc);
+            self.ends.reserve(1);
+            self.bytes.extend_from_slice(needle);
+            self.ends.push(self.bytes.len());
         }
     }
 }
@@ -1004,8 +1005,8 @@ impl<A: Allocator + Clone> Clone for MachineNeedles<A> {
         let mut copy = Self::new_in(self.alloc.clone());
         let storage = Erased::new(&copy.alloc);
         { let alloc = storage.handle();
-            copy.bytes.extend_from_slice(&self.bytes, alloc);
-            copy.ends.extend_from_slice(&self.ends, alloc);
+            copy.bytes.extend_from_slice(&self.bytes);
+            copy.ends.extend_from_slice(&self.ends);
         }
         copy
     }
@@ -1944,15 +1945,15 @@ impl<A: Allocator> EvictPlan<A> {
         let mut plan = EvictPlan { names, rows: CapVec::new(), fifo: CapVec::new() };
         let storage = Erased::new(plan.names.allocator());
         { let alloc = storage.handle();
-            plan.rows.reserve_exact(rows, alloc);
-            plan.fifo.reserve_exact(fifo, alloc);
+            plan.rows.reserve_exact(rows);
+            plan.fifo.reserve_exact(fifo);
         }
         plan
     }
 
     fn push_fifo(&mut self, edit: FifoEdit) {
         let storage = Erased::new(self.names.allocator());
-        { let alloc = storage.handle(); self.fifo.push(edit, alloc); }
+        { let alloc = storage.handle(); self.fifo.push(edit); }
     }
 
     fn push(&mut self, root: &Root, ghost: bool) {
@@ -1960,7 +1961,7 @@ impl<A: Allocator> EvictPlan<A> {
         self.names.push_str(&root.name);
         let storage = Erased::new(self.names.allocator());
         { let alloc = storage.handle();
-            self.rows.push(EvictRow { start, len: root.name.len(), generation: root.generation, expires_ns: root.expires_ns, fifo: root.fifo, ghost }, alloc);
+            self.rows.push(EvictRow { start, len: root.name.len(), generation: root.generation, expires_ns: root.expires_ns, fifo: root.fifo, ghost });
         }
     }
 
@@ -2294,8 +2295,8 @@ impl<A: Allocator> CommitRows<A> {
         let mut rows = Self { alloc, kept: CapVec::new(), entries: CapVec::new() };
         let storage = Erased::new(&rows.alloc);
         { let alloc = storage.handle();
-            rows.kept.reserve_exact(capacity, alloc);
-            rows.entries.reserve_exact(capacity, alloc);
+            rows.kept.reserve_exact(capacity);
+            rows.entries.reserve_exact(capacity);
         }
         rows
     }
@@ -2599,7 +2600,7 @@ impl Merge {
         for (i, cursor) in self.cursors.iter().enumerate() {
             let mapped = maps.get(cursor.map.widen_to::<usize>()).ok_or(StoreError::Other { what: "missing merge mapping" })?;
             if mapped.seg().count > 0 {
-                self.heap.push(u32::from_usize(i).ok_or(StoreError::Other { what: "too many merge cursors" })?, alloc);
+                self.heap.push(u32::from_usize(i).ok_or(StoreError::Other { what: "too many merge cursors" })?);
             }
         }
         for at in (0..self.heap.len() / 2).rev() {
@@ -2767,7 +2768,7 @@ impl<A: Allocator + Clone> StreamHasher<A> {
             }
             // The remaining input proves the active stripe was filled above.
             if let Some(done) = self.active.take() {
-                { let alloc = owner.handle(); self.full_cvs.push(done.finalize_non_root(), alloc); }
+                { let alloc = owner.handle(); self.full_cvs.push(done.finalize_non_root()); }
             }
             self.active_bytes = 0;
         }
@@ -2785,9 +2786,9 @@ impl<A: Allocator + Clone> StreamHasher<A> {
                     }
                     hasher.finalize_non_root()
                 });
-                { let alloc = owner.handle(); self.full_cvs.extend_from_slice(cvs.as_slice(), alloc); }
+                { let alloc = owner.handle(); self.full_cvs.extend_from_slice(cvs.as_slice()); }
             } else {
-                { let alloc = owner.handle(); self.full_cvs.reserve(full_stripes, alloc); }
+                { let alloc = owner.handle(); self.full_cvs.reserve(full_stripes); }
                 for stripe in 0..full_stripes {
                     let off = stripe.saturating_mul(STREAM_STRIPE_BYTES);
                     let start_chunk = base_chunk.saturating_add(stripe.widen_to::<u64>().saturating_mul(STREAM_STRIPE_CHUNKS));
@@ -2795,7 +2796,7 @@ impl<A: Allocator + Clone> StreamHasher<A> {
                     if let Some(slice) = bytes.get(off..off.saturating_add(STREAM_STRIPE_BYTES)) {
                         hasher.update(slice);
                     }
-                    { let alloc = owner.handle(); self.full_cvs.push(hasher.finalize_non_root(), alloc); }
+                    { let alloc = owner.handle(); self.full_cvs.push(hasher.finalize_non_root()); }
                 }
             }
             bytes = bytes.get(full_stripes.saturating_mul(STREAM_STRIPE_BYTES)..).unwrap_or(&[]);
@@ -3086,7 +3087,7 @@ impl<A: Allocator + Clone> Change<A> {
             Change::Adopt { segs } => unused.extend_from_iter(segs.iter_mut().filter_map(|(_, staged)| staged.take()), alloc),
             Change::Compact { staged, seg, .. } => {
                 if let Some(temp) = staged.take() {
-                    unused.push(temp, alloc);
+                    unused.push(temp);
                     // No canonical copy was installed, hence no orphan to retire.
                     *seg = None;
                 }
@@ -4714,7 +4715,7 @@ impl<A: Allocator + Clone> Plain<A> {
         let slot = if self.parks() { 0 } else { row };
         if self.pending_map_files.len() <= slot {
             let storage = Erased::new(&self.alloc);
-            { let alloc = storage.handle(); self.pending_map_files.resize(slot.saturating_add(1), None, alloc); }
+            { let alloc = storage.handle(); self.pending_map_files.resize(slot.saturating_add(1), None); }
         }
         if let Some(slot) = self.pending_map_files.get_mut(slot) {
             *slot = Some(file.share());
@@ -4733,13 +4734,13 @@ impl<A: Allocator + Clone> Plain<A> {
         self.by_id.reserve(additional);
         let storage = Erased::new(&self.alloc);
         { let alloc = storage.handle();
-            self.maps.reserve(additional, alloc);
+            self.maps.reserve(additional);
             if sealed_additional > 0 {
-                self.sealed_ids.reserve(sealed_additional, alloc);
+                self.sealed_ids.reserve(sealed_additional);
             }
             let need_slots = self.manifest.segments.len();
             if self.pending_map_files.len() < need_slots {
-                self.pending_map_files.resize(need_slots, None, alloc);
+                self.pending_map_files.resize(need_slots, None);
             }
         }
     }
@@ -5175,7 +5176,7 @@ impl<A: Allocator + Clone> Plain<A> {
         } else {
             self.pending_sidecar_slots.insert(digest.0, self.pending_sidecar.len());
             { let alloc = SIDECAR_OWNER.handle();
-                self.pending_sidecar.push((digest, record), alloc);
+                self.pending_sidecar.push((digest, record));
             }
         }
     }
@@ -5257,7 +5258,7 @@ impl<A: Allocator + Clone> Plain<A> {
                         pending_bytes = pending_bytes.saturating_add(rec.as_slice().len().widen_to::<u64>());
                         let idx = self.pending_sidecar.len();
                         { let alloc = SIDECAR_OWNER.handle();
-                            self.pending_sidecar.push((digest, rec), alloc);
+                            self.pending_sidecar.push((digest, rec));
                         }
                         self.pending_sidecar_slots.insert(digest.0, idx);
                         backfilled_any = true;
@@ -5271,8 +5272,8 @@ impl<A: Allocator + Clone> Plain<A> {
         }
 
         { let alloc = SIDECAR_OWNER.handle();
-            let mut proj_segs = CapVec::with_capacity(self.manifest.segments.len().saturating_add(4), alloc);
-            let mut proj_root_digests = CapVec::with_capacity(self.manifest.roots.len().saturating_add(4), alloc);
+            let mut proj_segs = CapVec::with_capacity(self.manifest.segments.len().saturating_add(4));
+            let mut proj_root_digests = CapVec::with_capacity(self.manifest.roots.len().saturating_add(4));
 
             projected.reserve(self.manifest.segments.len().saturating_sub(projected.len()));
             for seg in self.manifest.segments.iter() {
@@ -5280,17 +5281,17 @@ impl<A: Allocator + Clone> Plain<A> {
                     continue;
                 }
                 projected.insert(seg.id, true);
-                proj_segs.push(seg.digest, alloc);
+                proj_segs.push(seg.digest);
             }
             if let Some(seg) = add_slice_seg {
                 if seg.local && projected.insert(seg.id, true) != Some(true) {
-                    proj_segs.push(seg.digest, alloc);
+                    proj_segs.push(seg.digest);
                 }
             }
             if let Change::Commit { segs, .. } = change {
                 for item in segs.iter() {
                     if item.seg.local && projected.insert(item.seg.id, true) != Some(true) {
-                        proj_segs.push(item.seg.digest, alloc);
+                        proj_segs.push(item.seg.digest);
                     }
                 }
             }
@@ -5301,17 +5302,16 @@ impl<A: Allocator + Clone> Plain<A> {
                         Change::Compact { .. } | Change::Stamp | Change::Adopt { .. } | Change::Publish { .. }
                         | Change::Seal { .. } => 0,
                     }),
-                    alloc,
                 );
                 if let Some(plan) = evict_plan {
                     for (name, _) in plan.iter() {
-                        removed_root_names.push(name, alloc);
+                        removed_root_names.push(name);
                     }
                 }
                 if let Change::Commit { roots, .. } = change {
                     for edit in roots.iter() {
                         if let RootEdit::Set { name, renew_only: false, .. } | RootEdit::Unset(name) = edit {
-                            removed_root_names.push(name.as_str(), alloc);
+                            removed_root_names.push(name.as_str());
                         }
                     }
                 }
@@ -5322,13 +5322,13 @@ impl<A: Allocator + Clone> Plain<A> {
                     {
                         continue;
                     }
-                    proj_root_digests.push(self.sidecar.root_digest(&root.key), alloc);
+                    proj_root_digests.push(self.sidecar.root_digest(&root.key));
                 }
             }
             if let Change::Commit { roots, .. } = change {
                 for edit in roots.iter() {
                     if let RootEdit::Set { key, renew_only: false, .. } = edit {
-                        proj_root_digests.push(self.pending_root_digests.digest(&self.sidecar, &key.0), alloc);
+                        proj_root_digests.push(self.pending_root_digests.digest(&self.sidecar, &key.0));
                     }
                 }
             }
@@ -5745,15 +5745,15 @@ impl<A: Allocator + Clone> Plain<A> {
         }
         let count = keys.len();
         { let alloc = scratch;
-            let mut out = CapVec::with_capacity(count, alloc);
-            out.resize(count, None, alloc);
+            let mut out = CapVec::with_capacity(count);
+            out.resize(count, None);
             if count == 0 || (self.maps.is_empty() && !self.holds_uncommitted()) {
                 return Ok(out);
             }
             let ignores_ns = self.plant() == Plant::IgnoresNamespace;
             // Build per-namespace probe lists in exact `self.cfg.reads` order matching `find_in`.
-            let mut probe_segs = CapVec::with_capacity(self.view.len(), alloc);
-            let mut space_ranges = CapVec::with_capacity(self.cfg.reads.len().max(1), alloc);
+            let mut probe_segs = CapVec::with_capacity(self.view.len());
+            let mut space_ranges = CapVec::with_capacity(self.cfg.reads.len().max(1));
             if ignores_ns {
                 probe_segs.extend_from_iter(self.staged_segments.iter().rev().map(|item| (item.map_idx, self.sidecar_ref_for(&item.seg))), alloc);
                 for &row in self.view.iter() {
@@ -5762,10 +5762,10 @@ impl<A: Allocator + Clone> Plain<A> {
                         continue;
                     }
                     if let Some(at) = self.mapped_row(row) {
-                        probe_segs.push((at, self.sidecar_ref_for(seg)), alloc);
+                        probe_segs.push((at, self.sidecar_ref_for(seg)));
                     }
                 }
-                space_ranges.push((Namespace::LOCAL, 0, probe_segs.len()), alloc);
+                space_ranges.push((Namespace::LOCAL, 0, probe_segs.len()));
             } else {
                 for &space in self.cfg.reads.iter() {
                     let start = probe_segs.len();
@@ -5779,10 +5779,10 @@ impl<A: Allocator + Clone> Plain<A> {
                             continue;
                         }
                         if let Some(at) = self.mapped_row(row) {
-                            probe_segs.push((at, self.sidecar_ref_for(seg)), alloc);
+                            probe_segs.push((at, self.sidecar_ref_for(seg)));
                         }
                     }
-                    space_ranges.push((space, start, probe_segs.len()), alloc);
+                    space_ranges.push((space, start, probe_segs.len()));
                 }
             }
             let has_held = self.holds_uncommitted();
@@ -5944,7 +5944,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     }
                     let ns = plan.sealed.described.namespace;
                     { let alloc = storage.handle();
-                        self.committed_in_commit.reserve(plan.sealed.described.count.widen_to::<usize>(), alloc);
+                        self.committed_in_commit.reserve(plan.sealed.described.count.widen_to::<usize>());
                     }
                     match &plan.payload {
                         PlannedPayload::Stream(rows) => {
@@ -5970,7 +5970,7 @@ impl<A: Allocator + Clone> Plain<A> {
                         continue;
                     }
                     { let alloc = storage.handle();
-                        self.committed_in_commit.reserve(laid.run.len() / ENTRY, alloc);
+                        self.committed_in_commit.reserve(laid.run.len() / ENTRY);
                     }
                     { let alloc = storage.handle();
                         self.committed_in_commit.extend_from_iter((0..laid.run.len() / ENTRY).map(|i| (laid.namespace, format::key_at(&laid.run, i))), alloc);
@@ -5996,10 +5996,10 @@ impl<A: Allocator + Clone> Plain<A> {
         if self.leased {
             let opened_gen = self.opened_generation;
             { let alloc = storage.handle();
-                let mut leased_ids = CapVec::with_capacity(self.manifest.segments.len(), alloc);
+                let mut leased_ids = CapVec::with_capacity(self.manifest.segments.len());
                 for seg in self.manifest.segments.iter() {
                     if seg.generation > opened_gen {
-                        leased_ids.push(seg.id, alloc);
+                        leased_ids.push(seg.id);
                     }
                 }
                 if !leased_ids.is_empty() {
@@ -6032,16 +6032,16 @@ impl<A: Allocator + Clone> Plain<A> {
         if seen.is_empty() {
             if let Some(first) = first_id {
                 { let alloc = storage.handle();
-                    self.relied_segs.push(first, alloc);
+                    self.relied_segs.push(first);
                 }
             }
         } else {
             { let alloc = storage.handle();
-                self.relied_segs.reserve(seen.len(), alloc);
+                self.relied_segs.reserve(seen.len());
             }
             for (&seg_id, _) in seen.iter() {
                 { let alloc = storage.handle();
-                    self.relied_segs.push(seg_id, alloc);
+                    self.relied_segs.push(seg_id);
                 }
             }
             self.relied_segs.sort_unstable();
@@ -6215,8 +6215,8 @@ impl<A: Allocator + Clone> Plain<A> {
         let storage = Erased::new(self.alloc.clone());
         let scratch = storage.handle();
         { let alloc = scratch;
-            let mut bad = CapVec::with_capacity(items.len(), alloc);
-            bad.resize(items.len(), 0u8, alloc);
+            let mut bad = CapVec::with_capacity(items.len());
+            bad.resize(items.len(), 0u8);
             let validate_one = |(key, bytes, crc): (Key, &[u8], u32)| -> u8 {
                 if bytes.len() % 32 != 0 {
                     return 1;
@@ -6273,7 +6273,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 alloc,
             );
             // Check `TwoValues` and insert into `self.held[local_at]` in deterministic batch order.
-            let mut to_write = CapVec::with_capacity(items.len(), alloc);
+            let mut to_write = CapVec::with_capacity(items.len());
             let mut skipped = CapVec::new();
             let mut first: Map<[u8; 32], usize, BuildKeyHasher, &A> = Map::new(MapOpts {
                 hasher: BuildKeyHasher::default(),
@@ -6307,10 +6307,10 @@ impl<A: Allocator + Clone> Plain<A> {
                             }
                             end = aligned(end);
                             first.insert(key.0.0, i);
-                            to_write.push(i, alloc);
+                            to_write.push(i);
                         }
                     }
-                    CommittedCheck::SkipSame(mapped) => skipped.push((mapped, key.0), alloc),
+                    CommittedCheck::SkipSame(mapped) => skipped.push((mapped, key.0)),
                     CommittedCheck::Conflict(mapped, entry) => {
                         let kept = self.maps.get(mapped).ok_or(StoreError::Other { what: "missing committed mapping" })?.payload(&entry);
                         return Err(PutError::Mismatch(two_values(&key, Holder::Committed, entry.tag, kept, index, bytes)).into_store(index));
@@ -6374,11 +6374,11 @@ impl<A: Allocator + Clone> Plain<A> {
     /// Repeated calls for the same `name` before a commit also union their `added` deltas together.
     pub fn root_through_union(&mut self, name: &str, union: IndexedRootUnion<'_>, life_ns: u64) -> Result<Key, StoreError> {
         { let alloc = SIDECAR_OWNER.handle();
-            let mut merged_indexes = CapVec::with_capacity(union.indexes.len().saturating_add(union.added.len()), alloc);
-            merged_indexes.extend_from_slice(union.indexes, alloc);
-            merged_indexes.extend_from_slice(union.added, alloc);
-            let mut merged_added = CapVec::with_capacity(union.added.len(), alloc);
-            merged_added.extend_from_slice(union.added, alloc);
+            let mut merged_indexes = CapVec::with_capacity(union.indexes.len().saturating_add(union.added.len()));
+            merged_indexes.extend_from_slice(union.indexes);
+            merged_indexes.extend_from_slice(union.added);
+            let mut merged_added = CapVec::with_capacity(union.added.len());
+            merged_added.extend_from_slice(union.added);
             let mut expected_base = union.expected_base;
             // A replacement or unset ends the previous union. Rewriting an earlier
             // edit in place would let that later unset erase this new union too.
@@ -6391,8 +6391,8 @@ impl<A: Allocator + Clone> Plain<A> {
             };
             let mut prev_pos = None;
             if let Some(RootEdit::Set { union: Some(prev), .. }) = prior {
-                merged_indexes.extend_from_slice(&prev.added, alloc);
-                merged_added.extend_from_slice(&prev.added, alloc);
+                merged_indexes.extend_from_slice(&prev.added);
+                merged_added.extend_from_slice(&prev.added);
                 expected_base = prev.expected_base;
                 prev_pos = pending;
             }
@@ -6427,7 +6427,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 // rebase it if another writer changes the root in the meantime.
                 if self.plant() != Plant::RenewDropsEvictedRoot {
                     let owner = Erased::new(&self.alloc);
-                    { let alloc = owner.handle(); self.roots_relied.push(edit, alloc); }
+                    { let alloc = owner.handle(); self.roots_relied.push(edit); }
                 }
             } else if let Some(pos) = prev_pos {
                 *self.roots_pending.get_mut(pos).ok_or(StoreError::Other { what: "missing pending root" })? = edit;
@@ -6481,7 +6481,7 @@ impl<A: Allocator + Clone> Plain<A> {
         }
         let owner = Erased::new(&self.alloc);
         { let alloc = owner.handle();
-            self.roots_relied.push(RootEdit::EnsureFresh { name: name.to_owned(), key, life_ns, must_match_key }, alloc);
+            self.roots_relied.push(RootEdit::EnsureFresh { name: name.to_owned(), key, life_ns, must_match_key });
         }
     }
 
@@ -6497,7 +6497,7 @@ impl<A: Allocator + Clone> Plain<A> {
     pub fn hint_replaced_indexes(&mut self, indexes: &[Key]) {
         let storage = Erased::new(&self.alloc);
         { let alloc = storage.handle();
-            self.replaced_index_hints.extend_from_slice(indexes, alloc);
+            self.replaced_index_hints.extend_from_slice(indexes);
         }
     }
 
@@ -6899,7 +6899,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     continue;
                 }
                 if self.unchecked.contains_key(&seg.id) {
-                    to_check_parked.push(seg.id, alloc);
+                    to_check_parked.push(seg.id);
                     continue;
                 }
                 if late {
@@ -6909,7 +6909,7 @@ impl<A: Allocator + Clone> Plain<A> {
                         what: LATE_COMMIT_MAP,
                     });
                 }
-                to_map_rows.push((row, seg.id, self.boot.proof(seg) == ProofKind::Sealed), alloc);
+                to_map_rows.push((row, seg.id, self.boot.proof(seg) == ProofKind::Sealed));
             }
             let checked_any = !to_check_parked.is_empty();
             for &id in to_check_parked.iter() {
@@ -6987,7 +6987,7 @@ impl<A: Allocator + Clone> Plain<A> {
         let handle = scratch.handle();
         { let alloc = handle;
             let mut keys = CapVec::<(Namespace, [u8; 32])>::new();
-            keys.try_reserve_exact(est, alloc).map_err(|failure| StoreError::Other {
+            keys.try_reserve_exact(est).map_err(|failure| StoreError::Other {
                 what: match failure {
                     blaze_own::AllocFailure::CapacityOverflow { .. } => "commit key list exceeds addressable capacity",
                     blaze_own::AllocFailure::Refused { .. } => "allocator refused the commit key list",
@@ -6996,17 +6996,17 @@ impl<A: Allocator + Clone> Plain<A> {
             for held in &self.held {
                 let ns = held.batch.namespace;
                 for entry in &held.batch.entries {
-                    keys.push((ns, entry.key.0), alloc);
+                    keys.push((ns, entry.key.0));
                 }
             }
             for batch in batches {
                 let ns = batch.namespace;
                 for entry in &batch.entries {
-                    keys.push((ns, entry.key.0), alloc);
+                    keys.push((ns, entry.key.0));
                 }
             }
             for rec in records {
-                keys.push((rec.namespace, rec.key.0.0), alloc);
+                keys.push((rec.namespace, rec.key.0.0));
             }
             keys.sort_unstable();
             keys.dedup();
@@ -7224,30 +7224,30 @@ impl<A: Allocator + Clone> Plain<A> {
         let scratch = blaze_own::Erased::new(self.alloc.clone());
         let handle = scratch.handle();
         { let alloc = handle;
-            let mut sets = CapVec::<Key>::with_capacity(pending_cap, alloc);
-            let mut prior_roots = CapVec::<usize>::with_capacity(roots_cap, alloc);
+            let mut sets = CapVec::<Key>::with_capacity(pending_cap);
+            let mut prior_roots = CapVec::<usize>::with_capacity(roots_cap);
             let mut other_roots = CapVec::<usize>::new();
             // Each round consumes the prior key list before reusing its storage.
-            let mut round_keys = CapVec::<(Namespace, [u8; 32])>::with_capacity(r1_cap, alloc);
+            let mut round_keys = CapVec::<(Namespace, [u8; 32])>::with_capacity(r1_cap);
             {
-                let mut edited_names = CapVec::<&str>::with_capacity(pending_cap, alloc);
+                let mut edited_names = CapVec::<&str>::with_capacity(pending_cap);
                 for edit in self.roots_pending.iter().chain(self.roots_relied.iter()) {
                     self.count_reach_work();
                     if let RootEdit::Set { name, key, renew_only: false, .. } = edit {
-                        sets.push(*key, alloc);
-                        edited_names.push(name.as_str(), alloc);
-                        round_keys.push((Namespace::LOCAL, key.0.0), alloc);
+                        sets.push(*key);
+                        edited_names.push(name.as_str());
+                        round_keys.push((Namespace::LOCAL, key.0.0));
                     }
                 }
                 self.partition_live_roots(now_ns, edited_names.as_slice(), |i, key| {
                     { let alloc = handle;
-                        prior_roots.push(i, alloc);
-                        round_keys.push((Namespace::LOCAL, key.0), alloc);
+                        prior_roots.push(i);
+                        round_keys.push((Namespace::LOCAL, key.0));
                     }
-                }, |i| { let alloc = handle; other_roots.push(i, alloc) });
+                }, |i| { let alloc = handle; other_roots.push(i) });
                 for hint in self.replaced_index_hints.iter() {
                     self.count_reach_work();
-                    round_keys.push((Namespace::LOCAL, hint.0.0), alloc);
+                    round_keys.push((Namespace::LOCAL, hint.0.0));
                 }
             }
             round_keys.sort_unstable();
@@ -7290,8 +7290,8 @@ impl<A: Allocator + Clone> Plain<A> {
                                 self.count_reach_work();
                                 sets_indexes.insert(raw, ());
                                 if !prior_followed.contains_key(&raw) {
-                                    round_keys.push((Namespace::LOCAL, raw), alloc);
-                                    changed_indexes.push(raw, alloc);
+                                    round_keys.push((Namespace::LOCAL, raw));
+                                    changed_indexes.push(raw);
                                 }
                             }
                         }
@@ -7302,7 +7302,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     for raw in prior_followed.keys() {
                         self.count_reach_work();
                         if !sets_indexes.contains_key(raw) {
-                            round_keys.push((Namespace::LOCAL, *raw), alloc);
+                            round_keys.push((Namespace::LOCAL, *raw));
                         }
                     }
                 }
@@ -7444,19 +7444,19 @@ impl<A: Allocator + Clone> Plain<A> {
                 for root in sets.iter() {
                     self.count_reach_work();
                     if !prior_keys.contains_key(&root.0.0) && self.find_in(&[Namespace::LOCAL], root).is_some() {
-                        still_pending.push(root.0.0, alloc);
+                        still_pending.push(root.0.0);
                     }
                 }
                 for &raw in changed_indexes.iter() {
                     self.count_reach_work();
                     if self.find_in(&[Namespace::LOCAL], &Key(ContentId(raw))).is_some() {
-                        still_pending.push(raw, alloc);
+                        still_pending.push(raw);
                     }
                 }
                 for (space, raw) in round_keys.iter() {
                     self.count_reach_work();
                     if self.find_in(core::slice::from_ref(space), &Key(ContentId(*raw))).is_some() {
-                        still_pending.push(*raw, alloc);
+                        still_pending.push(*raw);
                     }
                 }
             }
@@ -7482,7 +7482,7 @@ impl<A: Allocator + Clone> Plain<A> {
                         if let Some(idx) = self.candidate_root(key, &replacements, now_ns) {
                             self.count_reach_work();
                             if seen.insert(idx, ()).is_none() {
-                                witnesses.push(idx, alloc);
+                                witnesses.push(idx);
                             }
                         }
                     }
@@ -7491,7 +7491,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 for &idx in witnesses.iter() {
                     self.count_reach_work();
                     if let Some(root) = self.manifest.roots.get(idx) {
-                        round_keys.push((Namespace::LOCAL, root.key.0), alloc);
+                        round_keys.push((Namespace::LOCAL, root.key.0));
                     }
                 }
                 round_keys.sort_unstable();
@@ -7508,7 +7508,7 @@ impl<A: Allocator + Clone> Plain<A> {
                         for chunk in map.payload(&entry).chunks_exact(32) {
                             self.count_reach_work();
                             if let Some(&raw) = crate::prefix::<32>(chunk) {
-                                round_keys.push((Namespace::LOCAL, raw), alloc);
+                                round_keys.push((Namespace::LOCAL, raw));
                             }
                         }
                     }
@@ -7538,13 +7538,13 @@ impl<A: Allocator + Clone> Plain<A> {
                     Some(false) => continue,
                     Some(true) => {
                         if matching_other_roots.len() < Self::MAX_MATCHING_OTHER_ROOTS {
-                            matching_other_roots.push(idx, alloc);
+                            matching_other_roots.push(idx);
                             if self.find_in(&[Namespace::LOCAL], &Key(root.key)).is_none() {
-                                round_keys.push((Namespace::LOCAL, root.key.0), alloc);
+                                round_keys.push((Namespace::LOCAL, root.key.0));
                             }
                         }
                     }
-                    None => unfiltered_other_roots.push(idx, alloc),
+                    None => unfiltered_other_roots.push(idx),
                 }
             }
             if unfiltered_other_roots.len() <= Self::MAX_UNFILTERED_OTHER_ROOTS {
@@ -7552,7 +7552,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     self.count_reach_work();
                     let Some(root) = self.manifest.roots.get(idx) else { continue };
                     if self.find_in(&[Namespace::LOCAL], &Key(root.key)).is_none() {
-                        round_keys.push((Namespace::LOCAL, root.key.0), alloc);
+                        round_keys.push((Namespace::LOCAL, root.key.0));
                     }
                 }
             }
@@ -7644,7 +7644,7 @@ impl<A: Allocator + Clone> Plain<A> {
                                 if round_keys.len() >= Self::PRIOR_DIFF_MAX_INDEXES {
                                     break 'collect_r5;
                                 }
-                                round_keys.push((Namespace::LOCAL, raw), alloc);
+                                round_keys.push((Namespace::LOCAL, raw));
                             }
                         }
                     }
@@ -7791,7 +7791,7 @@ impl<A: Allocator + Clone> Plain<A> {
             self.sealed.clear();
             self.sealed.extend_from_iter(self.cfg.writes.iter().map(|it| Held::new(*it)), alloc);
             blaze_own::swap_linear(&mut self.held, &mut self.sealed);
-            let mut nexts = CapVec::with_capacity(self.cfg.writes.len(), alloc);
+            let mut nexts = CapVec::with_capacity(self.cfg.writes.len());
             let mut skipped = CapVec::new();
             if let Err(why) = self.lay_out_plan_par(sink, batches, records, par, &mut nexts, &mut skipped, alloc) {
                 self.sealed_back();
@@ -7816,11 +7816,11 @@ impl<A: Allocator + Clone> Plain<A> {
             // over it, reclamation is owed, and the next slices pay it).
             let mut planned = CapVec::new();
             if !self.staged_segments.is_empty() {
-                planned.reserve(nexts.len(), alloc);
+                planned.reserve(nexts.len());
                 for next in nexts.iter() {
                     match next {
-                        NextCommit::Planned(p) => planned.push(p.sealed.described.digest, alloc),
-                        NextCommit::Materialize { seg, .. } => planned.push(seg.digest, alloc),
+                        NextCommit::Planned(p) => planned.push(p.sealed.described.digest),
+                        NextCommit::Materialize { seg, .. } => planned.push(seg.digest),
                         NextCommit::Laid(_) => {}
                     }
                 }
@@ -7867,10 +7867,10 @@ impl<A: Allocator + Clone> Plain<A> {
                 }
                 let relied = &mut self.roots_relied;
                 if !relied.is_empty() && !roots.is_empty() {
-                    let mut names = CapVec::with_capacity(roots.len(), alloc);
+                    let mut names = CapVec::with_capacity(roots.len());
                     for edit in &roots {
                         if let RootEdit::Set { name, .. } | RootEdit::Unset(name) = edit {
-                            names.push(name.as_str(), alloc);
+                            names.push(name.as_str());
                         }
                     }
                     names.sort_unstable();
@@ -7981,13 +7981,13 @@ impl<A: Allocator + Clone> Plain<A> {
         par: &P,
         alloc: blaze_own::Alloc<'_>,
     ) -> CapVec<CommittedCheck> {
-        let mut statuses = CapVec::with_capacity(count, alloc);
-        statuses.resize(count, CommittedCheck::Keep, alloc);
+        let mut statuses = CapVec::with_capacity(count);
+        statuses.resize(count, CommittedCheck::Keep);
         if count == 0 || self.maps.is_empty() {
             return statuses;
         }
         let ignores_ns = self.plant() == Plant::IgnoresNamespace;
-        let mut probe_segs = CapVec::with_capacity(self.view.len(), alloc);
+        let mut probe_segs = CapVec::with_capacity(self.view.len());
         probe_segs.extend_from_iter(self.staged_segments.iter().rev()
             .filter(|item| ignores_ns || item.seg.namespace == namespace)
             .map(|item| (item.map_idx, self.sidecar_ref_for(&item.seg))),
@@ -7998,7 +7998,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 continue;
             }
             if let Some(at) = self.mapped_row(row) {
-                probe_segs.push((at, self.sidecar_ref_for(seg)), alloc);
+                probe_segs.push((at, self.sidecar_ref_for(seg)));
             }
         }
         let mut newest_segs = CapVec::new();
@@ -8013,7 +8013,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     continue;
                 }
                 if let Some(at) = self.mapped_row(row) {
-                    newest_segs.push((at, self.sidecar_ref_for(seg)), alloc);
+                    newest_segs.push((at, self.sidecar_ref_for(seg)));
                 }
             }
         }
@@ -8151,7 +8151,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 .saturating_add(batches.iter().filter(|b| b.namespace == namespace).map(|b| b.entries.len()).fold(0usize, usize::saturating_add))
                 .saturating_add(records.iter().filter(|r| r.namespace == namespace).count());
             let mut all = CapVec::new();
-            let reserved = all.try_reserve_exact(est, alloc);
+            let reserved = all.try_reserve_exact(est);
             reserved.map_err(|failure| StoreError::Other {
                 what: match failure {
                     blaze_own::AllocFailure::CapacityOverflow { .. } => "commit entry list exceeds address space",
@@ -8163,7 +8163,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     continue;
                 }
                 for it in held.batch.entries.iter() {
-                    all.push((*it, RecordFrom::Sealed { batch: s_idx, at: it.at, len: it.len }, held.batch.temperature.unwrap_or(default)), alloc);
+                    all.push((*it, RecordFrom::Sealed { batch: s_idx, at: it.at, len: it.len }, held.batch.temperature.unwrap_or(default)));
                 }
             }
             for (b_idx, batch) in batches.iter().enumerate() {
@@ -8171,7 +8171,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     continue;
                 }
                 for it in batch.entries.iter() {
-                    all.push((*it, RecordFrom::Batch { batch: b_idx, at: it.at, len: it.len }, batch.temperature.unwrap_or(default)), alloc);
+                    all.push((*it, RecordFrom::Batch { batch: b_idx, at: it.at, len: it.len }, batch.temperature.unwrap_or(default)));
                 }
             }
             for (index, rec) in records.iter().enumerate() {
@@ -8179,14 +8179,14 @@ impl<A: Allocator + Clone> Plain<A> {
                     continue;
                 }
                 let entry = rec.entry()?;
-                all.push((entry, RecordFrom::Lent { index }, default), alloc);
+                all.push((entry, RecordFrom::Lent { index }, default));
             }
             let refresh = |src| match src {
                 RecordFrom::Lent { index } => records.get(index).is_some_and(|record| record.refresh),
                 RecordFrom::Sealed { .. } | RecordFrom::Batch { .. } => false,
             };
             all.sort_unstable_by(|a, b| a.0.key.cmp(&b.0.key).then(refresh(b.1).cmp(&refresh(a.1))).then(a.2.cmp(&b.2)));
-            let mut unique = CapVec::with_capacity(all.len(), alloc);
+            let mut unique = CapVec::with_capacity(all.len());
             let mut has_pointers = false;
             let mut first_this_proc_err: Option<StoreError> = None;
             let mut last: Option<(Entry, RecordFrom)> = None;
@@ -8204,7 +8204,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 if ReservedTag::Pointer.is(entry.tag) {
                     has_pointers = true;
                 }
-                unique.push((entry, src, temperature), alloc);
+                unique.push((entry, src, temperature));
             }
             all.free(alloc);
             let unique_slice = unique.as_slice();
@@ -8224,7 +8224,7 @@ impl<A: Allocator + Clone> Plain<A> {
             let no_split = self.plant() == Plant::CommitNoSplit;
             let unpadded = self.plant() == Plant::Unpadded;
             let off_by_one = self.plant() == Plant::IndexOffByOne;
-            let mut kept_unique = CapVec::with_capacity(unique_slice.len(), alloc);
+            let mut kept_unique = CapVec::with_capacity(unique_slice.len());
             for (&(entry, src, temperature), &status) in unique_slice.iter().zip(statuses.iter()) {
                 match status {
                     CommittedCheck::Missing => return Err(StoreError::Other { what: "missing commit candidate" }),
@@ -8235,7 +8235,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     }
                     CommittedCheck::SkipSame(mapped) if !refresh(src) => {
                         if track_skipped {
-                            skipped.push((mapped, entry.key, entry.tag), alloc);
+                            skipped.push((mapped, entry.key, entry.tag));
                         }
                         continue;
                     }
@@ -8252,7 +8252,7 @@ impl<A: Allocator + Clone> Plain<A> {
                         return Err(StoreError::Shape { namespace, why: RowRefused::TooLong { len: single_len, most } });
                     }
                 }
-                kept_unique.push((entry, src, temperature), alloc);
+                kept_unique.push((entry, src, temperature));
             }
             statuses.free(alloc);
             unique.free(alloc);
@@ -8294,20 +8294,20 @@ impl<A: Allocator + Clone> Plain<A> {
                     let payloads = (0..entries.len()).map(payload_at).map(|(bytes, pad)| (bytes, usize::from(pad)));
                     let plan = self.plan_whole(namespace, temperature, index_at, entries.as_slice(), payloads, par)?;
                     validate()?;
-                    out.push(plan, alloc);
+                    out.push(plan);
                     return Ok(());
                 }
                 if let LayoutSink::Owned = sink {
                     let plan = self.plan_owned(namespace, temperature, index_at, entries.as_slice(), payload_at, par)?;
                     validate()?;
-                    out.push(plan, alloc);
+                    out.push(plan);
                     return Ok(());
                 }
                 let sealed = format::seal_entries_par(namespace, temperature, entries.as_slice(), index_at, payload_at, par, &self.alloc);
                 validate()?;
                 let sidecar = Self::entry_sidecar(entries.as_slice(), &sealed.described.digest, par)?;
                 let payload = PlannedPayload::Stream(rows);
-                out.push(NextCommit::Planned(PlannedSegment { sealed, sidecar, payload }), alloc);
+                out.push(NextCommit::Planned(PlannedSegment { sealed, sidecar, payload }));
                 Ok(())
             };
             let mut payload_bytes: u64 = 0;
@@ -8351,8 +8351,8 @@ impl<A: Allocator + Clone> Plain<A> {
                 }
                 let storage = Erased::new(&rows.alloc);
                 { let alloc = storage.handle();
-                    rows.entries.push(placed, alloc);
-                    rows.kept.push((src, pad_len), alloc);
+                    rows.entries.push(placed);
+                    rows.kept.push((src, pad_len));
                 }
             }
             if !rows.entries.is_empty() {
@@ -8481,14 +8481,14 @@ impl<A: Allocator + Clone> Plain<A> {
                 let (payload, pad_len) = payload_at(idx);
                 let rec_len = payload.len().saturating_add(usize::from(pad_len));
                 if span_bytes > 0 && span_bytes.saturating_add(rec_len) > COMMIT_PIECE_BYTES {
-                    spans.push((span_start, idx, span_bytes), alloc);
+                    spans.push((span_start, idx, span_bytes));
                     span_start = idx;
                     span_bytes = 0;
                 }
                 span_bytes = span_bytes.saturating_add(rec_len);
             }
             if span_bytes > 0 {
-                spans.push((span_start, entries.len(), span_bytes), alloc);
+                spans.push((span_start, entries.len(), span_bytes));
             }
             let mut pieces = Vec::with_capacity_in(spans.len(), self.alloc.clone());
             let copy_span = |(from, to, cap): (usize, usize, usize)| {
@@ -8574,7 +8574,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     .filter(|loc| record.get(EXTENT_ENVELOPE_HEAD_LEN..).is_some_and(|bytes| loc.spec.extent.matches_bytes(bytes)))
             }) {
                 let owner = Erased::new(&self.alloc);
-                { let alloc = owner.handle(); self.pending_extents.push((Key(entry.key), loc), alloc); }
+                { let alloc = owner.handle(); self.pending_extents.push((Key(entry.key), loc)); }
             }
         }
     }
@@ -9001,7 +9001,7 @@ impl<A: Allocator + Clone> Plain<A> {
         let owner = Erased::new(&self.alloc);
         { let alloc = owner.handle();
             for &(key, loc) in stream.copied.extents.iter() {
-                self.pending_extents.push((key, ExtentLoc { segment: seg.id, segment_digest: seg.digest, ..loc }), alloc);
+                self.pending_extents.push((key, ExtentLoc { segment: seg.id, segment_digest: seg.digest, ..loc }));
             }
         }
         if let Some(builder) = stream.sidecar {
@@ -9063,7 +9063,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 if self.plant() != Plant::SkipDataSync && !unsynced_rename_plant {
                     let canonical = writing.rename_to.as_ref().unwrap_or(&writing.file).share();
                     let owner = Erased::new(&self.alloc);
-                    { let alloc = owner.handle(); self.late_sync.push(canonical, alloc); }
+                    { let alloc = owner.handle(); self.late_sync.push(canonical); }
                 }
                 Synced::for_a_plant(writing)
             }
@@ -9411,7 +9411,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 break;
             }
             bytes = next_bytes;
-            out.push(*seg, alloc);
+            out.push(*seg);
         }
         (out, true)
     }
@@ -9478,7 +9478,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     continue;
                 }
                 if let Some(prefix) = tool_base_prefix(&root.name) {
-                    tool_bases.push((prefix, root.expires_ns, root.generation, root.name.as_str(), idx), alloc);
+                    tool_bases.push((prefix, root.expires_ns, root.generation, root.name.as_str(), idx));
                 }
             }
             let mut superseded_tool_bases = CapVec::<usize>::new();
@@ -9499,7 +9499,7 @@ impl<A: Allocator + Clone> Plain<A> {
                         rank = 0;
                     }
                     if rank >= TOOL_BASE_KEEP_MOST {
-                        superseded_tool_bases.push(idx, alloc);
+                        superseded_tool_bases.push(idx);
                     }
                 }
                 superseded_tool_bases.sort_unstable();
@@ -9585,10 +9585,10 @@ impl<A: Allocator + Clone> Plain<A> {
                     } else {
                         KEEP_TIER_REGULAR
                     };
-                    order.push((idx, tier, 0), alloc);
+                    order.push((idx, tier, 0));
                 }
-                let mut fates = CapVec::with_capacity(order.len(), alloc);
-                let mut fifo_moves = CapVec::with_capacity(order.len(), alloc);
+                let mut fates = CapVec::with_capacity(order.len());
+                let mut fifo_moves = CapVec::with_capacity(order.len());
                 let mut fifo_ghosts = CapVec::new();
                 self.fate_order(&mut order, &mut fates, &mut fifo_moves, &mut fifo_ghosts);
                 let entry_overhead = ENTRY.widen_to::<u64>();
@@ -9799,10 +9799,10 @@ impl<A: Allocator + Clone> Plain<A> {
         let arena = Erased::new(&self.alloc);
         let scratch = arena.handle();
         { let alloc = scratch;
-            let mut live = CapVec::<(&str, usize)>::with_capacity(order.len(), alloc);
+            let mut live = CapVec::<(&str, usize)>::with_capacity(order.len());
             for &(idx, _, _) in order.iter() {
                 if let Some(root) = roots.get(idx) {
-                    live.push((root.name.as_str(), idx), alloc);
+                    live.push((root.name.as_str(), idx));
                 }
             }
             live.sort_unstable();
@@ -9810,11 +9810,11 @@ impl<A: Allocator + Clone> Plain<A> {
                 Ok(at) => live.get(at).map(|pair| pair.1),
                 Err(_) => None,
             };
-            let mut rows = CapVec::<FateRow<'_>>::with_capacity(order.len(), alloc);
+            let mut rows = CapVec::<FateRow<'_>>::with_capacity(order.len());
             for &(idx, tier, _) in order.iter() {
                 let Some(root) = roots.get(idx) else { continue };
                 let group = if split { root.name.as_str() } else { fate_head(root.name.as_str(), |prefix| find(prefix).is_some()) };
-                rows.push(FateRow { group, idx, tier }, alloc);
+                rows.push(FateRow { group, idx, tier });
             }
             rows.sort_unstable_by(|a, b| a.group.cmp(b.group).then_with(|| a.idx.cmp(&b.idx)));
             let mut groups = CapVec::new();
@@ -9837,12 +9837,12 @@ impl<A: Allocator + Clone> Plain<A> {
                 let (expires_ns, generation) = members().map(|root| (root.expires_ns, root.generation)).max().unwrap_or((0, 0));
                 let hits = members().map(|root| root.fifo.hits()).max().unwrap_or(0);
                 let main = members().any(|root| root.fifo.in_main());
-                groups.push(Fate { from, to, head, tier, expires_ns, generation, hits, main }, alloc);
+                groups.push(Fate { from, to, head, tier, expires_ns, generation, hits, main });
                 from = to.max(from + 1);
             }
             let name = |idx: usize| roots.get(idx).map_or("", |root| root.name.as_str());
             groups.sort_unstable_by_key(|group| (core::cmp::Reverse(group.tier), group.head));
-            let mut victims = CapVec::with_capacity(groups.len(), alloc);
+            let mut victims = CapVec::with_capacity(groups.len());
             let mut evicted_rows = 0;
             let mut rest = groups.as_mut_slice();
             while let Some(first) = rest.first() {
@@ -9858,7 +9858,7 @@ impl<A: Allocator + Clone> Plain<A> {
                         recency.then_with(|| name(b.head).cmp(name(a.head)))
                     });
                     for group in tier_groups.iter() {
-                        victims.push((group.from, group.to, group.head, group.tier), alloc);
+                        victims.push((group.from, group.to, group.head, group.tier));
                         evicted_rows += group.to - group.from;
                     }
                     continue;
@@ -9879,14 +9879,14 @@ impl<A: Allocator + Clone> Plain<A> {
                     if (probation && hits > 1) || (!probation && hits > 0) {
                         let hits = if probation { 0 } else { hits - 1 };
                         for row in rows.iter().skip(group.from).take(group.to - group.from) {
-                            { let alloc = SIDECAR_OWNER.handle(); fifo_moves.push(FifoMove { before: evicted_rows, root: row.idx, hits }, alloc); }
+                            { let alloc = SIDECAR_OWNER.handle(); fifo_moves.push(FifoMove { before: evicted_rows, root: row.idx, hits }); }
                         }
                         main.push_back((group, hits), alloc);
                     } else {
                         if probation {
-                            { let alloc = SIDECAR_OWNER.handle(); ghosts.push(group.head, alloc); }
+                            { let alloc = SIDECAR_OWNER.handle(); ghosts.push(group.head); }
                         }
-                        victims.push((group.from, group.to, group.head, group.tier), alloc);
+                        victims.push((group.from, group.to, group.head, group.tier));
                         evicted_rows += group.to - group.from;
                     }
                 }
@@ -9896,8 +9896,8 @@ impl<A: Allocator + Clone> Plain<A> {
             for &(from, to, head, tier) in victims.iter().rev() {
                 for row in rows.iter().skip(from).take(to - from) {
                     { let alloc = SIDECAR_OWNER.handle();
-                        order.push((row.idx, tier, 0), alloc);
-                        fates.push(head, alloc);
+                        order.push((row.idx, tier, 0));
+                        fates.push(head);
                     }
                 }
             }
@@ -9967,7 +9967,7 @@ impl<A: Allocator + Clone> Plain<A> {
         let arena = Erased::new(&self.alloc);
         let scratch = arena.handle();
         { let alloc = scratch;
-            let mut evicted_idx = CapVec::<usize>::with_capacity(evict_count, alloc);
+            let mut evicted_idx = CapVec::<usize>::with_capacity(evict_count);
             let mut rem_fill = total_live;
             let mut evicting_fill: Option<usize> = None;
             for (pos, &(idx, tier, marginal)) in cache.order.iter().enumerate().rev() {
@@ -9983,7 +9983,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 }
                 let Some(root) = self.manifest.roots.get(idx) else { continue };
                 plan.push(root, idx == fate && cache.fifo_ghosts.binary_search(&idx).is_ok());
-                evicted_idx.push(idx, alloc);
+                evicted_idx.push(idx);
                 rem_fill = rem_fill.saturating_sub(marginal);
             }
             evicted_idx.sort_unstable();
@@ -10078,12 +10078,12 @@ impl<A: Allocator + Clone> Plain<A> {
         // Group by namespace, temperature and packing in a single O(S log S) pass instead of
         // `O(S * T + T^2)` rescanning, pre-sizing reusable scratch buffers to avoid interleaved
         // bump-arena growth.
-        let mut by_stream = CapVec::with_capacity(segs.len(), alloc);
+        let mut by_stream = CapVec::with_capacity(segs.len());
         for (i, seg) in segs.iter().enumerate() {
-            by_stream.push(((seg.namespace.0, seg.temperature, self.extent_stream(seg)), i), alloc);
+            by_stream.push(((seg.namespace.0, seg.temperature, self.extent_stream(seg)), i));
         }
         by_stream.sort_unstable_by_key(|&(stream, i)| (stream, i));
-        let mut rows = CapVec::<TierRow>::with_capacity(segs.len(), alloc);
+        let mut rows = CapVec::<TierRow>::with_capacity(segs.len());
         let mut best = None;
         let mut rest = by_stream.as_slice();
         while let Some((stream, _)) = rest.first() {
@@ -10094,7 +10094,7 @@ impl<A: Allocator + Clone> Plain<A> {
             // complexity-proof: disjoint stream chunks partition `segs`, total iterations == `segs.len()`
             for &(_, i) in group {
                 let Some(seg) = segs.get(i) else { return CapVec::new() };
-                rows.push(TierRow { len: self.merge_len(seg), mergeable: self.mergeable(seg) }, alloc);
+                rows.push(TierRow { len: self.merge_len(seg), mergeable: self.mergeable(seg) });
             }
             let merge = tiers.merge(&rows, &self.alloc);
             let Some(&start) = merge.rows.first() else { continue };
@@ -10107,7 +10107,7 @@ impl<A: Allocator + Clone> Plain<A> {
         let Some((group, merge)) = best else { return out };
         for &row in merge.rows.iter() {
             let Some(&seg) = group.get(row).and_then(|&(_, i)| segs.get(i)) else { return CapVec::new() };
-            out.push(seg, alloc);
+            out.push(seg);
         }
         out
     }
@@ -10254,7 +10254,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     }
                 }
                 bytes = next_bytes;
-                out.push(*seg, alloc);
+                out.push(*seg);
             }
         }
         Ok((out, false))
@@ -10421,7 +10421,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     if Self::singleton_root(reach) {
                         self.count_reach_work();
                         built_slots.insert(digest.0, built.len());
-                        built.push((digest, self.build_root_sidecar(root.0, &digest, &[], par)), alloc);
+                        built.push((digest, self.build_root_sidecar(root.0, &digest, &[], par)));
                         continue;
                     }
                     if reach == TagReach::RootKeys && payload.len() % 32 == 0 {
@@ -10436,7 +10436,7 @@ impl<A: Allocator + Clone> Plain<A> {
                             }
                             self.count_reach_work();
                             built_slots.insert(digest.0, built.len());
-                            built.push((digest, builder.finish(&digest).with_reach(root.0, &[], payload)), alloc);
+                            built.push((digest, builder.finish(&digest).with_reach(root.0, &[], payload)));
                         }
                         continue;
                     }
@@ -10445,7 +10445,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     }
                     let count = payload.len() / 32;
                     { let alloc = arena.handle();
-                        let mut indexes = CapVec::with_capacity(count.min(4096), alloc);
+                        let mut indexes = CapVec::with_capacity(count.min(4096));
                         for chunk in payload.chunks_exact(32) {
                             self.count_reach_work();
                             let Some(&raw) = crate::prefix::<32>(chunk) else { break };
@@ -10453,12 +10453,12 @@ impl<A: Allocator + Clone> Plain<A> {
                             if reach_of(tag) != TagReach::IndexKeys || bytes.len() % 32 != 0 {
                                 break;
                             }
-                            indexes.push((raw, bytes), alloc);
+                            indexes.push((raw, bytes));
                         }
                         if indexes.len() == count {
                             self.count_reach_work();
                             built_slots.insert(digest.0, built.len());
-                            { let alloc = SIDECAR_OWNER.handle(); built.push((digest, self.build_root_sidecar(root.0, &digest, indexes.as_slice(), par)), alloc); }
+                            { let alloc = SIDECAR_OWNER.handle(); built.push((digest, self.build_root_sidecar(root.0, &digest, indexes.as_slice(), par))); }
                         }
                     }
                 }
@@ -10483,13 +10483,13 @@ impl<A: Allocator + Clone> Plain<A> {
             let arena = Erased::new(&self.alloc);
             let scratch = arena.handle();
             { let alloc = scratch;
-                let mut starts = CapVec::<usize>::with_capacity(index_payloads.len().saturating_add(1), alloc);
+                let mut starts = CapVec::<usize>::with_capacity(index_payloads.len().saturating_add(1));
                 let mut acc = 1usize;
                 for &(_, idx_bytes) in index_payloads {
-                    starts.push(acc, alloc);
+                    starts.push(acc);
                     acc = acc.saturating_add(1).saturating_add(idx_bytes.len() / 32);
                 }
-                starts.push(acc, alloc);
+                starts.push(acc);
                 let root_raw = root.0;
                 let starts_slice = starts.as_slice();
                 let payloads_slice = index_payloads;
@@ -10583,7 +10583,7 @@ impl<A: Allocator + Clone> Plain<A> {
             {
                 self.count_reach_work();
                 let record = self.build_root_sidecar(root.key, &sidecar_id, &[], par);
-                { let alloc = SIDECAR_OWNER.handle(); new_sidecars.push((sidecar_id, record), alloc); }
+                { let alloc = SIDECAR_OWNER.handle(); new_sidecars.push((sidecar_id, record)); }
             }
             return Ok(());
         }
@@ -10620,7 +10620,7 @@ impl<A: Allocator + Clone> Plain<A> {
             let arena = Erased::new(&self.alloc);
             let scratch = arena.handle();
             { let alloc = scratch;
-                let mut index_payloads = CapVec::<([u8; 32], &[u8])>::with_capacity(index_count.min(4096), alloc);
+                let mut index_payloads = CapVec::<([u8; 32], &[u8])>::with_capacity(index_count.min(4096));
                 let mut missing_any_index = false;
                 for chunk in payload.chunks_exact(32) {
                     self.count_reach_work();
@@ -10631,7 +10631,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     };
                     let idx_map = self.maps.get(idx_at).ok_or(StoreError::Unfinished { what: "missing index mapping" })?;
                     let idx_bytes = idx_map.payload(&idx_entry);
-                    index_payloads.push((raw, idx_bytes), alloc);
+                    index_payloads.push((raw, idx_bytes));
                     self.count_reach_work();
                     if visited_indexes.insert(raw, ()).is_none() && !pending.is_empty() {
                         for key_chunk in idx_bytes.chunks_exact(32) {
@@ -10645,7 +10645,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     return Ok(());
                 }
                 let record = self.build_root_sidecar(root.key, &sidecar_id, index_payloads.as_slice(), par);
-                { let alloc = SIDECAR_OWNER.handle(); new_sidecars.push((sidecar_id, record), alloc); }
+                { let alloc = SIDECAR_OWNER.handle(); new_sidecars.push((sidecar_id, record)); }
                 return Ok(());
             }
         }
@@ -10753,7 +10753,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 }
             };
             if !whole {
-                direct_holed.push(idx, alloc);
+                direct_holed.push(idx);
             }
         }
         self.expand_holed_roots(&self.manifest.roots, &direct_holed, alloc)
@@ -10769,21 +10769,21 @@ impl<A: Allocator + Clone> Plain<A> {
         if self.plant() == Plant::HoledRootsSplitFate {
             for &idx in direct_holed {
                 if let Some(root) = roots.get(idx) {
-                    out.push(root.name.clone(), alloc);
+                    out.push(root.name.clone());
                 }
             }
             return out;
         }
-        let mut names = CapVec::<&str>::with_capacity(roots.len(), alloc);
+        let mut names = CapVec::<&str>::with_capacity(roots.len());
         for root in roots {
-            names.push(root.name.as_str(), alloc);
+            names.push(root.name.as_str());
         }
         names.sort_unstable();
         let has_name = |prefix: &str| names.binary_search(&prefix).is_ok();
-        let mut bad_heads = CapVec::<&str>::with_capacity(direct_holed.len(), alloc);
+        let mut bad_heads = CapVec::<&str>::with_capacity(direct_holed.len());
         for &idx in direct_holed {
             if let Some(root) = roots.get(idx) {
-                bad_heads.push(fate_head(root.name.as_str(), has_name), alloc);
+                bad_heads.push(fate_head(root.name.as_str(), has_name));
             }
         }
         bad_heads.sort_unstable();
@@ -10791,7 +10791,7 @@ impl<A: Allocator + Clone> Plain<A> {
         for root in roots {
             let head = fate_head(root.name.as_str(), has_name);
             if bad_heads.binary_search(&head).is_ok() {
-                out.push(root.name.clone(), alloc);
+                out.push(root.name.clone());
             }
         }
         out
@@ -10806,10 +10806,10 @@ impl<A: Allocator + Clone> Plain<A> {
         let arena = Erased::new(&self.alloc);
         let scratch = arena.handle();
         { let alloc = scratch;
-            let mut surviving = CapVec::<usize>::with_capacity(m.segments.len(), alloc);
+            let mut surviving = CapVec::<usize>::with_capacity(m.segments.len());
             for seg in m.segments.iter().rev().filter(|seg| seg.local) {
                 let Some(&at) = self.by_id.get(&seg.id) else { return };
-                surviving.push(at, alloc);
+                surviving.push(at);
             }
             let find_surviving = |spaces: &[Namespace], key: &Key| {
                 spaces.iter().find_map(|space| {
@@ -10847,7 +10847,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     }
                 };
                 if !whole {
-                    direct_holed.push(idx, alloc);
+                    direct_holed.push(idx);
                 }
             }
             if direct_holed.is_empty() {
@@ -10876,13 +10876,13 @@ impl<A: Allocator + Clone> Plain<A> {
         let scratch = arena.handle();
         { let alloc = scratch;
             let mut out = CapVec::new();
-            let mut sets = CapVec::<Key>::with_capacity(edits.len(), alloc);
-            let mut edited_names = CapVec::<&str>::with_capacity(edits.len(), alloc);
+            let mut sets = CapVec::<Key>::with_capacity(edits.len());
+            let mut edited_names = CapVec::<&str>::with_capacity(edits.len());
             for edit in edits {
                 self.count_reach_work();
                 if let RootEdit::Set { name, key, renew_only: false, .. } = edit {
-                    sets.push(*key, alloc);
-                    edited_names.push(name.as_str(), alloc);
+                    sets.push(*key);
+                    edited_names.push(name.as_str());
                 }
             }
             if sets.is_empty() {
@@ -10920,8 +10920,8 @@ impl<A: Allocator + Clone> Plain<A> {
             self.partition_live_roots(
                 now_ns,
                 edited_names.as_slice(),
-                |i, _| { let alloc = scratch; prior_roots.push(i, alloc) },
-                |i| { let alloc = scratch; other_roots.push(i, alloc) },
+                |i, _| { let alloc = scratch; prior_roots.push(i) },
+                |i| { let alloc = scratch; other_roots.push(i) },
             );
             // Candidate-driven semi-join: collect ONLY the keys named by `edits` that already live in
             // a readable committed segment and are not already reached by `prior_roots` (unchanged
@@ -11215,7 +11215,7 @@ impl<A: Allocator + Clone> Plain<A> {
                             return Ok(out);
                         }
                     }
-                    None => unfiltered.push(idx, alloc),
+                    None => unfiltered.push(idx),
                 }
             }
             // Probe small / non-indexed unfiltered roots (e.g. `.answer` roots) before large unfiltered
@@ -11229,7 +11229,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     .find_in(&[Namespace::LOCAL], &Key(root.key))
                     .is_some_and(|(_, entry)| reach_of(entry.tag) == TagReach::Indexes && entry.len.widen_to::<usize>() >= Self::ROOT_SIDECAR_MIN_INDEXES * 32);
                 if is_large_indexed {
-                    large_unfiltered.push(idx, alloc);
+                    large_unfiltered.push(idx);
                 } else {
                     self.probe_live_root_par(idx, false, false, &sets_indexes, &mut visited_indexes, &mut pending, new_sidecars, par)?;
                     if pending.is_empty() {
@@ -11244,10 +11244,10 @@ impl<A: Allocator + Clone> Plain<A> {
                     return Ok(out);
                 }
             }
-            out.reserve(pending.len(), alloc);
+            out.reserve(pending.len());
             for (raw, seg_id) in pending.iter() {
                 self.count_reach_work();
-                out.push((*seg_id, ContentId(*raw)), alloc);
+                out.push((*seg_id, ContentId(*raw)));
             }
             out.sort_unstable();
             out.dedup();
@@ -11291,7 +11291,7 @@ impl<A: Allocator + Clone> Plain<A> {
         scratch: blaze_own::Alloc<'_>,
     ) -> Result<(), StoreError> {
         { let alloc = scratch;
-            let mut present = CapVec::with_capacity(m.segments.len().saturating_add(segs.len()), alloc);
+            let mut present = CapVec::with_capacity(m.segments.len().saturating_add(segs.len()));
             present.extend_from_iter(m.segments.iter().filter(|it| it.local).map(|it| (it.id, it.digest)), alloc);
             present.extend_from_iter(segs.iter().map(|it| (it.seg.id, it.seg.digest)), alloc);
             present.sort_unstable();
@@ -11368,9 +11368,9 @@ impl<A: Allocator + Clone> Plain<A> {
                         let seg_id = map.seg().id;
                         if present.binary_search(&(seg_id, map.seg().digest)).is_err() {
                             // Probe for a surviving copy before requiring write access for carry.
-                            { let alloc = scratch; carry.push((seg_id, k), alloc); }
+                            { let alloc = scratch; carry.push((seg_id, k)); }
                         } else {
-                            { let alloc = scratch; touches.push(seg_id, alloc); }
+                            { let alloc = scratch; touches.push(seg_id); }
                         }
                     } else {
                         #[cfg(test)]
@@ -11514,7 +11514,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 if self.boot.proof(&seg) == ProofKind::Sealed {
                     sealed += 1;
                 }
-                work.push((row, seg.id), alloc);
+                work.push((row, seg.id));
             }
             if checked {
                 self.order_view();
@@ -11544,7 +11544,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 for raw in self.maps.get(at).ok_or(StoreError::Unfinished { what: "missing pointer mapping" })?.run().chunks_exact(ENTRY) {
                     let entry = Entry::read(raw);
                     if ReservedTag::Pointer.is(entry.tag) {
-                        keys.push((seg.namespace, entry.key.0), alloc);
+                        keys.push((seg.namespace, entry.key.0));
                     }
                 }
             }
@@ -11560,7 +11560,7 @@ impl<A: Allocator + Clone> Plain<A> {
         files.extend_from_iter(self.manifest.segments.iter().map(|seg| (seg.id, false)), alloc);
         files.extend_from_iter(self.manifest.retired.iter().map(|row| (row.id, row.log)), alloc);
         if let Some(slot) = self.slot {
-            files.push((slot.log, true), alloc);
+            files.push((slot.log, true));
         }
         files.sort_unstable();
         files
@@ -11759,7 +11759,7 @@ impl<A: Allocator + Clone> Plain<A> {
         };
         if !self.eager {
             let mut rows = CapVec::new();
-            let mut candidate_ids = CapVec::with_capacity(candidates.len(), alloc);
+            let mut candidate_ids = CapVec::with_capacity(candidates.len());
             candidate_ids.extend_from_iter(candidates.iter().map(|seg| seg.id), alloc);
             candidate_ids.sort_unstable();
             let within_grace = now_ns.max(self.now_ns).saturating_sub(self.opened_ns) <= GRACE_NS;
@@ -11887,7 +11887,7 @@ impl<A: Allocator + Clone> Plain<A> {
         };
         let storage = Erased::new(self.alloc.clone());
         let (locations, extents, namespace, temperature, count, index_at, ids) = { let alloc = storage.handle();
-            let mut kept_candidates = CapVec::with_capacity(candidates.len(), alloc);
+            let mut kept_candidates = CapVec::with_capacity(candidates.len());
             let extent_stream = candidates.first().is_some_and(|seg| self.extent_stream(seg));
             let mut estimate = 0u64;
             for &seg in candidates {
@@ -11901,12 +11901,12 @@ impl<A: Allocator + Clone> Plain<A> {
                         break;
                     }
                 }
-                kept_candidates.push(seg, alloc);
+                kept_candidates.push(seg);
             }
             let candidates = kept_candidates.as_slice();
             let namespace = candidates.first().map_or(Namespace::LOCAL, |it| it.namespace);
             let temperature = candidates.first().map_or(format::Temperature::Warm, |it| it.temperature);
-            let mut cursors = CapVec::with_capacity(candidates.len(), alloc);
+            let mut cursors = CapVec::with_capacity(candidates.len());
             let leased_since = self.leased_since(now_ns);
             for seg in candidates {
                 stats.bytes_in = stats.bytes_in.saturating_add(seg.file_len());
@@ -11932,9 +11932,9 @@ impl<A: Allocator + Clone> Plain<A> {
                 })?;
                 let leased = self.cfg.liveness == Liveness::Reached && leased_since.is_some_and(|since| seg.generation >= since);
                 let young = protect_young && seg.generation.saturating_add(WINDOW) > current;
-                cursors.push(Cursor { map: map_idx, next: 0, young, leased }, alloc);
+                cursors.push(Cursor { map: map_idx, next: 0, young, leased });
             }
-            let heap = CapVec::with_capacity(cursors.len(), alloc);
+            let heap = CapVec::with_capacity(cursors.len());
             let mut merge = Merge { keep, namespace, cursors, heap, last: None, dropped: 0 };
             if !merge.cursors.is_empty() {
                 stats.merge_passes += 1;
@@ -11971,7 +11971,7 @@ impl<A: Allocator + Clone> Plain<A> {
                             segment: mapped.seg().id, generation: current, what: "extent payload mismatch during compaction",
                         });
                     }
-                    extents.push((key, loc), alloc);
+                    extents.push((key, loc));
                 }
                 // Where the stream will place it: the payloads end to end from [`HEADER`] in key
                 // order, each at a multiple of [`ALIGN`].
@@ -12005,7 +12005,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 if len > most {
                     return Err(StoreError::Shape { namespace, why: RowRefused::TooLong { len, most } });
                 }
-                locations.push(location, alloc);
+                locations.push(location);
             }
             // THE CAP, before a byte of the copy is written: its [`format::shape`] is what its row
             // will be checked against at the flip and at every open. The policy never plans past it
@@ -12066,7 +12066,7 @@ impl<A: Allocator + Clone> Plain<A> {
             // shifts while preserving exact order and staged-inode preference for repeated segment IDs.
             let storage = Erased::new(self.alloc.clone());
             { let alloc = storage.handle();
-                let mut pool = CapVec::<Option<ReadySegment>>::with_capacity(staged_len.saturating_add(segs_len), alloc);
+                let mut pool = CapVec::<Option<ReadySegment>>::with_capacity(staged_len.saturating_add(segs_len));
                 let mut slot_by_id: Map<u64, usize, BuildKeyHasher, &A> = Map::new(MapOpts {
                     hasher: BuildKeyHasher::default(),
                     alloc: &self.alloc,
@@ -12079,8 +12079,7 @@ impl<A: Allocator + Clone> Plain<A> {
                         file: item.canonical_file.share(),
                         written: true,
                         staged: Some(item.temp_file.share()),
-                    }),
-                    alloc);
+                    }));
                     slot_by_id.insert(item.seg.id, idx);
                 }
                 for item in segs {
@@ -12103,7 +12102,7 @@ impl<A: Allocator + Clone> Plain<A> {
                         None => item,
                     };
                     let next_idx = pool.len();
-                    pool.push(Some(kept), alloc);
+                    pool.push(Some(kept));
                     slot_by_id.insert(id, next_idx);
                 }
                 for seg in pool.iter_mut().filter_map(Option::take) {
@@ -12252,7 +12251,7 @@ impl<A: Allocator + Clone> Plain<A> {
             }
             let Some(&at) = self.by_id.get(&seg.id) else {
                 if self.boot.proof(seg) == ProofKind::Check || self.sidecar.may_contain(seg, &key.0.0, false) {
-                    { let alloc = owner.handle(); self.carry_probe_segs.push(*seg, alloc); }
+                    { let alloc = owner.handle(); self.carry_probe_segs.push(*seg); }
                 }
                 continue;
             };
@@ -12266,7 +12265,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     Some(false) => return Err(StoreError::Other {
                         what: "a concurrent commit used the extent key for another value",
                     }),
-                    None => { let alloc = owner.handle(); self.carry_probe_segs.push(*seg, alloc); },
+                    None => { let alloc = owner.handle(); self.carry_probe_segs.push(*seg); },
                 }
             }
         }
@@ -12507,8 +12506,8 @@ impl<A: Allocator + Clone> Plain<A> {
             // older row's): that file is the copy, so it is never removed or retired here.
             let copy = seg.as_ref().map(|it| it.id);
             { let alloc = scratch;
-                let mut planned_names = CapVec::<&str>::with_capacity(evict.map_or(0, EvictPlan::len), alloc);
-                let mut ghost_hashes = CapVec::<ContentId>::with_capacity(evict.map_or(0, EvictPlan::len), alloc);
+                let mut planned_names = CapVec::<&str>::with_capacity(evict.map_or(0, EvictPlan::len));
+                let mut ghost_hashes = CapVec::<ContentId>::with_capacity(evict.map_or(0, EvictPlan::len));
                 let evict_conflict = if let Some(plan) = evict {
                     let min_lease = m
                         .leases
@@ -12516,20 +12515,20 @@ impl<A: Allocator + Clone> Plain<A> {
                         .filter(|it| it.holder != own_nonce && is_lease_live(it))
                         .map(|it| it.since)
                         .min();
-                    let mut cur_roots_by_name = CapVec::<(&str, usize)>::with_capacity(m.roots.len(), alloc);
+                    let mut cur_roots_by_name = CapVec::<(&str, usize)>::with_capacity(m.roots.len());
                     for (idx, root) in m.roots.iter().enumerate() {
-                        cur_roots_by_name.push((root.name.as_str(), idx), alloc);
+                        cur_roots_by_name.push((root.name.as_str(), idx));
                     }
                     cur_roots_by_name.sort_unstable_by_key(|&(name, idx)| (name, idx));
-                    let mut planned_families = CapVec::<&str>::with_capacity(plan.len().saturating_mul(2), alloc);
+                    let mut planned_families = CapVec::<&str>::with_capacity(plan.len().saturating_mul(2));
                     for (name, row) in plan.iter() {
-                        planned_names.push(name, alloc);
-                        planned_families.push(name, alloc);
+                        planned_names.push(name);
+                        planned_families.push(name);
                         if let Some(fam) = answer_family_prefix(name) {
-                            planned_families.push(fam, alloc);
+                            planned_families.push(fam);
                         }
                         if row.ghost && cur_roots_by_name.binary_search_by_key(&name, |&(n, _)| n).is_ok() {
-                            ghost_hashes.push(root_ghost(name), alloc);
+                            ghost_hashes.push(root_ghost(name));
                         }
                     }
                     planned_names.sort_unstable();
@@ -12580,19 +12579,19 @@ impl<A: Allocator + Clone> Plain<A> {
                 let mut candidates_changed = false;
                 let min_live_lease_since = m.leases.iter().filter(|l| is_lease_live(l)).map(|l| l.since).min();
                 if !roots_conflict && !evict_conflict && !candidates.is_empty() {
-                    let mut own_meta = CapVec::<(u64, u64, u64)>::with_capacity(own_segments.len(), alloc);
+                    let mut own_meta = CapVec::<(u64, u64, u64)>::with_capacity(own_segments.len());
                     for it in own_segments {
-                        own_meta.push((it.id, it.generation, if lossless { 0 } else { it.touched }), alloc);
+                        own_meta.push((it.id, it.generation, if lossless { 0 } else { it.touched }));
                     }
                     own_meta.sort_by_key(|&(id, _, _)| id);
-                    let mut cur_local = CapVec::<(u64, u64, u64)>::with_capacity(m.segments.len(), alloc);
+                    let mut cur_local = CapVec::<(u64, u64, u64)>::with_capacity(m.segments.len());
                     for it in &m.segments {
                         // A lease can land after a sweep copied its inputs. Never
                         // publish a pruned copy in place of a now-protected row.
                         let protected = !lossless && self.cfg.liveness == Liveness::Reached
                             && min_live_lease_since.is_some_and(|since| it.generation >= since);
                         if it.local && !protected {
-                            cur_local.push((it.id, it.generation, if lossless { 0 } else { it.touched }), alloc);
+                            cur_local.push((it.id, it.generation, if lossless { 0 } else { it.touched }));
                         }
                     }
                     cur_local.sort_unstable();
@@ -12621,12 +12620,12 @@ impl<A: Allocator + Clone> Plain<A> {
                     m.root_ghosts.extend_from_slice(ghost_hashes.as_slice());
                     delta.retain_roots(m, |it| planned_names.binary_search(&it.name.as_str()).is_err());
                     if !plan.fifo.is_empty() {
-                        let mut fifo_order = CapVec::<(&str, usize)>::with_capacity(plan.fifo.len(), alloc);
+                        let mut fifo_order = CapVec::<(&str, usize)>::with_capacity(plan.fifo.len());
                         for (idx, edit) in plan.fifo.iter().enumerate() {
-                            fifo_order.push((edit.name.as_str(), idx), alloc);
+                            fifo_order.push((edit.name.as_str(), idx));
                         }
                         fifo_order.sort_unstable_by_key(|&(name, idx)| (name, idx));
-                        let mut moved = CapVec::<Option<Root>>::with_capacity(plan.fifo.len(), alloc);
+                        let mut moved = CapVec::<Option<Root>>::with_capacity(plan.fifo.len());
                         moved.extend_from_iter((0..plan.fifo.len()).map(|_| None), alloc);
                         let mut kept = Vec::with_capacity_in(m.roots.len(), Global);
                         for mut root in core::mem::take(&mut m.roots) {
@@ -12648,8 +12647,8 @@ impl<A: Allocator + Clone> Plain<A> {
                     }
                     stats.evicted_roots = before.saturating_sub(m.roots.len()).saturate::<u32>();
                 }
-                let mut cand_sorted = CapVec::<u64>::with_capacity(candidates.len(), alloc);
-                cand_sorted.extend_from_slice(candidates, alloc);
+                let mut cand_sorted = CapVec::<u64>::with_capacity(candidates.len());
+                cand_sorted.extend_from_slice(candidates);
                 cand_sorted.sort_unstable();
                 let is_cand = |id: u64| cand_sorted.binary_search(&id).is_ok();
                 // The output may also be a noncandidate installed by a concurrent
@@ -12766,7 +12765,7 @@ impl<A: Allocator + Clone> Plain<A> {
                         });
                     let should_restore_relied = missing_relied && (has_root_sets || !segs.is_empty() || any_relied_present);
                     let stale_reused_plant = self.plant() == Plant::StalePriorRootsInReused;
-                    let mut present_segs = CapVec::<u64>::with_capacity(m.segments.len(), alloc);
+                    let mut present_segs = CapVec::<u64>::with_capacity(m.segments.len());
                     // A published remote row is not a local source for a root or a
                     // proof that the bytes of an already-mapped commit still exist.
                     present_segs.extend_from_iter(m.segments.iter().filter(|it| it.local).map(|it| it.id), alloc);
@@ -12777,9 +12776,9 @@ impl<A: Allocator + Clone> Plain<A> {
                                 && self.plant() != Plant::CarrySkipped
                                 && !roots.is_empty();
                             if check_needed {
-                                let mut cur_names = CapVec::<&str>::with_capacity(m.roots.len(), alloc);
+                                let mut cur_names = CapVec::<&str>::with_capacity(m.roots.len());
                                 for cur in &m.roots {
-                                    cur_names.push(cur.name.as_str(), alloc);
+                                    cur_names.push(cur.name.as_str());
                                 }
                                 cur_names.sort_unstable();
                                 self.manifest.roots.iter().any(|r| r.live_at(now_ns) && cur_names.binary_search(&r.name.as_str()).is_err())
@@ -12797,10 +12796,10 @@ impl<A: Allocator + Clone> Plain<A> {
                                     core::ops::Bound::Included((now_ns, usize::MAX)),
                                 )).next().is_some()
                         } else if self.cfg.liveness == Liveness::Reached && has_root_sets {
-                            let mut cur_live = CapVec::<(&str, ContentId)>::with_capacity(m.roots.len(), alloc);
+                            let mut cur_live = CapVec::<(&str, ContentId)>::with_capacity(m.roots.len());
                             for cur in &m.roots {
                                 if cur.live_at(now_ns) {
-                                    cur_live.push((cur.name.as_str(), cur.key), alloc);
+                                    cur_live.push((cur.name.as_str(), cur.key));
                                 }
                             }
                             cur_live.sort_unstable();
@@ -12869,11 +12868,11 @@ impl<A: Allocator + Clone> Plain<A> {
                             .find(|it| it.holder == own_nonce && (format::unexpired(it.expires_ns, now_ns) || lease_never_expires))
                             .map(|it| it.since)
                     };
-                    let mut leased_own_segs = CapVec::<u64>::with_capacity(if own_live_lease_since.is_some() { own_segments.len() } else { 0 }, alloc);
+                    let mut leased_own_segs = CapVec::<u64>::with_capacity(if own_live_lease_since.is_some() { own_segments.len() } else { 0 });
                     if let Some(since) = own_live_lease_since {
                         for seg in own_segments {
                             if seg.generation >= since {
-                                leased_own_segs.push(seg.id, alloc);
+                                leased_own_segs.push(seg.id);
                             }
                         }
                         leased_own_segs.sort_unstable();
@@ -12960,7 +12959,7 @@ impl<A: Allocator + Clone> Plain<A> {
                                 if touch_missing(&seg_id) {
                                     any_relied_missing = true;
                                 } else if present_segs.binary_search(&seg_id).is_ok() {
-                                    extra_touches.push(seg_id, alloc);
+                                    extra_touches.push(seg_id);
                                 }
                             }
                             if any_relied_missing {
@@ -12968,7 +12967,7 @@ impl<A: Allocator + Clone> Plain<A> {
                                     if touch_missing(&seg_id) {
                                         let key = ContentId(raw_key);
                                         if self.committed_in_commit.binary_search(&(ns, key)).is_err() {
-                                            still_missing.push((seg_id, key), alloc);
+                                            still_missing.push((seg_id, key));
                                         }
                                     }
                                 }
@@ -13044,14 +13043,14 @@ impl<A: Allocator + Clone> Plain<A> {
                                     missing_by_ns.remove(&ns);
                                 }
                             }
-                            extra_touches.reserve(still_missing.len(), alloc);
-                            moved_relied.reserve(still_missing.len(), alloc);
+                            extra_touches.reserve(still_missing.len());
+                            moved_relied.reserve(still_missing.len());
                             still_missing.retain_mut(|&mut (original, key)| {
                                 let Some(ns) = namespace_of(original) else { return true };
                                 let Some(&live_id) = copies.get(&(ns, key.0)) else { return true };
                                 { let alloc = scratch;
-                                    extra_touches.push(live_id, alloc);
-                                    moved_relied.push((ns, key, live_id), alloc);
+                                    extra_touches.push(live_id);
+                                    moved_relied.push((ns, key, live_id));
                                 }
                                 false
                             });
@@ -13062,7 +13061,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     for &(ns, key, live_id) in moved_relied.iter() {
                         if let Some(slot) = self.relied_reads.get_mut(&(ns, key.0)) {
                             *slot = live_id;
-                            { let alloc = store_alloc.handle(); self.relied_segs.push(live_id, alloc); }
+                            { let alloc = store_alloc.handle(); self.relied_segs.push(live_id); }
                             moved_any = true;
                         }
                     }
@@ -13124,10 +13123,10 @@ impl<A: Allocator + Clone> Plain<A> {
                             for &(id, _) in self.touches.iter() {
                                 if prev_id != Some(id) {
                                     prev_id = Some(id);
-                                    touch_ids.push(id, alloc);
+                                    touch_ids.push(id);
                                 }
                             }
-                            touch_ids.extend_from_slice(&extra_touches, alloc);
+                            touch_ids.extend_from_slice(&extra_touches);
                             touch_ids.sort_unstable();
                             touch_ids.dedup();
                             if let Some(view) = &mut projection {
@@ -13165,7 +13164,7 @@ impl<A: Allocator + Clone> Plain<A> {
                                     named.generation = generation;
                                     if named.local && named.sealed && named.digest == seg.digest {
                                         if let Some(temp) = item.staged.take() {
-                                            flip.files.unused_staged.push(temp, alloc);
+                                            flip.files.unused_staged.push(temp);
                                             item.written = false;
                                         }
                                     }
@@ -13256,17 +13255,17 @@ impl<A: Allocator + Clone> Plain<A> {
                             let folded_revived_conflict = if let (true, SliceMode::Pruned { plan_now_ns }) = (
                                 !skip_roots_check && !slice.candidates.is_empty(), slice.mode,
                             ) {
-                                let mut set_names = CapVec::<&str>::with_capacity(roots.len(), alloc);
+                                let mut set_names = CapVec::<&str>::with_capacity(roots.len());
                                 for edit in roots.iter() {
                                     if let RootEdit::Set { name, renew_only: false, .. } = edit {
-                                        set_names.push(name.as_str(), alloc);
+                                        set_names.push(name.as_str());
                                     }
                                 }
                                 set_names.sort_unstable();
-                                let mut own_live = CapVec::<(&str, ContentId)>::with_capacity(own_roots.len(), alloc);
+                                let mut own_live = CapVec::<(&str, ContentId)>::with_capacity(own_roots.len());
                                 for old in own_roots {
                                     if old.live_at(plan_now_ns) {
-                                        own_live.push((old.name.as_str(), old.key), alloc);
+                                        own_live.push((old.name.as_str(), old.key));
                                     }
                                 }
                                 own_live.sort_unstable();
@@ -13288,7 +13287,7 @@ impl<A: Allocator + Clone> Plain<A> {
                                 let copy = slice.seg.map(|it| it.id);
                                 for id in slice.candidates.iter().copied().filter(|id| copy != Some(*id)) {
                                     m.retired.retain(|it| !(it.id == id && !it.log));
-                                    early.push(self.segment_file(id), alloc);
+                                    early.push(self.segment_file(id));
                                 }
                             }
                         }
@@ -13311,7 +13310,7 @@ impl<A: Allocator + Clone> Plain<A> {
                             if named.local {
                                 named.published = true;
                                 if let Some(temp) = staged.take() {
-                                    flip.files.unused_staged.push(temp, alloc);
+                                    flip.files.unused_staged.push(temp);
                                 }
                                 continue;
                             }
@@ -13322,7 +13321,7 @@ impl<A: Allocator + Clone> Plain<A> {
                         seg.published = true;
                         seg.sealed = false;
                         if let Some(temp) = staged.take() {
-                            flip.files.installing.push((temp, self.segment_file(seg.id)), alloc);
+                            flip.files.installing.push((temp, self.segment_file(seg.id)));
                         }
                         match at {
                             Some(i) => m.replace_segment(i, seg),
@@ -13335,8 +13334,8 @@ impl<A: Allocator + Clone> Plain<A> {
                     }
                 }
                 Change::Publish { ids } => {
-                    let mut pub_ids = CapVec::<u64>::with_capacity(ids.len(), alloc);
-                    pub_ids.extend_from_slice(ids, alloc);
+                    let mut pub_ids = CapVec::<u64>::with_capacity(ids.len());
+                    pub_ids.extend_from_slice(ids);
                     pub_ids.sort_unstable();
                     for seg in m.segments.iter_mut() {
                         if pub_ids.binary_search(&seg.id).is_ok() {
@@ -13345,8 +13344,8 @@ impl<A: Allocator + Clone> Plain<A> {
                     }
                 }
                 Change::Seal { ids } => {
-                    let mut seal_ids = CapVec::<(u64, u64)>::with_capacity(ids.len(), alloc);
-                    seal_ids.extend_from_slice(ids, alloc);
+                    let mut seal_ids = CapVec::<(u64, u64)>::with_capacity(ids.len());
+                    seal_ids.extend_from_slice(ids);
                     seal_ids.sort_unstable();
                     for seg in m.segments.iter_mut() {
                         if seg.local && !seg.sealed && seal_ids.binary_search(&(seg.id, seg.generation)).is_ok() {
@@ -13403,9 +13402,9 @@ impl<A: Allocator + Clone> Plain<A> {
                 let clearable = self.clearable.as_slice();
                 let marks = self.marks.as_slice();
                 let clear_mark_at_once = self.plant() == Plant::ClearMarkAtOnce;
-                let mut mark_rows = CapVec::<(u64, LostMark, bool)>::with_capacity(marks.len(), alloc);
+                let mut mark_rows = CapVec::<(u64, LostMark, bool)>::with_capacity(marks.len());
                 for &(id, mark) in marks {
-                    mark_rows.push((id, mark, false), alloc);
+                    mark_rows.push((id, mark, false));
                 }
                 // Stable sort + collapse keeps last-writer-wins when duplicate IDs appear in `marks`,
                 // while the `bool` flag ensures only the first matching retired row per ID is touched.
@@ -13414,10 +13413,10 @@ impl<A: Allocator + Clone> Plain<A> {
                 let mut previous = None;
                 mark_rows.retain_mut(|row| previous.replace(row.0) != Some(row.0));
                 mark_rows.reverse();
-                let mut to_clear = CapVec::<(u64, bool)>::with_capacity(clearable.len(), alloc);
+                let mut to_clear = CapVec::<(u64, bool)>::with_capacity(clearable.len());
                 for &id in clearable {
                     if mark_rows.binary_search_by_key(&id, |&(k, _, _)| k).is_err() {
-                        to_clear.push((id, false), alloc);
+                        to_clear.push((id, false));
                     }
                 }
                 to_clear.sort_unstable_by_key(|&(id, _)| id);
@@ -13466,7 +13465,7 @@ impl<A: Allocator + Clone> Plain<A> {
                         return true;
                     }
                     { let alloc = scratch;
-                        removals.push(if it.log { self.log_file(it.id) } else { self.segment_file(it.id) }, alloc);
+                        removals.push(if it.log { self.log_file(it.id) } else { self.segment_file(it.id) });
                     }
                     false
                 });
@@ -13648,8 +13647,8 @@ impl<A: Allocator + Clone> Plain<A> {
             };
             if let Some((seg, temp)) = copy {
                 match seg {
-                    Some(output) if !output.sealed => flip.files.installing.push((temp, self.segment_file(output.id)), alloc),
-                    Some(_) | None => flip.files.unused_staged.push(temp, alloc),
+                    Some(output) if !output.sealed => flip.files.installing.push((temp, self.segment_file(output.id))),
+                    Some(_) | None => flip.files.unused_staged.push(temp),
                 }
             }
             // Reserve all indices before issuing any irreversible install or slot write.
@@ -13811,7 +13810,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 flip.change.discard_staged(&mut flip.files.unused_staged, alloc);
                 flip.files.installing.reverse();
                 while let Some((from, _)) = flip.files.installing.pop() {
-                    flip.files.unused_staged.push(from, alloc);
+                    flip.files.unused_staged.push(from);
                 }
             }
         }
@@ -13905,7 +13904,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 // The lock is gone. Recheck ownership under the next flip lock before
                 // retiring a copy another writer may have published in the meantime.
                 let owner = Erased::new(&self.alloc);
-                { let alloc = owner.handle(); self.orphans.push((seg.id, false), alloc); }
+                { let alloc = owner.handle(); self.orphans.push((seg.id, false)); }
             }
             if refreshed {
                 self.map_new(Then::CompactAborted(stats), effects);
@@ -13928,7 +13927,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 while let Some(item) = self.staged_segments.pop() {
                     if late_stage_sync {
                         let owner = Erased::new(&self.alloc);
-                        { let alloc = owner.handle(); self.late_sync.push(item.canonical_file.share(), alloc); }
+                        { let alloc = owner.handle(); self.late_sync.push(item.canonical_file.share()); }
                     }
                     let Some(mapped) = self.maps.get_mut(item.map_idx) else {
                         self.staged_segments.clear();
@@ -14073,7 +14072,7 @@ impl<A: Allocator + Clone> Plain<A> {
                 while let Some((digest, record)) = pending.pop() {
                     if staged.contains_key(&digest.0) {
                         self.pending_sidecar_slots.insert(digest.0, self.pending_sidecar.len());
-                        self.pending_sidecar.push((digest, record), alloc);
+                        self.pending_sidecar.push((digest, record));
                     } else if i < flip.live_pending {
                         self.sidecar.insert_owned(record, |id| self.by_id.contains_key(&id));
                     }
@@ -14122,7 +14121,7 @@ impl<A: Allocator + Clone> Plain<A> {
             let later_count = self.roots_relied.len();
             for edit in roots {
                 if matches!(edit, RootEdit::EnsureFresh { .. } | RootEdit::Set { union: Some(PendingUnion { fresh: true, .. }), .. }) {
-                    self.roots_relied.push(edit, alloc);
+                    self.roots_relied.push(edit);
                 } else {
                     pending.push(edit);
                 }
@@ -14241,7 +14240,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     if let Err(error) = batch.put(Key(key), entry.tag, record) {
                         return self.commit_refused(scope, error.into_store(entry.tag), roots, segs, effects);
                     }
-                    extents.push(batch, alloc);
+                    extents.push(batch);
                     continue;
                 }
                 let stream = (namespace.0, match temperature {
@@ -14253,7 +14252,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     HashEntry::Occupied(occupied) => *occupied.get(),
                     HashEntry::Vacant(vacant) => {
                         let idx = streams.len();
-                        streams.push(Batch::new(namespace).with_temperature(temperature), alloc);
+                        streams.push(Batch::new(namespace).with_temperature(temperature));
                         *vacant.insert(idx)
                     }
                 };
@@ -14320,8 +14319,8 @@ impl<A: Allocator + Clone> Plain<A> {
                 continue;
             }
             { let alloc = SIDECAR_OWNER.handle();
-                let mut merged = CapVec::with_capacity(u.added.len().saturating_add(16), alloc);
-                merged.extend_from_slice(&u.added, alloc);
+                let mut merged = CapVec::with_capacity(u.added.len().saturating_add(16));
+                merged.extend_from_slice(&u.added);
                 if let Some(ck) = cur_key {
                     if let Some(got) = self.get_mapped_in(&[Namespace::LOCAL], &ck) {
                         if reach_of(got.tag) != TagReach::Indexes {
@@ -14331,7 +14330,7 @@ impl<A: Allocator + Clone> Plain<A> {
                         }
                         for chunk in got.bytes.chunks_exact(32) {
                             if let Some(&raw) = crate::prefix::<32>(chunk) {
-                                merged.push(Key(ContentId(raw)), alloc);
+                                merged.push(Key(ContentId(raw)));
                             }
                         }
                     } else if self.plant() == Plant::PoisonOnDanglingRoot {
@@ -14362,7 +14361,7 @@ impl<A: Allocator + Clone> Plain<A> {
                             return self.commit_refused(CommitScope::All, err.into_store(tag), roots, segs, effects);
                         }
                         let storage = Erased::new(&self.alloc);
-                        { let alloc = storage.handle(); self.sealed.push(held, alloc); }
+                        { let alloc = storage.handle(); self.sealed.push(held); }
                     }
                 }
                 *key = new_key;
@@ -14542,7 +14541,7 @@ impl<A: Allocator + Clone> Plain<A> {
         self.by_id.insert(seg.id, at);
         self.sidecar.mapped(&seg.digest);
         let storage = Erased::new(&self.alloc);
-        { let alloc = storage.handle(); self.maps.push(proved, alloc); }
+        { let alloc = storage.handle(); self.maps.push(proved); }
         at
     }
 
@@ -14553,7 +14552,7 @@ impl<A: Allocator + Clone> Plain<A> {
         let result = Verified::check_par(it, self.boot, &mut checks, par, &self.alloc);
         self.checks.set(checks);
         let storage = Erased::new(&self.alloc);
-        { let alloc = storage.handle(); self.checked_ids.push(id, alloc); }
+        { let alloc = storage.handle(); self.checked_ids.push(id); }
         result
     }
 
@@ -14583,7 +14582,7 @@ impl<A: Allocator + Clone> Plain<A> {
             if kind != ProofKind::Recorded {
                 // Decided once every map is in, by whether the directory still holds it.
                 let storage = Erased::new(&self.alloc);
-                { let alloc = storage.handle(); self.unopened.push((seg, file, why), alloc); }
+                { let alloc = storage.handle(); self.unopened.push((seg, file, why)); }
                 return Ok(());
             }
             return Err(why);
@@ -14624,7 +14623,7 @@ impl<A: Allocator + Clone> Plain<A> {
             }
             ProofKind::Sealed => {
                 let storage = Erased::new(&self.alloc);
-                { let alloc = storage.handle(); self.sealed_ids.push(seg.id, alloc); }
+                { let alloc = storage.handle(); self.sealed_ids.push(seg.id); }
                 self.report.sealed += 1;
             }
         }
@@ -14648,8 +14647,8 @@ impl<A: Allocator + Clone> Plain<A> {
         self.invalidate_reach();
         let owner = Erased::new(&self.alloc);
         { let alloc = owner.handle();
-            self.marks.push((seg.id, LostMark { kind, records: Some(seg.count) }), alloc);
-            self.unreported.push(seg.id, alloc);
+            self.marks.push((seg.id, LostMark { kind, records: Some(seg.count) }));
+            self.unreported.push(seg.id);
         }
         self.report.lost.push(Lost { file, segment: Some(seg.id), records: Some(u64::from(seg.count)), why });
     }
@@ -14659,8 +14658,8 @@ impl<A: Allocator + Clone> Plain<A> {
     fn lose_orphan(&mut self, file: FileName, id: u64, records: Option<u32>) {
         let owner = Erased::new(&self.alloc);
         { let alloc = owner.handle();
-            self.marks.push((id, LostMark { kind: LostKind::Orphan, records }), alloc);
-            self.unreported.push(id, alloc);
+            self.marks.push((id, LostMark { kind: LostKind::Orphan, records }));
+            self.unreported.push(id);
         }
         self.report.lost.push(Lost { file, segment: Some(id), records: records.map(u64::from), why: lost_orphan() });
     }
@@ -14678,7 +14677,7 @@ impl<A: Allocator + Clone> Plain<A> {
             return;
         }
         let owner = Erased::new(&self.alloc);
-        { let alloc = owner.handle(); self.clearable.extend_from_slice(&self.unreported, alloc); }
+        { let alloc = owner.handle(); self.clearable.extend_from_slice(&self.unreported); }
         self.unreported.clear();
         self.clearable.sort_unstable();
         self.clearable.dedup();
@@ -15386,7 +15385,7 @@ impl<A: Allocator + Clone> Plain<A> {
                         if known.binary_search(&(id, log)).is_ok() {
                             continue;
                         }
-                        self.orphans.push((id, log), alloc);
+                        self.orphans.push((id, log));
                         if log {
                             continue;
                         }
@@ -15398,7 +15397,7 @@ impl<A: Allocator + Clone> Plain<A> {
                         let row = self.listed.len().narrow::<u32>().map_err(|_| StoreError::Other { what: "orphan row exceeds tag space" })?;
                         let tag = self.segment_requests.issue(self.cfg.tags, FOOTER_READ, row)?;
                         effects.push(Effect::Read { file: file.share(), at: meta.len - footer_len, len: FOOTER, tag });
-                        self.listed.push((file, id), alloc);
+                        self.listed.push((file, id));
                     }
                 }
                 if self.segment_requests.live.is_empty() {
@@ -15467,7 +15466,7 @@ impl<A: Allocator + Clone> Plain<A> {
         let generation = self.manifest.generation;
         let storage = Erased::new(self.alloc.clone());
         { let alloc = storage.handle();
-            let mut present = CapVec::with_capacity(listed.len(), alloc);
+            let mut present = CapVec::with_capacity(listed.len());
             present.extend_from_iter(listed.iter().map(|(name, _)| name.as_str().rsplit('/').next().unwrap_or(name.as_str())), alloc);
             present.sort_unstable();
             let mut unopened = replace_linear(&mut self.unopened, CapVec::new());
@@ -16084,13 +16083,13 @@ impl<A: Allocator + Clone> Plain<A> {
         { let alloc = storage.handle();
             let mut unused = CapVec::new();
             if let Phase::Renaming { temp, .. } | Phase::Unwriting { temp, .. } = &self.phase {
-                unused.push(temp.share(), alloc);
+                unused.push(temp.share());
             }
             if let Phase::Writing(writing, _) | Phase::SyncingSegment(writing, _)
                 | Phase::MappingStaged(writing, _) | Phase::Unwriting { writing, .. } = &self.phase
             {
                 if writing.rename_to.is_some() || writing.stream.is_some() {
-                    unused.push(writing.file.share(), alloc);
+                    unused.push(writing.file.share());
                 }
             }
             if let Phase::Writing(_, why) | Phase::SyncingSegment(_, why) | Phase::MappingStaged(_, why)
@@ -16111,16 +16110,16 @@ impl<A: Allocator + Clone> Plain<A> {
             for flip in active.into_iter().chain(self.flip_parked.as_mut()) {
                 flip.change.discard_staged(&mut unused, alloc);
                 while let Some(file) = flip.files.unused_staged.pop() {
-                    unused.push(file, alloc);
+                    unused.push(file);
                 }
                 while let Some((from, _)) = flip.files.installing.pop() {
-                    unused.push(from, alloc);
+                    unused.push(from);
                 }
                 unused.extend_from_iter(flip.sidecar_staged.take().map(|staged| staged.file), alloc);
             }
             // A private payload can also be in the change or the installation queue.
             while let Some(item) = self.staged_segments.pop() {
-                unused.push(item.temp_file, alloc);
+                unused.push(item.temp_file);
             }
             unused.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
             unused.dedup_with(drop);
@@ -16213,7 +16212,7 @@ impl<A: Allocator + Clone> Plain<A> {
                     let Some(mark) = row.lost else { continue };
                     self.report.lost.push(Lost { file: self.segment_file(row.id), segment: Some(row.id), records: mark.records.map(u64::from), why: mark.why() });
                     // handed() sorts and deduplicates the complete set of marks.
-                    { let alloc = storage.handle(); self.unreported.push(row.id, alloc); }
+                    { let alloc = storage.handle(); self.unreported.push(row.id); }
                 }
                 if fell_back {
                     self.phase = Phase::Orphans;
@@ -16324,7 +16323,7 @@ impl<A: Allocator + Clone> Plain<A> {
         writing.map_copy = None;
         let map_idx = self.register_map(mapped);
         let storage = Erased::new(&self.alloc);
-        { let alloc = storage.handle(); self.staged_segments.push(StagedSegment { seg, temp_file: writing.file.share(), canonical_file, map_idx }, alloc); }
+        { let alloc = storage.handle(); self.staged_segments.push(StagedSegment { seg, temp_file: writing.file.share(), canonical_file, map_idx }); }
         self.segment_written_par(Synced::already_named(*writing)?, *why, par, effects);
         Ok(())
     }
@@ -16433,7 +16432,7 @@ fn laid_of_split<A: Allocator + Clone>(mut out: Batch, most: u64, no_split: bool
             }
             entry.at = at;
             payload_bytes = payload_bytes.saturating_add(padded_rec);
-            chunk_entries.push(entry, alloc);
+            chunk_entries.push(entry);
         }
         if !chunk_entries.is_empty() {
             flush(&mut chunk_entries, chunk_bytes, payload_bytes, &mut laid)?;
@@ -16460,7 +16459,7 @@ fn is_strictly_sorted_keys(bytes: &[u8]) -> bool {
 /// `keys` sorted and each once, as the 32-byte array a root's or an index's record holds: in
 /// `alloc`, scratch of the one put that copies it into its batch.
 fn sorted_keys(keys: &[Key], alloc: blaze_own::Alloc<'_>) -> CapVec<u8> {
-    let mut bytes = CapVec::with_capacity(keys.len().saturating_mul(32), alloc);
+    let mut bytes = CapVec::with_capacity(keys.len().saturating_mul(32));
     let mut strictly_sorted = true;
     let mut prev: Option<&[u8; 32]> = None;
     for key in keys {
@@ -16468,7 +16467,7 @@ fn sorted_keys(keys: &[Key], alloc: blaze_own::Alloc<'_>) -> CapVec<u8> {
             strictly_sorted = false;
         }
         prev = Some(&key.0.0);
-        bytes.extend_from_slice(&key.0.0, alloc);
+        bytes.extend_from_slice(&key.0.0);
     }
     if strictly_sorted {
         return bytes;
@@ -17035,10 +17034,10 @@ fn roots_may_have_gained_reach<A: Allocator>(
 ) -> bool {
     let storage = Erased::new(alloc);
     { let alloc = storage.handle();
-        let mut own_live = CapVec::with_capacity(own_roots.len(), alloc);
+        let mut own_live = CapVec::with_capacity(own_roots.len());
         for old in own_roots {
             if old.live_at(plan_now_ns) {
-                own_live.push((old.name.as_str(), old.key), alloc);
+                own_live.push((old.name.as_str(), old.key));
             }
         }
         own_live.sort_unstable();

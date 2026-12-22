@@ -60,6 +60,7 @@
 //! once its cleanup has run) times one
 //! index search.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::alloc::Allocator;
 
@@ -541,7 +542,7 @@ impl<A: Allocator> Snapshot<A> {
         let owner = Erased::new(&alloc);
         let (listed, extents) = { let alloc = owner.handle();
             let mut listed = Vec::new();
-            listed.try_reserve_exact(segments, alloc).map_err(|why| SnapshotError::allocation(segments, why))?;
+            listed.try_reserve_exact(segments).map_err(|why| SnapshotError::allocation(segments, why))?;
             for &space in reads {
                 for (manifest_row, at) in in_space(plain, space) {
                     let Some(at) = at else {
@@ -614,7 +615,7 @@ impl<A: Allocator> Snapshot<A> {
         let owner = Erased::new(&alloc);
         let (listed, extents) = { let alloc = owner.handle();
             let mut listed = Vec::new();
-            listed.try_reserve_exact(segments, alloc).map_err(|why| SnapshotError::allocation(segments, why))?;
+            listed.try_reserve_exact(segments).map_err(|why| SnapshotError::allocation(segments, why))?;
             for &space in reads {
                 for (manifest_row, at) in plain.staged_rows_in(space) {
                     listed.try_push(Listed::mapped(plain, manifest_row, at, branded)?, alloc)

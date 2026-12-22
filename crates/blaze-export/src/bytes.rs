@@ -2,28 +2,29 @@
 //! their value is known. The file formats' fields are little-endian except the code signature's,
 //! which `<kern/cs_blobs.h>` defines big-endian.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, cap::Vec};
 
 pub(crate) fn u8(out: &mut Vec<u8>, value: u8, alloc: Alloc<'_>) {
-    out.push(value, alloc);
+    out.push(value);
 }
 
 pub(crate) fn u16(out: &mut Vec<u8>, value: u16, alloc: Alloc<'_>) {
-    out.extend_from_slice(&value.to_le_bytes(), alloc);
+    out.extend_from_slice(&value.to_le_bytes());
 }
 
 pub(crate) fn u32(out: &mut Vec<u8>, value: u32, alloc: Alloc<'_>) {
-    out.extend_from_slice(&value.to_le_bytes(), alloc);
+    out.extend_from_slice(&value.to_le_bytes());
 }
 
 pub(crate) fn u64(out: &mut Vec<u8>, value: u64, alloc: Alloc<'_>) {
-    out.extend_from_slice(&value.to_le_bytes(), alloc);
+    out.extend_from_slice(&value.to_le_bytes());
 }
 
 pub(crate) fn uleb(out: &mut Vec<u8>, value: u64, alloc: Alloc<'_>) {
     if let Ok(byte) = u8::try_from(value) {
         if byte < 0x80 {
-            out.push(byte, alloc);
+            out.push(byte);
             return;
         }
     }
@@ -35,7 +36,7 @@ pub(crate) fn sleb(out: &mut Vec<u8>, value: i64, alloc: Alloc<'_>) {
     if let Ok(byte) = i8::try_from(value) {
         if (-64..64).contains(&byte) {
             let [bits] = byte.to_le_bytes();
-            out.push(bits & 0x7f, alloc);
+            out.push(bits & 0x7f);
             return;
         }
     }
