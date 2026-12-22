@@ -216,8 +216,10 @@ unsafe fn initialize_blocks(
             unsafe { core::ptr::write_bytes(padding, 0, tail) };
         }
     }
-    // SAFETY: all bytes of every block were copied or zeroed. Block has no padding.
-    unsafe { slots.assume_init() }
+    // SAFETY: all bytes of every block were copied or zeroed. Block has no padding, and
+    // MaybeUninit<Block> has Block's layout, so the same global allocation holds Blocks.
+    let mut slots = core::mem::ManuallyDrop::new(slots);
+    unsafe { CapVec::from_raw_parts(slots.as_mut_ptr().cast::<Block>(), slots.len(), slots.capacity()) }
 }
 
 #[cfg(test)]

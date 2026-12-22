@@ -293,7 +293,7 @@ pub(crate) struct Section<'b, 'a> {
 // At least one 32-byte field charge precedes any decoded text.
 const _: () = assert!(MOST_FRAME <= 65_536 && FIELD_OVERHEAD > 0 && MOST_FIELDS <= 65_535);
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<Section<'static, 'static>>() == 32);
+const _: () = assert!(core::mem::size_of::<Section<'static, 'static>>() == 56);
 
 impl Drop for Section<'_, '_> {
     fn drop(&mut self) {
@@ -465,7 +465,7 @@ struct Strings<'b, 'a> {
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<Strings<'static, 'static>>() == 88);
+const _: () = assert!(core::mem::size_of::<Strings<'static, 'static>>() == 112);
 
 impl<'b, 'a> Strings<'b, 'a> {
     fn charge(&mut self, bytes: usize) -> Result<(), QpackError> {

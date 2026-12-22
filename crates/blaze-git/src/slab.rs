@@ -224,9 +224,7 @@ pub(crate) fn write_record(
     {
         return Err(budget);
     }
-    out.try_reserve(padded).map_err(|error| match error {
-        AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. } => budget,
-    })?;
+    out.try_reserve(padded).map_err(|_| budget)?;
     out.extend_from_slice(hdr);
     out.extend_from_slice(payload);
     for _ in rec_len..padded {
@@ -1381,10 +1379,8 @@ pub fn decode_reftable<'a>(
         BorrowedRefTarget::Symbolic(s) => RefTarget::Symbolic(Text::from_str_in(s, alloc)),
     });
     let mut refs = Scratch::new_in(alloc);
-    refs.try_reserve(crate::index32(view.len())).map_err(|error| match error {
-        AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. } => GitError {
-            file: GitFile::RefTable, at: 8, kind: ErrorKind::BudgetExceeded,
-        },
+    refs.try_reserve(crate::index32(view.len())).map_err(|_| GitError {
+        file: GitFile::RefTable, at: 8, kind: ErrorKind::BudgetExceeded,
     })?;
     view.list_prefix("", alloc, |entry| {
         refs.push_in(entry);

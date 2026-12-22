@@ -1103,7 +1103,7 @@ impl ComputeCluster {
         }
 
         // Preserve offer order for shipping and reply order for reporting the first bad digest.
-        let mut offered_set = LinearGuard::new(offered_digests.try_clone_in(alloc)?, |v| v.drop_with(alloc));
+        let mut offered_set = offered_digests.clone();
         offered_set.sort_unstable();
         for &digest in reply_guard.missing_digests.as_slice() {
             if !sorted_set_contains(offered_set.as_slice(), &digest) {
@@ -1655,7 +1655,7 @@ impl ComputeCluster {
             let tasks = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&[task.spec]))?;
             (SlicePhase::Running, WireFrame::TaskSliceRequest(TaskSliceRequest { slice_id, tasks }))
         } else {
-            let digests = missing.try_clone_in(alloc)?;
+            let digests = missing.clone();
             (
                 SlicePhase::AwaitingWantBlobs { offered_digests: LinearGuard::dismiss(missing) },
                 WireFrame::HaveBlobsOffer(HaveBlobsOffer { slice_id, digests }),
