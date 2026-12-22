@@ -414,7 +414,7 @@ pub fn script_deps_digest_with<S: AsRef<str>, E, A: core::alloc::Allocator>(
     })? else {
         return Ok(None);
     };
-    Ok(Some(blaze_hex::encode_in(&digest, alloc)))
+    Ok(Some(blaze_own::String::from_str_in(&blaze_hex::encode(&digest), alloc)))
 }
 
 fn script_deps_digest_inner<'a, S: AsRef<str>, E>(

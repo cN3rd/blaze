@@ -270,7 +270,7 @@ impl<'l, 'a, A: core::alloc::Allocator + Copy> LockedPackages<'l, 'a, A> {
             }
             blaze_sha256::digest(joined.0.as_bytes())
         };
-        Ok(Ok(blaze_hex::encode_in(&digest, alloc)))
+        Ok(Ok(blaze_own::String::from_str_in(&blaze_hex::encode(&digest), alloc)))
     }
 }
 
@@ -347,7 +347,7 @@ impl FilesHasher {
     }
 
     pub fn finish_hex_in<A: core::alloc::Allocator>(self, alloc: A) -> blaze_own::String<A> {
-        blaze_hex::encode_in(&self.hasher.finish(), alloc)
+        blaze_own::String::from_str_in(&blaze_hex::encode(&self.hasher.finish()), alloc)
     }
 }
 
@@ -801,7 +801,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
         }
         blaze_sha256::digest(joined.0.as_bytes())
     };
-    Ok(blaze_hex::encode_in(&digest, alloc))
+    Ok(blaze_own::String::from_str_in(&blaze_hex::encode(&digest), alloc))
 }
 
 /// The crate's identity as text: what the module key is the digest of.

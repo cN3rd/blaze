@@ -11,13 +11,13 @@
 //!   [`encode_u64`], [`encode_u128`] (a minimal or padded number in a text is blaze-text's
 //!   `Writes::hex`/`hex_fixed`, formatting, not this);
 //! - one byte, one nibble: [`byte`], [`byte_upper`], [`digit`], [`digit_upper`];
-//! - appended to a `String<A>` in the caller's allocator: [`encode_append`], [`encode_in`];
+//! - as a std `String`: [`encode`] (appended to any `fmt::Write`: [`Hex`]);
 //! - through `{}` with nothing allocated: [`Hex`] (`write!(f, "{}", Hex(&digest))`).
 //!
 //! Decoding takes exactly two digits a byte and nothing else (no sign, prefix, space or
 //! separator), either case unless the name says `lower`, which reads only what the encoders
 //! write (a token compared as text): [`decode_array`], [`decode_lower_array`] (both `const`),
-//! [`decode_into`], [`decode_in`], [`decode_u64`]; one digit: [`nibble`], [`nibble_lower`]. A
+//! [`decode_into`], [`decode`], [`decode_u64`]; one digit: [`nibble`], [`nibble_lower`]. A
 //! refusal is a [`DecodeError`] naming the offset and the byte. [`is_encoding`] compares a text
 //! with the encoding of bytes without writing it.
 //!
@@ -34,11 +34,12 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
-use core::alloc::Allocator;
+extern crate alloc;
+
+use alloc::string::String;
+use alloc::vec::Vec;
 use core::fmt;
 use core::simd::Simd;
-
-use blaze_own::{String, Vec};
 
 #[cfg(test)]
 mod tests;
@@ -283,11 +284,9 @@ const fn encode_integer<const N: usize>(mut bytes: &[u8]) -> [u8; N] {
     out
 }
 
-/// Appends `bytes` in lowercase hex to `out`, a string in the caller's allocator.
-pub fn encode_append<A: Allocator>(bytes: &[u8], out: &mut String<A>) {
-    if let Some(need) = encoded_len(bytes.len()) {
-        out.reserve(need.min(4096));
-    }
+/// `bytes` in lowercase hex.
+pub fn encode(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().saturating_mul(2));
     // 32 bytes are 64 digits: a stack piece, pushed as one `&str`.
     let mut piece = [0u8; 64];
     for chunk in bytes.chunks(32) {
@@ -300,12 +299,6 @@ pub fn encode_append<A: Allocator>(bytes: &[u8], out: &mut String<A>) {
             }
         }
     }
-}
-
-/// `bytes` in lowercase hex, in `alloc`.
-pub fn encode_in<A: Allocator>(bytes: &[u8], alloc: A) -> String<A> {
-    let mut out = String::new_in(alloc);
-    encode_append(bytes, &mut out);
     out
 }
 
@@ -410,16 +403,15 @@ pub fn decode_into(text: &[u8], out: &mut [u8]) -> Result<usize, DecodeError> {
     Ok(need)
 }
 
-/// The bytes `text` (either case) writes, in `alloc`. Invalid input allocates nothing.
-pub fn decode_in<A: Allocator>(text: &[u8], alloc: A) -> Result<Vec<u8, A>, DecodeError> {
+/// The bytes `text` (either case) writes. Invalid input allocates nothing.
+pub fn decode(text: &[u8]) -> Result<Vec<u8>, DecodeError> {
     if text.len() % 2 != 0 {
         return Err(DecodeError::OddLength { len: text.len() });
     }
     if let Some((at, byte)) = text.iter().copied().enumerate().find(|&(_, b)| nibble(b).is_none()) {
         return Err(DecodeError::NotADigit { at, byte });
     }
-    let mut out = Vec::new_in(alloc);
-    out.resize(text.len() / 2, 0);
+    let mut out = alloc::vec![0; text.len() / 2];
     decode_with(false, text, out.as_mut_slice())?;
     Ok(out)
 }

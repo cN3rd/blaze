@@ -3,19 +3,14 @@
 
 use core::fmt::Write as _;
 
-use blaze_own::Alloc;
+use alloc::string::String;
 use blaze_sim::{Config, check};
 
 use crate::*;
 
-/// The test's allocator (D102): the process heap's handle, never `Global`.
-fn heap() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
-
 /// What `{:02x}` writes of each byte: the reference the copies used.
-fn reference(bytes: &[u8]) -> String<Alloc<'static>> {
-    let mut text = String::new_in(heap());
+fn reference(bytes: &[u8]) -> String {
+    let mut text = String::new();
     for byte in bytes {
         write!(text, "{byte:02x}").unwrap();
     }
@@ -36,12 +31,12 @@ fn rfc_4648_section_10_vectors() {
     for (plain, lower) in vectors {
         let mut out = [0u8; 12];
         assert_eq!(encode_into(plain.as_bytes(), &mut out).unwrap(), lower, "{plain:?}");
-        let mut upper = String::from_str_in(lower, heap());
+        let mut upper = String::from(lower);
         upper.as_mut_str().make_ascii_uppercase();
         assert_eq!(encode_upper_into(plain.as_bytes(), &mut out).unwrap(), upper.as_str());
-        assert_eq!(decode_in(lower.as_bytes(), heap()).unwrap().as_slice(), plain.as_bytes());
-        assert_eq!(decode_in(upper.as_bytes(), heap()).unwrap().as_slice(), plain.as_bytes());
-        assert_eq!(encode_in(plain.as_bytes(), heap()).as_str(), lower);
+        assert_eq!(decode(lower.as_bytes()).unwrap().as_slice(), plain.as_bytes());
+        assert_eq!(decode(upper.as_bytes()).unwrap().as_slice(), plain.as_bytes());
+        assert_eq!(encode(plain.as_bytes()).as_str(), lower);
         assert_eq!(encoded_len(plain.len()), Some(lower.len()));
     }
 }
@@ -79,22 +74,20 @@ fn an_array_encodes_to_its_str_on_the_stack() {
 }
 
 #[test]
-fn malformed_input_allocates_nothing() {
-    let alloc = blaze_own::testing::Counting::new(heap());
+fn malformed_input_is_refused() {
     for text in [b"012345x7", b"0123456x"] {
-        assert!(decode_in(text, &alloc).is_err());
+        assert!(decode(text).is_err());
     }
-    assert_eq!(decode_in(b"001", &alloc).map(|_| ()), Err(DecodeError::OddLength { len: 3 }));
+    assert_eq!(decode(b"001").map(|_| ()), Err(DecodeError::OddLength { len: 3 }));
     for byte in 0x80u8..=0xff {
         for (at, text) in [(0, [byte, b'0']), (1, [b'0', byte])] {
             let error = DecodeError::NotADigit { at, byte };
-            assert_eq!(decode_in(&text, &alloc).map(|_| ()), Err(error));
+            assert_eq!(decode(&text).map(|_| ()), Err(error));
             assert_eq!(decode_into(&text, &mut [0]), Err(error));
             assert_eq!(decode_array::<1>(&text), Err(error));
             assert_eq!(decode_lower_array::<1>(&text), Err(error));
         }
     }
-    assert_eq!(alloc.allocations(), 0);
 }
 
 #[test]
@@ -118,22 +111,10 @@ fn fixed_decodes_require_exact_pairs_and_slice_decodes_preserve_the_tail() {
 }
 
 #[test]
-fn decoded_storage_releases_bytes() {
-    let alloc = blaze_own::testing::Counting::new(heap());
-    {
-        let bytes: Result<blaze_own::Vec<u8, _>, DecodeError> = decode_in(b"aB", &alloc);
-        let bytes = bytes.unwrap();
-        assert_eq!(bytes.as_slice(), &[0xab]);
-        assert_eq!(alloc.live(), 1);
-    }
-    alloc.assert_empty();
-}
-
-#[test]
 fn every_refusal_names_its_offset() {
-    assert_eq!(decode_in(b"abc", heap()).map(|_| ()), Err(DecodeError::OddLength { len: 3 }));
+    assert_eq!(decode(b"abc").map(|_| ()), Err(DecodeError::OddLength { len: 3 }));
     assert_eq!(
-        decode_in(b"00zz", heap()).map(|_| ()),
+        decode(b"00zz").map(|_| ()),
         Err(DecodeError::NotADigit { at: 2, byte: b'z' })
     );
     assert_eq!(decode_array::<2>(b"0a0"), Err(DecodeError::Length { expected: 4, actual: 3 }));
@@ -154,7 +135,7 @@ fn every_refusal_names_its_offset() {
 #[test]
 fn display_and_comparison_write_nothing_extra() {
     let digest = [0xa5u8; 40];
-    let mut text = String::new_in(heap());
+    let mut text = String::new();
     write!(text, "{}", Hex(&digest)).unwrap();
     assert_eq!(text, reference(&digest));
     text.clear();
@@ -181,9 +162,9 @@ fn a_checksum_is_its_digits_and_nothing_else() {
     }
     assert_eq!(decode_array::<1>(b"g0"), Err(DecodeError::NotADigit { at: 0, byte: b'g' }));
     assert!(!is_encoding("000fa5fe", &[0x00, 0x0f, 0xa5, 0xff]));
-    let mut appended = String::new_in(heap());
+    let mut appended = String::new();
     appended.push_str("x");
-    encode_append(&[0x00, 0x0f, 0xf0, 0x5a, 0xa5, 0xff], &mut appended);
+    write!(appended, "{}", Hex(&[0x00, 0x0f, 0xf0, 0x5a, 0xa5, 0xff])).unwrap();
     assert_eq!(appended.as_str(), "x000ff05aa5ff");
 }
 
@@ -262,10 +243,10 @@ fn property_round_trip() {
         let lower = encode_into(&bytes, &mut out).unwrap();
         assert_eq!(lower, reference(&bytes));
         assert!(is_encoding(lower, &bytes));
-        assert_eq!(decode_in(lower.as_bytes(), heap()).unwrap().as_slice(), bytes.as_slice());
+        assert_eq!(decode(lower.as_bytes()).unwrap().as_slice(), bytes.as_slice());
         let upper = &mut out[..2 * bytes.len()];
         upper.make_ascii_uppercase();
-        assert_eq!(decode_in(upper, heap()).unwrap().as_slice(), bytes.as_slice());
+        assert_eq!(decode(upper).unwrap().as_slice(), bytes.as_slice());
         if let Some(prefix) = bytes.get(..8) {
             let first: &[u8; 8] = prefix.try_into().unwrap();
             let text: [u8; 16] = encode_array(first);
@@ -291,12 +272,12 @@ fn the_oracle_catches_swapped_nibbles() {
         }
         let mut got = [0u8; 16];
         let n = decode_into(text, &mut got).map_err(|error| {
-            let mut message = String::new_in(heap());
+            let mut message = String::new();
             write!(message, "{error}").unwrap();
             blaze_sim::Broke::Harness(message.as_str().into())
         })?;
         if got[..n] != bytes[..] {
-            let mut message = String::new_in(heap());
+            let mut message = String::new();
             write!(message, "round trip: {bytes:02x?} came back {:02x?}", &got[..n]).unwrap();
             return Err(blaze_sim::Broke::oracle(message.as_str()));
         }

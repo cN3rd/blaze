@@ -214,7 +214,7 @@ impl Output for String<Alloc<'_>> {
     }
 
     fn push_hex(&mut self, bytes: &[u8]) {
-        blaze_hex::encode_append(bytes, self);
+        String::push_str(self, &blaze_hex::encode(bytes));
     }
 }
 

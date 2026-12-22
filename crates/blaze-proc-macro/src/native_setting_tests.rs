@@ -768,7 +768,7 @@ fn pinned_sysroot_is_accepted_and_threads_target_sysroot_and_darwin_min_into_cla
     let home = folder("pinned-sysroot");
     let linux_host = "x86_64-unknown-linux-gnu";
     let linux_pin = blaze_build_script::toolchain::clang_pin(blaze_pins::CLANG_JSON, linux_host).required("x86_64 linux clang pin");
-    let linux_pin_hex = blaze_hex::encode_in(&linux_pin.sha256, alloc);
+    let linux_pin_hex = blaze_hex::encode(&linux_pin.sha256);
     let shelf = home.join(SHELF_DIR).join(linux_pin_hex.as_str());
     for member in SHELF_MEMBERS_LINUX {
         let path = shelf.join(member);
@@ -805,7 +805,7 @@ fn pinned_sysroot_is_accepted_and_threads_target_sysroot_and_darwin_min_into_cla
         .required("command_native_setting_for_pinned must accept VerifiedPinnedSysroot");
     bstd::test::assert_eq!(owned.sysroot, Sysroot::Pinned { sha256: digest });
     bstd::test::assert_eq!(owned.sdk.as_str(), real_path.as_str());
-    let digest_hex = blaze_hex::encode_in(&digest, alloc);
+    let digest_hex = blaze_hex::encode(&digest);
     bstd::test::assert_eq!(owned.sdk_version.as_str(), digest_hex.as_str());
 
     // 2. Pin table specifying a 64-hex pinned sysroot directly is accepted by `native_setting_with_link_in` (never refused with `PinnedSysroot`).

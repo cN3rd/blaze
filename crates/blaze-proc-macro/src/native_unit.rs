@@ -1314,7 +1314,7 @@ pub(crate) fn native_outputs_in<'a>(
             join_parts(&["linux-host ", native.sdk_version], alloc)
         }
         Sysroot::Pinned { sha256 } => {
-            let hex = blaze_hex::encode_in(&sha256, alloc);
+            let hex = blaze_hex::encode(&sha256);
             join_parts(&["pinned ", hex.as_str()], alloc)
         }
     };

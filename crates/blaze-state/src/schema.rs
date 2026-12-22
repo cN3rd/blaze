@@ -1348,7 +1348,7 @@ fn schema_to_value_bounded<A: Allocator + Copy>(
     );
 
     let mut hex_hash = OwnString::new_in(alloc);
-    blaze_hex::encode_append(&schema.hash.0.0, &mut hex_hash);
+    hex_hash.push_str(&blaze_hex::encode(&schema.hash.0.0));
     let _ = root.insert(
         OwnString::try_from_str_in("hash", alloc)?,
         Value::Text(hex_hash),

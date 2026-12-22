@@ -392,7 +392,7 @@ pub fn run_tasks<'a, 'b>(
         for job in jobs.iter() {
             *wanted.get_mut(index(job.state)?).ok_or_else(|| no_worker("a planned compile has no recorded OUT_DIR state"))? = true;
         }
-        let record = blaze_hex::encode_in(&outputs.crate_digest().0, alloc);
+        let record = blaze_hex::encode(&outputs.crate_digest().0);
         let mut folders = Scratch::with_capacity(states, alloc);
         for (state, &wanted) in (0..outputs.c_state_count()).zip(wanted.iter()) {
             let mut folder = guard(CapString::new(), alloc);
@@ -1135,7 +1135,7 @@ impl TreeRunner for ShelfTree<'_> {
         let fail = |parts: &[&str]| refused(alloc, parts);
 
         // 1. The tree's folder made anew, the state laid as its `out`, its own `tmp`.
-        let named = blaze_hex::encode_in(&key.0, alloc);
+        let named = blaze_hex::encode(&key.0);
         let folder = { joined(&[setting.work, "/trees/", named.as_str()], alloc) };
         let folder = folder.0.as_str();
         let out = { joined(&[folder, "/out"], alloc) };
@@ -1215,7 +1215,7 @@ impl TreeRunner for ShelfTree<'_> {
             && folder.bytes().any(|b| b.is_ascii_whitespace())
         {
             let work_digest = blaze_sha256::digest(setting.work.as_bytes());
-            let work_hex = blaze_hex::encode_in(&work_digest, alloc);
+            let work_hex = blaze_hex::encode(&work_digest);
             let work_tag = work_hex.as_str().get(..12).unwrap_or(work_hex.as_str());
             let short = named.as_str().get(..16).unwrap_or(named.as_str());
             let tag = { joined(&["blaze-tree-cfg-", work_tag, "-", short], alloc) };

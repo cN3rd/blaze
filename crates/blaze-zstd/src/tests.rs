@@ -47,19 +47,19 @@ fn c_zstd_1_5_7_interop_vectors() {
     let alloc = h.alloc();
 
     // 1. empty_l3_check
-    let empty_vec = blaze_hex::decode_in(EMPTY_L3_CHECK_HEX, alloc).expect("hex");
+    let empty_vec = blaze_hex::decode(EMPTY_L3_CHECK_HEX).expect("hex");
     assert_eq!(frame_content_size(empty_vec.as_slice()), Ok(Some(0)));
     let empty_out = decompress_in(empty_vec.as_slice(), ZstdLimits::SHIPPED, alloc).expect("empty");
     assert!(empty_out.is_empty());
 
     // 2. short_l3_check
-    let short_vec = blaze_hex::decode_in(SHORT_L3_CHECK_HEX, alloc).expect("hex");
+    let short_vec = blaze_hex::decode(SHORT_L3_CHECK_HEX).expect("hex");
     assert_eq!(frame_content_size(short_vec.as_slice()), Ok(None));
     let short_out = decompress_in(short_vec.as_slice(), ZstdLimits::SHIPPED, alloc).expect("short");
     assert_eq!(short_out.as_slice(), b"hello zstd world!");
 
     // 3. rle_4k_l3_check
-    let rle_vec = blaze_hex::decode_in(RLE_4K_L3_CHECK_HEX, alloc).expect("hex");
+    let rle_vec = blaze_hex::decode(RLE_4K_L3_CHECK_HEX).expect("hex");
     let rle_out = decompress_in(rle_vec.as_slice(), ZstdLimits::SHIPPED, alloc).expect("rle4k");
     let expected_rle = repeat_bytes(b"A", b"", 4_096, alloc);
     assert_eq!(rle_out.as_slice(), expected_rle.as_slice());
@@ -67,7 +67,7 @@ fn c_zstd_1_5_7_interop_vectors() {
     // 4, 5, 6. repeat_l1_check, repeat_l3_check, repeat_l19_check
     let expected_json = repeat_bytes(REPEAT_JSON_LINE, b"\n", 40, alloc);
     for hex_vec in [REPEAT_L1_CHECK_HEX, REPEAT_L3_CHECK_HEX, REPEAT_L19_CHECK_HEX] {
-        let compressed = blaze_hex::decode_in(hex_vec, alloc).expect("hex");
+        let compressed = blaze_hex::decode(hex_vec).expect("hex");
         let decoded =
             decompress_in(compressed.as_slice(), ZstdLimits::SHIPPED, alloc).expect("repeat");
         assert_eq!(decoded.as_slice(), expected_json.as_slice());
@@ -75,7 +75,7 @@ fn c_zstd_1_5_7_interop_vectors() {
 
     // 7. huff_prose_l3_check
     let expected_prose = repeat_bytes(PROSE_LINE, b"", 20, alloc);
-    let prose_vec = blaze_hex::decode_in(HUFF_PROSE_L3_CHECK_HEX, alloc).expect("hex");
+    let prose_vec = blaze_hex::decode(HUFF_PROSE_L3_CHECK_HEX).expect("hex");
     let prose_out = decompress_in(prose_vec.as_slice(), ZstdLimits::SHIPPED, alloc).expect("prose");
     assert_eq!(prose_out.as_slice(), expected_prose.as_slice());
 }
@@ -212,7 +212,7 @@ fn bomb_limits_and_header_refusals() {
     let alloc = h.alloc();
 
     // Checksum mismatch refusal.
-    let mut bad_cksum = blaze_hex::decode_in(SHORT_L3_CHECK_HEX, alloc).expect("hex");
+    let mut bad_cksum = blaze_hex::decode(SHORT_L3_CHECK_HEX).expect("hex");
     if let Some(last) = bad_cksum.as_mut_slice().last_mut() {
         *last ^= 0x01;
     }
@@ -222,7 +222,7 @@ fn bomb_limits_and_header_refusals() {
     ));
 
     // Bomb limit: most_output_bytes on 4 KiB RLE vector.
-    let rle_vec = blaze_hex::decode_in(RLE_4K_L3_CHECK_HEX, alloc).expect("hex");
+    let rle_vec = blaze_hex::decode(RLE_4K_L3_CHECK_HEX).expect("hex");
     let small_out = ZstdLimits { most_output_bytes: 1_024, ..ZstdLimits::SHIPPED };
     assert_eq!(
         decompress_in(rle_vec.as_slice(), small_out, alloc),
@@ -298,7 +298,7 @@ fn dictionary_frames_share_limits_and_verify_empty_checksum() {
     out.extend_from_slice(b"prefix");
     // No content size. With zero literals the first repeat code selects offset four.
     let frame = [0x28, 0xb5, 0x2f, 0xfd, 0, 0, 0x3d, 0, 0, 0, 1, 0x54, 0, 0, 0, 1];
-    let empty = blaze_hex::decode_in(EMPTY_L3_CHECK_HEX, alloc).expect("hex");
+    let empty = blaze_hex::decode(EMPTY_L3_CHECK_HEX).expect("hex");
     let mut stream = OwnVec::new_in(alloc);
     stream.extend_from_slice(&frame);
     stream.extend_from_slice(&frame);
