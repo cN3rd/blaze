@@ -520,7 +520,7 @@ pub fn solve_linear_system<A: Allocator + Copy>(
     }
     let mut mat = cap::Vec::new();
     let bound = AlgebraError::SaturationBoundHit { limit: MAX_LINEAR_DIM };
-    let mut rhs = Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(n)).map_err(|_| bound)?;
+    let mut rhs = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(|_| bound)?;
     mat.try_reserve_exact(n * n).map_err(|_| bound)?;
     for &e in a_row_major {
         if g.node(e)?.as_const().is_some_and(|v| !v.is_finite()) {

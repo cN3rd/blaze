@@ -245,7 +245,7 @@ pub fn plan_soa_columns(
     fields: &[FieldDesc],
     alloc: Alloc<'_>,
 ) -> Result<SoaColumnPlan, AllocFailure> {
-    let mut columns = Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(fields.len()))?;
+    let mut columns = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(fields.len())?;
     let mut dense_row_bytes = 0usize;
     let mut bit_columns = 0usize;
     let mut max_align = 1usize;

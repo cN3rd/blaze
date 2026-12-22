@@ -292,7 +292,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     }
     extra.sort_unstable();
     crate::layout::dedup_by(&mut extra, |a, b| a == b);
-    let mut chains = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<(u64, Chain)>::with_capacity(image.fixups.len())).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?, move |v| v.drop_with(alloc));
+    let mut chains = LinearGuard::new(<Vec::<(u64, Chain)> as blaze_own::cap::TryAlloc>::try_reserved(image.fixups.len()).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?, move |v| v.drop_with(alloc));
     for f in image.fixups.iter() {
         let to = match f.to {
             FixTo::Rebase { address, high8 } => {
@@ -319,13 +319,13 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
         chains.push((f.at, to));
     }
     let chain_count = segs.len().checked_add(1).ok_or(shape("chain segment count overflows", vm_end))?;
-    let mut chain_segs = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<ChainSeg>::with_capacity(chain_count)).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?, move |v| v.drop_with(alloc));
+    let mut chain_segs = LinearGuard::new(<Vec::<ChainSeg> as blaze_own::cap::TryAlloc>::try_reserved(chain_count).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?, move |v| v.drop_with(alloc));
     for s in segs.iter() {
         chain_segs.push(ChainSeg { vm: s.vm, vm_size: s.vm_size, fixups: s.fixups });
     }
     chain_segs.push(ChainSeg { vm: vm_end, vm_size: 0, fixups: false }); // __LINKEDIT
     let import_count = n_imports.checked_add(extra.len()).ok_or(DylibError::TooLarge { what: "chained import count", len: usize_to_u64(n_imports) })?;
-    let mut all_imports = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<ChainImport<'a>>::with_capacity(import_count)).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?, move |v| v.drop_with(alloc));
+    let mut all_imports = LinearGuard::new(<Vec::<ChainImport<'a>> as blaze_own::cap::TryAlloc>::try_reserved(import_count).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?, move |v| v.drop_with(alloc));
     for row in image.imports.iter() {
         all_imports.push(ChainImport { lead: b"", name: row.name, ordinal: FLAT_LOOKUP, weak: row.weak, addend: 0 });
     }
@@ -354,7 +354,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     let blob = LinearGuard::new(blob, move |v| v.drop_with(alloc));
     let slots = LinearGuard::new(slots, move |v| v.drop_with(alloc));
     let trie = LinearGuard::new(export_trie(image, thread_vars, alloc)?, move |v| v.drop_with(alloc));
-    let mut nsect = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<u8>::with_capacity(image.exports.len())).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?, move |v| v.drop_with(alloc));
+    let mut nsect = LinearGuard::new(<Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(image.exports.len()).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?, move |v| v.drop_with(alloc));
     for &(_, at) in image.exports.iter() {
         let inside = sects.iter().position(|s| at.checked_sub(s.at).map_or(false, |off| off < s.len));
         let k = inside.or_else(|| sects.iter().position(|s| at.checked_sub(s.at) == Some(s.len))).ok_or(shape("an export outside every section", at))?;
@@ -518,7 +518,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
 
 fn export_trie<'a>(image: &Image<'a>, thread_vars: &Placed, alloc: Alloc<'_>) -> Result<Vec<u8>, DylibError<'a>> {
     let tlv_end = thread_vars.at.checked_add(thread_vars.len).ok_or(shape("ThreadVars end overflows", thread_vars.at))?;
-    let mut entries = Ok::<_, blaze_own::AllocFailure>(Vec::<(&'a [u8], u64, u64)>::with_capacity(image.exports.len())).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?;
+    let mut entries = <Vec::<(&'a [u8], u64, u64)> as blaze_own::cap::TryAlloc>::try_reserved(image.exports.len()).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?;
     for &(name, at) in image.exports.iter() {
         let in_tlv = at >= thread_vars.at && at < tlv_end;
         let flags = if in_tlv { EXPORT_KIND_THREAD_LOCAL } else { EXPORT_KIND_REGULAR };

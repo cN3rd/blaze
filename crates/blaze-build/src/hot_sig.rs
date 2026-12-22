@@ -558,7 +558,7 @@ pub fn fn_sig_hash_typed(
     }
 
     let mut using_sorted = {
-        scratch(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(desc.using_params)).map_err(HotSigError::Alloc)?, alloc)
+        scratch(blaze_own::cap::try_to_vec(desc.using_params).map_err(HotSigError::Alloc)?, alloc)
     };
     using_sorted.as_mut_slice().sort_unstable_by(|a, b| {
         a.type_hash
@@ -761,7 +761,7 @@ pub fn fn_sig_hash_from_ptys<F: SchemaFacts>(
     alloc: Alloc<'_>,
 ) -> Result<FnSigHash, HotSigError> {
     let mut typed_params = {
-        scratch(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(params.len())).map_err(blaze_own::AllocFailure::from).map_err(HotSigError::Alloc)?, alloc)
+        scratch(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(params.len()).map_err(blaze_own::AllocFailure::from).map_err(HotSigError::Alloc)?, alloc)
     };
     for &p in params {
         let type_hash = hash_abi_type(facts, tys, p, alloc)?;
@@ -776,7 +776,7 @@ pub fn fn_sig_hash_from_ptys<F: SchemaFacts>(
     let typed_ret = TypedParamAbi { type_hash: ret_hash, size: ret_size, align: ret_align, pass: ret_pass };
 
     let mut typed_using = {
-        scratch(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(using_params.len())).map_err(blaze_own::AllocFailure::from).map_err(HotSigError::Alloc)?, alloc)
+        scratch(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(using_params.len()).map_err(blaze_own::AllocFailure::from).map_err(HotSigError::Alloc)?, alloc)
     };
     for &(u_ty, mutability, non_escaping) in using_params {
         let type_hash = hash_abi_type(facts, tys, u_ty, alloc)?;

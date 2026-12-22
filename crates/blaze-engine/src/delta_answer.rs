@@ -366,13 +366,13 @@ impl DeltaRow {
         alloc: Alloc<'_>,
     ) -> Result<Self, DeltaCodecError> {
         row_counts(defines_in.len(), reads_in.len())?;
-        let mut defines = guard_column({ Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(defines_in)) }?, alloc);
+        let mut defines = guard_column({ blaze_own::cap::try_to_vec(defines_in) }?, alloc);
         defines.as_mut_slice().sort_unstable_by_key(|&(cell, _)| cell);
         if defines.as_slice().windows(2).any(|w| matches!(w, [a, b] if a.0 >= b.0)) {
             return Err(DeltaCodecError::UnsortedOrDuplicate { what: "row defines" });
         }
 
-        let reads = guard_column({ Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(reads_in)) }?, alloc);
+        let reads = guard_column({ blaze_own::cap::try_to_vec(reads_in) }?, alloc);
 
         let by_cell = build_read_index(reads.as_slice(), alloc)?;
         Ok(Self {
@@ -393,9 +393,9 @@ impl DeltaRow {
 
     /// Deep-clones this row using `alloc`.
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Result<Self, DeltaCodecError> {
-        let defines = guard_column({ Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(self.defines.as_slice())) }?, alloc);
-        let reads = guard_column({ Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(self.reads.as_slice())) }?, alloc);
-        let by_cell = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(self.by_cell.as_slice())) }?;
+        let defines = guard_column({ blaze_own::cap::try_to_vec(self.defines.as_slice()) }?, alloc);
+        let reads = guard_column({ blaze_own::cap::try_to_vec(self.reads.as_slice()) }?, alloc);
+        let by_cell = { blaze_own::cap::try_to_vec(self.by_cell.as_slice()) }?;
         Ok(Self {
             name: self.name,
             key: self.key,
@@ -661,7 +661,7 @@ impl DeltaRecord {
 
         let capacity = section_capacity::<DeltaRow>(body.len(), cursor, updated_count, DELTA_ROW_MIN_BYTES)?;
         let mut updated_rows = LinearGuard::new(
-            { Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(capacity)) }.map_err(blaze_own::AllocFailure::from)?,
+            { <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }.map_err(blaze_own::AllocFailure::from)?,
             |v: CapVec<DeltaRow>| v.drop_with_each(alloc, alloc),
         );
         for _ in 0..updated_count {
@@ -1964,7 +1964,7 @@ fn sort_delta_rows_by_name(rows: &mut CapVec<DeltaRow>, alloc: Alloc<'_>) -> Res
     }
     let mut order = try_guarded_column::<(Name, usize)>(len, alloc)?;
     // Pop into staging in reverse order. Record each slot as it is created.
-    let mut staging: CapVec<Option<DeltaRow>> = { Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(len)) }.map_err(blaze_own::AllocFailure::from)?;
+    let mut staging: CapVec<Option<DeltaRow>> = { <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(len) }.map_err(blaze_own::AllocFailure::from)?;
     {
         while let Some(row) = rows.pop() {
             order.push((row.name, staging.len()));

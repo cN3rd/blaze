@@ -449,7 +449,7 @@ pub fn canonicalize_dir_path(raw: &str, alloc: Alloc<'_>) -> Result<String, Prof
     };
 
     let mut out = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(String::with_capacity(raw.len())).map_err(blaze_own::AllocFailure::from)?,
+        <String as blaze_own::cap::TryAlloc>::try_reserved(raw.len()).map_err(blaze_own::AllocFailure::from)?,
         |s| s.drop_with(alloc),
     );
 
@@ -920,7 +920,7 @@ impl<'id> GenerationLog<'id> {
                 self.leaves.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
                 let binding = CommandBinding {
                     _brand: brand,
-                    command_name: Ok::<_, blaze_own::AllocFailure>(String::from(name))?,
+                    command_name: blaze_own::cap::try_to_owned(name)?,
                     app_hash,
                 };
                 if let Err(refused) = self.leaves.try_push(binding, alloc) {
@@ -1042,7 +1042,7 @@ impl<'id> GenerationLog<'id> {
                 let pin_brand = alloc.brand();
                 { let alloc = handle;
                     self.dir_pins.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-                    let cmd = Ok::<_, blaze_own::AllocFailure>(String::from(command_name))?;
+                    let cmd = blaze_own::cap::try_to_owned(command_name)?;
                     let pin = DirectoryPin {
                         _brand: pin_brand,
                         dir: LinearGuard::dismiss(canonical),
@@ -1224,7 +1224,7 @@ impl<'id> GenerationLog<'id> {
 
         // Stage all fallible work before changing any published root.
         let mut survivors = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(self.generations.len())).map_err(blaze_own::AllocFailure::from)?,
+            <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.generations.len()).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
         let mut index = LinearGuard::new(
@@ -1234,11 +1234,11 @@ impl<'id> GenerationLog<'id> {
             |m| m.free(brand),
         );
         let mut nodes = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(self.nodes.len())).map_err(blaze_own::AllocFailure::from)?,
+            <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.nodes.len()).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
         let mut leaves = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(self.leaves.len())).map_err(blaze_own::AllocFailure::from)?,
+            <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.leaves.len()).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
         for _ in self.nodes.as_slice() {
@@ -1386,7 +1386,7 @@ impl<'id> GenerationLog<'id> {
             }
         }
         self.dir_pins.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-        let cmd = Ok::<_, blaze_own::AllocFailure>(String::from(command_name))?;
+        let cmd = blaze_own::cap::try_to_owned(command_name)?;
         let pin = DirectoryPin {
             _brand: brand,
             dir: LinearGuard::dismiss(canonical),

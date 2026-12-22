@@ -230,12 +230,12 @@ pub fn export_flat_pic(
     }
 
     let mut members = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<Member<'_>>::with_capacity(functions.len()))
+        <Vec::<Member<'_>> as blaze_own::cap::TryAlloc>::try_reserved(functions.len())
             .map_err(|cause| FlatPicError::Export(ExportError::Allocation { what: "flat PIC members", cause: cause.into() }))?,
         move |v| v.drop_with(alloc),
     );
     let mut canonical = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<Symbol>::with_capacity(functions.len()))
+        <Vec::<Symbol> as blaze_own::cap::TryAlloc>::try_reserved(functions.len())
             .map_err(|cause| FlatPicError::Export(ExportError::Allocation { what: "flat PIC symbols", cause: cause.into() }))?,
         move |v| v.drop_with(alloc),
     );
@@ -246,13 +246,13 @@ pub fn export_flat_pic(
     canonical.sort_unstable();
 
     let mut hot_order = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<Symbol>::with_capacity(functions.len()))
+        <Vec::<Symbol> as blaze_own::cap::TryAlloc>::try_reserved(functions.len())
             .map_err(|cause| FlatPicError::Export(ExportError::Allocation { what: "flat PIC order", cause: cause.into() }))?,
         move |v| v.drop_with(alloc),
     );
     if let Some(order) = function_order {
         let mut seen = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(Vec::<bool>::from_iter(core::iter::repeat_n(false, canonical.len())))
+            blaze_own::cap::try_from_elem(false, canonical.len())
                 .map_err(|cause| FlatPicError::Export(ExportError::Allocation { what: "flat PIC visited flags", cause }))?,
             move |v| v.drop_with(alloc),
         );

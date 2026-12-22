@@ -340,7 +340,7 @@ impl<'a> ExplorerApp<'a> {
                             self.collapsed_comps.remove_swap(i).free(alloc);
                         }
                         (Some(false), None) | (None, None) => {
-                            let Ok(s) = Ok::<_, blaze_own::AllocFailure>(CapString::from(name)) else { return false };
+                            let Ok(s) = blaze_own::cap::try_to_owned(name) else { return false };
                             if let Err(r) = self.collapsed_comps.try_push(s, alloc) {
                                 r.value.free(alloc);
                                 return false;
@@ -385,7 +385,7 @@ impl<'a> ExplorerApp<'a> {
             }
             "find_query" => {
                 if let Some(q) = map_str(map, "q") {
-                    let Ok(query) = Ok::<_, blaze_own::AllocFailure>(CapString::from(q)) else { return false };
+                    let Ok(query) = blaze_own::cap::try_to_owned(q) else { return false };
                     let mut previous = guard(query, alloc);
                     swap_linear(&mut self.find_query, &mut previous.0);
                     if self.recompute_find(false, alloc).is_err() {
@@ -1962,7 +1962,7 @@ impl<'a> ExplorerApp<'a> {
             .and_then(Value::as_map)
         {
             for (cn, _) in cm.iter() {
-                let s = Ok::<_, blaze_own::AllocFailure>(CapString::from(cn))?;
+                let s = blaze_own::cap::try_to_owned(cn)?;
                 if let Err(r) = names.0.try_push(s, alloc) {
                     r.value.free(alloc);
                     return Err(r.why);

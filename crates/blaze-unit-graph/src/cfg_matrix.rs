@@ -150,10 +150,10 @@ pub struct OwnedCfgAtom {
 impl OwnedCfgAtom {
     fn try_from_spec(spec: CfgAtomSpec<'_>, alloc: Alloc<'_>) -> Result<Self, CfgMatrixError>
     {
-        let name = Ok::<_, blaze_own::AllocFailure>(CapString::from(spec.name))?;
+        let name = blaze_own::cap::try_to_owned(spec.name)?;
         let mut atom = Scoped::new(Self { name, value: None }, alloc);
         if let Some(value) = spec.value {
-            let value = Ok::<_, blaze_own::AllocFailure>(CapString::from(value))?;
+            let value = blaze_own::cap::try_to_owned(value)?;
             blaze_own::replace_linear(&mut atom.value, Some(value)).drop_with(alloc);
         }
         Ok(atom.into_inner())
@@ -517,7 +517,7 @@ struct Cnf {
 impl Cnf {
     fn try_new(num_vars: u32, alloc: Alloc<'_>) -> Result<Self, CfgMatrixError>
     {
-        let offs = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&[0u32]))?;
+        let offs = blaze_own::cap::try_to_vec(&[0u32])?;
         Ok(Self { num_vars, lits: CapVec::new(), offs, trivially_unsat: false })
     }
 
@@ -1415,7 +1415,7 @@ fn fill_plan(
         let proven = if reachable { tval } else { TseitinVal::Const(false) };
         branch_vals.try_push(proven, alloc)?;
         if !reachable {
-            let owned_expr = Ok::<_, blaze_own::AllocFailure>(CapString::from(expr))?;
+            let owned_expr = blaze_own::cap::try_to_owned(expr)?;
             let dead = UnreachableCfg { branch_index: branch_u32, expr: owned_expr };
             push_owned(&mut plan.unreachable_cfgs, dead, alloc)?;
         } else if let TseitinVal::Lit(lit) = tval {

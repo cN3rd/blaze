@@ -292,7 +292,7 @@ impl ChaseLevDeque {
         let Ok(cap_i64) = i64::try_from(cap) else {
             return Err(SchedError::InvalidDequeCapacity { requested: min_capacity });
         };
-        let mut slots = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(cap)).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
+        let mut slots = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
         for _ in 0..cap {
             if let Err(refused) = slots.try_push(AtomicU32::new(0), alloc) {
                 slots.drop_with(alloc);
@@ -483,7 +483,7 @@ impl GlobalInjector {
         let Ok(cap_u64) = u64::try_from(cap) else {
             return Err(SchedError::TooManyNodes);
         };
-        let mut slots = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(cap)).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
+        let mut slots = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
         for i in 0..cap {
             let Ok(seq_init) = u64::try_from(i) else {
                 slots.drop_with(alloc);
@@ -766,7 +766,7 @@ fn verify_acyclic(
     alloc: Alloc<'_>,
 ) -> Result<(), SchedError>
 {
-    let deg = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(initial_in_degree)).map_err(SchedError::AllocFailed)?;
+    let deg = blaze_own::cap::try_to_vec(initial_in_degree).map_err(SchedError::AllocFailed)?;
     let mut deg = crate::last::guard_column(deg, alloc);
     let mut queue = crate::last::try_guarded_column(node_count, alloc).map_err(SchedError::AllocFailed)?;
     for (idx, &d) in deg.as_slice().iter().enumerate() {
@@ -880,7 +880,7 @@ impl WorkerDeltaSlab {
     /// geometric growth during execution.
     fn try_with_entries_capacity(worker_id: u32, entries_cap: usize, alloc: Alloc<'_>) -> Result<Self, SchedError>
 {
-        let entries = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(entries_cap)).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
+        let entries = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries_cap).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
         Ok(Self { worker_id, entries, payload_bytes: Vec::new() })
     }
 
@@ -920,7 +920,7 @@ impl FinalizedDeltas {
             slabs.drop_with_alloc_elems(alloc);
             return Err(SchedError::TooManyNodes);
         };
-        let mut slab_offsets = match Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(capacity)) {
+        let mut slab_offsets = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) {
             Ok(v) => v,
             Err(cause) => {
                 slabs.drop_with_alloc_elems(alloc);
@@ -1011,7 +1011,7 @@ impl FinalizedDeltas {
     pub fn build_action_index(&self, action_count: usize, alloc: Alloc<'_>) -> Result<Vec<Option<DeltaRef>>, SchedError>
 {
         sched_count(action_count, "actions")?;
-        let mut index = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(action_count)).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
+        let mut index = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(action_count).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
         for _ in 0..action_count {
             if let Err(refused) = index.try_push(None, alloc) {
                 index.drop_with(alloc);
@@ -1666,7 +1666,7 @@ impl ActionScheduler {
 
 fn init_rngs(p: usize, seed: u64, alloc: Alloc<'_>) -> Result<Vec<u64>, SchedError>
 {
-    let mut v = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(p)).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
+    let mut v = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(p).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
     for w in (0u64..).take(p) {
         let s = splitmix64(
             seed ^ w
@@ -1688,7 +1688,7 @@ fn empty_run_output(workers: usize, wall_ns: u64, alloc: Alloc<'_>) -> Result<Ru
     if sched_count(workers, "workers")? == u32::MAX {
         return Err(SchedError::TooManyNodes);
     }
-    let mut slabs = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(workers)).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
+    let mut slabs = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(workers).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
     for w in 0..workers {
         let Ok(w_u32) = u32::try_from(w) else {
             slabs.drop_with_alloc_elems(alloc);
@@ -1742,7 +1742,7 @@ fn init_run_state(
         cfg.deque_capacity.min(n.max(2))
     };
 
-    let mut deques = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(p)).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
+    let mut deques = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(p).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
     for _ in 0..p {
         let deque = match ChaseLevDeque::try_with_capacity(deque_cap, alloc) {
             Ok(d) => d,
@@ -1766,7 +1766,7 @@ fn init_run_state(
         }
     };
 
-    let mut in_degree = match Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(n)) {
+    let mut in_degree = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n) {
         Ok(v) => v,
         Err(cause) => {
             deques.drop_with_alloc_elems(alloc);
@@ -1788,7 +1788,7 @@ fn init_run_state(
     // worker's LIFO end so every worker starts immediately on a heaviest root, while pushing the
     // remaining roots in descending order beforehand so the FIFO steal end holds the next heaviest
     // roots for thieves!
-    let mut roots = match Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(n)) {
+    let mut roots = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n) {
         Ok(v) => v,
         Err(cause) => {
             deques.drop_with_alloc_elems(alloc);
@@ -1847,7 +1847,7 @@ fn init_run_state(
     }
     roots.drop_with(alloc);
 
-    let mut slots = match Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(p)) {
+    let mut slots = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(p) {
         Ok(v) => v,
         Err(cause) => {
             deques.drop_with_alloc_elems(alloc);
@@ -2210,7 +2210,7 @@ fn finish_run(
         return Err(SchedError::Stalled { remaining, executed: actions_executed });
     }
 
-    let mut slabs = match Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(workers)) {
+    let mut slabs = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(workers) {
         Ok(v) => v,
         Err(cause) => {
             slots.drop_with_alloc_elems(alloc);

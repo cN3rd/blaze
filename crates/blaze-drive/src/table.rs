@@ -114,7 +114,7 @@ impl TableIndices {
                     }
                 }
                 // Widen before publishing the new control byte.
-                let mut wide = Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(indices.len())).map_err(blaze_own::AllocFailure::from).map_err(TableError::Alloc)?;
+                let mut wide = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(indices.len()).map_err(blaze_own::AllocFailure::from).map_err(TableError::Alloc)?;
                 for &index in indices.iter() {
                     let Ok(index) = usize::try_from(index) else {
                         wide.drop_with(alloc);
@@ -298,15 +298,15 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
         self.buckets.shifts.try_reserve(target_entries).map_err(blaze_own::AllocFailure::from).map_err(TableError::Alloc)?;
         // The same bucket owner handles refused growth and unwinding from a key's hash.
         let mut next = Buckets {
-            ctrl: { Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(EMPTY, size))) }.map_err(TableError::Alloc)?,
+            ctrl: { blaze_own::cap::try_from_elem(EMPTY, size) }.map_err(TableError::Alloc)?,
             indices: TableIndices::U32(CapVec::new()),
             shifts: CapVec::new(),
             alloc: &self.buckets.alloc,
         };
         let indices = {
             match &self.buckets.indices {
-                TableIndices::U32(_) => TableIndices::U32(Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0, size))).map_err(TableError::Alloc)?),
-                TableIndices::Usize(_) => TableIndices::Usize(Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0, size))).map_err(TableError::Alloc)?),
+                TableIndices::U32(_) => TableIndices::U32(blaze_own::cap::try_from_elem(0, size).map_err(TableError::Alloc)?),
+                TableIndices::Usize(_) => TableIndices::Usize(blaze_own::cap::try_from_elem(0, size).map_err(TableError::Alloc)?),
             }
         };
         replace_linear(&mut next.indices, indices).drop_with(alloc);

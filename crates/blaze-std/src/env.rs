@@ -531,7 +531,7 @@ impl Env {
     pub fn pairs_in(&self, alloc: blaze_own::Alloc<'_>) -> Result<blaze_own::cap::Vec<(&OsStr, &OsStr)>, Stopped>
 {
         let count = self.each_os().count();
-        let mut pairs = Ok::<_, blaze_own::AllocFailure>(blaze_own::cap::Vec::with_capacity(count))
+        let mut pairs = <blaze_own::cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count)
             .map_err(|error| crate::mem::scratch_oom(error.into(), "bstd::env pairs_in"))?;
         for pair in self.each_os() {
             pairs.push(pair);

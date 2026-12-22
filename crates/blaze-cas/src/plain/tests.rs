@@ -2343,7 +2343,7 @@ fn check_segment_accepts_exactly_what_seal_segment_sealed_case(tape: &Tape) {
     let namespace = writes()[blaze_int::idx(tape.int_in(0..=2u32, "namespace"))];
     let owner = Erased::new(Global);
     { let alloc = owner.handle();
-        let mut given = must_ok(Ok::<_, blaze_own::AllocFailure>(cap::SmallVec::with_capacity(count)), "allocate record inputs");
+        let mut given = must_ok(<cap::SmallVec<_> as blaze_own::cap::TryAlloc>::try_reserved(count), "allocate record inputs");
         for _ in 0..count {
             // Keys from a small range, so duplicates happen; each record its own tag and payload.
             let n = tape.int_in(0..=40u32, "key");
@@ -3679,7 +3679,7 @@ impl Builder {
     fn sign(&self, body: &[u8; Statement::BODY]) -> [u8; 64] {
         let owner = Erased::new(Global);
         { let alloc = owner.handle();
-            let mut bytes = must_ok(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(self.secret.as_bytes())), "copy signing secret");
+            let mut bytes = must_ok(blaze_own::cap::try_to_vec(self.secret.as_bytes()), "copy signing secret");
             must_ok(bytes.try_extend_from_slice(body, alloc), "append statement");
             let mut out = [0u8; 64];
             out[..32].copy_from_slice(&ContentId::of("plain store test signature 0", &bytes).0);
@@ -3822,7 +3822,7 @@ fn a_fetched_segment_is_verified_before_it_is_used() {
     assert!(matches!(why, StoreError::Other { .. }), "{why}");
     let owner = Erased::new(&root);
     { let alloc = owner.handle();
-        let mut found = must_ok(Ok::<_, blaze_own::AllocFailure>(cap::Vec::<Option<Located>>::from_iter(core::iter::repeat_n(None, keys.len()))), "allocate lookup results");
+        let mut found = must_ok(blaze_own::cap::try_from_elem(None, keys.len()), "allocate lookup results");
         must_ok(source.find(Namespace::LOCAL, &keys, &mut found), "find local records");
         assert!(found.iter().all(Option::is_none), "a public segment answered for another namespace");
     }

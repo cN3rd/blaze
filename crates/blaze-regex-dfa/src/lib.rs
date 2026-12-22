@@ -227,7 +227,7 @@ impl<T, A: Allocator> DfaTable<T, A> {
     }
 
     fn with_capacity(count: usize, storage: A, alloc: Alloc<'_>) -> Result<Self, RegexDfaError> {
-        let rows = Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(count)).map_err(blaze_own::AllocFailure::from).map_err(RegexDfaError::alloc)?;
+        let rows = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from).map_err(RegexDfaError::alloc)?;
         Ok(Self { rows, storage })
     }
 
@@ -1220,7 +1220,7 @@ impl Subsets {
         // the mask, and reserve u32::MAX exclusively for vacant entries.
         if count >= self.slots.len() / 2 {
             let capacity = self.slots.len().checked_mul(2).ok_or(error)?;
-            let mut slots = scratch(Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(u32::MAX, capacity))).map_err(RegexDfaError::alloc)?, alloc);
+            let mut slots = scratch(blaze_own::cap::try_from_elem(u32::MAX, capacity).map_err(RegexDfaError::alloc)?, alloc);
             for (id, row) in self.words.as_slice().chunks_exact(bits.len()).enumerate() {
                 let mut slot = hash_slot(row, capacity)?;
                 while *slots.get(slot).ok_or(error)? != u32::MAX {
@@ -1288,15 +1288,15 @@ fn subset_construct<A: Allocator + Copy>(
     // Reserve only for discovered rows, but reject before interning a row
     // that could never fit in the complete transition rectangle.
     let limit = limit.min(MAX_DFA_STATES).min(MAX_TRANSITIONS / k);
-    let slots = Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(u32::MAX, 64))).map_err(RegexDfaError::alloc)?;
+    let slots = blaze_own::cap::try_from_elem(u32::MAX, 64).map_err(RegexDfaError::alloc)?;
     let mut subsets = scratch(Subsets { words: CapVec::new(), slots, limit }, alloc);
-    let mut bits = scratch(Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0u64, width))).map_err(RegexDfaError::alloc)?, alloc);
+    let mut bits = scratch(blaze_own::cap::try_from_elem(0u64, width).map_err(RegexDfaError::alloc)?, alloc);
     let mut stack = scratch(CapVec::new(), alloc);
     let mut steps = scratch(CapVec::new(), alloc);
     let mut parents = scratch(CapVec::new(), alloc);
     let mut transitions = DfaTable::new(output);
     let mut accept = DfaTable::new(output);
-    let mut arms = scratch(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(arm_count)).map_err(blaze_own::AllocFailure::from).map_err(RegexDfaError::alloc)?, alloc);
+    let mut arms = scratch(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(arm_count).map_err(blaze_own::AllocFailure::from).map_err(RegexDfaError::alloc)?, alloc);
     for _ in 0..arm_count {
         arms.try_push(ArmReach::default(), alloc).map_err(|r| RegexDfaError::alloc(r.why))?;
     }
@@ -1448,13 +1448,13 @@ fn minimize_dfa<A: Allocator + Copy>(
     {
         return Err(error);
     }
-    let mut order = scratch(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(n)).map_err(blaze_own::AllocFailure::from).map_err(RegexDfaError::alloc)?, alloc);
+    let mut order = scratch(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(RegexDfaError::alloc)?, alloc);
     for state in 0..n {
         order.try_push(state, alloc).map_err(|r| RegexDfaError::alloc(r.why))?;
     }
     order.as_mut_slice().sort_unstable_by_key(|&state| (dfa.accept_arm(state), state));
-    let mut position = scratch(Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0usize, n))).map_err(RegexDfaError::alloc)?, alloc);
-    let mut owner = scratch(Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0usize, n))).map_err(RegexDfaError::alloc)?, alloc);
+    let mut position = scratch(blaze_own::cap::try_from_elem(0usize, n).map_err(RegexDfaError::alloc)?, alloc);
+    let mut owner = scratch(blaze_own::cap::try_from_elem(0usize, n).map_err(RegexDfaError::alloc)?, alloc);
     let mut blocks = scratch(CapVec::<Block>::new(), alloc);
     let mut previous = None;
     for (pos, &state) in order.as_slice().iter().enumerate() {
@@ -1479,8 +1479,8 @@ fn minimize_dfa<A: Allocator + Copy>(
 
     // For each class, link all sources with the same target. The checked
     // rectangle above bounds both source and destination indices.
-    let mut heads = scratch(Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(u32::MAX, cells))).map_err(RegexDfaError::alloc)?, alloc);
-    let mut links = scratch(Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(u32::MAX, cells))).map_err(RegexDfaError::alloc)?, alloc);
+    let mut heads = scratch(blaze_own::cap::try_from_elem(u32::MAX, cells).map_err(RegexDfaError::alloc)?, alloc);
+    let mut links = scratch(blaze_own::cap::try_from_elem(u32::MAX, cells).map_err(RegexDfaError::alloc)?, alloc);
     for (cell, &target) in dfa.transitions.as_slice().iter().enumerate() {
         let dest = error.index(usize::try_from(target))?;
         if dest >= n {
@@ -1896,7 +1896,7 @@ fn check_in<A: Allocator + Copy>(
 
     let mut retained = compile_budget(limits);
     let mut pattern_bytes = MAX_PATTERN_BYTES;
-    let mut asts = scratch(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(arms.len())).map_err(blaze_own::AllocFailure::from).map_err(RegexDfaError::alloc)?, alloc);
+    let mut asts = scratch(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(arms.len()).map_err(blaze_own::AllocFailure::from).map_err(RegexDfaError::alloc)?, alloc);
     for (arm_idx, arm) in arms.iter().enumerate() {
         // Charge raw input before parsing, including redundant parentheses
         // and capture names which need not contribute any consuming states.

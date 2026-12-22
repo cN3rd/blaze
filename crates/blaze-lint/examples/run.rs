@@ -111,7 +111,7 @@ fn plan(cx: &Cx, parts: Vec<String>, text: String, alloc: Alloc<'_>) -> Result<F
     let view = zir.view();
     let planned = Units::plan_zir(view, alloc)
         .map_err(|error| Error::new(format_in!(cx.frame(), "{}: {error:?}", path.as_str()).as_str()))?;
-    let mut units = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(planned.list.len()))?, move |v| v.drop_with(alloc));
+    let mut units = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(planned.list.len())?, move |v| v.drop_with(alloc));
     for (at, &unit) in planned.list.iter().enumerate() {
         let module = at == 0 || view.item_kind.get(at - 1) == Some(&ItemKind::Mod.byte());
         let bindings = module.then(|| module_bindings_zir(view, at));
@@ -206,7 +206,7 @@ impl File {
         mut each: impl FnMut(Option<usize>, &Unit<'_>, &Findings<'a>, Run, TestBits) -> Result<(), Error>,
         alloc: Alloc<'a>,
     ) -> Result<Vec<Scope>, Error> {
-        let mut scopes = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(self.scope(), self.units.len())))?, move |v| v.drop_with(alloc));
+        let mut scopes = LinearGuard::new(blaze_own::cap::try_from_elem(self.scope(), self.units.len())?, move |v| v.drop_with(alloc));
         // `variant-count`'s fact of the file, gathered once (one lex where the file has `enum`).
         let variants = match rules.runs(Rule::VariantCount) {
             true => Variants::gather(&self.text, alloc)
@@ -544,7 +544,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
     let Some(at) = largest.edit_at else {
         return Ok(());
     };
-    let mut kept = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(largest.units.len()))?, move |kept| kept.drop_with(alloc));
+    let mut kept = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(largest.units.len())?, move |kept| kept.drop_with(alloc));
     let mut found = Findings::new_in(alloc);
     let old_variants = Variants::gather(&largest.text, alloc)
         .map_err(|error| Error::new(format_in!(cx.frame(), "{}: {error:?}", largest.path.as_str()).as_str()))?;

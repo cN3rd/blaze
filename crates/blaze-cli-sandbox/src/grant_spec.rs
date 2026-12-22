@@ -509,7 +509,7 @@ impl<'a> GrantSpec<'a> {
         };
 
         if self.all {
-            let all = { Ok::<_, blaze_own::AllocFailure>(String::from("1:all")).map_err(|_| GrantSpecError::Alloc)? };
+            let all = { blaze_own::cap::try_to_owned("1:all").map_err(|_| GrantSpecError::Alloc)? };
             return Ok(guard(all, alloc));
         }
 
@@ -924,7 +924,7 @@ impl<'a> GrantList<'a> {
                 limit,
             });
         }
-        let owned = { let alloc = self.0.1; Ok::<_, blaze_own::AllocFailure>(String::from(value)).map_err(|_| GrantSpecError::Alloc)? };
+        let owned = { let alloc = self.0.1; blaze_own::cap::try_to_owned(value).map_err(|_| GrantSpecError::Alloc)? };
         self.insert_new(owned)
     }
 

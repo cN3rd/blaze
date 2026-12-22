@@ -1165,7 +1165,7 @@ fn write_entry_v8(
             put_u32(out, members.len() / FILE_MEMBER)?;
             if dicts.is_task_table() {
                 let mut rows = guard_column(
-                    Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(members.len() / FILE_MEMBER)).map_err(|why| EntryError::Allocation("file member", why.into()))?,
+                    <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(members.len() / FILE_MEMBER).map_err(|why| EntryError::Allocation("file member", why.into()))?,
                     alloc,
                 );
                 for m in members.chunks_exact(FILE_MEMBER) {
@@ -1798,11 +1798,11 @@ pub(super) fn encode_page_from_sources<'a>(
     let mut u32_buf = guarded_column(0, alloc);
     let mut pair_buf = guarded_column(0, alloc);
     let mut lengths = guard_column(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(entries)).map_err(|why| PagesError::allocation(index, "page length", why.into()))?,
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries).map_err(|why| PagesError::allocation(index, "page length", why.into()))?,
         alloc,
     );
     let mut pre_encoded = guard_column(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(entries)).map_err(|why| PagesError::allocation(index, "page entry", why.into()))?,
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries).map_err(|why| PagesError::allocation(index, "page entry", why.into()))?,
         alloc,
     );
     let mut body_len = 0usize;

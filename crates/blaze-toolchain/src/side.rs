@@ -144,7 +144,7 @@ pub fn cut_triples<'t>(
     }
     let mut out = LinearGuard::new(Vec::new(), move |v: Vec<&str>| v.drop_with(alloc));
     let mut recorded = {
-        LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(recorded)).map_err(CutRefused::Alloc)?, move |v: Vec<&str>| v.drop_with(alloc))
+        LinearGuard::new(blaze_own::cap::try_to_vec(recorded).map_err(CutRefused::Alloc)?, move |v: Vec<&str>| v.drop_with(alloc))
     };
     recorded.sort_unstable();
     let asked = targets

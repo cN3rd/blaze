@@ -3112,9 +3112,9 @@ fn unquote_rust_string(s: &str) -> Option<&str> {
 fn decode_string(raw: &str, byte_offset: u32, alloc: Alloc<'_>) -> Result<String, JsEmitError> {
     let inner = unquote_rust_string(raw).ok_or(JsEmitError::ParseError { byte_offset })?;
     if raw.starts_with('r') {
-        return Ok(Ok::<_, blaze_own::AllocFailure>(String::from(inner))?);
+        return Ok(blaze_own::cap::try_to_owned(inner)?);
     }
-    let mut decoded = scoped(Ok::<_, blaze_own::AllocFailure>(String::with_capacity(inner.len().min(4096))).map_err(blaze_own::AllocFailure::from)?, alloc);
+    let mut decoded = scoped(<String as blaze_own::cap::TryAlloc>::try_reserved(inner.len().min(4096)).map_err(blaze_own::AllocFailure::from)?, alloc);
     let mut status = Ok(());
     let mut invalid = false;
     parser::unescape::unescape_str(inner, |_, value| match value {

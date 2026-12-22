@@ -884,7 +884,7 @@ impl<'a> LastAnswer for Answer<'a> {
 
     fn file_tasks(&self, file: Name, alloc: Alloc<'_>) -> Result<Vec<Name>, LastError> {
         if let Some(names) = self.resident_file_tasks(file) {
-            return Ok(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(names))?);
+            return Ok(blaze_own::cap::try_to_vec(names)?);
         }
         let mut out = try_guarded_column(0, alloc)?;
         if let Some(page) = self.page(file, Ask::File)? {

@@ -80,7 +80,7 @@ use crate::{Scoped, Side, World};
 // during traversal. All the vectors in a walk share its single allocator.
 impl<'a, T> Scoped<'a, T> {
     fn try_with_capacity(count: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        Ok(Self::new(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(count))?, alloc))
+        Ok(Self::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count)?, alloc))
     }
 }
 

@@ -732,7 +732,7 @@ fn write_rows(
     alloc: Alloc<'_>,
 ) -> Option<()> {
     if rows.len() > 1 {
-        let mut scratch = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(rows)).ok()?, move |v| v.drop_with(alloc));
+        let mut scratch = LinearGuard::new(blaze_own::cap::try_to_vec(rows).ok()?, move |v| v.drop_with(alloc));
         // ContentId has 32 bytes, each selecting one of 256 buckets.
         // Counts, prefix sums and cursors never exceed rows.len().
         for byte in (0..32).rev() {

@@ -36,7 +36,7 @@ use super::region_fixture::{Decls, FnHead, P0, P1, WithRegions, checked, finding
 /// Own the patched column until the fixture's borrowed view is finished.
 fn fixture_copy<T: Clone>(values: &[T]) -> LinearGuard<cap::Vec<T>, fn(cap::Vec<T>)> {
     let copy = crate::must_ok(
-        { let alloc = blaze_own::testing::heap().alloc(); Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(values)) },
+        { let alloc = blaze_own::testing::heap().alloc(); blaze_own::cap::try_to_vec(values) },
         "fixture column",
     );
     LinearGuard::new(copy, |rows: cap::Vec<T>| rows.drop_with(blaze_own::testing::heap().alloc()))

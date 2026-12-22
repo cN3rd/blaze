@@ -564,7 +564,7 @@ impl<A: Allocator + Copy> VfsTxGate<A> {
                 // A request survives suspension, but the driver's answer is only borrowed
                 // for this step. Allocate after checking the phase and before publication.
                 let erased = Erased::new(self.alloc);
-                let source = { let alloc = erased.handle(); Ok::<_, blaze_own::AllocFailure>(cap::String::from(source_rust)) };
+                let source = { let alloc = erased.handle(); blaze_own::cap::try_to_owned(source_rust) };
                 let source_rust = match source {
                     Ok(text) => text,
                     Err(why) => return Ok(Some(self.emit_abort_effect(StateError::Alloc(why))?)),

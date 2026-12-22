@@ -583,7 +583,7 @@ impl Database {
                 why: "appears more than once in the database".to_owned(),
             });
         }
-        let rows = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(ours.len())).map_err(blaze_own::AllocFailure::from).map_err(AdvisoryRefused::Allocation)?;
+        let rows = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(ours.len()).map_err(blaze_own::AllocFailure::from).map_err(AdvisoryRefused::Allocation)?;
         let mut advisories = LinearGuard::new(rows, |v: Vec<Advisory>| {
             v.drop_with_alloc_elems(alloc);
         });

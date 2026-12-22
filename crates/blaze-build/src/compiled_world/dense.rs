@@ -115,7 +115,7 @@ impl<'a> DenseShardWorld<'a> {
         if counts.len() > (usize::MAX >> 1) / core::mem::size_of::<CrateRange>() {
             return Err(Overflow("dense crate directory"));
         }
-        let mut crates = scratch(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(counts.len())).map_err(blaze_own::AllocFailure::from)
+        let mut crates = scratch(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(counts.len()).map_err(blaze_own::AllocFailure::from)
             .map_err(super::WorldFormatError::Allocation)?, alloc);
         let mut total = 0usize;
         for &count in counts {
@@ -124,7 +124,7 @@ impl<'a> DenseShardWorld<'a> {
             total = total.checked_add(shard_blocks(items))
                 .ok_or(Overflow("dense shard count"))?;
         }
-        let mut shards = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(total)).map_err(blaze_own::AllocFailure::from).map_err(super::WorldFormatError::Allocation)?;
+        let mut shards = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from).map_err(super::WorldFormatError::Allocation)?;
         for _ in 0..total {
             shards.push(Storage::Vacant);
         }
@@ -194,7 +194,7 @@ impl<'a> DenseShardWorld<'a> {
         };
         if matches!(storage, Storage::Vacant) {
             let remaining = PHASES * count;
-            let slots = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(None, remaining))).map_err(InsertError::Allocation)?;
+            let slots = blaze_own::cap::try_from_elem(None, remaining).map_err(InsertError::Allocation)?;
             replace_linear(storage, Storage::Hot { slots, remaining }).drop_with(alloc);
         }
         let Storage::Hot { slots, remaining } = storage else {

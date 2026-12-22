@@ -248,7 +248,7 @@ impl<'a> Find<'a> {
     /// stepped with reads that toolchain), in `alloc`.
     pub fn new(namespace: Namespace, root_name: &str, keys: &[[u8; 32]], toolchain: Toolchain, alloc: Alloc<'a>) -> Result<Find<'a>, Failure<'a>> {
         let root_object = name::root(namespace, &toolchain, root_name).map_err(|it| Refusal::new(root_name, None, Why::Name(it)))?;
-        let mut keys = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(keys))? };
+        let mut keys = { blaze_own::cap::try_to_vec(keys)? };
         keys.sort_unstable();
         keys.dedup();
         Ok(Find {

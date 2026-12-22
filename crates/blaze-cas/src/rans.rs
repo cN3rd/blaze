@@ -64,7 +64,7 @@ pub fn encode(input: &[u8], alloc: Alloc<'_>) -> Result<Vec<u8>, Error> {
     let frequencies = frequencies(input);
     let present = frequencies.iter().filter(|&&frequency| frequency != 0).count();
     let header = if present == 1 { 3 } else { 2 + present * 3 + LANES * 4 };
-    let mut out = match Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(header)) {
+    let mut out = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(header) {
         Ok(out) => out,
         Err(error) => return Err(Error::Allocation(error.into())),
     };

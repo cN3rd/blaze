@@ -196,7 +196,7 @@ impl Loaded {
         }
         let mut refs = refs.iter();
         // alloc: one function's places, for the length of its placement
-        let mut bounds = guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(record.places.len()))
+        let mut bounds = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(record.places.len())
             .map_err(|why| format!("places of `{}`: {why}", record.name))?, alloc);
         for named in record.places.iter() {
             // The count was checked above: each numbered place has its number.
@@ -269,7 +269,7 @@ impl Loaded {
         alloc: Alloc<'a>,
     ) -> Result<Guarded<'a, cap::Vec<u64>>, String> {
         // alloc: one record's data addresses, for the length of its placement
-        let mut addresses = guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(record.data.len()))
+        let mut addresses = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(record.data.len())
             .map_err(|why| format!("data addresses of `{}`: {why}", record.name))?, alloc);
         let scratch_alloc = scratch.alloc();
         for datum in record.data.iter() {
@@ -650,7 +650,7 @@ impl Records for Loaded {
         }
         // alloc (each list below): once a process, for the length of this call
         let mut outside = {
-            guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(image.outside.len()))
+            guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(image.outside.len())
                 .map_err(|why| format!("image outside symbols: {why}"))?, alloc)
         };
         for (name, weak) in &image.outside {
@@ -671,9 +671,9 @@ impl Records for Loaded {
             return Err("the image has thread-local statics, and the launcher has none on this instruction set yet".to_owned()); // alloc: an error
         }
         let (mut vars, mut args) = {
-            let vars = guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::<*const tls::Var>::with_capacity(image.tls.len()))
+            let vars = guard(<cap::Vec::<*const tls::Var> as blaze_own::cap::TryAlloc>::try_reserved(image.tls.len())
                 .map_err(|why| format!("image TLS descriptors: {why}"))?, alloc);
-            let args = guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(image.tls.len()))
+            let args = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(image.tls.len())
                 .map_err(|why| format!("image TLS arguments: {why}"))?, alloc);
             (vars, args)
         };

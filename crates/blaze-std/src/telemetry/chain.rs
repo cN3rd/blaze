@@ -238,7 +238,7 @@ fn walk(
     };
     // Tasks by id, for a wait's lookup.
     let mut by_id = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(cap::Vec::<u32>::with_capacity(n))
+        <cap::Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(n)
             .map_err(|cause| TelemetryError::reservation::<u32>("the chain's index", cause.into()))?,
         move |v| v.drop_with(alloc),
     );
@@ -248,7 +248,7 @@ fn walk(
     by_id.sort_unstable_by_key(|at| tasks[idx(*at)].task);
     // Waits by waiter, then start, then position: one task's waits are a run.
     let mut by_waiter = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(cap::Vec::<u32>::with_capacity(w))
+        <cap::Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(w)
             .map_err(|cause| TelemetryError::reservation::<u32>("the chain's wait index", cause.into()))?,
         move |v| v.drop_with(alloc),
     );
@@ -271,18 +271,18 @@ fn walk(
         (first, end)
     };
     let mut value = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(cap::Vec::<u64>::with_capacity(n))
+        <cap::Vec::<u64> as blaze_own::cap::TryAlloc>::try_reserved(n)
             .map_err(|cause| TelemetryError::reservation::<u64>("the chain's values", cause.into()))?,
         move |v| v.drop_with(alloc),
     );
     let mut best = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(cap::Vec::<(u64, Back)>::with_capacity(n))
+        <cap::Vec::<(u64, Back)> as blaze_own::cap::TryAlloc>::try_reserved(n)
             .map_err(|cause| TelemetryError::reservation::<(u64, Back)>("the chain's links", cause.into()))?,
         move |v| v.drop_with(alloc),
     );
     // 0: not met, 1: on the walk's stack, 2: valued.
     let mut state = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(cap::Vec::<u8>::with_capacity(n))
+        <cap::Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(n)
             .map_err(|cause| TelemetryError::reservation::<u8>("the chain's marks", cause.into()))?,
         move |v| v.drop_with(alloc),
     );
@@ -293,7 +293,7 @@ fn walk(
     }
     // The walk's stack: a task and the next of its waits to look at.
     let mut stack = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(cap::Vec::<(u32, usize, usize)>::with_capacity(n))
+        <cap::Vec::<(u32, usize, usize)> as blaze_own::cap::TryAlloc>::try_reserved(n)
             .map_err(|cause| TelemetryError::reservation::<(u32, usize, usize)>("the chain's walk", cause.into()))?,
         move |v| v.drop_with(alloc),
     );

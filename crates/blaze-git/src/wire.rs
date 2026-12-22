@@ -361,7 +361,7 @@ fn packet_error(at: usize, why: PktWhy) -> GitError {
 }
 
 fn owned_wire_text<'a>(text: &str, alloc: Alloc<'a>) -> Result<Text<'a>, GitError> {
-    let value = { Ok::<_, blaze_own::AllocFailure>(blaze_own::cap::String::from(text)) }
+    let value = { blaze_own::cap::try_to_owned(text) }
         .map_err(|why| GitError::allocation(GitFile::Wire, 0, why))?;
     Ok(Text::from_guard(guard(value, alloc)))
 }

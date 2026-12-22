@@ -420,7 +420,7 @@ impl<T> Table<T> {
     /// Creates an empty table with pre-reserved room for at least `capacity` rows.
     #[inline]
     pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        Ok(Self { rows: Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(capacity))? })
+        Ok(Self { rows: <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity)? })
     }
 
     /// Creates an empty table with pre-reserved room for at least `capacity` rows.
@@ -627,7 +627,7 @@ impl<T> Table<T> {
         lens: FieldLens<T, V>,
         alloc: Alloc<'_>,
     ) -> Result<CapVec<V>, AllocFailure> {
-        let mut out = Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(self.rows.len()))?;
+        let mut out = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.rows.len())?;
         for row in self.rows.as_slice() {
             if let Err(refused) = out.try_push(*lens.get(row), alloc) {
                 out.free(alloc);

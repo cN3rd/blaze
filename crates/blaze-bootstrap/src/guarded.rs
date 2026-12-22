@@ -87,7 +87,7 @@ impl<'a, T> Buffer<'a, T> {
 
     #[inline]
     pub(crate) fn try_with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        let vec = { Ok::<_, blaze_own::AllocFailure>(Vec::<T>::with_capacity(capacity)) }?;
+        let vec = { <Vec::<T> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }?;
         Ok(Self(vec, alloc))
     }
 

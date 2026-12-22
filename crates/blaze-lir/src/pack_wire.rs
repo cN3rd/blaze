@@ -920,7 +920,7 @@ pub fn pack_lir(view: &View<'_>, arena: Alloc<'_>) -> Result<cap::Vec<u8>> {
     let mut size = 0usize;
     let measured = encode_columns(view, &mut size)?;
     let capacity = HEADER + size + DIGEST;
-    let bytes = ({ let alloc = arena; Ok::<_, blaze_own::AllocFailure>(cap::Vec::<u8>::with_capacity(capacity)) }).map_err(blaze_own::AllocFailure::from)
+    let bytes = ({ let alloc = arena; <cap::Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }).map_err(blaze_own::AllocFailure::from)
         .map_err(Error::Allocation)?;
     let mut bytes = LinearGuard::new(bytes, move |v: cap::Vec<u8>| {
         { let alloc = arena; v.free(alloc) }

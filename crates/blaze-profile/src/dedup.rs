@@ -890,7 +890,7 @@ impl<'id> SharedCodeRegistry<'id> {
 
         // Phase 1: Pure validation & verify-once BLAKE3 digest checking (zero logical mutation).
         let mut refs = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(records.len())).map_err(blaze_own::AllocFailure::from)?,
+            <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(records.len()).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
         let mut seen = LinearGuard::new(
@@ -1006,19 +1006,19 @@ impl<'id> SharedCodeRegistry<'id> {
         }
 
         let manifest_name = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(String::from(app_name))?,
+            blaze_own::cap::try_to_owned(app_name)?,
             |s| s.drop_with(alloc),
         );
         let manifest_triple = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(String::from(target_triple))?,
+            blaze_own::cap::try_to_owned(target_triple)?,
             |s| s.drop_with(alloc),
         );
         let mut incremented_existing = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(records.len())).map_err(blaze_own::AllocFailure::from)?,
+            <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(records.len()).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
         let mut reused_slots = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(reuse_count)).map_err(blaze_own::AllocFailure::from)?,
+            <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(reuse_count).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
 
@@ -1453,11 +1453,11 @@ impl<'id> SharedCodeRegistry<'id> {
         }
 
         let name_str = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(String::from(app_name))?,
+            blaze_own::cap::try_to_owned(app_name)?,
             |s| s.drop_with(alloc),
         );
         let triple_str = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(String::from(target_triple))?,
+            blaze_own::cap::try_to_owned(target_triple)?,
             |s| s.drop_with(alloc),
         );
 
@@ -1617,7 +1617,7 @@ impl<'id> SharedCodeRegistry<'id> {
             |m| m.free(brand),
         );
         let mut dead_slots = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(record_capacity)).map_err(blaze_own::AllocFailure::from)?,
+            <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(record_capacity).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
         let mut reclaimed_bytes = 0u64;
@@ -1703,15 +1703,15 @@ impl<'id> SharedCodeRegistry<'id> {
         }
 
         let mut new_payload_slab = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(live_payload_total)).map_err(blaze_own::AllocFailure::from)?,
+            <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(live_payload_total).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
         let mut new_key_slab = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(live_key_total)).map_err(blaze_own::AllocFailure::from)?,
+            <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(live_key_total).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
         let mut new_offsets = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(live_survivor_count)).map_err(blaze_own::AllocFailure::from)?,
+            <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(live_survivor_count).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
 

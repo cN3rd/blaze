@@ -72,7 +72,7 @@ fn scratch<'f, T>(
     arena: Arena<'f>,
     capacity: usize,
 ) -> Option<LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'f>> {
-    let buffer = { let alloc = arena.alloc(); Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(capacity)) };
+    let buffer = { let alloc = arena.alloc(); <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) };
     let Ok(values) = buffer else { return None };
     Some(LinearGuard::new(values, |v| v.drop_in_bump()))
 }
@@ -312,8 +312,8 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
             let mod_count = modules_in.len();
             let item_count = items_in.len();
 
-            let modules = guarded(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(modules_in))?, erased.handle());
-            let items = guarded(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(items_in))?, erased.handle());
+            let modules = guarded(blaze_own::cap::try_to_vec(modules_in)?, erased.handle());
+            let items = guarded(blaze_own::cap::try_to_vec(items_in)?, erased.handle());
 
             let mod_edges = Adjacency::new(
                 mod_count,
@@ -326,13 +326,13 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
                 storage,
             )?;
 
-            let mut crate_mods = guarded(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(mod_count))?, erased.handle());
+            let mut crate_mods = guarded(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(mod_count)?, erased.handle());
             for (idx, m) in modules.iter().enumerate() {
                 crate_mods.push((m.crate_id, idx));
             }
             crate_mods.sort_unstable();
 
-            let mut item_id_map = guarded(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(item_count))?, erased.handle());
+            let mut item_id_map = guarded(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(item_count)?, erased.handle());
             for (idx, item) in items.iter().enumerate() {
                 item_id_map.push((item.item_id, idx));
             }
@@ -432,9 +432,9 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
             let mod_count = self.modules.len();
             let item_count = self.items.len();
 
-            let mut pulled_modules = guarded(Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(false, mod_count)))?, storage);
-            let mut pulled_items = guarded(Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(false, item_count)))?, storage);
-            let mut glob_expanded = guarded(Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(false, mod_count)))?, storage);
+            let mut pulled_modules = guarded(blaze_own::cap::try_from_elem(false, mod_count)?, storage);
+            let mut pulled_items = guarded(blaze_own::cap::try_from_elem(false, item_count)?, storage);
+            let mut glob_expanded = guarded(blaze_own::cap::try_from_elem(false, mod_count)?, storage);
             // A sparse frontier only needs space for slots it actually visits.
             let mut mod_queue = guarded(cap::Vec::new(), storage);
             let mut glob_queue = guarded(cap::Vec::new(), storage);
@@ -443,7 +443,7 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
             let mut fail_closed_macros = 0u32;
 
             // Each queue admits a slot only on its first visit, even in cyclic graphs.
-            let mut crate_expanded = guarded(Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(false, mod_count)))?, storage);
+            let mut crate_expanded = guarded(blaze_own::cap::try_from_elem(false, mod_count)?, storage);
             for (idx, m) in self.modules.iter().enumerate() {
                 if m.is_entry_file || m.has_soundness_root || m.has_foreign_implicit_impl {
                     enqueue_once(idx, &mut pulled_modules, &mut mod_queue, storage)?;
@@ -598,7 +598,7 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
             let item_count = self.items.len();
             if !self.complete {
                 // Even a conservative cone is a sorted set of item IDs.
-                let mut all = guarded(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(item_count))?, arena.alloc());
+                let mut all = guarded(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(item_count)?, arena.alloc());
                 for item in self.items.iter() {
                     all.push(item.item_id);
                 }
@@ -607,15 +607,15 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
                 let slice = arena.try_put_slice(all.as_slice())?;
                 return Ok(slice);
             }
-            let mut id_to_slot = guarded(Ok::<_, blaze_own::AllocFailure>(cap::Vec::<(u32, usize)>::with_capacity(item_count))?, arena.alloc());
+            let mut id_to_slot = guarded(<cap::Vec::<(u32, usize)> as blaze_own::cap::TryAlloc>::try_reserved(item_count)?, arena.alloc());
             for (slot, item) in self.items.iter().enumerate() {
                 id_to_slot.push((item.item_id.0, slot));
             }
             id_to_slot.sort_unstable_by_key(|&(id, _)| id);
 
             let mut visited: BTreeSet<usize, Alloc<'f>> = BTreeSet::new_in(arena.alloc());
-            let mut queue = guarded(Ok::<_, blaze_own::AllocFailure>(cap::Vec::<usize>::with_capacity(edited.len()))?, arena.alloc());
-            let mut out = guarded(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(edited.len()))?, arena.alloc());
+            let mut queue = guarded(<cap::Vec::<usize> as blaze_own::cap::TryAlloc>::try_reserved(edited.len())?, arena.alloc());
+            let mut out = guarded(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(edited.len())?, arena.alloc());
 
             for &id in edited.iter() {
                 if let Ok(pos) = id_to_slot.binary_search_by_key(&id.0, |&(k, _)| k) {
@@ -657,7 +657,7 @@ pub fn filter_planned_by_demand<'f>(
     frame: &'f impl Provide<'f, Arena<'f>>,
 ) -> Result<(&'f [Planned], u32), AllocFailure> {
     let arena = frame.provide();
-    let buffer = { let alloc = arena.alloc(); Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(planned.len()))? };
+    let buffer = { let alloc = arena.alloc(); <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(planned.len())? };
     let mut kept = guarded(buffer, arena.alloc());
     let mut skipped_heads = 0u32;
     for &task in planned.iter() {
@@ -1602,9 +1602,9 @@ impl<A: Allocator + Copy> StreamingCoordinator<A> {
         let storage = alloc;
         let erased = Erased::new(storage);
         { let alloc = erased.handle();
-            let units = guarded(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(units_in))?, erased.handle());
+            let units = guarded(blaze_own::cap::try_to_vec(units_in)?, erased.handle());
 
-            let mut id_to_slot = guarded(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(n)).map_err(blaze_own::AllocFailure::from)?, erased.handle());
+            let mut id_to_slot = guarded(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from)?, erased.handle());
             for (slot, u) in units.iter().enumerate() {
                 let Ok(index) = u32::try_from(slot) else { return Err(CycleError::InvalidGraph) };
                 id_to_slot.push((u.id.0, index));
@@ -1632,7 +1632,7 @@ impl<A: Allocator + Copy> StreamingCoordinator<A> {
             if forward.values.len() != edges_in.len() {
                 return Err(CycleError::InvalidGraph);
             }
-            let mut in_degree = guarded(Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(0usize, n)))?, erased.handle());
+            let mut in_degree = guarded(blaze_own::cap::try_from_elem(0usize, n)?, erased.handle());
             for &to in forward.values.iter() {
                 let Ok(slot) = usize::try_from(to) else { return Err(CycleError::InvalidGraph) };
                 let degree = in_degree.get_mut(slot).ok_or(CycleError::InvalidGraph)?;
@@ -1640,8 +1640,8 @@ impl<A: Allocator + Copy> StreamingCoordinator<A> {
             }
 
             // Kahn topological sort to detect cycles and compute bottom-up critical heights.
-            let mut deg_copy = guarded(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(in_degree.as_slice()))?, erased.handle());
-            let mut topo = guarded(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(n)).map_err(blaze_own::AllocFailure::from)?, erased.handle());
+            let mut deg_copy = guarded(blaze_own::cap::try_to_vec(in_degree.as_slice())?, erased.handle());
+            let mut topo = guarded(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from)?, erased.handle());
             for (idx, &deg) in deg_copy.iter().enumerate() {
                 if deg == 0 {
                     topo.push(idx);
@@ -1663,7 +1663,7 @@ impl<A: Allocator + Copy> StreamingCoordinator<A> {
                 return Err(CycleError::Cycle);
             }
 
-            let mut critical_height = guarded(Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(0u64, n)))?, erased.handle());
+            let mut critical_height = guarded(blaze_own::cap::try_from_elem(0u64, n)?, erased.handle());
             for &u in topo.iter().rev() {
                 let mut max_child = 0u64;
                 for &child in forward.row(u) {
@@ -1676,14 +1676,14 @@ impl<A: Allocator + Copy> StreamingCoordinator<A> {
             }
 
             let mut unfinished_by_stage = [0usize; 4];
-            let statuses = guarded(Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(UnitStatus::Pending, n)))?, erased.handle());
+            let statuses = guarded(blaze_own::cap::try_from_elem(UnitStatus::Pending, n)?, erased.handle());
             for u in units.iter() {
                 let si = u.stage.index();
                 let count = unfinished_by_stage.get_mut(si).ok_or(CycleError::InvalidGraph)?;
                 *count = count.saturating_add(1);
             }
 
-            let ready_heap = Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(n)).map_err(blaze_own::AllocFailure::from)?;
+            let ready_heap = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from)?;
             let mut coord = StreamingCoordinator {
                 storage,
                 units: LinearGuard::dismiss(units),
@@ -2153,13 +2153,13 @@ impl<T: Copy, A: Allocator + Copy> Adjacency<T, A> {
         let storage = alloc;
         let erased = Erased::new(storage);
         { let alloc = erased.handle();
-            let mut cursor = guarded(Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(0usize, rows)))?, erased.handle());
+            let mut cursor = guarded(blaze_own::cap::try_from_elem(0usize, rows)?, erased.handle());
             for (from, _) in edges.clone() {
                 if let Some(count) = cursor.get_mut(from) {
                     *count = count.saturating_add(1);
                 }
             }
-            let mut offsets = guarded(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(rows.saturating_add(1)))?, erased.handle());
+            let mut offsets = guarded(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(rows.saturating_add(1))?, erased.handle());
             let mut total = 0usize;
             for count in cursor.iter_mut() {
                 offsets.push(total);
@@ -2168,7 +2168,7 @@ impl<T: Copy, A: Allocator + Copy> Adjacency<T, A> {
                 *count = start;
             }
             offsets.push(total);
-            let mut values = guarded(Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(empty, total)))?, erased.handle());
+            let mut values = guarded(blaze_own::cap::try_from_elem(empty, total)?, erased.handle());
             for (from, value) in edges {
                 if let Some(pos) = cursor.get_mut(from) {
                     if let Some(dest) = values.get_mut(*pos) {

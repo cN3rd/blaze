@@ -893,7 +893,7 @@ impl ComputeCluster {
             // Mark first occurrences by sorting (digest, position), then restore wire order.
             // Reuse the submission buffer and avoid shifting a sorted set on every insert.
             if blobs.len() > 1 {
-                let indexed = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(blobs.len()))?;
+                let indexed = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(blobs.len())?;
                 let mut indexed = LinearGuard::new(indexed, |v| v.drop_with(alloc));
                 for (pos, &digest) in blobs.iter().enumerate() {
                     indexed.try_push((digest, pos), alloc).map_err(|refused| refused.why)?;
@@ -1650,9 +1650,9 @@ impl ComputeCluster {
         }
 
         let peer_id = peer.desc.peer_id;
-        let task_indices = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&[task_idx]))?, |v| v.drop_with(alloc));
+        let task_indices = LinearGuard::new(blaze_own::cap::try_to_vec(&[task_idx])?, |v| v.drop_with(alloc));
         let (phase, frame) = if missing.is_empty() {
-            let tasks = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&[task.spec]))?;
+            let tasks = blaze_own::cap::try_to_vec(&[task.spec])?;
             (SlicePhase::Running, WireFrame::TaskSliceRequest(TaskSliceRequest { slice_id, tasks }))
         } else {
             let digests = missing.clone();

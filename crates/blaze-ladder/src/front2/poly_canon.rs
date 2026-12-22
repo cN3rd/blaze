@@ -1115,7 +1115,7 @@ pub fn analyze_adt_graph<'a>(
         }
         let total_params = u32_idx(total_params);
         let mut uses = Covariant::new(
-            Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(total_params)).map_err(|_| PolyError::TableFull)?,
+            <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_params).map_err(|_| PolyError::TableFull)?,
             alloc,
         );
         uses.resize(total_params, AdtParamUse::Unused);
@@ -1750,7 +1750,7 @@ pub fn propagate_call_graph<'a, 't>(
     }
     {
         let mut usage = Covariant::new(
-            Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(u32_idx(total_params))).map_err(|_| PolyError::TableFull)?,
+            <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(u32_idx(total_params)).map_err(|_| PolyError::TableFull)?,
             alloc,
         );
         let mut by_order = Covariant::new(CapVec::with_capacity(analyses.len()), alloc);

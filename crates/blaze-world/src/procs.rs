@@ -494,7 +494,7 @@ pub fn register_macro_crates_with_probes<'u, A: core::alloc::Allocator + Copy>(
     let scratch = Erased::new(alloc);
     let cap = scratch.handle();
     let slots = { let alloc = cap;
-        Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(None::<PathPin>, lock.packages.len())))
+        blaze_own::cap::try_from_elem(None::<PathPin>, lock.packages.len())
     };
     let slots = slots.map_err(|error| ProcsError::Store {
         at: modules.to_path_buf(),

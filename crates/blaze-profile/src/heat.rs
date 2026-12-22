@@ -355,7 +355,7 @@ impl<'id> WeightedPatriciaTree<'id> {
             let handle = alloc;
             let mut scratch = LinearGuard::new(
                 { let alloc = handle;
-                    Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n([0u8; 32], selected_count)))
+                    blaze_own::cap::try_from_elem([0u8; 32], selected_count)
                         .map_err(HeatError::Allocation)?
                 },
                 |buf| buf.drop_with(handle),

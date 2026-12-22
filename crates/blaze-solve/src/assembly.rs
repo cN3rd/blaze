@@ -205,7 +205,7 @@ impl<'a> SmallTys<'a> {
             Err(SolveError::Limit(crate::error::Limit::Walk))
         } else {
             {
-                let items = Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(Ty::NONE, len))).map_err(SolveError::Allocation)?;
+                let items = blaze_own::cap::try_from_elem(Ty::NONE, len).map_err(SolveError::Allocation)?;
                 Ok(SmallTys::Heap(guard(items, alloc)))
             }
         }

@@ -720,7 +720,7 @@ pub fn next_prefix_upper_bound(prefix: &[u8], alloc: Alloc<'_>) -> Result<Option
         return Ok(None);
     };
     let bytes = prefix.get(..=index).ok_or(DbError::IntegerOverflow)?;
-    let mut out = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(bytes))?;
+    let mut out = blaze_own::cap::try_to_vec(bytes)?;
     let last = out.last_mut().ok_or(DbError::IntegerOverflow)?;
     *last = last.checked_add(1).ok_or(DbError::IntegerOverflow)?;
     Ok(Some(out))

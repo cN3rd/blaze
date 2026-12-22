@@ -127,7 +127,7 @@ impl<A: Allocator + Clone> RibbonFilter<A> {
         let erased = Erased::new(&alloc);
         let bytes = { let alloc = erased.handle();
             Self::build_in(keys, width, |len| {
-                match Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(len)) {
+                match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len) {
                     Ok(bytes) => Some(bytes),
                     Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => None,
                 }
@@ -153,7 +153,7 @@ impl<A: Allocator + Clone> RibbonFilter<A> {
         frame.push(BAND_TAG | width.bits());
         frame.resize(end, 0);
         let planes = frame.get_mut(prefix + HEADER..end)?;
-        let mut pivots = match Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0u128, slots))) {
+        let mut pivots = match blaze_own::cap::try_from_elem(0u128, slots) {
             Ok(pivots) => pivots,
             Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => return None,
         };

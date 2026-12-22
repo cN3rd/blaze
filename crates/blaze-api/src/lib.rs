@@ -1489,7 +1489,7 @@ fn finish_encoding<E>(
     alloc: Alloc<'_>,
 ) -> Result<cap::String, ApiEncodeError<E>> {
     let text = encoded.map_err(ApiEncodeError::Write)?;
-    Ok::<_, blaze_own::AllocFailure>(cap::String::from(text.as_str())).map_err(ApiEncodeError::Alloc)
+    blaze_own::cap::try_to_owned(text.as_str()).map_err(ApiEncodeError::Alloc)
 }
 
 fn encode_json<'a, T: ToValue<Alloc<'a>>>(value: &T, alloc: Alloc<'a>) -> JsonEncoding<'a> {

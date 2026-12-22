@@ -1760,7 +1760,7 @@ impl<'a> SourceTexts<'a> for OfflineTexts<'a> {
                 let Some(capacity) = dir.len().checked_add(rest.len()) else {
                     return Found::Unknown(self.unread(path, String::from("offline source path too long")));
                 };
-                let storage = { Ok::<_, blaze_own::AllocFailure>(cap::String::with_capacity(capacity)) };
+                let storage = { <cap::String as blaze_own::cap::TryAlloc>::try_reserved(capacity) };
                 let Ok(storage) = storage else {
                     return Found::Unknown(self.unread(path, String::from("cannot allocate offline source path")));
                 };

@@ -191,7 +191,7 @@ fn to_u32_offset(at: usize) -> Result<u32, ChunkSplitError> {
 
 fn fast_whole_file<'a>(end: u32, alloc: Alloc<'a>) -> Result<ChunkPlan<'a>, ChunkSplitError>
 {
-    let Ok(ranges) = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&[Range::new(0, end)])) else {
+    let Ok(ranges) = blaze_own::cap::try_to_vec(&[Range::new(0, end)]) else {
         return Err(ChunkSplitError::AllocFailed);
     };
     let chunks = guard(ranges, alloc);
@@ -212,7 +212,7 @@ fn scan_mega_file<'a>(
     // A tiny target on one large item must not reserve one range per byte.
     let est_chunks = (bytes.len() / target_chunk_bytes + usize::from(bytes.len() % target_chunk_bytes != 0))
         .clamp(1, 4096);
-    let Ok(ranges) = Ok::<_, blaze_own::AllocFailure>(Vec::<Range>::with_capacity(est_chunks)) else {
+    let Ok(ranges) = <Vec::<Range> as blaze_own::cap::TryAlloc>::try_reserved(est_chunks) else {
         return Err(ChunkSplitError::AllocFailed);
     };
     let mut chunks = guard(ranges, alloc);

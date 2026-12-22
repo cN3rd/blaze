@@ -373,7 +373,7 @@ pub fn write_entry<'b>(arena: Arena<'b>, asked: &Asked<'_>, expansion: &Expansio
     let tokens_at = align_up(end, TOKENS_ALIGN).map_err(KeptError::TokenAlignment)?;
     let total = tokens_at.checked_add(tokens.len()).ok_or(KeptError::TooLarge)?;
     {
-        let mut storage = guard(Ok::<_, blaze_own::AllocFailure>(CapVec::<u8>::with_capacity(total)).map_err(blaze_own::AllocFailure::from).map_err(KeptError::OutOfMemory)?, alloc);
+        let mut storage = guard(<CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from).map_err(KeptError::OutOfMemory)?, alloc);
         let out = &mut storage.0;
         out.extend_from_slice(&asked.count.to_le_bytes());
         out.extend_from_slice(&asked_len.to_le_bytes());

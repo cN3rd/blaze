@@ -327,7 +327,7 @@ impl<A: Allocator> RenameConflict<A> {
         name: &str,
         storage: Alloc<'_>,
     ) -> Result<(), StateError> {
-        let name = { let alloc = storage; Ok::<_, blaze_own::AllocFailure>(cap::String::from(name)) }?;
+        let name = { let alloc = storage; blaze_own::cap::try_to_owned(name) }?;
         push_item(storage, names, name)
     }
 
@@ -975,7 +975,7 @@ fn plan_text<'a>(
     text: &str,
     storage: Alloc<'a>,
 ) -> Result<LinearGuard<cap::String, impl FnOnce(cap::String) + 'a>, StateError> {
-    let name = { let alloc = storage; Ok::<_, blaze_own::AllocFailure>(cap::String::from(text)) }?;
+    let name = { let alloc = storage; blaze_own::cap::try_to_owned(text) }?;
     Ok(LinearGuard::new(name, move |s| s.drop_with(storage)))
 }
 

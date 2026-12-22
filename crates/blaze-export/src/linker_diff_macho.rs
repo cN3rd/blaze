@@ -245,7 +245,7 @@ fn sort_symbols_by(
     }
     // Pop in reverse order and sort descending so the final pops recover
     // ascending order, including original positions for equal symbols.
-    let mut rows = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(n))
+    let mut rows = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n)
         .map_err(|cause| DiffError::Allocation { field: "Mach-O symbol sort", cause: cause.into() })?;
     while let Some(symbol) = symbols.pop() {
         rows.push((symbols.len(), symbol));

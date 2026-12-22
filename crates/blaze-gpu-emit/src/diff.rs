@@ -109,7 +109,7 @@ pub fn fill_aux_matrix(kind: AuxInputKind, alloc: Alloc<'_>) -> Result<Vec<f32>,
     match kind {
         AuxInputKind::Identity { dim } => {
             let mut buf = LinearGuard::new(
-                Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0.0_f32, len))).map_err(EvalError::Allocation)?,
+                blaze_own::cap::try_from_elem(0.0_f32, len).map_err(EvalError::Allocation)?,
                 move |v: Vec<f32>| v.drop_with(alloc),
             );
             if dim != 0 {
@@ -121,9 +121,9 @@ pub fn fill_aux_matrix(kind: AuxInputKind, alloc: Alloc<'_>) -> Result<Vec<f32>,
             Ok(LinearGuard::dismiss(buf))
         }
         AuxInputKind::Uniform { bits, .. } => {
-            Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(f32::from_bits(bits), len))).map_err(EvalError::Allocation)
+            blaze_own::cap::try_from_elem(f32::from_bits(bits), len).map_err(EvalError::Allocation)
         }
-        AuxInputKind::Ones { .. } => Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(1.0_f32, len))).map_err(EvalError::Allocation),
+        AuxInputKind::Ones { .. } => blaze_own::cap::try_from_elem(1.0_f32, len).map_err(EvalError::Allocation),
     }
 }
 
@@ -203,7 +203,7 @@ impl ReverseDiffResult {
         let total_slots = max_input_slot_plus_one(&self.graph)
             .ok_or(EvalError::ProofGraphMismatch)?;
         let mut aux_bufs = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(self.aux_inputs.len())).map_err(blaze_own::AllocFailure::from).map_err(EvalError::Allocation)?,
+            <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.aux_inputs.len()).map_err(blaze_own::AllocFailure::from).map_err(EvalError::Allocation)?,
             move |v: Vec<Vec<f32>>| v.drop_with_alloc_elems(alloc),
         );
         for aux in self.aux_inputs.iter() {
@@ -214,14 +214,14 @@ impl ReverseDiffResult {
             let node = self.graph.node(self.primal_output).ok_or(EvalError::ProofGraphMismatch)?;
             let len = crate::eval::tensor_len(node.shape)
                 .ok_or(EvalError::SizeOverflow { node: self.primal_output })?;
-            Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(1.0_f32, len))).map_err(EvalError::Allocation)?
+            blaze_own::cap::try_from_elem(1.0_f32, len).map_err(EvalError::Allocation)?
         } else {
             Vec::new()
         };
 
         let unit_cotangent = LinearGuard::new(unit, move |v: Vec<f32>| v.drop_with(alloc));
         let mut all_inputs = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(Vec::<&[f32]>::from_iter(core::iter::repeat_n(&[][..], total_slots))).map_err(EvalError::Allocation)?,
+            blaze_own::cap::try_from_elem(&[][..], total_slots).map_err(EvalError::Allocation)?,
             move |v: Vec<&[f32]>| v.drop_with(alloc),
         );
         for (dst, &slice) in all_inputs.iter_mut().zip(primal_inputs.iter()) {
@@ -315,7 +315,7 @@ impl ForwardDiffResult {
         let total_slots = max_input_slot_plus_one(&self.graph)
             .ok_or(EvalError::ProofGraphMismatch)?;
         let mut aux_bufs = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(self.aux_inputs.len())).map_err(blaze_own::AllocFailure::from).map_err(EvalError::Allocation)?,
+            <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.aux_inputs.len()).map_err(blaze_own::AllocFailure::from).map_err(EvalError::Allocation)?,
             move |v: Vec<Vec<f32>>| v.drop_with_alloc_elems(alloc),
         );
         for aux in self.aux_inputs.iter() {
@@ -323,7 +323,7 @@ impl ForwardDiffResult {
         }
 
         let mut all_inputs = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(Vec::<&[f32]>::from_iter(core::iter::repeat_n(&[][..], total_slots))).map_err(EvalError::Allocation)?,
+            blaze_own::cap::try_from_elem(&[][..], total_slots).map_err(EvalError::Allocation)?,
             move |v: Vec<&[f32]>| v.drop_with(alloc),
         );
         for (dst, &slice) in all_inputs.iter_mut().zip(primal_inputs.iter()) {
@@ -888,7 +888,7 @@ pub fn differentiate_reverse(
 
     // Mark nodes reachable backwards from `output` so dead/unrelated branches are skipped.
     let mut active = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(false, num_nodes))).map_err(map_diff_allocation)?,
+        blaze_own::cap::try_from_elem(false, num_nodes).map_err(map_diff_allocation)?,
         move |v: Vec<bool>| v.drop_with(alloc),
     );
     *active.get_mut(output.index()).ok_or(DiffError::InvalidNode)? = true;
@@ -913,11 +913,11 @@ pub fn differentiate_reverse(
 
     // 1. Forward pass: clone all live primal inputs and active primal nodes.
     let mut primal_map = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(None, num_nodes))).map_err(map_diff_allocation)?,
+        blaze_own::cap::try_from_elem(None, num_nodes).map_err(map_diff_allocation)?,
         move |v: Vec<Option<ComputeNodeId>>| v.drop_with(alloc),
     );
     let mut flash_map = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(num_nodes)).map_err(blaze_own::AllocFailure::from).map_err(map_diff_allocation)?,
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(num_nodes).map_err(blaze_own::AllocFailure::from).map_err(map_diff_allocation)?,
         move |v: Vec<Option<UnrolledFlash>>| v.drop_with(alloc),
     );
     for _ in 0..num_nodes {
@@ -952,7 +952,7 @@ pub fn differentiate_reverse(
 
     // 2. Seed adjoint table in reverse topological order.
     let mut adjoints = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(num_nodes)).map_err(blaze_own::AllocFailure::from).map_err(map_diff_allocation)?,
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(num_nodes).map_err(blaze_own::AllocFailure::from).map_err(map_diff_allocation)?,
         move |v: Vec<SymVal>| v.drop_with(alloc),
     );
     for node in graph.nodes() {
@@ -1332,7 +1332,7 @@ pub fn differentiate_reverse(
 
     // 4. Materialize one gradient output per primal input and verify the resulting graph.
     let mut input_grads = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(primal_inputs.len())).map_err(blaze_own::AllocFailure::from).map_err(map_diff_allocation)?,
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(primal_inputs.len()).map_err(blaze_own::AllocFailure::from).map_err(map_diff_allocation)?,
         move |v: Vec<GradEntry>| v.drop_with(alloc),
     );
     for &(orig_id, cloned_input, primal_slot) in primal_inputs.iter() {
@@ -1394,11 +1394,11 @@ pub fn differentiate_forward(
     );
 
     let mut primal_map = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(None, num_nodes))).map_err(map_diff_allocation)?,
+        blaze_own::cap::try_from_elem(None, num_nodes).map_err(map_diff_allocation)?,
         move |v: Vec<Option<ComputeNodeId>>| v.drop_with(alloc),
     );
     let mut tangents = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(num_nodes)).map_err(blaze_own::AllocFailure::from).map_err(map_diff_allocation)?,
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(num_nodes).map_err(blaze_own::AllocFailure::from).map_err(map_diff_allocation)?,
         move |v: Vec<SymVal>| v.drop_with(alloc),
     );
     for node in graph.nodes() {
@@ -1720,7 +1720,7 @@ pub fn differentiate_forward(
     }
 
     let mut outputs = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(graph.outputs().len())).map_err(blaze_own::AllocFailure::from).map_err(map_diff_allocation)?,
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(graph.outputs().len()).map_err(blaze_own::AllocFailure::from).map_err(map_diff_allocation)?,
         move |v: Vec<ForwardOutputEntry>| v.drop_with(alloc),
     );
     for &orig_out in graph.outputs() {

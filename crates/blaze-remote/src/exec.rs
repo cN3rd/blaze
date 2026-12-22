@@ -164,7 +164,7 @@ impl PartialEq for Batch<'_> {
 impl Eq for Batch<'_> {}
 
 fn buffer<'a, T>(len: usize, alloc: Alloc<'a>) -> Result<LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a>, AllocFailure> {
-    let items = { Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(len))? };
+    let items = { <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len)? };
     Ok(LinearGuard::new(items, move |v: cap::Vec<T>| v.drop_with(alloc)))
 }
 

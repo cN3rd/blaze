@@ -509,10 +509,10 @@ impl<A: Allocator> FieldDesc<A> {
         }
         let erased = Erased::new(&alloc);
         let storage = erased.handle();
-        let name = { let alloc = storage; Ok::<_, blaze_own::AllocFailure>(CapString::from(name)) }?;
+        let name = { let alloc = storage; blaze_own::cap::try_to_owned(name) }?;
         let name = LinearGuard::new(name, move |s| s.drop_with(storage));
         let renamed_from = match renamed_from {
-            Some(old) => Some({ let alloc = storage; Ok::<_, blaze_own::AllocFailure>(CapString::from(old)) }?),
+            Some(old) => Some({ let alloc = storage; blaze_own::cap::try_to_owned(old) }?),
             None => None,
         };
         Ok(Self { id, name: LinearGuard::dismiss(name), ty, default, renamed_from, alloc })
@@ -889,7 +889,7 @@ impl<A: Allocator + Copy> SchemaDesc<A> {
             push_scratch(storage, &mut out, field)?;
         }
         let hash = compute_struct_schema_hash(name, version, out.as_slice(), alloc)?;
-        let name = { let alloc = storage; Ok::<_, blaze_own::AllocFailure>(CapString::from(name)) }?;
+        let name = { let alloc = storage; blaze_own::cap::try_to_owned(name) }?;
         Ok(Self { name, version, fields: LinearGuard::dismiss(out), hash, alloc })
     }
 
@@ -958,7 +958,7 @@ impl<A: Allocator + Copy> SchemaDesc<A> {
             push_scratch(storage, &mut out, field)?;
         }
         let hash = compute_struct_schema_hash(name, version, out.as_slice(), alloc)?;
-        let name = { let alloc = storage; Ok::<_, blaze_own::AllocFailure>(CapString::from(name)) }?;
+        let name = { let alloc = storage; blaze_own::cap::try_to_owned(name) }?;
         Ok(Self { name, version, fields: LinearGuard::dismiss(out), hash, alloc })
     }
 }

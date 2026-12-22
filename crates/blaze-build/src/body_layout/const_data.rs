@@ -94,7 +94,7 @@ impl<'g, A: Allocator + Copy> LowerCx<'_, 'g, '_, A> {
                 let args = self.body.tys().list(args)
                     .ok_or(malformed("an AIR constant with invalid arguments"))?;
                 let scratch = self.layout_cx.scratch;
-                let args_buf = { let alloc = scratch; Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(args.len())) }
+                let args_buf = { let alloc = scratch; <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(args.len()) }
                     .map_err(|cause| BuildError::AirStageB(StageBError::LayoutAllocation { ty: constant.ty, cause: blaze_own::AllocFailure::from(cause) }))?;
                 let mut ground = scratch_vec(args_buf, scratch);
                 for arg in args {

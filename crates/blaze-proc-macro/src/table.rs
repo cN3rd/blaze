@@ -903,7 +903,7 @@ pub fn open(store: &DirStore, krate: ContentId, alloc: SharedAlloc<'static>) -> 
     };
     // Keep the first insertion to one allocation per encoded part.
     let rows = { let alloc = alloc.local();
-        Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(1)).map_err(|cause| RecordError::NoRoom { base: krate, cause: cause.into() })?
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(1).map_err(|cause| RecordError::NoRoom { base: krate, cause: cause.into() })?
     };
     Ok(CrateResults {
         krate,
@@ -1032,7 +1032,7 @@ impl CrateResults {
     /// allocator; refused by name when it refuses.
     fn sized(&self, base: ContentId, len: usize) -> Result<Bytes, RecordError> {
         let bytes = { let alloc = self.alloc.local();
-            Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(len)).map_err(|cause| RecordError::NoRoom { base, cause: cause.into() })?
+            <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(len).map_err(|cause| RecordError::NoRoom { base, cause: cause.into() })?
         };
         Ok(shared_guard(bytes, self.alloc))
     }

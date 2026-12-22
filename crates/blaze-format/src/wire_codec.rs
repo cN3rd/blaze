@@ -602,7 +602,7 @@ fn encode_frame(
                 consider(Method::LzRans4, 0, &mut cand, &mut best_method, &mut best_flags, &mut best_body);
             }
             PayloadKind::Aarch64Code => {
-                let mut transformed = Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(0u8, raw.len())))?;
+                let mut transformed = blaze_own::cap::try_from_elem(0u8, raw.len())?;
                 transform_aarch64_forward(raw, transformed.as_mut_slice());
                 rans4_encode_into(transformed.as_slice(), &mut cand, alloc)?;
                 consider(
@@ -624,7 +624,7 @@ fn encode_frame(
                 );
             }
             PayloadKind::X86_64Code => {
-                let mut transformed = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(raw))?;
+                let mut transformed = blaze_own::cap::try_to_vec(raw)?;
                 transform_x86_64_forward(transformed.as_mut_slice());
                 rans4_encode_into(transformed.as_slice(), &mut cand, alloc)?;
                 consider(
@@ -1307,7 +1307,7 @@ fn encode_dict_bitpack(
     }
     let tail_start = elem_count * 4;
 
-    let mut dict = Ok::<_, blaze_own::AllocFailure>(cap::Vec::<u32>::with_capacity(elem_count)).map_err(blaze_own::AllocFailure::from)?;
+    let mut dict = <cap::Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(elem_count).map_err(blaze_own::AllocFailure::from)?;
     for chunk in raw[..tail_start].chunks_exact(4) {
         dict.try_push(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]), alloc).map_err(|r| r.why)?;
     }
@@ -1319,7 +1319,7 @@ fn encode_dict_bitpack(
     }
 
     // Encode the strictly ascending dictionary itself with FastLanes u32 delta+bit-packing.
-    let mut dict_raw = Ok::<_, blaze_own::AllocFailure>(cap::Vec::<u8>::with_capacity(dict_len.saturating_mul(4))).map_err(blaze_own::AllocFailure::from)?;
+    let mut dict_raw = <cap::Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(dict_len.saturating_mul(4)).map_err(blaze_own::AllocFailure::from)?;
     for &sym in dict.as_slice() {
         dict_raw.frame_extend(&sym.to_le_bytes(), alloc)?;
     }
@@ -1336,7 +1336,7 @@ fn encode_dict_bitpack(
     out.try_push(bit_width, alloc).map_err(|r| r.why)?;
 
     if bit_width > 0 {
-        let mut indices = Ok::<_, blaze_own::AllocFailure>(cap::Vec::<u64>::with_capacity(elem_count)).map_err(blaze_own::AllocFailure::from)?;
+        let mut indices = <cap::Vec::<u64> as blaze_own::cap::TryAlloc>::try_reserved(elem_count).map_err(blaze_own::AllocFailure::from)?;
         for (index, chunk) in raw[..tail_start].chunks_exact(4).enumerate() {
             let id = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
             let Ok(code) = dict.as_slice().binary_search(&id) else {
@@ -1417,7 +1417,7 @@ fn decode_dict_bitpack(
         what: "DictBitPack dictionary byte size overflow",
         at: 0,
     })?;
-    let mut dict_bytes = Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(dict_bytes_len)).map_err(blaze_own::AllocFailure::from)?;
+    let mut dict_bytes = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(dict_bytes_len).map_err(blaze_own::AllocFailure::from)?;
     decode_fastlanes_u32(dict_wire, dict_bytes_len, &mut dict_bytes, alloc)?;
     // The decoded length is exactly dict_len * 4. Reuse the little-endian words directly.
     let dict = dict_bytes.as_slice().as_chunks::<4>().0;
@@ -1960,8 +1960,8 @@ fn lz_rans4_encode(
     let tok_cap = input.len() / LZ_MIN_MATCH + 1;
     let extra_cap = (input.len() / 16).saturating_add(16);
     let stream = |capacity: usize, small: usize| {
-        Ok::<_, blaze_own::AllocFailure>(cap::Vec::<u8>::with_capacity(capacity))
-            .or_else(|_| Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(capacity.min(small))))
+        <cap::Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(capacity)
+            .or_else(|_| <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity.min(small)))
     };
     let mut tokens = stream(tok_cap, 4096).map_err(blaze_own::AllocFailure::from)?;
     let mut literals = stream(input.len(), 4096).map_err(blaze_own::AllocFailure::from)?;
@@ -1971,7 +1971,7 @@ fn lz_rans4_encode(
 
     let mut anchor = 0usize;
     if input.len() >= LZ_MIN_MATCH {
-        let mut table = Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(u32::MAX, LZ_HASH_SIZE)))?;
+        let mut table = blaze_own::cap::try_from_elem(u32::MAX, LZ_HASH_SIZE)?;
         let tbl = table.as_mut_slice();
 
         let mut pos = 0usize;

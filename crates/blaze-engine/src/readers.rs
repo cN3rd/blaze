@@ -227,7 +227,7 @@ impl Drop for EdgeRun<'_> {
 
 impl<'a> EdgeRun<'a> {
     fn new(limit: usize, alloc: SharedAlloc<'a>) -> Result<Self, ReaderIndexOverflow> {
-        let pages = { let alloc = alloc.local(); Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(edge_pages(limit))) }.map_err(blaze_own::AllocFailure::from)?;
+        let pages = { let alloc = alloc.local(); <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(edge_pages(limit)) }.map_err(blaze_own::AllocFailure::from)?;
         Ok(Self { alloc, pages, len: 0, limit })
     }
 
@@ -804,8 +804,8 @@ fn merge_compact_edits<'a>(
     let names_len = count_merged_names(n1, n2);
     name_index(names_len.saturating_sub(1))?;
     let mut names = try_guarded_column(names_len, alloc.local())?;
-    let mut n1_map = guard_column({ let alloc = scratch; Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0u32, n1.len()))) }?, scratch);
-    let mut n2_map = guard_column({ let alloc = scratch; Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0u32, n2.len()))) }?, scratch);
+    let mut n1_map = guard_column({ let alloc = scratch; blaze_own::cap::try_from_elem(0u32, n1.len()) }?, scratch);
+    let mut n2_map = guard_column({ let alloc = scratch; blaze_own::cap::try_from_elem(0u32, n2.len()) }?, scratch);
     let (mut i, mut j) = (0usize, 0usize);
     while let (Some(&a), Some(&b)) = (n1.get(i), n2.get(j)) {
         let idx = name_index(names.len())?;
@@ -859,8 +859,8 @@ fn merge_compact_edits<'a>(
     let cells_len = count_merged_cells(c1, c2, &n1_map, &n2_map)?;
     cell_index(cells_len.saturating_sub(1))?;
     let mut cells = try_guarded_column(cells_len, alloc.local())?;
-    let mut c1_map = guard_column({ let alloc = scratch; Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0u32, c1.len()))) }?, scratch);
-    let mut c2_map = guard_column({ let alloc = scratch; Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0u32, c2.len()))) }?, scratch);
+    let mut c1_map = guard_column({ let alloc = scratch; blaze_own::cap::try_from_elem(0u32, c1.len()) }?, scratch);
+    let mut c2_map = guard_column({ let alloc = scratch; blaze_own::cap::try_from_elem(0u32, c2.len()) }?, scratch);
     let (mut i, mut j) = (0usize, 0usize);
     while let (Some(&ca), Some(&cb)) = (c1.get(i), c2.get(j)) {
         let oa = rank_of(&n1_map, ca.of)?;
@@ -1304,7 +1304,7 @@ impl<'a> Paired<'a> {
         // outputs (`sorted_names`, `sorted_cells`) before transient rank/order tables so LIFO
         // uncarving reclaims transient buffers cleanly even when `tmp == alloc`.
         let mut sorted_names = try_guarded_column(names.len(), alloc.local())?;
-        let mut name_rank = guard_column({ let alloc = tmp; Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0u32, names.len()))) }?, tmp);
+        let mut name_rank = guard_column({ let alloc = tmp; blaze_own::cap::try_from_elem(0u32, names.len()) }?, tmp);
         let mut name_order = try_guarded_column::<u32>(names.len(), tmp)?;
         for i in 0..names.len() {
             { let alloc = tmp; name_order.push(name_index(i)?) };
@@ -1330,7 +1330,7 @@ impl<'a> Paired<'a> {
             cc.of = rank_of(&name_rank, cc.of)?;
         }
         let mut sorted_cells = try_guarded_column(cells.len(), alloc.local())?;
-        let mut cell_rank = guard_column({ let alloc = tmp; Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0u32, cells.len()))) }?, tmp);
+        let mut cell_rank = guard_column({ let alloc = tmp; blaze_own::cap::try_from_elem(0u32, cells.len()) }?, tmp);
         let mut cell_order = try_guarded_column::<u32>(cells.len(), tmp)?;
         for i in 0..cells.len() {
             { let alloc = tmp; cell_order.push(cell_index(i)?) };

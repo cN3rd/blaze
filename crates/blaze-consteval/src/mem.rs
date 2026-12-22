@@ -881,7 +881,7 @@ impl<A: Allocator + Clone> Memory<A> {
         let start = if relocs.windows(2).all(|pair| matches!(pair, [a, b] if a.0 <= b.0)) {
             self.fill_data(id, bytes, relocs, None)?
         } else {
-            let mut sorted = { let alloc = self.alloc.handle(); Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(relocs)) }
+            let mut sorted = { let alloc = self.alloc.handle(); blaze_own::cap::try_to_vec(relocs) }
                 .map_err(|error| memory_failure(error, self.limit))?;
             sorted.sort_unstable_by_key(|&(at, _)| at);
             let result = self.fill_data(id, bytes, &sorted, None);

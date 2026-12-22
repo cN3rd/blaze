@@ -42,7 +42,7 @@ impl<'a, T> Payload<'a, T> {
     where
         T: Clone,
     {
-        let data = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(items))? };
+        let data = { blaze_own::cap::try_to_vec(items)? };
         Ok(Self::seal(data, alloc))
     }
 

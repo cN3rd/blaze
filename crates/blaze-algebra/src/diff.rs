@@ -571,7 +571,7 @@ pub fn grad<A: Allocator + Copy>(
 ) -> Result<cap::Vec<ExprId>, AlgebraError> {
     g.node(root)?;
     let limit = crate::table_limit::<ExprId>(vars.len())?;
-    let mut out = Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(vars.len().min(crate::INITIAL_CAPACITY)))
+    let mut out = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(vars.len().min(crate::INITIAL_CAPACITY))
         .map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
     for &v in vars {
         out.try_push(diff(g, root, v)?, alloc).map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
@@ -848,7 +848,7 @@ pub fn jacobian<A: Allocator + Copy>(
     let cells = outputs.len().checked_mul(vars.len())
         .filter(|&count| count <= limit)
         .ok_or(AlgebraError::SaturationBoundHit { limit })?;
-    let mut out = Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(cells.min(crate::INITIAL_CAPACITY)))
+    let mut out = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cells.min(crate::INITIAL_CAPACITY))
         .map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
     if cells != 0 {
         for &f in outputs {

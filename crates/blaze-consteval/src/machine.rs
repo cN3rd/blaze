@@ -4440,8 +4440,8 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let alloc = self.alloc;
         {
             // Interning a grounded type can move the list storage.
-            let substitutions = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(type_list(self.ground.view(), args)
-                .ok_or(malformed("invalid function code hash substitutions"))?))?;
+            let substitutions = blaze_own::cap::try_to_vec(type_list(self.ground.view(), args)
+                .ok_or(malformed("invalid function code hash substitutions"))?)?;
             let substitutions = LinearGuard::new(substitutions, move |v| v.drop_with(alloc));
             let mut signature = scratch_vec(alloc);
             for &ty in params.iter().chain(captures).chain(core::iter::once(&output)) {

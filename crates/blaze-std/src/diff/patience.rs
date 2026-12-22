@@ -211,7 +211,7 @@ fn unique_lis_anchors<T: Eq + Hash, A: Allocator + Copy>(
     let mut tails = LinearGuard::new(cap::Vec::<usize>::new(), move |v| v.drop_with(alloc));
     tails.try_reserve(k).map_err(blaze_own::AllocFailure::from).map_err(DiffError::Alloc)?;
     let mut prev = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(usize::MAX, k))).map_err(DiffError::Alloc)?,
+        blaze_own::cap::try_from_elem(usize::MAX, k).map_err(DiffError::Alloc)?,
         move |v| v.drop_with(alloc),
     );
 
@@ -243,7 +243,7 @@ fn unique_lis_anchors<T: Eq + Hash, A: Allocator + Copy>(
     }
 
     let mut lis = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(tails.len())).map_err(blaze_own::AllocFailure::from).map_err(DiffError::Alloc)?,
+        <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(tails.len()).map_err(blaze_own::AllocFailure::from).map_err(DiffError::Alloc)?,
         move |v| v.drop_with(alloc),
     );
     let mut cur = tails.last().copied().unwrap_or(usize::MAX);

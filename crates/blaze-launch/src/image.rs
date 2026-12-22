@@ -890,7 +890,7 @@ impl<'c> Layer<'_, '_, 'c> {
 
     fn statics<'r>(&mut self, records: &Records<'r>) -> Result<(), ImageError<'r>> {
         let defs = self.input.statics;
-        let reserved = { Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(defs.len())) };
+        let reserved = { <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(defs.len()) };
         let Ok(statics) = reserved else {
             return Err(ImageError::Count { what: "statics", count: wide(defs.len()) });
         };

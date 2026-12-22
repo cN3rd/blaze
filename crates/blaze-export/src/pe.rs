@@ -2598,7 +2598,7 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     // Group external imports deterministically by `(dll_name, sym_name)` and compute each
     // import's flat IAT slot index inside `.idata`.
     let mut grouped_imports = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<(&str, &str, usize)>::with_capacity(laid.imports.len()))
+        <Vec::<(&str, &str, usize)> as blaze_own::cap::TryAlloc>::try_reserved(laid.imports.len())
             .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?,
         move |v| v.drop_with(alloc),
     );
@@ -2614,17 +2614,17 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     });
 
     let mut flat_syms = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<PeImportSymbol<'_>>::with_capacity(grouped_imports.len()))
+        <Vec::<PeImportSymbol<'_>> as blaze_own::cap::TryAlloc>::try_reserved(grouped_imports.len())
             .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?,
         move |v| v.drop_with(alloc),
     );
     let mut dll_ranges = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<(&str, usize, usize)>::with_capacity(grouped_imports.len()))
+        <Vec::<(&str, usize, usize)> as blaze_own::cap::TryAlloc>::try_reserved(grouped_imports.len())
             .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?,
         move |v| v.drop_with(alloc),
     );
     let mut import_slot_idx = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<usize>::from_iter(core::iter::repeat_n(0usize, laid.imports.len())))
+        blaze_own::cap::try_from_elem(0usize, laid.imports.len())
             .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause)))?,
         move |v| v.drop_with(alloc),
     );
@@ -2662,7 +2662,7 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     }
     // Build sorted `.pdata`/`.xdata` unwind entries for every non-folded placed function.
     let mut unwind_entries = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<PeUnwindEntry>::with_capacity(laid.placed.len()))
+        <Vec::<PeUnwindEntry> as blaze_own::cap::TryAlloc>::try_reserved(laid.placed.len())
             .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?,
         move |v| v.drop_with(alloc),
     );
@@ -2710,17 +2710,17 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     let has_unwind = !unwind_entries.is_empty();
 
     let mut rdata_buf = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(laid.konst.as_slice()))
+        blaze_own::cap::try_to_vec(laid.konst.as_slice())
             .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause)))?,
         move |v| v.drop_with(alloc),
     );
     let mut data_buf = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(laid.data.as_slice()))
+        blaze_own::cap::try_to_vec(laid.data.as_slice())
             .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause)))?,
         move |v| v.drop_with(alloc),
     );
     let mut relocs = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<PeBaseReloc>::with_capacity(laid.fixups.len()))
+        <Vec::<PeBaseReloc> as blaze_own::cap::TryAlloc>::try_reserved(laid.fixups.len())
             .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?,
         move |v| v.drop_with(alloc),
     );
@@ -2772,7 +2772,7 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
 
     // Prepare sorted DLL exports (`.edata`) if emitting a DLL with exports.
     let mut sorted_exports = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<PeExportSymbol<'_>>::with_capacity(exports.len()))
+        <Vec::<PeExportSymbol<'_>> as blaze_own::cap::TryAlloc>::try_reserved(exports.len())
             .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?,
         move |v| v.drop_with(alloc),
     );
@@ -2951,7 +2951,7 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     if has_idata {
         let idata_rva = next_rva;
         let mut pe_import_dlls = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(Vec::<PeImportDll<'_>>::with_capacity(dll_ranges.len()))
+            <Vec::<PeImportDll<'_>> as blaze_own::cap::TryAlloc>::try_reserved(dll_ranges.len())
                 .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?,
             move |v| v.drop_with(alloc),
         );

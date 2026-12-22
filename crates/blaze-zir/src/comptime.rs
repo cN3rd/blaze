@@ -736,7 +736,7 @@ pub fn extract_explicit_impl_items<'a>(
     }
     // An item belongs to a loop iff a loop starting no later than the item
     // reaches its end. Prefix maxima cover nested and unordered loop ranges.
-    let Ok(storage) = Ok::<_, blaze_own::AllocFailure>(CapVec::<RangeU32>::with_capacity(for_blocks.len())) else {
+    let Ok(storage) = <CapVec::<RangeU32> as blaze_own::cap::TryAlloc>::try_reserved(for_blocks.len()) else {
         return CapVec::new();
     };
     let mut ranges = crate::scratch::guard(storage, alloc);

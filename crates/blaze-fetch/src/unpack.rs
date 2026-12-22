@@ -360,7 +360,7 @@ pub(crate) fn verified_record_in<'a, S: Sink>(
         return Err(UnpackError::Outside { path: Cut::of(name.as_bytes()) });
     }
     let mut top = LinearGuard::new(
-        { Ok::<_, blaze_own::AllocFailure>(CapString::with_capacity(capacity)) }.map_err(blaze_own::AllocFailure::from).map_err(UnpackError::Alloc)?,
+        { <CapString as blaze_own::cap::TryAlloc>::try_reserved(capacity) }.map_err(blaze_own::AllocFailure::from).map_err(UnpackError::Alloc)?,
         move |s: CapString| s.drop_with(alloc),
     );
     Ok::<_, blaze_own::AllocFailure>(top.push_str(name)).map_err(UnpackError::Alloc)?;

@@ -227,7 +227,7 @@ pub fn verify_stuttering_simulation(
         .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
     edges.as_mut_slice().sort_unstable();
     let mut seen = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CompactVec::from_iter(core::iter::repeat_n(false, n_spec)))
+        blaze_own::cap::try_from_elem(false, n_spec)
             .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?,
         move |v: CompactVec<bool>| v.drop_with(alloc),
     );
@@ -236,7 +236,7 @@ pub fn verify_stuttering_simulation(
         move |v: CompactVec<StateId>| v.drop_with(alloc),
     );
     let mut nodes = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CompactVec::from_iter(core::iter::repeat_n(RankNode::default(), n_impl)))
+        blaze_own::cap::try_from_elem(RankNode::default(), n_impl)
             .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?,
         move |v: CompactVec<RankNode>| v.drop_with(alloc),
     );

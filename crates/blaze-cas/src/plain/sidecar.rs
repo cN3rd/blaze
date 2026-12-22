@@ -203,7 +203,7 @@ impl SidecarBuilder {
 
     fn build_from_run(run: &[u8], digest: &ContentId, flags: u32) -> SidecarRecord {
         let count = run.len() / ENTRY;
-        let keys = { let alloc = SIDECAR_OWNER.handle(); Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(count)) };
+        let keys = { let alloc = SIDECAR_OWNER.handle(); <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(count) };
         let Ok(keys) = keys else {
             return SidecarRecord::new();
         };
@@ -223,7 +223,7 @@ impl SidecarBuilder {
     ) -> SidecarRecord {
         if !Self::supports(count, width) { return SidecarRecord::new(); }
         // A representable filter can still exceed the allocator's budget.
-        let keys = { let alloc = SIDECAR_OWNER.handle(); Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(count)) };
+        let keys = { let alloc = SIDECAR_OWNER.handle(); <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(count) };
         let Ok(keys) = keys else {
             return SidecarRecord::new();
         };
@@ -290,7 +290,7 @@ impl SidecarBuilder {
                 .checked_add(repgm.len())?;
             let capacity = raw_len.checked_add(ALIGN - 1)? & !(ALIGN - 1);
             { let alloc = SIDECAR_OWNER.handle();
-                let mut record = match Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(capacity)) {
+                let mut record = match <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) {
                     Ok(record) => record,
                     Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => {
                         return None;

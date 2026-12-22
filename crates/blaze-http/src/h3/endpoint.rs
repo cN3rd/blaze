@@ -743,7 +743,7 @@ impl<'a> Endpoint<'a> {
         let (seed, now) = handshake(shared, to, step)?;
         let (config, pin_check) = client.connection()?;
         { let alloc = shared.local();
-            let server_name = Ok::<_, blaze_own::AllocFailure>(cap::String::from(name))
+            let server_name = blaze_own::cap::try_to_owned(name)
                 .map_err(|why| error(shared, Some(to), step, format_args!("cannot store server name: {why:?}")))?;
             let ticket = client.tickets.take(name);
             let (handle, quic) = self.quic

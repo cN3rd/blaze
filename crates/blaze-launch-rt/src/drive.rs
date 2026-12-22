@@ -706,7 +706,7 @@ impl Driver {
             return Err(refuse(format!("its entry is slot {}, which is not declared", image.entry.0)));
         };
         // alloc: the addresses of the program's initializer statics, once a process
-        let addresses = Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(image.inits.len()))
+        let addresses = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(image.inits.len())
             .map_err(|why| refuse(format!("initializer addresses: {why}")))?;
         let mut inits = crate::guarded::guard(addresses, alloc);
         for number in &image.inits {

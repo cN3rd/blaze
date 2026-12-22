@@ -801,13 +801,13 @@ impl<'id> CodeDb<'id> {
 
         let scratch = *alloc.alloc();
         let mut visited = LinearGuard::new(
-            { let alloc = scratch; Ok::<_, blaze_own::AllocFailure>(CompactVec::from_iter(core::iter::repeat_n(false, self.items.len()))) }
+            { let alloc = scratch; blaze_own::cap::try_from_elem(false, self.items.len()) }
                 .map_err(|_| CodeDbError::AllocFailure)?,
             move |v: CompactVec<bool>| v.drop_with(scratch),
         );
         // Index incoming edges once. Each newly visited caller also acts as a queue entry.
         let mut incoming = LinearGuard::new(
-            { let alloc = scratch; Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(self.call_edges.as_slice())) }
+            { let alloc = scratch; blaze_own::cap::try_to_vec(self.call_edges.as_slice()) }
                 .map_err(|_| CodeDbError::AllocFailure)?,
             move |v: CompactVec<CallEdge>| v.drop_with(scratch),
         );

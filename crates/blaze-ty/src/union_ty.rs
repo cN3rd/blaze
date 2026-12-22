@@ -1135,7 +1135,7 @@ impl<'a> UnionTy<'a> {
     /// Computes the optimal local-tag layout from a slice of [`MemberLayout`] descriptors (order
     /// independent). Rejects missing or conflicting descriptors and invalid layout arithmetic.
     pub fn compute_layout(&self, layouts: &[MemberLayout]) -> Result<UnionLayout, UnionLayoutError> {
-        let copy = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(layouts)) }
+        let copy = { blaze_own::cap::try_to_vec(layouts) }
             .map_err(UnionLayoutError::AllocationRefused)?;
         let mut ordered = guard(copy, self.alloc);
         ordered.0.sort_unstable_by_key(|l| l.key);
@@ -1753,7 +1753,7 @@ use super::{
     fn tags_use_every_u16_value_once_after_deduplication() -> Result<(), UnionError> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut cx = TyCx::new_in(alloc);
-        let mut storage = guard({ Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(65_538)) }.map_err(blaze_own::AllocFailure::from)?, alloc);
+        let mut storage = guard({ <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(65_538) }.map_err(blaze_own::AllocFailure::from)?, alloc);
         let raw = &mut storage.0;
         for id in 0..65_536u32 {
             ({ raw.try_push(cx.tys.adt(Def(id), List::EMPTY), alloc) })?;

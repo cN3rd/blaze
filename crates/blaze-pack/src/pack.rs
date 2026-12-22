@@ -790,7 +790,7 @@ impl<'a, S: Sink> Builder<'a, S> {
         self.index.rows.sort_unstable_by_key(|row| path_bytes_at(paths, row.path_at, row.path_len));
         let alloc = self.index.alloc;
         let tree_digest = {
-            let mut entries = Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(self.index.rows.len())).map_err(blaze_own::AllocFailure::from)
+            let mut entries = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.index.rows.len()).map_err(blaze_own::AllocFailure::from)
                 .map_err(PackRefused::Alloc)?;
             for row in self.index.rows.iter() {
                 let path = path_at_len(&self.index.paths, row.path_at, row.path_len)?;

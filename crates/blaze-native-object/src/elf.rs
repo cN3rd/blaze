@@ -215,7 +215,7 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
     let table_end = shoff.checked_add(table_len).filter(|&end| end <= bytes.len())
         .ok_or(ReadError::Truncated { at: at32(shoff) })?;
 
-    let mut headers = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<Shdr>::with_capacity(shnum)).map_err(blaze_own::AllocFailure::from).map_err(ReadError::Alloc)?, move |v| v.drop_with(alloc));
+    let mut headers = LinearGuard::new(<Vec::<Shdr> as blaze_own::cap::TryAlloc>::try_reserved(shnum).map_err(blaze_own::AllocFailure::from).map_err(ReadError::Alloc)?, move |v| v.drop_with(alloc));
     push(&mut headers, first, alloc)?;
     for n in 1..shnum {
         let at = shoff + n * SHDR_LEN;
@@ -236,7 +236,7 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
     let names = Names::new(contents(bytes, &names_header)?, 0);
 
     let mut object = LinearGuard::new(Object {
-        sections: Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(shnum)).map_err(blaze_own::AllocFailure::from).map_err(ReadError::Alloc)?,
+        sections: <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(shnum).map_err(blaze_own::AllocFailure::from).map_err(ReadError::Alloc)?,
         symbols: Vec::new(),
         relocs: Vec::new(),
         unwind: Vec::new(),

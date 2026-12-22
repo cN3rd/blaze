@@ -231,13 +231,13 @@ pub(crate) fn incoming<'a>(
         return Err(SimplifyError::Refused { inst: 0, what: "incoming edge offsets exceed allocation range" });
     }
     let mut starts = crate::guard_vec(
-        ({ Ok::<_, blaze_own::AllocFailure>(blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0u32, offsets))) })
+        ({ blaze_own::cap::try_from_elem(0u32, offsets) })
             .map_err(|cause| SimplifyError::allocation(0, "incoming edge offsets", cause))?,
         alloc,
     );
     let mut args = super::scratch_vec(0, alloc);
     let mut targets_only = crate::guard_vec(
-        ({ Ok::<_, blaze_own::AllocFailure>(blaze_own::cap::Vec::from_iter(core::iter::repeat_n(true, blocks))) })
+        ({ blaze_own::cap::try_from_elem(true, blocks) })
             .map_err(|cause| SimplifyError::allocation(0, "incoming edge kinds", cause))?,
         alloc,
     );

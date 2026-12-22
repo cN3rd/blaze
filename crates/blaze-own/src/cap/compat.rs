@@ -260,3 +260,47 @@ impl StringCompat for String {
         self.clone()
     }
 }
+
+/// Fallible construction where the arena collections refused rather than aborted: an input-size
+/// boundary keeps refusing a size the heap cannot give (see the module).
+pub trait TryAlloc: Sized {
+    /// Empty, with room for `capacity` elements (bytes, for a string) reserved exactly.
+    fn try_reserved(capacity: usize) -> Result<Self, AllocFailure>;
+}
+
+impl<T> TryAlloc for Vec<T> {
+    fn try_reserved(capacity: usize) -> Result<Self, AllocFailure> {
+        let mut vec = Vec::new();
+        vec.try_reserve_exact(capacity).map_err(|failure| refused::<T>(failure, capacity))?;
+        Ok(vec)
+    }
+}
+
+impl TryAlloc for String {
+    fn try_reserved(capacity: usize) -> Result<Self, AllocFailure> {
+        let mut text = String::new();
+        text.try_reserve_exact(capacity).map_err(|failure| refused::<u8>(failure, capacity))?;
+        Ok(text)
+    }
+}
+
+/// `count` clones of `value`, or the refusal of their room.
+pub fn try_from_elem<T: Clone>(value: T, count: usize) -> Result<Vec<T>, AllocFailure> {
+    let mut vec = <Vec<T> as TryAlloc>::try_reserved(count)?;
+    vec.resize(count, value);
+    Ok(vec)
+}
+
+/// `items` copied into a new vector, or the refusal of its room.
+pub fn try_to_vec<T: Clone>(items: &[T]) -> Result<Vec<T>, AllocFailure> {
+    let mut vec = <Vec<T> as TryAlloc>::try_reserved(items.len())?;
+    vec.extend_from_slice(items);
+    Ok(vec)
+}
+
+/// `text` copied into a new string, or the refusal of its room.
+pub fn try_to_owned(text: &str) -> Result<String, AllocFailure> {
+    let mut owned = <String as TryAlloc>::try_reserved(text.len())?;
+    owned.push_str(text);
+    Ok(owned)
+}

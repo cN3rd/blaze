@@ -944,11 +944,11 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         }
         let params = u32::from_usize(typed.body.params.len()).ok_or(malformed("too many parameters"))?;
         let alloc = self.alloc;
-        let addressed = { Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(false, typed.body.pats.len()))) }?;
+        let addressed = { blaze_own::cap::try_from_elem(false, typed.body.pats.len()) }?;
         let mut addressed = LinearGuard::new(addressed, move |v| v.drop_with(alloc));
         // Grounding can move the table. Keep one snapshot across all restarts.
         let args = type_list(self.ground.view(), args).ok_or(malformed("arguments past the ground table"))?;
-        let args = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(args)) }?;
+        let args = { blaze_own::cap::try_to_vec(args) }?;
         let args = LinearGuard::new(args, move |v| v.drop_with(alloc));
         let code = loop {
             let mut code = Code {
@@ -990,9 +990,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 #[cfg(test)]
                 compiles: 1,
             };
-            let homes = { Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(Home::None, typed.body.pats.len()))) }?;
+            let homes = { blaze_own::cap::try_from_elem(Home::None, typed.body.pats.len()) }?;
             let mut homes = LinearGuard::new(homes, move |v| v.drop_with(alloc));
-            let promotion = { Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(false, typed.body.exprs.len()))) }?;
+            let promotion = { blaze_own::cap::try_from_elem(false, typed.body.exprs.len()) }?;
             let mut promotion = LinearGuard::new(promotion, move |v| v.drop_with(alloc));
             let mut tys = scratch_vec::<u32>(alloc);
             let mut or_canon = scratch_vec::<PatId>(alloc);
@@ -1665,7 +1665,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             .record_names(schema)
             .or_else(|| cc.typed.types.record_names(schema))
             .ok_or(malformed("a structural record schema missing its field names"))?;
-        Ok({ let alloc = self.alloc; Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(names)) }?)
+        Ok({ let alloc = self.alloc; blaze_own::cap::try_to_vec(names) }?)
     }
 
     fn record_field_index_c(&self, cc: &Cc<'w, '_>, schema: RecordSchema, name: Name) -> R<'a, u32> {
@@ -1743,9 +1743,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let view = self.ground.view();
         let src = type_list(view, src_l).ok_or(malformed("a source union's members past the ground table"))?;
         let dst = type_list(view, dst_l).ok_or(malformed("a target union's members past the ground table"))?;
-        let src_members = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(src)) }?;
+        let src_members = { blaze_own::cap::try_to_vec(src) }?;
         let src_members = LinearGuard::new(src_members, move |v| v.drop_with(alloc));
-        let dst_members = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(dst)) }?;
+        let dst_members = { blaze_own::cap::try_to_vec(dst) }?;
         let dst_members = LinearGuard::new(dst_members, move |v| v.drop_with(alloc));
         if let [only] = src_members.as_slice() {
             let Some(j_idx) = dst_members.iter().position(|dm| dm == only) else {
@@ -2251,7 +2251,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             // The pool reserves u32::MAX, so every slot must be filled exactly once.
             let vacant = ConstValId::from_raw(u32::MAX);
             let alloc = self.alloc;
-            let ids = { Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(vacant, parts.len()))) }?;
+            let ids = { blaze_own::cap::try_from_elem(vacant, parts.len()) }?;
             let mut ids = LinearGuard::new(ids, move |v| v.drop_with(alloc));
             // Scatter from the original registers, so named fields can occur in
             // any order without reordering stores. Only scalar fields read the list.
@@ -3515,7 +3515,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     let all = type_list(self.ground.view(), sig).ok_or(malformed("a list past the ground table"))?;
                     let (_, ins) = all.split_last().ok_or(malformed("a fn pointer type without its output"))?;
                     let alloc = self.alloc;
-                    let inputs = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(ins)) }?;
+                    let inputs = { blaze_own::cap::try_to_vec(ins) }?;
                     let inputs = LinearGuard::new(inputs, move |v| v.drop_with(alloc));
                     let list = self.ground.intern_list(inputs.as_slice()).map_err(super::ground_failure)?;
                     let tuple = self.ground.intern(PNode::Tuple(list)).map_err(super::ground_failure)?;

@@ -1223,8 +1223,8 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         // insert cannot release the nested buffer on its own.
         self.buffers.0.files.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(output_allocation_error)?;
         // The path allocation may fail or unwind before the table owns the data.
-        let data = guard(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(capacity)).map_err(blaze_own::AllocFailure::from).map_err(output_allocation_error)?, alloc);
-        let path = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&self.work.0.scratch)).map_err(output_allocation_error)?;
+        let data = guard(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(output_allocation_error)?, alloc);
+        let path = blaze_own::cap::try_to_vec(&self.work.0.scratch).map_err(output_allocation_error)?;
         let (data, _) = LinearGuard::dismiss(data);
         self.buffers.0.files.insert_shift(pos, OutFile { path, data, dir }, alloc);
         Ok(pos)

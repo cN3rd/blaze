@@ -1030,7 +1030,7 @@ impl QuantizedWeightTable {
         {
             return Err(TtsError::InvalidVocoderConfig);
         }
-        let out = Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(count)).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
+        let out = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
         let mut out = LinearGuard::new(out, |v| v.drop_with(alloc));
         match desc.quant {
             QuantFormat::Int8PerChannel => {
@@ -1859,7 +1859,7 @@ pub fn extract_acoustic_features(
     }
     let mut feats = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
     feats.try_reserve_exact(frames.len() * VOCODER_IN_CHANNELS).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
-    let f0s = Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(frames.len())).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
+    let f0s = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(frames.len()).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
     let mut f0s = LinearGuard::new(f0s, |v| v.drop_with(alloc));
     for frame in frames {
         let frame = frame.bounded();
@@ -1893,7 +1893,7 @@ fn project_vocoder_heads(
     let mut log_mag = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
     harm_amps.try_reserve_exact(layout.harmonic_len).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
     log_mag.try_reserve_exact(layout.spectral_len).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
-    let phase = Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(layout.spectral_len)).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
+    let phase = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(layout.spectral_len).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
     let mut phase = LinearGuard::new(phase, |v| v.drop_with(alloc));
 
     for row in hidden.chunks_exact(hid_c) {
@@ -2366,5 +2366,5 @@ pub fn run_vocoder_cpu_reference(
 }
 
 fn alloc_zero_f32(len: usize, alloc: Alloc<'_>) -> Result<CompactVec<f32>, TtsError> {
-    Ok::<_, blaze_own::AllocFailure>(CompactVec::from_iter(core::iter::repeat_n(0.0_f32, len))).map_err(TtsError::Allocation)
+    blaze_own::cap::try_from_elem(0.0_f32, len).map_err(TtsError::Allocation)
 }

@@ -230,7 +230,7 @@ fn scratch_capacity<'a, T>(capacity: usize, alloc: Alloc<'a>) -> Scratch<'a, T> 
 }
 
 fn try_scratch_capacity<'a, T>(capacity: usize, alloc: Alloc<'a>) -> Result<Scratch<'a, T>, blaze_own::AllocFailure> {
-    Ok(Scratch { values: Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(capacity))?, alloc })
+    Ok(Scratch { values: <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity)?, alloc })
 }
 
 impl<'a, T> Scratch<'a, T> {

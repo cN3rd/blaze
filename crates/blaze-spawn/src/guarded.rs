@@ -86,7 +86,7 @@ impl<'a, T> GuardedVec<'a, T> {
     /// Reserve at most 1 MiB up front. Grow beyond that only as elements arrive.
     pub fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
         let limit = (1usize << 20) / core::mem::size_of::<T>().max(1);
-        Ok(Self(guard(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(capacity.min(limit)))?, alloc)))
+        Ok(Self(guard(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity.min(limit))?, alloc)))
     }
 
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
@@ -193,7 +193,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
 impl<'a, T: Clone> GuardedVec<'a, T> {
     pub fn try_from_slice(values: &[T], alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        Ok(Self(guard(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(values))?, alloc)))
+        Ok(Self(guard(blaze_own::cap::try_to_vec(values)?, alloc)))
     }
 
     pub(crate) fn from_slice(values: &[T], alloc: Alloc<'a>) -> Self {
@@ -205,7 +205,7 @@ impl<'a, T: Clone> GuardedVec<'a, T> {
     }
 
     pub fn from_elem(value: T, len: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        Ok(Self(guard(Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(value, len)))?, alloc)))
+        Ok(Self(guard(blaze_own::cap::try_from_elem(value, len)?, alloc)))
     }
 
     pub fn try_extend_from_slice(&mut self, values: &[T]) -> Result<(), AllocFailure> {
@@ -289,7 +289,7 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn try_from_str(text: &str, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        Ok(Self(guard(Ok::<_, blaze_own::AllocFailure>(String::from(text))?, alloc)))
+        Ok(Self(guard(blaze_own::cap::try_to_owned(text)?, alloc)))
     }
 
     pub(crate) fn from_str(text: &str, alloc: Alloc<'a>) -> Self {

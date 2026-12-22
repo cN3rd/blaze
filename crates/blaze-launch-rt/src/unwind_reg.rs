@@ -283,8 +283,8 @@ impl Registry {
         let shared = alloc;
         let local = alloc.local();
         {
-        let first = guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(cap)).map_err(|_| RegError::Alloc { cap })?, local);
-        let second = guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(cap)).map_err(|_| RegError::Alloc { cap })?, local);
+        let first = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(|_| RegError::Alloc { cap })?, local);
+        let second = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(|_| RegError::Alloc { cap })?, local);
         let (first, _) = first.dismiss();
         let (second, _) = second.dismiss();
         Ok(Registry {

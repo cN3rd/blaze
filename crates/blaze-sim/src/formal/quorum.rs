@@ -353,8 +353,8 @@ impl QuorumSystem {
         alloc: Alloc<'_>,
     ) -> Result<QuorumSystem, QuorumError> {
         let read_quorums =
-            Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(read)).map_err(|_| QuorumError::AllocFailure)?;
-        let write_quorums = match Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(write)) {
+            blaze_own::cap::try_to_vec(read).map_err(|_| QuorumError::AllocFailure)?;
+        let write_quorums = match blaze_own::cap::try_to_vec(write) {
             Ok(quorums) => quorums,
             Err(_) => {
                 read_quorums.drop_with(alloc);

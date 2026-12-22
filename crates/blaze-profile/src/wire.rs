@@ -236,7 +236,7 @@ fn encode<'id>(
         .ok_or(ProfileError::WireLimitExceeded)?;
 
     let mut out = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(total_wire_len)).map_err(blaze_own::AllocFailure::from)?,
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_wire_len).map_err(blaze_own::AllocFailure::from)?,
         |v| v.drop_with(alloc),
     );
 
@@ -244,7 +244,7 @@ fn encode<'id>(
 
     // Section 1: Deduplicated live CodeRecord pages sorted strictly ascending by CodeRecordHash.
     let mut sorted_pages = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(registry.live_page_count())).map_err(blaze_own::AllocFailure::from)?,
+        <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(registry.live_page_count()).map_err(blaze_own::AllocFailure::from)?,
         |v| v.drop_with(alloc),
     );
     for (page_id, record_hash, _) in registry.live_pages_iter() {
@@ -271,7 +271,7 @@ fn encode<'id>(
 
     // Section 2: Installed AppManifests sorted strictly ascending by AppHash.
     let mut sorted_apps = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(registry.app_count())).map_err(blaze_own::AllocFailure::from)?,
+        <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(registry.app_count()).map_err(blaze_own::AllocFailure::from)?,
         |v| v.drop_with(alloc),
     );
     for manifest in registry.installed_apps() {
@@ -579,7 +579,7 @@ fn decode<'id, A: Allocator>(
         let tail = apps_left * MIN_APP_WIRE_BYTES + AFTER_APPS_BYTES;
         cur.check_count_fits(ref_count, MIN_REF_WIRE_BYTES, tail)?;
         let mut refs = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(ref_count)).map_err(blaze_own::AllocFailure::from)?,
+            <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(ref_count).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
         for _ in 0..ref_count {
@@ -642,7 +642,7 @@ fn decode<'id, A: Allocator>(
         cur.check_count_fits(change_count, MIN_CHANGE_WIRE_BYTES, hash_bytes + tail)?;
 
         let mut changes = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(change_count)).map_err(blaze_own::AllocFailure::from)?,
+            <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(change_count).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
         for _ in 0..change_count {

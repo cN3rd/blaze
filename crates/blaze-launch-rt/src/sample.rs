@@ -60,7 +60,7 @@ fn slots<'a, T>(
     }
     let cleanup: for<'b> fn((Vec<T>, SharedAlloc<'b>)) = release::<T>;
     { let alloc = shared.local();
-        let values = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(blaze_own::blaze_int::idx(count)))
+        let values = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(blaze_own::blaze_int::idx(count))
             .map_err(|_| SampleError::Alloc { what, count: u64::from(count) })?;
         let mut slots = LinearGuard::new((values, shared), cleanup);
         for _ in 0..count {

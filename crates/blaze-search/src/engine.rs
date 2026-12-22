@@ -765,11 +765,11 @@ impl<A: Allocator + Clone> SearchEngine<A> {
             } else {
                 index.doc_ids.try_reserve(1, alloc).map_err(IndexError::Allocation)?;
                 index.docs.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(IndexError::Allocation)?;
-                let namespace = Ok::<_, blaze_own::AllocFailure>(cap::String::from(input.namespace))
+                let namespace = blaze_own::cap::try_to_owned(input.namespace)
                     .map_err(IndexError::Allocation)?;
-                let indexed_terms = Ok::<_, blaze_own::AllocFailure>(cap::Vec::<(u32, u32)>::with_capacity(terms.len())).map_err(blaze_own::AllocFailure::from)
+                let indexed_terms = <cap::Vec::<(u32, u32)> as blaze_own::cap::TryAlloc>::try_reserved(terms.len()).map_err(blaze_own::AllocFailure::from)
                     .map_err(IndexError::Allocation)?;
-                let uri = Ok::<_, blaze_own::AllocFailure>(cap::String::from(input.uri)).map_err(IndexError::Allocation)?;
+                let uri = blaze_own::cap::try_to_owned(input.uri).map_err(IndexError::Allocation)?;
                 index.doc_ids.insert(uri, id, alloc);
                 index.docs.push(DocRecord {
                     namespace,
@@ -832,7 +832,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
         { let alloc = owner.handle();
             index.terms.try_reserve(1, alloc).map_err(IndexError::Allocation)?;
             index.postings.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(IndexError::Allocation)?;
-            let key = Ok::<_, blaze_own::AllocFailure>(cap::String::from(term)).map_err(IndexError::Allocation)?;
+            let key = blaze_own::cap::try_to_owned(term).map_err(IndexError::Allocation)?;
             index.terms.insert(key, id, alloc);
             index.postings.push(cap::Vec::new());
         }

@@ -1540,7 +1540,7 @@ impl TableValue {
         if u32::try_from(column_count).is_err() || u32::try_from(prefix_count).is_err() {
             return None;
         }
-        let mut columns = match Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(column_count.min(MAX_PREALLOC))) {
+        let mut columns = match <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(column_count.min(MAX_PREALLOC)) {
             Ok(columns) => columns,
             Err(_) => return None,
         };
@@ -1599,7 +1599,7 @@ impl TableValue {
         }
         right.as_mut_slice().sort_unstable_by(|a, b| a.0.cmp(b.0).then(a.1.cmp(&b.1)));
         // Prefix sums price each matching range without expanding the product.
-        let mut prefix = match Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(prefix_count.min(MAX_PREALLOC))) {
+        let mut prefix = match <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(prefix_count.min(MAX_PREALLOC)) {
             Ok(prefix) => prefix,
             Err(_) => {
                 right.free(alloc);

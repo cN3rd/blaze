@@ -1425,7 +1425,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
                         } else {
                             self.reads.try_push(RecordedRead {
                                 kind: spec.kind,
-                                name: keep(Ok::<_, blaze_own::AllocFailure>(String::from(spec.name))?),
+                                name: keep(blaze_own::cap::try_to_owned(spec.name)?),
                             },
                             alloc).map_err(|failure| failure.why)?;
                         }
@@ -1439,7 +1439,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
                 }
                 CheckoutClass::Refused { refusal, what } => {
                     if self.refused.is_none() {
-                        self.refused = Some((refusal, keep(Ok::<_, blaze_own::AllocFailure>(String::from(what))?)));
+                        self.refused = Some((refusal, keep(blaze_own::cap::try_to_owned(what)?)));
                     }
                     Allowed::Stop
                 }
@@ -1498,14 +1498,14 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
     /// Installs the per-process sandboxed test read recorder for the current test run.
     pub fn install_test_recorder(checkout_root: &str, temp_dir: &str, bins: &[(&str, &str)]) -> Result<(), AllocFailure> {
         let rec = { let alloc = PROCESS_ALLOC.handle();
-            let mut owned_bins = keep(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(bins.len()))?);
+            let mut owned_bins = keep(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(bins.len())?);
             for &(stub, name) in bins {
-                let pair = (keep(Ok::<_, blaze_own::AllocFailure>(String::from(stub))?), keep(Ok::<_, blaze_own::AllocFailure>(String::from(name))?));
+                let pair = (keep(blaze_own::cap::try_to_owned(stub)?), keep(blaze_own::cap::try_to_owned(name)?));
                 owned_bins.try_push(pair, alloc).map_err(|failure| failure.why)?;
             }
             TestRecorder {
-                checkout_root: keep(Ok::<_, blaze_own::AllocFailure>(String::from(checkout_root))?),
-                temp_dir: keep(Ok::<_, blaze_own::AllocFailure>(String::from(temp_dir))?),
+                checkout_root: keep(blaze_own::cap::try_to_owned(checkout_root)?),
+                temp_dir: keep(blaze_own::cap::try_to_owned(temp_dir)?),
                 bins: owned_bins,
                 reads: keep(Vec::new()),
                 allocation_failure: None,
@@ -1628,7 +1628,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
         let norm_erased = Erased::new(&norm_inline);
         let alloc = norm_erased.handle();
         {
-            let mut norm = match Ok::<_, blaze_own::AllocFailure>(String::with_capacity(8194)) {
+            let mut norm = match <String as blaze_own::cap::TryAlloc>::try_reserved(8194) {
                 Ok(text) => crate::guarded::guard(text, alloc),
                 Err(error) => {
                     rec.record_failure(error.into());

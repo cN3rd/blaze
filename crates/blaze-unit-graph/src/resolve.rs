@@ -594,7 +594,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         let capacity = package.deps.len().min(crate::MAX_INITIAL_CAPACITY);
         let mut staged = PackageRows {
             alloc,
-            holds: Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(capacity)).map_err(blaze_own::AllocFailure::from).map_err(UnitError::Allocation)?,
+            holds: <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(UnitError::Allocation)?,
             cached: CompactVec::new(),
             sorted: CapVec::new(),
             paths: CompactVec::new(),

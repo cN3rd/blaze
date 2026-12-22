@@ -115,7 +115,7 @@ pub fn file(bodies: &[(u64, u64, Box<str>)], alloc: Alloc<'_>) -> Result<cap::Ve
         strings = strings.checked_add(name.len()).and_then(|n| n.checked_add(1)).ok_or(overflow)?;
     }
     let total = names.checked_add(strings).ok_or(overflow)?;
-    let mut owner = crate::guarded::guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(total)).map_err(blaze_own::AllocFailure::from).map_err(SymbolsError::Allocation)?, alloc);
+    let mut owner = crate::guarded::guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from).map_err(SymbolsError::Allocation)?, alloc);
     let out = &mut owner.get_mut().0;
     out.extend_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1, 0]);
     out.extend_from_slice(&[0; 8]);

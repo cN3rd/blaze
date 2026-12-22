@@ -183,7 +183,7 @@ impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody<SharedAll
             })?;
         }
         let scratch = Alloc::from(alloc);
-        let buffer = ({ let alloc = scratch; Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(total_sites)) })
+        let buffer = ({ let alloc = scratch; <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_sites) })
             .map_err(|cause| SimplifyError::allocation(0, "PGO sites", cause.into()))?;
         let mut raw_sites = guard_vec(buffer, scratch);
         let mut raw_bodies = crate::scratch_vec(module.len(), scratch);

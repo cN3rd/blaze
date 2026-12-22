@@ -475,7 +475,7 @@ fn classify_worktree_hits(
         sorted.as_slice()
     };
     let mut hits = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(keys.len())).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(keys.len()).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
         move |v: Vec<WorktreeSyncHit>| v.drop_with(alloc),
     );
     for &key in keys {
@@ -738,13 +738,13 @@ pub fn plan_function_delta_upgrade(
         move |v: Vec<[u8; 32]>| v.drop_with(alloc),
     );
     let mut iblt_remote_candidates = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(remote_manifest.functions.len())).map_err(blaze_own::AllocFailure::from)
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(remote_manifest.functions.len()).map_err(blaze_own::AllocFailure::from)
             .map_err(DeltaSyncError::allocation)?,
         move |v: Vec<[u8; 32]>| v.drop_with(alloc),
     );
 
     let mut key_lengths = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(remote_manifest.functions.len())).map_err(blaze_own::AllocFailure::from)
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(remote_manifest.functions.len()).map_err(blaze_own::AllocFailure::from)
             .map_err(DeltaSyncError::allocation)?,
         move |v: Vec<([u8; 32], u64)>| v.drop_with(alloc),
     );
@@ -891,7 +891,7 @@ pub fn plan_function_delta_upgrade(
         return Err(DeltaSyncError::DigestLimitExceeded);
     }
     let mut missing_functions = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(missing_keys.len())).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(missing_keys.len()).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
         move |v: Vec<FunctionCodeRecordRef>| v.drop_with(alloc),
     );
     // Canonicalization gives every missing key one stable slot, even for shared records.
@@ -940,12 +940,12 @@ pub const RIBBON_TRAILER_DOMAIN: &[u8] = b"blaze-remote-cas-ribbon-v1\0";
 pub const MAX_RIBBON_SLOTS: u32 = 16_777_216;
 
 fn copy_vec<T: Copy>(values: &[T], alloc: Alloc<'_>) -> Result<Vec<T>, DeltaSyncError> {
-    Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(values)).map_err(DeltaSyncError::allocation)
+    blaze_own::cap::try_to_vec(values).map_err(DeltaSyncError::allocation)
 }
 
 fn filled_vec<T: Copy>(len: usize, value: T, alloc: Alloc<'_>) -> Result<Vec<T>, DeltaSyncError> {
     let mut result = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(len)).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
         move |v: Vec<T>| v.drop_with(alloc),
     );
     for _ in 0..len {
@@ -1169,7 +1169,7 @@ impl RibbonFilter {
 
     pub fn encode(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, DeltaSyncError> {
         let mut frame = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(self.wire_len())).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
+            <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.wire_len()).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
             move |v: Vec<u8>| v.drop_with(alloc),
         );
         let flags = [self.fp_bits, RIBBON_BAND_WIDTH, 0, 0];
@@ -1605,7 +1605,7 @@ pub fn encode_iblt_message(message: &IbltMessage, alloc: Alloc<'_>) -> Result<Ve
     let len = body_len.checked_add(IBLT_HEADER_BYTES + IBLT_TRAILER_BYTES)
         .ok_or(DeltaSyncError::InvalidLength)?;
     let mut bytes = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(len)).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
         move |v: Vec<u8>| v.drop_with(alloc),
     );
     let mut append = |part: &[u8]| bytes.try_extend_from_slice(part, alloc).map_err(DeltaSyncError::allocation);
@@ -1642,7 +1642,7 @@ pub fn encode_iblt_message(message: &IbltMessage, alloc: Alloc<'_>) -> Result<Ve
 
 fn decode_keys(bytes: &[u8], alloc: Alloc<'_>) -> Result<Vec<[u8; 32]>, DeltaSyncError> {
     let mut keys = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(bytes.len() / 32)).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(bytes.len() / 32).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
         move |v: Vec<[u8; 32]>| v.drop_with(alloc),
     );
     for chunk in bytes.chunks_exact(32) {
@@ -1712,7 +1712,7 @@ pub fn decode_iblt_message(bytes: &[u8], limits: DeltaSyncLimits, alloc: Alloc<'
     }
     if is_sketch {
         let mut symbols = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(size(second))).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
+            <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(size(second)).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
             move |v: Vec<CodedSymbol>| v.drop_with(alloc),
         );
         let rows = body.get(8..).ok_or(DeltaSyncError::InvalidLength)?;
@@ -3281,9 +3281,9 @@ use super::*;
             let org_b = must(RecordNamespace::org_private("other-org").map_err(DeltaSyncError::from));
 
             // Build v1 local store (500 functions in PublicOss) and v2 remote manifest (only fn 237 edited).
-            let mut local_keys = must(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(FN_COUNT)).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation));
+            let mut local_keys = must(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(FN_COUNT).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation));
             let mut remote_manifest_fns =
-                must(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(FN_COUNT)).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation));
+                must(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(FN_COUNT).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation));
             for i in 0..FN_COUNT {
                 let fn_id = u32::try_from(i).expect("fn index fits u32");
                 let v1_key = numbered_key(fn_id);

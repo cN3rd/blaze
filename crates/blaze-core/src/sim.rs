@@ -1502,7 +1502,7 @@ impl Sim {
     /// A failed allocation leaves the current filter in place.
     pub fn record(&mut self, dirs: &[FileName]) -> Result<(), AllocFailure> {
         { let alloc = SIM_ALLOC.handle();
-            let next = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(dirs))?;
+            let next = blaze_own::cap::try_to_vec(dirs)?;
             replace_linear(&mut self.recording, next).free(alloc);
         }
         Ok(())

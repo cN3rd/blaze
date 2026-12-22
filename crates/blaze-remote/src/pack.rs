@@ -203,7 +203,7 @@ pub fn encode_pack_index(
     }
     // Sort segments by digest and record old->new index permutation.
     let mut seg_order = LinearGuard::new(
-        { Ok::<_, blaze_own::AllocFailure>(CapVec::<(ContentId, usize)>::with_capacity(segments.len())) }.map_err(blaze_own::AllocFailure::from).map_err(PackEncodeError::Allocation)?,
+        { <CapVec::<(ContentId, usize)> as blaze_own::cap::TryAlloc>::try_reserved(segments.len()) }.map_err(blaze_own::AllocFailure::from).map_err(PackEncodeError::Allocation)?,
         |v| v.drop_with(alloc),
     );
     for (i, seg) in segments.iter().enumerate() {
@@ -218,7 +218,7 @@ pub fn encode_pack_index(
         }
     }
     let mut remap = LinearGuard::new(
-        { Ok::<_, blaze_own::AllocFailure>(CapVec::<u16>::with_capacity(segments.len())) }.map_err(blaze_own::AllocFailure::from).map_err(PackEncodeError::Allocation)?,
+        { <CapVec::<u16> as blaze_own::cap::TryAlloc>::try_reserved(segments.len()) }.map_err(blaze_own::AllocFailure::from).map_err(PackEncodeError::Allocation)?,
         |v| v.drop_with(alloc),
     );
     remap.resize(segments.len(), 0);
@@ -230,7 +230,7 @@ pub fn encode_pack_index(
     }
 
     let mut sorted_recs = LinearGuard::new(
-        { Ok::<_, blaze_own::AllocFailure>(CapVec::<PackRecord>::with_capacity(records.len())) }.map_err(blaze_own::AllocFailure::from).map_err(PackEncodeError::Allocation)?,
+        { <CapVec::<PackRecord> as blaze_own::cap::TryAlloc>::try_reserved(records.len()) }.map_err(blaze_own::AllocFailure::from).map_err(PackEncodeError::Allocation)?,
         |v| v.drop_with(alloc),
     );
     for (i, rec) in records.iter().enumerate() {
@@ -937,7 +937,7 @@ impl<'a> PackFetchMachine<'a> {
         if let Some(keys) = needed_keys {
             // Bound scratch by verified rows even for a large, duplicate-heavy filter.
             let mut selected = LinearGuard::new(
-                { Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(false, pack.record_count()))) }
+                { blaze_own::cap::try_from_elem(false, pack.record_count()) }
                     .map_err(PackFetchError::Allocation)?,
                 |v| v.drop_with(alloc),
             );

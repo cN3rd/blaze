@@ -1435,7 +1435,7 @@ where
                         return Err(TransportError::FrameTooLarge { len: payload_bytes, limit: MAX_FRAME_BYTES });
                     }
                     let output_digest = b3::hash(out_buf.as_slice());
-                    let mut output_bytes = match Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(out_buf.as_slice())) {
+                    let mut output_bytes = match blaze_own::cap::try_to_vec(out_buf.as_slice()) {
                         Ok(bytes) => LinearGuard::new(bytes, |v| v.drop_with(alloc)),
                         Err(err) => return Err(TransportError::Alloc(err)),
                     };

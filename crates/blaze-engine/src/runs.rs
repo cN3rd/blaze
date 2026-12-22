@@ -146,7 +146,7 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
         tail.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
         let unique = newest_by(&**tail, |entry| entry.0).count();
         let cap = self.alloc.local();
-        let mut run = guard_column({ let alloc = cap; Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(unique)) }?, cap);
+        let mut run = guard_column({ let alloc = cap; <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(unique) }?, cap);
         self.allocations = self.allocations.saturating_add(1);
         for newest in newest_by(&**tail, |entry| entry.0) {
             { let alloc = cap; run.push((newest.0, newest.2)) };

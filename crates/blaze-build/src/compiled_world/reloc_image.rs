@@ -311,7 +311,7 @@ impl RelocWorldWriter<'_> {
         let pilots = grow(out, self.symbols.len().checked_mul(20).ok_or(TooLarge)?, alloc)?;
         let keys = base + 16 + self.items.len() * 12;
         let order = keys + self.items.len() * 32;
-        let mut ids = scratch(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(self.items.len())).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
+        let mut ids = scratch(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.items.len()).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
         for (i, entry) in self.items.iter().enumerate() {
             ids.push(narrow(i)?);
             write_word(out, base + 16 + i * 12, entry.kind_vis_flags)?;
@@ -336,9 +336,9 @@ impl RelocWorldWriter<'_> {
         if n == 0 {
             return Ok(());
         }
-        let mut members = scratch(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(n)).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
-        let mut groups = scratch(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(n)).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
-        let mut owners = scratch(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(n)).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
+        let mut members = scratch(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
+        let mut groups = scratch(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
+        let mut owners = scratch(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
         owners.resize(n, u32::MAX);
         for (i, symbol) in self.symbols.iter().enumerate() {
             if u32_to_usize(symbol.item.0) >= self.items.len() {
@@ -559,7 +559,7 @@ impl RelocWorldWriter<'_> {
         if Impls.table_len(count, 0) > u64::from(u32::MAX) {
             return Err(TooLarge);
         }
-        let mut ids = scratch(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(self.impls.len())).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
+        let mut ids = scratch(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.impls.len()).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
         ids.extend_from_iter(0..count, alloc);
         ids.sort_unstable_by_key(|&id| (self.impl_key(id), id));
         let groups = super::key_runs(&ids, |&id| self.impl_key(id)).count();

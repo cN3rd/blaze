@@ -634,9 +634,9 @@ impl<'a> DropWith<Alloc<'a>> for IndexVec {
 impl IndexVec {
     fn try_column(len: usize, compact: bool, alloc: Alloc<'_>) -> Result<Self, blaze_own::AllocFailure> {
         if compact {
-            Ok(Self::U32(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(len))?))
+            Ok(Self::U32(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(len)?))
         } else {
-            Ok(Self::Usize(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(len))?))
+            Ok(Self::Usize(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(len)?))
         }
     }
 
@@ -1942,7 +1942,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         if engine.plant == Plant::None {
             let mut retire_stack = guarded_column(0, alloc.local());
             let mut file_entries = LinearGuard::new(
-                { let alloc = cap; Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(edit.files.len())).map_err(blaze_own::AllocFailure::from)? },
+                { let alloc = cap; <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(edit.files.len()).map_err(blaze_own::AllocFailure::from)? },
                 |v: CapVec<(Name, Option<crate::overlay::StandingKeys<'a>>, SVec<'a, Name>, &[Planned])>| v.drop_with(alloc.local()),
             );
             for (file, plan) in edit.files.iter() {
@@ -2197,7 +2197,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 let _deferred_for = self.consider(phase, *name)?;
             }
             let cap = self.alloc.local();
-            let mut pairs = guard_column({ let alloc = cap; Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(self.scratch.tasks.len())).map_err(blaze_own::AllocFailure::from)? }, cap);
+            let mut pairs = guard_column({ let alloc = cap; <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.scratch.tasks.len()).map_err(blaze_own::AllocFailure::from)? }, cap);
             for (task, cause) in self.scratch.tasks.iter().zip(self.scratch.opened.iter()) {
                 { let alloc = self.alloc.local(); pairs.push((*task, *cause)) }
             }
@@ -2737,7 +2737,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             }
             // A failed first append must not leave an empty membership entry
             // that bars later growth, replanning or retirement of this file.
-            let first = guard_column({ let alloc = cap; Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&[name])) }?, cap);
+            let first = guard_column({ let alloc = cap; blaze_own::cap::try_to_vec(&[name]) }?, cap);
             self.view.ensure_body_plan(file)?;
             let blaze_own::btree::Entry::Vacant(slot) = self.scratch.body_members.entry(file) else {
                 return Err(EngineError::OutOfTurn);
@@ -3743,7 +3743,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         }
         if !orphan_candidates.is_empty() {
             let cap = alloc.local();
-            let mut sorted_orphans = guard_column({ let alloc = cap; Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(orphan_candidates.len())).map_err(blaze_own::AllocFailure::from)? }, cap);
+            let mut sorted_orphans = guard_column({ let alloc = cap; <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(orphan_candidates.len()).map_err(blaze_own::AllocFailure::from)? }, cap);
             for key in orphan_candidates.iter() {
                 { let alloc = self.alloc.local(); sorted_orphans.push(key.0) }
             }

@@ -198,7 +198,7 @@ pub fn into_std_vec<T>(#[blaze::consumes] v: Vec<T>, alloc: Alloc<'_>) -> StdVec
 /// Move a standard vector into the active allocator without cloning its elements.
 #[inline]
 pub fn from_std_vec<T>(v: StdVec<T>, alloc: Alloc<'_>) -> Result<Vec<T>, AllocFailure> {
-    let mut out = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(v.len()))?, move |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(v.len())?, move |v| v.drop_with(alloc));
     out.try_extend_from_iter(v, alloc)?;
     Ok(LinearGuard::dismiss(out))
 }
@@ -206,7 +206,7 @@ pub fn from_std_vec<T>(v: StdVec<T>, alloc: Alloc<'_>) -> Result<Vec<T>, AllocFa
 /// Clone a borrowed slice into the active allocator.
 #[inline]
 pub fn from_std_slice<T: Clone>(slice: &[T], alloc: Alloc<'_>) -> Result<Vec<T>, AllocFailure> {
-    Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(slice))
+    blaze_own::cap::try_to_vec(slice)
 }
 
 /// Converts a `blaze_own::String<A>` into a `std::string::String` in one allocation with no

@@ -500,7 +500,7 @@ impl EGraph {
         // Export the term DAG prefix in topological order (since concrete node children always
         // have smaller IDs than their parents, `0..total` is already topologically sorted!).
         let mut terms = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(CompactVec::<EqTermNode>::with_capacity(total)).map_err(blaze_own::AllocFailure::from)?,
+            <CompactVec::<EqTermNode> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
         for node in self.nodes.as_slice() {
@@ -1082,7 +1082,7 @@ impl EgglogEngine {
             let mut delta_rel_head =
                 LinearGuard::new(Map::<RelationId, u32>::new(), |m| m.drop_with(alloc));
             let mut delta_rel_next = LinearGuard::new(
-                Ok::<_, blaze_own::AllocFailure>(CompactVec::<u32>::with_capacity(delta.len())).map_err(blaze_own::AllocFailure::from)?,
+                <CompactVec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(delta.len()).map_err(blaze_own::AllocFailure::from)?,
                 |v| v.drop_with(alloc),
             );
             for (pos, fact) in delta.iter().enumerate() {

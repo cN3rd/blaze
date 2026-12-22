@@ -815,7 +815,7 @@ impl<'a> DirectFsBackend for InMemoryDirectFs<'a> {
                     // Take the slot before transferring an owned byte buffer.
                     let no_space = |_| FsError::NoSpace { path: entry.path.share() };
                     staged.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(no_space)?;
-                    let bytes = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(entry.flushed_bytes.as_slice())).map_err(no_space)?;
+                    let bytes = blaze_own::cap::try_to_vec(entry.flushed_bytes.as_slice()).map_err(no_space)?;
                     staged.push(DurableFile {
                         path: entry.path.share(),
                         ino: entry.ino,

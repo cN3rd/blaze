@@ -67,7 +67,7 @@ pub fn wide_command_line(
             String::from_utf16_lossy(program)
         )));
     }
-    let units = Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(program.len().saturating_add(3).min(4096))).map_err(blaze_own::AllocFailure::from)
+    let units = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(program.len().saturating_add(3).min(4096)).map_err(blaze_own::AllocFailure::from)
         .map_err(allocation)?;
     let mut line = LinearGuard::new(units, move |v| v.drop_with(alloc));
     line.try_push(QUOTE, alloc).map_err(|r| allocation(r.why))?;

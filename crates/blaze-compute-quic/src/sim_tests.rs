@@ -1205,7 +1205,7 @@ fn build_worker_response(
     alloc: Alloc<'_>,
 ) -> Result<SignedSliceResponse, OracleBroken> {
     let mut records = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<TaskResultRecord>::with_capacity(req.tasks.len())).map_err(blaze_own::AllocFailure::from)?,
+        <Vec::<TaskResultRecord> as blaze_own::cap::TryAlloc>::try_reserved(req.tasks.len()).map_err(blaze_own::AllocFailure::from)?,
         |v| v.drop_with_alloc_elems(alloc),
     );
 

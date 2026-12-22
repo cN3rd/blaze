@@ -479,7 +479,7 @@ impl<'a, 'b, A: Allocator + Copy> Lower<'a, 'b, '_, '_, '_, '_, '_, A> {
         let destinations = IndexSlots::try_for_slice(dst_members, alloc, |ty| u64::from(ty.0))
             .map_err(scratch_error)?;
         let mut remap = super::scratch(
-            Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(src_members.len().min(dst_members.len()))).map_err(blaze_own::AllocFailure::from).map_err(scratch_error)?,
+            <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(src_members.len().min(dst_members.len())).map_err(blaze_own::AllocFailure::from).map_err(scratch_error)?,
             alloc,
         );
         for (src_idx, &member) in src_members.iter().enumerate() {

@@ -614,14 +614,14 @@ fn intern<'b, T: Ord>(
 ) -> Result<(Guarded<'b, CapVec<u32>>, Guarded<'b, CapVec<u32>>), KeptError> {
     let n = uses.len();
     let n32 = narrow(n)?;
-    let mut order_storage = guard(Ok::<_, blaze_own::AllocFailure>(CapVec::<u32>::with_capacity(n)).map_err(blaze_own::AllocFailure::from).map_err(oom)?, alloc);
+    let mut order_storage = guard(<CapVec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(oom)?, alloc);
     let order = &mut order_storage.0;
     for use_at in 0..n32 {
         order.try_push(use_at, alloc).map_err(|failure| oom(failure.why))?;
     }
     order.sort_unstable_by(|&a, &b| uses.get(wide(a)).cmp(&uses.get(wide(b))).then(a.cmp(&b)));
     // Group equal values in sorted order, then assign ids in original use order.
-    let mut group_storage = guard(Ok::<_, blaze_own::AllocFailure>(CapVec::<u32>::with_capacity(n)).map_err(blaze_own::AllocFailure::from).map_err(oom)?, alloc);
+    let mut group_storage = guard(<CapVec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(oom)?, alloc);
     let group = &mut group_storage.0;
     for _ in 0..n {
         group.try_push(0, alloc).map_err(|failure| oom(failure.why))?;
@@ -640,7 +640,7 @@ fn intern<'b, T: Ord>(
     }
     // Reuse the sort scratch. The largest valid id is at most n - 1.
     order.fill(u32::MAX);
-    let mut first_of_storage = guard(Ok::<_, blaze_own::AllocFailure>(CapVec::<u32>::with_capacity(groups)).map_err(blaze_own::AllocFailure::from).map_err(oom)?, alloc);
+    let mut first_of_storage = guard(<CapVec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(groups).map_err(blaze_own::AllocFailure::from).map_err(oom)?, alloc);
     let first_of = &mut first_of_storage.0;
     for (index, place) in group.iter_mut().enumerate() {
         let id = order.get_mut(wide(*place)).ok_or(KeptError::Table { what: "an invalid use group", index })?;
@@ -674,9 +674,9 @@ pub fn write_set_planted<'b>(
 ) -> Result<GuardedVec<'b, u8>, KeptError> {
     narrow(entries.len())?;
     entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-    let mut key_storage = guard(Ok::<_, blaze_own::AllocFailure>(CapVec::<CallKey>::with_capacity(entries.len())).map_err(blaze_own::AllocFailure::from).map_err(oom)?, alloc);
+    let mut key_storage = guard(<CapVec::<CallKey> as blaze_own::cap::TryAlloc>::try_reserved(entries.len()).map_err(blaze_own::AllocFailure::from).map_err(oom)?, alloc);
     let keys = &mut key_storage.0;
-    let mut shape_storage = guard(Ok::<_, blaze_own::AllocFailure>(CapVec::<Shape<'_>>::with_capacity(entries.len())).map_err(blaze_own::AllocFailure::from).map_err(oom)?, alloc);
+    let mut shape_storage = guard(<CapVec::<Shape<'_>> as blaze_own::cap::TryAlloc>::try_reserved(entries.len()).map_err(blaze_own::AllocFailure::from).map_err(oom)?, alloc);
     let shapes = &mut shape_storage.0;
     let mut uses = Uses {
         atoms: AtomsBuilder::new_in(alloc, ATOM_SEED),
@@ -748,7 +748,7 @@ pub fn write_set_planted<'b>(
             col.0.try_reserve_exact(wide(cap)).map_err(blaze_own::AllocFailure::from).map_err(oom)?;
         }
     }
-    let mut rows = guard(Ok::<_, blaze_own::AllocFailure>(CapVec::<u8>::with_capacity(row_bytes)).map_err(blaze_own::AllocFailure::from).map_err(oom)?, alloc);
+    let mut rows = guard(<CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(row_bytes).map_err(blaze_own::AllocFailure::from).map_err(oom)?, alloc);
     let mut token_ids = interned.0.iter();
     let mut nodes = node_uses.0.iter();
     let mut context_ids = key_ids.iter();
@@ -783,7 +783,7 @@ pub fn write_set_planted<'b>(
             rows.0.try_extend_from_slice(&narrow(end)?.to_le_bytes(), alloc).map_err(oom)?;
         }
     }
-    let mut storage = guard(Ok::<_, blaze_own::AllocFailure>(CapVec::<u8>::with_capacity(total)).map_err(blaze_own::AllocFailure::from).map_err(oom)?, alloc);
+    let mut storage = guard(<CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from).map_err(oom)?, alloc);
     let out = &mut storage.0;
     out.try_extend_from_slice(&MAGIC, alloc).map_err(oom)?;
     for count in [keys.len(), atom_table.len() / ATOM, text.len(), key_first.len()] {

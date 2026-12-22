@@ -75,7 +75,7 @@ fn slot(hash: u64, salt: u64, slots: usize) -> usize {
 }
 
 fn scratch<T: Clone>(len: usize, value: T, alloc: Alloc<'_>) -> Option<Vec<T>> {
-    match Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(value, len))) {
+    match blaze_own::cap::try_from_elem(value, len) {
         Ok(out) => Some(out),
         Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => None,
     }
@@ -108,7 +108,7 @@ impl<A: Allocator + Clone> PtrHash<A> {
             bytes.get_mut(..4)?.copy_from_slice(&n.to_le_bytes());
             // Hashes escape with their allocator, independently of the table.
             let hashes = { let alloc = owner.handle();
-                let mut hashes = match Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(keys.len())) {
+                let mut hashes = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(keys.len()) {
                     Ok(hashes) => hashes,
                     Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => return None,
                 };
@@ -140,7 +140,7 @@ impl<A: Allocator + Clone> PtrHash<A> {
         let mut order = scratch(buckets, 0usize, alloc)?;
         let mut owner = scratch(slots, EMPTY, alloc)?;
         // A displaced bucket is either queued or placed, never both.
-        let mut pending = match Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(buckets)) {
+        let mut pending = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(buckets) {
             Ok(pending) => pending,
             Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => return None,
         };

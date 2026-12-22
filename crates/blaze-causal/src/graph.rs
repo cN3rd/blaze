@@ -402,7 +402,7 @@ impl<A: Allocator + Copy> CausalGraph<A> {
         });
 
         let keep = ranked.len().min(limit);
-        let mut out = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(keep.min(INITIAL_ROWS)))?, |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(keep.min(INITIAL_ROWS))?, |v| v.drop_with(alloc));
         for &(definer, cell, acc) in ranked.iter().take(keep) {
             let waste_pct = if acc.triggered_total == 0 {
                 0.0
@@ -475,8 +475,8 @@ impl<A: Allocator + Copy> CausalGraph<A> {
         // Prepend in reverse index order so each depth bucket is already sorted.
         // Processing shallower buckets first resolves every parent before its children.
         let Some(root) = self.rows.get(target) else { return Ok(cap::Vec::new()) };
-        let mut heads = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(n, n)))?, |v| v.drop_with(alloc));
-        let mut next = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(n, n)))?, |v| v.drop_with(alloc));
+        let mut heads = LinearGuard::new(blaze_own::cap::try_from_elem(n, n)?, |v| v.drop_with(alloc));
+        let mut next = LinearGuard::new(blaze_own::cap::try_from_elem(n, n)?, |v| v.drop_with(alloc));
         for (i, (row, link)) in self.rows.iter().zip(next.iter_mut()).enumerate().rev() {
             if row.depth > root.depth {
                 if let Some(head) = heads.get_mut(row.depth.widen_to::<usize>()) {

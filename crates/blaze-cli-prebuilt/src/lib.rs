@@ -530,7 +530,7 @@ pub fn encode_prebuilt_envelope<'a>(
         u32::try_from(payload.len()).map_err(|_| StreamDriverError::InvalidPrebuiltEnvelope)?;
 
     let mut out = guard(
-        Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(1024usize.saturating_add(payload.len())))
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(1024usize.saturating_add(payload.len()))
             .map_err(|_| StreamDriverError::AllocFailure)?,
         alloc,
     );
@@ -1126,7 +1126,7 @@ fn encode_monorepo_index<'a>(
     let entries = index.entries();
     let count = u32::try_from(entries.len()).map_err(|_| StreamDriverError::InvalidMonorepoIndex)?;
     let mut out = guard(
-        Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(BZMI_HEADER_BYTES + BZMI_TRAILER_BYTES))
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(BZMI_HEADER_BYTES + BZMI_TRAILER_BYTES)
             .map_err(|_| StreamDriverError::AllocFailure)?,
         alloc,
     );

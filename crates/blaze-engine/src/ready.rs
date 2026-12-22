@@ -1272,7 +1272,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
         let count = answered.len();
         let mut entered = try_guarded_column(count, alloc.local())?;
         let mut buffers = LinearGuard::new(
-            { let alloc = alloc.local(); Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(count)) }.map_err(blaze_own::AllocFailure::from)?,
+            { let alloc = alloc.local(); <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(count) }.map_err(blaze_own::AllocFailure::from)?,
             |v: CapVec<Buffer<'a>>| v.drop_with(alloc.local()),
         );
         let mut merged = try_guarded_column(count, alloc.local())?;

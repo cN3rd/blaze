@@ -2003,7 +2003,53 @@ def own_edits(diagnostics):
     return edits
 
 
-RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None, "own-diags": None}
+
+# ---------------------------------------------------------------- own-refallible
+
+MARKER = re.compile(rb"Ok::<_, ((?:blaze_own|crate)::)AllocFailure>")
+
+
+def own_refallible(source):
+    """Restore the refusal own-diags lost: `Ok::<_, AllocFailure>(T::with_capacity(n))` and its
+    `from_iter(repeat_n(..))`, `<[_]>::to_vec(..)` and string forms become the fallible
+    `cap::TryAlloc::try_reserved`, `try_from_elem`, `try_to_vec` and `try_to_owned`."""
+    edits = []
+    for node in walk(PARSER.parse(source).root_node):
+        if node.type != "call_expression":
+            continue
+        fn = node.child_by_field_name("function")
+        marker = fn is not None and MARKER.fullmatch(fn.text)
+        if not marker:
+            continue
+        root = marker[1].decode() + "cap::"
+        args = [c for c in node.child_by_field_name("arguments").named_children if c.type not in COMMENTS]
+        if len(args) != 1 or args[0].type != "call_expression":
+            continue
+        inner = args[0]
+        ifn = inner.child_by_field_name("function").text.decode()
+        iargs = [c for c in inner.child_by_field_name("arguments").named_children if c.type not in COMMENTS]
+        text = lambda n: source[n.start_byte:n.end_byte].decode()
+        new = None
+        if ifn.endswith("::with_capacity") and len(iargs) == 1:
+            ty = ifn[: -len("::with_capacity")]
+            if "<" not in ty and "String" not in ty.rsplit("::", 1)[-1]:
+                ty += "<_>"
+            new = f"<{ty} as {root}TryAlloc>::try_reserved({text(iargs[0])})"
+        elif ifn.endswith("::from_iter") and len(iargs) == 1 and iargs[0].type == "call_expression":
+            rep = iargs[0]
+            rargs = [c for c in rep.child_by_field_name("arguments").named_children if c.type not in COMMENTS]
+            if rep.child_by_field_name("function").text.endswith(b"repeat_n") and len(rargs) == 2:
+                new = f"{root}try_from_elem({text(rargs[0])}, {text(rargs[1])})"
+        elif ifn == "<[_]>::to_vec" and len(iargs) == 1:
+            new = f"{root}try_to_vec({text(iargs[0])})"
+        elif (ifn == "str::to_owned" or re.fullmatch(r"(?:[\w:]+::)?\w*String::from", ifn)) and len(iargs) == 1:
+            new = f"{root}try_to_owned({text(iargs[0])})"
+        if new is not None:
+            edits.append((node.start_byte, node.end_byte, new))
+    return apply_edits(source, edits), []
+
+
+RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None, "own-diags": None, "own-refallible": own_refallible}
 
 
 def rust_files(paths):

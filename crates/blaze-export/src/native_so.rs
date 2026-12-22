@@ -431,11 +431,11 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
     let mut dynstr = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
     dynstr.push(0);
     let soname_at = intern(&mut dynstr, soname.as_bytes(), alloc)?;
-    let mut needed_at = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<u32>::with_capacity(needed.len())).map_err(blaze_own::AllocFailure::from).map_err(SoError::Alloc)?, move |v| v.drop_with(alloc));
+    let mut needed_at = LinearGuard::new(<Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(needed.len()).map_err(blaze_own::AllocFailure::from).map_err(SoError::Alloc)?, move |v| v.drop_with(alloc));
     for n in needed.iter() {
         needed_at.push(intern(&mut dynstr, n.as_bytes(), alloc)?);
     }
-    let mut dynsym = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<u8>::with_capacity(symbol_capacity)).map_err(blaze_own::AllocFailure::from)
+    let mut dynsym = LinearGuard::new(<Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(symbol_capacity).map_err(blaze_own::AllocFailure::from)
         .map_err(SoError::Alloc)?, move |v| v.drop_with(alloc));
     dynsym.try_resize(index_of(SYM)?, 0, alloc).map_err(SoError::Alloc)?;
     for import in image.imports.iter() {
@@ -447,9 +447,9 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
     let mask_words = (n_exports32 / 8 + u32::from(n_exports32 % 8 != 0)).next_power_of_two();
     // Stable counting sort by bucket. Forward insertion preserves the original
     // export index as the tie-breaker, even when two full hashes collide.
-    let mut buckets = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<u32>::from_iter(core::iter::repeat_n(0, index_of(u64::from(nbuckets))?)))
+    let mut buckets = LinearGuard::new(blaze_own::cap::try_from_elem(0, index_of(u64::from(nbuckets))?)
         .map_err(SoError::Alloc)?, move |v| v.drop_with(alloc));
-    let mut chains = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<u32>::with_capacity(n_exports)).map_err(blaze_own::AllocFailure::from).map_err(SoError::Alloc)?, move |v| v.drop_with(alloc));
+    let mut chains = LinearGuard::new(<Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(n_exports).map_err(blaze_own::AllocFailure::from).map_err(SoError::Alloc)?, move |v| v.drop_with(alloc));
     for &(name, _) in image.exports.iter() {
         let h = gnu_hash(name);
         chains.push(h);
@@ -463,7 +463,7 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
         *count = start;
         start += len;
     }
-    let mut order = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<(u32, u32, u32)>::from_iter(core::iter::repeat_n((0, 0, 0), n_exports)))
+    let mut order = LinearGuard::new(blaze_own::cap::try_from_elem((0, 0, 0), n_exports)
         .map_err(SoError::Alloc)?, move |v| v.drop_with(alloc));
     for (k, &h) in (0..n_exports32).zip(chains.iter()) {
         let b = h % nbuckets;
@@ -521,7 +521,7 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
     let hash_len = 16 + 8 * u64::from(mask_words) + 4 * (u64::from(nbuckets) + u64::from(n_exports32));
     let tables_len = add(up(rela_size, 8)?, up(hash_len, 8)?)?;
     let capacity = add(tables_len, add(symbol_bytes, usize_to_u64(dynstr.len()))?)?;
-    let mut meta = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<u8>::with_capacity(index_of(capacity)?)).map_err(blaze_own::AllocFailure::from)
+    let mut meta = LinearGuard::new(<Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(index_of(capacity)?).map_err(blaze_own::AllocFailure::from)
         .map_err(SoError::Alloc)?, move |v| v.drop_with(alloc));
     for r in relative.iter().chain(other.iter()) {
         meta.extend_from_slice(&elf::rela(r.at, r.info, u64::from_le_bytes(r.addend.to_le_bytes())));

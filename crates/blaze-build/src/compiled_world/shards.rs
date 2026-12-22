@@ -88,7 +88,7 @@ fn shard_scratch<'a, T>(
     capacity: usize,
     alloc: Alloc<'a>,
 ) -> Result<LinearGuard<CapVec<T>, impl FnOnce(CapVec<T>) + 'a>, ShardError> {
-    let values = { Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(capacity)) }.map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
+    let values = { <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }.map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
     Ok(scratch(values, alloc))
 }
 
@@ -583,7 +583,7 @@ impl<A: Allocator + Copy> ShardSet<A> {
                 index.insert(item.key, item.content_hash)?;
             }
             let bytes = { let alloc = erased.handle();
-                Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(view.as_bytes()))
+                blaze_own::cap::try_to_vec(view.as_bytes())
             }.map_err(allocation)?;
             set.push(ItemShardBuf { alloc, header, bytes }, index);
         }
@@ -614,7 +614,7 @@ impl<A: Allocator + Copy> ShardSet<A> {
         let count = self.manifest.shard_count;
         let erased = Erased::new(alloc);
         let tmp = erased.handle();
-        let supplied = { let alloc = tmp; Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(upserts)) }.map_err(allocation)?;
+        let supplied = { let alloc = tmp; blaze_own::cap::try_to_vec(upserts) }.map_err(allocation)?;
         let mut supplied = scratch(supplied, tmp);
         sort_unique_items(&mut supplied)?;
 
@@ -780,7 +780,7 @@ impl<A: Allocator + Copy> ShardIndex<A> {
             .ok_or(ShardError::Overflow)?;
         // An index can outgrow the address space even when the wire rows fit.
         let erased = Erased::new(alloc);
-        let entries = { let alloc = erased.handle(); Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(None, size))) }.map_err(allocation)?;
+        let entries = { let alloc = erased.handle(); blaze_own::cap::try_from_elem(None, size) }.map_err(allocation)?;
         Ok(Self { partition_bits: count.trailing_zeros(), alloc, entries })
     }
 
@@ -850,7 +850,7 @@ impl<A: Allocator + Copy> ShardManifest<A> {
         let mut plan = ShardDelta::new_in(alloc);
         let erased = Erased::new(alloc);
         let dirty = { let alloc = erased.handle();
-            Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(false, self.indices.len())))
+            blaze_own::cap::try_from_elem(false, self.indices.len())
         }.map_err(allocation)?;
         let mut dirty = scratch(dirty, erased.handle());
         let mut mark_dirty = |key| {
@@ -1630,7 +1630,7 @@ impl<A: Allocator + Copy> CrateShardSplit<A> {
                 return Err(ShardError::DuplicateItem(item.key));
             }
         }
-        let imports = { let alloc = tmp; Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(public_imports)) }.map_err(allocation)?;
+        let imports = { let alloc = tmp; blaze_own::cap::try_to_vec(public_imports) }.map_err(allocation)?;
         let mut imports = scratch(imports, tmp);
         imports.sort_unstable();
         for (a, b) in imports.iter().zip(imports.iter().skip(1)) {

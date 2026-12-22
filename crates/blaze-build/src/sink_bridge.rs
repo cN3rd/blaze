@@ -588,9 +588,9 @@ fn has_cycle(places: &[u32], edges: &[(Block, Block)], alloc: Alloc<'_>) -> bool
     }
     // Kahn's algorithm over the sparse successor lists. Layout-backward edges
     // occur in some acyclic AIR, so a backward edge alone cannot reject it.
-    let Ok(heads) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(NONE, places.len()))) else { return true; };
+    let Ok(heads) = blaze_own::cap::try_from_elem(NONE, places.len()) else { return true; };
     let mut heads = LinearGuard::new(heads, |v: Vec<u32>| v.drop_with(alloc));
-    let Ok(preds) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0u32, places.len()))) else { return true; };
+    let Ok(preds) = blaze_own::cap::try_from_elem(0u32, places.len()) else { return true; };
     let mut preds = LinearGuard::new(preds, |v: Vec<u32>| v.drop_with(alloc));
     let mut next = LinearGuard::new(Vec::new(), |v: Vec<u32>| v.drop_with(alloc));
     if next.try_reserve(edges.len()).is_err() {

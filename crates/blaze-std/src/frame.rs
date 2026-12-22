@@ -2711,7 +2711,7 @@ fn exec_node(
                 child.free(alloc);
                 return Err(FrameError::new_in("sort column index out of bounds", alloc));
             };
-            let Ok(mut perm) = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(child.row_count())) else {
+            let Ok(mut perm) = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(child.row_count()) else {
                 child.free(alloc);
                 return Err(FrameError::new_in("cannot allocate sort permutation", alloc));
             };
@@ -2765,7 +2765,7 @@ fn hash_heads(rows: usize, alloc: Alloc<'_>) -> Result<Vec<usize>, FrameError> {
         .and_then(usize::checked_next_power_of_two)
         .ok_or_else(|| FrameError::new_in("hash table capacity overflow", alloc))?
         .max(8);
-    let mut heads = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(cap))
+    let mut heads = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap)
         .map_err(|_| FrameError::new_in("cannot allocate hash table buckets", alloc))?;
     heads.resize(cap, 0usize);
     Ok(heads)
@@ -2803,7 +2803,7 @@ fn exec_hash_join(
             }
         };
         let mask = heads.len() - 1;
-        let Ok(mut next) = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(build_rows)) else {
+        let Ok(mut next) = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(build_rows) else {
             heads.free(alloc);
             pairs.free(alloc);
             return Err(FrameError::new_in("cannot allocate join row links", alloc));
@@ -2903,7 +2903,7 @@ fn exec_group_agg(
     let mut heads = hash_heads(input.row_count(), alloc)?;
     let mask = heads.len() - 1;
     // Row -> group_id mapping.
-    let Ok(mut row_group) = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(input.row_count())) else {
+    let Ok(mut row_group) = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(input.row_count()) else {
         heads.free(alloc);
         return Err(FrameError::new_in("cannot allocate group row indices", alloc));
     };

@@ -268,7 +268,7 @@ pub(crate) fn build_ready<A: Allocator + Copy>(
             // Distinct flow locals may share storage. Claim each identity once and
             // leave byte overlap validation to the LIR split's lifetime check.
             let mut claimed = { let alloc = scratch;
-                scratch_vec(Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(false, plan.names.len()))).map_err(refused)?, scratch)
+                scratch_vec(blaze_own::cap::try_from_elem(false, plan.names.len()).map_err(refused)?, scratch)
             };
             for (i, local) in air_view.locals.iter().enumerate() {
                 let Some(id) = local_identities.get(i).copied().flatten() else {

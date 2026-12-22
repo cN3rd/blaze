@@ -1263,7 +1263,7 @@ pub fn first_in_cycle(deps: &[&[u32]], alloc: Alloc<'_>) -> Result<Option<usize>
     #[derive(Clone, Copy)]
     enum State { New, Visiting, Done }
     {
-        let mut states = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(State::New, deps.len())))?, move |v: Vec<State>| v.drop_with(alloc));
+        let mut states = LinearGuard::new(blaze_own::cap::try_from_elem(State::New, deps.len())?, move |v: Vec<State>| v.drop_with(alloc));
         let mut stack = LinearGuard::new(Vec::new(), move |v: Vec<(usize, usize)>| v.drop_with(alloc));
         for root in 0..deps.len() {
             let Some(state) = states.get_mut(root) else { return Ok(Some(root)) };

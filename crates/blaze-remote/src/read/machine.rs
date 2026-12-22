@@ -578,7 +578,7 @@ impl<'a> Reader<'a> {
                     self.fail_all(blaze_own::AllocFailure::from(error).into());
                     return Poll::Done;
                 }
-                let buf = match Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(0, crate::index(len)))) {
+                let buf = match blaze_own::cap::try_from_elem(0, crate::index(len)) {
                     Ok(buf) => buf,
                     Err(error) => {
                         self.fail_all(blaze_own::AllocFailure::from(error).into());
@@ -1001,7 +1001,7 @@ impl<'a> Reader<'a> {
         self.sort_pages();
         self.parts.clear();
         let alloc = self.alloc;
-        let mut seen = LinearGuard::new({ Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(false, self.keys.len())))? }, |v| v.drop_with(alloc));
+        let mut seen = LinearGuard::new({ blaze_own::cap::try_from_elem(false, self.keys.len())? }, |v| v.drop_with(alloc));
         for p in 0..self.probes.len() {
             let probe = *self.probes.as_slice().get(p).ok_or_else(|| Self::invalid("missing probe", crate::wide(p)))?;
             let key = crate::index(probe.key);

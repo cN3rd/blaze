@@ -216,7 +216,7 @@ pub(crate) fn push_template_rule<'a, Prop: 'static, Out: 'static, F: Fn(&Prop) -
     alloc: Alloc<'a>,
 ) -> Result<(), EcsError>
 {
-    let name = guard(Ok::<_, blaze_own::AllocFailure>(CapString::from(slot_name))?, alloc);
+    let name = guard(blaze_own::cap::try_to_owned(slot_name)?, alloc);
     let boxed: OwnBox<TypedTemplateApply<Prop, Out, F>, Alloc<'a>> =
         OwnBox::try_new_in(TypedTemplateApply { compute, _marker: PhantomData }, alloc)
             .map_err(|r| EcsError::Alloc(r.why))?;

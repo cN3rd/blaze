@@ -79,7 +79,7 @@ const _: () = assert!(core::mem::size_of::<css::CssSheet<'static>>() == 40);
 
 impl<'a> RenderBuffer<'a> {
     pub fn new_in(cap: usize, alloc: Alloc<'a>) -> Self {
-        let reserved = { Ok::<_, blaze_own::AllocFailure>(String::with_capacity(cap.min(MAX_INITIAL_BYTES))) };
+        let reserved = { <String as blaze_own::cap::TryAlloc>::try_reserved(cap.min(MAX_INITIAL_BYTES)) };
         Self { state: reserved.map(|text| (text, alloc)) }
     }
 

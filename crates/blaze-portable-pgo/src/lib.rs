@@ -749,7 +749,7 @@ pub fn encode_blzpgo(
         return Err(PortablePgoError::TooLarge);
     }
 
-    let Ok(out) = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(total_len)) else {
+    let Ok(out) = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_len) else {
         return Err(PortablePgoError::AllocFailure);
     };
     let mut out = LinearGuard::new(out, move |v: Vec<u8>| v.drop_with(alloc));
@@ -1518,7 +1518,7 @@ fn alloc_vec<'id, T, A: Allocator>(
 ) -> Result<Vec<T>, PortablePgoError> {
     let scratch_allocator = Erased::new(alloc.alloc());
     let scratch_alloc = scratch_allocator.handle();
-    let Ok(rows) = ({ Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(cap)) }) else {
+    let Ok(rows) = ({ <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap) }) else {
         return Err(PortablePgoError::AllocFailure);
     };
     Ok(rows)

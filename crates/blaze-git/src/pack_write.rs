@@ -512,7 +512,7 @@ fn write_entries<'a, S: ObjectStore<'a> + ?Sized>(
                     ObjectKind::Commit | ObjectKind::Tag => None,
                 };
                 if let Some(slot) = slot {
-                    let saved = guard(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&body))
+                    let saved = guard(blaze_own::cap::try_to_vec(&body)
                         .map_err(|why| pack_alloc_error(entry_start, why))?, alloc);
                     *slot = Some(LastBase { offset: crate::offset(entry_start), bytes: saved });
                 }

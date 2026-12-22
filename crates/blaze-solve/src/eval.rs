@@ -952,7 +952,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let ask = Ask::new(facts);
         let init_cap = clauses.len().saturating_mul(2).min(MAX_ENV);
         let storage = self.alloc;
-        let mut clauses_buf = { let alloc = storage; guard(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(init_cap)).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?, storage) };
+        let mut clauses_buf = { let alloc = storage; guard(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(init_cap).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?, storage) };
         let all = &mut clauses_buf.0;
         let mut seen = { let alloc = storage;
             guard(blaze_hash::cap::Set::<Clause>::try_with_capacity(init_cap, alloc).map_err(SolveError::Allocation)?, storage)

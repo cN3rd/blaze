@@ -133,8 +133,8 @@ impl<'a> Argv<'a> {
         }
         // Reserve both buffers up front so sequential invocations never grow them.
         {
-            let text = Covariant::new(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(bytes)).map_err(blaze_own::AllocFailure::from).map_err(ArgvError::Alloc)?, alloc);
-            let pointers = Covariant::new(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(count + 1)).map_err(blaze_own::AllocFailure::from).map_err(ArgvError::Alloc)?, alloc);
+            let text = Covariant::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(bytes).map_err(blaze_own::AllocFailure::from).map_err(ArgvError::Alloc)?, alloc);
+            let pointers = Covariant::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count + 1).map_err(blaze_own::AllocFailure::from).map_err(ArgvError::Alloc)?, alloc);
             Ok(Argv { name, rest, argc, alloc, buffers: RefCell::new(Buffers { text, pointers }) })
         }
     }

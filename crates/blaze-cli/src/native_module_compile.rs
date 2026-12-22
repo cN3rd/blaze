@@ -4079,7 +4079,7 @@ impl MacroCatalog {
         let mut budget = Budget(MAX_PROC_MACRO_MACROS_BYTES);
         Self::write(entries, &mut budget)?;
         let bytes = MAX_PROC_MACRO_MACROS_BYTES - budget.0;
-        let text = { Ok::<_, blaze_own::AllocFailure>(blaze_own::cap::String::with_capacity(bytes)) }
+        let text = { <blaze_own::cap::String as blaze_own::cap::TryAlloc>::try_reserved(bytes) }
             .map_err(|why| SelfCompileError::StoreError(std::format!("allocating proc-macro catalog: {why:?}")))?;
         let mut text = crate::guarded::guard(text, alloc);
         Self::write(entries, &mut text)?;

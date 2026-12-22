@@ -594,7 +594,7 @@ fn distinct_count<T>(
     if entries.len() < 2 {
         return Ok(entries.len());
     }
-    let ids = Ok::<_, blaze_own::AllocFailure>(Vec::<Digest>::with_capacity(entries.len())).map_err(blaze_own::AllocFailure::from)?;
+    let ids = <Vec::<Digest> as blaze_own::cap::TryAlloc>::try_reserved(entries.len()).map_err(blaze_own::AllocFailure::from)?;
     let mut ids = LinearGuard::new(ids, |v| v.drop_with(alloc));
     for entry in entries {
         ids.try_push(id(entry), alloc).map_err(|refused| ProtocolError::AllocFailed(refused.why))?;
@@ -763,7 +763,7 @@ impl WireFrame {
                 }
                 reader.require_remaining(len)?;
                 let payload_slice = reader.read_slice(len)?;
-                let payload = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(payload_slice))?;
+                let payload = blaze_own::cap::try_to_vec(payload_slice)?;
                 let chunk = BlobChunk { digest, bytes: payload };
                 if let Err(err) = chunk.verify_digest() {
                     chunk.drop_with(alloc);
@@ -782,7 +782,7 @@ impl WireFrame {
                     .checked_mul(TASK_SPEC_WIRE_LEN)
                     .ok_or(ProtocolError::LengthOverflow)?;
                 reader.require_remaining(needed_bytes)?;
-                let tasks = Ok::<_, blaze_own::AllocFailure>(Vec::<TaskSpec>::with_capacity(count)).map_err(blaze_own::AllocFailure::from)?;
+                let tasks = <Vec::<TaskSpec> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)?;
                 let mut tasks = LinearGuard::new(tasks, |v| v.drop_with(alloc));
                 for _ in 0..count {
                     tasks.try_push(read_task_spec(&mut reader)?, alloc)
@@ -811,7 +811,7 @@ impl WireFrame {
                         remaining: reader.remaining(),
                     });
                 }
-                let records = Ok::<_, blaze_own::AllocFailure>(Vec::<TaskResultRecord>::with_capacity(count)).map_err(blaze_own::AllocFailure::from)?;
+                let records = <Vec::<TaskResultRecord> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)?;
                 let mut records = LinearGuard::new(records, |v| v.drop_with_alloc_elems(alloc));
                 for _ in 0..count {
                     let record = read_result_record(&mut reader, alloc)?;
@@ -960,7 +960,7 @@ fn read_result_record(
     let out_slice = reader.read_slice(out_len)?;
     let worker_cpu_ns = reader.read_u64_le()?;
     let worker_cores = reader.read_u16_le()?;
-    let output_bytes = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(out_slice))?;
+    let output_bytes = blaze_own::cap::try_to_vec(out_slice)?;
     Ok(TaskResultRecord { task_id, output_digest, output_bytes, worker_cpu_ns, worker_cores })
 }
 
@@ -1006,7 +1006,7 @@ fn read_digest_list(
         .checked_mul(DIGEST_LEN)
         .ok_or(ProtocolError::LengthOverflow)?;
     reader.require_remaining(needed)?;
-    let digests = Ok::<_, blaze_own::AllocFailure>(Vec::<Digest>::with_capacity(count)).map_err(blaze_own::AllocFailure::from)?;
+    let digests = <Vec::<Digest> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)?;
     let mut digests = LinearGuard::new(digests, |v| v.drop_with(alloc));
     for _ in 0..count {
         digests.try_push(reader.read_array::<DIGEST_LEN>()?, alloc)

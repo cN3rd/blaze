@@ -597,7 +597,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
             // Reserve the slot first so no fallible operation can strand its bytes.
             self.slots.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(PackWhy::Alloc)?;
             let used = self.tick + 1;
-            let bytes = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(self.now.as_slice())).map_err(PackWhy::Alloc)?;
+            let bytes = blaze_own::cap::try_to_vec(self.now.as_slice()).map_err(PackWhy::Alloc)?;
             self.slots.push(Slot { entry, used, bytes });
             self.tick = used;
         }

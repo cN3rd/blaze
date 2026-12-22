@@ -1158,7 +1158,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
     drop(frames);
     Ok(Nfa {
         storage,
-        ranges: Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(ast.ranges.as_slice())).map_err(RegexError::alloc)?,
+        ranges: blaze_own::cap::try_to_vec(ast.ranges.as_slice()).map_err(RegexError::alloc)?,
         states: LinearGuard::dismiss(states),
         start,
         num_groups: ast.num_groups,

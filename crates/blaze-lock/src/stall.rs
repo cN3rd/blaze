@@ -220,7 +220,7 @@ pub fn analyze_in<A: Allocator + Clone>(
     let output = alloc;
     let scratch = Erased::new(&output);
     { let alloc = scratch.handle();
-        let mut path = Ok::<_, blaze_own::AllocFailure>(cap::Vec::<&(Cell<Visit<'_>>, &WaitRow)>::with_capacity(n)).map_err(blaze_own::AllocFailure::from)
+        let mut path = <cap::Vec::<&(Cell<Visit<'_>>, &WaitRow)> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from)
             .map_err(refused)?;
         for row in waits {
             let Some(Some(seed)) = by_thread.get(&row.thread) else {

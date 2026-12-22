@@ -782,7 +782,7 @@ pub(crate) fn matrix_words(len: usize, width: usize) -> Result<usize, CoroutineE
 }
 
 pub(super) fn try_scratch_vec<'s, T>(len: usize, alloc: Alloc<'s>) -> Result<GuardedVec<'s, T>, CoroutineError> {
-    let buffer = ({ Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(len)) }).map_err(blaze_own::AllocFailure::from).map_err(CoroutineError::Allocation)?;
+    let buffer = ({ <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len) }).map_err(blaze_own::AllocFailure::from).map_err(CoroutineError::Allocation)?;
     Ok(guard_vec(buffer, alloc))
 }
 
@@ -795,7 +795,7 @@ pub(super) fn try_filled<'s, T: Clone>(
     item: T,
     alloc: Alloc<'s>,
 ) -> Result<GuardedVec<'s, T>, CoroutineError> {
-    let buffer = ({ Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(item, len))) }).map_err(CoroutineError::Allocation)?;
+    let buffer = ({ blaze_own::cap::try_from_elem(item, len) }).map_err(CoroutineError::Allocation)?;
     Ok(guard_vec(buffer, alloc))
 }
 

@@ -672,7 +672,7 @@ pub fn flat<A: Allocator + Copy>(tape: &Tape, vocab: &Vocab, alloc: A) -> Result
     let args = {
         let out_arena = Erased::new(func.allocator());
         { let alloc = out_arena.handle();
-            Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(args.as_slice())).map_err(|cause| BuildError::Allocation {
+            blaze_own::cap::try_to_vec(args.as_slice()).map_err(|cause| BuildError::Allocation {
                 inst: func.view().len(),
                 table: "flat program arguments",
                 cause,

@@ -179,7 +179,7 @@ impl<'a, V> CellTable<'a, V> {
                     self.order.try_reserve(1)?;
                 }
                 if grow {
-                    let slots = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(Slot::EMPTY, self.next_size())))?;
+                    let slots = blaze_own::cap::try_from_elem(Slot::EMPTY, self.next_size())?;
                     self.replace_slots(slots);
                 }
             }

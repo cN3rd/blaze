@@ -1623,7 +1623,7 @@ impl<'p, 'a> Lay<'p, 'a> {
                 if rows.is_empty() {
                     return Ok(0);
                 }
-                let mut list = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(rows.len())).map_err(blaze_own::AllocFailure::from)?, |v| v.drop_with(alloc));
+                let mut list = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(rows.len()).map_err(blaze_own::AllocFailure::from)?, |v| v.drop_with(alloc));
                 for (row, _) in rows.iter() {
                     push(&mut list, *row, alloc)?;
                 }

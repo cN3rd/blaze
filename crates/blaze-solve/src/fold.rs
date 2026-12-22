@@ -134,7 +134,7 @@ impl<'a> TermMemo<'a> {
     fn grow(&mut self) -> Result<(), SolveError> {
         let cap = self.slots.len().checked_mul(2).ok_or(SolveError::Limit(Limit::Table))?.max(64);
         let alloc = self.alloc;
-        let slots = { Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(MemoSlot::EMPTY, cap))).map_err(SolveError::Allocation)? };
+        let slots = { blaze_own::cap::try_from_elem(MemoSlot::EMPTY, cap).map_err(SolveError::Allocation)? };
         let old = core::mem::replace(self, Self { alloc, slots, gen_now: 1, len: 0 });
         let mask = cap - 1;
         for s in old.slots.iter() {

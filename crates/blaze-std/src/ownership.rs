@@ -99,28 +99,28 @@ pub trait MaterializeOwned<Owned> {
 impl MaterializeOwned<CapString> for str {
     #[inline]
     fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapString, AllocFailure> {
-        Ok::<_, blaze_own::AllocFailure>(CapString::from(self))
+        blaze_own::cap::try_to_owned(self)
     }
 }
 
 impl MaterializeOwned<CapString> for &str {
     #[inline]
     fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapString, AllocFailure> {
-        Ok::<_, blaze_own::AllocFailure>(CapString::from(*self))
+        blaze_own::cap::try_to_owned(*self)
     }
 }
 
 impl<T: Copy> MaterializeOwned<CapVec<T>> for [T] {
     #[inline]
     fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapVec<T>, AllocFailure> {
-        Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(self))
+        blaze_own::cap::try_to_vec(self)
     }
 }
 
 impl<T: Copy> MaterializeOwned<CapVec<T>> for &[T] {
     #[inline]
     fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapVec<T>, AllocFailure> {
-        Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(self))
+        blaze_own::cap::try_to_vec(self)
     }
 }
 
@@ -333,7 +333,7 @@ impl<'a> ArenaStrBuilder<'a> {
     /// Pre-reserves `capacity` bytes in `arena`.
     #[inline]
     pub fn try_with_capacity(arena: Arena<'a>, capacity: usize) -> Result<Self, AllocFailure> {
-        let buf = { let alloc = arena.alloc(); Ok::<_, blaze_own::AllocFailure>(CapString::with_capacity(capacity))? };
+        let buf = { let alloc = arena.alloc(); <CapString as blaze_own::cap::TryAlloc>::try_reserved(capacity)? };
         Ok(Self { arena, buf, failed: None })
     }
 
@@ -440,7 +440,7 @@ impl<'a, T> ArenaSliceBuilder<'a, T> {
     /// Pre-reserves room for `capacity` elements in `arena`.
     #[inline]
     pub fn try_with_capacity(arena: Arena<'a>, capacity: usize) -> Result<Self, AllocFailure> {
-        let buf = { let alloc = arena.alloc(); Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(capacity))? };
+        let buf = { let alloc = arena.alloc(); <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity)? };
         Ok(Self { arena, buf })
     }
 

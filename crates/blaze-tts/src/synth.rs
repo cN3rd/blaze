@@ -894,7 +894,7 @@ pub fn synthesize_frames(
         });
     }
 
-    let samples = Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(total_samples)).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
+    let samples = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_samples).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
     let mut samples = LinearGuard::new(samples, |v| v.drop_with(alloc));
 
     let fs = u32_to_f32(SAMPLE_RATE_HZ);
@@ -1038,7 +1038,7 @@ pub fn synthesize_sustained_phoneme(
             limit: MAX_SYNTH_SAMPLES,
         });
     }
-    let frames = Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(n)).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
+    let frames = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
     let mut frames = LinearGuard::new(frames, |v| v.drop_with(alloc));
     let denom = usize_to_f32(n);
     for i in 0..n {

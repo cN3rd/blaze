@@ -189,7 +189,7 @@ fn schema<A: Allocator + Copy>(fields: &[Field<A>], alloc: A) -> Result<cap::Vec
     let storage = Erased::new(&alloc);
     let element = |name: &str| -> Result<SchemaElement<A>, ParquetError> {
         let name = { let alloc = storage.handle();
-            match Ok::<_, blaze_own::AllocFailure>(cap::String::from(name)) {
+            match blaze_own::cap::try_to_owned(name) {
                 Ok(name) => name,
                 Err(error) => return Err(refused_alloc(error)),
             }
@@ -291,11 +291,11 @@ impl Stats {
                 }
             }
             None => {
-                let low = match Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(value)) {
+                let low = match blaze_own::cap::try_to_vec(value) {
                     Ok(low) => low,
                     Err(error) => return Err(refused_alloc(error)),
                 };
-                let high = match Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(value)) {
+                let high = match blaze_own::cap::try_to_vec(value) {
                     Ok(high) => high,
                     Err(error) => {
                         low.drop_with(alloc);
@@ -1006,7 +1006,7 @@ impl<A: Allocator + Copy> Writer<A> {
         let state = WriteState::new(fields, options, alloc)?;
         let storage = Erased::new(&alloc);
         { let alloc = storage.handle();
-            match Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&MAGIC)) {
+            match blaze_own::cap::try_to_vec(&MAGIC) {
                 Ok(out) => Ok(Self { state, out, failure: None }),
                 Err(error) => Err(refused_alloc(error)),
             }
@@ -1151,7 +1151,7 @@ impl<A: Allocator + Copy> WriteState<A> {
             }
             let storage = Erased::new(&self.alloc);
             let encodings = { let alloc = storage.handle();
-                let mut encodings = match Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(chunk.encodings.len().saturating_add(2))) {
+                let mut encodings = match <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(chunk.encodings.len().saturating_add(2)) {
                     Ok(encodings) => encodings,
                     Err(error) => return Err(refused_alloc(error)),
                 };
@@ -1229,7 +1229,7 @@ impl<A: Allocator + Copy> WriteState<A> {
             column_orders: self.fields.len(),
         };
         { let alloc = storage.handle();
-            let creator = match Ok::<_, blaze_own::AllocFailure>(cap::String::from(self.options.created_by)) {
+            let creator = match blaze_own::cap::try_to_owned(self.options.created_by) {
                 Ok(creator) => creator,
                 Err(error) => return Err(refused_alloc(error)),
             };

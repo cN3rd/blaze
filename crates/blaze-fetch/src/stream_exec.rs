@@ -355,7 +355,7 @@ impl PgoSpinePlanner {
         }
 
         let mut seen_ids = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(slots.len())).map_err(blaze_own::AllocFailure::from)
+            <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(slots.len()).map_err(blaze_own::AllocFailure::from)
                 .map_err(StreamExecError::allocation)?,
             move |v: CapVec<u32>| v.drop_with(alloc),
         );
@@ -394,7 +394,7 @@ impl PgoSpinePlanner {
         // Sort profiles by slot_id once (O(M log M)) so per-slot lookup is O(log M),
         // keeping planning strictly O((N + M) log M) even at MAX_SLOTS = 262_144.
         let mut sorted_profiles = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(profiles))
+            blaze_own::cap::try_to_vec(profiles)
                 .map_err(StreamExecError::allocation)?,
             move |v: CapVec<PgoStartupProfile>| v.drop_with(alloc),
         );
@@ -454,7 +454,7 @@ impl PgoSpinePlanner {
         });
 
         let mut startup_order = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(startup_entries.len())).map_err(blaze_own::AllocFailure::from)
+            <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(startup_entries.len()).map_err(blaze_own::AllocFailure::from)
                 .map_err(StreamExecError::allocation)?,
             move |v: CapVec<u32>| v.drop_with(alloc),
         );
@@ -1168,7 +1168,7 @@ fn with_merkle_tree<T>(
         capacity = capacity.checked_add(width).ok_or(StreamExecError::AllocFailure)?;
     }
     let mut nodes = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(capacity)).map_err(blaze_own::AllocFailure::from)
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from)
             .map_err(StreamExecError::allocation)?,
         move |v: CapVec<[u8; 32]>| v.drop_with(alloc),
     );
@@ -1333,7 +1333,7 @@ pub fn encode_stream_header(
         .ok_or(StreamExecError::AllocFailure)?;
 
     let mut out = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(wire_len)).map_err(blaze_own::AllocFailure::from)
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(wire_len).map_err(blaze_own::AllocFailure::from)
             .map_err(StreamExecError::allocation)?,
         move |v: CapVec<u8>| v.drop_with(alloc),
     );
@@ -1699,7 +1699,7 @@ fn pack_stream_bundle_ordered<'id>(
 
     // Sort startup_list and pgo_weights once by slot_id so per-slot lookup is O(log N).
     let mut startup_lookup = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(startup_list.len())).map_err(blaze_own::AllocFailure::from)
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(startup_list.len()).map_err(blaze_own::AllocFailure::from)
             .map_err(StreamExecError::allocation)?,
         move |v: CapVec<(u32, u32)>| v.drop_with(alloc),
     );
@@ -1714,7 +1714,7 @@ fn pack_stream_bundle_ordered<'id>(
     let startup_slice = startup_lookup.as_slice();
 
     let mut weight_lookup = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(pgo_weights))
+        blaze_own::cap::try_to_vec(pgo_weights)
             .map_err(StreamExecError::allocation)?,
         move |v: CapVec<PgoSlotWeight>| v.drop_with(alloc),
     );
@@ -1725,7 +1725,7 @@ fn pack_stream_bundle_ordered<'id>(
 
     // Build ranked slot list and validate slot sizes + uniqueness.
     let mut ranked = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(slots.len())).map_err(blaze_own::AllocFailure::from)
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(slots.len()).map_err(blaze_own::AllocFailure::from)
             .map_err(StreamExecError::allocation)?,
         move |v: CapVec<RankedSlot>| v.drop_with(alloc),
     );
@@ -1774,7 +1774,7 @@ fn pack_stream_bundle_ordered<'id>(
 
     // Check duplicate slot IDs by sorting a lightweight slot_id copy first.
     let mut seen_ids = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(slots.len())).map_err(blaze_own::AllocFailure::from)
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(slots.len()).map_err(blaze_own::AllocFailure::from)
             .map_err(StreamExecError::allocation)?,
         move |v: CapVec<u32>| v.drop_with(alloc),
     );
@@ -1802,12 +1802,12 @@ fn pack_stream_bundle_ordered<'id>(
         move |v: CapVec<ChunkDesc>| v.drop_with(alloc),
     );
     let mut slot_map = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(slots.len())).map_err(blaze_own::AllocFailure::from)
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(slots.len()).map_err(blaze_own::AllocFailure::from)
             .map_err(StreamExecError::allocation)?,
         move |v: CapVec<SlotChunkMap>| v.drop_with(alloc),
     );
     let mut payload_bytes = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(total_payload_len)).map_err(blaze_own::AllocFailure::from)
+        <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_payload_len).map_err(blaze_own::AllocFailure::from)
             .map_err(StreamExecError::allocation)?,
         move |v: CompactVec<u8>| v.drop_with(alloc),
     );
@@ -1938,7 +1938,7 @@ fn pack_stream_bundle_ordered<'id>(
         .sort_unstable_by(|a, b| a.slot_id.cmp(&b.slot_id));
 
     let mut proofs = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(chunks.len())).map_err(blaze_own::AllocFailure::from)
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(chunks.len()).map_err(blaze_own::AllocFailure::from)
             .map_err(StreamExecError::allocation)?,
         move |v: CapVec<MerkleProof>| v.drop_with(alloc),
     );
@@ -2150,7 +2150,7 @@ impl<'id> MonorepoIndex<'id> {
         let key = StreamBinaryKey::try_new(package, bin, target)?;
         let at = self.search(&key).map_err(|_insertion_point| StreamExecError::MonorepoBinaryNotFound)?;
         let mut targets = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(1)).map_err(blaze_own::AllocFailure::from)
+            <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(1).map_err(blaze_own::AllocFailure::from)
                 .map_err(StreamExecError::allocation)?,
             move |v: CapVec<PlannedBinaryFetch>| v.drop_with(alloc),
         );
@@ -2502,7 +2502,7 @@ fn verify_stream_header_inner<'id>(
     }
 
     let mut chunks = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(chunk_count_usize)).map_err(blaze_own::AllocFailure::from)
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(chunk_count_usize).map_err(blaze_own::AllocFailure::from)
             .map_err(StreamExecError::allocation)?,
         move |v: CapVec<ChunkDesc>| v.drop_with(alloc),
     );
@@ -2577,12 +2577,12 @@ fn verify_stream_header_inner<'id>(
     }
 
     let mut slots = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(slot_count_usize)).map_err(blaze_own::AllocFailure::from)
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(slot_count_usize).map_err(blaze_own::AllocFailure::from)
             .map_err(StreamExecError::allocation)?,
         move |v: CapVec<SlotChunkMap>| v.drop_with(alloc),
     );
     let mut per_chunk_counts = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0u32, chunk_count_usize)))
+        blaze_own::cap::try_from_elem(0u32, chunk_count_usize)
             .map_err(StreamExecError::allocation)?,
         move |v: CapVec<u32>| v.drop_with(alloc),
     );
@@ -2625,7 +2625,7 @@ fn verify_stream_header_inner<'id>(
 
     // Build zero-alloc CSR chunk -> slots table once during header verification.
     let mut chunk_slot_offsets = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(chunk_count_usize + 1)).map_err(blaze_own::AllocFailure::from)
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(chunk_count_usize + 1).map_err(blaze_own::AllocFailure::from)
             .map_err(StreamExecError::allocation)?,
         move |v: CapVec<u32>| v.drop_with(alloc),
     );
@@ -2643,13 +2643,13 @@ fn verify_stream_header_inner<'id>(
     }
 
     let mut write_cursors = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(chunk_slot_offsets.as_slice().get(..chunk_count_usize)
-            .ok_or(StreamExecError::InvalidHeader)?))
+        blaze_own::cap::try_to_vec(chunk_slot_offsets.as_slice().get(..chunk_count_usize)
+            .ok_or(StreamExecError::InvalidHeader)?)
             .map_err(StreamExecError::allocation)?,
         move |v: CapVec<u32>| v.drop_with(alloc),
     );
     let mut chunk_slots = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0u32, slot_count_usize)))
+        blaze_own::cap::try_from_elem(0u32, slot_count_usize)
             .map_err(StreamExecError::allocation)?,
         move |v: CapVec<u32>| v.drop_with(alloc),
     );
@@ -2814,7 +2814,7 @@ impl<'id> StreamExecMachine<'id> {
         let chunk_count = header_guard.chunks().len();
         let erased = Erased::new(alloc.alloc());
         let mut chunk_states = LinearGuard::new(
-            { let alloc = erased.handle(); Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(ChunkState::Missing, chunk_count))) }
+            { let alloc = erased.handle(); blaze_own::cap::try_from_elem(ChunkState::Missing, chunk_count) }
                 .map_err(StreamExecError::allocation)?,
             |v| v.drop_with(erased.handle()),
         );
@@ -3312,12 +3312,10 @@ pub fn encode_boot_stream(
         u32::try_from(attestation_json.len()).map_err(StreamExecError::header_overflow)?;
 
     let mut out = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(
-            14usize
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(14usize
                 .saturating_add(hdr.len())
                 .saturating_add(attestation_json.len())
-                .saturating_add(bundle.payload_bytes().len()),
-        )).map_err(blaze_own::AllocFailure::from)
+                .saturating_add(bundle.payload_bytes().len())).map_err(blaze_own::AllocFailure::from)
         .map_err(StreamExecError::allocation)?,
         move |v: CapVec<u8>| v.drop_with(alloc),
     );
@@ -3329,7 +3327,7 @@ pub fn encode_boot_stream(
     push_bytes(&mut out, attestation_json, alloc)?;
 
     let mut proof_scratch = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(MAX_BOOT_PROOF_BYTES)).map_err(blaze_own::AllocFailure::from)
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(MAX_BOOT_PROOF_BYTES).map_err(blaze_own::AllocFailure::from)
             .map_err(StreamExecError::allocation)?,
         |v| v.drop_with(alloc),
     );
@@ -3979,7 +3977,7 @@ use blaze_own::testing::{Counting, TestHeap};
             );
             let mut bad_hdr = LinearGuard::new(
                 must_ok(
-                    { let alloc = erased.handle(); Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(bundle.header_bytes())) },
+                    { let alloc = erased.handle(); blaze_own::cap::try_to_vec(bundle.header_bytes()) },
                     "copy hdr",
                 ),
                 |v| v.drop_with(erased.handle()),
@@ -4666,11 +4664,11 @@ use blaze_own::testing::{Counting, TestHeap};
         BrandedAlloc::scope(&counting, |alloc| {
             let erased = Erased::new(&counting);
             let mut big_a = LinearGuard::new(
-                must_ok({ let alloc = erased.handle(); Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0xABu8, 64 * 1024))) }, "big_a"),
+                must_ok({ let alloc = erased.handle(); blaze_own::cap::try_from_elem(0xABu8, 64 * 1024) }, "big_a"),
                 |v| v.drop_with(erased.handle()),
             );
             let big_b = LinearGuard::new(
-                must_ok({ let alloc = erased.handle(); Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0xCDu8, 32 * 1024))) }, "big_b"),
+                must_ok({ let alloc = erased.handle(); blaze_own::cap::try_from_elem(0xCDu8, 32 * 1024) }, "big_b"),
                 |v| v.drop_with(erased.handle()),
             );
             big_a.as_mut_slice()[0] = 0x42;
@@ -4899,7 +4897,7 @@ use blaze_own::testing::{Counting, TestHeap};
             // 0 = cold, 1 = shared deps pre-cached (monorepo 2nd binary), 2 = random subset, 3 = 100% cached (DirectMmap).
             let cache_mode = tape.below(4, "local_cache_mode");
             let mut pre_cached = LinearGuard::new(
-                { let alloc = erased.handle(); Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(false, chunk_count))) }
+                { let alloc = erased.handle(); blaze_own::cap::try_from_elem(false, chunk_count) }
                     .map_err(|cause| Broke::Oracle(format!("alloc pre_cached because {}", cause)))?,
                 |v: CapVec<bool>| v.drop_with(erased.handle()),
             );
@@ -4924,12 +4922,12 @@ use blaze_own::testing::{Counting, TestHeap};
 
             // Track ground-truth verified chunks (locally pre-cached OR cryptographically verified).
             let mut oracle_verified = LinearGuard::new(
-                { let alloc = erased.handle(); Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(pre_cached.as_slice())) }
+                { let alloc = erased.handle(); blaze_own::cap::try_to_vec(pre_cached.as_slice()) }
                     .map_err(|cause| Broke::Oracle(format!("alloc oracle_verified because {}", cause)))?,
                 |v: CapVec<bool>| v.drop_with(erased.handle()),
             );
             let mut oracle_mapped = LinearGuard::new(
-                { let alloc = erased.handle(); Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(false, chunk_count))) }
+                { let alloc = erased.handle(); blaze_own::cap::try_from_elem(false, chunk_count) }
                     .map_err(|cause| Broke::Oracle(format!("alloc oracle_mapped because {}", cause)))?,
                 |v: CapVec<bool>| v.drop_with(erased.handle()),
             );
@@ -5008,7 +5006,7 @@ use blaze_own::testing::{Counting, TestHeap};
 
             // Build a random permutation of chunk IDs for out-of-order delivery.
             let mut order = LinearGuard::new(
-                { let alloc = erased.handle(); Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(chunk_count)) }
+                { let alloc = erased.handle(); <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(chunk_count) }
                     .map_err(|cause| Broke::Oracle(format!("alloc order because {}", cause)))?,
                 |v: CapVec<u32>| v.drop_with(erased.handle()),
             );

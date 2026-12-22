@@ -1036,7 +1036,7 @@ impl<A: Allocator + Copy> BootstrapUnpacker<A> {
         let total_wire_bytes = self.decoder.bytes_fed();
         let erased = Erased::new(alloc);
         let dir_entries = { let alloc = erased.handle();
-            Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(self.decoder.directory().unwrap_or_default()))?
+            blaze_own::cap::try_to_vec(self.decoder.directory().unwrap_or_default())?
         };
         let dir_entries = LinearGuard::new(dir_entries, |entries| entries.drop_with(erased.handle()));
         // Replace decoder with a fresh sentinel before consuming it by value so `&mut self` can

@@ -29,7 +29,7 @@ pub(crate) struct ArchetypeKey(pub(crate) cap::Vec<Id>);
 
 impl ArchetypeKey {
     pub(crate) fn from_slice(ids: &[Id], alloc: Alloc<'_>) -> Result<Self, EcsError> {
-        Ok(Self(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(ids))?))
+        Ok(Self(blaze_own::cap::try_to_vec(ids)?))
     }
 }
 

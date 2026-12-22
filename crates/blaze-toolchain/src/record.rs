@@ -212,7 +212,7 @@ impl Strings {
 /// emitted in key order, independent of the order in which the cut requested them.
 pub fn write(crates: &[CrateIn<'_>], targets: &[TargetIn<'_>], alloc: Alloc<'_>) -> Result<Vec<u8>, RecordRefused> {
     let mut sorted = {
-        LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(targets)).map_err(RecordRefused::Alloc)?, move |v: Vec<TargetIn<'_>>| v.drop_with(alloc))
+        LinearGuard::new(blaze_own::cap::try_to_vec(targets).map_err(RecordRefused::Alloc)?, move |v: Vec<TargetIn<'_>>| v.drop_with(alloc))
     };
     sorted.sort_unstable_by(|a, b| a.triple.cmp(b.triple));
     let targets = sorted.as_slice();

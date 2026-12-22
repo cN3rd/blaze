@@ -83,7 +83,7 @@ pub(crate) fn encode_export_trie<'n>(
     }
 
     // Each unique name adds one leaf, plus a branch only when splitting an edge.
-    let mut nodes = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<Node<'n>>::with_capacity(entries.len().saturating_add(1))).map_err(blaze_own::AllocFailure::from)
+    let mut nodes = LinearGuard::new(<Vec::<Node<'n>> as blaze_own::cap::TryAlloc>::try_reserved(entries.len().saturating_add(1)).map_err(blaze_own::AllocFailure::from)
         .map_err(TrieError::Alloc)?, move |v| v.drop_with_alloc_elems(alloc));
     nodes.push(Node { terminal: None, edges: Vec::new() });
     for &(name, flags, at) in entries.iter() {
@@ -111,7 +111,7 @@ pub(crate) fn encode_export_trie<'n>(
                 let head = edge.label.get(..common).ok_or(bad_prefix)?;
                 let tail = edge.label.get(common..).ok_or(bad_prefix)?;
                 nodes.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
-                let mut edges = Ok::<_, blaze_own::AllocFailure>(Vec::<Edge<'n>>::with_capacity(2)).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
+                let mut edges = <Vec::<Edge<'n>> as blaze_own::cap::TryAlloc>::try_reserved(2).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
                 edges.push(Edge { label: tail, child: edge.child });
                 nodes.push(Node { terminal: None, edges });
                 let branch = nodes.get_mut_at(node)
@@ -137,8 +137,8 @@ pub(crate) fn encode_export_trie<'n>(
     }
 
     // Preorder, children in name order.
-    let mut order = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<u32>::with_capacity(nodes.len())).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?, move |v| v.drop_with(alloc));
-    let mut stack = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<u32>::with_capacity(1)).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?, move |v| v.drop_with(alloc));
+    let mut order = LinearGuard::new(<Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(nodes.len()).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?, move |v| v.drop_with(alloc));
+    let mut stack = LinearGuard::new(<Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(1).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?, move |v| v.drop_with(alloc));
     stack.push(0);
     while let Some(n) = stack.pop() {
         order.push(n);
@@ -166,7 +166,7 @@ pub(crate) fn encode_export_trie<'n>(
             None => Ok(0),
         }
     };
-    let mut offset = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<u64>::with_capacity(nodes.len())).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?, move |v| v.drop_with(alloc));
+    let mut offset = LinearGuard::new(<Vec::<u64> as blaze_own::cap::TryAlloc>::try_reserved(nodes.len()).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?, move |v| v.drop_with(alloc));
     offset.resize(nodes.len(), 0);
     let mut passes = 0u32;
     let total = loop {

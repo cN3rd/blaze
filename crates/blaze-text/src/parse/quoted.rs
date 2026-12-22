@@ -163,7 +163,7 @@ pub fn parse_quoted<'a>(text: &'a str, alloc: Alloc<'_>) -> Result<(Unquoted<'a>
     let Some(first) = escape else {
         return Ok((Unquoted::Borrowed(&text[1..close]), rest));
     };
-    let mut out = Ok::<_, blaze_own::AllocFailure>(CapString::with_capacity(close - 1)).map_err(blaze_own::AllocFailure::from).map_err(ParseIn::Refused)?;
+    let mut out = <CapString as blaze_own::cap::TryAlloc>::try_reserved(close - 1).map_err(blaze_own::AllocFailure::from).map_err(ParseIn::Refused)?;
     match unescape_into(&text[..close], first, &mut out, alloc) {
         Ok(()) => Ok((Unquoted::Owned(out), rest)),
         Err(err) => {

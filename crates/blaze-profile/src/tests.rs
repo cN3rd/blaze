@@ -916,7 +916,7 @@ fn wire_bzex01_roundtrip_determinism_and_1bit_corruption() {
         { let alloc = handle;
             for &offset in &probe_offsets {
                 let mut corrupted = LinearGuard::new(
-                    ok(Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(len)), "cap"),
+                    ok(<CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(len), "cap"),
                     |v| v.drop_with(handle),
                 );
                 ok(corrupted.try_extend_from_slice(orig, alloc), "copy");
@@ -955,7 +955,7 @@ fn wire_bzex01_roundtrip_determinism_and_1bit_corruption() {
                 Err(other) => panic!("expected WireTruncated, got {other:?}"),
             }
             let mut with_trailer = LinearGuard::new(
-                ok(Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(len + 1)), "cap"),
+                ok(<CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(len + 1), "cap"),
                 |v| v.drop_with(handle),
             );
             ok(with_trailer.try_extend_from_slice(orig, alloc), "copy");

@@ -492,7 +492,7 @@ fn build_name_index_from_chunks<'a>(
     if total_buckets == 0 {
         return Ok((kind_index, CapVec::new()));
     }
-    let mut name_buckets = { let alloc = alloc.local(); Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0u32, total_buckets))) }
+    let mut name_buckets = { let alloc = alloc.local(); blaze_own::cap::try_from_elem(0u32, total_buckets) }
         .map_err(|why| PagesError::allocation(ROOT_PAGE, "name buckets", why))?;
     for meta in kind_index.iter() {
         if meta.bits == 0 || meta.start >= meta.end {
@@ -546,7 +546,7 @@ fn build_cell_offsets_from_chunks<'a>(
         return Ok(CapVec::new());
     }
     let offset_tasks = crate::pages::bep7::sat_usize(max_tid).saturating_add(1);
-    let mut offsets = { let alloc = alloc.local(); Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0u32, offset_tasks.saturating_add(1)))) }
+    let mut offsets = { let alloc = alloc.local(); blaze_own::cap::try_from_elem(0u32, offset_tasks.saturating_add(1)) }
         .map_err(|why| PagesError::allocation(ROOT_PAGE, "cell offsets", why))?;
     let mut cur_t = 0usize;
     let mut cno = 0u32;
@@ -1185,19 +1185,19 @@ impl<'a> TaskTable<'a> {
             let sorted_tasks_usize = crate::pages::bep7::sat_usize(self.sorted_tasks);
             let local = self.alloc.local();
             let mut offsets = guard_column(
-                { let alloc = local; Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0u32, sorted_tasks_usize.saturating_add(1)))) }
+                { let alloc = local; blaze_own::cap::try_from_elem(0u32, sorted_tasks_usize.saturating_add(1)) }
                     .map_err(|why| PagesError::allocation(ROOT_PAGE, "cold offsets", why))?,
                 local,
             );
             // Guard every staged column until the order check succeeds. Swapping
             // transfers the buffers without copying cells or leaving two owners.
             let mut out_chunks = LinearGuard::new(
-                { let alloc = local; Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(need_chunks)) }
+                { let alloc = local; <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(need_chunks) }
                     .map_err(|why| PagesError::allocation(ROOT_PAGE, "cold chunks", why.into()))?,
                 |v: CapVec<CapVec<(TaskId, Cell)>>| v.drop_with_alloc_elems(local),
             );
             let mut cur_cells = guard_column(
-                { let alloc = local; Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(cell_ids.len().min(CELL_CHUNK_SIZE))) }
+                { let alloc = local; <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(cell_ids.len().min(CELL_CHUNK_SIZE)) }
                     .map_err(|why| PagesError::allocation(ROOT_PAGE, "cold cells", why.into()))?,
                 local,
             );
@@ -1229,7 +1229,7 @@ impl<'a> TaskTable<'a> {
                             if cur_cells.len() == CELL_CHUNK_SIZE {
                                 let rem = cell_ids.len().saturating_sub(idx);
                                 { let alloc = local;
-                                    let next = Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(rem.min(CELL_CHUNK_SIZE)))
+                                    let next = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(rem.min(CELL_CHUNK_SIZE))
                                         .map_err(|why| PagesError::allocation(ROOT_PAGE, "cold cells", why.into()))?;
                                     out_chunks.push(replace_linear(&mut *cur_cells, next));
                                 }
@@ -1282,7 +1282,7 @@ impl<'a> TaskTable<'a> {
                 if cur_cells.len() == CELL_CHUNK_SIZE {
                     let rem = cell_ids.len().saturating_sub(idx);
                     { let alloc = local;
-                        let next = Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(rem.min(CELL_CHUNK_SIZE)))
+                        let next = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(rem.min(CELL_CHUNK_SIZE))
                             .map_err(|why| PagesError::allocation(ROOT_PAGE, "cold cells", why.into()))?;
                         out_chunks.push(replace_linear(&mut *cur_cells, next));
                     }

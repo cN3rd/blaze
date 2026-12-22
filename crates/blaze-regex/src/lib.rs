@@ -412,7 +412,7 @@ impl<A: Allocator> Regex<A> {
             let nfa = nfa::compile_ast(&mut ast, limits, storage, plant, alloc)?;
             Ok(Self {
                 nfa,
-                named_captures: Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(ast.named_captures.as_slice()))
+                named_captures: blaze_own::cap::try_to_vec(ast.named_captures.as_slice())
                     .map_err(RegexError::alloc)?,
                 capture_names: replace_linear(&mut ast.capture_names, cap::String::new()),
             })
@@ -588,7 +588,7 @@ impl<A: Allocator> Regex<A> {
         let max_steps = self.scan_limit(text, max_steps);
         let mut vm = PikeVmScratch::for_scan(self.nfa.state_count(), slots, alloc)?;
         let mut out = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(cap::String::with_capacity(text.len().min(INITIAL_ITEMS))).map_err(blaze_own::AllocFailure::from).map_err(RegexError::alloc)?,
+            <cap::String as blaze_own::cap::TryAlloc>::try_reserved(text.len().min(INITIAL_ITEMS)).map_err(blaze_own::AllocFailure::from).map_err(RegexError::alloc)?,
             move |v| v.drop_with(alloc),
         );
         let mut remaining = max_steps;

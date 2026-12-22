@@ -301,7 +301,7 @@ pub fn standard_rewrite_rules(
     mode: RewriteMode,
     alloc: Alloc<'_>,
 ) -> Result<cap::Vec<RewriteRule<'static>>, AllocFailure> {
-    let mut out = Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(STANDARD_REWRITE_RULES.len()))?;
+    let mut out = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(STANDARD_REWRITE_RULES.len())?;
     for rule in STANDARD_REWRITE_RULES {
         if mode == RewriteMode::FastMath || rule.mode == RewriteMode::IeeeExact {
             out.try_push(rule.as_rewrite(), alloc).map_err(|refused| refused.why)?;

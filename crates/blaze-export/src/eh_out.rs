@@ -807,7 +807,7 @@ fn tables_par<R: ExportRunner>(
         table_end(c.at, u64::from(c.unwind.code_len()), 1)?;
     }
     let mut meta = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(FnEhMeta::default(), n)))
+        blaze_own::cap::try_from_elem(FnEhMeta::default(), n)
             .map_err(|cause| ExportError::Allocation { what: "EH metadata", cause })?,
         |v: Vec<FnEhMeta>| v.free(alloc),
     );
@@ -832,7 +832,7 @@ fn tables_par<R: ExportRunner>(
 
     // Pass 1 (sequential prefix sum): check personality, compute `given[k].lsda` & `except_tab` splits.
     let mut given = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(n))
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n)
             .map_err(|cause| ExportError::Allocation { what: "EH offsets", cause: cause.into() })?,
         |v: Vec<Given>| v.free(alloc),
     );
@@ -877,7 +877,7 @@ fn tables_par<R: ExportRunner>(
     resize_zero(&mut except, except_len, alloc)?;
     if !lsda_indices.is_empty() {
         let mut lsda_done = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(None, lsda_indices.len())))
+            blaze_own::cap::try_from_elem(None, lsda_indices.len())
                 .map_err(|cause| ExportError::Allocation { what: "LSDA results", cause })?,
             |v: Vec<Option<bool>>| v.free(alloc),
         );
@@ -928,9 +928,9 @@ fn tables_par<R: ExportRunner>(
     let cie_len = cie_bytes.len();
     let mut fde_cursor = cie_len;
     // (k, CIE back reference, fde_start) and one boundary per entry plus the origin.
-    let mut fde_entries = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(fde_count))
+    let mut fde_entries = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(fde_count)
         .map_err(|cause| ExportError::Allocation { what: "FDE entries", cause: cause.into() })?, |v: Vec<(usize, u32, usize)>| v.free(alloc));
-    let mut fde_splits = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(fde_count.saturating_add(1)))
+    let mut fde_splits = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(fde_count.saturating_add(1))
         .map_err(|cause| ExportError::Allocation { what: "FDE splits", cause: cause.into() })?, |v: Vec<usize>| v.free(alloc));
     fde_splits.push(0);
     let mut functions = 0u32;
@@ -1003,7 +1003,7 @@ fn tables_par<R: ExportRunner>(
 
     if !fde_entries.is_empty() {
         let mut fde_results = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(None, fde_entries.len())))
+            blaze_own::cap::try_from_elem(None, fde_entries.len())
                 .map_err(|cause| ExportError::Allocation { what: "FDE results", cause })?,
             |v: Vec<Option<Result<(), ExportError>>>| v.free(alloc),
         );
@@ -1123,7 +1123,7 @@ fn write_unwind_info_par<R: ExportRunner>(
     #[cfg(not(feature = "native"))]
     let native_rows = 0;
     let mut rust_rows = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(Err(ExportError::IncompleteWorker { what: "compact unwind row" }), covered.len())))
+        blaze_own::cap::try_from_elem(Err(ExportError::IncompleteWorker { what: "compact unwind row" }), covered.len())
             .map_err(|cause| ExportError::Allocation { what: "compact unwind results", cause })?,
         |v: Vec<Result<Row, ExportError>>| v.free(alloc),
     );
@@ -1150,7 +1150,7 @@ fn write_unwind_info_par<R: ExportRunner>(
     let row_count = covered.len().checked_add(native_rows)
         .ok_or(ExportError::TooLarge { what: "compact unwind row count", len: u64::MAX })?;
     let mut rows = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(row_count))
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(row_count)
             .map_err(|cause| ExportError::Allocation { what: "compact unwind rows", cause: cause.into() })?,
         |v: Vec<Row>| v.free(alloc),
     );
@@ -1475,7 +1475,7 @@ fn collect_unwind_rows(members: &[Member<'_>], alloc: Alloc<'_>) -> Result<(Vec<
     let mut rows = LinearGuard::new(Vec::new(), |v: Vec<UnwindRow>| v.free(alloc));
     rows.try_reserve_exact(total).map_err(|cause| ExportError::Allocation { what: "unwind rows", cause: cause.into() })?;
     let mut offsets = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(members.len().saturating_add(1)))
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(members.len().saturating_add(1))
             .map_err(|cause| ExportError::Allocation { what: "unwind member offsets", cause: cause.into() })?,
         |v: Vec<usize>| v.free(alloc),
     );
@@ -1580,7 +1580,7 @@ pub fn eh_room_with_par<R: ExportRunner>(
     let rows_slice = rows_buf.as_slice();
     let offsets_slice = row_offsets.as_slice();
     let mut raw_meta = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(None, n)))
+        blaze_own::cap::try_from_elem(None, n)
             .map_err(|cause| ExportError::Allocation { what: "EH room results", cause })?,
         |v: Vec<Option<Result<RoomMemberMeta, ExportError>>>| v.free(alloc),
     );
@@ -1609,12 +1609,12 @@ pub fn eh_room_with_par<R: ExportRunner>(
     // Deterministic fold pass 1: unwrap `unwind::read` errors in exact member order and compute
     // each member's stand-in address `at`.
     let mut meta = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(n))
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n)
             .map_err(|cause| ExportError::Allocation { what: "EH metadata", cause: cause.into() })?,
         |v: Vec<RoomMemberMeta>| v.free(alloc),
     );
     let mut member_at = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(n))
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n)
             .map_err(|cause| ExportError::Allocation { what: "EH member addresses", cause: cause.into() })?,
         |v: Vec<u64>| v.free(alloc),
     );
@@ -1689,7 +1689,7 @@ pub fn eh_room_with_par<R: ExportRunner>(
     };
 
     let mut fde_offs = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(n))
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n)
             .map_err(|cause| ExportError::Allocation { what: "FDE offsets", cause: cause.into() })?,
         |v: Vec<Option<u32>>| v.free(alloc),
     );
@@ -1737,7 +1737,7 @@ pub fn eh_room_with_par<R: ExportRunner>(
             #[cfg(not(feature = "native"))]
             let native_rows = 0;
             let mut rust_rows = LinearGuard::new(
-                Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(Err(ExportError::IncompleteWorker { what: "compact unwind row" }), n)))
+                blaze_own::cap::try_from_elem(Err(ExportError::IncompleteWorker { what: "compact unwind row" }), n)
                     .map_err(|cause| ExportError::Allocation { what: "compact unwind results", cause })?,
                 |v: Vec<Result<Row, ExportError>>| v.free(alloc),
             );
@@ -1779,7 +1779,7 @@ pub fn eh_room_with_par<R: ExportRunner>(
             let row_count = n.checked_add(native_rows)
                 .ok_or(ExportError::TooLarge { what: "compact unwind row count", len: u64::MAX })?;
             let mut rows = LinearGuard::new(
-                Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(row_count))
+                <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(row_count)
                     .map_err(|cause| ExportError::Allocation { what: "compact unwind rows", cause: cause.into() })?,
                 |v: Vec<Row>| v.free(alloc),
             );
@@ -1868,7 +1868,7 @@ pub fn eh_sections_with_par<R: ExportRunner>(
     let rows_slice = rows_buf.as_slice();
     let offsets_slice = row_offsets.as_slice();
     let mut active_placed = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(laid.placed.len()))
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(laid.placed.len())
             .map_err(|cause| ExportError::Allocation { what: "active placements", cause: cause.into() })?,
         |v: Vec<usize>| v.free(alloc),
     );
@@ -1878,7 +1878,7 @@ pub fn eh_sections_with_par<R: ExportRunner>(
         }
     }
     let mut covered_slots = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(None, active_placed.len())))
+        blaze_own::cap::try_from_elem(None, active_placed.len())
             .map_err(|cause| ExportError::Allocation { what: "covered function results", cause })?,
         |v: Vec<Option<Result<Covered<'_>, ExportError>>>| v.free(alloc),
     );
@@ -1919,7 +1919,7 @@ pub fn eh_sections_with_par<R: ExportRunner>(
     }).map_err(|error| ExportError::Runner { what: "covered function", error })?;
     drop(by_symbol);
     let mut covered = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(active_placed.len()))
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(active_placed.len())
             .map_err(|cause| ExportError::Allocation { what: "covered functions", cause: cause.into() })?,
         |v: Vec<Covered<'_>>| v.free(alloc),
     );

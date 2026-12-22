@@ -177,8 +177,8 @@ pub(crate) fn attribute_with<'a>(
 ) -> Result<(Profile<'a>, Summary), AttributeError> {
     {
     let mut summary = Summary::default();
-    let mut leaves = guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(entries.len())).map_err(blaze_own::AllocFailure::from).map_err(AttributeError::Alloc)?, alloc);
-    let mut pairs = guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(entries.len())).map_err(blaze_own::AllocFailure::from).map_err(AttributeError::Alloc)?, alloc);
+    let mut leaves = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries.len()).map_err(blaze_own::AllocFailure::from).map_err(AttributeError::Alloc)?, alloc);
+    let mut pairs = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries.len()).map_err(blaze_own::AllocFailure::from).map_err(AttributeError::Alloc)?, alloc);
     for entry in entries {
         let Some(leaf) = placed.find(entry.pc) else {
             summary.outside += 1;

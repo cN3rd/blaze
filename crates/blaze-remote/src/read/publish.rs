@@ -147,7 +147,7 @@ pub fn publish_bound<'a>(
         }
         let mut remaining = described.index_at - crate::wide(blaze_keyed::store::HEADER);
         let mut index: Vec<u8, Alloc<'_>> = Vec::try_with_capacity_in(count * REMOTE_ENTRY, alloc)?;
-        let mut keys = LinearGuard::new({ Ok::<_, blaze_own::AllocFailure>(cap::Vec::<ContentId>::with_capacity(count)).map_err(blaze_own::AllocFailure::from)? }, |v| v.drop_with(alloc));
+        let mut keys = LinearGuard::new({ <cap::Vec::<ContentId> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)? }, |v| v.drop_with(alloc));
         for (i, raw) in (0..described.count).zip(run) {
             let entry = Entry::decode(raw).map_err(|what| PublishError::Entry { segment: described.digest, index: i, what })?;
             let payload = payload(bytes, &entry, described.digest, i)?;
@@ -160,7 +160,7 @@ pub fn publish_bound<'a>(
         }
         let page_size = crate::index(page_entries);
         let chunks = index.chunks(page_size * REMOTE_ENTRY);
-        let mut digests = LinearGuard::new({ Ok::<_, blaze_own::AllocFailure>(cap::Vec::<ContentId>::with_capacity(chunks.len())).map_err(blaze_own::AllocFailure::from)? }, |v| v.drop_with(alloc));
+        let mut digests = LinearGuard::new({ <cap::Vec::<ContentId> as blaze_own::cap::TryAlloc>::try_reserved(chunks.len()).map_err(blaze_own::AllocFailure::from)? }, |v| v.drop_with(alloc));
         digests.extend_from_iter(chunks.map(form::page_digest), alloc);
         let summary = form::encode_summary(described.digest, keys.as_slice(), page_entries, digests.as_slice(), alloc)
             .map_err(|error| match error {

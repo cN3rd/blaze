@@ -675,7 +675,7 @@ impl<'id> SwarmPeerScheduler<'id> {
         let chunk_count = machine_guard.header().chunks().len();
         let in_flight = { let alloc = grant;
             LinearGuard::new(
-                Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(InFlightChunk::EMPTY, chunk_count)))
+                blaze_own::cap::try_from_elem(InFlightChunk::EMPTY, chunk_count)
                     .map_err(StreamExecError::allocation)?,
                 move |v: CapVec<InFlightChunk>| v.drop_with(grant),
             )

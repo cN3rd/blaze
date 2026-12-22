@@ -352,7 +352,7 @@ fn build_struct_schema_inner<'a, F: HotSchemaFacts>(
     }
 
     let fields = {
-        Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(field_count_usize)).map_err(blaze_own::AllocFailure::from).map_err(HotSchemaError::Alloc)?
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(field_count_usize).map_err(blaze_own::AllocFailure::from).map_err(HotSchemaError::Alloc)?
     };
     let mut schema = HotTypeSchema {
         alloc,
@@ -528,7 +528,7 @@ pub fn diff_hot_schemas<'a, 's>(
     // At most one delta for each new field and one per removed field.
     let capacity = old.fields.len() + new.fields.len();
     let mut deltas = {
-        guard(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(capacity)).map_err(blaze_own::AllocFailure::from).map_err(HotSchemaError::Alloc)?, alloc)
+        guard(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(HotSchemaError::Alloc)?, alloc)
     };
 
     let mut manual_reason: Option<&'static str> = None;

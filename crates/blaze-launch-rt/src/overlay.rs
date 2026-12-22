@@ -179,7 +179,7 @@ pub unsafe fn apply_overlay_from_paths(
 
     let exe_path = std::env::current_exe().map_err(StartupOverlayError::CurrentExe)?;
     let alloc = crate::PROCESS_ALLOC.handle();
-    let bytes = { Ok::<_, blaze_own::AllocFailure>(blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0u8, 64 * 1024))) }
+    let bytes = { blaze_own::cap::try_from_elem(0u8, 64 * 1024) }
         .map_err(|cause| StartupOverlayError::Plan(OverlayApplyError::Allocation { what: "executable header", cause }))?;
     let mut exe_head = crate::guarded::guard(bytes, alloc);
     let read_error = |error| StartupOverlayError::ReadCurrentExe { path: exe_path.clone(), error };
@@ -523,7 +523,7 @@ impl GotPageRwGuard {
     ) -> Result<Self, StartupOverlayError> {
         let mask = !(page_size - 1);
         let alloc = crate::PROCESS_ALLOC.handle();
-        let pages = { Ok::<_, blaze_own::AllocFailure>(blaze_own::cap::Vec::with_capacity(swaps.len())) }
+        let pages = { <blaze_own::cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(swaps.len()) }
             .map_err(|cause| StartupOverlayError::Plan(OverlayApplyError::Allocation { what: "GOT pages", cause: cause.into() }))?;
         let mut guard = Self { pages: crate::guarded::guard(pages, alloc), unlocked: 0, page_size };
         let addrs = &mut guard.pages.get_mut().0;

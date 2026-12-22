@@ -308,7 +308,7 @@ impl UniformLayoutSpec<'_> {
                 what: "invalid uniform struct alignment or tail padding",
             });
         }
-        let mut ranges = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(self.fields.len())).map_err(blaze_own::AllocFailure::from).map_err(EmitError::Allocation)?;
+        let mut ranges = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.fields.len()).map_err(blaze_own::AllocFailure::from).map_err(EmitError::Allocation)?;
         for field in self.fields {
             if !field.align.is_power_of_two()
                 || field.align > self.align
@@ -394,11 +394,11 @@ impl UniformLayoutSnapshot {
     pub fn from_spec(spec: &UniformLayoutSpec<'_>, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
 {
         let mut fields = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(spec.fields.len()))?,
+            <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(spec.fields.len())?,
             move |v: Vec<UniformFieldOwned>| v.drop_with_alloc_elems(alloc),
         );
         for f in spec.fields {
-            let name = Ok::<_, blaze_own::AllocFailure>(String::from(f.name))?;
+            let name = blaze_own::cap::try_to_owned(f.name)?;
             fields.push(UniformFieldOwned {
                 name,
                 field_type_hash: f.field_type_hash,
@@ -555,7 +555,7 @@ pub fn compile_shader_blob(
                 move |v: crate::SpirvModule| v.drop_with(alloc),
             );
             validate_spirv(spv.as_words(), alloc)?;
-            let mut bytes = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(core::mem::size_of_val(spv.as_words()))).map_err(blaze_own::AllocFailure::from)
+            let mut bytes = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(core::mem::size_of_val(spv.as_words())).map_err(blaze_own::AllocFailure::from)
                 .map_err(EmitError::Allocation)?;
             for &word in spv.as_words() {
                 bytes.extend_from_slice(&word.to_le_bytes());
@@ -585,7 +585,7 @@ pub fn compile_shader_blob(
 
     let source_bytes = LinearGuard::new(source_bytes, move |v: Vec<u8>| v.drop_with(alloc));
     let entry_point = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(String::from(opts.entry_point)).map_err(EmitError::Allocation)?,
+        blaze_own::cap::try_to_owned(opts.entry_point).map_err(EmitError::Allocation)?,
         move |s: String| s.drop_with(alloc),
     );
     let uniform_layout = match opts.uniform_layout {
@@ -650,10 +650,10 @@ impl ComptimeConstBlob {
         let content_hash = digest_to_u128(content_h.finalize());
 
         let name = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(String::from(canonical_path))?,
+            blaze_own::cap::try_to_owned(canonical_path)?,
             move |s: String| s.drop_with(alloc),
         );
-        let bytes = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(raw_bytes))?;
+        let bytes = blaze_own::cap::try_to_vec(raw_bytes)?;
 
         Ok(Self { const_id, name: LinearGuard::dismiss(name), schema_hash, content_hash, bytes })
     }
@@ -832,7 +832,7 @@ fn pair_snapshots<'a, T, K: Copy + Ord>(
     alloc: Alloc<'_>,
 ) -> Result<Vec<SnapshotPair<(usize, &'a T)>>, AllocFailure> {
     let mut keys = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(old.len().saturating_add(new.len())))?,
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(old.len().saturating_add(new.len()))?,
         move |v: Vec<(K, bool, (usize, &'a T))>| v.drop_with(alloc),
     );
     for (index, item) in old.iter().enumerate() {
@@ -842,7 +842,7 @@ fn pair_snapshots<'a, T, K: Copy + Ord>(
         keys.push((key(item), true, (index, item)));
     }
     keys.as_mut_slice().sort_unstable_by_key(|row| (row.0, row.1, (row.2).0));
-    let mut pairs = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(keys.len()))?;
+    let mut pairs = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(keys.len())?;
     let mut remaining = keys.as_slice();
     while let Some((first, tail)) = remaining.split_first() {
         let len = 1 + tail.iter().take_while(|row| row.0 == first.0).count();
@@ -906,7 +906,7 @@ fn diff_uniform_snapshots(
                 }
             };
             field_diffs.try_reserve(1)?;
-            let name = Ok::<_, blaze_own::AllocFailure>(String::from(field.name.as_str()))?;
+            let name = blaze_own::cap::try_to_owned(field.name.as_str())?;
             field_diffs.push(UniformFieldDiff { name, kind });
         }
     }

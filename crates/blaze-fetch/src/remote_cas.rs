@@ -438,7 +438,7 @@ impl BloomHaveIndex {
     /// (`1..=MAX_BLOOM_BLOCKS`).
     pub fn try_new(block_count: usize, alloc: Alloc<'_>) -> Result<Self, RemoteCasError> {
         validate_block_count(block_count)?;
-        let blocks = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(BloomBlock::ZERO, block_count)))
+        let blocks = blaze_own::cap::try_from_elem(BloomBlock::ZERO, block_count)
             .map_err(RemoteCasError::allocation)?;
         Ok(BloomHaveIndex { blocks })
     }
@@ -509,7 +509,7 @@ impl BloomHaveIndex {
             });
         }
         let mut out = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(count)).map_err(blaze_own::AllocFailure::from)
+            <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)
                 .map_err(RemoteCasError::allocation)?,
             move |v: Vec<BloomBlock>| v.drop_with(alloc),
         );
@@ -1478,7 +1478,7 @@ impl RemoteCasSync {
             move |p: FunctionDeltaUpgradePlan| p.drop_with(alloc),
         );
         let mut keys = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(plan.missing_functions().len())).map_err(blaze_own::AllocFailure::from)
+            <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(plan.missing_functions().len()).map_err(blaze_own::AllocFailure::from)
                 .map_err(RemoteCasError::allocation)?,
             move |v: Vec<[u8; 32]>| v.drop_with(alloc),
         );
@@ -1570,7 +1570,7 @@ impl RemoteCasSync {
             return Err(RemoteCasError::DeltaSync(DeltaSyncError::BatchLimitExceeded));
         }
         let mut actions = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(pending.len())).map_err(blaze_own::AllocFailure::from).map_err(RemoteCasError::allocation)?,
+            <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(pending.len()).map_err(blaze_own::AllocFailure::from).map_err(RemoteCasError::allocation)?,
             move |v: Vec<RemoteCasAction>| v.drop_with(alloc),
         );
         for &action in pending {
@@ -1776,7 +1776,7 @@ fn encode_items<T>(
         .and_then(|n| n.checked_add(BATCH_HEADER_BYTES + BATCH_TRAILER_BYTES))
         .ok_or(RemoteCasError::LengthOverflow)?;
     let mut out = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(total_len)).map_err(blaze_own::AllocFailure::from)
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_len).map_err(blaze_own::AllocFailure::from)
             .map_err(RemoteCasError::allocation)?,
         move |v: Vec<u8>| v.drop_with(alloc),
     );
@@ -1834,7 +1834,7 @@ fn decode_items<'a, T: Copy, M>(
     })?;
     add_payload(0, payload_bytes, max_payload_bytes)?;
     let mut items = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(count)).map_err(blaze_own::AllocFailure::from)
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)
             .map_err(RemoteCasError::allocation)?,
         move |v: Vec<T>| v.drop_with(alloc),
     );
@@ -2029,7 +2029,7 @@ use blaze_own::testing::{Counting, TestHeap};
 
             let mut bad_req = { let alloc = grant;
                 LinearGuard::new(
-                    must_ok(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(req_wire.as_slice())), "clone pull req"),
+                    must_ok(blaze_own::cap::try_to_vec(req_wire.as_slice()), "clone pull req"),
                     move |v: Vec<u8>| v.drop_with(grant),
                 )
             };
@@ -2318,11 +2318,11 @@ use blaze_own::testing::{Counting, TestHeap};
             const CHANGED_LEN: usize = 4_096;
 
             let mut local_keys = must_ok(
-                Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(usize::try_from(FN_COUNT).unwrap_or(500))),
+                <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(usize::try_from(FN_COUNT).unwrap_or(500)),
                 "local_keys",
             );
             let mut manifest_fns = must_ok(
-                Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(usize::try_from(FN_COUNT).unwrap_or(500))),
+                <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(usize::try_from(FN_COUNT).unwrap_or(500)),
                 "manifest_fns",
             );
             for fn_id in 0..FN_COUNT {
@@ -2344,7 +2344,7 @@ use blaze_own::testing::{Counting, TestHeap};
             }
 
             // Construct the single canonical 4 KB BZWC01 CodeRecord for edited function #42.
-            let mut bzwc01_payload = must_ok(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(CHANGED_LEN)), "payload");
+            let mut bzwc01_payload = must_ok(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(CHANGED_LEN), "payload");
             for _ in 0..CHANGED_LEN {
                 must_ok(bzwc01_payload.try_push(0u8, alloc), "push zero");
             }

@@ -404,7 +404,7 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'
         Arch::X86_64 => c::EM_X86_64,
         Arch::Nvptx64 | Arch::Amdgpu => return Err(JitError::UnsupportedArch(arch)),
     };
-    let mut out_owner = guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(total)).map_err(blaze_own::AllocFailure::from).map_err(JitError::Allocation)?, alloc);
+    let mut out_owner = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from).map_err(JitError::Allocation)?, alloc);
     let out = &mut out_owner.get_mut().0;
     out.extend_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     u16le(out, c::ET_EXEC, alloc);
@@ -529,7 +529,7 @@ impl Jit {
             guard(object, heap)
         } else {
             let source = guard(object, alloc);
-            { let alloc = heap; guard(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(source.as_slice())).map_err(JitError::Allocation)?, heap) }
+            { let alloc = heap; guard(blaze_own::cap::try_to_vec(source.as_slice()).map_err(JitError::Allocation)?, heap) }
         };
         let entry = CodeEntry { next: null_mut(), prev: null_mut(), symfile_addr: object.as_slice().as_ptr(), symfile_size: crate::wide(object.as_slice().len()) };
         let mut entry = { let alloc = heap; guard(cap::Box::try_new(entry, alloc).map_err(|err| JitError::Allocation(err.why))?, heap) };

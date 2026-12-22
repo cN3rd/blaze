@@ -112,9 +112,9 @@ pub(super) fn unproved_cycle<F: EffectFacts>(
     }
     let mut graph = guard(Graph { succs: Vec::new(), preds: Vec::new() }, alloc);
     graph.populate::<F>(body, cfg, alloc)?;
-    let Ok(visits) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(Visit::Fresh, n))) else { return Err(Exit::LIMIT) };
+    let Ok(visits) = blaze_own::cap::try_from_elem(Visit::Fresh, n) else { return Err(Exit::LIMIT) };
     let mut visits = guard(visits, alloc);
-    let Ok(inside) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(false, n))) else { return Err(Exit::LIMIT) };
+    let Ok(inside) = blaze_own::cap::try_from_elem(false, n) else { return Err(Exit::LIMIT) };
     let mut inside = guard(inside, alloc);
     let mut incoming = guard(Vec::new(), alloc);
     let mut active = guard(Vec::<usize>::new(), alloc);

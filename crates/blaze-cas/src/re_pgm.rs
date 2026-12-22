@@ -350,7 +350,7 @@ impl<A: Allocator + Clone> RePgm<A> {
         alloc: Alloc<'_>,
     ) -> Result<(Vec<u8>, usize), Error> {
         let count = u32::try_from(len).map_err(Error::TooLarge)?;
-        let mut bytes = match Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(HEADER)) {
+        let mut bytes = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(HEADER) {
             Ok(bytes) => bytes,
             Err(error) => return Err(Error::Allocation(error.into())),
         };

@@ -756,7 +756,7 @@ pub fn try_check_bound_args<'s, I: Copy + Ord + 's>(
     let mut out = guard(Vec::new(), alloc);
     let mut judged = guard(BTreeMap::<I, Judged<I>>::new(), alloc);
     // Canonicalize before lookup so even the first missing summary is deterministic.
-    let mut ordered = guard(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(args)).map_err(BoundArgError::Allocation)?, alloc);
+    let mut ordered = guard(blaze_own::cap::try_to_vec(args).map_err(BoundArgError::Allocation)?, alloc);
     ordered.sort_unstable_by_key(|a| (a.at.lo, a.at.hi, a.arg, a.bound, a.value));
     for a in ordered.iter() {
         let (row, witness) = match a.value {

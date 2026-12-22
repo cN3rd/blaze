@@ -1031,7 +1031,7 @@ pub fn split_leaf_fastpaths<A: Allocator + Copy>(
             // Sparse symbol numbers may already include u32::MAX.
             let len = v.refs.len().checked_add(1).ok_or(INVALID_LAYOUT)?;
             let mut used = guard_vec(
-                ({ let alloc = scratch; Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(false, len))) })
+                ({ let alloc = scratch; blaze_own::cap::try_from_elem(false, len) })
                     .map_err(|cause| SimplifyError::allocation(i, "occupied symbol numbers", cause))?,
                 scratch,
             );

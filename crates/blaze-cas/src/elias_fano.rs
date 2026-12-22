@@ -227,7 +227,7 @@ impl<A: Allocator> EliasFano<A> {
         }
         let erased = Erased::new(&alloc);
         let bytes = { let alloc = erased.handle();
-            match Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0u8, size))) {
+            match blaze_own::cap::try_from_elem(0u8, size) {
                 Ok(bytes) => bytes,
                 Err(error) => return Err(Error::Allocation(error)),
             }

@@ -186,7 +186,7 @@ impl<V> QueryStore<V> for ArenaQueryStore<V> {
                 previous.value = value;
             }
             Entry::Vacant(entry) => {
-                let reads = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(reads))?;
+                let reads = blaze_own::cap::try_to_vec(reads)?;
                 let _ = entry.insert(QueryEntry { value, reads });
             }
         }
@@ -655,7 +655,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
         K: Clone,
     {
         let revision = self.next_revision()?;
-        let owned = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(deps))?;
+        let owned = blaze_own::cap::try_to_vec(deps)?;
         self.install(key, NodeKind::Derived { deps: owned, compute }, None, revision, alloc)
     }
 

@@ -235,7 +235,7 @@ pub fn pool<A: Allocator + Clone>(record: &Record<'_>, alloc: A) -> Result<Pool<
     {
         // Read each place once. The temporary tables expire before the pool moves.
         let mut functions = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(record.places.len())).map_err(blaze_own::AllocFailure::from).map_err(pool_allocation)?,
+            <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(record.places.len()).map_err(blaze_own::AllocFailure::from).map_err(pool_allocation)?,
             |table| table.drop_with(handle),
         );
         functions.extend_from_iter(record.places.iter().map(|it| it == Place::Function), handle);

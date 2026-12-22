@@ -540,7 +540,7 @@ impl<'p, 'a> Push<'p, 'a> {
                 Reply::Begun { upload } => {
                     // The bucket may own a different allocator. Pair these slots with
                     // the upload ID, whose allocator remains available to Upload::drop.
-                    let etags = { let alloc = *upload.allocator(); Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(None, crate::index(parts)))).map_err(Failure::Allocation)? };
+                    let etags = { let alloc = *upload.allocator(); blaze_own::cap::try_from_elem(None, crate::index(parts)).map_err(Failure::Allocation)? };
                     self.uploads.try_insert(i, Upload { id: upload, etags, remaining: parts }).map_err(|failure| Failure::Allocation(failure.why))?;
                     for n in 1..=parts {
                         self.enqueue(Doing::Part(i, n))?;
@@ -835,7 +835,7 @@ impl<'p, 'a> Push<'p, 'a> {
             let full_len = m.carry.len() / SHARD_MOST * SHARD_MOST;
             let tail = m.carry.as_slice().get(full_len..)
                 .ok_or_else(|| refused(&self.root_object, None, Why::Malformed("invalid merge tail")))?;
-            let tail = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(tail)).map_err(Failure::Allocation)? };
+            let tail = { blaze_own::cap::try_to_vec(tail).map_err(Failure::Allocation)? };
             let mut full = LinearGuard::new(replace_linear(&mut m.carry, tail), |v| v.drop_with(alloc));
             full.truncate(full_len);
             for part in shard::cut(&full) {

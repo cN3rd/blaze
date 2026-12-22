@@ -170,7 +170,7 @@ impl<'a> Imports<'a> {
     /// Every symbol's address, `lookup` asked once per symbol in id order; the absent named.
     pub fn resolve<'b>(&self, mut lookup: impl FnMut(&str) -> Option<u64>, alloc: Alloc<'b>) -> Result<Resolved<'b>, ResolveError<'_>> {
         let mut addrs = {
-            guard(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(self.rows.0.len())).map_err(blaze_own::AllocFailure::from).map_err(ResolveError::Memory)?, alloc)
+            guard(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.rows.0.len()).map_err(blaze_own::AllocFailure::from).map_err(ResolveError::Memory)?, alloc)
         };
         let mut absent: Option<Absent<'_>> = None;
         for i in (0..=u32::MAX).take(self.rows.0.len()) {

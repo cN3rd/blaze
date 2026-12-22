@@ -80,7 +80,7 @@ pub fn render_all<'a>(
     served.base = crate::html::mount_path(served.base)
         .ok_or(SiteGenError::InvalidData { what: "site base" })?;
 
-    let storage = { Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(24)) }.map_err(blaze_own::AllocFailure::from)?;
+    let storage = { <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(24) }.map_err(blaze_own::AllocFailure::from)?;
     let mut files = LinearGuard::new(storage, move |v: Vec<GeneratedFile>| {
         v.drop_with_alloc_elems(alloc)
     });

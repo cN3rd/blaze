@@ -505,7 +505,7 @@ pub fn plan_records_par_incremental_patch<'a, R: ExportRunner>(
     runner: &R,
 ) -> Result<IncrementalPatchResult<'a>, ExportError> {
     {
-        let mut edits = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(changed.len()))
+        let mut edits = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(changed.len())
             .map_err(|cause| ExportError::Allocation { what: "patch rows", cause: cause.into() })?, move |v| v.drop_with(alloc));
         for &(symbol, record) in changed {
             edits.push(PatchEdit::from_record(symbol, record));
@@ -747,7 +747,7 @@ fn plan<'a, R: ExportRunner>(
     }
     ops.next_generation = previous.generation().checked_add(1).ok_or(Refusal::ImageMismatch)?;
     let batch = &mut ops.writes;
-    let mut edits = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(changed))
+    let mut edits = LinearGuard::new(blaze_own::cap::try_to_vec(changed)
             .map_err(|cause| ExportError::Allocation { what: "patch edits", cause })?, move |v| v.drop_with(alloc));
     edits.sort_unstable_by_key(|edit| edit.symbol);
     if let Some((left, _)) = edits.iter().zip(edits.iter().skip(1)).find(|(a, b)| a.symbol == b.symbol) {
@@ -793,7 +793,7 @@ fn plan<'a, R: ExportRunner>(
     }
     let leaves = holes.len().checked_next_power_of_two().ok_or(Refusal::ImageMismatch)?;
     let nodes = leaves.checked_mul(2).ok_or(Refusal::ImageMismatch)?;
-    let mut maxima = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<u64>::from_iter(core::iter::repeat_n(0, nodes)))
+    let mut maxima = LinearGuard::new(blaze_own::cap::try_from_elem(0, nodes)
             .map_err(|cause| ExportError::Allocation { what: "free slot index", cause })?, move |v| v.drop_with(alloc));
     for (i, row) in holes.iter().enumerate() {
         *maxima.as_mut_slice().get_mut(leaves + i).ok_or(Refusal::ImageMismatch)? = row.1.cap;
@@ -808,12 +808,12 @@ fn plan<'a, R: ExportRunner>(
         0
     };
     let split_count = changed.len().checked_add(1).ok_or(Refusal::ImageMismatch)?;
-    let mut splits = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<usize>::with_capacity(split_count))
+    let mut splits = LinearGuard::new(<Vec::<usize> as blaze_own::cap::TryAlloc>::try_reserved(split_count)
             .map_err(|cause| ExportError::Allocation { what: "patch splits", cause: cause.into() })?, move |v| v.drop_with(alloc));
     splits.push(0);
-    let mut placements = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(changed.len()))
+    let mut placements = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(changed.len())
             .map_err(|cause| ExportError::Allocation { what: "patch rows", cause: cause.into() })?, move |v| v.drop_with(alloc));
-    let mut moves = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<(crate::layout::SlotEntry, u64)>::with_capacity(move_count))
+    let mut moves = LinearGuard::new(<Vec::<(crate::layout::SlotEntry, u64)> as blaze_own::cap::TryAlloc>::try_reserved(move_count)
         .map_err(|cause| ExportError::Allocation { what: "patch moves", cause: cause.into() })?, move |v| v.drop_with(alloc));
     let text_end = previous.text_at.checked_add(previous.text_len).ok_or(Refusal::ImageMismatch)?;
     let in_text = |at: u64, cap: u64| {
@@ -936,7 +936,7 @@ fn plan<'a, R: ExportRunner>(
     let base = if fixed { previous.image_base_vaddr() } else { 0 };
     let view = previous.view();
     let mut results = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<Option<Result<[u8; 32], Failure>>>::from_iter(core::iter::repeat_n(None, edits.len())))
+        blaze_own::cap::try_from_elem(None, edits.len())
             .map_err(|cause| ExportError::Allocation { what: "patch results", cause })?,
         move |v| v.drop_with(alloc),
     );
@@ -1051,7 +1051,7 @@ fn plan<'a, R: ExportRunner>(
                 }
             }
         }
-        let mut digests = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::<Option<[u8; sign::HASH]>>::from_iter(core::iter::repeat_n(None, pages.len())))
+        let mut digests = LinearGuard::new(blaze_own::cap::try_from_elem(None, pages.len())
             .map_err(|cause| ExportError::Allocation { what: "page digests", cause })?, move |v| v.drop_with(alloc));
         let payload = image.get(..limit).ok_or(Refusal::ImageMismatch)?;
         sign::hash_pages_with_overlay_par(payload, batch.spans(), batch.bytes(), &pages, &mut digests, runner)?;

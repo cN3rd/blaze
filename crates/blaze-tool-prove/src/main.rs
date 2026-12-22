@@ -59,7 +59,7 @@ impl CliError {
     ) -> Self {
         let reason = blaze_own::text::format(frame, format_args!("{error}"));
         let storage = Alloc::from(diagnostics);
-        let saved = { let alloc = storage; Ok::<_, blaze_own::AllocFailure>(blaze_own::cap::String::from(reason.as_str())) };
+        let saved = { let alloc = storage; blaze_own::cap::try_to_owned(reason.as_str()) };
         match saved {
             Ok(text) => Self::Layout(guard(text, storage)),
             Err(source) => Self::LayoutAllocation { reason: blaze_own::TextHead::of(reason.as_str()), source },

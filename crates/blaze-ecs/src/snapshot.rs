@@ -669,7 +669,7 @@ pub(crate) fn restore_world_snapshot<'a>(
     if r.pos != bytes.len() {
         return Err(EcsError::InvalidSnapshot { reason: "trailing snapshot data" });
     }
-    let mut user_entities = guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::<Entity>::with_capacity(names.0.len())).map_err(blaze_own::AllocFailure::from)?, alloc);
+    let mut user_entities = guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(names.0.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
     for (_, &(cid, policy, sparse, toggle)) in traits.0.iter() {
         if let Some(id) = cid {
             world.set_on_instantiate_by_id(id, policy)?;

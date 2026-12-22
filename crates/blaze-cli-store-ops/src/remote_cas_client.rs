@@ -667,7 +667,7 @@ fn sync_peer_seed_pack<'id, A: Allocator>(
     };
     let mut peer_keys = { let alloc = erased.handle();
         guard(
-            Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(decoded.items().len()))
+            <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(decoded.items().len())
                 .map_err(|_| RemoteCasClientError::AllocFailure)?,
             erased.handle(),
         )
@@ -1491,7 +1491,7 @@ impl RemoteCasClient {
             let mut flat_payloads = { let alloc = erased.handle(); Scratch::new(alloc) };
             let scratch = erased.handle();
             let mut spans = { let alloc = scratch;
-                guard(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(recs.len())).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
+                guard(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(recs.len()).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
             };
             for rec in recs {
                 let start = flat_payloads.len();
@@ -1508,7 +1508,7 @@ impl RemoteCasClient {
             let req_wire = {
                 let flat_slice = flat_payloads.as_slice();
                 let mut items = { let alloc = scratch;
-                    guard(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(spans.0.len())).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
+                    guard(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(spans.0.len()).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
                 };
                 for &(key, start, end) in spans.0.as_slice() {
                     let payload = flat_slice
@@ -1587,7 +1587,7 @@ fn encode_branch_seed_pack<'id, S: LocalCasRecordSink, A: Allocator, R>(
     let mut flat_payloads = { let alloc = erased.handle(); Scratch::new(alloc) };
     let scratch = erased.handle();
     let mut spans = { let alloc = scratch;
-        guard(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(cap)).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
+        guard(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
     };
 
     for &key in keys.iter() {
@@ -1617,7 +1617,7 @@ fn encode_branch_seed_pack<'id, S: LocalCasRecordSink, A: Allocator, R>(
 
     let flat_slice = flat_payloads.as_slice();
     let mut items = { let alloc = scratch;
-        guard(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(spans.0.len())).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
+        guard(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(spans.0.len()).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
     };
     for &(key, start, end) in spans.0.as_slice() {
         let payload = flat_slice
@@ -3010,7 +3010,7 @@ use super::{
             // 3. Tampered BLZRIB01 trailer refusal.
             let mut bad_ribbon = { let alloc = erased.handle();
                 LinearGuard::new(
-                    must_ok(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(ribbon_wire.as_slice())), "copy ribbon"),
+                    must_ok(blaze_own::cap::try_to_vec(ribbon_wire.as_slice()), "copy ribbon"),
                     |v| v.drop_with(erased.handle()),
                 )
             };

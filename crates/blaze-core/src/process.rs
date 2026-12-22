@@ -213,7 +213,7 @@ pub fn unreaped(alloc: Alloc<'_>) -> Result<cap::Vec<Unreaped>, AllocFailure> {
         }) // clone: the program's path, out of the lock, once per report
         .collect(); // alloc: a stall report's list, once per report
     // Query the kernel and call the report allocator only after releasing the list lock.
-    let mut report = Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(listed.len()))?;
+    let mut report = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(listed.len())?;
     for (pid, program, waiter, age) in listed {
         let state = match crate::raw::has_exited(pid) {
             Ok(true) => State::Exited,

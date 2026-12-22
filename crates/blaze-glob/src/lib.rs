@@ -319,7 +319,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
     }
 
     fn try_matches(&self, text: &str) -> Result<bool, AllocFailure> {
-        self.match_with(text, |a, n, value| { let alloc = a; Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(value, n))) })
+        self.match_with(text, |a, n, value| { let alloc = a; blaze_own::cap::try_from_elem(value, n) })
     }
 
     fn match_with<E>(
@@ -580,7 +580,7 @@ impl WalkPath {
         }
         Ok::<_, blaze_own::AllocFailure>(self.text.push_str(name))?;
         if let Some(edges) = &mut self.edges {
-            let key = (parent.id, Ok::<_, blaze_own::AllocFailure>(cap::String::from(name))?);
+            let key = (parent.id, blaze_own::cap::try_to_owned(name)?);
             if let Some(id) = edges.get(&key) {
                 self.id = *id;
                 key.1.free(alloc);
@@ -646,7 +646,7 @@ pub fn glob_in<T: Tree>(
     let require_dir = pattern.chars().next_back().is_some_and(is_separator);
 
     let path = WalkPath {
-        text: Ok::<_, blaze_own::AllocFailure>(cap::String::from(scope_str))?,
+        text: blaze_own::cap::try_to_owned(scope_str)?,
         drive_len,
         id: 0,
         edges: overlapping.then(cap::BTreeMap::new),
@@ -661,7 +661,7 @@ pub fn glob_in<T: Tree>(
             if at == parts.len() {
                 if !require_dir || dir {
                     out.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-                    out.push(GlobEntry { path: Ok::<_, blaze_own::AllocFailure>(cap::String::from(&path.text))?, status: Ok(()) });
+                    out.push(GlobEntry { path: blaze_own::cap::try_to_owned(&path.text)?, status: Ok(()) });
                 }
             } else if let Some(part) = parts.get(at) {
                 let parent = if path.text.as_str() == "." { Prefix { len: 0, id: 0 } } else { path.prefix() };
@@ -700,7 +700,7 @@ pub fn glob_in<T: Tree>(
                                             todo.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
                                             todo.push(Todo {
                                                 parent: path.prefix(),
-                                                entry: DirEntry { name: Ok::<_, blaze_own::AllocFailure>(cap::String::from(special))?, dir: true },
+                                                entry: DirEntry { name: blaze_own::cap::try_to_owned(special)?, dir: true },
                                                 at: dot_at + 1,
                                                 visit: Visit::Expand,
                                             });
@@ -711,7 +711,7 @@ pub fn glob_in<T: Tree>(
                             Err(error) => {
                                 out.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
                                 out.push(GlobEntry {
-                                    path: Ok::<_, blaze_own::AllocFailure>(cap::String::from(&path.text))?,
+                                    path: blaze_own::cap::try_to_owned(&path.text)?,
                                     status: Err(error),
                                 });
                             }
@@ -740,7 +740,7 @@ pub fn glob_in<T: Tree>(
                     if at + 1 == parts.len() {
                         if dir {
                             out.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-                            out.push(GlobEntry { path: Ok::<_, blaze_own::AllocFailure>(cap::String::from(&path.text))?, status: Ok(()) });
+                            out.push(GlobEntry { path: blaze_own::cap::try_to_owned(&path.text)?, status: Ok(()) });
                         }
                     } else if matches_next {
                         step = Some((at + 2, dir));

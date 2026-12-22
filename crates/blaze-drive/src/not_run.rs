@@ -74,7 +74,7 @@ pub fn by_cause(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<NotRun
         }
         // Reserve before creating the list so insertion cannot allocate while it is unowned.
         ({ result.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(NotRunError::Alloc)?;
-        let waited = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&[name])) }.map_err(NotRunError::Alloc)?;
+        let waited = { blaze_own::cap::try_to_vec(&[name]) }.map_err(NotRunError::Alloc)?;
         let pushed = { result.try_push(NotRun { cause, waited }, alloc) };
         if let Err(refused) = pushed {
             refused.value.drop_with(alloc);

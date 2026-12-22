@@ -321,7 +321,7 @@ impl Drop for Decoder<'_> {
 }
 
 fn zeroed(len: usize, alloc: Alloc<'_>) -> Result<Vec<u8>, Error> {
-    Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0, len))).map_err(|cause| match cause {
+    blaze_own::cap::try_from_elem(0, len).map_err(|cause| match cause {
         AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. } => Error::Capacity,
     })
 }

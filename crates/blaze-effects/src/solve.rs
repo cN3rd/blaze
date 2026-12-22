@@ -303,7 +303,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                     let start = self.stack.iter().rposition(|&id| id == n)
                         .ok_or(SolveError::TooManyInstances)?;
                     let component = self.stack.get(start..).ok_or(SolveError::TooManyInstances)?;
-                    let Ok(members) = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(component)) else {
+                    let Ok(members) = blaze_own::cap::try_to_vec(component) else {
                         return Err(SolveError::TooManyInstances);
                     };
                     let mut members = guard(members, alloc);
@@ -415,7 +415,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                     *slot = None;
                 }
             }
-            let Ok(hops) = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&scan.hops)) else { return None };
+            let Ok(hops) = blaze_own::cap::try_to_vec(&scan.hops) else { return None };
             let mut summary = guard(Summary {
                 row: scan.row.difference(mask),
                 witness,

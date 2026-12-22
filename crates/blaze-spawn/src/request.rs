@@ -428,7 +428,7 @@ impl SpawnRequest {
             if arg.contains('\0') {
                 return Err(Malformed::NotCanonical { field: "args" });
             }
-            Ok::<_, blaze_own::AllocFailure>(String::from(arg)).map_err(Malformed::Allocation)
+            blaze_own::cap::try_to_owned(arg).map_err(Malformed::Allocation)
         },
         alloc)?;
         take.record_list(&mut request.env, |take| {
@@ -447,20 +447,20 @@ impl SpawnRequest {
             let path = take.str("reads")?;
             let digest = take.id()?;
             match tag {
-                1 => Ok(Input::File { path: Ok::<_, blaze_own::AllocFailure>(String::from(path)).map_err(Malformed::Allocation)?, digest }),
-                2 => Ok(Input::Tree { path: Ok::<_, blaze_own::AllocFailure>(String::from(path)).map_err(Malformed::Allocation)?, digest }),
+                1 => Ok(Input::File { path: blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)?, digest }),
+                2 => Ok(Input::Tree { path: blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)?, digest }),
                 0 | 3..=u8::MAX => Err(Malformed::NotCanonical { field: "reads" }),
             }
         },
         alloc)?;
         take.record_list(&mut request.writes, |take| {
-            Ok::<_, blaze_own::AllocFailure>(String::from(take.str("writes")?)).map_err(Malformed::Allocation)
+            blaze_own::cap::try_to_owned(take.str("writes")?).map_err(Malformed::Allocation)
         },
         alloc)?;
         take.record_list(&mut request.present, |take| {
             let path = take.str("present")?;
             let digest = take.id()?;
-            Ok((Ok::<_, blaze_own::AllocFailure>(String::from(path)).map_err(Malformed::Allocation)?, digest))
+            Ok((blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)?, digest))
         },
         alloc)?;
         take.end()?;
@@ -502,10 +502,10 @@ fn put_tool(put: &mut Put<'_, impl RecordBytes>, tool: &Tool) {
 
 fn decode_pair(first: &str, second: &str, alloc: Alloc<'_>) -> Result<(String, String), Malformed> {
     let first = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(String::from(first)).map_err(Malformed::Allocation)?,
+        blaze_own::cap::try_to_owned(first).map_err(Malformed::Allocation)?,
         |text| text.drop_with(alloc),
     );
-    let second = Ok::<_, blaze_own::AllocFailure>(String::from(second)).map_err(Malformed::Allocation)?;
+    let second = blaze_own::cap::try_to_owned(second).map_err(Malformed::Allocation)?;
     Ok((LinearGuard::dismiss(first), second))
 }
 

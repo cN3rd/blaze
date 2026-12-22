@@ -194,8 +194,8 @@ impl<'a> LeafNode<'a> {
     fn insert(&mut self, pos: usize, key: &[u8], value: &[u8]) -> Result<(), DbError> {
         { let alloc = self.alloc;
             self.entries.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-            let key = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(key))?, |k: Vec<u8>| k.drop_with(self.alloc));
-            let value = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(value))?;
+            let key = LinearGuard::new(blaze_own::cap::try_to_vec(key)?, |k: Vec<u8>| k.drop_with(self.alloc));
+            let value = blaze_own::cap::try_to_vec(value)?;
             self.entries.insert_shift(pos, (LinearGuard::dismiss(key), value), alloc);
         }
         Ok(())
@@ -240,7 +240,7 @@ impl<'a> InternalNode<'a> {
         self.keys.insert_shift(index, LinearGuard::dismiss(sep_key), alloc);
         self.children.insert_shift(index + 1, right, alloc);
         if let Some(mid) = middle {
-            self.keys.insert_shift(index, Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(key))?, alloc);
+            self.keys.insert_shift(index, blaze_own::cap::try_to_vec(key)?, alloc);
             self.children.insert_shift(index + 1, mid, alloc);
         }
         Ok(())
@@ -394,7 +394,7 @@ fn insert_recursive<D: BlockDriver, A: Allocator + Copy>(
             {
                 Ok(pos) => {
                     if let Some((_, existing_val)) = leaf.entries.get_mut(pos) {
-                        replace_linear(existing_val, Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(value))?).drop_with(alloc);
+                        replace_linear(existing_val, blaze_own::cap::try_to_vec(value)?).drop_with(alloc);
                     }
                     (pos, true)
                 }
@@ -679,7 +679,7 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
                     return Ok(());
                 }
                 left.entries.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-                replace_linear(sep, Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(new_sep.as_slice()))?).drop_with(alloc);
+                replace_linear(sep, blaze_own::cap::try_to_vec(new_sep.as_slice())?).drop_with(alloc);
                 let borrowed = right.entries.remove_shift(0);
                 left.entries.push(borrowed);
             } else if right_bytes < UNDERFLOW_BYTES && left.entries.len() > 1 {
@@ -690,7 +690,7 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
                     return Ok(());
                 }
                 right.entries.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-                replace_linear(sep, Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(lk.as_slice()))?).drop_with(alloc);
+                replace_linear(sep, blaze_own::cap::try_to_vec(lk.as_slice())?).drop_with(alloc);
                 let borrowed = left.entries.pop().ok_or(DbError::CorruptPage {
                     page: left_pba.pba,
                     reason: "missing left sibling entry",
@@ -1172,7 +1172,7 @@ fn read_node<'a, D: BlockDriver, A: Allocator + Copy>(
                 return Err(DbError::CorruptPage { page: expected_pba, reason: "excess leaf entries" });
             }
             let mut previous: Option<&[u8]> = None;
-            let mut leaf = LeafNode { alloc, entries: Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(entry_count)).map_err(blaze_own::AllocFailure::from)? };
+            let mut leaf = LeafNode { alloc, entries: <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(entry_count).map_err(blaze_own::AllocFailure::from)? };
             for _ in 0..entry_count {
                 if cursor + 4 > body_end {
                     return Err(DbError::CorruptPage {
@@ -1295,7 +1295,7 @@ fn read_node<'a, D: BlockDriver, A: Allocator + Copy>(
                 if node.children.iter().any(|child| child.pba == child_pba.pba) {
                     return Err(DbError::CorruptPage { page: expected_pba, reason: "duplicate internal child" });
                 }
-                node.keys.push(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(k_slice))?);
+                node.keys.push(blaze_own::cap::try_to_vec(k_slice)?);
                 node.children.push(child_pba);
                 cursor = k_end;
             }
@@ -1358,7 +1358,7 @@ mod tests {
                 let mut node = must_ok(InternalNode::new(1, alloc), "create internal node");
                 node.children.push(left);
                 node.children.push(right);
-                node.keys.push(must_ok(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(b"b")), "copy separator"));
+                node.keys.push(must_ok(blaze_own::cap::try_to_vec(b"b"), "copy separator"));
                 must_ok(write_internal_node(&mut pager, &node), "write internal node")
             };
             let hidden = if key == b"a" { right } else { left };
@@ -1384,7 +1384,7 @@ mod tests {
             let mut node = must_ok(InternalNode::new(1, alloc), "create internal node");
             node.children.push(left);
             node.children.push(extra);
-            node.keys.push(must_ok(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(b"b")), "copy separator"));
+            node.keys.push(must_ok(blaze_own::cap::try_to_vec(b"b"), "copy separator"));
             (must_ok(write_internal_node(&mut pager, &node), "write internal node"), extra)
         };
         let expected = DbError::CorruptPage { page: extra.pba, reason: "unequal B+Tree leaf depths" };

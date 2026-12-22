@@ -549,7 +549,7 @@ impl ResourceSolver {
             }
         }
 
-        let ops = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(self.trace.as_slice()))?;
+        let ops = blaze_own::cap::try_to_vec(self.trace.as_slice())?;
         let digest = compute_resource_proof_digest(ops.as_slice());
         Ok(ResourceProof { ops, digest })
     }

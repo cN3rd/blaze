@@ -486,7 +486,7 @@ impl<A: Allocator> HotPatchBatch<A> {
     fn try_new(capacity: usize, generation: GenEpoch, alloc: A) -> Result<Self, HotReloadRefused> {
         let actions = {
             let erased = Erased::new(&alloc);
-            ({ let alloc = erased.handle(); Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(capacity)) }).map_err(blaze_own::AllocFailure::from)?
+            ({ let alloc = erased.handle(); <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }).map_err(blaze_own::AllocFailure::from)?
         };
         Ok(Self {
             actions,

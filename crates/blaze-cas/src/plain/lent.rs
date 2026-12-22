@@ -1162,7 +1162,7 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
             if *lent {
                 ({ inner.buffers.kept_held.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
                 let replacement = {
-                    match Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(first.as_slice())) {
+                    match blaze_own::cap::try_to_vec(first.as_slice()) {
                         Ok(copy) => copy,
                         Err(why) => return Err(allocation(why)),
                     }

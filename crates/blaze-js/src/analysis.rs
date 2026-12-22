@@ -296,8 +296,8 @@ impl<'src> ModuleInfo<'src> {
                         Ok::<_, blaze_own::AllocFailure>(ts_s.push_str("unknown"))?;
                     }
 
-                    let name = scoped(Ok::<_, blaze_own::AllocFailure>(String::from(u.name))?, alloc);
-                    let rust_type = Ok::<_, blaze_own::AllocFailure>(String::from(u.rust_type))?;
+                    let name = scoped(blaze_own::cap::try_to_owned(u.name)?, alloc);
+                    let rust_type = blaze_own::cap::try_to_owned(u.rust_type)?;
                     push_owned(&mut info.env_bindings, EnvBinding {
                         name: LinearGuard::dismiss(name),
                         rust_type,

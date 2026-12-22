@@ -177,7 +177,7 @@ fn table<'a, T>(
     if bytes > r.left() {
         return Err(TreeRecordError::Malformed { what });
     }
-    let rows = { Ok::<_, blaze_own::AllocFailure>(blaze_own::cap::Vec::<T>::with_capacity(n)) }
+    let rows = { <blaze_own::cap::Vec::<T> as blaze_own::cap::TryAlloc>::try_reserved(n) }
         .map_err(|error| TreeRecordError::Allocation { what, error: error.into() })?;
     Ok((n, GuardedVec::from_guard(crate::guarded::guard(rows, alloc))))
 }

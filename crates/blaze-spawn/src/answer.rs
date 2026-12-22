@@ -306,11 +306,11 @@ impl SpawnAnswer {
                 2..=u8::MAX => return Err(Malformed::NotCanonical { field: "written" }),
             };
             let path = LinearGuard::new(
-                Ok::<_, blaze_own::AllocFailure>(String::from(path)).map_err(Malformed::Allocation)?,
+                blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)?,
                 |text| text.drop_with(alloc),
             );
             let bytes = match bytes {
-                Some(data) => Some(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(data)).map_err(Malformed::Allocation)?),
+                Some(data) => Some(blaze_own::cap::try_to_vec(data).map_err(Malformed::Allocation)?),
                 None => None,
             };
             Ok(Written { path: LinearGuard::dismiss(path), bytes })
@@ -320,9 +320,9 @@ impl SpawnAnswer {
             let kind = take.u8()?;
             let path = take.str("seen")?;
             match kind {
-                1 => Ok(Seen::Read { digest: take.id()?, path: Ok::<_, blaze_own::AllocFailure>(String::from(path)).map_err(Malformed::Allocation)? }),
-                2 => Ok(Seen::Miss { path: Ok::<_, blaze_own::AllocFailure>(String::from(path)).map_err(Malformed::Allocation)? }),
-                3 => Ok(Seen::List { digest: take.id()?, path: Ok::<_, blaze_own::AllocFailure>(String::from(path)).map_err(Malformed::Allocation)? }),
+                1 => Ok(Seen::Read { digest: take.id()?, path: blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)? }),
+                2 => Ok(Seen::Miss { path: blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)? }),
+                3 => Ok(Seen::List { digest: take.id()?, path: blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)? }),
                 0 | 4..=u8::MAX => Err(Malformed::NotCanonical { field: "seen" }),
             }
         },

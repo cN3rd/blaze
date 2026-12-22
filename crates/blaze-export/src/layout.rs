@@ -983,11 +983,11 @@ fn plan_datum_sections<'r>(
     // `.init_array.<N>` priority, then unsuffixed `.init_array` / `__mod_init_func`, tie-broken
     // by symbol for byte-exact determinism).
     let mut is_init = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(false, data.len())), move |v| v.drop_with(alloc));
-    let mut sorted_inits = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(init_plan.statics.len()))
+    let mut sorted_inits = LinearGuard::new(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(init_plan.statics.len())
         .map_err(|cause| ExportError::Allocation { what: "initializer indices", cause: cause.into() })?, move |v| v.drop_with(alloc));
     let mut rust_inits_bytes = 0u64;
     if !init_plan.statics.is_empty() {
-        let mut raw_inits = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(init_plan.statics))
+        let mut raw_inits = LinearGuard::new(blaze_own::cap::try_to_vec(init_plan.statics)
             .map_err(|cause| ExportError::Allocation { what: "initializer statics", cause })?, move |v| v.drop_with(alloc));
         raw_inits.sort_unstable_by(|a, b| {
             a.symbol
@@ -1033,7 +1033,7 @@ fn plan_datum_sections<'r>(
     // Validate, deduplicate, and deterministically group custom `#[link_section]` statics by
     // `(segment, section)` with elements ordered by ascending `Symbol` (Rule 25).
     let mut is_custom = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(false, data.len())), move |v| v.drop_with(alloc));
-    let mut custom_entries = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(init_plan.sections.len()))
+    let mut custom_entries = LinearGuard::new(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(init_plan.sections.len())
         .map_err(|cause| ExportError::Allocation { what: "custom section entries", cause: cause.into() })?, move |v| v.drop_with(alloc));
     let mut custom_groups = LinearGuard::new(CapVec::<CustomGroup<'r>>::new(), move |v| v.drop_with(alloc));
     if !init_plan.sections.is_empty() {
@@ -1222,7 +1222,7 @@ fn lay_out_const_and_data<'r>(
     let const_capacity = usize::try_from(const_len)
         .map_err(|cause| ExportError::Integer { cause, what: "const region", len: const_len })?;
     let mut konst = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(const_capacity)).map_err(|cause| ExportError::Allocation { what: "const region", cause: cause.into() })?,
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(const_capacity).map_err(|cause| ExportError::Allocation { what: "const region", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
     let const_head = usize::try_from(plan.const_head)
@@ -1318,7 +1318,7 @@ fn lay_out_const_and_data<'r>(
         }
     }
     let regular_const_end = const_at + usize_to_u64(konst.len());
-    let mut placed_sections = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(custom_groups.len()))
+    let mut placed_sections = LinearGuard::new(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(custom_groups.len())
         .map_err(|cause| ExportError::Allocation { what: "placed sections", cause: cause.into() })?, move |v| v.drop_with(alloc));
     for g in custom_groups.iter() {
         if g.writable {
@@ -1374,7 +1374,7 @@ fn lay_out_const_and_data<'r>(
     let data_capacity = usize::try_from(est_data)
         .map_err(|cause| ExportError::Integer { cause, what: "data region", len: est_data })?;
     let mut bytes = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(data_capacity)).map_err(|cause| ExportError::Allocation { what: "data region", cause: cause.into() })?,
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(data_capacity).map_err(|cause| ExportError::Allocation { what: "data region", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
     for &d in by_target.iter() {
@@ -1551,7 +1551,7 @@ impl FastIndices {
         let sym_cap = table_cap(members.len())?;
         let data_cap = table_cap(data.len())?;
         let imp_cap = table_cap(imports.len())?;
-        let mut sym_to_member = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(SymSlot { symbol: Symbol([0; 32]), idx: EMPTY_SLOT }, sym_cap))).map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?, move |v| v.drop_with(alloc));
+        let mut sym_to_member = LinearGuard::new(blaze_own::cap::try_from_elem(SymSlot { symbol: Symbol([0; 32]), idx: EMPTY_SLOT }, sym_cap).map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?, move |v| v.drop_with(alloc));
         if sym_cap > 0 {
             let mask = sym_cap - 1;
             let slots = sym_to_member.as_mut_slice();
@@ -1567,7 +1567,7 @@ impl FastIndices {
             }
         }
 
-        let mut target_to_data = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(TargetSlot { target: Target { space: Space::Func, symbol: Symbol([0; 32]) }, idx: EMPTY_SLOT }, data_cap))).map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?, move |v| v.drop_with(alloc));
+        let mut target_to_data = LinearGuard::new(blaze_own::cap::try_from_elem(TargetSlot { target: Target { space: Space::Func, symbol: Symbol([0; 32]) }, idx: EMPTY_SLOT }, data_cap).map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?, move |v| v.drop_with(alloc));
         if data_cap > 0 {
             let mask = data_cap - 1;
             let slots = target_to_data.as_mut_slice();
@@ -1582,7 +1582,7 @@ impl FastIndices {
             }
         }
 
-        let mut import_to_idx = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(SymSlot { symbol: Symbol([0; 32]), idx: EMPTY_SLOT }, imp_cap))).map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?, move |v| v.drop_with(alloc));
+        let mut import_to_idx = LinearGuard::new(blaze_own::cap::try_from_elem(SymSlot { symbol: Symbol([0; 32]), idx: EMPTY_SLOT }, imp_cap).map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?, move |v| v.drop_with(alloc));
         if imp_cap > 0 {
             let mask = imp_cap - 1;
             let slots = import_to_idx.as_mut_slice();
@@ -1918,9 +1918,7 @@ impl<'r> ConstAndData<'r> {
             cause, what: "TLS target count", len: usize_to_u64(tls_targets.len()),
         })?;
         let has_tls = tls_desc.is_some();
-        let mut placed_data = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(
-            by_target.len().checked_add(usize::from(has_tls)).ok_or(ExportError::TooLarge { what: "data count", len: u64::MAX })?,
-        )).map_err(|cause| ExportError::Allocation { what: "placed data", cause: cause.into() })?, move |v| v.drop_with(alloc));
+        let mut placed_data = LinearGuard::new(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(by_target.len().checked_add(usize::from(has_tls)).ok_or(ExportError::TooLarge { what: "data count", len: u64::MAX })?).map_err(|cause| ExportError::Allocation { what: "placed data", cause: cause.into() })?, move |v| v.drop_with(alloc));
         for &d in by_target.iter() {
             let idx = to_idx(d);
             let datum = layout_row(data, idx, "placed datum")?;
@@ -1935,7 +1933,7 @@ impl<'r> ConstAndData<'r> {
             let pos = placed_data.partition_point(|p| p.target < target);
             placed_data.insert_shift(pos, PlacedData { target, at }, alloc);
         }
-        let placed_member = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(order))
+        let placed_member = blaze_own::cap::try_to_vec(order)
             .map_err(|cause| ExportError::Allocation { what: "placed members", cause })?;
         let laid = Laid {
             _alloc: core::marker::PhantomData,
@@ -2262,7 +2260,7 @@ fn order_members<R: ExportRunner>(
     let total = total?;
     *layout_row_mut(&mut offsets, n, "callee limit")? = total;
     let mut callees = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(0u32, total))).map_err(|cause| ExportError::Allocation { what: "callee ranges", cause })?,
+        blaze_own::cap::try_from_elem(0u32, total).map_err(|cause| ExportError::Allocation { what: "callee ranges", cause })?,
         move |v| v.drop_with(alloc),
     );
     if total != 0 {
@@ -3874,9 +3872,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
 
     // Every word the loader fixes: the GOT's, `Abs64` relro relocs, `words()`, and data's.
     let t_fixups = runner.now_ns();
-    let mut fixups = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(
-        imports.len().checked_add(fn_got_count).ok_or(ExportError::TooLarge { what: "fixup count", len: u64::MAX })?,
-    )).map_err(|cause| ExportError::Allocation { what: "fixups", cause: cause.into() })?, move |v| v.drop_with(alloc));
+    let mut fixups = LinearGuard::new(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(imports.len().checked_add(fn_got_count).ok_or(ExportError::TooLarge { what: "fixup count", len: u64::MAX })?).map_err(|cause| ExportError::Allocation { what: "fixups", cause: cause.into() })?, move |v| v.drop_with(alloc));
     for k in 0..imports.len() {
         let k_u64 = u64::try_from(k).map_err(|cause| ExportError::Integer { cause, what: "GOT import index", len: u64::MAX })?;
         let k_u32 = u32::try_from(k).map_err(|cause| ExportError::Integer { cause, what: "GOT import index", len: k_u64 })?;
@@ -4902,7 +4898,7 @@ impl<'a> SlotTable<'a> {
 
         let unique_ats = slot_address_counts(&laid.placed, alloc);
         let unique_ats = LinearGuard::new(unique_ats, move |values| values.drop_with(alloc));
-        let paired = Ok::<_, blaze_own::AllocFailure>(CapVec::<(SlotEntry, SlotMeta)>::with_capacity(laid.placed.len()))
+        let paired = <CapVec::<(SlotEntry, SlotMeta)> as blaze_own::cap::TryAlloc>::try_reserved(laid.placed.len())
             .map_err(|cause| ExportError::Allocation { what: "slot metadata", cause: cause.into() })?;
         let mut paired = LinearGuard::new(paired, move |values| values.drop_with(alloc));
         let mut user_fn_count = 0u32;
@@ -5079,7 +5075,7 @@ impl<'a> SlotTable<'a> {
             .ok_or(SlotTableCodecError::TooLarge { what: "total encoded length" })?;
 
         let mut out = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(total)).map_err(blaze_own::AllocFailure::from).map_err(SlotTableCodecError::Alloc)?,
+            <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from).map_err(SlotTableCodecError::Alloc)?,
             move |v| v.drop_with(alloc),
         );
         let mut flags: u32 = if has_meta { SLOT_TABLE_FLAG_HAS_META } else { 0 };

@@ -177,7 +177,7 @@ fn block_count(len: usize) -> usize {
 
 fn try_block_storage(len: usize, alloc: Alloc<'_>) -> Result<CapVec<MaybeUninit<Block>>, AllocFailure>
 {
-    Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(MaybeUninit::uninit(), block_count(len))))
+    blaze_own::cap::try_from_elem(MaybeUninit::uninit(), block_count(len))
 }
 
 pub(crate) fn try_copy_into_blocks(bytes: &[u8], alloc: Alloc<'_>) -> Result<CapVec<Block>, AllocFailure>

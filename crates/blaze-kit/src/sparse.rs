@@ -112,9 +112,9 @@ impl<I: Id, A: Allocator + Clone> SparseSet<I, A> {
         let ids = blaze_int::idx(domain);
         let words = ids / 64 + usize::from(ids % 64 != 0);
         let erased = Erased::new(&alloc);
-        let bits = { let alloc = erased.handle(); Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0, words))) }?;
+        let bits = { let alloc = erased.handle(); blaze_own::cap::try_from_elem(0, words) }?;
         let bits = LinearGuard::new(bits, |v| v.drop_with(erased.handle()));
-        let pos = { let alloc = erased.handle(); Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0, ids))) }?;
+        let pos = { let alloc = erased.handle(); blaze_own::cap::try_from_elem(0, ids) }?;
         let bits = LinearGuard::dismiss(bits);
         let storage = SparseStorage { alloc, dense: Vec::new(), bits, pos };
         Ok(SparseSet { storage, head: 0, live: 0, _id: PhantomData })

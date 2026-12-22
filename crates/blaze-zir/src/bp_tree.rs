@@ -304,7 +304,7 @@ impl<'a> BpTree<'a> {
             return Err(BpTreeError::TooManyNodes);
         };
         let layout = Layout::new(nodes)?;
-        let Ok(buffer) = Ok::<_, blaze_own::AllocFailure>(Vec::<u8>::with_capacity(layout.len)) else {
+        let Ok(buffer) = <Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(layout.len) else {
             return Err(BpTreeError::TooManyNodes);
         };
         let mut bytes = guard(buffer, alloc);

@@ -1907,7 +1907,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
     pub fn take_file(&mut self, file: Name, alloc: Alloc<'_>) -> Result<CapVec<Name>, EngineError> {
         if let Some(slot) = self.work.by_file.get_mut(&file) {
             let Some(names) = slot.as_ref() else { return Ok(CapVec::new()) };
-            let out = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(names))?;
+            let out = blaze_own::cap::try_to_vec(names)?;
             *slot = None;
             return Ok(out);
         }

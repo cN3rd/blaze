@@ -816,7 +816,7 @@ impl<'a> ReadLog<'a> {
         if path.len() >= MAX_PATH_LEN {
             return Err(SentryErrno::ENAMETOOLONG);
         }
-        let path = { let alloc = self.alloc; Ok::<_, blaze_own::AllocFailure>(String::from(path)) }?;
+        let path = { let alloc = self.alloc; blaze_own::cap::try_to_owned(path) }?;
         self.push_bounded(Seen::Read { path, digest })
     }
 
@@ -824,7 +824,7 @@ impl<'a> ReadLog<'a> {
         if path.len() >= MAX_PATH_LEN {
             return Err(SentryErrno::ENAMETOOLONG);
         }
-        let path = { let alloc = self.alloc; Ok::<_, blaze_own::AllocFailure>(String::from(path)) }?;
+        let path = { let alloc = self.alloc; blaze_own::cap::try_to_owned(path) }?;
         self.push_bounded(Seen::Miss { path })
     }
 
@@ -832,7 +832,7 @@ impl<'a> ReadLog<'a> {
         if path.len() >= MAX_PATH_LEN {
             return Err(SentryErrno::ENAMETOOLONG);
         }
-        let path = { let alloc = self.alloc; Ok::<_, blaze_own::AllocFailure>(String::from(path)) }?;
+        let path = { let alloc = self.alloc; blaze_own::cap::try_to_owned(path) }?;
         self.push_bounded(Seen::List { path, digest })
     }
 
@@ -842,7 +842,7 @@ impl<'a> ReadLog<'a> {
         }
         let key = { let alloc = self.alloc;
             let mut key = LinearGuard::new(
-                Ok::<_, blaze_own::AllocFailure>(String::from("env:"))?,
+                blaze_own::cap::try_to_owned("env:")?,
                 |s: String| s.drop_with(self.alloc),
             );
             Ok::<_, blaze_own::AllocFailure>(key.push_str(name))?;
@@ -884,11 +884,11 @@ impl<'a> ReadLog<'a> {
     /// [`crate::SpawnAnswer::new`].
     pub fn canonical_entries(&self, alloc: Alloc<'_>) -> Result<Vec<Seen>, AllocFailure> {
         let sorted = self.sorted_rows(alloc)?;
-        let mut out = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(sorted.len()))?, move |v: Vec<Seen>| {
+        let mut out = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(sorted.len())?, move |v: Vec<Seen>| {
             v.drop_with_alloc_elems(alloc);
         });
         for &row in sorted.iter() {
-            out.push(row.with_path(Ok::<_, blaze_own::AllocFailure>(String::from(row.path()))?));
+            out.push(row.with_path(blaze_own::cap::try_to_owned(row.path())?));
         }
         Ok(LinearGuard::dismiss(out))
     }
@@ -1967,8 +1967,8 @@ impl<'a> DeterministicSentry<'a> {
         for node in self.out_nodes.iter() {
             if node.kind == VirtualNodeKind::File {
                 written.try_reserve(1)?;
-                let path = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(String::from(node.path.as_str()))?, move |s: String| s.drop_with(alloc));
-                let bytes = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(node.bytes.as_slice()))?;
+                let path = LinearGuard::new(blaze_own::cap::try_to_owned(node.path.as_str())?, move |s: String| s.drop_with(alloc));
+                let bytes = blaze_own::cap::try_to_vec(node.bytes.as_slice())?;
                 written.push(Written { path: LinearGuard::dismiss(path), bytes: Some(bytes) });
             }
         }

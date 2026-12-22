@@ -315,7 +315,7 @@ pub fn parse_in<'a>(
             .map_err(|error| refused(no, Field::File, Bad::Alloc(error.why)))?;
     }
     let mut order = LinearGuard::new(
-        { Ok::<_, blaze_own::AllocFailure>(CapVec::<u32>::with_capacity(parsed.len())) }
+        { <CapVec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(parsed.len()) }
             .map_err(|why| refused(0, Field::File, Bad::Alloc(why.into())))?,
         |indices| indices.drop_with(alloc),
     );

@@ -146,7 +146,7 @@ impl<C: Id, K: Hash + Eq, A: Allocator + Clone> Dict<C, K, A> {
         let slots = old.checked_mul(2).ok_or_else(|| overflow(type_name::<Self>(), old, old))?.max(MIN_SLOTS);
         let alloc = self.slots.alloc.clone();
         let erased = Erased::new(&alloc);
-        let words = { let alloc = erased.handle(); Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(EMPTY, slots))) }?;
+        let words = { let alloc = erased.handle(); blaze_own::cap::try_from_elem(EMPTY, slots) }?;
         let mut table = TableWords { words, alloc };
         for &slot in self.slots.words.iter().filter(|&&slot| slot != EMPTY) {
             let hash = (slot >> 32).truncate_to::<u32>();

@@ -106,7 +106,7 @@ pub fn read<'a>(bytes: &[u8], alloc: Alloc<'a>, ledger: &Ledger<'_>) -> Result<R
         AllocFailure::CapacityOverflow { .. } => "remote segment record capacity overflow",
         AllocFailure::Refused { .. } => "allocator refused the remote segment's records",
     } };
-    let records = { Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(run.chunks(ENTRY).len())) }.map_err(blaze_own::AllocFailure::from)
+    let records = { <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(run.chunks(ENTRY).len()) }.map_err(blaze_own::AllocFailure::from)
         .map_err(allocation)?;
     let mut records = LinearGuard::new(records, |v| v.drop_with(alloc));
     // The store checks each range independently. Bound total work as well, so

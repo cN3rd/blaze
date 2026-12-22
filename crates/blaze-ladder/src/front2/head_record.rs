@@ -7020,7 +7020,7 @@ fn decode_adt_head_view<'m>(bytes: &'m [u8], owner: ItemKey) -> Result<(AdtHeadV
             let alloc = blaze_own::Erased::new(frame);
             let alloc = alloc.handle();
             let mut keys = {
-                let keys = Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(rows))
+                let keys = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(rows)
                     .map_err(|cause| E::table(tc::CheckError::Limit(tc::Limit::Allocation(blaze_own::AllocFailure::from(cause)))))?;
                 guard(keys, alloc)
             };

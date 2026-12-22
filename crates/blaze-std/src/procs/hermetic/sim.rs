@@ -81,13 +81,13 @@ impl<'a> SimOs<'a> {
     pub fn put(&mut self, path: &[u8], bytes: &[u8]) -> Result<(), Fault> {
         let alloc = self.alloc;
         {
-            let content = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(bytes)).map_err(|_| Fault::OutOfMemory)?;
+            let content = blaze_own::cap::try_to_vec(bytes).map_err(|_| Fault::OutOfMemory)?;
             match self.find(path) {
                 Ok(at) => replace_linear(&mut self.files[at].1, content).drop_with(alloc),
                 Err(at) => {
                     let content = LinearGuard::new(content, move |v| v.drop_with(alloc));
                     self.files.try_reserve(1).map_err(|_| Fault::OutOfMemory)?;
-                    let name = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(path)).map_err(|_| Fault::OutOfMemory)?;
+                    let name = blaze_own::cap::try_to_vec(path).map_err(|_| Fault::OutOfMemory)?;
                     self.files.insert_shift(at, (name, LinearGuard::dismiss(content)), alloc);
                 }
             }

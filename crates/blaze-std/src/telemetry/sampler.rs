@@ -216,7 +216,7 @@ impl<'a> RingView<'a> {
 /// driver needs them for the rest of the process (`&'static`: a leaked vector).
 pub fn slots_in(workers: u32, period: Option<Period>, alloc: Alloc<'_>) -> Result<cap::Vec<Slot>, SamplerError> {
     let n = if period.is_some() { idx(workers) } else { 0 };
-    let mut slots = Ok::<_, blaze_own::AllocFailure>(cap::Vec::<Slot>::with_capacity(n)).map_err(|error| SamplerError::Reserve {
+    let mut slots = <cap::Vec::<Slot> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(|error| SamplerError::Reserve {
         bytes: crate::mem::allocation_bytes::<Slot>(error.into()),
     })?;
     for _ in 0..n {

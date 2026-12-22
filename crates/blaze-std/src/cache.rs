@@ -202,7 +202,7 @@ pub fn encode_envelope(entry: CacheEnvelope<'_>, alloc: Alloc<'_>) -> Result<Vec
     let len = entry.payload.len();
     let length = u32::try_from(len).map_err(|_| EnvelopeError::TooLong(len))?;
     let capacity = HEADER_LEN.checked_add(len).ok_or(EnvelopeError::TooLong(len))?;
-    let mut out = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(capacity)).map_err(blaze_own::AllocFailure::from).map_err(EnvelopeError::Allocation)?;
+    let mut out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(EnvelopeError::Allocation)?;
     out.extend_from_slice(&MAGIC);
     out.extend_from_slice(&entry.hashes.code_hash);
     out.extend_from_slice(&entry.hashes.key_schema_hash);
@@ -426,7 +426,7 @@ pub trait CacheCodec: Sized {
 }
 
 fn copy_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
-    Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(raw)).map_err(CodecError::Allocation)
+    blaze_own::cap::try_to_vec(raw).map_err(CodecError::Allocation)
 }
 
 impl CacheCodec for Vec<u8> {
@@ -446,7 +446,7 @@ impl CacheCodec for String {
 
     fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
         let text = core::str::from_utf8(raw).map_err(CodecError::Utf8)?;
-        Ok::<_, blaze_own::AllocFailure>(String::from(text)).map_err(CodecError::Allocation)
+        blaze_own::cap::try_to_owned(text).map_err(CodecError::Allocation)
     }
 }
 
@@ -571,7 +571,7 @@ impl<T: CacheCodec> CacheCodec for Option<T> {
             Some(value) => {
                 let body = LinearGuard::new(value.encode_cache_bytes(alloc)?, move |v| v.drop_with(alloc));
                 let capacity = body.len().checked_add(1).ok_or(CodecError::TooLong(body.len()))?;
-                let mut out = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(capacity)).map_err(blaze_own::AllocFailure::from).map_err(CodecError::Allocation)?;
+                let mut out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(CodecError::Allocation)?;
                 out.extend_from_slice(&[1]);
                 out.extend_from_slice(body.as_slice());
                 Ok(out)

@@ -324,7 +324,7 @@ pub fn verify_self_ref_struct<'a>(
     // A field with `in_degree == 0` has no remaining live dependents and is safe to drop next.
     let mut remaining = seen;
     let mut ready = seen.difference(owner_fields);
-    let order = { Ok::<_, blaze_own::AllocFailure>(Vec::<FieldIdx>::with_capacity(n)) }
+    let order = { <Vec::<FieldIdx> as blaze_own::cap::TryAlloc>::try_reserved(n) }
         .map_err(|cause| SelfRefError::DropOrderAllocation { count: n, cause: blaze_own::AllocFailure::from(cause) })?;
     let mut drop_order = LinearGuard::new(order, move |order: Vec<FieldIdx>| order.drop_with(alloc));
 

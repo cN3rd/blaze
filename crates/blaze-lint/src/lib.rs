@@ -2656,7 +2656,7 @@ fn finish_scratch(
 
 fn copy_children<'a>(scratch: &Scratch<'a>) -> Result<LintOutput<'a, Vec<Scope>>, LintError> {
     { let alloc = scratch.alloc;
-        Ok(LintOutput::keep(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(scratch.children()))?, scratch.alloc))
+        Ok(LintOutput::keep(blaze_own::cap::try_to_vec(scratch.children())?, scratch.alloc))
     }
 }
 

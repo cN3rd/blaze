@@ -67,7 +67,7 @@ use core::{
 
 mod compat;
 mod owned;
-pub use compat::{StringCompat, VecCompat};
+pub use compat::{StringCompat, TryAlloc, VecCompat, try_from_elem, try_to_owned, try_to_vec};
 pub use owned::{Owned, OwnedBox, OwnedSoa, OwnedString, OwnedVec, Owner, OwnerAlloc, SharedOwned};
 pub use crate::MayDangleDropWith;
 
@@ -229,7 +229,7 @@ impl BitCol {
         let len_idx = packed_col_len("BitCol", 0, len)?;
         let word_count = groups_for(len, 64);
         let fill = if val { u64::MAX } else { 0 };
-        let mut words = Ok::<_, crate::AllocFailure>(CompactVec::from_iter(core::iter::repeat_n(fill, word_count)))?;
+        let mut words = crate::cap::try_from_elem(fill, word_count)?;
         let tail = len % 64;
         if val && tail != 0 {
             if let Some(last) = words.as_mut_slice().last_mut() {
@@ -446,7 +446,7 @@ impl<const BITS: u32> SmallTagCol<BITS> {
     fn try_with_capacity_for(tags: usize, what: &'static str, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
     {
         packed_col_len(what, 0, tags)?;
-        let words = Ok::<_, crate::AllocFailure>(CompactVec::with_capacity(groups_for(tags, Self::TAGS_PER_WORD)))?;
+        let words = <CompactVec<_> as crate::cap::TryAlloc>::try_reserved(groups_for(tags, Self::TAGS_PER_WORD))?;
         Ok(Self { words, len: 0 })
     }
 
@@ -4625,7 +4625,7 @@ impl<K, V> FlatMap<K, V> {
     }
 
     pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        Ok(Self { entries: Ok::<_, crate::AllocFailure>(CompactVec::with_capacity(capacity))? })
+        Ok(Self { entries: <CompactVec<_> as crate::cap::TryAlloc>::try_reserved(capacity)? })
     }
 
     #[track_caller]
@@ -4811,7 +4811,7 @@ impl<K> FlatSet<K> {
     }
 
     pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        Ok(Self { values: Ok::<_, crate::AllocFailure>(CompactVec::with_capacity(capacity))? })
+        Ok(Self { values: <CompactVec<_> as crate::cap::TryAlloc>::try_reserved(capacity)? })
     }
 
     #[track_caller]
@@ -5353,9 +5353,9 @@ impl<T> Lists<T> {
     /// Creates an empty list with room for `rows` rows and `items` total elements.
     pub fn try_with_capacity(rows: usize, items: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
     {
-        let items = Ok::<_, crate::AllocFailure>(CompactVec::with_capacity(items))?;
+        let items = <CompactVec<_> as crate::cap::TryAlloc>::try_reserved(items)?;
         let guard = crate::LinearGuard::new(items, |items| items.drop_with(alloc));
-        let ends = Ok::<_, crate::AllocFailure>(CompactVec::with_capacity(rows))?;
+        let ends = <CompactVec<_> as crate::cap::TryAlloc>::try_reserved(rows)?;
         Ok(Self { items: crate::LinearGuard::dismiss(guard), ends })
     }
 

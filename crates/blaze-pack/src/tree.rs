@@ -249,7 +249,7 @@ fn verify_names_in<'e, 'p>(
     // diagnostic, including which descendant established a directory before a file.
     // Fold once per path and borrow keys from that storage, even for deep paths.
     {
-        let mut folded = Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(entries.len().min(4096))).map_err(blaze_own::AllocFailure::from)
+        let mut folded = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries.len().min(4096)).map_err(blaze_own::AllocFailure::from)
             .map_err(TreeProblem::Alloc)?;
         for entry in entries {
             folded.try_push(fold_in(entry.path, alloc).map_err(TreeProblem::Alloc)?, alloc)

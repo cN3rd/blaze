@@ -397,7 +397,7 @@ pub fn assemble(
         .map_err(|cause| BundleError::Integer { what: "payload offset", cause })?;
     let launcher = launcher.get(..payload_offset).ok_or(BundleError::Bounds)?;
     let marker = launcher_marker(launcher)?;
-    let mut out = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(final_len)).map_err(blaze_own::AllocFailure::from).map_err(BundleError::Allocation)?, move |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(final_len).map_err(blaze_own::AllocFailure::from).map_err(BundleError::Allocation)?, move |v| v.drop_with(alloc));
     out.extend_from_slice(launcher);
     *out.get_mut(marker + BUNDLE_LAUNCHER_MARKER.len() - 1).ok_or(BundleError::LauncherMarker)? = BUNDLE_REQUIRED_BYTE;
     out.extend_from_slice(payload);

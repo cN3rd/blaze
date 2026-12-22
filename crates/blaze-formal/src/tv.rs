@@ -1189,7 +1189,7 @@ fn valid_structure(ir: &FuncIr<'_>) -> bool {
 /// A path-local environment cannot detect overlapping sibling blocks or
 /// instructions omitted from every block (including omitted UB operations).
 fn check_instruction_ownership(ir: &FuncIr<'_>, alloc: Alloc<'_>) -> Result<(), TvRejection> {
-    let mut owned = Ok::<_, blaze_own::AllocFailure>(CompactVec::from_iter(core::iter::repeat_n(false, ir.insts.len())))
+    let mut owned = blaze_own::cap::try_from_elem(false, ir.insts.len())
         .map_err(|_| TvRejection::AllocFailure)?;
     let result = check_block_ranges(ir, owned.as_mut_slice());
     owned.drop_with(alloc);
@@ -1270,14 +1270,14 @@ fn check_refinement(
 ) -> Result<(), TvRejection> {
     let src_ret = {
         let mut src_env = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(CompactVec::from_iter(core::iter::repeat_n(None, before.insts.len()))).map_err(|_| TvRejection::AllocFailure)?,
+            blaze_own::cap::try_from_elem(None, before.insts.len()).map_err(|_| TvRejection::AllocFailure)?,
             move |v: CompactVec<Option<SymId>>| v.drop_with(alloc),
         );
         lower_cfg(before, before.entry, 0, None, &mut src_env, pool, src_ubs, alloc)?
     };
     let dst_ret = {
         let mut dst_env = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(CompactVec::from_iter(core::iter::repeat_n(None, after.insts.len()))).map_err(|_| TvRejection::AllocFailure)?,
+            blaze_own::cap::try_from_elem(None, after.insts.len()).map_err(|_| TvRejection::AllocFailure)?,
             move |v: CompactVec<Option<SymId>>| v.drop_with(alloc),
         );
         lower_cfg(after, after.entry, 0, None, &mut dst_env, pool, dst_ubs, alloc)?
@@ -1330,7 +1330,7 @@ pub fn eval_ir(
     {
         return EvalOutcome::Invalid;
     }
-    let Ok(mut vals) = Ok::<_, blaze_own::AllocFailure>(CompactVec::from_iter(core::iter::repeat_n(None, ir.insts.len()))) else {
+    let Ok(mut vals) = blaze_own::cap::try_from_elem(None, ir.insts.len()) else {
         return EvalOutcome::Invalid;
     };
     let outcome = eval_blocks(ir, args, vals.as_mut_slice());

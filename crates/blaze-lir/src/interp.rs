@@ -240,15 +240,15 @@ impl EvalMem {
             let Ok(_) = self.bufs.try_reserve(1) else {
                 return Err(EvalOutcome::EvalFailed("allocation table exhausted"));
             };
-            let Ok(bytes) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0, len))) else {
+            let Ok(bytes) = blaze_own::cap::try_from_elem(0, len) else {
                 return Err(EvalOutcome::EvalFailed("allocation bytes exhausted"));
             };
             let bytes = guard_vec(bytes, alloc);
-            let Ok(states) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(state, len))) else {
+            let Ok(states) = blaze_own::cap::try_from_elem(state, len) else {
                 return Err(EvalOutcome::EvalFailed("byte states exhausted"));
             };
             let states = guard_vec(states, alloc);
-            let Ok(provenance) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(None, len))) else {
+            let Ok(provenance) = blaze_own::cap::try_from_elem(None, len) else {
                 return Err(EvalOutcome::EvalFailed("pointer provenance exhausted"));
             };
             self.bufs.push(Buffer {
@@ -1169,7 +1169,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
             }
         }
         let mut vals = guard_vec({
-            let Ok(values) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(SimVal::Uninit, view.len()))) else {
+            let Ok(values) = blaze_own::cap::try_from_elem(SimVal::Uninit, view.len()) else {
                 return Err(EvalOutcome::EvalFailed("frame allocation failed"));
             };
             values
@@ -1177,7 +1177,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
         let second = guard_vec(Vec::<Option<SimVal>>::new(), alloc);
         // Mark freeze and ordinary uses separately so each load checks its users in O(1).
         let mut uses = guard_vec({
-            let Ok(values) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0u8, view.len()))) else {
+            let Ok(values) = blaze_own::cap::try_from_elem(0u8, view.len()) else {
                 return Err(EvalOutcome::EvalFailed("frame allocation failed"));
             };
             values

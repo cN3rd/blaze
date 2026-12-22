@@ -274,7 +274,7 @@ impl CapabilityRecorder {
     /// Creates a recorder with pre-reserved body byte capacity.
     pub fn try_with_capacity(code_id: [u8; 32], body_bytes: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
     {
-        let body = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(body_bytes))?;
+        let body = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(body_bytes)?;
         Ok(Self { code_id, event_count: 0, body })
     }
 
@@ -345,7 +345,7 @@ impl CapabilityRecorder {
     pub fn seal(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, AllocFailure> {
         let digest = compute_trace_blake3(&self.code_id, self.event_count, self.body.as_slice());
         let total = TRACE_HEADER_LEN.saturating_add(self.body.len());
-        let mut out = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(total))?, |v: Vec<u8>| {
+        let mut out = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total)?, |v: Vec<u8>| {
             v.drop_with(alloc);
         });
         out.try_extend_from_slice(&TRACE_MAGIC, alloc)?;
@@ -470,7 +470,7 @@ impl<'a> CapabilityReplayer<'a> {
         }
 
         let mut index = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(event_count_usize)).map_err(blaze_own::AllocFailure::from).map_err(ReplayError::Alloc)?,
+            <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(event_count_usize).map_err(blaze_own::AllocFailure::from).map_err(ReplayError::Alloc)?,
             |v: Vec<IndexedEvent>| v.drop_with(alloc),
         );
 

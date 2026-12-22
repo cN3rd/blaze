@@ -305,7 +305,7 @@ fn count_macho_custom_sections(
         }
     }
     let mut parsed = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<(&str, &str, bool)>::with_capacity(sections.len()))
+        <Vec::<(&str, &str, bool)> as blaze_own::cap::TryAlloc>::try_reserved(sections.len())
             .map_err(|cause| ExportError::Allocation { what: "Mach-O custom sections", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
@@ -1262,7 +1262,7 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
         }
     }
     let mut resolved = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<(&str, u64, bool)>::with_capacity(exported_symbols.len()))
+        <Vec::<(&str, u64, bool)> as blaze_own::cap::TryAlloc>::try_reserved(exported_symbols.len())
             .map_err(|cause| ExportError::Allocation { what: "resolved exports", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
@@ -1318,21 +1318,21 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
             // macOS C ABI: Apple's `dlsym(handle, c_name)` always prepends `_` when searching
             // `LC_DYLD_EXPORTS_TRIE`, so every exported C symbol name gets a single leading `_`.
             let mut prefixed_names = LinearGuard::new(
-                Ok::<_, blaze_own::AllocFailure>(Vec::<String>::with_capacity(resolved.len()))
+                <Vec::<String> as blaze_own::cap::TryAlloc>::try_reserved(resolved.len())
                     .map_err(|cause| ExportError::Allocation { what: "export names", cause: cause.into() })?,
                 move |v| v.drop_with_alloc_elems(alloc));
             for &(c_name, _, _) in resolved.iter() {
                 let len = c_name.len().checked_add(1).ok_or(ExportError::TooLarge {
                     what: "prefixed export name", len: u64::MAX,
                 })?;
-                let mut s = Ok::<_, blaze_own::AllocFailure>(String::with_capacity(len))
+                let mut s = <String as blaze_own::cap::TryAlloc>::try_reserved(len)
                     .map_err(|cause| ExportError::Allocation { what: "prefixed export name", cause: cause.into() })?;
                 s.push('_');
                 s.push_str(c_name);
                 prefixed_names.push(s);
             }
             let mut macho_exports = LinearGuard::new(
-                Ok::<_, blaze_own::AllocFailure>(Vec::<macho::DylibExport<'_>>::with_capacity(resolved.len()))
+                <Vec::<macho::DylibExport<'_>> as blaze_own::cap::TryAlloc>::try_reserved(resolved.len())
                     .map_err(|cause| ExportError::Allocation { what: "Mach-O exports", cause: cause.into() })?,
                 move |v| v.drop_with(alloc));
             for (name, &(_, at, _)) in prefixed_names.iter().zip(resolved.iter()) {
@@ -1400,7 +1400,7 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
             );
             times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
             let mut elf_exports = LinearGuard::new(
-                Ok::<_, blaze_own::AllocFailure>(Vec::<elf::ElfExport<'_>>::with_capacity(resolved.len()))
+                <Vec::<elf::ElfExport<'_>> as blaze_own::cap::TryAlloc>::try_reserved(resolved.len())
                     .map_err(|cause| ExportError::Allocation { what: "ELF exports", cause: cause.into() })?,
                 move |v| v.drop_with(alloc),
             );
@@ -1446,7 +1446,7 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
             drop(natives);
             let arch = pe::PeArch::of_platform(platform).ok_or(ExportError::UnsupportedPlatform)?;
             let mut pe_exports = LinearGuard::new(
-                Ok::<_, blaze_own::AllocFailure>(Vec::<(&str, u64)>::with_capacity(resolved.len()))
+                <Vec::<(&str, u64)> as blaze_own::cap::TryAlloc>::try_reserved(resolved.len())
                     .map_err(|cause| ExportError::Allocation { what: "PE exports", cause: cause.into() })?,
                 move |v| v.drop_with(alloc),
             );
@@ -1477,7 +1477,7 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
 
 fn combined_vec<T>(a: usize, b: usize, what: &'static str, alloc: Alloc<'_>) -> Result<Vec<T>, ExportError> {
     let count = a.checked_add(b).ok_or(ExportError::TooLarge { what, len: u64::MAX })?;
-    Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(count)).map_err(|cause| ExportError::Allocation { what, cause: cause.into() })
+    <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(|cause| ExportError::Allocation { what, cause: cause.into() })
 }
 
 #[cfg(test)]
@@ -2239,7 +2239,7 @@ pub fn export_records_par_macho_delta<'a, R: ExportRunner>(
 
     // Sort `changed` deterministically by symbol and refuse duplicates.
     let mut order = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<usize>::with_capacity(changed.len()))
+        <Vec::<usize> as blaze_own::cap::TryAlloc>::try_reserved(changed.len())
             .map_err(|cause| ExportError::Allocation { what: "delta order", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
@@ -2264,12 +2264,12 @@ pub fn export_records_par_macho_delta<'a, R: ExportRunner>(
     // Pre-validate every changed function's slot fit, unwind compatibility, and alignment, and
     // lay out disjoint byte slices for parallel ARM64 relocation.
     let mut prepared = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<PreparedDelta<'_>>::with_capacity(order.len()))
+        <Vec::<PreparedDelta<'_>> as blaze_own::cap::TryAlloc>::try_reserved(order.len())
             .map_err(|cause| ExportError::Allocation { what: "delta slots", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
     let mut splits = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<usize>::with_capacity(order.len().saturating_add(1)))
+        <Vec::<usize> as blaze_own::cap::TryAlloc>::try_reserved(order.len().saturating_add(1))
             .map_err(|cause| ExportError::Allocation { what: "delta splits", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
@@ -2381,12 +2381,12 @@ pub fn export_records_par_macho_delta<'a, R: ExportRunner>(
     // Relocate all changed functions over disjoint staging slices (parallelized via `runner` when
     // multiple functions changed; 100% deterministic error selection and output bytes).
     let mut staging = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<u8>::from_iter(core::iter::repeat_n(0u8, total_staging)))
+        blaze_own::cap::try_from_elem(0u8, total_staging)
             .map_err(|cause| ExportError::Allocation { what: "delta staging", cause })?,
         move |v| v.drop_with(alloc),
     );
     let mut reloc_results = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<Option<Result<[u8; 32], DeltaSlotRelocError>>>::with_capacity(prepared.len()))
+        <Vec::<Option<Result<[u8; 32], DeltaSlotRelocError>>> as blaze_own::cap::TryAlloc>::try_reserved(prepared.len())
             .map_err(|cause| ExportError::Allocation { what: "delta relocation results", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
@@ -2411,12 +2411,12 @@ pub fn export_records_par_macho_delta<'a, R: ExportRunner>(
 
     // Collect every actually-changed slot in deterministic file-offset order for `DeltaPlan`.
     let mut patches = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<PatchedSlot>::with_capacity(prepared.len()))
+        <Vec::<PatchedSlot> as blaze_own::cap::TryAlloc>::try_reserved(prepared.len())
             .map_err(|cause| ExportError::Allocation { what: "delta patches", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
     let mut patch_bytes = LinearGuard::new(
-        Ok::<_, blaze_own::AllocFailure>(Vec::<u8>::with_capacity(total_staging))
+        <Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(total_staging)
             .map_err(|cause| ExportError::Allocation { what: "delta patch bytes", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );

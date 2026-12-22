@@ -268,7 +268,7 @@ impl<'a> Table<'a> {
             most: usize::MAX.widen_to::<u64>(),
         })?;
         let mut out = LinearGuard::new(
-            { Ok::<_, blaze_own::AllocFailure>(CapVec::<u8>::with_capacity(capacity)) }.map_err(blaze_own::AllocFailure::from).map_err(Bad::Alloc)?,
+            { <CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }.map_err(blaze_own::AllocFailure::from).map_err(Bad::Alloc)?,
             move |bytes| bytes.drop_with(alloc),
         );
         // The size calculation above covers every append, including the two extra strings.

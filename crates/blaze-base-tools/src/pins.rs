@@ -149,7 +149,7 @@ impl<'t> Row<'t, '_> {
         let capacity = self.groups.iter().fold(0usize, |count, group| {
             count.saturating_add(group.programs.len()).min(MOST_PROGRAMS)
         });
-        let mut out = guard(Ok::<_, blaze_own::AllocFailure>(Vec::<&str>::with_capacity(capacity))?, alloc);
+        let mut out = guard(<Vec::<&str> as blaze_own::cap::TryAlloc>::try_reserved(capacity)?, alloc);
         for group in self.groups.iter() {
             out.try_extend_from_slice(group.programs.as_slice(), alloc)?;
         }

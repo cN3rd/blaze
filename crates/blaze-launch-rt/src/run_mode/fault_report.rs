@@ -1028,7 +1028,7 @@ fn tell_parent_in_scratch(
     scratch.room.reset();
     let storage = blaze_own::Erased::new(&scratch.room);
     let alloc = storage.handle();
-    let reserved = { Ok::<_, blaze_own::AllocFailure>(blaze_own::cap::Vec::<u8>::with_capacity(FRAME_ROOM)) };
+    let reserved = { <blaze_own::cap::Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(FRAME_ROOM) };
     let mut frame = match reserved {
         Ok(frame) => crate::guarded::guard(frame, alloc),
         Err(_) => return Err(TellError::NoRoom),

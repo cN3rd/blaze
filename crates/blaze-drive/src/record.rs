@@ -148,7 +148,7 @@ impl Drop for Encoded<'_> {
 
 impl<'a> Encoded<'a> {
     fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
-        let (bytes, error) = match Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(capacity)) {
+        let (bytes, error) = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) {
             Ok(bytes) => (bytes, None),
             Err(cause) => (Vec::new(), Some(EncodeError::Alloc(cause.into()))),
         };

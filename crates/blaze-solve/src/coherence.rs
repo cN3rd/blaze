@@ -643,7 +643,7 @@ fn impl_params<'a>(s: &mut Scratch<'_>, h: &ImplHeader<'_>, alloc: Alloc<'a>) ->
         }
     }
     let mut is_const = {
-        guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(false, crate::index(h.generics)))).map_err(SolveError::Allocation)?, alloc)
+        guard(blaze_own::cap::try_from_elem(false, crate::index(h.generics)).map_err(SolveError::Allocation)?, alloc)
     };
     // A GAT can extend either namespace. Each value must fit its combined
     // arity, and only the excess over its own slots constrains the impl.

@@ -263,7 +263,7 @@ fn compute_impl<A: Allocator>(
     let scratch = Erased::new(alloc);
     let grant = scratch.handle();
     let mut const_dep = if tracked_params > 0 {
-        let buffer = ({ let alloc = grant; Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(len)) })
+        let buffer = ({ let alloc = grant; <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len) })
             .map_err(|cause| SimplifyError::allocation(0, "summary dependencies", cause.into()))?;
         let mut dep = guard_vec(buffer, grant);
         dep.resize(len, 0u64);
@@ -283,7 +283,7 @@ fn compute_impl<A: Allocator>(
     }
 
     let mut ptr_origin = if ptr_candidate != 0 {
-        let buffer = ({ let alloc = grant; Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(len)) })
+        let buffer = ({ let alloc = grant; <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len) })
             .map_err(|cause| SimplifyError::allocation(0, "pointer origins", cause.into()))?;
         let mut v = guard_vec(buffer, grant);
         v.resize(len, 0u64);
@@ -606,7 +606,7 @@ fn is_acyclic_kahn<A: Allocator>(
     let blocks = view.blocks();
     let scratch = Erased::new(alloc);
     let grant = scratch.handle();
-    let buffer = ({ let alloc = grant; Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(blocks)) })
+    let buffer = ({ let alloc = grant; <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(blocks) })
         .map_err(|cause| SimplifyError::allocation(0, "cycle incoming counts", cause.into()))?;
     let mut incoming = guard_vec(buffer, grant);
     incoming.resize(blocks, 0usize);
@@ -622,7 +622,7 @@ fn is_acyclic_kahn<A: Allocator>(
         });
         valid.ok_or(invalid)?;
     }
-    let buffer = ({ let alloc = grant; Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(blocks)) })
+    let buffer = ({ let alloc = grant; <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(blocks) })
         .map_err(|cause| SimplifyError::allocation(0, "cycle ready queue", cause.into()))?;
     let mut ready = guard_vec(buffer, grant);
     for (b, &count) in (0..block_count).zip(incoming.iter()) {

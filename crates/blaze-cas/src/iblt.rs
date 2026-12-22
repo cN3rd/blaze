@@ -278,7 +278,7 @@ pub struct Encoder<'a> {
 impl<'a> Encoder<'a> {
     pub fn new(keys: &[Digest], alloc: Alloc<'a>) -> Result<Self, Error> {
         {
-            let mut sorted = match Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(keys)) {
+            let mut sorted = match blaze_own::cap::try_to_vec(keys) {
                 Ok(sorted) => sorted,
                 Err(cause) => return Err(Error::Allocation(cause)),
             };
