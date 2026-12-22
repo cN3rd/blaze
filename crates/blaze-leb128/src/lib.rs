@@ -21,8 +21,8 @@
 //! BMI2 `pext`, which is slow on AMD before Zen 3). The encode is the same steps backwards and
 //! one 8-byte store. docs/plan/design/bottom.md section 13 gives the bound.
 //!
-//! Writers append to `blaze_own::Vec<u8, A>` in the caller's allocator ([`write_u64_in`],
-//! [`write_i64_in`]) or write into the caller's buffer ([`put_u64`], [`put_i64`], an error and
+//! Writers append to a std `Vec<u8>` ([`write_u64`],
+//! [`write_i64`]) or write into the caller's buffer ([`put_u64`], [`put_i64`], an error and
 //! nothing written when it is too short), or return the bytes ([`encode_u64`], [`encode_i64`]).
 
 #![no_std]
@@ -35,10 +35,12 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
-use core::alloc::Allocator;
+extern crate alloc;
+
+use alloc::vec::Vec;
 use core::fmt;
 
-use blaze_own::{Vec, blaze_int::Cast};
+use blaze_int::Cast;
 
 #[cfg(test)]
 mod tests;
@@ -170,9 +172,9 @@ fn store_bytes(bytes: &[u8; MAX_LEN], len: usize, spare: usize) -> &[u8] {
     bytes.get(..store).unwrap_or(bytes)
 }
 
-/// Appends `value` unsigned to `out`, a vector in the caller's allocator.
+/// Appends `value` unsigned to `out`.
 #[inline]
-pub fn write_u64_in<A: Allocator>(out: &mut Vec<u8, A>, value: u64) {
+pub fn write_u64(out: &mut Vec<u8>, value: u64) {
     match u8::try_from(value) {
         Ok(byte) if byte < 0x80 => out.push(byte),
         Ok(_) | Err(_) => {
@@ -185,9 +187,9 @@ pub fn write_u64_in<A: Allocator>(out: &mut Vec<u8, A>, value: u64) {
     }
 }
 
-/// Appends `value` signed to `out`, a vector in the caller's allocator.
+/// Appends `value` signed to `out`.
 #[inline]
-pub fn write_i64_in<A: Allocator>(out: &mut Vec<u8, A>, value: i64) {
+pub fn write_i64(out: &mut Vec<u8>, value: i64) {
     match i8::try_from(value) {
         Ok(small) if (-64..64).contains(&small) => {
             out.push(u8::from_ne_bytes(small.to_ne_bytes()) & 0x7f)

@@ -1787,7 +1787,7 @@ name = "blaze-leb128"
 version = "0.0.0"
 dependencies = [
  "blaze-alloc-count",
- "blaze-own",
+ "blaze-int",
  "blaze-sim",
 ]
 

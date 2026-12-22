@@ -14,16 +14,14 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-# `Vec<u8, A>` for the appending writers, in the allocator the caller names.
-blaze-own.workspace = true
+# `Cast`: checked integer widening in place of `as`.
+blaze-int.workspace = true
 
 [dev-dependencies]
 # "Reads and writes into room allocate nothing", counted.
 blaze-alloc-count.workspace = true
 # Properties: the word-at-a-time paths equal the byte-at-a-time reference.
 blaze-sim.workspace = true
-# `blaze_own::testing::heap()`: a test's root allocator (D102), in place of `Global`.
-blaze-own = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

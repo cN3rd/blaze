@@ -2,7 +2,7 @@
 //! the byte-at-a-time copies they replaced, refusals, the shortest-form read, and allocation.
 //! Moved with the code from blaze-format's `leb/tests.rs`.
 
-use blaze_own::{Alloc, Vec};
+use alloc::vec::Vec;
 use blaze_sim::{Config, Tape};
 
 use super::*;
@@ -10,17 +10,13 @@ use super::*;
 #[global_allocator]
 static ALLOC: blaze_alloc_count::Counting = blaze_alloc_count::Counting;
 
-/// The test's allocator (D102): the process heap's handle, never `Global`.
-fn heap() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
 
 /// The copies this crate replaced, kept as the spec: a byte at a time, as every linker,
 /// DWARF writer and the cold columns wrote and read them.
 mod reference {
-    use blaze_own::{Alloc, Vec};
+    use alloc::vec::Vec;
 
-    pub(super) fn uleb(out: &mut Vec<u8, Alloc<'_>>, mut value: u64) {
+    pub(super) fn uleb(out: &mut Vec<u8>, mut value: u64) {
         loop {
             let byte = value.to_le_bytes()[0] & 0x7f;
             value >>= 7;
@@ -32,7 +28,7 @@ mod reference {
         }
     }
 
-    pub(super) fn sleb(out: &mut Vec<u8, Alloc<'_>>, mut value: i64) {
+    pub(super) fn sleb(out: &mut Vec<u8>, mut value: i64) {
         loop {
             let byte = value.to_le_bytes()[0] & 0x7f;
             value >>= 7;
@@ -155,15 +151,15 @@ mod reference {
     }
 }
 
-fn u(value: u64) -> Vec<u8, Alloc<'static>> {
-    let mut out = Vec::new_in(heap());
-    write_u64_in(&mut out, value);
+fn u(value: u64) -> Vec<u8> {
+    let mut out = Vec::new();
+    write_u64(&mut out, value);
     out
 }
 
-fn s(value: i64) -> Vec<u8, Alloc<'static>> {
-    let mut out = Vec::new_in(heap());
-    write_i64_in(&mut out, value);
+fn s(value: i64) -> Vec<u8> {
+    let mut out = Vec::new();
+    write_i64(&mut out, value);
     out
 }
 
@@ -247,11 +243,11 @@ fn signed() {
 
 #[test]
 fn both_signs_in_one_buffer() {
-    let mut out = Vec::new_in(heap());
-    write_i64_in(&mut out, -8);
-    write_i64_in(&mut out, 63);
-    write_i64_in(&mut out, 64);
-    write_u64_in(&mut out, 300);
+    let mut out = Vec::new();
+    write_i64(&mut out, -8);
+    write_i64(&mut out, 63);
+    write_i64(&mut out, 64);
+    write_u64(&mut out, 300);
     assert_eq!(out.as_slice(), [0x78, 0x3f, 0xc0, 0x00, 0xac, 0x02]);
 }
 
@@ -508,11 +504,11 @@ fn skip_accepts_exactly_the_signed_or_unsigned_tenth_bytes() {
 
 #[test]
 fn reads_from_a_position() {
-    let mut bytes = Vec::new_in(heap());
+    let mut bytes = Vec::new();
     bytes.push(0xaa);
-    write_u64_in(&mut bytes, 624_485);
-    write_i64_in(&mut bytes, -123_456);
-    write_u64_in(&mut bytes, u64::MAX);
+    write_u64(&mut bytes, 624_485);
+    write_i64(&mut bytes, -123_456);
+    write_u64(&mut bytes, u64::MAX);
     bytes.push(7);
     let bytes = bytes.as_slice();
     let mut at = 1;
@@ -527,13 +523,13 @@ fn reads_from_a_position() {
 
 #[test]
 fn reads_and_writes_into_room_allocate_nothing() {
-    let mut out = Vec::with_capacity_in(64, heap());
+    let mut out = Vec::with_capacity(64);
     let mut place = [0; 10];
     let bytes = [0xe5, 0x8e, 0x26, 0xc0, 0xbb, 0x78, 0x80, 0x80, 0x80, 0x80, 0x00, 0, 0];
     let read = blaze_alloc_count::assert_at_most(0, "LEB128 reads and writes into room", || {
-        write_u64_in(&mut out, 624_485);
-        write_i64_in(&mut out, -123_456);
-        write_u64_in(&mut out, u64::MAX);
+        write_u64(&mut out, 624_485);
+        write_i64(&mut out, -123_456);
+        write_u64(&mut out, u64::MAX);
         let mut at = 0;
         let read = (
             read_u64(&bytes, &mut at),
@@ -553,15 +549,15 @@ fn reads_and_writes_into_room_allocate_nothing() {
 #[test]
 fn an_exactly_sized_vector_never_grows() {
     for value in UNSIGNED {
-        let mut out = Vec::with_capacity_in(len_u64(value), heap());
+        let mut out = Vec::with_capacity(len_u64(value));
         let capacity = out.capacity();
-        write_u64_in(&mut out, value);
+        write_u64(&mut out, value);
         assert_eq!((out.capacity(), out.len()), (capacity, len_u64(value)), "{value:#x}");
     }
     for value in SIGNED {
-        let mut out = Vec::with_capacity_in(len_i64(value), heap());
+        let mut out = Vec::with_capacity(len_i64(value));
         let capacity = out.capacity();
-        write_i64_in(&mut out, value);
+        write_i64(&mut out, value);
         assert_eq!((out.capacity(), out.len()), (capacity, len_i64(value)), "{value}");
     }
 }
@@ -583,14 +579,14 @@ fn writes_match_the_reference() {
         let sign = tape.bool("sign");
         let lead: usize = tape.int_in(0..=11, "lead");
         let signed = i64::from_ne_bytes((if sign { !value } else { value }).to_ne_bytes());
-        let mut ours = Vec::new_in(heap());
+        let mut ours = Vec::new();
         ours.resize(lead, 0xaa);
-        let mut theirs = Vec::from_elem_in(0xaa, lead, heap());
-        write_u64_in(&mut ours, value);
+        let mut theirs = alloc::vec![0xaa; lead];
+        write_u64(&mut ours, value);
         reference::uleb(&mut theirs, value);
         assert_eq!(ours.as_slice(), theirs.as_slice());
         assert_eq!(len_u64(value), ours.len() - lead);
-        write_i64_in(&mut ours, signed);
+        write_i64(&mut ours, signed);
         reference::sleb(&mut theirs, signed);
         assert_eq!(ours.as_slice(), theirs.as_slice());
         assert_eq!(len_i64(signed), ours.len() - lead - len_u64(value));
@@ -640,9 +636,9 @@ fn written_values_read_back() {
         let sign = tape.bool("sign");
         let tail = tape.bytes(0..=9, "tail");
         let signed = i64::from_ne_bytes((if sign { !value } else { value }).to_ne_bytes());
-        let mut bytes = Vec::new_in(heap());
-        write_u64_in(&mut bytes, value);
-        write_i64_in(&mut bytes, signed);
+        let mut bytes = Vec::new();
+        write_u64(&mut bytes, value);
+        write_i64(&mut bytes, signed);
         bytes.extend_from_slice(&tail);
         let bytes = bytes.as_slice();
         let mut at = 0;
