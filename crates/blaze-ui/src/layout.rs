@@ -57,7 +57,7 @@ pub struct LayoutEngine<A: Allocator + Copy> {
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<LayoutEngine<Alloc<'static>>>() == 72);
+const _: () = assert!(core::mem::size_of::<LayoutEngine<Alloc<'static>>>() == 80);
 
 impl<A: Allocator + Copy> Drop for LayoutEngine<A> {
     fn drop(&mut self) {

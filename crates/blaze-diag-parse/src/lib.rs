@@ -149,7 +149,7 @@ pub fn parse_inline_markdown_in<'a>(
                 (input.get(i + 1..middle), input.get(middle + 2..end))
             {
                 flush_plain(&mut out);
-                let label = LinearGuard::new(core::convert::identity::<&str>(label).into(), move |s| s.drop_with(alloc));
+                let label = LinearGuard::new(String::from(core::convert::identity::<&str>(label)), move |s| s.drop_with(alloc));
                 let url = core::convert::identity::<&str>(url).into();
                 out.push(MdInline::Link { label: LinearGuard::dismiss(label), url });
                 i = end + 1;
