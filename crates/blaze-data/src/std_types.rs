@@ -1,6 +1,5 @@
-//! [`ToValue`] and [`FromValue`] for std's `String`, `Vec` and `PathBuf`, behind the `std`
-//! feature, for callers (tools, scripts) that still hold std types. The same strict rules as
-//! the crate's own impls: a string is text only, a vector is a list only.
+//! [`ToValue`] and [`FromValue`] for std's `PathBuf`, behind the `std` feature. `String` and
+//! `Vec` are the crate's own collections now (`cap::String`/`cap::Vec`), in `frame_types`.
 //!
 //! A path is text when it is UTF-8. On unix a path that is not is its bytes, and a bytes value
 //! reads back as that path; nothing is replaced or dropped. Paths are unix-only here: Windows is
@@ -10,40 +9,6 @@
 #![expect(blaze::std_use, reason = "the `std` feature alone: impls for std's `String`, `Vec` and `PathBuf`")]
 
 extern crate std;
-
-use core::alloc::Allocator;
-use self::std::{borrow::ToOwned, string::String as StdString, vec::Vec as StdVec};
-
-use crate::{Cursor, FromValue, ShapeError, ToValue, Value};
-
-impl<A: Allocator + Clone> ToValue<A> for StdString {
-    fn to_value(&self, alloc: A) -> Value<A> {
-        self.as_str().to_value(alloc)
-    }
-}
-
-impl<A: Allocator + Clone> FromValue<A> for StdString {
-    fn from_value(c: &Cursor<'_, '_, A>) -> Result<StdString, ShapeError<A>> {
-        c.text().map(ToOwned::to_owned)
-    }
-}
-
-impl<A: Allocator + Clone, T: ToValue<A>> ToValue<A> for StdVec<T> {
-    fn to_value(&self, alloc: A) -> Value<A> {
-        self.as_slice().to_value(alloc)
-    }
-}
-
-impl<A: Allocator + Clone, T: FromValue<A>> FromValue<A> for StdVec<T> {
-    fn from_value(c: &Cursor<'_, '_, A>) -> Result<StdVec<T>, ShapeError<A>> {
-        let mut out = StdVec::with_capacity(c.list()?.len().min(crate::map::INITIAL_ITEMS));
-        c.each(|item| {
-            out.push(item.get()?);
-            Ok::<(), ShapeError<A>>(())
-        })?;
-        Ok(out)
-    }
-}
 
 #[cfg(unix)]
 mod path {
@@ -88,7 +53,7 @@ mod path {
 
 #[cfg(test)]
 mod tests {
-    use super::{StdString, StdVec, std::string::ToString};
+    use super::std::{string::{String as StdString, ToString}, vec::Vec as StdVec};
     use crate::test_support::{err, ok};
     use crate::{Cursor, ToValue, Value, tests::{Heap, heap}};
     #[cfg(unix)]

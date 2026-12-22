@@ -2,7 +2,6 @@
 
 use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
-use core::str::FromStr;
 use blaze_own::{DropWith, LinearGuard, cap, testing};
 
 use crate::ToValue;

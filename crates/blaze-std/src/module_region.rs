@@ -371,6 +371,8 @@ impl<T: OwnedMarker + ?Sized, A: Allocator + OwnedMarker> OwnedMarker for blaze_
 impl<T: OwnedMarker> OwnedMarker for blaze_own::cap::Box<T> {}
 impl<T: OwnedMarker, I: LenIdx + 'static> OwnedMarker for blaze_own::cap::VecIdx<T, I> {}
 impl<I: LenIdx + 'static> OwnedMarker for blaze_own::cap::StringIdx<I> {}
+impl<T: OwnedMarker> OwnedMarker for blaze_own::cap::Vec<T> {}
+impl OwnedMarker for blaze_own::cap::String {}
 impl<T: OwnedMarker> OwnedMarker for blaze_own::cap::Arc<T> {}
 impl<T: OwnedMarker> OwnedMarker for blaze_own::cap::Rc<T> {}
 impl<T: OwnedMarker, const N: usize> OwnedMarker for blaze_own::FixedVec<T, N> {}

@@ -9,7 +9,7 @@ use core::alloc::Allocator;
 
 use blaze_own::{LenIdx, String, cap};
 
-use crate::{Map, ToValue, Value};
+use crate::{Cursor, FromValue, Map, ShapeError, ToValue, Value};
 
 impl<A: Allocator + Clone, T: ToValue<A>, I: LenIdx> ToValue<A> for cap::VecIdx<T, I> {
     fn to_value(&self, alloc: A) -> Value<A> {
@@ -45,5 +45,34 @@ impl<A: Allocator + Clone, K: AsRef<str>, V: ToValue<A>> ToValue<A> for cap::Fla
             drop(map.insert(key, value.to_value(alloc.clone())));
         }
         Value::Map(map)
+    }
+}
+
+impl<A: Allocator + Clone> ToValue<A> for cap::String {
+    fn to_value(&self, alloc: A) -> Value<A> {
+        self.as_str().to_value(alloc)
+    }
+}
+
+impl<A: Allocator + Clone> FromValue<A> for cap::String {
+    fn from_value(c: &Cursor<'_, '_, A>) -> Result<cap::String, ShapeError<A>> {
+        c.text().map(cap::String::from)
+    }
+}
+
+impl<A: Allocator + Clone, T: ToValue<A>> ToValue<A> for cap::Vec<T> {
+    fn to_value(&self, alloc: A) -> Value<A> {
+        self.as_slice().to_value(alloc)
+    }
+}
+
+impl<A: Allocator + Clone, T: FromValue<A>> FromValue<A> for cap::Vec<T> {
+    fn from_value(c: &Cursor<'_, '_, A>) -> Result<cap::Vec<T>, ShapeError<A>> {
+        let mut out = cap::Vec::with_capacity(c.list()?.len().min(crate::map::INITIAL_ITEMS));
+        c.each(|item| {
+            out.push(item.get()?);
+            Ok::<(), ShapeError<A>>(())
+        })?;
+        Ok(out)
     }
 }
