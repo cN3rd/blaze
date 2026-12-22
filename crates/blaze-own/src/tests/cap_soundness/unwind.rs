@@ -1,7 +1,7 @@
 //! Reuse the thread-local token ledger for per-instance clone/drop accounting.
 //! `panics` catches each injection with catch_unwind and AssertUnwindSafe.
 
-use blaze_own::cap::compat::VecCompat;
+use crate::cap::VecCompat;
 use super::require_success;
 use crate::{
     BrandedAlloc, BucketCounts, DropWith, Erased, LinearGuard, cap,

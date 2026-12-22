@@ -4,9 +4,8 @@
 //! global handle, and a planted bug in the handle's `grow` entry that the vector's oracle must
 //! catch (rule 53).
 
-use blaze_own::cap::compat::VecCompat;
-use blaze_own::cap::compat::StringCompat;
-use blaze_own::cap::compat::VecCompat;
+use crate::cap::VecCompat;
+use crate::cap::StringCompat;
 use std::{format, string::String, vec::Vec as StdVec};
 
 use blaze_sim::{Broke, Tape};

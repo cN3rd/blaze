@@ -2,9 +2,8 @@
 //! The placement tests count unexpected deallocations and resizes. String tests
 //! compare with std, including multibyte truncation and refusal.
 
-use blaze_own::cap::compat::VecCompat;
-use blaze_own::cap::compat::StringCompat;
-use blaze_own::cap::compat::VecCompat;
+use crate::cap::VecCompat;
+use crate::cap::StringCompat;
 use core::alloc::{Allocator, Layout};
 use std::{
     format,

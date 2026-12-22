@@ -1,6 +1,6 @@
 //! Exercise zero-byte ownership and alignment before and after storage moves.
 
-use blaze_own::cap::compat::VecCompat;
+use crate::cap::VecCompat;
 use core::{
     fmt::Debug,
     mem::{align_of, size_of},

@@ -1927,6 +1927,8 @@ def own_edits(diagnostics):
                     continue
                 path = Path(os.path.normpath(span["file_name"]))
                 text = span["suggested_replacement"]
+                if str(path).startswith("crates/blaze-own/"):
+                    text = re.sub(r"\bblaze_own::cap::compat::", "crate::cap::", text)
                 name = re.search(r"(\w+);\s*$", text)
                 key = (path, span["byte_start"], name[1] if name else text)
                 held = path.read_bytes()[span["byte_start"]:span["byte_start"] + len(text.encode())]

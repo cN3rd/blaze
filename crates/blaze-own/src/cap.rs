@@ -5771,11 +5771,9 @@ impl<'a> ByteCursor<'a> {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use blaze_own::cap::compat::VecCompat;
-use blaze_own::cap::compat::StringCompat;
-use blaze_own::cap::compat::VecCompat;
-use core::str::FromStr;
-use core::mem::size_of;
+    use crate::cap::{StringCompat, VecCompat};
+    use core::str::FromStr;
+    use core::mem::size_of;
 
     use crate::{
         Alloc, DropWith, Erased, FixedVec, Inline, Provide,
