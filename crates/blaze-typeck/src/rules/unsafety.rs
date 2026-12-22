@@ -387,8 +387,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // The owner's context: an `unsafe fn`'s body ("Unsafe functions"). A const, a static,
         // or a fn with no signature in the world is a safe context.
         let owner = match self.reads.fn_sig(body.owner)? {
-            // A default expression runs outside the unsafe function body.
-            Some(_) if body.types.param_default().is_some() => Ctx::Safe,
             Some(sig) if sig.header.safety == Safety::Unsafe => {
                 // A copied body can omit signature syntax. Neither source may widen
                 // the other's grant, including when one declaration is invalid.

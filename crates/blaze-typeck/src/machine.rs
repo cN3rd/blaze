@@ -1833,9 +1833,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         {
             return Ok(self.coerce(Some(e), ty, merged, false)?.then_some(merged));
         }
-        if let Some(joined) = self.integer_lub(merged, ty) {
-            return Ok(Some(joined));
-        }
         if let Some(joined) = self.uniformity_lub(site, e, merged, ty)? {
             return Ok(Some(joined));
         }
@@ -1940,33 +1937,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         let v = self.ty.fresh(VarKind::Float)?;
         self.numeric.push(v);
         Ok(v)
-    }
-
-    /// TypeCtx handles are opaque. Use canonical primitive identities when
-    /// available, keeping arbitrary arena-specific types on the equality path.
-    pub(crate) fn comptime_value_matches(&mut self, declared: Ty, found: Ty, bits: u128) -> bool {
-        use crate::rules::comptime_types::ComptimeParam;
-        use blaze_ty::{ComptimeArg, ComptimeValue};
-        let edition = self.body.package_edition();
-        {
-            return false;
-        }
-        let mut primitive = |t| {
-            let view = self.view(t);
-            if matches!(view, TyView::Bool) {
-                Some(blaze_ty::Ty::BOOL)
-            } else if matches!(view, TyView::Char) {
-                Some(blaze_ty::Ty::CHAR)
-            } else if matches!(view, TyView::Int(_) | TyView::Uint(_)) {
-                self.idx_int_ty_of(t).map(|i| i.to_ty())
-            } else {
-                None
-            }
-        };
-        let Some(expected) = primitive(declared) else { return false };
-        let Some(ty) = primitive(found) else { return false };
-        let value = ComptimeArg::Value(ComptimeValue { ty, bits });
-        ComptimeParam::Comptime(expected).check(edition, value).is_some()
     }
 
     /// The `usize` value `n` (an array length) as a const term.
@@ -3185,26 +3155,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         Ok(t)
     }
 
-    pub(crate) fn retain_binding(
-        &mut self, call: ExprId, #[blaze::consumes] plan: crate::ArgBindingPlan,
-    ) -> Result<(), Stop> {
-        use blaze_own::DropWith;
-        let alloc = self.alloc;
-        if self.bindings.0.contains_key(&call) {
-            plan.drop_with(alloc);
-            return Err(CheckError::Malformed(Malformed::Expr(call)).into());
-        }
-        let old = { self.bindings.value_mut().0.try_insert(call, plan, alloc) }
-            .map_err(|r| {
-                r.value.1.drop_with(alloc);
-                crate::error::table_alloc(r.why)
-            })?;
-        if let Some(previous) = old {
-            previous.drop_with(alloc);
-        }
-        Ok(())
-    }
-
     pub(crate) fn source_to_param(&self, call: ExprId, source: usize) -> usize {
         self.bindings.source_to_param(call, source)
     }
@@ -3593,11 +3543,11 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         let mut replaced = None;
         for i in 0..len {
             let arg = self.ty.list_get(args, i);
-            let TyView::ConstValue { ty: found, bits } = self.view(arg) else { continue };
+            let TyView::ConstValue { ty: found, .. } = self.view(arg) else { continue };
             let Some(declared) = consts.type_of(i) else { continue };
             let subst = { empty };
             let d = self.lower(consts.types, declared, Lower::Args(subst), cause)?;
-            if !self.comptime_value_matches(d, found, bits) && !self.demand_eq(use_site, d, found)? {
+            if !self.demand_eq(use_site, d, found)? {
                 let fresh = self.ty.fresh(VarKind::Const)?;
                 let list = match &mut replaced {
                     Some(list) => list,

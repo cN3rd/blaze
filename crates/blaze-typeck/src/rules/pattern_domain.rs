@@ -7,7 +7,6 @@
 //!
 //! Pure `#![no_std]`, `#![blaze::sans_io]`, `#![forbid(unsafe_code)]`, explicit `Alloc<'a>`,
 //! zero external crates, bounded work (Rule 18).
-
 #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
@@ -424,26 +423,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         Ok(accepted && self.unify(a, base)?)
     }
 
-    pub(super) fn integer_widens(&mut self, a: Ty, b: Ty) -> bool {
-        let edition = self.body.package_edition();
-        {
-            return false;
-        }
-        let Some(src) = self.idx_int_ty_of(a) else { return false };
-        let Some(dst) = self.idx_int_ty_of(b) else { return false };
-        let TyView::Pat(_, list) = self.view(a) else {
-            return PatternDomainCheck::check_int_widening(src, None, dst, self.target_ptr_bits, edition);
-        };
-        self.valid_run_count(list) && target_layouts(self.target_ptr_bits).iter().all(|&layout| {
-            let bounds = Endpoint::bounds(layout, src);
-            let dest = Endpoint::bounds(layout, dst);
-            (0..self.ty.list_len(list)).step_by(2).all(|i| {
-                self.refinement_run(layout, src, list, i).is_some_and(|run| {
-                    run.covered_by(bounds, |part| dest.contains(part.lo) && dest.contains(part.hi))
-                })
-            })
-        })
-    }
 }
 
 /// A lowered integer `where` predicate intersected with its declared base.

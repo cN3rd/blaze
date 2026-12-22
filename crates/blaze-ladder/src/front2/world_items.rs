@@ -30,7 +30,6 @@ use super::langs::{lang_name, trait_lang};
 use super::spell::{Spelling, Unspelled};
 use super::types::{Heads, SelfTy};
 use super::source::NamesSource;
-use crate::guarded::OwnedVec;
 use crate::resolve::{Paths, ResolveError};
 
 /// How many heads one question of a seeded body's world imports at most before its answer
@@ -551,7 +550,6 @@ impl<'w, 'n, S: NamesSource<'n>> BodyWorld<'w, 'n, S> {
             || self.store.inline_for_probe
             || self.keys.local_kind(self.owner).is_some()
             || self.keys.source_local_body(self.owner).is_some()
-            || self.spell.default_paths().is_some()
             || self.store.locals.body(self.owner).is_some_and(|body| !body.rows.is_empty())
         {
             return None;
@@ -599,11 +597,6 @@ impl<'w, 'n, S: NamesSource<'n>> BodyWorld<'w, 'n, S> {
     ///   is `w`'s need asked once on the store's board ([`super::asks::ask_seed`]); made, the
     ///   question is asked again at once; failed, the round's fill; refused, a gap naming it.
     pub(super) fn store_want<T>(&self, w: Want) -> Fetch<T> {
-        // A default holds a PortableTys overlay lease. Import only after the
-        // lease is dropped so appending to stable columns cannot renumber it.
-        if self.spell.default_paths().is_some() {
-            return self.fill(Fill::Store(w));
-        }
         if let Some(seeds) = self.store.seeds {
             if self.store.asks.once() {
                 use super::asks::Imported;
@@ -646,9 +639,6 @@ impl<'w, 'n, S: NamesSource<'n>> BodyWorld<'w, 'n, S> {
     ///   which meets the same seed or refusal and names it there (rule 3: nothing is dropped;
     ///   the fill repeats the work through `&mut`, where the refusal is kept).
     fn impl_question<T>(&self, fill: Fill) -> Fetch<T> {
-        if self.spell.default_paths().is_some() {
-            return self.fill(fill);
-        }
         let (Some(seeds), Some(b)) = (self.store.seeds, self.buckets) else { return self.fill(fill) };
         use super::check::{BuildOrder, Importing, Made, inherent_question, trait_question};
         let mut heads = Importing { keys: self.keys, store: self.store, seeds };
@@ -1515,8 +1505,7 @@ impl<'n, S: NamesSource<'n>> BodyWorld<'_, 'n, S> {
     /// in more ([`super::block_traits`]); a block whose imports are not known is the gap
     /// naming the import.
     fn traits_in_scope_once(&self, scope: ScopeId) -> Fetch<&[ItemKey]> {
-        let blocks = self.spell.default_paths().map_or(self.blocks, |site| &site.blocks);
-        match blocks.at(scope.0) {
+        match self.blocks.at(scope.0) {
             super::block_traits::InScope::Module => Ok(self.traits),
             super::block_traits::InScope::Traits(t) => Ok(t),
             super::block_traits::InScope::Refused(gap) => self.gap(Gap::Local(gap)),

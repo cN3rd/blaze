@@ -97,25 +97,6 @@ enum Side {
 }
 
 impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
-    /// Join an open site only when one arm already admits every value of the other.
-    /// A fixed integer target uses expression coercion instead, since a literal
-    /// can belong to a refinement even when its full type does not.
-    /// For equal-width pointer and fixed integers, prefer the pointer type
-    /// independently of which arm appeared first.
-    pub(crate) fn integer_lub(&mut self, merged: Ty, ty: Ty) -> Option<Ty> {
-        {
-            return None;
-        }
-        let pointer = matches!(self.view(ty),
-            TyView::Uint(crate::UintTy::Usize) | TyView::Int(crate::IntTy::Isize));
-        let (first, second) = if pointer { (ty, merged) } else { (merged, ty) };
-        if self.integer_widens(second, first) {
-            Some(first)
-        } else {
-            self.integer_widens(first, second).then_some(second)
-        }
-    }
-
     /// The fn-item case of the lub of `merged` (the site's type so far) and `ty` (source `e`'s
     /// type) at site `site`; the module doc says the order.
     pub(crate) fn fn_lub(&mut self, site: u32, e: ExprId, merged: Ty, ty: Ty) -> Result<FnLub, Stop> {

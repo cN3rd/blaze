@@ -888,7 +888,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
             Ok(BodyReads { rows, reach: Reach::Whole })
         };
         verdict.facts = match (&checked, &asked.finished) {
-            (Ok((_, filed, _)), _) => whole(&filed.reads.body),
+            (Ok((_, filed, _)), _) => whole(&filed.reads),
             (Err(_), Some(list)) => whole(list),
             (Err(_), None) => match buckets {
                 Some(b) => seen.and_then(|seen| super::reads::facts_with_buckets(&asked.questions, None, module, written.paths, written.segments, Some((b, seen)), alloc)),
@@ -896,9 +896,6 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
             }
             .map(|rows| BodyReads { rows, reach: Reach::Asked }),
         };
-        if let Ok((_, filed, _)) = &checked {
-            super::borrow_reads::file_borrow_reads(&mut verdict, &filed.reads.defaults, alloc);
-        }
         if let Ok(list) = &verdict.facts {
             if list.reach == Reach::Whole && matches!(checked, Ok(_) | Err(CheckFail::Diags { .. })) {
                 verdict.reads = Some(list.digest(alloc));

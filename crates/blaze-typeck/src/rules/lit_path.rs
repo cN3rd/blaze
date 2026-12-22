@@ -299,7 +299,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     }
                 }
             }
-            let arg = self.generic_arg(at, t, declared, v.as_slice())?;
+            let arg = self.generic_arg(at, t, declared)?;
             ({ let alloc = self.alloc; v.try_push(arg, alloc) }).map_err(|r| table_alloc(r.why))?;
         }
         // The anonymous parameters: type parameters, inferred from the arguments.
@@ -313,7 +313,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// (a const parameter) or `None` (a type parameter). An unsuffixed integer constant takes
     /// the parameter's type, as an integer literal takes its expected type.
     fn generic_arg(
-        &mut self, at: At, t: PTy, declared: Option<(PTy, PTys<'_>)>, prefix: &[Ty],
+        &mut self, at: At, t: PTy, declared: Option<(PTy, PTys<'_>)>,
     ) -> Result<Ty, Stop> {
         let node = self.body.types.node(t)?;
         let Some((d, dtypes)) = declared else {
@@ -333,11 +333,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return self.ty.fresh(VarKind::Const).map_err(Stop::from);
         }
         // A declared value type may itself refer to preceding type parameters.
-        let unified = false;
-        let dependent = unified && !matches!(dtypes.node(d)?,
-            PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_));
-        let args = if dependent { self.mk_list(prefix)? } else { self.common.empty };
-        let d = self.lower(dtypes, d, Lower::Args(args), at.cause())?;
+        let d = self.lower(dtypes, d, Lower::Args(self.common.empty), at.cause())?;
         let d = self.ty.shallow_resolve(d);
         if let PNode::ConstValue { ty, bits } = node {
             if let PNode::Infer = self.body.types.node(ty)? {
@@ -350,10 +346,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         let arg = self.lower_body_ty(t, at)?;
         let view = self.view(arg);
-        let found = if let TyView::ConstValue { ty, bits } = view {
-            if unified && self.comptime_value_matches(d, ty, bits) {
-                return Ok(arg);
-            }
+        let found = if let TyView::ConstValue { ty, .. } = view {
             ty
         } else if let TyView::ConstParam(j) = view {
             let owner = self.body.owner;
@@ -362,8 +355,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let site = crate::error::ParamSite::ConstParamType { owner };
                 return Err(CheckError::Malformed(Malformed::Param { index: j, args: 0, site }).into());
             };
-            let mode = if unified { Lower::Assumed } else { Lower::Args(self.mk_list(&[])?) };
-            self.lower(own.types, pt, mode, at.cause())?
+            self.lower(own.types, pt, Lower::Args(self.common.empty), at.cause())?
         } else if let TyView::ConstInfer(_) = view {
             return Ok(arg);
         } else {

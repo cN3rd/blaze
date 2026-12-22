@@ -175,20 +175,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
             self.ty.assume(goal)?;
         }
-        let (inputs, output, rust_call) = match (self.body.types.param_default(), self.reads.fn_sig(owner)?) {
-            // Defaults have the item's generic environment, but no value parameters.
-            // An input type is assumed here, never a return-position opaque to define.
-            (Some(slot), Some(sig)) => {
-                self.own_params = sig.parent_count.checked_add(sig.own_count).ok_or(CheckError::Limit(Limit::Table))?;
-                let input = sig.inputs.get(slot).filter(|_| slot < sig.explicit_input_count())
-                    .ok_or(CheckError::Malformed(Malformed::List {
-                        column: "default parameter", start: u32::try_from(slot).map_err(|_| CheckError::Limit(Limit::Table))?, len: 1,
-                    }))?;
-                let expected = self.lower_sig_ty(sig.types, *input, Cause::Body)?;
-                (crate::scratch_vec::<Ty>(self.alloc), expected, false)
-            }
-            (Some(_), None) => return Err(CheckError::Malformed(Malformed::NoRecord(crate::Question::FnSig(owner))).into()),
-            (None, Some(sig)) => {
+        let (inputs, output, rust_call) = match self.reads.fn_sig(owner)? {
+            Some(sig) => {
                 self.own_params = sig.parent_count.checked_add(sig.own_count).ok_or(CheckError::Limit(Limit::Table))?;
                 // A projection's well-formedness at each signature type that mentions one: the
                 // type AS WRITTEN (an alias kept, not normalized: `Lower::Assumed`) is a
@@ -301,7 +289,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 (inputs, output, sig.header.abi == crate::ids::Abi::RustCall)
             }
-            (None, None) => (crate::scratch_vec::<Ty>(self.alloc), self.fresh()?, false),
+            None => (crate::scratch_vec::<Ty>(self.alloc), self.fresh()?, false),
         };
         // `extern "rust-call"` (the `unboxed_closures` feature; core's `Fn*::call*` are the
         // form: `extern "rust-call" fn call(&self, args: Args)` with `Args: Tuple`): the

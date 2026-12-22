@@ -145,7 +145,6 @@ pub struct PTys<'a> {
     pub(crate) is_patterns: &'a [(ExprId, blaze_zir::body::view::IsPatternExpr)],
     pub(crate) callables: &'a [(ExprId, crate::effect_row::Callable)],
     pub(crate) param_callables: &'a [(usize, crate::effect_row::Callable)],
-    default_slot: Option<usize>,
     nodes: Col<'a, PNode>,
     lists: Col<'a, PTy>,
     record_schemas: Col<'a, (RecordSchema, List)>,
@@ -273,14 +272,6 @@ impl<'a> PTys<'a> {
         Self { is_patterns: patterns, ..self }
     }
 
-    pub(crate) fn with_param_default(self, slot: usize) -> Self {
-        Self { default_slot: Some(slot), ..self }
-    }
-
-    pub(crate) fn param_default(self) -> Option<usize> {
-        self.default_slot
-    }
-
     pub(crate) fn callable(&self, expr: ExprId) -> Option<crate::effect_row::Callable> {
         crate::effect_row::contract(self.callables, expr)
     }
@@ -351,7 +342,6 @@ impl<'a> PTys<'a> {
         is_patterns: &[],
         callables: &[],
         param_callables: &[],
-        default_slot: None,
         nodes: Col::EMPTY,
         lists: Col::EMPTY,
         record_schemas: Col::EMPTY,
@@ -374,7 +364,6 @@ impl<'a> PTys<'a> {
             is_patterns: &[],
             callables: &[],
             param_callables: &[],
-            default_slot: None,
         }
     }
 
@@ -397,7 +386,6 @@ impl<'a> PTys<'a> {
             is_patterns: &[],
             callables: &[],
             param_callables: &[],
-            default_slot: None,
         }
     }
 

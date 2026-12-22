@@ -148,7 +148,6 @@ pub use rules::{checked_arith, comptime_types, const_requires, const_try, contex
 pub use rules::{explicit_variance, semantic_lints};
 pub use checked_arith::{CheckedArithPolicy, CheckedArithReport};
 pub use named_args::{
-    ParamDefaultError, check_zir_param_defaults,
     AdjacentSameTypeRun, ArgBindingError, ArgBindingPlan, ArgSlotMapping, CallArgSpec, NamedArgFix,
     CANONICAL_SYMMETRIC_PAIRS, bind_named_call_args, check_adjacent_same_type_positional,
     check_adjacent_same_type_positional_with_opt_outs, is_canonical_symmetric_pair, is_positional_opt_out_name,

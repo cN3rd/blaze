@@ -202,9 +202,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             return self.coerce_to_union(a, b, lb);
         }
         let pair = (self.view(a), target);
-        if a != b && self.integer_widens(a, b) {
-            return Ok(Some(()));
-        }
         // `coerce_from_fn_item`: the fn's own header (`extern "C" fn` reifies to
         // `extern "C" fn(..)`), then, to an `unsafe` target, `UnsafeFnPointer` after it.
         if let (TyView::FnDef(k, args), TyView::FnPtr(_, hb)) = pair {
