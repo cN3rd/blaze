@@ -3211,7 +3211,8 @@ fn main() {
 }
 
 mod selftest {
-    use super::{check_release_gates, compare_binaries, path_result, read_artifact};
+    use blaze_own::cap::VecCompat;
+use super::{check_release_gates, compare_binaries, path_result, read_artifact};
     #[cfg(unix)]
     use super::{FACT_SHIM, SHIM_REFUSAL, check_fact_shim};
     use blaze_export::{SequentialExportRunner, sign};

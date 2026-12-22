@@ -510,7 +510,7 @@ pub(crate) fn discharge_safety_contract<'a, A: Allocator>(
     let obligations = contract.obligations();
     let mut discharges = crate::scratch_vec::<ObligationDischarge>(alloc);
     discharges.try_reserve(obligations.len().min(64))
-        .map_err(|cause| UnsafeContractError::Allocation(cause.into()))?;
+        .map_err(|cause| UnsafeContractError::Allocation(blaze_own::AllocFailure::from(cause).into()))?;
     let mut tier1_caps = UnsafeCapSet::NONE;
     let mut non_tier1_caps = UnsafeCapSet::NONE;
     let mut overall_tier = DischargeTier::TypeSystem;
