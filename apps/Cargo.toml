@@ -1,7 +1,6 @@
 [workspace]
 members = [
     "../crates/bgit",
-    "../crates/blaze-bstd-convert",
     "../crates/blaze-cad",
     "../crates/blaze-cad-cloth",
     "../crates/blaze-cad-field",
@@ -97,7 +96,6 @@ std-allow-rust = [
     "astlog-core",
     "astlog-engine",
     "bgit",
-    "blaze-bstd-convert",
     "blaze-ctx",
     "blaze-fmt",
     "blaze-pg",
@@ -261,7 +259,6 @@ bgit = { path = "../crates/bgit" }
 blaze-alloc-count = { path = "../crates/blaze-alloc-count" }
 blaze-base64 = { path = "../crates/blaze-base64" }
 blaze-blake3 = { path = "../crates/blaze-blake3" }
-blaze-bstd-convert = { path = "../crates/blaze-bstd-convert" }
 blaze-bytes = { path = "../crates/blaze-bytes" }
 blaze-cad = { path = "../crates/blaze-cad" }
 blaze-cad-cloth = { path = "../crates/blaze-cad-cloth" }

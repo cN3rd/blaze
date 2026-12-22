@@ -10,7 +10,6 @@ exclude = [
     # Workspace 2 (`apps/Cargo.toml`): harness, shell, UI, CAD, SQL, site, astlog, and standalone apps.
     "apps",
     "crates/bgit",
-    "crates/blaze-bstd-convert",
     "crates/blaze-cad",
     "crates/blaze-cad-cloth",
     "crates/blaze-cad-field",

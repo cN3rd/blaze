@@ -6,7 +6,6 @@
 # crate	functions
 bgit	9
 blaze-blake3	2
-blaze-bstd-convert	5
 blaze-build	2
 blaze-build-script	3
 blaze-c	4

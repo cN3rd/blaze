@@ -10,7 +10,6 @@ blaze-arrow-ipc	51
 blaze-ask	6
 blaze-audit	30
 blaze-blake3	1
-blaze-bstd-convert	44
 blaze-build	24
 blaze-build-script	11
 blaze-bzip2	12
