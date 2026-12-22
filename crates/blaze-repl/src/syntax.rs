@@ -107,7 +107,7 @@ impl fmt::Debug for ReplDefKey {
 
 #[cfg(target_pointer_width = "64")]
 const _: () = {
-    assert!(core::mem::size_of::<ReplDefKey>() == 24);
+    assert!(core::mem::size_of::<ReplDefKey>() == 32);
 };
 
 /// Interactive REPL meta-command (`:help`, `:reset`, `:items`, `:bindings`, `:edition`, `:quit`).

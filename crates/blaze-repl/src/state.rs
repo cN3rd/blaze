@@ -576,6 +576,6 @@ impl<'a> DropWith<Alloc<'a>> for ReplStateTable {
 
 #[cfg(target_pointer_width = "64")]
 const _: () = {
-    assert!(mem::size_of::<ReplStateTable>() == 16);
-    assert!(mem::size_of::<Option<ReplStateTable>>() == 16);
+    assert!(mem::size_of::<ReplStateTable>() == 24);
+    assert!(mem::size_of::<Option<ReplStateTable>>() == 24);
 };

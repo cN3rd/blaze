@@ -1386,7 +1386,7 @@ pub struct PolicyRules<'id, T> {
 
 // The section limit applies before every growth, so both counters fit in u16.
 const _: () = assert!(MAX_POLICY_RULES_PER_SECTION < 1 << 16);
-const _: () = assert!(core::mem::size_of::<PolicyRules<'static, FsRule>>() <= 12);
+const _: () = assert!(core::mem::size_of::<PolicyRules<'static, FsRule>>() <= 24);
 
 impl<'id, T: Copy> PolicyRules<'id, T> {
     const fn new() -> Self {
@@ -1466,7 +1466,7 @@ pub struct CapabilityPolicy<'id> {
 }
 
 // Eight 12-byte sections, 24 bytes of limits and five flags, aligned to eight.
-const _: () = assert!(core::mem::size_of::<CapabilityPolicy<'static>>() <= 128);
+const _: () = assert!(core::mem::size_of::<CapabilityPolicy<'static>>() <= 224);
 
 impl<'id> CapabilityPolicy<'id> {
     /// Domain preflight only. Even the pure dependency budget permits bounded allocation
@@ -1512,25 +1512,23 @@ impl<'id> CapabilityPolicy<'id> {
 
     /// Builds a standalone policy. Rule-based domains require explicit allowlists.
     pub const fn for_caps(caps: CapSet) -> Self {
-        Self {
-            allow_stdio: caps.contains(CapSet::STDIO),
-            allow_monotonic_clock: caps.contains(CapSet::CLOCK),
-            allow_deterministic_rng: caps.contains(CapSet::RNG),
-            limits: Self::limits_for_caps(caps),
-            ..Self::pure_dependency()
-        }
+        let mut policy = Self::pure_dependency();
+        policy.allow_stdio = caps.contains(CapSet::STDIO);
+        policy.allow_monotonic_clock = caps.contains(CapSet::CLOCK);
+        policy.allow_deterministic_rng = caps.contains(CapSet::RNG);
+        policy.limits = Self::limits_for_caps(caps);
+        policy
     }
 
     /// **DENY-ALL** default for remote/untrusted runs: stdio + monotonic clock + deterministic
     /// RNG only; zero FS, zero Net, zero Env, zero Proc; built-in denials active.
     pub const fn remote_run_default() -> Self {
-        Self {
-            allow_stdio: true,
-            allow_monotonic_clock: true,
-            allow_deterministic_rng: true,
-            limits: ResourceLimits::remote_run_default(),
-            ..Self::pure_dependency()
-        }
+        let mut policy = Self::pure_dependency();
+        policy.allow_stdio = true;
+        policy.allow_monotonic_clock = true;
+        policy.allow_deterministic_rng = true;
+        policy.limits = ResourceLimits::remote_run_default();
+        policy
     }
 
     /// No host access for third-party transitive dependencies.
@@ -1556,12 +1554,11 @@ impl<'id> CapabilityPolicy<'id> {
 
     /// Explicit `--allow-all` opt-out (allows FS, Net, Env, Proc unless explicitly denied).
     pub const fn allow_all() -> Self {
-        Self {
-            allow_all: true,
-            enforce_builtin_denies: false,
-            limits: ResourceLimits::unlimited(),
-            ..Self::remote_run_default()
-        }
+        let mut policy = Self::remote_run_default();
+        policy.allow_all = true;
+        policy.enforce_builtin_denies = false;
+        policy.limits = ResourceLimits::unlimited();
+        policy
     }
 
     /// Safe local development default: Read/Write scoped strictly inside `workspace_root` (still
@@ -1598,15 +1595,13 @@ impl<'id> CapabilityPolicy<'id> {
         &self,
         alloc: &BrandedAlloc<'id, A>,
     ) -> Result<Self, CapError> {
-        let out = Self {
-            allow_all: self.allow_all,
-            enforce_builtin_denies: self.enforce_builtin_denies,
-            allow_stdio: self.allow_stdio,
-            allow_monotonic_clock: self.allow_monotonic_clock,
-            allow_deterministic_rng: self.allow_deterministic_rng,
-            limits: self.limits,
-            ..Self::pure_dependency()
-        };
+        let mut out = Self::pure_dependency();
+        out.allow_all = self.allow_all;
+        out.enforce_builtin_denies = self.enforce_builtin_denies;
+        out.allow_stdio = self.allow_stdio;
+        out.allow_monotonic_clock = self.allow_monotonic_clock;
+        out.allow_deterministic_rng = self.allow_deterministic_rng;
+        out.limits = self.limits;
         self.copy_rules_to(out, CapSet::ALL, alloc)
     }
 

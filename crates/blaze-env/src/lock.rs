@@ -135,9 +135,8 @@ impl<'a> LockedPkg<'a> {
 impl<'a> ArenaGuard<'a, LockedPkg<'a>> {
     /// Reserve the known package count before the host verifies individual artifacts.
     pub fn try_reserve_exact(&mut self, arena: &Arena<'a>, additional: usize) -> Result<(), EnvError> {
-        { let alloc = arena.alloc();
-            self.rows.try_reserve_exact(additional).map_err(EnvError::from)
-        }
+        let _ = arena;
+        self.rows.try_reserve_exact(additional).map_err(blaze_own::AllocFailure::from).map_err(EnvError::from)
     }
 
     /// Add a package from the host's artifact verification loop.

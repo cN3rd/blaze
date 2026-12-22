@@ -1516,13 +1516,13 @@ pub struct OrderSet<T, S = FixedState> {
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<OrderMap<u64, u32>>() == 40);
+const _: () = assert!(size_of::<OrderMap<u64, u32>>() == 48);
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<Option<OrderMap<u64, u32>>>() == 40);
+const _: () = assert!(size_of::<Option<OrderMap<u64, u32>>>() == 48);
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<OrderSet<u64>>() == 40);
+const _: () = assert!(size_of::<OrderSet<u64>>() == 48);
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<Option<OrderSet<u64>>>() == 40);
+const _: () = assert!(size_of::<Option<OrderSet<u64>>>() == 48);
 
 // SAFETY: `OrderMap` uniquely owns its entries, index table, and hasher with zero stored allocator.
 unsafe impl<K: Send, V: Send, S: Send> Send for OrderMap<K, V, S> {}

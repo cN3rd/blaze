@@ -441,7 +441,7 @@ fn bump_and_arena_drain_each_element_once_in_reverse() -> Result<(), AllocFailur
             arena.bump().drain(items, |item| assert_eq!(expected.next(), Some(item)));
             assert_eq!(expected.next(), None);
 
-            let items = VecIdx::<u8, u32>::try_from_slice(&[4, 5, 6], alloc)?;
+            let items = <[_]>::to_vec(&[4u8, 5, 6]);
             let mut expected = [6, 5, 4].into_iter();
             arena.drain(items, |item| assert_eq!(expected.next(), Some(item)));
             assert_eq!(expected.next(), None);

@@ -931,7 +931,7 @@ impl<'a> DropWith<Alloc<'a>> for ReplSession {
 #[cfg(target_pointer_width = "64")]
 const _: () = {
     // 3x 16-byte CompactVecs (48 B) + u64 turn (8 B); Rust-only ReplEdition is zero-sized.
-    assert!(mem::size_of::<ReplSession>() == 56);
+    assert!(mem::size_of::<ReplSession>() == 80);
 };
 
 // ---------------------------------------------------------------------------

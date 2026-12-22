@@ -465,7 +465,7 @@ impl<'a> ArenaLocal<'a> {
         let ptr = self.alloc_layout(layout).cast::<MaybeUninit<T>>();
         // SAFETY: Layout::array bounds the exclusive storage by isize::MAX. Even for
         // zero bytes the pointer is non-null and aligned. Reset is excluded for 'a.
-        unsafe { slice::from_raw_parts_mut(ptr, len) }
+        unsafe { slice::from_raw_parts_mut(ptr.as_ptr(), len) }
     }
 
     #[inline]

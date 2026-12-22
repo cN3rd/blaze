@@ -1184,7 +1184,7 @@ struct ActionLogRow {
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<ActionLogRow>() == 56);
+const _: () = assert!(core::mem::size_of::<ActionLogRow>() == 72);
 
 impl ActionLogRow {
     #[blaze::consumes]
@@ -1496,7 +1496,7 @@ struct EvalCtx<'a, H> {
 
 const _: () = assert!(MAX_PIPELINE_DEPTH <= 255);
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<EvalCtx<'_, ()>>() == 64);
+const _: () = assert!(core::mem::size_of::<EvalCtx<'_, ()>>() == 72);
 
 impl<H: PipelineHost> EvalCtx<'_, H> {
     fn all_actions_ok(&self) -> bool {

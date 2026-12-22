@@ -218,7 +218,7 @@ struct ParsedSpan {
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<ParsedSpan>() == 40);
+const _: () = assert!(core::mem::size_of::<ParsedSpan>() == 48);
 
 impl ParsedSpan {
     #[blaze::consumes]

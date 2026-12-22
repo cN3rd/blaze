@@ -211,7 +211,7 @@ fn live<K, V>(at: *mut Entry<K, V>) -> bool {
 /// A shard lock constructor can unwind after earlier shards were initialized.
 fn boxed_array<T, A: Allocator>(len: usize, allocator: A, mut make: impl FnMut() -> T) -> Box<[T], A> {
     // A std vector in `allocator`: on unwind it drops the values made so far and frees its block.
-    let mut values = Vec::with_capacity_in(len, allocator);
+    let mut values = blaze_own::Vec::with_capacity_in(len, allocator);
     for _ in 0..len {
         values.push(make());
     }
