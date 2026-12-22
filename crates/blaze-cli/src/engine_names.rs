@@ -3384,7 +3384,7 @@ impl Job<'_, '_> {
         }
         let all = self.all.all();
         let given = crate::names::sysroot_given(matches!(krate.origin, blaze_world::Origin::Toolchain(_)), self.at, all.map(|id| id.map(CrateId::index)), input.deps);
-        let mut ids = [None; 5];
+        let mut ids = [None; 4];
         for ((slot, id), give) in ids.iter_mut().zip(all).zip(given) {
             if let Some(id) = id {
                 let position = if give { place(id.index())? } else if id.index() == self.at { self.deps.len() } else { continue };
@@ -3392,7 +3392,7 @@ impl Job<'_, '_> {
             }
         }
         for dep in self.deps { place(dep.index)?; }
-        let sysroot = Sysroot { core: ids[0], alloc: ids[1], std: ids[2], proc_macro: ids[3], bstd: ids[4] };
+        let sysroot = Sysroot { core: ids[0], alloc: ids[1], std: ids[2], proc_macro: ids[3] };
         let mut exports = blaze_scope::GuardedVec::new_in(local);
         exports.reserve(order.len());
         for (dep, maybe_proof) in order.iter().zip(order_proofs.iter().copied()) {

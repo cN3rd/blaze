@@ -249,7 +249,6 @@ pub fn crate_list<'w, P: Packages<'w>>(
 pub fn needs(list: &UnitCrates<'_>) -> Needs {
     let mut n = Needs {
         std: false,
-        bstd: list.sysroot.bstd.is_some(),
         proc_macro: false,
         test: list.crates.iter().take(list.toolchain).any(|c| c.name == "test"),
     };
@@ -308,7 +307,6 @@ fn world_sysroot<'w, B: AsRef<[u8]>>(toolchain: &Toolchain<'w, B>) -> Result<Sys
         alloc: role(toolchain.alloc())?,
         std: role(toolchain.std())?,
         proc_macro: role(toolchain.proc_macro())?,
-        bstd: role(toolchain.bstd())?,
     })
 }
 
@@ -366,37 +364,7 @@ struct Pending<'w> {
     units: u32,
 }
 
-const FOUNDATIONAL_PROVIDERS: [(&str, &str); 3] = [
-    ("blaze-own", "blaze_own"),
-    ("blaze-machine", "blaze_machine"),
-    ("blaze-std", "bstd"),
-];
 
-/// Check uniqueness before compatibility so a version or cfg mismatch cannot
-/// hide a second shelf definition.
-fn sysroot_provider(
-    tc: &[crate::ToolchainCrate<'_>],
-    unit: &Unit<'_>,
-    c: &UnitCrate<'_>,
-    side: Side,
-    cfg: &[(&str, Option<&str>)],
-) -> Option<usize> {
-    if side != Side::Target || unit.kind != UnitKind::Lib || unit.build_script.is_some()
-        || !FOUNDATIONAL_PROVIDERS.contains(&(unit.name.as_str(), c.name))
-    {
-        return None;
-    }
-    let mut candidates = tc.iter().enumerate().filter(|(_, row)| row.name == c.name && !row.proc_macro);
-    let (at, row) = candidates.next()?;
-    if candidates.next().is_some() || row.edition != c.edition || row.implicit != c.implicit
-        || row.version != unit.version.as_str()
-        || !c.features.iter().all(|feature| row.features.binary_search(feature).is_ok())
-        || !cfg.iter().filter(|atom| atom.0 != "feature").eq(row.cfg.iter().filter(|atom| atom.0 != "feature"))
-    {
-        return None;
-    }
-    Some(at)
-}
 
 #[derive(Clone, Copy)]
 enum Placed {
@@ -598,13 +566,6 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
                 } else {
                     None
                 };
-                let is_member = matches!(member, Some((true, _)));
-                if !is_member {
-                    if let Some(provider) = sysroot_provider(tc, unit, c, side, cfg) {
-                        *crate_of.get_mut(at).ok_or_else(missing)? = Some(Placed::Toolchain(world_index(provider, "toolchain")?));
-                        continue;
-                    }
-                }
                 let implicit_extern = implicit_key(toolchain, c.implicit)?;
                 let triple = match side {
                     Side::Target => listed.manifest.triple,

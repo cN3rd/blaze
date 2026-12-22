@@ -1179,7 +1179,7 @@ pub use askama_macros::Template;
             (1, "src/lib.rs", ASKAMA_MACROS_SRC),
             (2, "src/lib.rs", ASKAMA_SRC),
         ];
-        let sysroot = Sysroot { core: None, alloc: None, std: None, proc_macro: None, bstd: None };
+        let sysroot = Sysroot { core: None, alloc: None, std: None, proc_macro: None };
 
         // 1. Positive case: loaded module provides `Template` (with helper `template`) via `ProcDecls::Module`.
         {

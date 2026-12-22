@@ -51,7 +51,7 @@ fn toolchain_with_machine_deps(machine_deps: &'static [(&'static str, u32)]) -> 
         krate("alloc", Role::Alloc, 2),
         krate("std", Role::Std, 3),
         krate("proc_macro", Role::ProcMacro, 4),
-        CrateIn { name: "blaze-std", version: "1.0.0", ..krate("bstd", Role::Bstd, 5) },
+        CrateIn { name: "blaze-std", version: "1.0.0", ..krate("bstd", Role::Library, 5) },
         CrateIn { name: "blaze-own", version: "1.0.0", ..krate("blaze_own", Role::Blaze, 6) },
         CrateIn { name: "blaze-machine", version: "1.0.0", ..krate("blaze_machine", Role::Blaze, 7) },
     ];
@@ -151,156 +151,6 @@ version = "1.0.0"
 "#;
 
 #[test]
-fn bstd_pins_the_later_provider_and_rejects_a_second_transitive_match() {
-    let Ok(lock) = Lock::read(LOCK_OWN.as_bytes(), a()) else { panic!("invalid lock") };
-    let mut app = unit(0, "app", UnitKind::Lib, false, &[("own", 1)]);
-    let Ok(edition) = PackageEdition::of_manifest("2024") else { panic!("missing Blaze edition") };
-    app.edition = edition;
-    let mut own = unit(1, "blaze-own", UnitKind::Lib, false, &[]);
-    own.crate_name = t("blaze_own");
-    let g = graph(std::vec![app, own]);
-    let bytes = toolchain();
-    let Ok(view) = ToolchainView::open(&bytes, ToolchainView::id_of_bytes(&bytes)) else { panic!("invalid shelf") };
-    let Ok(list) = unit_crates(&g, &lock, &[member(0)], view, TRIPLE, a()) else { panic!("shared provider") };
-    let mut own = list.crates.iter().enumerate().filter(|(_, c)| c.name == "blaze_own");
-    let Some((index, pinned)) = own.next() else { panic!("missing pinned provider") };
-    assert_eq!(pinned.origin, Origin::Toolchain { unit: 7, krate: 5 });
-    assert!(list.crates.iter().any(|c| c.name == "app" && c.deps.contains(&("own", index))));
-    assert!(own.next().is_none());
-
-    let bytes = toolchain_with_machine_deps(&[("blaze_own", 5), ("core", 0)]);
-    let Ok(view) = ToolchainView::open(&bytes, ToolchainView::id_of_bytes(&bytes)) else { panic!("invalid shelf") };
-    assert_eq!(
-        unit_crates(&g, &lock, &[member(0)], view, TRIPLE, a()).err(),
-        Some(UnitsError::AmbiguousProvider { package: "blaze-own", first: 5, second: 7 })
-    );
-}
-
-#[test]
-fn external_blaze_dependencies_share_pinned_lang_items_but_members_keep_their_sources() {
-    use crate::resolve::{SourceTexts, resolve_crates};
-
-    const EXTERNAL: &str = r#"version = 4
-[[package]]
-name = "app"
-version = "1.0.0"
-dependencies = ["blaze-api"]
-[[package]]
-name = "blaze-api"
-version = "1.0.0"
-dependencies = ["blaze-own", "blaze-machine", "blaze-std"]
-[[package]]
-name = "blaze-own"
-version = "1.0.0"
-[[package]]
-name = "blaze-machine"
-version = "1.0.0"
-[[package]]
-name = "blaze-std"
-version = "1.0.0"
-"#;
-    let bytes = toolchain();
-    let Ok(view) = ToolchainView::open(&bytes, ToolchainView::id_of_bytes(&bytes)) else { panic!("invalid shelf") };
-    let Ok(lock) = Lock::read(EXTERNAL.as_bytes(), a()) else { panic!("invalid lock") };
-    let Ok(edition) = PackageEdition::of_manifest("2024") else { panic!("missing Blaze edition") };
-    let mut app = unit(0, "app", UnitKind::Lib, false, &[("blaze_api", 1)]);
-    app.edition = edition;
-    let mut api = unit(1, "blaze-api", UnitKind::Lib, false, &[("machine", 3), ("own", 2), ("runtime", 4)]);
-    api.crate_name = t("blaze_api");
-    let provider = |id, package: &str, lib: &str| {
-        let mut u = unit(id, package, UnitKind::Lib, false, &[]);
-        u.crate_name = t(lib);
-        u
-    };
-    let g = graph(std::vec![
-        app, api, provider(2, "blaze-own", "blaze_own"), provider(3, "blaze-machine", "blaze_machine"), provider(4, "blaze-std", "bstd"),
-    ]);
-    let Ok(list) = unit_crates(&g, &lock, &[member(0)], view, TRIPLE, a()) else { panic!("external crate list") };
-    let Some(api) = list.crates.iter().find(|c| c.name == "blaze_api") else { panic!("missing public dependency") };
-    for (alias, lib) in [("own", "blaze_own"), ("machine", "blaze_machine"), ("runtime", "bstd")] {
-        let mut matches = list.crates.iter().enumerate().filter(|(_, c)| c.name == lib);
-        let Some((index, pinned)) = matches.next() else { panic!("missing {lib}") };
-        assert!(matches!(pinned.origin, Origin::Toolchain { .. }));
-        assert!(matches.next().is_none(), "duplicate {lib}");
-        assert!(api.deps.contains(&(alias, index)));
-    }
-
-    struct Sources;
-    impl<'a> SourceTexts<'a> for Sources {
-        fn read(&self, _: usize, path: &str) -> Option<&'a str> {
-            Some(if path.ends_with("/blaze_own/src/lib.rs") || path == "/package/2/src/lib.rs" {
-                "#![no_core]\n#[blaze::drop_with] pub trait DropWith<C> {}"
-            } else {
-                "#![no_core]\n"
-            })
-        }
-    }
-    let inputs = list.inputs();
-    let names = match resolve_crates(&inputs, list.sysroot, &Sources, &crate::task::Serial, blaze_own::testing::bump()) {
-        Ok(names) => names,
-        Err(error) => panic!("resolve external crates: {error}"),
-    };
-    let drops = (0..inputs.len()).flat_map(|i| names.krate(i).tables.langs.iter()).filter(|l| l.name == "blaze_drop_with");
-    assert_eq!(drops.count(), 1);
-
-    let Ok(local) = unit_crates(&g, &lock, &[member(0), member(2)], view, TRIPLE, a()) else { panic!("self-build crate list") };
-    let Some(index) = local.crates.iter().position(|c| c.origin == Origin::Unit(UnitId(2))) else { panic!("missing local blaze-own") };
-    assert!(local.crates.iter().any(|c| c.name == "blaze_api" && c.deps.contains(&("own", index))));
-    assert!(local.crates.iter().any(|c| c.name == "blaze_own" && matches!(c.origin, Origin::Toolchain { .. })));
-}
-
-#[test]
-fn pinned_provider_checks_features_before_following_workspace_dependencies() {
-    let bytes = toolchain();
-    let Ok(view) = ToolchainView::open(&bytes, ToolchainView::id_of_bytes(&bytes)) else { panic!("invalid shelf") };
-    let Ok(lock) = Lock::read(LOCK_OWN.as_bytes(), a()) else { panic!("invalid lock") };
-    let Ok(edition) = PackageEdition::of_manifest("2024") else { panic!("missing Blaze edition") };
-    let mut app = unit(0, "app", UnitKind::Lib, false, &[("renamed", 1)]);
-    app.edition = edition;
-    let mut own = unit(1, "blaze-own", UnitKind::Lib, false, &[("leaf", 2)]);
-    own.crate_name = t("blaze_own");
-    own.features.push(t("std"));
-    own.build_script = Some(UnitId(3));
-    let mut leaf = unit(2, "leaf", UnitKind::Lib, false, &[]);
-    leaf.build_script = Some(UnitId(4));
-    let mut g = graph(std::vec![
-        app, own, leaf,
-        unit(1, "blaze-own", UnitKind::BuildScript, true, &[]),
-        unit(2, "leaf", UnitKind::BuildScript, true, &[]),
-    ]);
-    {
-        let Ok(list) = unit_crates(&g, &lock, &[member(0)], view, TRIPLE, a()) else { panic!("compatible provider") };
-        assert_eq!(list.crates.len(), list.toolchain + 1);
-        assert_eq!(list.build_scripts, 0);
-        assert_eq!(list.sysroot.std, Some(crate::graph::CrateId(2)), "the Rust app names the toolchain std");
-        let Some(app) = list.crates.last() else { panic!("missing app") };
-        let [("renamed", index)] = app.deps.as_slice() else { panic!("missing provider edge") };
-        let Some(pinned) = list.crates.get(*index) else { panic!("bad provider index") };
-        assert_eq!(pinned.name, "blaze_own");
-        assert!(matches!(pinned.origin, Origin::Toolchain { .. }));
-        assert!(pinned.features.contains(&"std"));
-    }
-    {
-        let Ok(local) = unit_crates(&g, &lock, &[member(0), member(1)], view, TRIPLE, a()) else { panic!("member provider") };
-        assert!(local.crates.iter().any(|c| c.name == "leaf"));
-        assert_eq!(local.build_scripts, 2);
-    }
-    let Some(own) = g.units.as_mut_slice().get_mut(1) else { panic!("missing workspace provider") };
-    own.features.push(t("testing"));
-    assert_eq!(
-        unit_crates(&g, &lock, &[member(0)], view, TRIPLE, a()).err(),
-        Some(UnitsError::ProviderFeature { package: "blaze-own", feature: "testing" })
-    );
-    let Some(own) = g.units.as_mut_slice().get_mut(1) else { panic!("missing workspace provider") };
-    own.features.clear();
-    own.version = t("2.0.0");
-    assert_eq!(
-        unit_crates(&g, &lock, &[member(0)], view, TRIPLE, a()).err(),
-        Some(UnitsError::ProviderVersion { package: "blaze-own", requested: "2.0.0", pinned: "1.0.0" })
-    );
-}
-
-#[test]
 fn binary_and_integration_tests_with_the_same_name_have_distinct_keys() {
     let binary = unit(0, "app", UnitKind::Test { bin: Some(t("demo")) }, false, &[]);
     let extra = ExtraUnit { name: t("demo"), harness: true, test: true, required_features: scratch(a()) };
@@ -384,7 +234,6 @@ fn a_proc_macro_is_kept_without_its_host_deps_and_a_dropped_dep_is_refused() {
     assert_eq!(crates.crates[2].deps.as_slice(), [("alloc", 1), ("core", 0)]);
     assert_eq!(crates.sysroot.std.map(|it| it.0), Some(2));
     assert_eq!(crates.sysroot.proc_macro.map(|it| it.0), Some(3));
-    assert_eq!(crates.sysroot.bstd, None);
     let keys: std::collections::BTreeSet<_> = crates.crates.iter().map(|c| c.key).collect();
     assert_eq!(keys.len(), 7, "every crate's key is its own");
 
@@ -465,7 +314,7 @@ fn a_member_proc_macro_resolves_its_dependencies_on_the_macro_side() {
             CrateIn { edition: "2024", ..krate("alloc", Role::Alloc, 2) },
             krate("std", Role::Std, 3),
             krate("proc_macro", Role::ProcMacro, 4),
-            krate("bstd", Role::Bstd, 5),
+            krate("bstd", Role::Library, 5),
         ];
         let lib = |krate: u32, deps: &'static [(&'static str, u32)]| UnitIn { krate, kind: ToolchainKind::Lib, for_host: false, root: "src/lib.rs", features: &[], deps, sysroot: blaze_toolchain::ImplicitSysroot::Core };
         let units = [lib(0, &[]), lib(1, &[("core", 0)]), lib(2, &[("alloc", 1), ("core", 0)]), lib(3, &[("core", 0), ("std", 2)]), lib(4, &[("core", 0)])];
@@ -561,7 +410,7 @@ fn toolchain_crate_accepts_rust_edition_and_rejects_unknown_edition() {
             krate("std", "2024", Role::Std, 3),
             krate("proc_macro", "2024", Role::ProcMacro, 4),
             krate("blaze_ecs", ecs_edition, Role::Library, 5),
-            krate("bstd", "2024", Role::Bstd, 6),
+            krate("bstd", "2024", Role::Library, 6),
         ];
         let lib = |krate: u32, deps: &'static [(&'static str, u32)]| UnitIn {
             krate,

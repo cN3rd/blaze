@@ -532,7 +532,7 @@ impl<'t> Inputs<'t> {
                 .and_then(|i| u32::try_from(i + 1).ok())
                 .map(CrateId)
         };
-        let sysroot = Sysroot { core: role(Role::Core), alloc: role(Role::Alloc), std: role(Role::Std), proc_macro: role(Role::ProcMacro), bstd: role(Role::Bstd) };
+        let sysroot = Sysroot { core: role(Role::Core), alloc: role(Role::Alloc), std: role(Role::Std), proc_macro: role(Role::ProcMacro) };
         let mut features: Vec<Vec<&str>> = Vec::new();
         let mut deps = Vec::new();
         for u in &tc.units {
@@ -845,7 +845,7 @@ mod tests {
                 krate("std", ecs_edition, blaze_toolchain::Role::Std),
                 krate("proc_macro", "2024", blaze_toolchain::Role::ProcMacro),
                 krate("blaze_ecs", "2024", blaze_toolchain::Role::Library),
-                krate("bstd", "2024", blaze_toolchain::Role::Bstd),
+                krate("bstd", "2024", blaze_toolchain::Role::Library),
             ];
             let lib = |krate: u32, deps: &'static [(&'static str, u32)]| blaze_toolchain::record::UnitIn {
                 krate,

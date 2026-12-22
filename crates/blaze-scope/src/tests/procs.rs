@@ -435,7 +435,7 @@ fn helper() {
     let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let pm = CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) };
     let bump = super::SyncFrame::leaked();
-    let sysroot = Sysroot { core: None, alloc: None, std: None, proc_macro: None, bstd: None };
+    let sysroot = Sysroot { core: None, alloc: None, std: None, proc_macro: None };
     let names = resolve_crates(&[pm], sysroot, &LoadedSources, &BodiesPar, bump).expect("crate solve with loaded exports");
     let c = names.krate(0);
     let body = *c.bodies.first().expect("helper() must be held under BlockScopes::Bodies");

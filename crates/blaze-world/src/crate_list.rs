@@ -35,7 +35,7 @@
 //!
 //! Form (little endian), checked whole once at [`CrateList::open`], then read without checks:
 //! a 64-byte header (magic, version, rows `n`, deps `d`, heap length, sysroot core, alloc, std,
-//! proc_macro, bstd as row indices or `NONE`, trees `t`, corrected files `c`, modules `m`, runs
+//! proc_macro as row indices or `NONE`, four reserved bytes, trees `t`, corrected files `c`, modules `m`, runs
 //! `u`, producers `q`, macros `p`), `n` rows of [`ROW`] bytes, `d` dependency entries of [`DEP`]
 //! bytes, `t` trees of [`TREE`] bytes, `c` corrected files of [`CORRECTED`] bytes, the by-key
 //! table (`n` rows, 4 bytes each), `m` modules of [`MODULE`] bytes, the module index when
@@ -67,7 +67,8 @@ const MAGIC: &[u8; 4] = b"BZCL";
 /// 10: the [`ENV_GIT`] flag (a git dependency sees `/repo/<dir>`, D230), its dir in the
 /// member's dir slot; a version-9 list is refused by name and made again.
 /// 11: the module index permits constant-time lookup and proves one module per row.
-pub const VERSION: u16 = 11;
+/// 12: bstd is no longer a sysroot slot; its former slot is reserved.
+pub const VERSION: u16 = 12;
 /// magic 4, version 2, pad 2, `n` 4, `d` 4, heap 4, sysroot 20, `t` 4, `c` 4, `m` 4, `u` 4,
 /// `q` 4, `p` 4.
 pub const HEADER_LEN: usize = 64;
@@ -262,8 +263,8 @@ pub trait CrateGraph<'n> {
     fn refused(&self, at: usize) -> bool;
     /// The crates `at` depends on, by index, in its own order.
     fn deps(&self, at: usize) -> impl Iterator<Item = usize> + '_;
-    /// `core`, `alloc`, Rust's `std`, `proc_macro`, bstd.
-    fn sysroot(&self) -> [Option<usize>; 5];
+    /// `core`, `alloc`, Rust's `std`, `proc_macro`.
+    fn sysroot(&self) -> [Option<usize>; 4];
 }
 
 impl<'w> CrateGraph<'w> for World<'w> {
@@ -292,7 +293,7 @@ impl<'w> CrateGraph<'w> for World<'w> {
     fn deps(&self, at: usize) -> impl Iterator<Item = usize> + '_ {
         self.crates.get(at).into_iter().flat_map(|c| c.input.deps.iter().map(|(_, dep)| *dep))
     }
-    fn sysroot(&self) -> [Option<usize>; 5] {
+    fn sysroot(&self) -> [Option<usize>; 4] {
         self.sysroot.all().map(|id| id.map(|id| crate::index(id.0)))
     }
 }
@@ -616,6 +617,7 @@ fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>)
         };
         out.extend_from_slice(&row.to_le_bytes());
     }
+    out.extend_from_slice(&NONE.to_le_bytes());
     out.extend_from_slice(&u32_of(packs.len(), "tree count")?.to_le_bytes());
     out.extend_from_slice(&u32_of(corrected_files.len(), "corrected file count")?.to_le_bytes());
     out.extend_from_slice(&u32_of(found.len(), "module count")?.to_le_bytes());
@@ -682,7 +684,7 @@ pub struct CrateList<'b> {
     macros: &'b [u8],
     heap: &'b str,
     n: usize,
-    sysroot: [u32; 5],
+    sysroot: [u32; 4],
 }
 
 /// The first of `0..len` for which `before` is false (`before` true on a prefix).
@@ -753,11 +755,14 @@ impl<'b> CrateList<'b> {
             // valid_up_to is bounded by the tail length.
             form("the string heap is not UTF-8", macros_end + cause.valid_up_to())
         })?;
-        let mut sysroot = [NONE; 5];
+        let mut sysroot = [NONE; 4];
         for (i, s) in sysroot.iter_mut().enumerate() {
             *s = le32(bytes, 20 + 4 * i);
             if *s != NONE && crate::index(*s) >= n {
                 return Err(form("a sysroot row past the rows", 20 + 4 * i));
+            }
+            if le32(bytes, 36) != NONE {
+                return Err(form("nonzero reserved sysroot slot", 36));
             }
         }
         let list = CrateList {
@@ -1151,7 +1156,7 @@ impl<'b> CrateGraph<'b> for CrateList<'b> {
     fn deps(&self, at: usize) -> impl Iterator<Item = usize> + '_ {
         self.deps_named(at).map(|(_, row)| row)
     }
-    fn sysroot(&self) -> [Option<usize>; 5] {
+    fn sysroot(&self) -> [Option<usize>; 4] {
         self.sysroot.map(|r| (r != NONE).then_some(crate::index(r)))
     }
 }

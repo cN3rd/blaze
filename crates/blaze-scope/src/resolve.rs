@@ -1036,7 +1036,7 @@ fn module_chains<'a, 'r>(
 pub struct CrateNames<'a> {
     pub name: &'a str,
     pub key: CrateItemKey,
-    library_keys: [Option<CrateItemKey>; 4],
+    library_keys: [Option<CrateItemKey>; 3],
     pub edition: Edition,
     pub implicit: Implicit,
     /// For a proc-macro crate, the key its proc-macro runner knows it by
@@ -1441,7 +1441,7 @@ impl<'a> Names<'a> {
 
 impl<'a> Names<'a> {
     // Names::of_crates may assemble earlier solves under a new sysroot.
-    fn library_keys(&self) -> [Option<CrateItemKey>; 4] {
+    fn library_keys(&self) -> [Option<CrateItemKey>; 3] {
         let root = self.graph.sysroot();
         root.macro_libraries().map(|slot| slot.and_then(|id| self.crates.get(id.index()).map(|owner| owner.key)))
     }
@@ -2629,7 +2629,7 @@ impl fmt::Display for BodySolveError<'_> {
 pub struct BodyDeps<'r, 'a> {
     slots: GuardedVec<'a, Option<Dep<'a>>>,
     // A record-backed body can still have dependencies supplied by a solved graph.
-    library_keys: Option<[Option<CrateItemKey>; 4]>,
+    library_keys: Option<[Option<CrateItemKey>; 3]>,
     // The infallible record constructor retains a refusal until the first solve.
     by_prefix: Result<&'r HashMap<[u8; 8], usize, Alloc<'a>>, &'static str>,
 }
@@ -3351,7 +3351,7 @@ pub fn solve_held_body_from_records<'a, S: SourceTexts<'a>>(
         index: source,
         key: krate_key,
         // Dependency records alone carry no trusted sysroot slots.
-        library_keys: deps.library_keys.as_ref().unwrap_or(&[None; 4]),
+        library_keys: deps.library_keys.as_ref().unwrap_or(&[None; 3]),
         edition,
         defaults,
         shown_from: input.shown_from,
@@ -4338,7 +4338,7 @@ fn push_fmt(out: &mut GuardedString<'_>, args: fmt::Arguments<'_>) {
 // The fill's environment: the crate's records, the finished crates, and what expansions add.
 
 struct Base<'r, 'a, S> {
-    library_keys: &'r [Option<CrateItemKey>; 4],
+    library_keys: &'r [Option<CrateItemKey>; 3],
     index: usize,
     key: CrateItemKey,
     edition: Edition,
@@ -5334,7 +5334,7 @@ impl<'a> ExpansionFile<'a> {
 /// expansion. Any file-reading `include*!` or unsupported/failing proc-macro sets `needs_serial`
 /// so Phase 3 re-runs that single call sequentially on the main thread with the full [`Host`].
 struct ParHost<'r, 's, 'a, S> {
-    library_keys: &'r [Option<CrateItemKey>; 4],
+    library_keys: &'r [Option<CrateItemKey>; 3],
     cfg: &'r Cfg<'a, 'a>,
     crate_env: Option<&'r crate::crate_env::CrateEnv<'a>>,
     file: ExpansionFile<'a>,
@@ -5789,7 +5789,7 @@ fn skip_block_builtin(name: &str, input: &str) -> bool {
 /// Read-only wave inputs. Keep the crate-local allocator handles in Base on the
 /// publishing thread, and pass only the shared bump to workers.
 struct ParExpansionCx<'r, 'a, S> {
-    library_keys: &'r [Option<CrateItemKey>; 4],
+    library_keys: &'r [Option<CrateItemKey>; 3],
     index: usize,
     key: CrateItemKey,
     edition: Edition,
@@ -6320,7 +6320,7 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
 
 /// The outside of an expansion: the crate's cfg, environment, source reads and proc macros.
 struct Host<'r, 'a, S> {
-    library_keys: &'r [Option<CrateItemKey>; 4],
+    library_keys: &'r [Option<CrateItemKey>; 3],
     cfg: &'r Cfg<'a, 'a>,
     file: ExpansionFile<'a>,
     /// Capture the exact token source, never an eager string or a virtual script output.

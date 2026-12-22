@@ -298,7 +298,7 @@ fn side_toolchain<'a>(
             Role::Alloc => 1,
             Role::Std => 2,
             Role::ProcMacro => 3,
-            Role::Bstd | Role::Library | Role::Blaze | Role::Registry => continue,
+            Role::Library | Role::Blaze | Role::Registry => continue,
         };
         found[slot].get_or_insert(at);
     }

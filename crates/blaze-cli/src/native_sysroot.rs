@@ -2053,7 +2053,7 @@ fn resolve_one_sysroot_crate<'tc>(
     cx: &Cx,
     tc_crates: &[ToolchainCrate<'tc>],
     tc_packs: &[PackView<'_>],
-    all_sysroot: [Option<usize>; 5],
+    all_sysroot: [Option<usize>; 4],
     at: usize,
     done_exports: &[(CrateItemKey, Mapping)],
     shared_prepares: &SharedPrepares<bstd::mem::SharedBump>,
@@ -2105,7 +2105,7 @@ fn resolve_one_sysroot_crate<'tc>(
     let own_deps_slice: &[(&str, usize)] = own_deps.into_bump_slice();
 
     let given = crate::names::sysroot_given(true, at, all_sysroot, tc.deps);
-    let mut sys_ids = [None; 5];
+    let mut sys_ids = [None; 4];
     for ((slot, id), give) in sys_ids.iter_mut().zip(all_sysroot).zip(given) {
         if let Some(id) = id {
             if give {
@@ -2160,7 +2160,6 @@ fn resolve_one_sysroot_crate<'tc>(
             alloc: resolve_slot(1),
             std: resolve_slot(2),
             proc_macro: resolve_slot(3),
-            bstd: resolve_slot(4),
         };
         let mut verified_deps = {
             crate::guarded::Scratch::with_capacity(local_globals.len(), alloc)
@@ -2323,9 +2322,9 @@ fn resolve_missing_sysroot_crates<'tc>(
         tc_packs.push(pack);
     }
 
-    let all_sysroot = [tc.core(), tc.alloc(), tc.std(), tc.proc_macro(), tc.bstd()];
     let mut dependents: std::vec::Vec<std::vec::Vec<usize>> = std::vec![std::vec::Vec::new(); n];
     let mut blocked: std::vec::Vec<u32> = std::vec![0; n];
+    let all_sysroot = [tc.core(), tc.alloc(), tc.std(), tc.proc_macro()];
     for (at, c) in tc_crates.iter().enumerate() {
         let mut seen_deps: std::vec::Vec<usize> = c.deps.iter().map(|&(_, d)| d).collect();
         let given = crate::names::sysroot_given(true, at, all_sysroot, c.deps);
@@ -2599,7 +2598,7 @@ pub(crate) fn open_host_toolchain<'tc>(
 ) -> Result<Toolchain<'tc, ShelfFile>, std::string::String> {
     let shelf_path = store.join("toolchain");
     let mut shelf = DirShelf::new(shelf_path.to_string_lossy().into_owned());
-    let needs = Needs { std: true, bstd: needs_bstd, proc_macro: true, test: false };
+    let needs = Needs { std: true, proc_macro: true, test: false };
     Toolchain::open_without_std_backtrace(&mut shelf, tc_id, host_triple, needs, bump)
         .map_err(|e| std::format!("open host toolchain {tc_id} for `{host_triple}`: {e}"))
 }

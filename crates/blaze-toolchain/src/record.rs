@@ -2,7 +2,7 @@
 //! Little-endian; a text is `(offset u32, length u32)` into the strings:
 //!
 //! ```text
-//! 0..8     b"BLZTCH03" (BLZTCH02, before the unit's sysroot byte, is refused by name)
+//! 0..8     b"BLZTCH04" (older forms, including BLZTCH03 with bstd, are refused)
 //! 8..36    counts u32: crates, targets, units, deps, features, cfgs, bytes of strings
 //! then     crates   96 each: name, version, edition, lib, root, dir (texts); role u8; pack
 //!                   kind u8 (blaze-fetch's: 1 a registry crate, 3 a tree); 6 zero; pack
@@ -24,8 +24,8 @@
 //! last 32  the BLAKE3 of every byte before it: the toolchain's id
 //! ```
 //!
-//! A crate's files are in its pack under `dir` (`core` in the library/ pack, `crates/blaze-std`
-//! in the workspace's, empty for a registry crate's own pack); `root` is relative to `dir`.
+//! A crate's files are in its pack under `dir` (`core` in the library/ pack, empty for a
+//! registry crate's own pack); `root` is relative to `dir`.
 //! Many crates may share one pack. Crates are in the order the tool gives them; a target's units
 //! are in blaze-unit-graph's order. Two writers of one input write equal bytes (rule 25).
 
@@ -36,7 +36,7 @@ use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
 use crate::ToolchainId;
 use crate::implied::ImplicitSysroot;
 
-pub const MAGIC: &[u8; 8] = b"BLZTCH03";
+pub const MAGIC: &[u8; 8] = b"BLZTCH04";
 const HEADER: usize = 36;
 const CRATE: usize = 96;
 const TARGET: usize = 24;
@@ -57,13 +57,11 @@ pub enum Role {
     /// Rust's `std`.
     Std = 3,
     ProcMacro = 4,
-    /// blaze's standard library: `std` under a blaze edition.
-    Bstd = 5,
     /// A crate of library/ beneath core, alloc or std (a vendored copy included).
     Library = 6,
-    /// A crate of blaze's workspace beneath bstd.
+    /// An old workspace crate tag, reserved for record decoding.
     Blaze = 7,
-    /// A registry crate beneath bstd, its pack the one `Fetch` would store.
+    /// An old registry crate tag, reserved for record decoding.
     Registry = 8,
 }
 
@@ -75,7 +73,6 @@ impl Role {
             Role::Alloc => 2,
             Role::Std => 3,
             Role::ProcMacro => 4,
-            Role::Bstd => 5,
             Role::Library => 6,
             Role::Blaze => 7,
             Role::Registry => 8,
@@ -83,7 +80,7 @@ impl Role {
     }
 
     fn of(byte: u8) -> Option<Role> {
-        [Role::Core, Role::Alloc, Role::Std, Role::ProcMacro, Role::Bstd, Role::Library, Role::Blaze, Role::Registry]
+        [Role::Core, Role::Alloc, Role::Std, Role::ProcMacro, Role::Library, Role::Blaze, Role::Registry]
             .into_iter()
             .find(|role| role.byte() == byte)
     }
@@ -179,7 +176,7 @@ impl core::fmt::Display for RecordRefused {
             RecordRefused::NotTheId { expected, found } => write!(f, "its BLAKE3 is {found}, not the toolchain id {expected}"),
             RecordRefused::OldForm { found } => write!(
                 f,
-                "a toolchain manifest of form {}, cut by an earlier toolchain_cut (before each unit's implicit sysroot was recorded); this blaze reads {}: cut the toolchain again",
+                "a toolchain manifest of form {}, cut by an earlier toolchain_cut (possibly containing bstd); this blaze reads {}: cut the toolchain again",
                 core::str::from_utf8(found).unwrap_or("(not text)"),
                 core::str::from_utf8(MAGIC).unwrap_or("(not text)")
             ),
@@ -518,7 +515,7 @@ impl<'b> ToolchainView<'b> {
                 }
                 last = Some(atom);
             }
-            let mut roles = [[false; 6]; 2];
+            let mut roles = [[false; 5]; 2];
             for u in first..units_seen {
                 let unit = units_at + u * UNIT;
                 let crate_index = read(unit)?;
@@ -537,7 +534,7 @@ impl<'b> ToolchainView<'b> {
                     let role = bytes.get(krate + 48).copied().and_then(Role::of).ok_or(form("an unknown role"))?;
                     // Slot zero is the test harness, selected by test_unit.
                     let unique = match role {
-                        Role::Core | Role::Alloc | Role::Std | Role::ProcMacro | Role::Bstd => Some(usize::from(role.byte())),
+                        Role::Core | Role::Alloc | Role::Std | Role::ProcMacro => Some(usize::from(role.byte())),
                         Role::Library if read(krate + 28)? == 4 && view.text(krate + 24) == Some("test") => Some(0),
                         Role::Library | Role::Blaze | Role::Registry => None,
                     };
@@ -666,7 +663,7 @@ impl<'b> ToolchainView<'b> {
         })
     }
 
-    /// The first crate of `role`: the toolchain's `core`, `std` or bstd.
+    /// The first crate of `role`: for example, the toolchain's `core` or `std`.
     pub fn with_role(&self, role: Role) -> Option<CrateRow<'b>> {
         self.crates().find(|c| c.role == role)
     }

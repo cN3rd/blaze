@@ -720,7 +720,7 @@ mod tests {
             let edges: [&[usize]; 5] = [&[2, 1], &[3], &[3], &[], &[3]];
             edges[at].iter().copied()
         }
-        fn sysroot(&self) -> [Option<usize>; 5] { [Some(4), None, None, None, None] }
+        fn sysroot(&self) -> [Option<usize>; 4] { [Some(4), None, None, None] }
     }
 
     struct Sparse;
@@ -741,7 +741,7 @@ mod tests {
             };
             edges.iter().copied()
         }
-        fn sysroot(&self) -> [Option<usize>; 5] { [Some(128), None, None, None, None] }
+        fn sysroot(&self) -> [Option<usize>; 4] { [Some(128), None, None, None] }
     }
 
     #[test]

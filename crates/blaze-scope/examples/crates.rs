@@ -651,7 +651,7 @@ fn plan_of(set: &str, hello_dir: &std::path::Path, target: &Target) -> Plan {
         notes.push(format!("left out: {name} ({why})"));
     }
     let id = |p: Option<usize>| p.map(|p| CrateId(u32::try_from(index[&p]).unwrap_or_else(|error| input_error(format_args!("crate index: {error}")))));
-    let sysroot = Sysroot { core: id(Some(core)), alloc: id(alloc), std: id(std), proc_macro: None, bstd: id(bstd) };
+    let sysroot = Sysroot { core: id(Some(core)), alloc: id(alloc), std: id(std), proc_macro: None };
     Plan { packages, sysroot, notes }
 }
 

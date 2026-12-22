@@ -90,20 +90,17 @@ pub struct Sysroot {
     /// Rust's `proc_macro`: nameable by `extern crate proc_macro;` on any crate, and in the
     /// extern prelude of proc-macro crates.
     pub proc_macro: Option<CrateId>,
-    /// bstd, when explicitly depended on.
-    pub bstd: Option<CrateId>,
 }
 
 impl Sysroot {
-    /// Declarative library macros include bstd's implicit main and its
-    /// launcher helpers. This confers no unqualified macro bindings.
-    pub(crate) fn macro_libraries(self) -> [Option<CrateId>; 4] {
-        [self.core, self.alloc, self.std, self.bstd]
+    /// Libraries that can supply declarative macros without an explicit dependency.
+    pub(crate) fn macro_libraries(self) -> [Option<CrateId>; 3] {
+        [self.core, self.alloc, self.std]
     }
 
-    /// `core`, `alloc`, `std`, `proc_macro`, bstd, in that order.
-    pub fn all(self) -> [Option<CrateId>; 5] {
-        [self.core, self.alloc, self.std, self.proc_macro, self.bstd]
+    /// `core`, `alloc`, `std`, `proc_macro`, in that order.
+    pub fn all(self) -> [Option<CrateId>; 4] {
+        [self.core, self.alloc, self.std, self.proc_macro]
     }
 
     /// As blaze-unit-graph's sysroot, so its rule ([`Implicit::externs`]) answers in this
@@ -636,7 +633,7 @@ mod tests {
     /// `extern crate` (not in the extern prelude of a non-proc-macro crate).
     #[test]
     fn externs_follow_rusts_injection() {
-        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: Some(CrateId(2)), proc_macro: None, bstd: None };
+        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: Some(CrateId(2)), proc_macro: None };
         let g = graph(
             [
                 krate("core", &[], rust()),
@@ -673,7 +670,6 @@ mod tests {
             alloc: Some(CrateId(1)),
             std: Some(CrateId(2)),
             proc_macro: Some(CrateId(3)),
-            bstd: None,
         };
         let g = graph(
             [
@@ -718,7 +714,7 @@ mod tests {
     /// sysroot's.
     #[test]
     fn the_injected_crate_is_the_extern_preludes() {
-        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: Some(CrateId(2)), proc_macro: None, bstd: None };
+        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: Some(CrateId(2)), proc_macro: None };
         let g = graph(
             [
                 krate("core", &[], rust()),
@@ -749,7 +745,7 @@ mod tests {
     /// name it, nor bstd; no implicit edge makes a cycle.
     #[test]
     fn graph_orders_the_sysroot_before_its_users() {
-        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: Some(CrateId(2)), proc_macro: None, bstd: Some(CrateId(4)) };
+        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: Some(CrateId(2)), proc_macro: None };
         let g = graph(
             [
                 krate("core", &[], rust()),
@@ -780,7 +776,7 @@ mod tests {
     /// nothing; a crate std is built from cannot name std, and says so.
     #[test]
     fn a_dropped_implicit_crate_is_named() {
-        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: None, proc_macro: None, bstd: Some(CrateId(2)) };
+        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: None, proc_macro: None };
         let g = graph(
             [
                 krate("core", &[], rust()),
@@ -796,7 +792,7 @@ mod tests {
         assert_eq!(&mem.dropped[..], &[DroppedExtern { name: "std", why: ExternGone::NotInGraph }]);
         let bare = fixture_externs(&g, CrateId(3), RootAttrs { no_std: true, ..RootAttrs::default() });
         assert!(bare.dropped.is_empty(), "{:?}", bare.dropped);
-        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: Some(CrateId(2)), proc_macro: None, bstd: None };
+        let sys = Sysroot { core: Some(CrateId(0)), alloc: Some(CrateId(1)), std: Some(CrateId(2)), proc_macro: None };
         let g = graph(
             [krate("core", &[], rust()), krate("alloc", &[("core", 0)], rust()), krate("std", &[("libc", 3)], rust()), krate("libc", &[], rust())],
             sys,

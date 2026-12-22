@@ -59,7 +59,7 @@ fn fixture_manifest(triple: &str, core_edition: &'static str, alloc: blaze_own::
         library("alloc", Role::Alloc, 2),
         library("std", Role::Std, 3),
         library("proc_macro", Role::ProcMacro, 4),
-        library("bstd", Role::Bstd, 5),
+        library("bstd", Role::Library, 5),
     ];
     let units = [0, 1, 2, 3, 4].map(|krate| UnitIn {
         krate, kind: UnitKind::Lib, for_host: false, root: "src/lib.rs",

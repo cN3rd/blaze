@@ -1364,7 +1364,6 @@ fn resolve_queue<'a, S: SourceTexts<'a>, P: Par>(
                     alloc: ids[1].or(own(all[1])),
                     std: ids[2].or(own(all[2])),
                     proc_macro: ids[3].or(own(all[3])),
-                    bstd: ids[4].or(own(all[4])),
                 };
                 let deps = {
                     let q = locked(&queue);

@@ -3476,7 +3476,7 @@ pub(crate) mod tests {
             fn deps(&self, at: usize) -> impl Iterator<Item = usize> + '_ {
                 (at == 0).then_some(1).into_iter()
             }
-            fn sysroot(&self) -> [Option<usize>; 5] { [None; 5] }
+            fn sysroot(&self) -> [Option<usize>; 4] { [None; 4] }
         }
         struct Sources;
         impl<'a> SourceTexts<'a> for Sources {
@@ -3525,8 +3525,8 @@ pub(crate) mod tests {
             fn deps(&self, at: usize) -> impl Iterator<Item = usize> + '_ {
                 [self.app_deps, &[], &[1], &[], &[2]][at].iter().copied()
             }
-            fn sysroot(&self) -> [Option<usize>; 5] {
-                [None, None, None, None, (self.lib == "bstd").then_some(1)]
+            fn sysroot(&self) -> [Option<usize>; 4] {
+                [None, None, None, None]
             }
         }
         struct Sources;

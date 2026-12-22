@@ -5340,7 +5340,6 @@ fn compile_unit_in<'a, 'tc: 'a>(
         alloc: role_id(tc.alloc()),
         std: role_id(tc.std()),
         proc_macro: role_id(tc.proc_macro()),
-        bstd: role_id(tc.bstd()),
     };
 
     // 4. Resolve user crates with `blaze-scope`, reusing the pre-resolved, wave-shared host

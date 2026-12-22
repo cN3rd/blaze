@@ -868,7 +868,7 @@ write_body!();
     let alloc = bump.alloc();
     let krate = input("d189_rec", "/d189/lib.rs", &[]);
     let texts = Texts(&[&[("/d189/lib.rs", SRC)]]);
-    let sysroot = Sysroot { core: None, alloc: None, std: None, proc_macro: None, bstd: None };
+    let sysroot = Sysroot { core: None, alloc: None, std: None, proc_macro: None };
     let names = resolve_crates(&[krate], sysroot, &texts, &BodiesPar, bump).expect("resolve under BlockScopes::Bodies");
     let c = names.krate(0);
     let target = Written { kind: PathKind::Plain, segments: &["with_local_items"] };
@@ -981,7 +981,7 @@ fn d189_solve(src: &'static str, bump: blaze_own::Bump<'static>) -> &'static Cra
     let files: &'static [(&'static str, &'static str)] = bump.alloc_slice_copy(&[("/d189/lib.rs", src)]);
     let per_crate: &'static [&'static [(&'static str, &'static str)]] = bump.alloc_slice_copy(&[files]);
     let texts = bump.alloc_val(Texts(per_crate));
-    let sysroot = Sysroot { core: None, alloc: None, std: None, proc_macro: None, bstd: None };
+    let sysroot = Sysroot { core: None, alloc: None, std: None, proc_macro: None };
     let resolved = bump.alloc_val(resolve_crates(&[krate], sysroot, texts, &BodiesPar, bump).expect("resolve held bodies"));
     resolved.krate(0)
 }

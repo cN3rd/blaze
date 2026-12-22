@@ -280,12 +280,6 @@ pub enum UnitsError<'a> {
     MissingUnitRow { index: usize, rows: usize },
     /// A target dependency names a row outside its unit table.
     MissingToolchainRow { index: usize, rows: usize },
-    /// Distinct target libraries in bstd's dependency closure provide the same lang items.
-    AmbiguousProvider { package: &'a str, first: usize, second: usize },
-    /// A dependency on a lang provider must use the target's pinned version.
-    ProviderVersion { package: &'a str, requested: &'a str, pinned: &'a str },
-    /// The pinned provider would remove a feature requested by the graph.
-    ProviderFeature { package: &'a str, feature: &'a str },
     /// A kept crate depends on a unit this list does not keep.
     DependencyNotKept { krate: &'a str, kind: &'static str, dep: &'a str, dep_kind: &'static str, dep_for_host: bool },
     /// A toolchain crate has an unknown package edition.
@@ -315,15 +309,6 @@ impl fmt::Display for UnitsError<'_> {
             UnitsError::NoTarget { triple } => write!(f, "the toolchain holds no sysroot for `{triple}`"),
             UnitsError::MissingUnitRow { index, rows } => write!(f, "workspace unit index {index} outside {rows} rows"),
             UnitsError::MissingToolchainRow { index, rows } => write!(f, "toolchain dependency index {index} outside {rows} target rows"),
-            UnitsError::AmbiguousProvider { package, first, second } => {
-                write!(f, "bstd depends on two providers of `{package}` at toolchain rows {first} and {second}")
-            }
-            UnitsError::ProviderVersion { package, requested, pinned } => {
-                write!(f, "dependency `{package}` requires version {requested}, but the sysroot pins {pinned}")
-            }
-            UnitsError::ProviderFeature { package, feature } => {
-                write!(f, "the pinned sysroot provider `{package}` lacks requested feature `{feature}`")
-            }
             UnitsError::DependencyNotKept { krate, kind, dep, dep_kind, dep_for_host } => write!(
                 f,
                 "crate `{krate}` ({kind}) depends on `{dep}`, a {dep_kind} unit (for host: {dep_for_host}) the workspace's crates do not keep"
@@ -413,32 +398,9 @@ fn unit_crates_in<'a>(
             todo.0.push(at, alloc);
         }
     }
-    // Match blaze-cli's lang providers by package and library, never by edge alias.
-    // Only bstd's own dependencies establish pins. A substituted edge itself
-    // roots its pinned row even when no surviving workspace unit needs bstd.
-    let mut providers = [
-        ("blaze-own", "blaze_own", Role::Blaze, None),
-        ("blaze-machine", "blaze_machine", Role::Blaze, None),
-        ("blaze-std", "bstd", Role::Bstd, None),
-    ];
     let rows = toolchain.units(triple).ok_or(UnitsError::NoTarget { triple })?;
     let all = GuardedVec::from_iter_in(rows, alloc);
     let sys = blaze_toolchain::sysroot(&toolchain, triple, false).ok_or(UnitsError::NoTarget { triple })?;
-    let bstd = all.iter().position(|row| row.kind == ToolchainKind::Lib && !row.for_host
-        && toolchain.krate(row.krate).role == Role::Bstd).ok_or(UnitsError::NoTarget { triple })?;
-    let closure = toolchain_closure(&all, GuardedVec::from_iter_in([bstd], alloc))?;
-    for (index, (row, &reachable)) in all.iter().zip(closure.iter()).enumerate() {
-        if reachable && row.kind == ToolchainKind::Lib && !row.for_host {
-            let krate = toolchain.krate(row.krate);
-            for (package, lib, role, pinned) in &mut providers {
-                if krate.name == *package && krate.lib == *lib && krate.role == *role {
-                    if let Some((first, _, _)) = pinned.replace((index, krate.version, *row)) {
-                        return Err(UnitsError::AmbiguousProvider { package: *package, first, second: index });
-                    }
-                }
-            }
-        }
-    }
     let mut at_of = guard(Vec::from_elem(usize::MAX, units.len(), alloc), alloc);
     while let Some(at) = todo.0.pop() {
         let (Some(seen), Some(slot), Some(u)) = (reached.0.get_mut(at), at_of.0.get_mut(at), units.get(at)) else {
@@ -446,26 +408,6 @@ fn unit_crates_in<'a>(
         };
         if *seen || *slot != usize::MAX {
             continue;
-        }
-        if u.kind == UnitKind::Lib && !u.for_host && !members.contains_key(&u.package) {
-            let package = u.name.as_str();
-            let provider = providers.iter().find_map(|&(name, lib, _, provider)| {
-                let pinned = provider?;
-                (package == name && u.crate_name.as_str() == lib && lock.package(u.package).name.as_str() == name).then_some(pinned)
-            });
-            if let Some((index, pinned, row)) = provider {
-                let requested = u.version.as_str();
-                if requested != pinned {
-                    return Err(UnitsError::ProviderVersion { package, requested, pinned });
-                }
-                for feature in u.features.iter().map(|f| f.as_str()) {
-                    if !row.features().any(|enabled| enabled == feature) {
-                        return Err(UnitsError::ProviderFeature { package, feature });
-                    }
-                }
-                *slot = index;
-                continue;
-            }
         }
         *seen = true;
         if !macro_crates.is_macro_crate(u) {
@@ -700,7 +642,6 @@ fn toolchain_crates<'a>(
                 Role::Alloc => sysroot.alloc = id,
                 Role::Std => sysroot.std = id,
                 Role::ProcMacro => sysroot.proc_macro = id,
-                Role::Bstd => sysroot.bstd = id,
                 Role::Library | Role::Blaze | Role::Registry => {}
             }
         }

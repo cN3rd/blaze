@@ -1,5 +1,5 @@
 //! A small toolchain shelf for tests, here and in the driver's: core, alloc, std, proc_macro
-//! (one pack) and bstd (another), all target-side, cut for one triple. The one home of the
+//! (one pack), all target-side, cut for one triple. The one home of the
 //! fixture: blaze-world's tests open it from memory, blaze-cli's write it into a home.
 //!
 //! The fixture API signals refusal with empty bytes or an empty shelf. Neither
@@ -117,7 +117,7 @@ pub fn shelf(
     cfg: &'static [(&'static str, Option<&'static str>)],
     alloc: Alloc<'_>,
 ) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
-    shelf_of(&[(triple, cfg)], CORE, std, Shape::Plain, alloc)
+    shelf_of(&[(triple, cfg)], CORE, std, alloc)
 }
 
 /// [`shelf`] whose core is [`CORE_WITH_LANGS`]: the borrow check's lang items are declared, so
@@ -128,7 +128,7 @@ pub fn shelf_with_langs(
     cfg: &'static [(&'static str, Option<&'static str>)],
     alloc: Alloc<'_>,
 ) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
-    shelf_of(&[(triple, cfg)], CORE_WITH_LANGS, std, Shape::Plain, alloc)
+    shelf_of(&[(triple, cfg)], CORE_WITH_LANGS, std, alloc)
 }
 
 /// Multi-target [`shelf_with_langs`] cut for every `(triple, cfg)` pair in `targets` (matching
@@ -138,7 +138,7 @@ pub fn shelf_with_targets(
     std: &str,
     alloc: Alloc<'_>,
 ) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
-    shelf_of(targets, CORE_WITH_LANGS, std, Shape::Plain, alloc)
+    shelf_of(targets, CORE_WITH_LANGS, std, alloc)
 }
 
 /// The lang shelf with the core definitions an async fn and its callers use.
@@ -148,52 +148,7 @@ pub fn shelf_with_async_langs(
     cfg: &'static [(&'static str, Option<&'static str>)],
     alloc: Alloc<'_>,
 ) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
-    shelf_of(&[(triple, cfg)], CORE_WITH_ASYNC_LANGS, std, Shape::Plain, alloc)
-}
-
-/// [`shelf_with_std_dep`] where bstd also depends on `blaze_ids` (`Role::Blaze`), a crate that
-/// uses std's prelude (`Vec<u64>`, as crates/blaze-ids does): its row's sysroot is `std` and
-/// it holds the edge `("std", 2)` the cutter writes for it.
-pub fn shelf_with_bstd_naming_std(
-    triple: &'static str,
-    std: &str,
-    cfg: &'static [(&'static str, Option<&'static str>)],
-    alloc: Alloc<'_>,
-) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
-    shelf_of(&[(triple, cfg)], CORE, std, Shape::BstdNamesStd { own: false }, alloc)
-}
-
-/// As above, with a feature-enabled blaze_own in place of blaze_ids.
-#[cfg(test)]
-pub(crate) fn shelf_with_own(
-    triple: &'static str,
-    cfg: &'static [(&'static str, Option<&'static str>)],
-    alloc: Alloc<'_>,
-) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
-    shelf_of(&[(triple, cfg)], CORE, STD, Shape::BstdNamesStd { own: true }, alloc)
-}
-
-/// Which units the fixture's shelf holds.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Shape {
-    /// core, alloc, std, proc_macro, bstd.
-    Plain,
-    /// And std on `cfg_if`.
-    StdDep,
-    /// And bstd on blaze_ids or blaze_own, which names std.
-    BstdNamesStd { own: bool },
-}
-
-/// [`shelf`] whose std depends on a crate of library/ beneath it, `cfg_if` (`Role::Library`,
-/// on core), as the real std does: the toolchain list holds it, and a program that needs no
-/// Rust std does not open it.
-pub fn shelf_with_std_dep(
-    triple: &'static str,
-    std: &str,
-    cfg: &'static [(&'static str, Option<&'static str>)],
-    alloc: Alloc<'_>,
-) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
-    shelf_of(&[(triple, cfg)], CORE, std, Shape::StdDep, alloc)
+    shelf_of(&[(triple, cfg)], CORE_WITH_ASYNC_LANGS, std, alloc)
 }
 
 /// [`shelf`] cut for `triple` and for `wasm32-wasip1` (`macro_cfg` its atoms), the macro side a
@@ -205,18 +160,17 @@ pub fn shelf_with_macro_side(
     macro_cfg: &'static [(&'static str, Option<&'static str>)],
     alloc: Alloc<'_>,
 ) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
-    shelf_of(&[(triple, cfg), ("wasm32-wasip1", macro_cfg)], CORE, std, Shape::Plain, alloc)
+    shelf_of(&[(triple, cfg), ("wasm32-wasip1", macro_cfg)], CORE, std, alloc)
 }
 
 /// The fixture's shelf cut for each of `targets` (its triple and atoms), every target with the
-/// same units, as `shape` says, `core` core's root text. Each unit's sysroot is its root
-/// text's (core `#![no_core]`: none; the `#![no_std]` ones: core; `blaze_ids`: std), with the
+/// same units, `core` core's root text. Each unit's sysroot is its root
+/// text's (core `#![no_core]`: none; the `#![no_std]` ones: core), with the
 /// edges the cutter writes.
 fn shelf_of(
     targets: &[(&'static str, &'static [(&'static str, Option<&'static str>)])],
     core: &str,
     std: &str,
-    shape: Shape,
     alloc: Alloc<'_>,
 ) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
     use blaze_toolchain::ImplicitSysroot;
@@ -228,23 +182,10 @@ fn shelf_of(
             ("alloc/src/lib.rs", "#![no_std]\npub mod vec {}"),
             ("std/src/lib.rs", std),
             ("proc_macro/src/lib.rs", "#![no_std]\npub struct TokenStream;"),
-            ("cfg_if/src/lib.rs", "#![no_std]"),
         ],
         alloc,
     );
-    let own = matches!(shape, Shape::BstdNamesStd { own: true });
-    let bstd = pack(
-        &[
-            if own {
-                ("crates/blaze-own/src/lib.rs", "pub trait DropWith {}")
-            } else {
-                ("crates/blaze-ids/src/lib.rs", "pub struct Bits<S = Vec<u64>>(S);")
-            },
-            ("crates/blaze-std/src/lib.rs", "#![no_std]\npub mod prelude { pub mod blaze_2026_11 {} }"),
-        ],
-        alloc,
-    );
-    let (Some(library_id), Some(bstd_id)) = (blaze_toolchain::shelf::pack_digest(&library), blaze_toolchain::shelf::pack_digest(&bstd)) else {
+    let Some(library_id) = blaze_toolchain::shelf::pack_digest(&library) else {
         return (ToolchainView::id_of_bytes(&[]), StdVec::new());
     };
     let row = |name: &'static str, lib: &'static str, dir: &'static str, role: Role, (pack_len, pack)| CrateIn {
@@ -260,19 +201,11 @@ fn shelf_of(
         pack,
     };
     let lib_pack = (u64::from_le_bytes(crate::len_bytes(library.len())), library_id);
-    let std_pack = (u64::from_le_bytes(crate::len_bytes(bstd.len())), bstd_id);
     let crates = [
         row("core", "core", "core", Role::Core, lib_pack),
         row("alloc", "alloc", "alloc", Role::Alloc, lib_pack),
         row("std", "std", "std", Role::Std, lib_pack),
         row("proc_macro", "proc_macro", "proc_macro", Role::ProcMacro, lib_pack),
-        row("blaze-std", "bstd", "crates/blaze-std", Role::Bstd, std_pack),
-        row("cfg_if", "cfg_if", "cfg_if", Role::Library, lib_pack),
-        if own {
-            row("blaze-own", "blaze_own", "crates/blaze-own", Role::Blaze, std_pack)
-        } else {
-            row("blaze-ids", "blaze_ids", "crates/blaze-ids", Role::Blaze, std_pack)
-        },
     ];
     let lib = |krate: u32, deps: &'static [(&'static str, u32)]| UnitIn {
         krate,
@@ -281,54 +214,17 @@ fn shelf_of(
         root: "src/lib.rs",
         features: &[],
         deps,
-        sysroot: match krate {
-            0 => ImplicitSysroot::None,
-            6 => ImplicitSysroot::Std,
-            _ => ImplicitSysroot::Core,
-        },
+        sysroot: if krate == 0 { ImplicitSysroot::None } else { ImplicitSysroot::Core },
     };
-    let plain = [lib(0, &[]), lib(1, &[("core", 0)]), lib(2, &[("alloc", 1), ("core", 0)]), lib(3, &[("core", 0), ("std", 2)]), lib(4, &[("alloc", 1), ("core", 0)])];
-    // With `std_dep`: std (unit 2) also on `cfg_if` (unit 5, on core).
-    let with_dep = [
-        lib(0, &[]),
-        lib(1, &[("core", 0)]),
-        lib(2, &[("alloc", 1), ("cfg_if", 5), ("core", 0)]),
-        lib(3, &[("core", 0), ("std", 2)]),
-        lib(4, &[("alloc", 1), ("core", 0)]),
-        lib(5, &[("core", 0)]),
-    ];
-    // With `BstdNamesStd`: bstd (unit 4) also on a Blaze library (unit 6), whose root uses std's
-    // prelude, so its row holds the edges the cutter writes: `core` and `std`.
-    let names_std = [
-        lib(0, &[]),
-        lib(1, &[("core", 0)]),
-        lib(2, &[("alloc", 1), ("cfg_if", 5), ("core", 0)]),
-        lib(3, &[("core", 0), ("std", 2)]),
-        if own {
-            lib(4, &[("alloc", 1), ("blaze_own", 6), ("core", 0)])
-        } else {
-            lib(4, &[("alloc", 1), ("blaze_ids", 6), ("core", 0)])
-        },
-        lib(5, &[("core", 0)]),
-        UnitIn { features: if own { &["default"] } else { &[] }, ..lib(6, &[("core", 0), ("std", 2)]) },
-    ];
-    let units: &[UnitIn<'_>] = match shape {
-        Shape::Plain => &plain,
-        Shape::StdDep => &with_dep,
-        Shape::BstdNamesStd { .. } => &names_std,
-    };
-    let cut: StdVec<TargetIn<'_>> = targets.iter().map(|(triple, cfg)| TargetIn { triple, units, cfg }).collect();
-    // Each shape has one unit per crate, in the same order.
-    let Some(crates) = crates.get(..units.len()) else { return (ToolchainView::id_of_bytes(&[]), StdVec::new()) };
-    let manifest = manifest_bytes(crates, &cut, alloc);
+    let units = [lib(0, &[]), lib(1, &[("core", 0)]), lib(2, &[("alloc", 1), ("core", 0)]), lib(3, &[("core", 0), ("std", 2)])];
+    let cut: StdVec<TargetIn<'_>> = targets.iter().map(|(triple, cfg)| TargetIn { triple, units: &units, cfg }).collect();
+    let manifest = manifest_bytes(&crates, &cut, alloc);
     let id = ToolchainView::id_of_bytes(&manifest);
     let mut files = StdVec::new();
     if manifest.is_empty() {
         return (id, files);
     }
     files.push((blaze_toolchain::Hex::of(&id.0).as_str().to_string(), manifest));
-    for (digest, p) in [(library_id, library), (bstd_id, bstd)] {
-        files.push((blaze_toolchain::Hex::of(&digest).as_str().to_string(), p));
-    }
+    files.push((blaze_toolchain::Hex::of(&library_id).as_str().to_string(), library));
     (id, files)
 }
