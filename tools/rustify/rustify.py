@@ -1745,7 +1745,229 @@ def retire_edition_strings(source):
     return apply_edits(source, edits), []
 
 
-RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None}
+
+# ---------------------------------------------------------------- own-diags
+
+# Phase 5: `cap::Vec`/`cap::String` are std's. Associated functions std lacks, rewritten to
+# std's equivalents: name -> (fallible, template over the arguments but the trailing allocator).
+OWN_ASSOC = {
+    "from_elem": (False, "{ty}::from_iter(core::iter::repeat_n({0}, {1}))"),
+    "try_from_elem": (True, "{ty}::from_iter(core::iter::repeat_n({0}, {1}))"),
+    "from_slice": (False, "<[_]>::to_vec({0})"),
+    "try_from_slice": (True, "<[_]>::to_vec({0})"),
+    "from_str": (False, "{ty}::from({0})"),
+    "try_from_str": (True, "{ty}::from({0})"),
+}
+
+
+def span_fresh(span):
+    """Whether the file still holds, at `span`'s first line, the line rustc saw: a diagnostic
+    read twice, or after an earlier edit moved the bytes, is skipped instead of misapplied."""
+    lines = span.get("text") or []
+    if not lines:
+        return False
+    path = Path(os.path.normpath(span["file_name"]))
+    try:
+        source = path.read_bytes()
+    except OSError:
+        return False
+    start = span["byte_start"]
+    if start > len(source):
+        return False
+    head = source.rfind(b"\n", 0, start) + 1
+    tail = source.find(b"\n", start)
+    tail = len(source) if tail < 0 else tail
+    return source[head:tail].decode(errors="replace") == lines[0]["text"]
+
+
+def innermost_call(source, start, end, args=False):
+    """The innermost call whose function (or, with `args`, argument list) covers start..end."""
+    best = None
+    for node in walk(PARSER.parse(source).root_node):
+        if node.type != "call_expression":
+            continue
+        part = node.child_by_field_name("arguments" if args else "function")
+        if part is not None and part.start_byte <= start and end <= part.end_byte:
+            if best is None or node.start_byte >= best.start_byte:
+                best = node
+    return best
+
+
+def from_str_call(msg):
+    """Whether an E0061's primary span names a `::from_str` callee (std's is `FromStr`'s)."""
+    span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
+    if span is None:
+        return False
+    source = Path(os.path.normpath(span["file_name"])).read_bytes()
+    return source[max(0, span["byte_end"] - 10):span["byte_end"]].endswith(b"from_str") or b"::from_str(" in source[span["byte_start"]:span["byte_end"]]
+
+
+def own_failure(path):
+    """`AllocFailure` as `path` names it: blaze-own's own sources say `crate::`."""
+    return "crate::AllocFailure" if str(path).startswith("crates/blaze-own/src") else "blaze_own::AllocFailure"
+
+
+def own_edits(diagnostics):
+    """{path: [(start, end, text)]}: rustc's own fixes for the `cap` → std switch.
+
+    E0061 "remove the extra argument" (a surplus allocator), E0599 "perhaps you want to import
+    it" (a compat trait; one import per file), and E0599 on a std `Vec`/`String` associated
+    function `cap` had (`OWN_ASSOC`), the call rewritten.
+    """
+    edits, seen, imports = {}, set(), set()
+
+    def add(path, edit):
+        if (path, edit) not in seen:
+            seen.add((path, edit))
+            edits.setdefault(path, []).append(edit)
+
+    for line in diagnostics.read_text().splitlines():
+        if not line.startswith("{"):
+            continue
+        record = json.loads(line)
+        msg = record.get("message") or record
+        if not isinstance(msg, dict) or msg.get("level") != "error":
+            continue
+        code = (msg.get("code") or {}).get("code")
+        primary = [sp for sp in msg.get("spans", []) if sp.get("is_primary")]
+        if not primary or not all(span_fresh(sp) for sp in primary):
+            continue
+        if code == "E0061" and from_str_call(msg):
+            span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
+            if span is None or span.get("expansion"):
+                continue
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            call = innermost_call(source, span["byte_start"], span["byte_end"])
+            fn = call and call.child_by_field_name("function")
+            if fn is not None and fn.text.endswith(b"::from_str"):
+                args = call.child_by_field_name("arguments")
+                parts = split_top(source, [t for t in leaves(source) if args.start_byte < t.start_byte and t.end_byte < args.end_byte])
+                if len(parts) == 2:
+                    head = source[fn.start_byte:fn.end_byte - len(b"from_str")].decode()
+                    first = source[parts[0][0]:parts[0][1]].decode()
+                    add(path, (call.start_byte, call.end_byte, f"{head}from({first})"))
+        elif code == "E0061":
+            for child in msg.get("children", []):
+                if child.get("message") != "remove the extra argument":
+                    continue
+                for span in child.get("spans", []):
+                    if span.get("expansion") or span.get("suggested_replacement") is None:
+                        continue
+                    add(Path(os.path.normpath(span["file_name"])),
+                        (span["byte_start"], span["byte_end"], span["suggested_replacement"]))
+        elif code in ("E0277", "E0658"):
+            span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
+            question = msg.get("message", "").startswith("`?` couldn't convert the error")
+            if span is None or (span.get("expansion") and not question):
+                continue
+            path = Path(os.path.normpath(span["file_name"]))
+            text = msg.get("message", "")
+            convert = f".map_err({own_failure(path)}::from)"
+            if code == "E0277" and text.startswith("`?` couldn't convert the error") and "TryReserveError" in json.dumps(msg):
+                add(path, (span["byte_start"], span["byte_start"], convert))
+            elif code == "E0277" and re.match(r"expected `FnOnce\((?:alloc::collections::)?TryReserveError\)` signature", text):
+                source = path.read_bytes()
+                call = innermost_call(source, span["byte_start"], span["byte_end"], args=True)
+                fn = call and call.child_by_field_name("function")
+                if fn is not None and fn.type == "field_expression" and fn.child_by_field_name("field").text == b"map_err":
+                    dot = fn.child_by_field_name("value").end_byte
+                    add(path, (dot, dot, convert))
+            elif code == "E0658" and "`try_with_capacity`" in text:
+                source = path.read_bytes()
+                call = innermost_call(source, span["byte_start"], span["byte_end"])
+                if call is not None:
+                    body = source[call.start_byte:call.end_byte].decode().replace("try_with_capacity", "with_capacity", 1)
+                    add(path, (call.start_byte, call.end_byte, f"Ok::<_, {own_failure(path)}>({body})"))
+        elif code == "E0308":
+            span = primary[0]
+            path = Path(os.path.normpath(span["file_name"]))
+            label = span.get("label") or ""
+            source = path.read_bytes()
+            convert = f".map_err({own_failure(path)}::from)"
+            if re.match(r"expected `(?:[\w:]+::)?AllocFailure`, found `(?:[\w:]+::)?TryReserveError`", label):
+                call = innermost_call(source, span["byte_start"], span["byte_end"], args=True)
+                fn = call and call.child_by_field_name("function")
+                if fn is not None and fn.type == "field_expression" and fn.child_by_field_name("field").text == b"map_err":
+                    dot = fn.child_by_field_name("value").end_byte
+                    add(path, (dot, dot, convert))
+            elif re.match(r"expected `Result<.*AllocFailure>`, found `Result<.*TryReserveError>`", label):
+                add(path, (span["byte_end"], span["byte_end"], convert))
+            elif re.match(r"expected `(?:[\w:]+::)?String`, found `Result<(?:[\w:]+::)?String, (?:!|Infallible)>`", label):
+                call = innermost_call(source, span["byte_start"], span["byte_end"], args=True) or None
+                for node in walk(PARSER.parse(source).root_node):
+                    if node.type == "call_expression" and node.start_byte >= span["byte_start"] and node.end_byte <= span["byte_end"]:
+                        fn = node.child_by_field_name("function")
+                        if fn is not None and fn.text.endswith(b"::from_str"):
+                            add(path, (fn.end_byte - len(b"from_str"), fn.end_byte, "from"))
+                            break
+        elif code == "E0624" and re.match(r"method `try_push_str` is private", msg.get("message", "")):
+            span = primary[0]
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            for node in walk(PARSER.parse(source).root_node):
+                fn = node.child_by_field_name("function") if node.type == "call_expression" else None
+                if fn is not None and fn.type == "field_expression" and fn.child_by_field_name("field").start_byte <= span["byte_start"] < fn.child_by_field_name("field").end_byte:
+                    args = node.child_by_field_name("arguments")
+                    parts = split_top(source, [t for t in leaves(source) if args.start_byte < t.start_byte and t.end_byte < args.end_byte])
+                    recv = source[fn.child_by_field_name("value").start_byte:fn.child_by_field_name("value").end_byte].decode()
+                    if parts:
+                        text = source[parts[0][0]:parts[0][1]].decode()
+                        add(path, (node.start_byte, node.end_byte, f"Ok::<_, {own_failure(path)}>({recv}.push_str({text}))"))
+                    break
+        elif code == "E0599":
+            done = False
+            receiver = "StringCompat" if re.search(r"found for (?:mutable reference `&mut )?struct `(?:alloc|std)::string::String", msg.get("message", "")) else "VecCompat"
+            for child in msg.get("children", []):
+                if "perhaps you want to import" not in child.get("message", ""):
+                    continue
+                spans = [s for s in child.get("spans", []) if s.get("suggested_replacement") and not s.get("expansion")]
+                span = next((s for s in spans if receiver in s["suggested_replacement"]), spans[0] if len(spans) == 1 else None)
+                if span is None:
+                    continue
+                path = Path(os.path.normpath(span["file_name"]))
+                text = span["suggested_replacement"]
+                name = re.search(r"(\w+);\s*$", text)
+                key = (path, span["byte_start"], name[1] if name else text)
+                held = path.read_bytes()[span["byte_start"]:span["byte_start"] + len(text.encode())]
+                if key not in imports and held != text.encode():
+                    imports.add(key)
+                    add(path, (span["byte_start"], span["byte_end"], text))
+                done = True
+            if done:
+                continue
+            m = re.match(r"no associated function or constant named `(\w+)` found for struct `(?:alloc|std)::(vec::Vec|string::String)", msg.get("message", ""))
+            if not m or m[1] not in OWN_ASSOC:
+                continue
+            span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
+            if span is None or span.get("expansion"):
+                continue
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            call = None
+            for node in walk(PARSER.parse(source).root_node):
+                if node.type == "call_expression" and node.child_by_field_name("function") is not None:
+                    fn = node.child_by_field_name("function")
+                    if fn.start_byte <= span["byte_start"] and span["byte_end"] <= fn.end_byte:
+                        if call is None or node.start_byte >= call.start_byte:
+                            call = node
+            if call is None:
+                continue
+            fn = call.child_by_field_name("function")
+            ty = source[fn.start_byte:span["byte_start"]].decode().removesuffix("::")
+            args = call.child_by_field_name("arguments")
+            parts = [source[a:b].decode() for a, b in split_top(source, [t for t in leaves(source) if args.start_byte < t.start_byte and t.end_byte < args.end_byte])]
+            fallible, template = OWN_ASSOC[m[1]]
+            if len(parts) < 2:
+                continue
+            text = template.format(*parts[:-1], ty=ty)
+            if fallible:
+                text = f"Ok::<_, {own_failure(path)}>({text})"
+            add(path, (call.start_byte, call.end_byte, text))
+    return edits
+
+
+RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None, "own-diags": None}
 
 
 def rust_files(paths):
@@ -1773,10 +1995,10 @@ def main():
         names += [n for n in args.files_from.read_bytes().decode().split("\0") if n]
     if not names:
         ap.error("no paths given")
-    if args.rule in ("rustc-args", "retired-calls"):
+    if args.rule in ("rustc-args", "retired-calls", "own-diags"):
         total = 0
         for diag in names:
-            found = rustc_edits(Path(diag)) if args.rule == "rustc-args" else retired_edits(Path(diag))
+            found = {"rustc-args": rustc_edits, "retired-calls": retired_edits, "own-diags": own_edits}[args.rule](Path(diag))
             for path, path_edits in found.items():
                 source = path.read_bytes()
                 # Two diagnostics may touch one span (two names of one list); the later edit
@@ -1795,7 +2017,7 @@ def main():
                     sys.stdout.buffer.writelines(difflib.diff_bytes(
                         difflib.unified_diff, source.splitlines(keepends=True),
                         rewritten.splitlines(keepends=True), f"a/{path}".encode(), f"b/{path}".encode()))
-        print(f"rustc-args: {total} edits {'applied' if args.apply else 'proposed'}", file=sys.stderr)
+        print(f"{args.rule}: {total} edits {'applied' if args.apply else 'proposed'}", file=sys.stderr)
         return
     files = list(rust_files(names))
     rule = RULES[args.rule]
