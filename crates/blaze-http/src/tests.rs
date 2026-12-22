@@ -55,7 +55,7 @@ fn get(url: &str) -> Request<'static> {
 fn ios(client: &mut Client<'static>, alloc: Alloc<'_>) -> Vec<Io<'static>> {
     let mut out = Vec::new();
     while let Some(io) = client.next_io() {
-        out.push(io, alloc);
+        out.push(io);
     }
     out
 }
@@ -63,7 +63,7 @@ fn ios(client: &mut Client<'static>, alloc: Alloc<'_>) -> Vec<Io<'static>> {
 fn events(client: &mut Client<'static>, alloc: Alloc<'_>) -> Vec<Event<'static>> {
     let mut out = Vec::new();
     while let Some(event) = client.next_event() {
-        out.push(event, alloc);
+        out.push(event);
     }
     out
 }
@@ -77,7 +77,7 @@ fn sent(client: &mut Client<'static>, conn: ConnId, alloc: Alloc<'_>) -> Vec<u8>
         while let Some(io) = client.next_io() {
             if let Io::Send { conn: on, bytes } = io {
                 assert_eq!(on, conn, "a send on another connection");
-                written.extend_from_slice(bytes.as_slice(), alloc);
+                written.extend_from_slice(bytes.as_slice());
                 any = true;
             }
         }
@@ -111,7 +111,7 @@ fn answer(events: &[Event<'static>], alloc: Alloc<'_>) -> (u16, Vec<u8>, bool) {
     for event in events {
         match event {
             Event::Head { status: it, .. } => status = *it,
-            Event::Body { bytes, .. } => body.extend_from_slice(bytes, alloc),
+            Event::Body { bytes, .. } => body.extend_from_slice(bytes),
             Event::Done { .. } => done = true,
             Event::Failed { error, .. } => panic!("failed: {error:?}"),
         }
@@ -638,7 +638,7 @@ fn a_request_with_no_answer_fails_at_its_deadline() {
         let mut bodies = Vec::new();
         for event in got.iter() {
             if let Event::Body { bytes, .. } = event {
-                bodies.extend_from_slice(bytes, alloc);
+                bodies.extend_from_slice(bytes);
             }
         }
         assert_eq!(bodies.as_slice(), b"abcde");
@@ -677,7 +677,7 @@ fn gzip_is_decoded_where_asked_and_bodies_are_held_to_their_bound() {
     { let alloc = shared().local();
         let mut plain = Vec::new();
         for _ in 0..100 {
-            plain.extend_from_slice(b"hello ", alloc);
+            plain.extend_from_slice(b"hello ");
         }
         // The deflate encoder requires an allocator-backed output vector.
         let mut zipped = blaze_own::Vec::new_in(shared());
@@ -690,8 +690,8 @@ fn gzip_is_decoded_where_asked_and_bodies_are_held_to_their_bound() {
             ),
         );
         let mut answered = Vec::new();
-        answered.extend_from_slice(head.as_bytes(), alloc);
-        answered.extend_from_slice(&zipped, alloc);
+        answered.extend_from_slice(head.as_bytes());
+        answered.extend_from_slice(&zipped);
 
         let mut client = client();
         let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"), alloc);
@@ -731,12 +731,12 @@ fn gzip_requires_an_exact_and_valid_trailer_before_reuse() {
         let mut zipped = blaze_own::Vec::new_in(shared());
         must_ok(blaze_deflate::gzip(b"payload", blaze_deflate::Level::Default, shared(), &mut zipped), "gzip payload");
         let end = zipped.len();
-        let mut bad_crc = Vec::from_slice(&zipped, alloc);
+        let mut bad_crc = <[_]>::to_vec(&zipped);
         bad_crc[end - 8] ^= 1;
-        let mut bad_size = Vec::from_slice(&zipped, alloc);
+        let mut bad_size = <[_]>::to_vec(&zipped);
         bad_size[end - 4] ^= 1;
-        let mut extra = Vec::from_slice(&zipped, alloc);
-        extra.push(0, alloc);
+        let mut extra = <[_]>::to_vec(&zipped);
+        extra.push(0);
         for body in [bad_crc.as_slice(), bad_size.as_slice(), &zipped[..end - 1], extra.as_slice()] {
             let mut client = client();
             let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"), alloc);
@@ -767,7 +767,7 @@ fn a_slow_asker_holds_the_transfer_back() {
         let mut client = client();
         let (conn, _flight) = open(&mut client, 1, get("http://example.test/big"), alloc);
         let mut piece = Vec::new();
-        piece.resize(crate::WINDOW, b'x', alloc);
+        piece.resize(crate::WINDOW, b'x');
         let head = blaze_own::text::format(
             shared(),
             core::format_args!(
@@ -858,7 +858,7 @@ fn tls_response(
         let mut plain = [0u8; 4096];
         let n = server.read_plaintext(&mut plain);
         if n > 0 {
-            asked.extend_from_slice(&plain[..n], alloc);
+            asked.extend_from_slice(&plain[..n]);
         }
         if !answered && asked.windows(4).any(|it| it == b"\r\n\r\n") {
             let resp: &[u8] = if close.is_some() {
@@ -887,7 +887,7 @@ fn tls_response(
             }
         }
         while let Some(event) = client.next_event() {
-            got.push(event, alloc);
+            got.push(event);
         }
         if got.iter().any(Event::ends) {
             return (got, asked);
@@ -1219,9 +1219,9 @@ fn socks5_opens_a_tunnel_by_name_or_by_address() {
         assert_eq!(written.as_slice(), [1, 1, b'u', 1, b'p']);
         received(&mut client, conn, &[1, 0]);
         let mut asked = Vec::new();
-        asked.extend_from_slice(&[5, 1, 0, 3, 12], alloc);
-        asked.extend_from_slice(b"example.test", alloc);
-        asked.extend_from_slice(&[0, 80], alloc);
+        asked.extend_from_slice(&[5, 1, 0, 3, 12]);
+        asked.extend_from_slice(b"example.test");
+        asked.extend_from_slice(&[0, 80]);
         let written = sent(&mut client, conn, alloc);
         assert_eq!(written, asked);
         received(&mut client, conn, &[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]);

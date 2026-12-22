@@ -21,6 +21,7 @@
 //! Supply the plan produced by resolve::plan for these inputs. Layout checks object, input
 //! and section indices before using them.
 
+use blaze_own::cap::VecCompat;
 use blaze_code::a64::{BR_X16, B_COND, B_OR_BL, CB, adrp_to, lo12};
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, swap_linear};
@@ -1622,7 +1623,7 @@ impl<'p, 'a> Lay<'p, 'a> {
                 if rows.is_empty() {
                     return Ok(0);
                 }
-                let mut list = LinearGuard::new(Vec::try_with_capacity(rows.len(), alloc)?, |v| v.drop_with(alloc));
+                let mut list = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(rows.len())).map_err(blaze_own::AllocFailure::from)?, |v| v.drop_with(alloc));
                 for (row, _) in rows.iter() {
                     push(&mut list, *row, alloc)?;
                 }
@@ -2164,7 +2165,7 @@ fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: A
     if file_len > budget || isize::try_from(file_len).is_err() {
         return Err(LayoutError::Overflow);
     }
-    me.image.bytes.try_reserve_exact(file_len, alloc)?;
+    me.image.bytes.try_reserve_exact(file_len).map_err(blaze_own::AllocFailure::from)?;
     me.image.bytes.try_resize(file_len, 0, alloc)?;
     for (o, pulled) in plan.objects.iter().enumerate() {
         for (s, sec) in pulled.object.sections.iter().enumerate() {
@@ -2355,12 +2356,12 @@ fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: A
         if capacity > file_len {
             return Err(LayoutError::Overflow);
         }
-        out.try_reserve_exact(capacity, alloc)?;
+        out.try_reserve_exact(capacity).map_err(blaze_own::AllocFailure::from)?;
         let written = match platform {
             Platform::MacosArm64 => {
                 let mut rows = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
                 me.rows(true, &mut rows, alloc)?;
-                me.image.unwind.try_reserve_exact(rows.len(), alloc)?;
+                me.image.unwind.try_reserve_exact(rows.len()).map_err(blaze_own::AllocFailure::from)?;
                 for (row, _) in rows.iter() {
                     push(&mut me.image.unwind, *row, alloc)?;
                 }
@@ -2526,7 +2527,7 @@ mod x86_64_tests {
         }
 
         fn sym(&mut self, name: &'static str, bind: u8, typ: u8, shndx: u16, value: u64, size: u64, alloc: Alloc<'_>) -> u32 {
-            self.syms.push((name, (bind << 4) | typ, shndx, value, size), alloc);
+            self.syms.push((name, (bind << 4) | typ, shndx, value, size));
             u32::try_from(self.syms.len()).expect("sym idx")
         }
 
@@ -2536,29 +2537,29 @@ mod x86_64_tests {
             // 5: .rela.text, 6: .rela.data, 7: .symtab, 8: .strtab, 9: .shstrtab
             // 10 onward: pairs of initializer and relocation sections.
             let mut shstrtab = buffer();
-            shstrtab.extend_from_slice(b"\0.text\0.rodata\0.data\0.tdata\0.rela.text\0.rela.data\0.symtab\0.strtab\0.shstrtab\0", alloc);
+            shstrtab.extend_from_slice(b"\0.text\0.rodata\0.data\0.tdata\0.rela.text\0.rela.data\0.symtab\0.strtab\0.shstrtab\0");
             let mut strtab = buffer();
-            strtab.push(0, alloc);
+            strtab.push(0);
             let mut symtab = buffer();
-            symtab.extend_from_slice(&[0u8; 24], alloc); // null sym
+            symtab.extend_from_slice(&[0u8; 24]); // null sym
             for (name, info, shndx, value, size) in self.syms.iter() {
                 let name_off = u32::try_from(strtab.len()).expect("strtab off");
-                strtab.extend_from_slice(name.as_bytes(), alloc);
-                strtab.push(0, alloc);
-                symtab.extend_from_slice(&name_off.to_le_bytes(), alloc);
-                symtab.push(*info, alloc);
-                symtab.push(0, alloc);
-                symtab.extend_from_slice(&shndx.to_le_bytes(), alloc);
-                symtab.extend_from_slice(&value.to_le_bytes(), alloc);
-                symtab.extend_from_slice(&size.to_le_bytes(), alloc);
+                strtab.extend_from_slice(name.as_bytes());
+                strtab.push(0);
+                symtab.extend_from_slice(&name_off.to_le_bytes());
+                symtab.push(*info);
+                symtab.push(0);
+                symtab.extend_from_slice(&shndx.to_le_bytes());
+                symtab.extend_from_slice(&value.to_le_bytes());
+                symtab.extend_from_slice(&size.to_le_bytes());
             }
             let encode_relas = |relas: &[(u64, u32, u32, i64)]| -> Buffer<u8> {
                 let mut buf = buffer();
                 for &(off, sym, kind, addend) in relas {
-                    buf.extend_from_slice(&off.to_le_bytes(), alloc);
+                    buf.extend_from_slice(&off.to_le_bytes());
                     let info = (u64::from(sym) << 32) | u64::from(kind);
-                    buf.extend_from_slice(&info.to_le_bytes(), alloc);
-                    buf.extend_from_slice(&addend.to_le_bytes(), alloc);
+                    buf.extend_from_slice(&info.to_le_bytes());
+                    buf.extend_from_slice(&addend.to_le_bytes());
                 }
                 buf
             };
@@ -2566,29 +2567,29 @@ mod x86_64_tests {
             let rela_data = encode_relas(&self.data_relas);
 
             let mut out = buffer();
-            out.extend_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], alloc);
-            out.extend_from_slice(&1u16.to_le_bytes(), alloc); // ET_REL
-            out.extend_from_slice(&self.machine.to_le_bytes(), alloc);
-            out.extend_from_slice(&1u32.to_le_bytes(), alloc); // EV_CURRENT
-            out.extend_from_slice(&0u64.to_le_bytes(), alloc); // e_entry
-            out.extend_from_slice(&0u64.to_le_bytes(), alloc); // e_phoff
+            out.extend_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            out.extend_from_slice(&1u16.to_le_bytes()); // ET_REL
+            out.extend_from_slice(&self.machine.to_le_bytes());
+            out.extend_from_slice(&1u32.to_le_bytes()); // EV_CURRENT
+            out.extend_from_slice(&0u64.to_le_bytes()); // e_entry
+            out.extend_from_slice(&0u64.to_le_bytes()); // e_phoff
             let shoff_at = out.len();
-            out.extend_from_slice(&0u64.to_le_bytes(), alloc); // e_shoff placeholder
-            out.extend_from_slice(&0u32.to_le_bytes(), alloc); // e_flags
-            out.extend_from_slice(&64u16.to_le_bytes(), alloc); // e_ehsize
-            out.extend_from_slice(&0u16.to_le_bytes(), alloc); // e_phentsize
-            out.extend_from_slice(&0u16.to_le_bytes(), alloc); // e_phnum
-            out.extend_from_slice(&64u16.to_le_bytes(), alloc); // e_shentsize
+            out.extend_from_slice(&0u64.to_le_bytes()); // e_shoff placeholder
+            out.extend_from_slice(&0u32.to_le_bytes()); // e_flags
+            out.extend_from_slice(&64u16.to_le_bytes()); // e_ehsize
+            out.extend_from_slice(&0u16.to_le_bytes()); // e_phentsize
+            out.extend_from_slice(&0u16.to_le_bytes()); // e_phnum
+            out.extend_from_slice(&64u16.to_le_bytes()); // e_shentsize
             let shnum = u16::try_from(10 + 2 * self.init_arrays.len()).expect("section count");
-            out.extend_from_slice(&shnum.to_le_bytes(), alloc); // e_shnum
-            out.extend_from_slice(&9u16.to_le_bytes(), alloc); // e_shstrndx
+            out.extend_from_slice(&shnum.to_le_bytes()); // e_shnum
+            out.extend_from_slice(&9u16.to_le_bytes()); // e_shstrndx
 
             let append = |out: &mut Vec<u8>, data: &[u8], align: usize| -> (u64, u64) {
                 while out.len() % align != 0 {
-                    out.push(0, alloc);
+                    out.push(0);
                 }
                 let off = u64::try_from(out.len()).expect("off");
-                out.extend_from_slice(data, alloc);
+                out.extend_from_slice(data);
                 (off, u64::try_from(data.len()).expect("len"))
             };
 
@@ -2603,34 +2604,34 @@ mod x86_64_tests {
             let mut init_headers = buffer();
             for &(name, sym) in self.init_arrays.iter() {
                 let rela_name = u32::try_from(shstrtab.len()).expect("section name");
-                shstrtab.extend_from_slice(b".rela", alloc);
+                shstrtab.extend_from_slice(b".rela");
                 let init_name = u32::try_from(shstrtab.len()).expect("initializer name");
-                shstrtab.extend_from_slice(name.as_bytes(), alloc);
-                shstrtab.push(0, alloc);
+                shstrtab.extend_from_slice(name.as_bytes());
+                shstrtab.push(0);
                 let (init_off, _) = append(&mut out, &[0; 8], 8);
                 let rela = encode_relas(&[(0, sym, R_X86_64_64, 0)]);
                 let (rela_off, _) = append(&mut out, &rela, 8);
-                init_headers.push((init_name, init_off, rela_name, rela_off), alloc);
+                init_headers.push((init_name, init_off, rela_name, rela_off));
             }
             let (shstr_off, shstr_len) = append(&mut out, &shstrtab, 1);
 
             while out.len() % 8 != 0 {
-                out.push(0, alloc);
+                out.push(0);
             }
             let shoff = u64::try_from(out.len()).expect("shoff");
             out[shoff_at..shoff_at + 8].copy_from_slice(&shoff.to_le_bytes());
 
             let push_shdr = |out: &mut Vec<u8>, name: u32, kind: u32, flags: u64, off: u64, size: u64, link: u32, info: u32, align: u64, entsize: u64| {
-                out.extend_from_slice(&name.to_le_bytes(), alloc);
-                out.extend_from_slice(&kind.to_le_bytes(), alloc);
-                out.extend_from_slice(&flags.to_le_bytes(), alloc);
-                out.extend_from_slice(&0u64.to_le_bytes(), alloc); // sh_addr
-                out.extend_from_slice(&off.to_le_bytes(), alloc);
-                out.extend_from_slice(&size.to_le_bytes(), alloc);
-                out.extend_from_slice(&link.to_le_bytes(), alloc);
-                out.extend_from_slice(&info.to_le_bytes(), alloc);
-                out.extend_from_slice(&align.to_le_bytes(), alloc);
-                out.extend_from_slice(&entsize.to_le_bytes(), alloc);
+                out.extend_from_slice(&name.to_le_bytes());
+                out.extend_from_slice(&kind.to_le_bytes());
+                out.extend_from_slice(&flags.to_le_bytes());
+                out.extend_from_slice(&0u64.to_le_bytes()); // sh_addr
+                out.extend_from_slice(&off.to_le_bytes());
+                out.extend_from_slice(&size.to_le_bytes());
+                out.extend_from_slice(&link.to_le_bytes());
+                out.extend_from_slice(&info.to_le_bytes());
+                out.extend_from_slice(&align.to_le_bytes());
+                out.extend_from_slice(&entsize.to_le_bytes());
             };
             push_shdr(&mut out, 0, 0, 0, 0, 0, 0, 0, 0, 0); // 0: NULL
             push_shdr(&mut out, 1, 1, 0x6, text_off, text_len, 0, 0, 16, 0); // 1: .text
@@ -2656,7 +2657,7 @@ mod x86_64_tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut b = ElfObjBuilder::new(EM_X86_64);
         let mut bytes = {
-            b.data.push(1, alloc);
+            b.data.push(1);
             b.sym("end", 1, 6, 3, 1, 0, alloc);
             b.build(alloc)
         };
@@ -2687,13 +2688,13 @@ mod x86_64_tests {
         for (size, paired) in [(16usize, false), (24, false), (24, true)] {
             let bytes = {
                 let mut b = ElfObjBuilder::new(EM_AARCH64);
-                b.data.resize(size, 0, alloc);
+                b.data.resize(size, 0);
                 if paired {
-                    b.tdata.push(1, alloc);
+                    b.tdata.push(1);
                     let thunk = b.sym("__tlv_bootstrap", 1, 0, 0, 0, 0, alloc);
                     let var = b.sym("var", 0, 6, 4, 0, 1, alloc);
-                    b.data_relas.push((0, thunk, 257, 0), alloc); // R_AARCH64_ABS64
-                    b.data_relas.push((16, var, 257, 0), alloc);
+                    b.data_relas.push((0, thunk, 257, 0)); // R_AARCH64_ABS64
+                    b.data_relas.push((16, var, 257, 0));
                 }
                 b.build(alloc)
             };
@@ -2721,7 +2722,7 @@ mod x86_64_tests {
         let alloc = blaze_own::testing::heap().alloc();
         let bytes = {
             let mut b = ElfObjBuilder::new(EM_X86_64);
-            b.text.push(0xc3, alloc);
+            b.text.push(0xc3);
             b.sym("__blaze_native_v1", 1, 2, 1, 0, 1, alloc);
             b.build(alloc)
         };
@@ -2746,7 +2747,7 @@ mod x86_64_tests {
         let alloc = blaze_own::testing::heap().alloc();
         let bytes = {
             let mut b = ElfObjBuilder::new(EM_X86_64);
-            b.text.push(0xc3, alloc);
+            b.text.push(0xc3);
             b.build(alloc)
         };
         let inputs = [Input { from: Origin { package: "test", file: "padding.o" }, kind: InputKind::Object, bytes: &bytes }];
@@ -2784,10 +2785,10 @@ mod x86_64_tests {
         for (offset, target) in [(0usize, 2), (2, 6), (0, 4)] {
             let bytes = {
                 let mut b = ElfObjBuilder::new(EM_AARCH64);
-                b.text.resize(12, 0, alloc);
+                b.text.resize(12, 0);
                 b.text[offset..offset + 4].copy_from_slice(&0x9400_0000u32.to_le_bytes());
                 let callee = b.sym("callee", 1, 2, 1, target, 4, alloc);
-                b.text_relas.push((u64::try_from(offset).expect("site"), callee, 283, 0), alloc); // R_AARCH64_CALL26
+                b.text_relas.push((u64::try_from(offset).expect("site"), callee, 283, 0)); // R_AARCH64_CALL26
                 b.build(alloc)
             };
             let inputs = [Input { from: Origin { package: "test", file: "branch.o" }, kind: InputKind::Object, bytes: &bytes }];
@@ -2842,9 +2843,9 @@ mod x86_64_tests {
             let mut b = ElfObjBuilder::new(EM_X86_64);
             for &(section, name) in entries {
                 let off = u64::try_from(b.text.len()).expect("function offset");
-                b.text.push(0xc3, alloc); // ret
+                b.text.push(0xc3); // ret
                 let sym = b.sym(name, 1, 2, 1, off, 1, alloc);
-                b.init_arrays.push((section, sym), alloc);
+                b.init_arrays.push((section, sym));
             }
             b.build(alloc)
         };
@@ -2904,11 +2905,10 @@ mod x86_64_tests {
             0xC3, // 41: ret
             0x90, 0x90, 0x90, 0x90, 0x90, 0x90, // pad to 48
             0xB8, 42, 0, 0, 0, 0xC3, // 48: callee
-        ],
-        alloc);
-        b.rodata.extend_from_slice(b"hello-x64\0", alloc);
-        b.data.extend_from_slice(&[0u8; 16], alloc); // 2 qwords: [callee, ext_var]
-        b.tdata.extend_from_slice(&0x1234_5678u64.to_le_bytes(), alloc);
+        ]);
+        b.rodata.extend_from_slice(b"hello-x64\0");
+        b.data.extend_from_slice(&[0u8; 16]); // 2 qwords: [callee, ext_var]
+        b.tdata.extend_from_slice(&0x1234_5678u64.to_le_bytes());
 
         b.sym("entry", 1, 2, 1, 0, 42, alloc);
         let s_callee = b.sym("callee", 1, 2, 1, 48, 6, alloc);
@@ -2919,15 +2919,15 @@ mod x86_64_tests {
         let s_atexit = b.sym("atexit", 1, 0, 0, 0, 0, alloc);
         let s_ext = b.sym("ext_var", 1, 0, 0, 0, 0, alloc);
 
-        b.text_relas.push((1, s_callee, R_X86_64_PLT32, -4), alloc);
-        b.text_relas.push((6, s_puts, R_X86_64_PLT32, -4), alloc);
-        b.text_relas.push((11, s_rust, R_X86_64_PLT32, -4), alloc);
-        b.text_relas.push((16, s_atexit, R_X86_64_PLT32, -4), alloc);
-        b.text_relas.push((23, s_ext, R_X86_64_GOTPCREL, -4), alloc);
-        b.text_relas.push((30, s_msg, R_X86_64_PC32, -4), alloc);
-        b.text_relas.push((37, s_tls, R_X86_64_GOTTPOFF, -4), alloc);
-        b.data_relas.push((0, s_callee, R_X86_64_64, 0), alloc);
-        b.data_relas.push((8, s_ext, R_X86_64_64, 0), alloc);
+        b.text_relas.push((1, s_callee, R_X86_64_PLT32, -4));
+        b.text_relas.push((6, s_puts, R_X86_64_PLT32, -4));
+        b.text_relas.push((11, s_rust, R_X86_64_PLT32, -4));
+        b.text_relas.push((16, s_atexit, R_X86_64_PLT32, -4));
+        b.text_relas.push((23, s_ext, R_X86_64_GOTPCREL, -4));
+        b.text_relas.push((30, s_msg, R_X86_64_PC32, -4));
+        b.text_relas.push((37, s_tls, R_X86_64_GOTTPOFF, -4));
+        b.data_relas.push((0, s_callee, R_X86_64_64, 0));
+        b.data_relas.push((8, s_ext, R_X86_64_64, 0));
 
         b.build(alloc)
     }
@@ -3007,10 +3007,10 @@ mod x86_64_tests {
         // Local-exec TLS (`R_X86_64_TPOFF32`) must be refused cleanly.
         let le_bytes = {
             let mut le = ElfObjBuilder::new(EM_X86_64);
-            le.text.extend_from_slice(&[0x48, 0x8D, 0x80, 0, 0, 0, 0, 0xC3], alloc);
-            le.tdata.extend_from_slice(&0u64.to_le_bytes(), alloc);
+            le.text.extend_from_slice(&[0x48, 0x8D, 0x80, 0, 0, 0, 0, 0xC3]);
+            le.tdata.extend_from_slice(&0u64.to_le_bytes());
             let s_le = le.sym("le_var", 1, 6, 4, 0, 8, alloc);
-            le.text_relas.push((3, s_le, R_X86_64_TPOFF32, 0), alloc);
+            le.text_relas.push((3, s_le, R_X86_64_TPOFF32, 0));
             le.build(alloc)
         };
         let le_inputs = [Input { from: Origin { package: "test", file: "le.o" }, kind: InputKind::Object, bytes: &le_bytes }];

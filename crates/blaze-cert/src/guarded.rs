@@ -1,3 +1,4 @@
+use core::str::FromStr;
 use core::fmt;
 
 use blaze_own::cap::{String, Vec};
@@ -34,7 +35,7 @@ impl<'a, T> Guarded<'a, T> {
 impl<'a> Guarded<'a, String> {
     /// Copy text into a certificate field and release it with the same allocator.
     pub fn from_str(text: &str, alloc: Alloc<'a>) -> Self {
-        guard(String::from_str(text, alloc), alloc)
+        guard(String::from(text), alloc)
     }
 
     pub fn as_str(&self) -> &str {
@@ -70,7 +71,7 @@ impl<T> Guarded<'_, Vec<T>> {
     pub(crate) fn push(&mut self, #[blaze::consumes] value: T) {
         let (values, owner) = self.parts_mut();
         { let alloc = owner;
-            values.push(value, alloc);
+            values.push(value);
         }
     }
 
@@ -126,7 +127,7 @@ struct Writer<'s, 'a>(&'s mut String, Alloc<'a>);
 impl fmt::Write for Writer<'_, '_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         { let alloc = self.1;
-            self.0.push_str(text, alloc);
+            self.0.push_str(text);
         }
         Ok(())
     }

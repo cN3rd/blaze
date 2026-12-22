@@ -28,6 +28,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, fmt};
 
 use blaze_deflate::ZlibInto;
@@ -318,7 +319,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
             return Err(fail(8, None, PackWhy::Header));
         }
         { let alloc = index.alloc.handle();
-            index.entries.try_reserve_exact(rows, alloc).map_err(|e| fail(8, None, PackWhy::Alloc(e)))?;
+            index.entries.try_reserve_exact(rows).map_err(|e| fail(8, None, PackWhy::Alloc(e.into())))?;
         }
         let total = index.walk(count)?;
         index.resolve_all(total)?;
@@ -594,10 +595,10 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
         }
         { let alloc = self.alloc.handle();
             // Reserve the slot first so no fallible operation can strand its bytes.
-            self.slots.try_reserve(1, alloc).map_err(PackWhy::Alloc)?;
+            self.slots.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(PackWhy::Alloc)?;
             let used = self.tick + 1;
-            let bytes = cap::Vec::try_from_slice(self.now.as_slice(), alloc).map_err(PackWhy::Alloc)?;
-            self.slots.push(Slot { entry, used, bytes }, alloc);
+            let bytes = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(self.now.as_slice())).map_err(PackWhy::Alloc)?;
+            self.slots.push(Slot { entry, used, bytes });
             self.tick = used;
         }
         self.held += len;

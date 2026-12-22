@@ -279,23 +279,23 @@ fn export_git_files<'a, S: RepoStore<'a> + ?Sized>(
             if !valid_ref_name(sym.as_bytes()) {
                 return Err(GitError { file: GitFile::Head, at: 0, kind: ErrorKind::Malformed });
             }
-            head.0.push_str("ref: ", alloc);
-            head.0.push_str(sym.as_str(), alloc);
-            head.0.push('\n', alloc);
+            head.0.push_str("ref: ");
+            head.0.push_str(sym.as_str());
+            head.0.push('\n');
         }
         Some(RefTarget::Direct(oid)) => {
-            head.0.push_str(crate::ShortOid::from_oid(oid, 40).as_str(), alloc);
-            head.0.push('\n', alloc);
+            head.0.push_str(crate::ShortOid::from_oid(oid, 40).as_str());
+            head.0.push('\n');
         }
         None => {
-            head.0.push_str("ref: refs/heads/main\n", alloc);
+            head.0.push_str("ref: refs/heads/main\n");
         }
     }
 
     let mut refs = Scratch::new(alloc);
     store.list_refs_into("", &mut refs, alloc)?;
     let mut packed = guard(String::new(), alloc);
-    packed.0.push_str("# pack-refs with: peeled fully-peeled sorted \n", alloc);
+    packed.0.push_str("# pack-refs with: peeled fully-peeled sorted \n");
     for r in refs.iter() {
         if !valid_ref_name(r.name.as_bytes()) {
             return Err(GitError { file: GitFile::PackedRefs, at: 0, kind: ErrorKind::Malformed });
@@ -310,14 +310,14 @@ fn export_git_files<'a, S: RepoStore<'a> + ?Sized>(
             }
         };
         if let Some(oid) = oid {
-            packed.0.push_str(crate::ShortOid::from_oid(oid, 40).as_str(), alloc);
-            packed.0.push(' ', alloc);
-            packed.0.push_str(r.name.as_str(), alloc);
-            packed.0.push('\n', alloc);
+            packed.0.push_str(crate::ShortOid::from_oid(oid, 40).as_str());
+            packed.0.push(' ');
+            packed.0.push_str(r.name.as_str());
+            packed.0.push('\n');
             if let Some(peeled) = r.peeled {
-                packed.0.push('^', alloc);
-                packed.0.push_str(crate::ShortOid::from_oid(peeled, 40).as_str(), alloc);
-                packed.0.push('\n', alloc);
+                packed.0.push('^');
+                packed.0.push_str(crate::ShortOid::from_oid(peeled, 40).as_str());
+                packed.0.push('\n');
             }
         } else {
             return Err(GitError { file: GitFile::Ref, at: 0, kind: ErrorKind::Missing });

@@ -254,7 +254,7 @@ impl<'a, 's> TypeDescArena<'a, 's> {
         if id == u32::MAX {
             return DescId(u32::MAX);
         }
-        { self.nodes.push(node, self.alloc); }
+        { self.nodes.push(node); }
         DescId(id)
     }
 
@@ -288,7 +288,7 @@ impl<'a, 's> TypeDescArena<'a, 's> {
         let (Ok(start), Ok(len)) = (u32::try_from(self.children.len()), u32::try_from(elems.len())) else {
             return DescId(u32::MAX);
         };
-        self.children.extend_from_slice(elems, self.alloc);
+        self.children.extend_from_slice(elems);
         self.push_node(TypeDescNode::Tuple { start, len })
     }
 
@@ -297,7 +297,7 @@ impl<'a, 's> TypeDescArena<'a, 's> {
         let (Ok(start), Ok(len)) = (u32::try_from(self.fields.len()), u32::try_from(fields.len())) else {
             return DescId(u32::MAX);
         };
-        self.fields.extend_from_slice(fields, self.alloc);
+        self.fields.extend_from_slice(fields);
         self.push_node(TypeDescNode::Record { start, len })
     }
 
@@ -306,7 +306,7 @@ impl<'a, 's> TypeDescArena<'a, 's> {
         let (Ok(start), Ok(len)) = (u32::try_from(self.children.len()), u32::try_from(members.len())) else {
             return DescId(u32::MAX);
         };
-        self.children.extend_from_slice(members, self.alloc);
+        self.children.extend_from_slice(members);
         self.push_node(TypeDescNode::Union { start, len })
     }
 
@@ -325,7 +325,7 @@ impl<'a, 's> TypeDescArena<'a, 's> {
         let (Ok(start), Ok(len)) = (u32::try_from(self.const_members.len()), u32::try_from(members.len())) else {
             return DescId(u32::MAX);
         };
-        self.const_members.extend_from_slice(members, self.alloc);
+        self.const_members.extend_from_slice(members);
         self.push_node(TypeDescNode::ConstSetPat { base, structural_eq, start, len })
     }
 
@@ -376,8 +376,8 @@ impl<'a, 's> TypeDescArena<'a, 's> {
         };
         let results = &mut work.results;
         let stack = &mut work.stack;
-        results.resize(self.nodes.len(), None, scratch);
-        stack.push((root, false), scratch);
+        results.resize(self.nodes.len(), None);
+        stack.push((root, false));
         let mut visits = 0usize;
 
         while let Some((id, ready)) = stack.pop() {
@@ -404,7 +404,7 @@ impl<'a, 's> TypeDescArena<'a, 's> {
                 if children >= MAX_DESC_NODES - visits - stack.len() {
                     return Err(TypeDescError::NodeLimitExceeded);
                 }
-                { stack.push((id, true), scratch); }
+                { stack.push((id, true)); }
                 match node {
                     TypeDescNode::Of(_) => {}
                     TypeDescNode::FieldByName { base, .. }
@@ -413,16 +413,16 @@ impl<'a, 's> TypeDescArena<'a, 's> {
                     | TypeDescNode::Slice(base)
                     | TypeDescNode::IntPat { base, .. }
                     | TypeDescNode::ConstSetPat { base, .. } => {
-                        { stack.push((base, false), scratch); }
+                        { stack.push((base, false)); }
                     }
                     TypeDescNode::Tuple { start, len } | TypeDescNode::Union { start, len } => {
                         for &c in self.child_slice(start, len, id)? {
-                            { stack.push((c, false), scratch); }
+                            { stack.push((c, false)); }
                         }
                     }
                     TypeDescNode::Record { start, len } => {
                         for f in self.field_slice(start, len, id)? {
-                            { stack.push((f.ty, false), scratch); }
+                            { stack.push((f.ty, false)); }
                         }
                     }
                 }
@@ -481,13 +481,13 @@ impl<'a, 's> TypeDescArena<'a, 's> {
                     let cs = self.child_slice(start, len, id)?;
                     let args = &mut work.args;
                     args.clear();
-                    args.reserve(cs.len(), scratch);
+                    args.reserve(cs.len());
                     for &c in cs {
                         let ty = c.resolved(results.as_slice())?;
                         if is_unsized(cx.tys.ty_kind(ty)) {
                             return Err(TypeDescError::BareUnsized(c));
                         }
-                        { args.push(ty.arg(), scratch); }
+                        { args.push(ty.arg()); }
                     }
                     let list = cx.tys.mk_list(args.as_slice());
                     cx.tys.tuple(list)
@@ -496,13 +496,13 @@ impl<'a, 's> TypeDescArena<'a, 's> {
                     let fs = self.field_slice(start, len, id)?;
                     let pairs = &mut work.pairs;
                     pairs.clear();
-                    pairs.reserve(fs.len(), scratch);
+                    pairs.reserve(fs.len());
                     for f in fs {
                         let ty = f.ty.resolved(results.as_slice())?;
                         if is_unsized(cx.tys.ty_kind(ty)) {
                             return Err(TypeDescError::BareUnsized(f.ty));
                         }
-                        { pairs.push((f.name, ty), scratch); }
+                        { pairs.push((f.name, ty)); }
                     }
                     let rec = RecordTy::from_fields(cx, pairs.as_slice(), scratch).map_err(TypeDescError::Record)?;
                     if id == root {
@@ -521,11 +521,11 @@ impl<'a, 's> TypeDescArena<'a, 's> {
                     let mut schema = bytes(bytes(seed, b"record-schema\xff"), &count.to_le_bytes());
                     let args = &mut work.args;
                     args.clear();
-                    args.reserve(rec.len(), scratch);
+                    args.reserve(rec.len());
                     for rf in rec.fields() {
                         let name = bytes(bytes(seed, b"name\xff"), rf.name.as_bytes());
                         schema = bytes(schema, &name.to_le_bytes());
-                        args.push(rf.ty.arg(), scratch);
+                        args.push(rf.ty.arg());
                     }
                     let list = cx.tys.mk_list(args.as_slice());
                     cx.tys.record(schema, list)
@@ -534,13 +534,13 @@ impl<'a, 's> TypeDescArena<'a, 's> {
                     let cs = self.child_slice(start, len, id)?;
                     let mems = &mut work.members;
                     mems.clear();
-                    mems.reserve(cs.len(), scratch);
+                    mems.reserve(cs.len());
                     for &c in cs {
                         let ty = c.resolved(results.as_slice())?;
                         if is_unsized(cx.tys.ty_kind(ty)) {
                             return Err(TypeDescError::BareUnsized(c));
                         }
-                        { mems.push(ty, scratch); }
+                        { mems.push(ty); }
                     }
                     let u = UnionTy::from_members(cx, mems.as_slice(), scratch).map_err(TypeDescError::Union)?;
                     if id == root {
@@ -671,7 +671,7 @@ impl<'a, 's> TypeDescArena<'a, 's> {
         )?;
         let mut out = GuardedVec::with_capacity_in(fields.len(), alloc);
         // The layout callback can unwind while spans are live.
-        let mut storage = crate::guarded::guard({ Vec::with_capacity(fields.len(), alloc) }, alloc);
+        let mut storage = crate::guarded::guard({ Vec::with_capacity(fields.len()) }, alloc);
         let spans = &mut storage.0;
         for f in fields.as_slice() {
             let layout = lookup_field_layout(f);
@@ -682,7 +682,7 @@ impl<'a, 's> TypeDescArena<'a, 's> {
             }
             if layout.size != 0 {
                 let end = layout.offset.checked_add(layout.size).ok_or(TypeDescError::InvalidNode(root))?;
-                spans.push((layout.offset, end), alloc);
+                spans.push((layout.offset, end));
             }
             out.push(HotReflectedField {
                 name: f.name,

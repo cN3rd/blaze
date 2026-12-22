@@ -1,6 +1,7 @@
 //! `SpawnAnswer`: what the sandbox gave back for one request, as a canonical record (READINESS.md
 //! 1a, S1; 1d's "outputs" row: files sorted by path, the read list sorted and once).
 
+use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::fmt;
 
@@ -305,11 +306,11 @@ impl SpawnAnswer {
                 2..=u8::MAX => return Err(Malformed::NotCanonical { field: "written" }),
             };
             let path = LinearGuard::new(
-                String::try_from_str(path, alloc).map_err(Malformed::Allocation)?,
+                Ok::<_, blaze_own::AllocFailure>(String::from(path)).map_err(Malformed::Allocation)?,
                 |text| text.drop_with(alloc),
             );
             let bytes = match bytes {
-                Some(data) => Some(Vec::try_from_slice(data, alloc).map_err(Malformed::Allocation)?),
+                Some(data) => Some(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(data)).map_err(Malformed::Allocation)?),
                 None => None,
             };
             Ok(Written { path: LinearGuard::dismiss(path), bytes })
@@ -319,9 +320,9 @@ impl SpawnAnswer {
             let kind = take.u8()?;
             let path = take.str("seen")?;
             match kind {
-                1 => Ok(Seen::Read { digest: take.id()?, path: String::try_from_str(path, alloc).map_err(Malformed::Allocation)? }),
-                2 => Ok(Seen::Miss { path: String::try_from_str(path, alloc).map_err(Malformed::Allocation)? }),
-                3 => Ok(Seen::List { digest: take.id()?, path: String::try_from_str(path, alloc).map_err(Malformed::Allocation)? }),
+                1 => Ok(Seen::Read { digest: take.id()?, path: Ok::<_, blaze_own::AllocFailure>(String::from(path)).map_err(Malformed::Allocation)? }),
+                2 => Ok(Seen::Miss { path: Ok::<_, blaze_own::AllocFailure>(String::from(path)).map_err(Malformed::Allocation)? }),
+                3 => Ok(Seen::List { digest: take.id()?, path: Ok::<_, blaze_own::AllocFailure>(String::from(path)).map_err(Malformed::Allocation)? }),
                 0 | 4..=u8::MAX => Err(Malformed::NotCanonical { field: "seen" }),
             }
         },

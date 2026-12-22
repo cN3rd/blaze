@@ -5,6 +5,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use core::{fmt, str};
 
 use blaze_own::{AllocFailure, DropWith, SharedAlloc, cap, replace_linear};
@@ -496,7 +497,7 @@ impl<'b, 'a> Strings<'b, 'a> {
             return Err(QpackError::SectionTooLarge);
         };
         { let alloc = self.section.grant.local();
-            self.section.decoded.try_push_str(text, alloc).map_err(QpackError::Allocation)?;
+            Ok::<_, blaze_own::AllocFailure>(self.section.decoded.push_str(text)).map_err(QpackError::Allocation)?;
         }
         let Ok(end) = u16::try_from(self.section.decoded.len()) else {
             return Err(QpackError::SectionTooLarge);

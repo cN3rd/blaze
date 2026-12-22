@@ -1,5 +1,6 @@
 //! Keeps canonical buffers paired with their teardown capability behind ordinary Rust APIs.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, AllocFailure, DropWith};
 use core::fmt;
@@ -66,13 +67,13 @@ impl<'a, T> GuardedVec<'a, T> {
 
     #[inline]
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
-        let vec = { Vec::<T>::with_capacity(capacity, alloc) };
+        let vec = { Vec::<T>::with_capacity(capacity) };
         Self(vec, alloc)
     }
 
     #[inline]
     pub(crate) fn try_with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        let vec = { Vec::<T>::try_with_capacity(capacity, alloc) }?;
+        let vec = { Ok::<_, blaze_own::AllocFailure>(Vec::<T>::with_capacity(capacity)) }?;
         Ok(Self(vec, alloc))
     }
 
@@ -98,7 +99,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
     #[inline]
     pub fn push(&mut self, value: T) {
-        { let alloc = self.1; self.0.push(value, alloc) }
+        { let alloc = self.1; self.0.push(value) }
     }
 
     #[inline]
@@ -111,7 +112,7 @@ impl<'a, T> GuardedVec<'a, T> {
     where
         T: Clone,
     {
-        { let alloc = self.1; self.0.resize(len, value, alloc) }
+        { let alloc = self.1; self.0.resize(len, value) }
     }
 
     #[inline]

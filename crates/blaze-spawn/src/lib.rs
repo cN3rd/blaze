@@ -160,7 +160,7 @@ pub(crate) fn append_record(
 // The proc-macro record cache supplies its own output buffer.
 impl RecordBytes for (&mut Vec<u8>, Alloc<'_>) {
     fn append_bytes(&mut self, bytes: &[u8]) {
-        { let alloc = self.1; self.0.extend_from_slice(bytes, alloc) }
+        { let alloc = self.1; self.0.extend_from_slice(bytes) }
     }
 }
 
@@ -334,8 +334,8 @@ impl<'b> Take<'b> {
         for _ in 0..self.count()? {
             // Acquire a slot before the decoder hands us an owned linear value.
             // The callback cannot touch this vector, so push cannot grow it.
-            items.try_reserve(1, alloc).map_err(Malformed::Allocation)?;
-            items.push(item(self)?, alloc);
+            items.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(Malformed::Allocation)?;
+            items.push(item(self)?);
         }
         Ok(())
     }

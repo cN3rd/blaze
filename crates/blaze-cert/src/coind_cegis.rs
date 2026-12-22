@@ -15,6 +15,7 @@
 //! Everything here is `#![no_std]`, `#![forbid(unsafe_code)]`, sans-IO, and explicitly allocated
 //! via [`Alloc`].
 
+use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write};
 
 use blaze_int::{Int, idx, len32};
@@ -78,18 +79,18 @@ fn format_machine_spec_bytes<'a>(
     alloc: Alloc<'a>,
 ) -> Guarded<'a, String> {
     let mut out = guard(String::new(), alloc);
-    out.get_mut().push_str("coind:", alloc);
-    out.get_mut().push_str(name, alloc);
+    out.get_mut().push_str("coind:");
+    out.get_mut().push_str(name);
     for (prefix, widths) in [("|state:[", state_widths), ("|event:[", event_widths)] {
-        out.get_mut().push_str(prefix, alloc);
+        out.get_mut().push_str(prefix);
         for (i, &(field, width)) in widths.iter().enumerate() {
             if i > 0 {
-                out.get_mut().push(',', alloc);
+                out.get_mut().push(',');
             }
             let part = format_scratch(alloc, format_args!("{field}:u{width}"));
-            out.get_mut().push_str(part.as_str(), alloc);
+            out.get_mut().push_str(part.as_str());
         }
-        out.get_mut().push(']', alloc);
+        out.get_mut().push(']');
     }
     out
 }
@@ -101,7 +102,7 @@ fn add_named_vars<'a>(
     alloc: Alloc<'a>,
 ) -> Guarded<'a, Vec<BvId>> {
     {
-        let mut out = guard(Vec::with_capacity(widths.len().min(1024), alloc), alloc);
+        let mut out = guard(Vec::with_capacity(widths.len().min(1024)), alloc);
         append_named_vars(b, prefix, widths, out.get_mut(), alloc);
         out
     }
@@ -120,11 +121,11 @@ fn append_named_vars(
             field
         } else {
             full.get_mut().clear();
-            full.get_mut().push_str(prefix, alloc);
-            full.get_mut().push_str(field, alloc);
+            full.get_mut().push_str(prefix);
+            full.get_mut().push_str(field);
             full.as_str()
         };
-        out.push(b.add_bv_var(name, width), alloc);
+        out.push(b.add_bv_var(name, width));
     }
 }
 
@@ -147,12 +148,12 @@ fn extract_ce_param_values<'a>(
     params: &[(&str, u8)],
     alloc: Alloc<'a>,
 ) -> Option<Guarded<'a, Vec<u64>>> {
-    let mut vals = { guard(Vec::with_capacity(params.len().min(1024), alloc), alloc) };
+    let mut vals = { guard(Vec::with_capacity(params.len().min(1024)), alloc) };
     for (pos, &(name, width)) in params.iter().enumerate() {
         let value = lookup_bv(ce, name)
             .or_else(|| ce.bv_values.as_slice().get(pos).map(|entry| entry.2))?
             & width_mask(width);
-        vals.get_mut().push(value, alloc);
+        vals.get_mut().push(value);
     }
     Some(vals)
 }
@@ -763,7 +764,7 @@ pub fn prove_coinductive_k_induction<'a, S: TransitionSystem>(
     let missing_frame = || KIndVerdict::Refused {
         reason: format_scratch(alloc, format_args!("k-induction `{sys_name}` missing state frame")),
     };
-    let mut base_certs = { guard(Vec::with_capacity(idx(max_k), alloc), alloc) };
+    let mut base_certs = { guard(Vec::with_capacity(idx(max_k)), alloc) };
     let mut k: u32 = 1;
     while k <= max_k {
         let base_depth = k - 1;
@@ -792,7 +793,7 @@ pub fn prove_coinductive_k_induction<'a, S: TransitionSystem>(
 
         match prove_bv(&base_b, opts, alloc) {
             BvVerdict::Proved(cert) => {
-                base_certs.get_mut().push(cert, alloc);
+                base_certs.get_mut().push(cert);
             }
             BvVerdict::Refuted(counterexample) => {
                 return KIndVerdict::ReachableViolation {
@@ -852,10 +853,10 @@ pub fn prove_coinductive_k_induction<'a, S: TransitionSystem>(
                     format_scratch(alloc, format_args!("coind_k_induction:{sys_name}:k={k}"));
                 let manifest = EffectManifest::pure_total();
                 let envelope = {
-                    let mut bases = guard(Vec::with_capacity(k_usize, alloc), alloc);
+                    let mut bases = guard(Vec::with_capacity(k_usize), alloc);
                     for (depth, cert) in (0..k).zip(base_certs.as_slice()) {
                         let (cnf, lrat) = cert_cnf_lrat(cert);
-                        bases.get_mut().push((depth, cnf, lrat), alloc);
+                        bases.get_mut().push((depth, cnf, lrat));
                     }
                     seal_k_induction_lrat(
                         sys_name,
@@ -1535,7 +1536,7 @@ fn copy_reachable_node(
     }
     let mapped = remap_children(*pool.get(pos)?, pool, remap, out, depth.checked_sub(1)?, alloc)?;
     let Ok(new_id) = len32(out.len()) else { return None };
-    out.push(mapped, alloc);
+    out.push(mapped);
     *remap.get_mut(pos)? = new_id;
     Some(new_id)
 }
@@ -1546,12 +1547,12 @@ fn extract_minimal_program<'a>(
     width: u8,
     alloc: Alloc<'a>,
 ) -> Option<SynthProgram<'a>> {
-    let mut remap = guard(Vec::from_elem(u32::MAX, pool.len(), alloc), alloc);
+    let mut remap = guard(Vec::from_iter(core::iter::repeat_n(u32::MAX, pool.len())), alloc);
     let mut nodes = guard(Vec::new(), alloc);
     // Enumeration builds at most two edges from the candidate to a leaf.
     let root_expr = remap_children(candidate, pool, remap.get_mut().as_mut_slice(), nodes.get_mut(), 2, alloc)?;
     let Ok(root) = len32(nodes.len()) else { return None };
-    nodes.get_mut().push(root_expr, alloc);
+    nodes.get_mut().push(root_expr);
     Some(SynthProgram { nodes, root, width })
 }
 
@@ -1577,10 +1578,10 @@ impl<'a> ObsEquivPool<'a> {
     fn new_in(stride: usize, alloc: Alloc<'a>) -> Self {
         let cap = 2048usize;
         Self {
-            nodes: guard(Vec::with_capacity(512, alloc), alloc),
-            sig_data: guard(Vec::with_capacity(512 * stride.min(128), alloc), alloc),
+            nodes: guard(Vec::with_capacity(512), alloc),
+            sig_data: guard(Vec::with_capacity(512 * stride.min(128)), alloc),
             stride,
-            buckets: guard(Vec::from_elem(0u32, cap, alloc), alloc),
+            buckets: guard(Vec::from_iter(core::iter::repeat_n(0u32, cap)), alloc),
         }
     }
 
@@ -1592,7 +1593,7 @@ impl<'a> ObsEquivPool<'a> {
     fn grow_buckets(&mut self, alloc: Alloc<'a>) -> Option<()> {
         let new_cap = self.buckets.len().checked_mul(2)?;
         let mask = new_cap.checked_sub(1)?;
-        let mut next = { guard(Vec::from_elem(0u32, new_cap, alloc), alloc) };
+        let mut next = { guard(Vec::from_iter(core::iter::repeat_n(0u32, new_cap)), alloc) };
         for i in 0..self.nodes.len() {
             let h = hash_signature(self.sig_slice(i)?);
             let mut slot = h.truncate_to::<usize>() & mask;
@@ -1612,7 +1613,7 @@ impl<'a> ObsEquivPool<'a> {
             return None;
         }
         if self.stride == 0 {
-            self.nodes.get_mut().push(expr, alloc);
+            self.nodes.get_mut().push(expr);
             return Some(true);
         }
         let count = self.nodes.len().checked_add(1)?;
@@ -1627,8 +1628,8 @@ impl<'a> ObsEquivPool<'a> {
             if entry == 0 {
                 let Ok(id) = len32(count) else { return None };
                 *self.buckets.get_mut().as_mut_slice().get_mut(slot)? = id;
-                self.nodes.get_mut().push(expr, alloc);
-                self.sig_data.get_mut().extend_from_slice(outs, alloc);
+                self.nodes.get_mut().push(expr);
+                self.sig_data.get_mut().extend_from_slice(outs);
                 return Some(true);
             }
             if self.sig_slice(idx(entry - 1))? == outs {
@@ -1655,25 +1656,25 @@ fn eval_expr_across_corpus(
         SynthExpr::Var(p) => {
             for row in corpus.chunks_exact(num_params.max(1)) {
                 let value = *row.get(idx(p))?;
-                scratch_outs.push(value & mask, alloc);
+                scratch_outs.push(value & mask);
             }
         }
         SynthExpr::Const(c) => {
             let masked = c & mask;
             for _ in 0..corpus_len {
-                scratch_outs.push(masked, alloc);
+                scratch_outs.push(masked);
             }
         }
         SynthExpr::Un(op, a) => {
             for &value in pool.sig_slice(idx(a))? {
-                scratch_outs.push(eval_un_bv(op, value, width), alloc);
+                scratch_outs.push(eval_un_bv(op, value, width));
             }
         }
         SynthExpr::Bin(op, a, c) => {
             let sa = pool.sig_slice(idx(a))?;
             let sc = pool.sig_slice(idx(c))?;
             for (&left, &right) in sa.iter().zip(sc) {
-                scratch_outs.push(eval_bin_bv::<false>(op, left, right, width), alloc);
+                scratch_outs.push(eval_bin_bv::<false>(op, left, right, width));
             }
         }
         SynthExpr::Ite { cmp, lhs, rhs, then_e, else_e } => {
@@ -1682,7 +1683,7 @@ fn eval_expr_across_corpus(
             let st = pool.sig_slice(idx(then_e))?;
             let se = pool.sig_slice(idx(else_e))?;
             for ((&left, &right), (&t, &e)) in sl.iter().zip(sr).zip(st.iter().zip(se)) {
-                scratch_outs.push(if eval_cmp_bv(cmp, left, right, width) { t } else { e }, alloc);
+                scratch_outs.push(if eval_cmp_bv(cmp, left, right, width) { t } else { e });
             }
         }
     }
@@ -1770,7 +1771,7 @@ fn seed_initial_corpus<'a>(
         if eval_b.eval_pred(req_pred, eval_env, &[])
             && !corpus_contains(corpus.as_slice(), num_params, corpus_len, row)
         {
-            corpus.get_mut().extend_from_slice(row, alloc);
+            corpus.get_mut().extend_from_slice(row);
             corpus_len += 1;
         }
     }
@@ -1823,7 +1824,7 @@ fn enumerate_candidate_for_corpus<'a>(
     let num_params = params.len();
     let mut pool = ObsEquivPool::new_in(corpus_len, alloc);
     let mut scratch_storage = {
-        guard(Vec::with_capacity(corpus_len.min(4096), alloc), alloc)
+        guard(Vec::with_capacity(corpus_len.min(4096)), alloc)
     };
     let scratch_outs = scratch_storage.get_mut();
     let mut checked: u32 = 0;
@@ -2050,14 +2051,14 @@ pub fn synthesize_verified_impl<'a, S: SynthSpec>(
     }
 
     let mut eval_storage = {
-        guard(Vec::from_elem(0u64, num_params + 1, alloc), alloc)
+        guard(Vec::from_iter(core::iter::repeat_n(0u64, num_params + 1)), alloc)
     };
     let eval_env = eval_storage.get_mut().as_mut_slice();
     let (mut corpus, mut corpus_len) =
         seed_initial_corpus(&eval_b, eval_req, params, eval_env, alloc);
 
     let param_names = {
-        let mut names = guard(Vec::with_capacity(num_params.min(1024), alloc), alloc);
+        let mut names = guard(Vec::with_capacity(num_params.min(1024)), alloc);
         names.get_mut().extend_from_iter(params.iter().map(|&(name, _)| name), alloc);
         names
     };
@@ -2156,7 +2157,7 @@ pub fn synthesize_verified_impl<'a, S: SynthSpec>(
                     };
                 }
                 {
-                    corpus.get_mut().extend_from_slice(ce_inputs.as_slice(), alloc);
+                    corpus.get_mut().extend_from_slice(ce_inputs.as_slice());
                 }
                 corpus_len += 1;
             }
@@ -2275,10 +2276,10 @@ impl SynthSpec for XorSwapCancelU16Spec {
 /// its independently verified LRAT certificate and Rule-74 [`VerifiedArtifact`].
 pub fn run_builtin_cegis_demos<'a>(alloc: Alloc<'a>) -> Guarded<'a, Vec<SynthVerdict<'a>>> {
     let opts = CegisOpts::default_fast();
-    let mut out = guard(Vec::with_capacity(3, alloc), alloc);
-    out.get_mut().push(synthesize_verified_impl(&MaxU8Spec, opts, alloc), alloc);
-    out.get_mut().push(synthesize_verified_impl(&DoubleU16Spec, opts, alloc), alloc);
-    out.get_mut().push(synthesize_verified_impl(&XorSwapCancelU16Spec, opts, alloc), alloc);
+    let mut out = guard(Vec::with_capacity(3), alloc);
+    out.get_mut().push(synthesize_verified_impl(&MaxU8Spec, opts, alloc));
+    out.get_mut().push(synthesize_verified_impl(&DoubleU16Spec, opts, alloc));
+    out.get_mut().push(synthesize_verified_impl(&XorSwapCancelU16Spec, opts, alloc));
     out
 }
 
@@ -2686,7 +2687,7 @@ impl<'f, 's, 'a> DynamicBvSpec<'f, 's, 'a> {
                 }
             }
         }
-        let mut params = guard(Vec::with_capacity(spec_fn.params.len().min(1024), alloc), alloc);
+        let mut params = guard(Vec::with_capacity(spec_fn.params.len().min(1024)), alloc);
         for param in spec_fn.params.as_slice() {
             let Some(w) = param.ty.bit_width() else {
                 return Err(format_scratch(alloc, format_args!(
@@ -2703,7 +2704,7 @@ impl<'f, 's, 'a> DynamicBvSpec<'f, 's, 'a> {
                     param.name
                 )));
             }
-            params.get_mut().push((param.name, w), alloc);
+            params.get_mut().push((param.name, w));
         }
 
         // Check the actual conjunctions too. Individual clauses can fit even

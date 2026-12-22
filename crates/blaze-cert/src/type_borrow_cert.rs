@@ -28,6 +28,7 @@
 //! Machine-checked invariants mirror `lean/BlazeLir/TypeBorrowCert.lean` (zero external deps).
 //! Pure `#![no_std]`, `#![forbid(unsafe_code)]`, sans-IO.
 
+use core::str::FromStr;
 use core::fmt;
 
 use blaze_int::Int;
@@ -380,7 +381,7 @@ impl TypeBorrowCert {
             Self {
                 magic: TYPE_BORROW_CERT_MAGIC,
                 version: TYPE_BORROW_CERT_VERSION,
-                function_name: String::from_str(function_name, alloc),
+                function_name: String::from(function_name),
                 body_blake3,
                 regions: Vec::new(),
                 locals: Vec::new(),
@@ -390,10 +391,10 @@ impl TypeBorrowCert {
             },
             |cert| cert.drop_with(alloc),
         );
-        cert.regions.extend_from_slice(regions, alloc);
-        cert.locals.extend_from_slice(locals, alloc);
-        cert.steps.extend_from_slice(steps, alloc);
-        cert.alias_edges.extend_from_slice(alias_edges, alloc);
+        cert.regions.extend_from_slice(regions);
+        cert.locals.extend_from_slice(locals);
+        cert.steps.extend_from_slice(steps);
+        cert.alias_edges.extend_from_slice(alias_edges);
         cert.blake3_digest = compute_type_borrow_cert_digest(&cert);
         LinearGuard::dismiss(cert)
     }

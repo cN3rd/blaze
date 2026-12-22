@@ -8,6 +8,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_git_fetch::Oid;
 use blaze_own::{Alloc, cap::Vec};
 
@@ -257,7 +258,7 @@ impl<'b> CommitGraphLayer<'b> {
         let mut children = Scratch::with_capacity(crate::index32(self.layout.count).min(self.bytes.len() / 56), alloc);
         let malformed = || err(self.layout.cdat_off, ErrorKind::Malformed);
         for _ in 0..self.layout.count {
-            children.push(0usize, alloc);
+            children.push(0usize);
         }
         let mut status = Ok(());
         for local in 0..self.layout.count {
@@ -275,7 +276,7 @@ impl<'b> CommitGraphLayer<'b> {
         let mut tips = Scratch::new(alloc);
         for local in 0..self.layout.count {
             if *children.get(crate::index32(local)).ok_or_else(malformed)? == 0 {
-                tips.push(local, alloc);
+                tips.push(local);
             }
         }
         let mut remaining = self.layout.count;
@@ -424,11 +425,11 @@ impl<'a> OwnedCommitGraph<'a> {
         let total = {
             let mut slices = Scratch::with_capacity(raw.len(), alloc);
             for bytes in raw.iter() {
-                slices.push(bytes.as_slice(), alloc);
+                slices.push(bytes.as_slice());
             }
             let graph = CommitGraph::from_layers(&slices, alloc)?;
             for layer in graph.layers.0.iter() {
-                layouts.push(layer.layout, alloc);
+                layouts.push(layer.layout);
             }
             graph.total
         };
@@ -438,9 +439,9 @@ impl<'a> OwnedCommitGraph<'a> {
     pub(crate) fn view(&self) -> CommitGraph<'_, 'a> {
         let alloc = self.raw.alloc();
         {
-            let mut layers = guard(Vec::with_capacity(self.raw.len(), alloc), alloc);
+            let mut layers = guard(Vec::with_capacity(self.raw.len()), alloc);
             for (bytes, &layout) in self.raw.iter().zip(self.layouts.iter()) {
-                layers.0.push(CommitGraphLayer { bytes: bytes.as_slice(), layout }, alloc);
+                layers.0.push(CommitGraphLayer { bytes: bytes.as_slice(), layout });
             }
             CommitGraph { layers, total: self.total }
         }
@@ -460,7 +461,7 @@ impl<'b, 'a> CommitGraph<'b, 'a> {
             if raw_layers.len() > MAX_LAYERS {
                 return Err(err(7, ErrorKind::Malformed));
             }
-            let mut layers = guard(Vec::<CommitGraphLayer<'b>>::with_capacity(raw_layers.len(), alloc), alloc);
+            let mut layers = guard(Vec::<CommitGraphLayer<'b>>::with_capacity(raw_layers.len()), alloc);
             let mut total = 0u32;
             let mut remaining = MAX_GRAPH_BYTES;
             for (i, &raw) in raw_layers.iter().enumerate() {
@@ -488,7 +489,7 @@ impl<'b, 'a> CommitGraph<'b, 'a> {
                 total = total
                     .checked_add(layer.len())
                     .ok_or_else(|| err(0, ErrorKind::Malformed))?;
-                layers.0.push(layer, alloc);
+                layers.0.push(layer);
             }
             Ok(CommitGraph { layers, total })
         }
@@ -569,7 +570,7 @@ pub fn parse_graph_chain<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<Guarded<'
         if out.0.contains(&oid) {
             return Err(err(0, ErrorKind::Malformed));
         }
-        out.0.push(oid, alloc);
+        out.0.push(oid);
     }
     Ok(out)
 }

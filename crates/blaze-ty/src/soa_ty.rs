@@ -17,6 +17,7 @@
 //!    `word_col` as conflicting while permitting disjoint `Direct` columns, `bool`s in distinct
 //!    `word_col`s, and arbitrary concurrent immutable reads.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cmp::Ordering;
 use core::fmt;
@@ -539,7 +540,7 @@ impl<A: Allocator + Copy> SoaLayoutPlan<A> {
         };
         let handle = plan.alloc.handle();
         // 1. Validate descriptors & detect duplicate field_ids without recursion or stops.
-        plan.by_id.try_reserve_exact(fields.len(), handle).map_err(SoaLayoutError::allocation)?;
+        plan.by_id.try_reserve_exact(fields.len()).map_err(blaze_own::AllocFailure::from).map_err(SoaLayoutError::allocation)?;
         for (i, fi) in fields.iter().enumerate() {
             if fi.bits_per_elem > 7 || (fi.bits_per_elem > 0 && fi.is_bool) {
                 return Err(SoaLayoutError::InvalidSubByteBits {
@@ -658,7 +659,7 @@ impl<A: Allocator + Copy> SoaLayoutPlan<A> {
         pending.as_mut_slice().sort_unstable_by(PendingCol::cmp_layout);
 
         // 4. Finalize physical columns, prefix byte sums, and slab alignment.
-        plan.physical_cols.try_reserve_exact(pending.len(), handle)
+        plan.physical_cols.try_reserve_exact(pending.len()).map_err(blaze_own::AllocFailure::from)
             .map_err(SoaLayoutError::allocation)?;
 
         for (idx, col) in pending.as_slice().iter().enumerate() {
@@ -682,7 +683,7 @@ impl<A: Allocator + Copy> SoaLayoutPlan<A> {
 
         // 5. Build logical `ColumnPlace` table in declaration order pointing into final `col_idx`s.
         {
-            plan.places.try_reserve_exact(fields.len(), handle).map_err(SoaLayoutError::allocation)?;
+            plan.places.try_reserve_exact(fields.len()).map_err(blaze_own::AllocFailure::from).map_err(SoaLayoutError::allocation)?;
         }
 
         // cmp_layout ignores element size and orders columns by (alignment, kind, id).

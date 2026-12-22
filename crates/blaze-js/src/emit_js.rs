@@ -15,6 +15,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, LinearGuard};
 use blaze_text::{Put, Writes};
@@ -81,7 +83,7 @@ impl<'a, 'src> FnCtx<'a, 'src> {
         let id = self.temp_counter;
         self.temp_counter = self.temp_counter.saturating_add(1);
         let mut s = scoped(String::new(), alloc);
-        s.try_push_str(prefix, alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(s.push_str(prefix))?;
         TextSink::write(&mut s, alloc, |sink| { let _ = sink.int(id); })?;
         Ok(LinearGuard::dismiss(s))
     }
@@ -121,7 +123,7 @@ pub(crate) fn emit_js<'src>(
         if let Some(expr) = c.value_expr {
             emit_expr(&mut ctx, expr, &mut val_buf, &mut prelude, 0, 0, alloc)?;
         } else {
-            val_buf.try_push_str("undefined", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(val_buf.push_str("undefined"))?;
         }
         let mut writer = TextSink::new(&mut body, alloc);
         let mut sink = BoundedSink::new(&mut writer, limits.max_output_bytes);
@@ -246,29 +248,29 @@ fn emit_fn_decl<'src>(
     alloc: Alloc<'_>,
 ) -> Result<(), JsEmitError> {
     if f.is_pub {
-        out.try_push_str("export ", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("export "))?;
     }
     if f.is_async {
-        out.try_push_str("async ", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("async "))?;
     }
-    out.try_push_str("function ", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("function "))?;
     TextSink::write(out, alloc, |sink| write_js_ident(sink, f.name))?;
-    out.try_push_str("(", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("("))?;
     let mut first = true;
     for p in f.params.as_slice() {
         if !first {
-            out.try_push_str(", ", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
         }
         first = false;
         TextSink::write(out, alloc, |sink| write_js_ident(sink, p.name))?;
     }
     if !f.using_params.is_empty() {
         if !first {
-            out.try_push_str(", ", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
         }
-        out.try_push_str("env", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("env"))?;
     }
-    out.try_push_str(") {\n", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(") {\n"))?;
     emit_using_destructure(f, out, 1, alloc)?;
     if let Some(body) = f.body {
         let target = if f.ret_type.is_some() {
@@ -278,7 +280,7 @@ fn emit_fn_decl<'src>(
         };
         emit_block_contents(ctx, body, out, 1, target, 0, alloc)?;
     }
-    out.try_push_str("}\n\n", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n\n"))?;
     if out.len() > ctx.limits.max_output_bytes {
         return Err(JsEmitError::OutputLimitExceeded {
             limit: ctx.limits.max_output_bytes,
@@ -294,18 +296,18 @@ fn emit_worker_fetch<'src>(
     alloc: Alloc<'_>,
 ) -> Result<(), JsEmitError> {
     let req_name = f.params.first().map(|p| p.name).unwrap_or("req");
-    out.try_push_str("export default {\n  ", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("export default {\n  "))?;
     if f.is_async {
-        out.try_push_str("async ", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("async "))?;
     }
-    out.try_push_str("fetch(", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("fetch("))?;
     TextSink::write(out, alloc, |sink| write_js_ident(sink, req_name))?;
-    out.try_push_str(", env, ctx) {\n", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(", env, ctx) {\n"))?;
     emit_using_destructure(f, out, 2, alloc)?;
     if let Some(body) = f.body {
         emit_block_contents(ctx, body, out, 2, Target::Return, 0, alloc)?;
     }
-    out.try_push_str("  },\n};\n", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("  },\n};\n"))?;
     if out.len() > ctx.limits.max_output_bytes {
         return Err(JsEmitError::OutputLimitExceeded {
             limit: ctx.limits.max_output_bytes,
@@ -324,16 +326,16 @@ fn emit_using_destructure<'src>(
         return Ok(());
     }
     push_indent(out, indent, alloc)?;
-    out.try_push_str("const { ", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("const { "))?;
     let mut first = true;
     for u in f.using_params.as_slice() {
         if !first {
-            out.try_push_str(", ", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
         }
         first = false;
         TextSink::write(out, alloc, |sink| write_js_ident(sink, u.name))?;
     }
-    out.try_push_str(" } = env;\n", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(" } = env;\n"))?;
     Ok(())
 }
 
@@ -408,15 +410,15 @@ fn emit_block_contents<'src>(
                 if let Some(e) = val_expr {
                     emit_expr(ctx, e, &mut val_buf, &mut prelude, indent, depth + 1, alloc)?;
                 } else {
-                    val_buf.try_push_str("undefined", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(val_buf.push_str("undefined"))?;
                 }
-                out.try_push_str(prelude.as_str(), alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
                 push_indent(out, indent, alloc)?;
-                out.try_push_str("const ", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("const "))?;
                 TextSink::write(out, alloc, |sink| write_js_ident(sink, ctx.cst.trimmed_text(name_node)))?;
-                out.try_push_str(" = ", alloc)?;
-                out.try_push_str(val_buf.as_str(), alloc)?;
-                out.try_push_str(";\n", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(" = "))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(val_buf.as_str()))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
             }
         } else if is_expr_node(kind) {
             emit_expr_into_target(ctx, item, out, indent, Target::Discard, depth + 1, alloc)?;
@@ -468,30 +470,30 @@ fn emit_let_stmt<'src>(
         let mut prelude = scoped(String::new(), alloc);
         let mut init_buf = scoped(String::new(), alloc);
         emit_expr(ctx, init_expr, &mut init_buf, &mut prelude, indent, depth + 1, alloc)?;
-        out.try_push_str(prelude.as_str(), alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
 
         let tmp = scoped(ctx.next_temp("__letelse_", alloc)?, alloc);
         push_indent(out, indent, alloc)?;
-        out.try_push_str("const ", alloc)?;
-        out.try_push_str(tmp.as_str(), alloc)?;
-        out.try_push_str(" = ", alloc)?;
-        out.try_push_str(init_buf.as_str(), alloc)?;
-        out.try_push_str(";\n", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("const "))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(" = "))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(init_buf.as_str()))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
 
         let mut cond = scoped(String::new(), alloc);
         let mut binds = scoped(String::new(), alloc);
         emit_pattern_match_check(ctx, pat_node, tmp.as_str(), &mut cond, &mut binds, indent, alloc)?;
 
         push_indent(out, indent, alloc)?;
-        out.try_push_str("if (!(", alloc)?;
-        out.try_push_str(cond.as_str(), alloc)?;
-        out.try_push_str(")) {\n", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("if (!("))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(cond.as_str()))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(")) {\n"))?;
         if let Some(else_blk) = ctx.cst.child_of_kind(else_node, SyntaxKind::BLOCK_EXPR) {
             emit_block_contents(ctx, else_blk, out, indent + 1, Target::Discard, depth + 1, alloc)?;
         }
         push_indent(out, indent, alloc)?;
-        out.try_push_str("}\n", alloc)?;
-        out.try_push_str(binds.as_str(), alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(binds.as_str()))?;
         return Ok(());
     }
 
@@ -506,9 +508,9 @@ fn emit_let_stmt<'src>(
                 let mut js_name = scoped(String::new(), alloc);
                 TextSink::write(&mut js_name, alloc, |sink| write_js_ident(sink, ident))?;
                 push_indent(out, indent, alloc)?;
-                out.try_push_str("let ", alloc)?;
-                out.try_push_str(js_name.as_str(), alloc)?;
-                out.try_push_str(";\n", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("let "))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(js_name.as_str()))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
                 emit_expr_into_target(
                     ctx,
                     init_expr,
@@ -530,23 +532,23 @@ fn emit_let_stmt<'src>(
         emit_expr(ctx, init_expr, &mut init_buf, &mut prelude, indent, depth + 1, alloc)?;
     }
 
-    out.try_push_str(prelude.as_str(), alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
     push_indent(out, indent, alloc)?;
     if ctx.cst.kind(pat_node) == SyntaxKind::WILDCARD_PAT {
         if !init_buf.is_empty() {
-            out.try_push_str(init_buf.as_str(), alloc)?;
-            out.try_push_str(";\n", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(init_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
         }
         return Ok(());
     }
 
-    out.try_push_str(if is_mut || init.is_none() { "let " } else { "const " }, alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(if is_mut || init.is_none() { "let " } else { "const " }))?;
     emit_binding_pattern(ctx.cst, pat_node, out, alloc)?;
     if !init_buf.is_empty() {
-        out.try_push_str(" = ", alloc)?;
-        out.try_push_str(init_buf.as_str(), alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(" = "))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(init_buf.as_str()))?;
     }
-    out.try_push_str(";\n", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
     Ok(())
 }
 
@@ -587,14 +589,14 @@ fn emit_expr_into_target<'src>(
             let mut prelude = scoped(String::new(), alloc);
             let mut buf = scoped(String::new(), alloc);
             emit_expr(ctx, e, &mut buf, &mut prelude, indent, depth + 1, alloc)?;
-            out.try_push_str(prelude.as_str(), alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
             push_indent(out, indent, alloc)?;
-            out.try_push_str("return ", alloc)?;
-            out.try_push_str(buf.as_str(), alloc)?;
-            out.try_push_str(";\n", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("return "))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
         } else {
             push_indent(out, indent, alloc)?;
-            out.try_push_str("return;\n", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("return;\n"))?;
         }
         return Ok(());
     } else if kind == SyntaxKind::FOR_EXPR {
@@ -605,44 +607,44 @@ fn emit_expr_into_target<'src>(
         return Ok(());
     } else if kind == SyntaxKind::LOOP_EXPR {
         push_indent(out, indent, alloc)?;
-        out.try_push_str("while (true) {\n", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("while (true) {\n"))?;
         if let Some(blk) = ctx.cst.child_of_kind(expr, SyntaxKind::BLOCK_EXPR) {
             emit_block_contents(ctx, blk, out, indent + 1, Target::Discard, depth + 1, alloc)?;
         }
         push_indent(out, indent, alloc)?;
-        out.try_push_str("}\n", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
         return Ok(());
     } else if kind == SyntaxKind::BREAK_EXPR {
         push_indent(out, indent, alloc)?;
-        out.try_push_str("break;\n", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("break;\n"))?;
         return Ok(());
     } else if kind == SyntaxKind::CONTINUE_EXPR {
         push_indent(out, indent, alloc)?;
-        out.try_push_str("continue;\n", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("continue;\n"))?;
         return Ok(());
     }
 
     let mut prelude = scoped(String::new(), alloc);
     let mut buf = scoped(String::new(), alloc);
     emit_expr(ctx, expr, &mut buf, &mut prelude, indent, depth + 1, alloc)?;
-    out.try_push_str(prelude.as_str(), alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
 
     push_indent(out, indent, alloc)?;
     match target {
         Target::Discard => {
-            out.try_push_str(buf.as_str(), alloc)?;
-            out.try_push_str(";\n", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
         }
         Target::Return => {
-            out.try_push_str("return ", alloc)?;
-            out.try_push_str(buf.as_str(), alloc)?;
-            out.try_push_str(";\n", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("return "))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
         }
         Target::Assign(var) => {
-            out.try_push_str(var, alloc)?;
-            out.try_push_str(" = ", alloc)?;
-            out.try_push_str(buf.as_str(), alloc)?;
-            out.try_push_str(";\n", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(var))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(" = "))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
         }
     }
     Ok(())
@@ -707,15 +709,15 @@ fn emit_if_stmt<'src>(
             let mut prelude = scoped(String::new(), alloc);
             let mut rhs_buf = scoped(String::new(), alloc);
             emit_expr(ctx, rhs_expr, &mut rhs_buf, &mut prelude, indent, depth + 1, alloc)?;
-            out.try_push_str(prelude.as_str(), alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
 
             let tmp = scoped(ctx.next_temp("__iflet_", alloc)?, alloc);
             push_indent(out, indent, alloc)?;
-            out.try_push_str("const ", alloc)?;
-            out.try_push_str(tmp.as_str(), alloc)?;
-            out.try_push_str(" = ", alloc)?;
-            out.try_push_str(rhs_buf.as_str(), alloc)?;
-            out.try_push_str(";\n", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("const "))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(" = "))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(rhs_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
 
             let mut check = scoped(String::new(), alloc);
             let mut binds = scoped(String::new(), alloc);
@@ -730,16 +732,16 @@ fn emit_if_stmt<'src>(
             )?;
 
             push_indent(out, indent, alloc)?;
-            out.try_push_str("if (", alloc)?;
-            out.try_push_str(check.as_str(), alloc)?;
-            out.try_push_str(") {\n", alloc)?;
-            out.try_push_str(binds.as_str(), alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("if ("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(check.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(") {\n"))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(binds.as_str()))?;
             if let Some(tb) = then_blk {
                 emit_block_contents(ctx, tb, out, indent + 1, target_copy(&target), depth + 1, alloc)?;
             }
             if let Some(eb) = else_branch {
                 push_indent(out, indent, alloc)?;
-                out.try_push_str("} else {\n", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("} else {\n"))?;
                 if ctx.cst.kind(eb) == SyntaxKind::IF_EXPR {
                     emit_if_stmt(ctx, eb, out, indent + 1, target, depth + 1, alloc)?;
                 } else {
@@ -747,7 +749,7 @@ fn emit_if_stmt<'src>(
                 }
             }
             push_indent(out, indent, alloc)?;
-            out.try_push_str("}\n", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
             return Ok(());
         }
     }
@@ -755,26 +757,26 @@ fn emit_if_stmt<'src>(
     let mut prelude = scoped(String::new(), alloc);
     let mut cond_buf = scoped(String::new(), alloc);
     emit_expr(ctx, cond, &mut cond_buf, &mut prelude, indent, depth + 1, alloc)?;
-    out.try_push_str(prelude.as_str(), alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
 
     push_indent(out, indent, alloc)?;
-    out.try_push_str("if (", alloc)?;
-    out.try_push_str(cond_buf.as_str(), alloc)?;
-    out.try_push_str(") {\n", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("if ("))?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(cond_buf.as_str()))?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(") {\n"))?;
     if let Some(tb) = then_blk {
         emit_block_contents(ctx, tb, out, indent + 1, target_copy(&target), depth + 1, alloc)?;
     }
     if let Some(eb) = else_branch {
         if ctx.cst.kind(eb) == SyntaxKind::IF_EXPR && !if_is_let(ctx.cst, eb) {
             push_indent(out, indent, alloc)?;
-            out.try_push_str("} else ", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("} else "))?;
             let mut else_if_buf = scoped(String::new(), alloc);
             emit_if_stmt(ctx, eb, &mut else_if_buf, indent, target, depth + 1, alloc)?;
-            out.try_push_str(else_if_buf.as_str().trim_start(), alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(else_if_buf.as_str().trim_start()))?;
             return Ok(());
         }
         push_indent(out, indent, alloc)?;
-        out.try_push_str("} else {\n", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("} else {\n"))?;
         if ctx.cst.kind(eb) == SyntaxKind::IF_EXPR {
             emit_if_stmt(ctx, eb, out, indent + 1, target, depth + 1, alloc)?;
         } else {
@@ -782,7 +784,7 @@ fn emit_if_stmt<'src>(
         }
     }
     push_indent(out, indent, alloc)?;
-    out.try_push_str("}\n", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
     Ok(())
 }
 
@@ -834,15 +836,15 @@ fn emit_match_stmt<'src>(
     let mut prelude = scoped(String::new(), alloc);
     let mut scrut_buf = scoped(String::new(), alloc);
     emit_expr(ctx, scrut_expr, &mut scrut_buf, &mut prelude, indent, depth + 1, alloc)?;
-    out.try_push_str(prelude.as_str(), alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
 
     let tmp = scoped(ctx.next_temp("__match_", alloc)?, alloc);
     push_indent(out, indent, alloc)?;
-    out.try_push_str("const ", alloc)?;
-    out.try_push_str(tmp.as_str(), alloc)?;
-    out.try_push_str(" = ", alloc)?;
-    out.try_push_str(scrut_buf.as_str(), alloc)?;
-    out.try_push_str(";\n", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("const "))?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(" = "))?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(scrut_buf.as_str()))?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
 
     let mut arms = scoped(Vec::new(), alloc);
     for child in ctx.cst.children(arms_node) {
@@ -860,9 +862,9 @@ fn emit_match_stmt<'src>(
 
     if can_switch_tag {
         push_indent(out, indent, alloc)?;
-        out.try_push_str("switch (", alloc)?;
-        out.try_push_str(tmp.as_str(), alloc)?;
-        out.try_push_str(".tag) {\n", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("switch ("))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(".tag) {\n"))?;
 
         for &arm in arms.as_slice() {
             let (Some(pat), _, Some(body_expr)) = split_match_arm(ctx.cst, arm) else {
@@ -870,23 +872,23 @@ fn emit_match_stmt<'src>(
             };
             if is_wildcard_or_catchall_pat(ctx, pat) {
                 push_indent(out, indent + 1, alloc)?;
-                out.try_push_str("default: {\n", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("default: {\n"))?;
                 if ctx.cst.kind(pat) == SyntaxKind::IDENT_PAT {
                     if let Some(ident) = ident_pat_name(ctx.cst, pat) {
                         push_indent(out, indent + 2, alloc)?;
-                        out.try_push_str("const ", alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str("const "))?;
                         TextSink::write(out, alloc, |sink| write_js_ident(sink, ident))?;
-                        out.try_push_str(" = ", alloc)?;
-                        out.try_push_str(tmp.as_str(), alloc)?;
-                        out.try_push_str(";\n", alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(" = "))?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
                     }
                 }
             } else {
                 let tag = extract_variant_tag(ctx, pat).unwrap_or("Unknown");
                 push_indent(out, indent + 1, alloc)?;
-                out.try_push_str("case \"", alloc)?;
-                out.try_push_str(tag, alloc)?;
-                out.try_push_str("\": {\n", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("case \""))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(tag))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("\": {\n"))?;
                 emit_variant_bindings(ctx, pat, tmp.as_str(), out, indent + 2, alloc)?;
             }
             emit_expr_into_target(
@@ -900,22 +902,22 @@ fn emit_match_stmt<'src>(
             )?;
             if !matches!(target, Target::Return) {
                 push_indent(out, indent + 2, alloc)?;
-                out.try_push_str("break;\n", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("break;\n"))?;
             }
             push_indent(out, indent + 1, alloc)?;
-            out.try_push_str("}\n", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
         }
 
         push_indent(out, indent, alloc)?;
-        out.try_push_str("}\n", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
         return Ok(());
     }
 
     if can_switch_lit {
         push_indent(out, indent, alloc)?;
-        out.try_push_str("switch (", alloc)?;
-        out.try_push_str(tmp.as_str(), alloc)?;
-        out.try_push_str(") {\n", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("switch ("))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(") {\n"))?;
 
         for &arm in arms.as_slice() {
             let (Some(pat), _, Some(body_expr)) = split_match_arm(ctx.cst, arm) else {
@@ -923,15 +925,15 @@ fn emit_match_stmt<'src>(
             };
             if is_wildcard_or_catchall_pat(ctx, pat) {
                 push_indent(out, indent + 1, alloc)?;
-                out.try_push_str("default: {\n", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("default: {\n"))?;
                 if ctx.cst.kind(pat) == SyntaxKind::IDENT_PAT {
                     if let Some(ident) = ident_pat_name(ctx.cst, pat) {
                         push_indent(out, indent + 2, alloc)?;
-                        out.try_push_str("const ", alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str("const "))?;
                         TextSink::write(out, alloc, |sink| write_js_ident(sink, ident))?;
-                        out.try_push_str(" = ", alloc)?;
-                        out.try_push_str(tmp.as_str(), alloc)?;
-                        out.try_push_str(";\n", alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(" = "))?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
                     }
                 }
             } else if ctx.cst.kind(pat) == SyntaxKind::OR_PAT {
@@ -944,19 +946,19 @@ fn emit_match_stmt<'src>(
                 let last_idx = sub_pats.len().saturating_sub(1);
                 for (i, &sp) in sub_pats.as_slice().iter().enumerate() {
                     push_indent(out, indent + 1, alloc)?;
-                    out.try_push_str("case ", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str("case "))?;
                     emit_literal_pat(ctx.cst, sp, out, alloc)?;
                     if i == last_idx {
-                        out.try_push_str(": {\n", alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(": {\n"))?;
                     } else {
-                        out.try_push_str(":\n", alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(":\n"))?;
                     }
                 }
             } else {
                 push_indent(out, indent + 1, alloc)?;
-                out.try_push_str("case ", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("case "))?;
                 emit_literal_pat(ctx.cst, pat, out, alloc)?;
-                out.try_push_str(": {\n", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(": {\n"))?;
             }
             emit_expr_into_target(
                 ctx,
@@ -969,22 +971,22 @@ fn emit_match_stmt<'src>(
             )?;
             if !matches!(target, Target::Return) {
                 push_indent(out, indent + 2, alloc)?;
-                out.try_push_str("break;\n", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("break;\n"))?;
             }
             push_indent(out, indent + 1, alloc)?;
-            out.try_push_str("}\n", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
         }
 
         push_indent(out, indent, alloc)?;
-        out.try_push_str("}\n", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
         return Ok(());
     }
 
     // Bind the pattern before evaluating its guard. A failed guard falls through to
     // the next arm, while a successful arm leaves the labelled block.
     push_indent(out, indent, alloc)?;
-    out.try_push_str(tmp.as_str(), alloc)?;
-    out.try_push_str(": {\n", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(": {\n"))?;
     for &arm in arms.as_slice() {
         let (Some(pat), guard, Some(body_expr)) = split_match_arm(ctx.cst, arm) else {
             return Err(JsEmitError::ParseError { byte_offset: ctx.cst.start_byte(arm) });
@@ -993,10 +995,10 @@ fn emit_match_stmt<'src>(
         let mut binds = scoped(String::new(), alloc);
         emit_pattern_match_check(ctx, pat, tmp.as_str(), &mut cond, &mut binds, indent + 2, alloc)?;
         push_indent(out, indent + 1, alloc)?;
-        out.try_push_str("if (", alloc)?;
-        out.try_push_str(cond.as_str(), alloc)?;
-        out.try_push_str(") {\n", alloc)?;
-        out.try_push_str(binds.as_str(), alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("if ("))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(cond.as_str()))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(") {\n"))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(binds.as_str()))?;
 
         let mut body_indent = indent + 2;
         if let Some(g_node) = guard {
@@ -1006,25 +1008,25 @@ fn emit_match_stmt<'src>(
             let mut g_buf = scoped(String::new(), alloc);
             emit_expr(ctx, g_expr, &mut g_buf, out, body_indent, depth + 1, alloc)?;
             push_indent(out, body_indent, alloc)?;
-            out.try_push_str("if (", alloc)?;
-            out.try_push_str(g_buf.as_str(), alloc)?;
-            out.try_push_str(") {\n", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("if ("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(g_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(") {\n"))?;
             body_indent += 1;
         }
         emit_expr_into_target(ctx, body_expr, out, body_indent, target_copy(&target), depth + 1, alloc)?;
         push_indent(out, body_indent, alloc)?;
-        out.try_push_str("break ", alloc)?;
-        out.try_push_str(tmp.as_str(), alloc)?;
-        out.try_push_str(";\n", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("break "))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
         if guard.is_some() {
             push_indent(out, indent + 2, alloc)?;
-            out.try_push_str("}\n", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
         }
         push_indent(out, indent + 1, alloc)?;
-        out.try_push_str("}\n", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
     }
     push_indent(out, indent, alloc)?;
-    out.try_push_str("}\n", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
     Ok(())
 }
 
@@ -1181,14 +1183,14 @@ fn emit_variant_bindings<'src>(
         if let &[p] = sub_pats.as_slice() {
             if ctx.cst.kind(p) != SyntaxKind::WILDCARD_PAT {
                 push_indent(out, indent, alloc)?;
-                out.try_push_str("const ", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("const "))?;
                 emit_binding_pattern(ctx.cst, p, out, alloc)?;
-                out.try_push_str(" = ", alloc)?;
-                out.try_push_str(scrut, alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(" = "))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(scrut))?;
                 if tag == "Err" {
-                    out.try_push_str(".error;\n", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str(".error;\n"))?;
                 } else {
-                    out.try_push_str(".value;\n", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str(".value;\n"))?;
                 }
             }
         } else {
@@ -1197,13 +1199,13 @@ fn emit_variant_bindings<'src>(
                     continue;
                 }
                 push_indent(out, indent, alloc)?;
-                out.try_push_str("const ", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("const "))?;
                 emit_binding_pattern(ctx.cst, p, out, alloc)?;
-                out.try_push_str(" = ", alloc)?;
-                out.try_push_str(scrut, alloc)?;
-                out.try_push_str("._", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(" = "))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(scrut))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("._"))?;
                 TextSink::write(out, alloc, |sink| { let _ = sink.int(i); })?;
-                out.try_push_str(";\n", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
             }
         }
     } else if kind == SyntaxKind::RECORD_PAT {
@@ -1216,26 +1218,26 @@ fn emit_variant_bindings<'src>(
             }
             if !fields.is_empty() {
                 push_indent(out, indent, alloc)?;
-                out.try_push_str("const { ", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("const { "))?;
                 let mut first = true;
                 for &f in fields.as_slice() {
                     if !first {
-                        out.try_push_str(", ", alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
                     }
                     first = false;
                     if let Some(nr) = ctx.cst.child_of_kind(f, SyntaxKind::NAME_REF) {
                         TextSink::write(out, alloc, |sink| write_js_ident(sink, ctx.cst.trimmed_text(nr)))?;
                         if let Some(sub) = first_pat_child(ctx.cst, f) {
-                            out.try_push_str(": ", alloc)?;
+                            Ok::<_, blaze_own::AllocFailure>(out.push_str(": "))?;
                             emit_binding_pattern(ctx.cst, sub, out, alloc)?;
                         }
                     } else if let Some(sub) = first_pat_child(ctx.cst, f) {
                         emit_binding_pattern(ctx.cst, sub, out, alloc)?;
                     }
                 }
-                out.try_push_str(" } = ", alloc)?;
-                out.try_push_str(scrut, alloc)?;
-                out.try_push_str(";\n", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(" } = "))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(scrut))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
             }
         }
     }
@@ -1253,35 +1255,35 @@ fn emit_pattern_match_check<'src>(
 ) -> Result<(), JsEmitError> {
     let kind = ctx.cst.kind(pat);
     if kind == SyntaxKind::WILDCARD_PAT {
-        cond_out.try_push_str("true", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(cond_out.push_str("true"))?;
     } else if kind == SyntaxKind::IDENT_PAT {
         if let Some(tag) = extract_variant_tag(ctx, pat) {
-            cond_out.try_push_str(scrut, alloc)?;
-            cond_out.try_push_str(".tag === \"", alloc)?;
-            cond_out.try_push_str(tag, alloc)?;
-            cond_out.try_push_str("\"", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(cond_out.push_str(scrut))?;
+            Ok::<_, blaze_own::AllocFailure>(cond_out.push_str(".tag === \""))?;
+            Ok::<_, blaze_own::AllocFailure>(cond_out.push_str(tag))?;
+            Ok::<_, blaze_own::AllocFailure>(cond_out.push_str("\""))?;
         } else {
-            cond_out.try_push_str("true", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(cond_out.push_str("true"))?;
             if let Some(name) = ident_pat_name(ctx.cst, pat) {
                 push_indent(binds_out, indent, alloc)?;
-                binds_out.try_push_str("const ", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(binds_out.push_str("const "))?;
                 TextSink::write(binds_out, alloc, |sink| write_js_ident(sink, name))?;
-                binds_out.try_push_str(" = ", alloc)?;
-                binds_out.try_push_str(scrut, alloc)?;
-                binds_out.try_push_str(";\n", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(binds_out.push_str(" = "))?;
+                Ok::<_, blaze_own::AllocFailure>(binds_out.push_str(scrut))?;
+                Ok::<_, blaze_own::AllocFailure>(binds_out.push_str(";\n"))?;
             }
         }
     } else if kind == SyntaxKind::LITERAL_PAT {
-        cond_out.try_push_str(scrut, alloc)?;
-        cond_out.try_push_str(" === ", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(cond_out.push_str(scrut))?;
+        Ok::<_, blaze_own::AllocFailure>(cond_out.push_str(" === "))?;
         emit_literal_pat(ctx.cst, pat, cond_out, alloc)?;
     } else if kind == SyntaxKind::OR_PAT {
-        cond_out.try_push_str("(", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(cond_out.push_str("("))?;
         let mut first = true;
         for c in ctx.cst.children(pat) {
             if is_pat_node(ctx.cst.kind(c)) {
                 if !first {
-                    cond_out.try_push_str(" || ", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(cond_out.push_str(" || "))?;
                 }
                 first = false;
                 let mut sub_cond = scoped(String::new(), alloc);
@@ -1301,12 +1303,12 @@ fn emit_pattern_match_check<'src>(
                         byte_offset: ctx.cst.start_byte(c),
                     });
                 }
-                cond_out.try_push_str("(", alloc)?;
-                cond_out.try_push_str(sub_cond.as_str(), alloc)?;
-                cond_out.try_push_str(")", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(cond_out.push_str("("))?;
+                Ok::<_, blaze_own::AllocFailure>(cond_out.push_str(sub_cond.as_str()))?;
+                Ok::<_, blaze_own::AllocFailure>(cond_out.push_str(")"))?;
             }
         }
-        cond_out.try_push_str(")", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(cond_out.push_str(")"))?;
     } else if kind == SyntaxKind::TUPLE_PAT {
         let mut idx = 0usize;
         let mut wrote = false;
@@ -1315,10 +1317,10 @@ fn emit_pattern_match_check<'src>(
                 continue;
             }
             let mut elem_scrut = scoped(String::new(), alloc);
-            elem_scrut.try_push_str(scrut, alloc)?;
-            elem_scrut.try_push_str("[", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(elem_scrut.push_str(scrut))?;
+            Ok::<_, blaze_own::AllocFailure>(elem_scrut.push_str("["))?;
             TextSink::write(&mut elem_scrut, alloc, |sink| { let _ = sink.int(idx); })?;
-            elem_scrut.try_push_str("]", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(elem_scrut.push_str("]"))?;
             let mut sub_cond = scoped(String::new(), alloc);
             emit_pattern_match_check(
                 ctx,
@@ -1331,22 +1333,22 @@ fn emit_pattern_match_check<'src>(
             )?;
             if sub_cond.as_str() != "true" {
                 if wrote {
-                    cond_out.try_push_str(" && ", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(cond_out.push_str(" && "))?;
                 }
                 wrote = true;
-                cond_out.try_push_str(sub_cond.as_str(), alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(cond_out.push_str(sub_cond.as_str()))?;
             }
             idx += 1;
         }
         if !wrote {
-            cond_out.try_push_str("true", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(cond_out.push_str("true"))?;
         }
     } else if matches!(kind, SyntaxKind::TUPLE_STRUCT_PAT | SyntaxKind::RECORD_PAT | SyntaxKind::PATH_PAT) {
         if let Some(tag) = extract_variant_tag(ctx, pat) {
-            cond_out.try_push_str(scrut, alloc)?;
-            cond_out.try_push_str(".tag === \"", alloc)?;
-            cond_out.try_push_str(tag, alloc)?;
-            cond_out.try_push_str("\"", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(cond_out.push_str(scrut))?;
+            Ok::<_, blaze_own::AllocFailure>(cond_out.push_str(".tag === \""))?;
+            Ok::<_, blaze_own::AllocFailure>(cond_out.push_str(tag))?;
+            Ok::<_, blaze_own::AllocFailure>(cond_out.push_str("\""))?;
             emit_variant_bindings(ctx, pat, scrut, binds_out, indent, alloc)?;
         } else {
             return Err(JsEmitError::UnsupportedSyntax { kind, byte_offset: ctx.cst.start_byte(pat) });
@@ -1422,25 +1424,25 @@ fn emit_for_stmt<'src>(
             let mut e_buf = scoped(String::new(), alloc);
             emit_expr(ctx, se, &mut s_buf, &mut prelude, indent, depth + 1, alloc)?;
             emit_expr(ctx, ee, &mut e_buf, &mut prelude, indent, depth + 1, alloc)?;
-            out.try_push_str(prelude.as_str(), alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
 
             push_indent(out, indent, alloc)?;
-            out.try_push_str("for (let ", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("for (let "))?;
             TextSink::write(out, alloc, |sink| write_js_ident(sink, var_name))?;
-            out.try_push_str(" = ", alloc)?;
-            out.try_push_str(s_buf.as_str(), alloc)?;
-            out.try_push_str("; ", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(" = "))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(s_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("; "))?;
             TextSink::write(out, alloc, |sink| write_js_ident(sink, var_name))?;
-            out.try_push_str(if inclusive { " <= " } else { " < " }, alloc)?;
-            out.try_push_str(e_buf.as_str(), alloc)?;
-            out.try_push_str("; ", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(if inclusive { " <= " } else { " < " }))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(e_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("; "))?;
             TextSink::write(out, alloc, |sink| write_js_ident(sink, var_name))?;
-            out.try_push_str("++) {\n", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("++) {\n"))?;
             if let Some(blk) = body {
                 emit_block_contents(ctx, blk, out, indent + 1, Target::Discard, depth + 1, alloc)?;
             }
             push_indent(out, indent, alloc)?;
-            out.try_push_str("}\n", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
             return Ok(());
         }
     }
@@ -1448,19 +1450,19 @@ fn emit_for_stmt<'src>(
     let mut prelude = scoped(String::new(), alloc);
     let mut iter_buf = scoped(String::new(), alloc);
     emit_expr(ctx, iter_node, &mut iter_buf, &mut prelude, indent, depth + 1, alloc)?;
-    out.try_push_str(prelude.as_str(), alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
 
     push_indent(out, indent, alloc)?;
-    out.try_push_str("for (const ", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("for (const "))?;
     emit_binding_pattern(ctx.cst, pat_node, out, alloc)?;
-    out.try_push_str(" of ", alloc)?;
-    out.try_push_str(iter_buf.as_str(), alloc)?;
-    out.try_push_str(") {\n", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(" of "))?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(iter_buf.as_str()))?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(") {\n"))?;
     if let Some(blk) = body {
         emit_block_contents(ctx, blk, out, indent + 1, Target::Discard, depth + 1, alloc)?;
     }
     push_indent(out, indent, alloc)?;
-    out.try_push_str("}\n", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
     Ok(())
 }
 
@@ -1493,23 +1495,23 @@ fn emit_while_stmt<'src>(
     emit_expr(ctx, cond_expr, &mut cond_buf, &mut prelude, indent + 1, depth + 1, alloc)?;
     push_indent(out, indent, alloc)?;
     if prelude.is_empty() {
-        out.try_push_str("while (", alloc)?;
-        out.try_push_str(cond_buf.as_str(), alloc)?;
-        out.try_push_str(") {\n", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("while ("))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(cond_buf.as_str()))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(") {\n"))?;
     } else {
         // Recompute the entire condition on every iteration, including after continue.
-        out.try_push_str("while (true) {\n", alloc)?;
-        out.try_push_str(prelude.as_str(), alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("while (true) {\n"))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
         push_indent(out, indent + 1, alloc)?;
-        out.try_push_str("if (!(", alloc)?;
-        out.try_push_str(cond_buf.as_str(), alloc)?;
-        out.try_push_str(")) break;\n", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("if (!("))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(cond_buf.as_str()))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(")) break;\n"))?;
     }
     if let Some(blk) = body {
         emit_block_contents(ctx, blk, out, indent + 1, Target::Discard, depth + 1, alloc)?;
     }
     push_indent(out, indent, alloc)?;
-    out.try_push_str("}\n", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
     Ok(())
 }
 
@@ -1539,11 +1541,11 @@ fn emit_expr<'src>(
             emit_path_expr(ctx, expr, out, alloc)?;
         }
         SyntaxKind::PAREN_EXPR => {
-            out.try_push_str("(", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("("))?;
             if let Some(inner) = first_expr_child(ctx.cst, expr) {
                 emit_expr(ctx, inner, out, prelude, indent, depth + 1, alloc)?;
             }
-            out.try_push_str(")", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
         }
         SyntaxKind::TUPLE_EXPR => {
             let mut elems = scoped(Vec::new(), alloc);
@@ -1553,16 +1555,16 @@ fn emit_expr<'src>(
                 }
             }
             if elems.is_empty() {
-                out.try_push_str("undefined", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("undefined"))?;
             } else {
-                out.try_push_str("[", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("["))?;
                 for (i, &e) in elems.as_slice().iter().enumerate() {
                     if i > 0 {
-                        out.try_push_str(", ", alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
                     }
                     emit_expr(ctx, e, out, prelude, indent, depth + 1, alloc)?;
                 }
-                out.try_push_str("]", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("]"))?;
             }
         }
         SyntaxKind::ARRAY_EXPR => {
@@ -1576,12 +1578,12 @@ fn emit_expr<'src>(
                 let wrap_opt = is_nullable_edge_async_call(ctx, inner);
                 if wrap_opt {
                     ctx.helpers.opt = true;
-                    out.try_push_str("__opt(", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str("__opt("))?;
                 }
-                out.try_push_str("await ", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("await "))?;
                 emit_expr_raw_edge_call(ctx, inner, out, prelude, indent, depth + 1, alloc)?;
                 if wrap_opt {
-                    out.try_push_str(")", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
                 }
             }
         }
@@ -1591,31 +1593,31 @@ fn emit_expr<'src>(
                 emit_expr(ctx, inner, &mut inner_buf, prelude, indent, depth + 1, alloc)?;
                 let tmp = scoped(ctx.next_temp("__try_", alloc)?, alloc);
                 push_indent(prelude, indent, alloc)?;
-                prelude.try_push_str("const ", alloc)?;
-                prelude.try_push_str(tmp.as_str(), alloc)?;
-                prelude.try_push_str(" = ", alloc)?;
-                prelude.try_push_str(inner_buf.as_str(), alloc)?;
-                prelude.try_push_str(";\n", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(prelude.push_str("const "))?;
+                Ok::<_, blaze_own::AllocFailure>(prelude.push_str(tmp.as_str()))?;
+                Ok::<_, blaze_own::AllocFailure>(prelude.push_str(" = "))?;
+                Ok::<_, blaze_own::AllocFailure>(prelude.push_str(inner_buf.as_str()))?;
+                Ok::<_, blaze_own::AllocFailure>(prelude.push_str(";\n"))?;
 
                 push_indent(prelude, indent, alloc)?;
                 match ctx.ret_wrapper {
                     ReturnWrapper::Option => {
-                        prelude.try_push_str("if (", alloc)?;
-                        prelude.try_push_str(tmp.as_str(), alloc)?;
-                        prelude.try_push_str(".tag === \"None\") return ", alloc)?;
-                        prelude.try_push_str(tmp.as_str(), alloc)?;
-                        prelude.try_push_str(";\n", alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(prelude.push_str("if ("))?;
+                        Ok::<_, blaze_own::AllocFailure>(prelude.push_str(tmp.as_str()))?;
+                        Ok::<_, blaze_own::AllocFailure>(prelude.push_str(".tag === \"None\") return "))?;
+                        Ok::<_, blaze_own::AllocFailure>(prelude.push_str(tmp.as_str()))?;
+                        Ok::<_, blaze_own::AllocFailure>(prelude.push_str(";\n"))?;
                     }
                     ReturnWrapper::Result | ReturnWrapper::Plain => {
-                        prelude.try_push_str("if (", alloc)?;
-                        prelude.try_push_str(tmp.as_str(), alloc)?;
-                        prelude.try_push_str(".tag === \"Err\") return ", alloc)?;
-                        prelude.try_push_str(tmp.as_str(), alloc)?;
-                        prelude.try_push_str(";\n", alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(prelude.push_str("if ("))?;
+                        Ok::<_, blaze_own::AllocFailure>(prelude.push_str(tmp.as_str()))?;
+                        Ok::<_, blaze_own::AllocFailure>(prelude.push_str(".tag === \"Err\") return "))?;
+                        Ok::<_, blaze_own::AllocFailure>(prelude.push_str(tmp.as_str()))?;
+                        Ok::<_, blaze_own::AllocFailure>(prelude.push_str(";\n"))?;
                     }
                 }
-                out.try_push_str(tmp.as_str(), alloc)?;
-                out.try_push_str(".value", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(".value"))?;
             }
         }
         SyntaxKind::CALL_EXPR => {
@@ -1643,11 +1645,11 @@ fn emit_expr<'src>(
                 if ctx.cst.kind(f) == SyntaxKind::INT_NUMBER
                     || ft.bytes().all(|b| b.is_ascii_digit())
                 {
-                    out.try_push_str("[", alloc)?;
-                    out.try_push_str(ft, alloc)?;
-                    out.try_push_str("]", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str("["))?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str(ft))?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str("]"))?;
                 } else {
-                    out.try_push_str(".", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str("."))?;
                     TextSink::write(out, alloc, |sink| write_js_ident(sink, ft))?;
                 }
             }
@@ -1661,9 +1663,9 @@ fn emit_expr<'src>(
             }
             if let &[base, index, ..] = exprs.as_slice() {
                 emit_expr(ctx, base, out, prelude, indent, depth + 1, alloc)?;
-                out.try_push_str("[", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("["))?;
                 emit_expr(ctx, index, out, prelude, indent, depth + 1, alloc)?;
-                out.try_push_str("]", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("]"))?;
             }
         }
         SyntaxKind::BIN_EXPR => {
@@ -1682,9 +1684,9 @@ fn emit_expr<'src>(
             }
             if let Some(i) = inner {
                 if op == Some(SyntaxKind::BANG) {
-                    out.try_push_str("!", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str("!"))?;
                 } else if op == Some(SyntaxKind::MINUS) {
-                    out.try_push_str("-", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str("-"))?;
                 }
                 // Safe deref `*x` is transparent in JS.
                 emit_expr(ctx, i, out, prelude, indent, depth + 1, alloc)?;
@@ -1715,9 +1717,9 @@ fn emit_expr<'src>(
             }
             let tmp = scoped(ctx.next_temp("__if_", alloc)?, alloc);
             push_indent(prelude, indent, alloc)?;
-            prelude.try_push_str("let ", alloc)?;
-            prelude.try_push_str(tmp.as_str(), alloc)?;
-            prelude.try_push_str(";\n", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(prelude.push_str("let "))?;
+            Ok::<_, blaze_own::AllocFailure>(prelude.push_str(tmp.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(prelude.push_str(";\n"))?;
             emit_if_stmt(
                 ctx,
                 expr,
@@ -1727,15 +1729,15 @@ fn emit_expr<'src>(
                 depth + 1,
                 alloc,
             )?;
-            out.try_push_str(tmp.as_str(), alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
         }
         SyntaxKind::MATCH_EXPR => {
             // Expression-position `match`: hoist temp into prelude (supports `await` & `return`!).
             let tmp = scoped(ctx.next_temp("__match_val_", alloc)?, alloc);
             push_indent(prelude, indent, alloc)?;
-            prelude.try_push_str("let ", alloc)?;
-            prelude.try_push_str(tmp.as_str(), alloc)?;
-            prelude.try_push_str(";\n", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(prelude.push_str("let "))?;
+            Ok::<_, blaze_own::AllocFailure>(prelude.push_str(tmp.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(prelude.push_str(";\n"))?;
             emit_match_stmt(
                 ctx,
                 expr,
@@ -1745,7 +1747,7 @@ fn emit_expr<'src>(
                 depth + 1,
                 alloc,
             )?;
-            out.try_push_str(tmp.as_str(), alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
         }
         SyntaxKind::BLOCK_EXPR => {
             // Single-expression block `{ expr }` unwraps cleanly; multi-statement block hoists.
@@ -1754,11 +1756,11 @@ fn emit_expr<'src>(
             } else {
                 let tmp = scoped(ctx.next_temp("__blk_", alloc)?, alloc);
                 push_indent(prelude, indent, alloc)?;
-                prelude.try_push_str("let ", alloc)?;
-                prelude.try_push_str(tmp.as_str(), alloc)?;
-                prelude.try_push_str(";\n", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(prelude.push_str("let "))?;
+                Ok::<_, blaze_own::AllocFailure>(prelude.push_str(tmp.as_str()))?;
+                Ok::<_, blaze_own::AllocFailure>(prelude.push_str(";\n"))?;
                 push_indent(prelude, indent, alloc)?;
-                prelude.try_push_str("{\n", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(prelude.push_str("{\n"))?;
                 emit_block_contents(
                     ctx,
                     expr,
@@ -1769,8 +1771,8 @@ fn emit_expr<'src>(
                     alloc,
                 )?;
                 push_indent(prelude, indent, alloc)?;
-                prelude.try_push_str("}\n", alloc)?;
-                out.try_push_str(tmp.as_str(), alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(prelude.push_str("}\n"))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
             }
         }
         TOMBSTONE | EOF | DOLLAR | SEMICOLON | COMMA | L_PAREN | R_PAREN | L_CURLY | R_CURLY
@@ -1896,13 +1898,13 @@ fn try_emit_simple_ternary_if<'src>(
     emit_expr(ctx, t_expr, &mut t_buf, prelude, indent, depth + 1, alloc)?;
     emit_expr(ctx, e_expr, &mut e_buf, prelude, indent, depth + 1, alloc)?;
 
-    out.try_push_str("(", alloc)?;
-    out.try_push_str(c_buf.as_str(), alloc)?;
-    out.try_push_str(" ? ", alloc)?;
-    out.try_push_str(t_buf.as_str(), alloc)?;
-    out.try_push_str(" : ", alloc)?;
-    out.try_push_str(e_buf.as_str(), alloc)?;
-    out.try_push_str(")", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("("))?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(c_buf.as_str()))?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(" ? "))?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(t_buf.as_str()))?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(" : "))?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(e_buf.as_str()))?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
     Ok(true)
 }
 
@@ -1950,21 +1952,21 @@ fn emit_array_expr<'src>(
         let mut len_buf = scoped(String::new(), alloc);
         emit_expr(ctx, value, &mut val_buf, prelude, indent, depth + 1, alloc)?;
         emit_expr(ctx, count, &mut len_buf, prelude, indent, depth + 1, alloc)?;
-        out.try_push_str("Array.from({ length: ", alloc)?;
-        out.try_push_str(len_buf.as_str(), alloc)?;
-        out.try_push_str(" }, () => ", alloc)?;
-        out.try_push_str(val_buf.as_str(), alloc)?;
-        out.try_push_str(")", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("Array.from({ length: "))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(len_buf.as_str()))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(" }, () => "))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(val_buf.as_str()))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
         return Ok(());
     }
-    out.try_push_str("[", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("["))?;
     for (i, &e) in elems.as_slice().iter().enumerate() {
         if i > 0 {
-            out.try_push_str(", ", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
         }
         emit_expr(ctx, e, out, prelude, indent, depth + 1, alloc)?;
     }
-    out.try_push_str("]", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("]"))?;
     Ok(())
 }
 
@@ -1998,12 +2000,12 @@ fn emit_record_expr<'src>(
         }
     }
 
-    out.try_push_str("{ ", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("{ "))?;
     let mut first = true;
     if let Some(tag) = variant_tag {
-        out.try_push_str("tag: \"", alloc)?;
-        out.try_push_str(tag, alloc)?;
-        out.try_push_str("\"", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("tag: \""))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(tag))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("\""))?;
         first = false;
     }
 
@@ -2018,10 +2020,10 @@ fn emit_record_expr<'src>(
             if saw_spread && is_expr_node(k) {
                 saw_spread = false;
                 if !first {
-                    out.try_push_str(", ", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
                 }
                 first = false;
-                out.try_push_str("...", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("..."))?;
                 emit_expr(ctx, child, out, prelude, indent, depth + 1, alloc)?;
                 continue;
             }
@@ -2029,7 +2031,7 @@ fn emit_record_expr<'src>(
                 continue;
             }
             if !first {
-                out.try_push_str(", ", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
             }
             first = false;
 
@@ -2045,14 +2047,14 @@ fn emit_record_expr<'src>(
                     TextSink::write(&mut escaped_fname, alloc, |sink| write_js_ident(sink, fname))?;
                     // A bare __proto__: value changes the object's prototype.
                     if escaped_fname.as_str() == "__proto__" {
-                        out.try_push_str("[\"__proto__\"]: ", alloc)?;
-                        out.try_push_str(vbuf.as_str(), alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str("[\"__proto__\"]: "))?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(vbuf.as_str()))?;
                     } else if escaped_fname.as_str() == vbuf.as_str() {
-                        out.try_push_str(escaped_fname.as_str(), alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(escaped_fname.as_str()))?;
                     } else {
-                        out.try_push_str(escaped_fname.as_str(), alloc)?;
-                        out.try_push_str(": ", alloc)?;
-                        out.try_push_str(vbuf.as_str(), alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(escaped_fname.as_str()))?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(": "))?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(vbuf.as_str()))?;
                     }
                 }
                 (None, Some(ve)) => {
@@ -2073,9 +2075,9 @@ fn emit_record_expr<'src>(
             let end = prefix.len();
             out.truncate(end);
         }
-        out.try_push_str("}", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("}"))?;
     } else {
-        out.try_push_str(" }", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(" }"))?;
     }
     Ok(())
 }
@@ -2088,7 +2090,7 @@ fn emit_path_expr<'src>(
 ) -> Result<(), JsEmitError> {
     let text = ctx.cst.trimmed_text(expr);
     if text == "None" || text == "Option::None" {
-        out.try_push_str("{ tag: \"None\" }", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("{ tag: \"None\" }"))?;
         return Ok(());
     }
     if let Some(path) = ctx.cst.child_of_kind(expr, SyntaxKind::PATH) {
@@ -2099,16 +2101,16 @@ fn emit_path_expr<'src>(
                 if ctx.module.find_variant(Some(head), last).is_some()
                     || ctx.module.is_enum_name(head)
                 {
-                    out.try_push_str("{ tag: \"", alloc)?;
-                    out.try_push_str(last, alloc)?;
-                    out.try_push_str("\" }", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str("{ tag: \""))?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str(last))?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str("\" }"))?;
                     return Ok(());
                 }
             } else if let Some(v) = ctx.module.find_variant(None, last) {
                 if v.payload == VariantPayload::Unit {
-                    out.try_push_str("{ tag: \"", alloc)?;
-                    out.try_push_str(last, alloc)?;
-                    out.try_push_str("\" }", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str("{ tag: \""))?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str(last))?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str("\" }"))?;
                     return Ok(());
                 }
             }
@@ -2168,129 +2170,129 @@ fn emit_call_expr<'src>(
         // Built-in Option/Result constructors.
         match path_text {
             "Some" | "Option::Some" => {
-                out.try_push_str("{ tag: \"Some\", value: ", alloc)?;
-                out.try_push_str(arg_or(&lowered_args, 0, "undefined"), alloc)?;
-                out.try_push_str(" }", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("{ tag: \"Some\", value: "))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "undefined")))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(" }"))?;
                 return Ok(());
             }
             "Ok" | "Result::Ok" => {
-                out.try_push_str("{ tag: \"Ok\", value: ", alloc)?;
-                out.try_push_str(arg_or(&lowered_args, 0, "undefined"), alloc)?;
-                out.try_push_str(" }", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("{ tag: \"Ok\", value: "))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "undefined")))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(" }"))?;
                 return Ok(());
             }
             "Err" | "Result::Err" => {
-                out.try_push_str("{ tag: \"Err\", error: ", alloc)?;
-                out.try_push_str(arg_or(&lowered_args, 0, "undefined"), alloc)?;
-                out.try_push_str(" }", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("{ tag: \"Err\", error: "))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "undefined")))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(" }"))?;
                 return Ok(());
             }
             // Cloudflare Edge Web Standards `Response::*` constructors.
             "Response::ok" => {
-                out.try_push_str("new Response(", alloc)?;
-                out.try_push_str(arg_or(&lowered_args, 0, "\"\""), alloc)?;
-                out.try_push_str(", { status: 200 })", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("new Response("))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "\"\"")))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(", { status: 200 })"))?;
                 return Ok(());
             }
             "Response::text" => {
-                out.try_push_str("new Response(", alloc)?;
-                out.try_push_str(arg_or(&lowered_args, 0, "\"\""), alloc)?;
-                out.try_push_str(", { status: 200, headers: { \"content-type\": \"text/plain; charset=utf-8\" } })", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("new Response("))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "\"\"")))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(", { status: 200, headers: { \"content-type\": \"text/plain; charset=utf-8\" } })"))?;
                 return Ok(());
             }
             "Response::json" => {
-                out.try_push_str("Response.json(", alloc)?;
-                out.try_push_str(arg_or(&lowered_args, 0, "null"), alloc)?;
-                out.try_push_str(")", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("Response.json("))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "null")))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
                 return Ok(());
             }
             "Response::json_status" => {
-                out.try_push_str("Response.json(", alloc)?;
-                out.try_push_str(arg_or(&lowered_args, 1, "null"), alloc)?;
-                out.try_push_str(", { status: ", alloc)?;
-                out.try_push_str(arg_or(&lowered_args, 0, "200"), alloc)?;
-                out.try_push_str(" })", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("Response.json("))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 1, "null")))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(", { status: "))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "200")))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(" })"))?;
                 return Ok(());
             }
             "Response::bytes" => {
-                out.try_push_str("new Response(", alloc)?;
-                out.try_push_str(arg_or(&lowered_args, 0, "new Uint8Array()"), alloc)?;
-                out.try_push_str(", { status: 200, headers: { \"content-type\": \"application/octet-stream\" } })", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("new Response("))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "new Uint8Array()")))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(", { status: 200, headers: { \"content-type\": \"application/octet-stream\" } })"))?;
                 return Ok(());
             }
             "Response::status" => {
                 if let [status, body, ..] = lowered_args.as_slice() {
-                    out.try_push_str("new Response(", alloc)?;
-                    out.try_push_str(body.as_str(), alloc)?;
-                    out.try_push_str(", { status: ", alloc)?;
-                    out.try_push_str(status.as_str(), alloc)?;
-                    out.try_push_str(" })", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str("new Response("))?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str(body.as_str()))?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str(", { status: "))?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str(status.as_str()))?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str(" })"))?;
                 } else {
-                    out.try_push_str("new Response(null, { status: ", alloc)?;
-                    out.try_push_str(arg_or(&lowered_args, 0, "200"), alloc)?;
-                    out.try_push_str(" })", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str("new Response(null, { status: "))?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "200")))?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str(" })"))?;
                 }
                 return Ok(());
             }
             "Response::not_found" => {
-                out.try_push_str("new Response(\"Not Found\", { status: 404 })", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("new Response(\"Not Found\", { status: 404 })"))?;
                 return Ok(());
             }
             "Response::unauthorized" => {
-                out.try_push_str("new Response(\"Unauthorized\", { status: 401 })", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("new Response(\"Unauthorized\", { status: 401 })"))?;
                 return Ok(());
             }
             "Response::bad_request" => {
-                out.try_push_str("new Response(", alloc)?;
-                out.try_push_str(arg_or(&lowered_args, 0, "\"Bad Request\""), alloc)?;
-                out.try_push_str(", { status: 400 })", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("new Response("))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "\"Bad Request\"")))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(", { status: 400 })"))?;
                 return Ok(());
             }
             "Response::method_not_allowed" => {
-                out.try_push_str("new Response(\"Method Not Allowed\", { status: 405 })", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("new Response(\"Method Not Allowed\", { status: 405 })"))?;
                 return Ok(());
             }
             "Headers::new" => {
-                out.try_push_str("new Headers()", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("new Headers()"))?;
                 return Ok(());
             }
             "URL::new" | "URL::parse" => {
-                out.try_push_str("new URL(", alloc)?;
-                out.try_push_str(arg_or(&lowered_args, 0, "\"\""), alloc)?;
-                out.try_push_str(")", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("new URL("))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "\"\"")))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
                 return Ok(());
             }
             "Crypto::sha256" => {
                 ctx.helpers.sha256_hex = true;
-                out.try_push_str("__sha256Hex(", alloc)?;
-                out.try_push_str(arg_or(&lowered_args, 0, "new Uint8Array()"), alloc)?;
-                out.try_push_str(")", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("__sha256Hex("))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "new Uint8Array()")))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
                 return Ok(());
             }
             "Crypto::sha256_bytes" => {
                 ctx.helpers.sha256_bytes = true;
-                out.try_push_str("__sha256Bytes(", alloc)?;
-                out.try_push_str(arg_or(&lowered_args, 0, "new Uint8Array()"), alloc)?;
-                out.try_push_str(")", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("__sha256Bytes("))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "new Uint8Array()")))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
                 return Ok(());
             }
             "Crypto::constant_time_eq" => {
                 ctx.helpers.const_time_eq = true;
-                out.try_push_str("__constTimeEq(", alloc)?;
-                out.try_push_str(arg_or(&lowered_args, 0, "\"\""), alloc)?;
-                out.try_push_str(", ", alloc)?;
-                out.try_push_str(arg_or(&lowered_args, 1, "\"\""), alloc)?;
-                out.try_push_str(")", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("__constTimeEq("))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "\"\"")))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 1, "\"\"")))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
                 return Ok(());
             }
             "Vec::new" => {
-                out.try_push_str("[]", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("[]"))?;
                 return Ok(());
             }
             "String::from" => {
-                out.try_push_str("String(", alloc)?;
-                out.try_push_str(arg_or(&lowered_args, 0, "\"\""), alloc)?;
-                out.try_push_str(")", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("String("))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "\"\"")))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
                 return Ok(());
             }
             _ => {}
@@ -2306,21 +2308,21 @@ fn emit_call_expr<'src>(
                     None
                 };
                 if let Some(vinfo) = ctx.module.find_variant(enum_hint, last) {
-                    out.try_push_str("{ tag: \"", alloc)?;
-                    out.try_push_str(vinfo.variant_name, alloc)?;
-                    out.try_push_str("\"", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str("{ tag: \""))?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str(vinfo.variant_name))?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str("\""))?;
                     if let [value] = lowered_args.as_slice() {
-                        out.try_push_str(", value: ", alloc)?;
-                        out.try_push_str(value.as_str(), alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(", value: "))?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(value.as_str()))?;
                     } else {
                         for (i, a) in lowered_args.as_slice().iter().enumerate() {
-                            out.try_push_str(", _", alloc)?;
+                            Ok::<_, blaze_own::AllocFailure>(out.push_str(", _"))?;
                             TextSink::write(out, alloc, |sink| { let _ = sink.int(i); })?;
-                            out.try_push_str(": ", alloc)?;
-                            out.try_push_str(a.as_str(), alloc)?;
+                            Ok::<_, blaze_own::AllocFailure>(out.push_str(": "))?;
+                            Ok::<_, blaze_own::AllocFailure>(out.push_str(a.as_str()))?;
                         }
                     }
-                    out.try_push_str(" }", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str(" }"))?;
                     return Ok(());
                 }
             }
@@ -2341,35 +2343,35 @@ fn emit_call_expr<'src>(
                 byte_offset: ctx.cst.start_byte(callee_node),
             })?;
         TextSink::write(out, alloc, |sink| write_js_ident(sink, ctx.cst.trimmed_text(callee_name)))?;
-        out.try_push_str("(", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("("))?;
         let mut first = true;
         for a in lowered_args.as_slice() {
             if !first {
-                out.try_push_str(", ", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
             }
             first = false;
-            out.try_push_str(a.as_str(), alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(a.as_str()))?;
         }
         if needs_env && ctx.has_env {
             if !first {
-                out.try_push_str(", ", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
             }
-            out.try_push_str("env", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("env"))?;
         }
-        out.try_push_str(")", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
         return Ok(());
     }
 
     // General callable expression (e.g., closure call `f(x)`).
     emit_expr(ctx, callee_node, out, prelude, indent, depth + 1, alloc)?;
-    out.try_push_str("(", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("("))?;
     for (i, a) in lowered_args.as_slice().iter().enumerate() {
         if i > 0 {
-            out.try_push_str(", ", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
         }
-        out.try_push_str(a.as_str(), alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(a.as_str()))?;
     }
-    out.try_push_str(")", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
     Ok(())
 }
 
@@ -2470,223 +2472,219 @@ fn emit_method_call_expr<'src>(
 
     // `EdgeCache::get(req)` -> Web Standards `Cache.prototype.match(req)`
     if recv_is_edge_cache && method == "get" {
-        out.try_push_str(recv_buf.as_str(), alloc)?;
-        out.try_push_str(".match(", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(".match("))?;
         for (i, a) in lowered_args.as_slice().iter().enumerate() {
             if i > 0 {
-                out.try_push_str(", ", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
             }
-            out.try_push_str(a.as_str(), alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(a.as_str()))?;
         }
-        out.try_push_str(")", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
         return Ok(());
     }
 
     // Standard Rust / Blaze / Web Standards idiomatic method lowerings.
     match method {
         "len" if lowered_args.is_empty() => {
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(".length", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(".length"))?;
             return Ok(());
         }
         "is_empty" if lowered_args.is_empty() => {
-            out.try_push_str("(", alloc)?;
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(".length === 0)", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(".length === 0)"))?;
             return Ok(());
         }
         "starts_with" => {
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(".startsWith(", alloc)?;
-            out.try_push_str(arg_or(&lowered_args, 0, "\"\""), alloc)?;
-            out.try_push_str(")", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(".startsWith("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "\"\"")))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
             return Ok(());
         }
         "ends_with" => {
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(".endsWith(", alloc)?;
-            out.try_push_str(arg_or(&lowered_args, 0, "\"\""), alloc)?;
-            out.try_push_str(")", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(".endsWith("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "\"\"")))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
             return Ok(());
         }
         "contains" => {
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(".includes(", alloc)?;
-            out.try_push_str(arg_or(&lowered_args, 0, "\"\""), alloc)?;
-            out.try_push_str(")", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(".includes("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "\"\"")))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
             return Ok(());
         }
         "strip_prefix" => {
             ctx.helpers.strip_prefix = true;
-            out.try_push_str("__stripPrefix(", alloc)?;
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(", ", alloc)?;
-            out.try_push_str(arg_or(&lowered_args, 0, "\"\""), alloc)?;
-            out.try_push_str(")", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("__stripPrefix("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "\"\"")))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
             return Ok(());
         }
         "strip_suffix" => {
             ctx.helpers.strip_suffix = true;
-            out.try_push_str("__stripSuffix(", alloc)?;
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(", ", alloc)?;
-            out.try_push_str(arg_or(&lowered_args, 0, "\"\""), alloc)?;
-            out.try_push_str(")", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("__stripSuffix("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "\"\"")))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
             return Ok(());
         }
         "to_lowercase" if lowered_args.is_empty() => {
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(".toLowerCase()", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(".toLowerCase()"))?;
             return Ok(());
         }
         "to_uppercase" if lowered_args.is_empty() => {
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(".toUpperCase()", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(".toUpperCase()"))?;
             return Ok(());
         }
         "as_str" if lowered_args.is_empty() => {
-            out.try_push_str(recv_buf.as_str(), alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
             return Ok(());
         }
         "as_bytes" if lowered_args.is_empty() => {
-            out.try_push_str("new TextEncoder().encode(", alloc)?;
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(")", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("new TextEncoder().encode("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
             return Ok(());
         }
         "to_string" | "to_owned" if lowered_args.is_empty() => {
-            out.try_push_str("String(", alloc)?;
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(")", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("String("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
             return Ok(());
         }
         "unwrap_or" => {
             ctx.helpers.unwrap_or = true;
-            out.try_push_str("__unwrapOr(", alloc)?;
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(", ", alloc)?;
-            out.try_push_str(arg_or(&lowered_args, 0, "undefined"), alloc)?;
-            out.try_push_str(")", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("__unwrapOr("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "undefined")))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
             return Ok(());
         }
         "is_some" if lowered_args.is_empty() => {
-            out.try_push_str("(", alloc)?;
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(".tag === \"Some\")", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(".tag === \"Some\")"))?;
             return Ok(());
         }
         "is_none" if lowered_args.is_empty() => {
-            out.try_push_str("(", alloc)?;
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(".tag === \"None\")", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(".tag === \"None\")"))?;
             return Ok(());
         }
         "is_ok" if lowered_args.is_empty() => {
-            out.try_push_str("(", alloc)?;
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(".tag === \"Ok\")", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(".tag === \"Ok\")"))?;
             return Ok(());
         }
         "is_err" if lowered_args.is_empty() => {
-            out.try_push_str("(", alloc)?;
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(".tag === \"Err\")", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(".tag === \"Err\")"))?;
             return Ok(());
         }
         // Cloudflare Edge Web Standards getters & Response helpers.
         "with_header" if lowered_args.len() == 2 => {
             ctx.helpers.with_header = true;
-            out.try_push_str("__withHeader(", alloc)?;
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(", ", alloc)?;
-            out.try_push_str(lowered_args.as_slice().get(0)
-                .ok_or(JsEmitError::ParseError { byte_offset: ctx.cst.start_byte(expr) })?.as_str(),
-                alloc)?;
-            out.try_push_str(", ", alloc)?;
-            out.try_push_str(lowered_args.as_slice().get(1)
-                .ok_or(JsEmitError::ParseError { byte_offset: ctx.cst.start_byte(expr) })?.as_str(),
-                alloc)?;
-            out.try_push_str(")", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("__withHeader("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(lowered_args.as_slice().get(0)
+                .ok_or(JsEmitError::ParseError { byte_offset: ctx.cst.start_byte(expr) })?.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(lowered_args.as_slice().get(1)
+                .ok_or(JsEmitError::ParseError { byte_offset: ctx.cst.start_byte(expr) })?.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
             return Ok(());
         }
         "header" if lowered_args.len() == 1 => {
             ctx.helpers.opt = true;
-            out.try_push_str("__opt(", alloc)?;
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(".headers.get(", alloc)?;
-            out.try_push_str(lowered_args.as_slice().get(0)
-                .ok_or(JsEmitError::ParseError { byte_offset: ctx.cst.start_byte(expr) })?.as_str(),
-                alloc)?;
-            out.try_push_str("))", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("__opt("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(".headers.get("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(lowered_args.as_slice().get(0)
+                .ok_or(JsEmitError::ParseError { byte_offset: ctx.cst.start_byte(expr) })?.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("))"))?;
             return Ok(());
         }
         "headers" | "method" | "url" | "status" | "body" | "size" | "etag" | "origin" | "host"
         | "search"
             if lowered_args.is_empty() =>
         {
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(".", alloc)?;
-            out.try_push_str(method, alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("."))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(method))?;
             return Ok(());
         }
         "http_etag" if lowered_args.is_empty() => {
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(".httpEtag", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(".httpEtag"))?;
             return Ok(());
         }
         "path" | "pathname" if lowered_args.is_empty() => {
             if recv_is_request {
-                out.try_push_str("new URL(", alloc)?;
-                out.try_push_str(recv_buf.as_str(), alloc)?;
-                out.try_push_str(".url).pathname", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("new URL("))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(".url).pathname"))?;
             } else {
-                out.try_push_str(recv_buf.as_str(), alloc)?;
-                out.try_push_str(".pathname", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(".pathname"))?;
             }
             return Ok(());
         }
         "search_param" if lowered_args.len() == 1 => {
             ctx.helpers.opt = true;
-            out.try_push_str("__opt(", alloc)?;
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(".searchParams.get(", alloc)?;
-            out.try_push_str(lowered_args.as_slice().get(0)
-                .ok_or(JsEmitError::ParseError { byte_offset: ctx.cst.start_byte(expr) })?.as_str(),
-                alloc)?;
-            out.try_push_str("))", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("__opt("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(".searchParams.get("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(lowered_args.as_slice().get(0)
+                .ok_or(JsEmitError::ParseError { byte_offset: ctx.cst.start_byte(expr) })?.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("))"))?;
             return Ok(());
         }
         "array_buffer" if lowered_args.is_empty() => {
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(".arrayBuffer()", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(".arrayBuffer()"))?;
             return Ok(());
         }
         "get" if !inside_await && recv_buf.as_str().ends_with(".headers") => {
             ctx.helpers.opt = true;
-            out.try_push_str("__opt(", alloc)?;
-            out.try_push_str(recv_buf.as_str(), alloc)?;
-            out.try_push_str(".get(", alloc)?;
-            out.try_push_str(arg_or(&lowered_args, 0, "\"\""), alloc)?;
-            out.try_push_str("))", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("__opt("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(".get("))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(arg_or(&lowered_args, 0, "\"\"")))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("))"))?;
             return Ok(());
         }
         _ => {}
     }
 
     // Default method call: `recv.method(arg0, arg1, ...)`
-    out.try_push_str(recv_buf.as_str(), alloc)?;
-    out.try_push_str(".", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(recv_buf.as_str()))?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("."))?;
     // Note: JS allows keywords as property names (e.g. `cache.match(req)`, `r2.delete(key)`),
     // so emit raw method identifier without `$` prefix!
-    out.try_push_str(method.strip_prefix("r#").unwrap_or(method), alloc)?;
-    out.try_push_str("(", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(method.strip_prefix("r#").unwrap_or(method)))?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("("))?;
     for (i, a) in lowered_args.as_slice().iter().enumerate() {
         if i > 0 {
-            out.try_push_str(", ", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
         }
-        out.try_push_str(a.as_str(), alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(a.as_str()))?;
     }
-    out.try_push_str(")", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(")"))?;
     Ok(())
 }
 
@@ -2727,39 +2725,39 @@ fn emit_bin_expr<'src>(
         emit_expr(ctx, l, &mut left, prelude, indent, depth + 1, alloc)?;
         emit_expr(ctx, r, &mut right, &mut conditional, indent + 1, depth + 1, alloc)?;
         if conditional.is_empty() {
-            out.try_push_str(left.as_str(), alloc)?;
-            out.try_push_str(" ", alloc)?;
-            out.try_push_str(op_text, alloc)?;
-            out.try_push_str(" ", alloc)?;
-            out.try_push_str(right.as_str(), alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(left.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(" "))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(op_text))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(" "))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(right.as_str()))?;
         } else {
             let tmp = scoped(ctx.next_temp("$condition_", alloc)?, alloc);
             push_indent(prelude, indent, alloc)?;
-            prelude.try_push_str("let ", alloc)?;
-            prelude.try_push_str(tmp.as_str(), alloc)?;
-            prelude.try_push_str(" = ", alloc)?;
-            prelude.try_push_str(left.as_str(), alloc)?;
-            prelude.try_push_str(";\n", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(prelude.push_str("let "))?;
+            Ok::<_, blaze_own::AllocFailure>(prelude.push_str(tmp.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(prelude.push_str(" = "))?;
+            Ok::<_, blaze_own::AllocFailure>(prelude.push_str(left.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(prelude.push_str(";\n"))?;
             push_indent(prelude, indent, alloc)?;
-            prelude.try_push_str(if op_text == "&&" { "if (" } else { "if (!" }, alloc)?;
-            prelude.try_push_str(tmp.as_str(), alloc)?;
-            prelude.try_push_str(") {\n", alloc)?;
-            prelude.try_push_str(conditional.as_str(), alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(prelude.push_str(if op_text == "&&" { "if (" } else { "if (!" }))?;
+            Ok::<_, blaze_own::AllocFailure>(prelude.push_str(tmp.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(prelude.push_str(") {\n"))?;
+            Ok::<_, blaze_own::AllocFailure>(prelude.push_str(conditional.as_str()))?;
             push_indent(prelude, indent + 1, alloc)?;
-            prelude.try_push_str(tmp.as_str(), alloc)?;
-            prelude.try_push_str(" = ", alloc)?;
-            prelude.try_push_str(right.as_str(), alloc)?;
-            prelude.try_push_str(";\n", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(prelude.push_str(tmp.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(prelude.push_str(" = "))?;
+            Ok::<_, blaze_own::AllocFailure>(prelude.push_str(right.as_str()))?;
+            Ok::<_, blaze_own::AllocFailure>(prelude.push_str(";\n"))?;
             push_indent(prelude, indent, alloc)?;
-            prelude.try_push_str("}\n", alloc)?;
-            out.try_push_str(tmp.as_str(), alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(prelude.push_str("}\n"))?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
         }
         return Ok(());
     }
     emit_expr(ctx, l, out, prelude, indent, depth + 1, alloc)?;
-    out.try_push_str(" ", alloc)?;
-    out.try_push_str(op_text, alloc)?;
-    out.try_push_str(" ", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(" "))?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(op_text))?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(" "))?;
     emit_expr(ctx, r, out, prelude, indent, depth + 1, alloc)?;
     Ok(())
 }
@@ -2775,9 +2773,9 @@ fn emit_closure_expr<'src>(
     let is_async = ctx.cst.has_child_kind(expr, SyntaxKind::ASYNC_KW)
         || crate::analysis::subtree_contains_suspension(ctx.cst, expr, alloc)?;
     if is_async {
-        out.try_push_str("async ", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("async "))?;
     }
-    out.try_push_str("(", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("("))?;
     if let Some(plist) = ctx.cst.child_of_kind(expr, SyntaxKind::PARAM_LIST) {
         let mut first = true;
         for p in ctx.cst.children(plist) {
@@ -2785,44 +2783,44 @@ fn emit_closure_expr<'src>(
                 continue;
             }
             if !first {
-                out.try_push_str(", ", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
             }
             first = false;
             if let Some(pat) = first_pat_child(ctx.cst, p) {
                 emit_binding_pattern(ctx.cst, pat, out, alloc)?;
             } else {
-                out.try_push_str("_", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("_"))?;
             }
         }
     }
-    out.try_push_str(") => ", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(") => "))?;
 
     let body = last_expr_child(ctx.cst, expr);
     if let Some(b) = body {
         if ctx.cst.kind(b) == SyntaxKind::BLOCK_EXPR {
-            out.try_push_str("{\n", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("{\n"))?;
             emit_block_contents(ctx, b, out, indent + 1, Target::Return, depth + 1, alloc)?;
             push_indent(out, indent, alloc)?;
-            out.try_push_str("}", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("}"))?;
         } else {
             let mut inner_pre = scoped(String::new(), alloc);
             let mut inner_buf = scoped(String::new(), alloc);
             emit_expr(ctx, b, &mut inner_buf, &mut inner_pre, indent + 1, depth + 1, alloc)?;
             if inner_pre.is_empty() {
-                out.try_push_str(inner_buf.as_str(), alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(inner_buf.as_str()))?;
             } else {
-                out.try_push_str("{\n", alloc)?;
-                out.try_push_str(inner_pre.as_str(), alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("{\n"))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(inner_pre.as_str()))?;
                 push_indent(out, indent + 1, alloc)?;
-                out.try_push_str("return ", alloc)?;
-                out.try_push_str(inner_buf.as_str(), alloc)?;
-                out.try_push_str(";\n", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("return "))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(inner_buf.as_str()))?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
                 push_indent(out, indent, alloc)?;
-                out.try_push_str("}", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("}"))?;
             }
         }
     } else {
-        out.try_push_str("undefined", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("undefined"))?;
     }
     Ok(())
 }
@@ -2858,20 +2856,20 @@ fn emit_macro_expr<'src>(
     match last_name {
         "format" => emit_format_template_literal(ctx, tt, out, prelude, indent, depth + 1, alloc),
         "vec" => {
-            out.try_push_str("[", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("["))?;
             emit_comma_separated_raw_exprs(ctx, tt, out, prelude, indent, depth + 1, alloc)?;
-            out.try_push_str("]", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("]"))?;
             Ok(())
         }
         "panic" | "todo" | "unimplemented" => {
             let msg = strip_outer_delims(ctx.cst.trimmed_text(tt)).trim();
-            out.try_push_str("(() => { throw new Error(", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("(() => { throw new Error("))?;
             if msg.is_empty() {
-                out.try_push_str("\"panic\"", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("\"panic\""))?;
             } else {
                 emit_format_template_literal(ctx, tt, out, prelude, indent, depth + 1, alloc)?;
             }
-            out.try_push_str("); })()", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("); })()"))?;
             Ok(())
         }
         _ => Err(JsEmitError::UnsupportedSyntax {
@@ -2918,14 +2916,14 @@ fn emit_format_template_literal<'src>(
         }
     }
 
-    out.try_push_str("`", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("`"))?;
     let mut rest = fmt_inner;
     let mut positional = lowered_args.as_slice().iter();
     while let Some(ch) = rest.chars().next() {
         rest = rest.strip_prefix(ch).ok_or(JsEmitError::ParseError { byte_offset })?;
         if ch == '{' {
             if let Some(tail) = rest.strip_prefix('{') {
-                out.try_push_str("{", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("{"))?;
                 rest = tail;
                 continue;
             }
@@ -2938,10 +2936,10 @@ fn emit_format_template_literal<'src>(
                     }),
                     None => spec.trim(),
                 };
-                out.try_push_str("${", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("${"))?;
                 if name_part.is_empty() {
                     if let Some(arg) = positional.next() {
-                        out.try_push_str(arg.as_str(), alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(arg.as_str()))?;
                     } else {
                         return Err(JsEmitError::ParseError { byte_offset });
                     }
@@ -2956,18 +2954,18 @@ fn emit_format_template_literal<'src>(
                         byte_offset,
                     });
                 }
-                out.try_push_str("}", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("}"))?;
                 rest = tail;
                 continue;
             }
             return Err(JsEmitError::ParseError { byte_offset });
         } else if ch == '}' {
             rest = rest.strip_prefix('}').ok_or(JsEmitError::ParseError { byte_offset })?;
-            out.try_push_str("}", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("}"))?;
         } else if ch == '`' {
-            out.try_push_str("\\`", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("\\`"))?;
         } else if ch == '$' {
-            out.try_push_str("\\$", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("\\$"))?;
         } else {
             TextSink::write(out, alloc, |sink| write_js_char(sink, ch))?;
         }
@@ -2975,7 +2973,7 @@ fn emit_format_template_literal<'src>(
     if positional.next().is_some() {
         return Err(JsEmitError::ParseError { byte_offset });
     }
-    out.try_push_str("`", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("`"))?;
     Ok(())
 }
 
@@ -2998,11 +2996,11 @@ fn emit_comma_separated_raw_exprs<'src>(
             continue;
         }
         if !first {
-            out.try_push_str(", ", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
         }
         first = false;
         let lowered = scoped(lower_inline_expr_fragment(ctx, trimmed, prelude, indent, depth + 1, alloc)?, alloc);
-        out.try_push_str(lowered.as_str(), alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(lowered.as_str()))?;
     }
     Ok(())
 }
@@ -3018,9 +3016,9 @@ fn lower_inline_expr_fragment<'src>(
     alloc: Alloc<'_>,
 ) -> Result<String, JsEmitError> {
     let mut wrapped = scoped(String::new(), alloc);
-    wrapped.try_push_str("fn __frag() { ", alloc)?;
-    wrapped.try_push_str(frag, alloc)?;
-    wrapped.try_push_str(" }", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(wrapped.push_str("fn __frag() { "))?;
+    Ok::<_, blaze_own::AllocFailure>(wrapped.push_str(frag))?;
+    Ok::<_, blaze_own::AllocFailure>(wrapped.push_str(" }"))?;
 
     let sub_cst = scoped(Cst::parse(wrapped.as_str(), ctx.limits, alloc)?, alloc);
     let safe = crate::safety::verify_safe_for_js(&sub_cst)?;
@@ -3114,9 +3112,9 @@ fn unquote_rust_string(s: &str) -> Option<&str> {
 fn decode_string(raw: &str, byte_offset: u32, alloc: Alloc<'_>) -> Result<String, JsEmitError> {
     let inner = unquote_rust_string(raw).ok_or(JsEmitError::ParseError { byte_offset })?;
     if raw.starts_with('r') {
-        return Ok(String::try_from_str(inner, alloc)?);
+        return Ok(Ok::<_, blaze_own::AllocFailure>(String::from(inner))?);
     }
-    let mut decoded = scoped(String::try_with_capacity(inner.len().min(4096), alloc)?, alloc);
+    let mut decoded = scoped(Ok::<_, blaze_own::AllocFailure>(String::with_capacity(inner.len().min(4096))).map_err(blaze_own::AllocFailure::from)?, alloc);
     let mut status = Ok(());
     let mut invalid = false;
     parser::unescape::unescape_str(inner, |_, value| match value {
@@ -3140,7 +3138,7 @@ fn emit_literal_pat(cst: &Cst<'_>, pat: NodeId, out: &mut String, alloc: Alloc<'
         byte_offset: cst.start_byte(pat),
     })?;
     if cst.has_child_kind(pat, SyntaxKind::MINUS) {
-        out.try_push_str("-", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("-"))?;
     }
     emit_literal(cst, lit, out, alloc)
 }
@@ -3161,7 +3159,7 @@ fn emit_literal(cst: &Cst<'_>, lit: NodeId, out: &mut String, alloc: Alloc<'_>) 
             .map_err(|cause| JsEmitError::InvalidChar { byte_offset, cause })?;
         TextSink::write(out, alloc, |sink| write_js_string_escaped(sink, ch.encode_utf8(&mut [0; 4])))?;
     } else if raw == "true" || raw == "false" {
-        out.try_push_str(raw, alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(raw))?;
     } else if matches!(kind, SyntaxKind::INT_NUMBER | SyntaxKind::FLOAT_NUMBER) {
         emit_number(raw, kind, byte_offset, out, alloc)?;
     } else {
@@ -3204,13 +3202,13 @@ fn emit_number(
     // Rust permits repeated and trailing separators and leading decimal zeros.
     // ES modules reject these spellings, even when the value is unambiguous.
     let (digits, radix) = if is_hex {
-        out.try_push_str("0x", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("0x"))?;
         (number.get(2..).ok_or(unsupported)?, 16)
     } else if let Some(octal) = number.strip_prefix("0o") {
-        out.try_push_str("0o", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("0o"))?;
         (octal, 8)
     } else if let Some(binary) = number.strip_prefix("0b") {
-        out.try_push_str("0b", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("0b"))?;
         (binary, 2)
     } else {
         (number.trim_start_matches(|c| c == '0' || c == '_'), 10)
@@ -3254,25 +3252,25 @@ fn emit_binding_pattern(cst: &Cst<'_>, pat: NodeId, out: &mut String, alloc: All
         if let Some(name) = ident_pat_name(cst, pat) {
             TextSink::write(out, alloc, |sink| write_js_ident(sink, name))?;
         } else {
-            out.try_push_str("_", alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str("_"))?;
         }
     } else if kind == SyntaxKind::WILDCARD_PAT {
-        out.try_push_str("_", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("_"))?;
     } else if kind == SyntaxKind::TUPLE_PAT {
-        out.try_push_str("[", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("["))?;
         let mut first = true;
         for c in cst.children(pat) {
             if is_pat_node(cst.kind(c)) {
                 if !first {
-                    out.try_push_str(", ", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
                 }
                 first = false;
                 emit_binding_pattern(cst, c, out, alloc)?;
             }
         }
-        out.try_push_str("]", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("]"))?;
     } else if kind == SyntaxKind::RECORD_PAT {
-        out.try_push_str("{ ", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("{ "))?;
         let mut first = true;
         if let Some(flist) = cst.child_of_kind(pat, SyntaxKind::RECORD_PAT_FIELD_LIST) {
             for f in cst.children(flist) {
@@ -3280,13 +3278,13 @@ fn emit_binding_pattern(cst: &Cst<'_>, pat: NodeId, out: &mut String, alloc: All
                     continue;
                 }
                 if !first {
-                    out.try_push_str(", ", alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(out.push_str(", "))?;
                 }
                 first = false;
                 if let Some(nr) = cst.child_of_kind(f, SyntaxKind::NAME_REF) {
                     TextSink::write(out, alloc, |sink| write_js_ident(sink, cst.trimmed_text(nr)))?;
                     if let Some(sub) = first_pat_child(cst, f) {
-                        out.try_push_str(": ", alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(": "))?;
                         emit_binding_pattern(cst, sub, out, alloc)?;
                     }
                 } else if let Some(sub) = first_pat_child(cst, f) {
@@ -3294,9 +3292,9 @@ fn emit_binding_pattern(cst: &Cst<'_>, pat: NodeId, out: &mut String, alloc: All
                 }
             }
         }
-        out.try_push_str(" }", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(" }"))?;
     } else {
-        out.try_push_str("_", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("_"))?;
     }
     Ok(())
 }
@@ -3330,7 +3328,7 @@ fn arg_or<'a>(args: &'a [String], idx: usize, default: &'a str) -> &'a str {
 fn push_indent(out: &mut String, level: usize, alloc: Alloc<'_>) -> Result<(), JsEmitError> {
     let mut i = 0usize;
     while i < level {
-        out.try_push_str("  ", alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str("  "))?;
         i += 1;
     }
     Ok(())

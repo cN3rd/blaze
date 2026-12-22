@@ -18,6 +18,7 @@
 //! Everything here is `#![no_std]`, `#![forbid(unsafe_code)]`, sans-IO, and explicitly allocated
 //! via [`Alloc`].
 
+use core::str::FromStr;
 use blaze_int::{idx, len32};
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, DropWith, LinearGuard};
@@ -100,11 +101,11 @@ impl<'a> ArrayTheory<'a> {
             return Self::INVALID;
         }
         self.bases.0.push(BaseArray {
-            name: guard(String::from_str(name, self.alloc), self.alloc),
+            name: guard(String::from(name), self.alloc),
             elem_width,
             reads: guard(Vec::new(), self.alloc),
-        }, self.alloc);
-        self.nodes.get_mut().push(ArrayNode::Base { base_id, idx_width, elem_width }, self.alloc);
+        });
+        self.nodes.get_mut().push(ArrayNode::Base { base_id, idx_width, elem_width });
         ArrId(node_id)
     }
 
@@ -118,7 +119,7 @@ impl<'a> ArrayTheory<'a> {
             return Self::INVALID;
         }
         { let alloc = self.alloc;
-            self.nodes.get_mut().push(ArrayNode::Store { prev: arr, store_idx, store_val, idx_width, elem_width }, alloc);
+            self.nodes.get_mut().push(ArrayNode::Store { prev: arr, store_idx, store_val, idx_width, elem_width });
         }
         ArrId(node_id)
     }
@@ -148,7 +149,7 @@ impl<'a> ArrayTheory<'a> {
                         return bv.invalid_term();
                     }
                     { let alloc = self.alloc;
-                        layers.get_mut().push((store_idx, store_val), alloc);
+                        layers.get_mut().push((store_idx, store_val));
                     }
                     cur = prev;
                 }
@@ -222,7 +223,7 @@ impl<'a> ArrayTheory<'a> {
         }
 
         { let alloc = self.alloc;
-            base.reads.get_mut().push((query_idx, fresh_val), alloc);
+            base.reads.get_mut().push((query_idx, fresh_val));
         }
         fresh_val
     }
@@ -526,7 +527,7 @@ pub fn verify_planted_oob_control<'a>(alloc: Alloc<'a>) -> MemoryArrayReport<'a>
             let i_val = lookup_bv(&ce, "i");
             match len_val.zip(i_val) {
                 Some((lv, iv)) if lv > 0 && iv == lv => MemoryArrayReport {
-                    name: guard(String::from_str(NAME, alloc), alloc),
+                    name: guard(String::from(NAME), alloc),
                     kind: MemoryArrayKind::PlantedOobControl,
                     passed: true,
                     summary: format_scratch(
@@ -589,12 +590,12 @@ pub fn verify_planted_oob_control<'a>(alloc: Alloc<'a>) -> MemoryArrayReport<'a>
 /// returning a structured [`MemoryArrayReport`] for each item.
 pub fn verify_memory_and_array_suite<'a>(alloc: Alloc<'a>) -> Guarded<'a, Vec<MemoryArrayReport<'a>>>
 {
-    let mut reports = guard(Vec::with_capacity(5, alloc), alloc);
-    reports.get_mut().push(prove_mccarthy_read_over_write(alloc), alloc);
-    reports.get_mut().push(prove_swap_involution_with_aliasing(alloc), alloc);
-    reports.get_mut().push(prove_zip_exact_bounds_elimination(alloc), alloc);
-    reports.get_mut().push(prove_frame_slice_subslice_bounds(alloc), alloc);
-    reports.get_mut().push(verify_planted_oob_control(alloc), alloc);
+    let mut reports = guard(Vec::with_capacity(5), alloc);
+    reports.get_mut().push(prove_mccarthy_read_over_write(alloc));
+    reports.get_mut().push(prove_swap_involution_with_aliasing(alloc));
+    reports.get_mut().push(prove_zip_exact_bounds_elimination(alloc));
+    reports.get_mut().push(prove_frame_slice_subslice_bounds(alloc));
+    reports.get_mut().push(verify_planted_oob_control(alloc));
     reports
 }
 

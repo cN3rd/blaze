@@ -6,6 +6,7 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 
+use blaze_own::cap::VecCompat;
 use std::{alloc::Global, collections::BTreeMap, time::Instant};
 
 use blaze_columns::{

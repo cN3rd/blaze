@@ -1081,23 +1081,23 @@ impl<'a> Client<'a> {
             // caller's, names as given (the client's in lower case, as hyper wrote them).
             let mut headers = cap::Vec::new();
             // At most three generated headers in addition to those from the caller.
-            if let Err(failure) = headers.try_reserve(exchange.request.headers.len().saturating_add(3), alloc) {
-                let error = blaze_h1::Error { at: 0, why: blaze_h1::Why::Alloc(failure) };
+            if let Err(failure) = headers.try_reserve(exchange.request.headers.len().saturating_add(3)) {
+                let error = blaze_h1::Error { at: 0, why: blaze_h1::Why::Alloc(failure.into()) };
                 return self.fail(id, Kind::Header(HeaderRefused::Written(error)));
             }
             if let Some(credentials) = proxy_authorization.as_deref() {
-                headers.push(("proxy-authorization", credentials), alloc);
+                headers.push(("proxy-authorization", credentials));
             }
-            headers.push(("user-agent", self.config.user_agent), alloc);
+            headers.push(("user-agent", self.config.user_agent));
             if exchange.request.gzip {
-                headers.push(("accept-encoding", "gzip"), alloc);
+                headers.push(("accept-encoding", "gzip"));
             }
             for (name, value) in exchange.request.headers.iter() {
                 // Only a forward proxy can receive caller-supplied proxy credentials.
                 if !name.as_str().eq_ignore_ascii_case("proxy-authorization")
                     || (forward.is_some() && proxy_authorization.is_none())
                 {
-                    headers.push((name.as_str(), value.as_str()), alloc);
+                    headers.push((name.as_str(), value.as_str()));
                 }
             }
             let head = blaze_h1::Request {

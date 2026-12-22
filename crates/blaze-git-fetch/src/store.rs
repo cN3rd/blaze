@@ -19,6 +19,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_deflate::ZlibDecoder;
@@ -515,9 +516,9 @@ impl PackTable<'_> {
             let count = idx(self.idx.len());
             let mut offsets = crate::scratch::<(u64, u32)>(storage);
             { let alloc = storage;
-                offsets.try_reserve(count, alloc).map_err(|e| (0, StoreWhy::Entry(PackWhy::Alloc(e))))?;
+                offsets.try_reserve(count).map_err(|e| (0, StoreWhy::Entry(PackWhy::Alloc(e.into()))))?;
                 for at in 0..self.idx.len() {
-                    offsets.push((self.idx.offset(at, self.pack_end)?, at), alloc);
+                    offsets.push((self.idx.offset(at, self.pack_end)?, at));
                 }
             }
             offsets.as_mut_slice().sort_unstable();
@@ -579,8 +580,8 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
     ) -> Result<ObjectDb<'i, A>, (u64, StoreWhy)> {
         let storage = Erased::new(alloc);
         let mut parsed = crate::scratch::<PackTable<'i>>(storage.handle());
-        ({ let alloc = storage.handle(); parsed.try_reserve(packs.len(), alloc) })
-            .map_err(|e| (0, StoreWhy::Entry(PackWhy::Alloc(e))))?;
+        ({ let alloc = storage.handle(); parsed.try_reserve(packs.len()) })
+            .map_err(|e| (0, StoreWhy::Entry(PackWhy::Alloc(e.into()))))?;
         let mut remaining = limits.most_objects;
         for &(idx_bytes, pack_len) in packs {
             if pack_len < 32 {
@@ -593,7 +594,7 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
             idx.verify_ordering()?;
             // No nested offsets are allocated until locate runs on a completed database.
             { let alloc = storage.handle();
-                parsed.push(PackTable { idx, pack_end: pack_len - 20, sorted_offsets: None }, alloc);
+                parsed.push(PackTable { idx, pack_end: pack_len - 20, sorted_offsets: None });
             }
         }
         let mut locations = crate::scratch::<(usize, u32)>(storage.handle());
@@ -601,10 +602,10 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
             let count = idx(limits.most_objects - remaining);
             let tables = parsed.as_slice();
             { let alloc = storage.handle();
-                locations.try_reserve(count, alloc).map_err(|e| (0, StoreWhy::Entry(PackWhy::Alloc(e))))?;
+                locations.try_reserve(count).map_err(|e| (0, StoreWhy::Entry(PackWhy::Alloc(e.into()))))?;
                 for (pack, table) in tables.iter().enumerate() {
                     for row in 0..table.idx.len() {
-                        locations.push((pack, row), alloc);
+                        locations.push((pack, row));
                     }
                 }
             }

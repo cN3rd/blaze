@@ -1,6 +1,7 @@
 //! Deterministic simulation tests (256 seeds), SPTM memory-policy proofs, pooled 1,024-call
 //! RPC ring verification, and security refusal controls for [`crate::sentry`].
 
+use blaze_own::cap::VecCompat;
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, DropWith};
 use blaze_sim::{Config, Tape, check};

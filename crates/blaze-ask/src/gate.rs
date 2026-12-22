@@ -11,6 +11,7 @@
 //! then takes [`GateSet::settle`]'s [`Settled`] proof, which entering the body takes (rule 74). A
 //! fact met after entry is classed by [`GateSet::after_entry`].
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Erased, cap::Vec};
@@ -63,7 +64,7 @@ impl<A: Allocator> GateSet<A> {
         let erased = Erased::new(&set.alloc);
         { let alloc = erased.handle();
             for n in needs {
-                set.needs.push(n, alloc);
+                set.needs.push(n);
             }
         }
         set.needs.sort_unstable();

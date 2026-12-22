@@ -16,6 +16,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::hash::{Hash, Hasher as CoreHasher};
 
@@ -889,7 +890,7 @@ impl<'id> SharedCodeRegistry<'id> {
 
         // Phase 1: Pure validation & verify-once BLAKE3 digest checking (zero logical mutation).
         let mut refs = LinearGuard::new(
-            CompactVec::try_with_capacity(records.len(), alloc)?,
+            Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(records.len())).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
         let mut seen = LinearGuard::new(
@@ -1005,27 +1006,27 @@ impl<'id> SharedCodeRegistry<'id> {
         }
 
         let manifest_name = LinearGuard::new(
-            String::try_from_str(app_name, alloc)?,
+            Ok::<_, blaze_own::AllocFailure>(String::from(app_name))?,
             |s| s.drop_with(alloc),
         );
         let manifest_triple = LinearGuard::new(
-            String::try_from_str(target_triple, alloc)?,
+            Ok::<_, blaze_own::AllocFailure>(String::from(target_triple))?,
             |s| s.drop_with(alloc),
         );
         let mut incremented_existing = LinearGuard::new(
-            CompactVec::try_with_capacity(records.len(), alloc)?,
+            Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(records.len())).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
         let mut reused_slots = LinearGuard::new(
-            CompactVec::try_with_capacity(reuse_count, alloc)?,
+            Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(reuse_count)).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
 
         self.pages.try_reserve(append_count, alloc)?;
-        self.payload_slab.try_reserve(new_payload_bytes, alloc)?;
-        self.key_slab.try_reserve(new_key_bytes, alloc)?;
+        self.payload_slab.try_reserve(new_payload_bytes).map_err(blaze_own::AllocFailure::from)?;
+        self.key_slab.try_reserve(new_key_bytes).map_err(blaze_own::AllocFailure::from)?;
         self.by_hash.try_reserve(brand, new_page_count)?;
-        self.apps.try_reserve(1, alloc)?;
+        self.apps.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         self.app_index.try_reserve(brand, 1)?;
 
         // Phase 3: Commit with complete rollback on any unexpected allocation refusal.
@@ -1048,7 +1049,7 @@ impl<'id> SharedCodeRegistry<'id> {
                     );
                     return Err(ProfileError::SlabOverflow);
                 };
-                incremented_existing.push(existing_id, alloc);
+                incremented_existing.push(existing_id);
                 meta.app_ref_count = meta.app_ref_count.saturating_add(1);
             } else {
                 let payload_off = match u32::try_from(self.payload_slab.len()) {
@@ -1161,7 +1162,7 @@ impl<'id> SharedCodeRegistry<'id> {
                 if let Some(slot_id) = self.free_slots.pop() {
                     let idx = slot_id.index();
                     if let Err(refused) = self.by_hash.try_insert(brand, rec_ref.record_hash, slot_id) {
-                        self.free_slots.push(slot_id, alloc);
+                        self.free_slots.push(slot_id);
                         self.rollback_partial_install(
                             prev_pages_len,
                             prev_slab_len,
@@ -1174,7 +1175,7 @@ impl<'id> SharedCodeRegistry<'id> {
                     }
                     self.pages.set(idx, make_row(slot_id.epoch()));
                     self.live.set(idx, true);
-                    reused_slots.push(slot_id, alloc);
+                    reused_slots.push(slot_id);
                 } else {
                     let raw_id = match u32::try_from(self.pages.len()) {
                         Ok(v) => v,
@@ -1275,7 +1276,7 @@ impl<'id> SharedCodeRegistry<'id> {
                 *meta = PageMeta::default();
             }
             // `free_slots` previously held `slot_id`, so capacity is already sufficient.
-            self.free_slots.push(slot_id, alloc);
+            self.free_slots.push(slot_id);
         }
         let hashes = self.pages.column::<0>();
         for hash in hashes.iter().skip(prev_pages_len) {
@@ -1352,9 +1353,9 @@ impl<'id> SharedCodeRegistry<'id> {
         }
 
         self.pages.try_reserve(1, alloc)?;
-        self.payload_slab.try_reserve(payload.len(), alloc)?;
+        self.payload_slab.try_reserve(payload.len()).map_err(blaze_own::AllocFailure::from)?;
         self.key_slab
-            .try_reserve(mono_args.len() + target_chip.len(), alloc)?;
+            .try_reserve(mono_args.len() + target_chip.len()).map_err(blaze_own::AllocFailure::from)?;
         self.by_hash.try_reserve(brand, 1)?;
 
         let prev_pages = self.pages.len();
@@ -1452,15 +1453,15 @@ impl<'id> SharedCodeRegistry<'id> {
         }
 
         let name_str = LinearGuard::new(
-            String::try_from_str(app_name, alloc)?,
+            Ok::<_, blaze_own::AllocFailure>(String::from(app_name))?,
             |s| s.drop_with(alloc),
         );
         let triple_str = LinearGuard::new(
-            String::try_from_str(target_triple, alloc)?,
+            Ok::<_, blaze_own::AllocFailure>(String::from(target_triple))?,
             |s| s.drop_with(alloc),
         );
 
-        self.apps.try_reserve(1, alloc)?;
+        self.apps.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         self.app_index.try_reserve(brand, 1)?;
 
         let manifest = AppManifest {
@@ -1616,7 +1617,7 @@ impl<'id> SharedCodeRegistry<'id> {
             |m| m.free(brand),
         );
         let mut dead_slots = LinearGuard::new(
-            CompactVec::try_with_capacity(record_capacity, alloc)?,
+            Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(record_capacity)).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
         let mut reclaimed_bytes = 0u64;
@@ -1702,15 +1703,15 @@ impl<'id> SharedCodeRegistry<'id> {
         }
 
         let mut new_payload_slab = LinearGuard::new(
-            CompactVec::try_with_capacity(live_payload_total, alloc)?,
+            Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(live_payload_total)).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
         let mut new_key_slab = LinearGuard::new(
-            CompactVec::try_with_capacity(live_key_total, alloc)?,
+            Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(live_key_total)).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
         let mut new_offsets = LinearGuard::new(
-            CompactVec::try_with_capacity(live_survivor_count, alloc)?,
+            Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(live_survivor_count)).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
 
@@ -1746,7 +1747,7 @@ impl<'id> SharedCodeRegistry<'id> {
         }
 
         // Pre-reserve free_slots so commit is 100% infallible.
-        self.free_slots.try_reserve(dead_slots.len(), alloc)?;
+        self.free_slots.try_reserve(dead_slots.len()).map_err(blaze_own::AllocFailure::from)?;
 
         Ok(PreparedPageReclaim {
             _brand: brand.brand(),
@@ -1784,7 +1785,7 @@ impl<'id> SharedCodeRegistry<'id> {
             // Advance epoch before recycling; retire slot permanently if u32::MAX is ever reached.
             if let Some(next_epoch) = page_id.epoch().checked_add(1) {
                 let recycled = SharedPageId::new(page_id.raw(), next_epoch);
-                self.free_slots.push(recycled, alloc);
+                self.free_slots.push(recycled);
             }
         }
         // Apply updated compacted slab offsets while preserving post-`remove_dead_apps` ref counts.

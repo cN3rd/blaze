@@ -1,5 +1,7 @@
 //! Spawn record, guest memory and Linux ABI invariants.
 
+use blaze_own::cap::VecCompat;
+use core::str::FromStr;
 use core::fmt::Write as _;
 
 use blaze_ids::ContentId;
@@ -19,7 +21,7 @@ fn g() -> Alloc<'static> {
 
 /// Construct fields for the public records shared with the proc-macro executor.
 pub(super) fn s(text: &str) -> String {
-    { let alloc = g(); String::from_str(text, alloc) }
+    { let alloc = g(); String::from(text) }
 }
 
 fn named(prefix: &str, n: u32) -> String {
@@ -34,7 +36,7 @@ fn id(n: u64) -> ContentId {
 
 fn tool(name: &str) -> Tool {
     let mut guest_path = s("/t/");
-    { let alloc = g(); guest_path.push_str(name, alloc) }
+    { let alloc = g(); guest_path.push_str(name) }
     let len = u64::try_from(name.len()).expect("tool name length fits in u64");
     Tool { name: s(name), digest: id(len).0, guest_path }
 }
@@ -119,7 +121,7 @@ fn draw_text(tape: &Tape) -> String {
     const LETTERS: [char; 7] = ['a', 'z', '=', ' ', '/', 'é', '\u{1F600}'];
     let mut text = s("");
     for _ in 0..tape.int_in(0u32..=6, "text length") {
-        { let alloc = g(); text.push(LETTERS[tape.index(LETTERS.len(), "letter")], alloc) }
+        { let alloc = g(); text.push(LETTERS[tape.index(LETTERS.len(), "letter")]) }
     }
     text
 }
@@ -128,7 +130,7 @@ fn draw_text(tape: &Tape) -> String {
 fn draw_env(tape: &Tape) -> Vec<(String, String)> {
     let mut env = list((0..tape.int_in(0u32..=6, "env length")).map(|n| (named("V", n), draw_text(tape))));
     if tape.coin("restate TZ") {
-        { let alloc = g(); env.push((s("TZ"), s("UTC0")), alloc) }
+        { let alloc = g(); env.push((s("TZ"), s("UTC0"))) }
     }
     tape.shuffle(&mut env, "env order");
     env
@@ -247,7 +249,7 @@ fn exec_strings_preserve_guest_argument_and_environment_boundaries() {
     }
 
     let mut request = base(None);
-    { let alloc = g(); request.args.push(s("x\0y"), alloc) }
+    { let alloc = g(); request.args.push(s("x\0y")) }
     let err = { let alloc = g(); SpawnRequest::decode(encoded_request(&request).as_slice(), alloc) }
         .expect_err("an argument cannot contain an interior NUL");
     assert_eq!(err, Malformed::NotCanonical { field: "args" });
@@ -359,7 +361,7 @@ impl Executor for Scripted<'_> {
             Err(malformed) => {
                 let mut what = GuardedString::from_str("its recorded answer is malformed: ", alloc);
                 write!(what, "{malformed}").expect("blaze-spawn tests: writing into a String does not fail");
-                Err(SpawnRefused::Refused { program: String::from_str("scripted", alloc), what: String::from_str(what.as_str(), alloc) })
+                Err(SpawnRefused::Refused { program: String::from("scripted"), what: String::from(what.as_str()) })
             }
         }
     }
@@ -400,8 +402,8 @@ fn an_answer_round_trips_and_its_digest_ignores_order() {
         }));
         if let Some(row) = seen.first() {
             { let alloc = g();
-                let copy = row.with_path(String::from_str(row.path(), alloc));
-                seen.push(copy, alloc);
+                let copy = row.with_path(String::from(row.path()));
+                seen.push(copy);
             }
         }
         let status = if tape.coin("signal") { Status::Signal(tape.int("signal")) } else { Status::Code(tape.int("code")) };
@@ -411,7 +413,7 @@ fn an_answer_round_trips_and_its_digest_ignores_order() {
             bytes: file.bytes.as_ref().map(|bytes| { let alloc = g(); bytes.clone_in(alloc) }),
         }));
         tape.shuffle(&mut written_shuffled, "written order");
-        let mut seen_shuffled = list(seen.iter().map(|row| { let alloc = g(); row.with_path(String::from_str(row.path(), alloc)) }));
+        let mut seen_shuffled = list(seen.iter().map(|row| { let alloc = g(); row.with_path(String::from(row.path())) }));
         tape.shuffle(&mut seen_shuffled, "seen order");
         // Two rows of one path and kind with different digests are refused; the drawn rows can
         // hold such a pair, and then both orders must refuse it alike.

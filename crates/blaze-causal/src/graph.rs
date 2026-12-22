@@ -4,6 +4,7 @@
 //! progress). Invalid, out-of-range, self-referential, or cyclic parent edges are deterministically
 //! broken into diagnostic roots and mark the graph invalid for export.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -401,7 +402,7 @@ impl<A: Allocator + Copy> CausalGraph<A> {
         });
 
         let keep = ranked.len().min(limit);
-        let mut out = LinearGuard::new(cap::Vec::try_with_capacity(keep.min(INITIAL_ROWS), alloc)?, |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(keep.min(INITIAL_ROWS)))?, |v| v.drop_with(alloc));
         for &(definer, cell, acc) in ranked.iter().take(keep) {
             let waste_pct = if acc.triggered_total == 0 {
                 0.0
@@ -474,8 +475,8 @@ impl<A: Allocator + Copy> CausalGraph<A> {
         // Prepend in reverse index order so each depth bucket is already sorted.
         // Processing shallower buckets first resolves every parent before its children.
         let Some(root) = self.rows.get(target) else { return Ok(cap::Vec::new()) };
-        let mut heads = LinearGuard::new(cap::Vec::try_from_elem(n, n, alloc)?, |v| v.drop_with(alloc));
-        let mut next = LinearGuard::new(cap::Vec::try_from_elem(n, n, alloc)?, |v| v.drop_with(alloc));
+        let mut heads = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(n, n)))?, |v| v.drop_with(alloc));
+        let mut next = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(n, n)))?, |v| v.drop_with(alloc));
         for (i, (row, link)) in self.rows.iter().zip(next.iter_mut()).enumerate().rev() {
             if row.depth > root.depth {
                 if let Some(head) = heads.get_mut(row.depth.widen_to::<usize>()) {
@@ -560,7 +561,7 @@ pub fn attribute_causal_forest_planted<A: Allocator + Copy>(
     let arena = Erased::new(alloc);
     let scratch = arena.handle();
     let mut nodes = { let alloc = scratch;
-        LinearGuard::new(cap::Vec::with_capacity(initial, alloc), move |v| v.drop_with(scratch))
+        LinearGuard::new(cap::Vec::with_capacity(initial), move |v| v.drop_with(scratch))
     };
     let mut valid = true;
     let mut total = Some(0u64);
@@ -576,13 +577,13 @@ pub fn attribute_causal_forest_planted<A: Allocator + Copy>(
             wasted_descendants: 0,
             state: Visit::Unseen,
         };
-        { let alloc = scratch; nodes.push(node, alloc); }
+        { let alloc = scratch; nodes.push(node); }
     }
     valid &= total.is_some();
 
     // Pass 1: break cycles and resolve roots and depths with a three-color walk.
     let mut order = { let alloc = scratch;
-        LinearGuard::new(cap::Vec::<u32>::with_capacity(initial, alloc), move |v| v.drop_with(scratch))
+        LinearGuard::new(cap::Vec::<u32>::with_capacity(initial), move |v| v.drop_with(scratch))
     };
     for start in 0..count {
         let Some(first) = nodes.get(start.widen_to::<usize>()) else { return invalid() };
@@ -600,13 +601,13 @@ pub fn attribute_causal_forest_planted<A: Allocator + Copy>(
                 let Some(ancestor) = nodes.get(parent) else { return invalid() };
                 match ancestor.state {
                     Visit::Unseen => {
-                        { let alloc = scratch; order.push(index, alloc); }
+                        { let alloc = scratch; order.push(index); }
                         let Ok(next) = u32::try_from(parent) else { return invalid() };
                         index = next;
                         continue;
                     }
                     Visit::Resolved => {
-                        { let alloc = scratch; order.push(index, alloc); }
+                        { let alloc = scratch; order.push(index); }
                         break;
                     }
                     Visit::Active => {}
@@ -658,7 +659,7 @@ pub fn attribute_causal_forest_planted<A: Allocator + Copy>(
 
     // Pass 3: materialize denormalized `CausalRow`s.
     let mut rows = { let alloc = scratch;
-        LinearGuard::new(cap::Vec::with_capacity(initial, alloc), move |v| v.drop_with(scratch))
+        LinearGuard::new(cap::Vec::with_capacity(initial), move |v| v.drop_with(scratch))
     };
     for (task_idx, (input, node)) in (0..count).zip(inputs.iter().zip(nodes.iter())) {
         let Some(root) = inputs.get(node.root_idx.widen_to::<usize>()) else { return invalid() };
@@ -689,7 +690,7 @@ pub fn attribute_causal_forest_planted<A: Allocator + Copy>(
             worker_id: input.worker_id,
             failed: input.failed,
         };
-        { let alloc = scratch; rows.push(row, alloc); }
+        { let alloc = scratch; rows.push(row); }
     }
 
     CausalGraph { rows: LinearGuard::dismiss(rows), alloc, valid: valid && !skip_parent && !ignore_identical }

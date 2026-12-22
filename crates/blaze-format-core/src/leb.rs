@@ -142,10 +142,10 @@ fn append(out: &mut Vec<u8>, bytes: &[u8; MAX_LEN], len: usize, alloc: Alloc<'_>
     if len <= 8 && out.capacity() - out.len() >= 8 {
         let start = out.len();
         let [a, b, c, d, e, f, g, h, ..] = *bytes;
-        out.extend_from_slice(&[a, b, c, d, e, f, g, h], alloc);
+        out.extend_from_slice(&[a, b, c, d, e, f, g, h]);
         out.truncate(start + len);
     } else if let Some(slice) = bytes.get(..len) {
-        out.extend_from_slice(slice, alloc);
+        out.extend_from_slice(slice);
     }
 }
 
@@ -154,7 +154,7 @@ fn append(out: &mut Vec<u8>, bytes: &[u8; MAX_LEN], len: usize, alloc: Alloc<'_>
 pub fn write_u64_in(out: &mut Vec<u8>, value: u64, alloc: Alloc<'_>) {
     if value < 0x80 {
         let [low, ..] = value.to_le_bytes();
-        out.push(low, alloc);
+        out.push(low);
         return;
     }
     let len = len_u64(value);
@@ -166,7 +166,7 @@ pub fn write_u64_in(out: &mut Vec<u8>, value: u64, alloc: Alloc<'_>) {
 pub fn write_i64_in(out: &mut Vec<u8>, value: i64, alloc: Alloc<'_>) {
     if (-64..64).contains(&value) {
         let [low, ..] = value.to_le_bytes();
-        out.push(low & 0x7f, alloc);
+        out.push(low & 0x7f);
         return;
     }
     let len = len_i64(value);

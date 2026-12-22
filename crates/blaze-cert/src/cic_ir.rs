@@ -428,7 +428,7 @@ impl<'a> CicFn<'a> {
         }
         let mut memo = guard(Vec::<Option<CheckedExpr>>::new(), self.exprs.allocator());
         { let alloc = self.exprs.allocator();
-            memo.get_mut().resize(self.exprs.len(), None, alloc);
+            memo.get_mut().resize(self.exprs.len(), None);
         }
         // Charge expanded size even on cache hits: the concrete evaluator
         // and term lowering both follow every edge of the expanded tree.
@@ -1056,7 +1056,7 @@ fn harvest_literals<'a>(funcs: &[&CicFn<'_>], alloc: Alloc<'a>) -> Guarded<'a, V
                 | CicExpr::BinOp { .. } | CicExpr::Select { .. } | CicExpr::Trap | CicExpr::Ub => continue,
             };
             if out.len() < 64 && !out.as_slice().contains(&n) {
-                out.get_mut().push(n, alloc);
+                out.get_mut().push(n);
             }
         }
     }
@@ -1065,7 +1065,7 @@ fn harvest_literals<'a>(funcs: &[&CicFn<'_>], alloc: Alloc<'a>) -> Guarded<'a, V
 
 fn push_unique_val(out: &mut Vec<EvalVal>, v: EvalVal, alloc: Alloc<'_>) {
     if !out.as_slice().contains(&v) {
-        out.push(v, alloc);
+        out.push(v);
     }
 }
 
@@ -1100,11 +1100,11 @@ fn corner_values_for_ty<'a>(
     let vals = storage.get_mut();
     match ty {
         CicTy::Unit => {
-            vals.push(EvalVal::Unit, alloc);
+            vals.push(EvalVal::Unit);
         }
         CicTy::Bool => {
-            vals.push(EvalVal::Bool(false), alloc);
-            vals.push(EvalVal::Bool(true), alloc);
+            vals.push(EvalVal::Bool(false));
+            vals.push(EvalVal::Bool(true));
         }
         CicTy::Nat => {
             for v in [
@@ -1282,11 +1282,11 @@ fn visit_test_inputs<T>(
 
     // 1. Check for small exhaustive Cartesian domain.
     let mut total: Option<u64> = Some(1);
-    let mut size_storage = guard(Vec::with_capacity(arity, alloc), alloc);
+    let mut size_storage = guard(Vec::with_capacity(arity), alloc);
     let sizes = size_storage.get_mut();
     for p in params {
         if let Some(sz) = small_domain_size(p.ty) {
-            sizes.push(sz, alloc);
+            sizes.push(sz);
             total = total.and_then(|acc| acc.checked_mul(sz));
         } else {
             total = None;
@@ -1294,7 +1294,7 @@ fn visit_test_inputs<T>(
         }
     }
     if let Some(total_count) = total.filter(|&n| n <= MAX_EXHAUSTIVE_DOMAIN) {
-        let mut tuple_storage = guard(Vec::from_elem(EvalVal::Unit, arity, alloc), alloc);
+        let mut tuple_storage = guard(Vec::from_iter(core::iter::repeat_n(EvalVal::Unit, arity)), alloc);
         let tuple = tuple_storage.get_mut();
         for combo in 0..total_count {
             let mut rem = combo;
@@ -1311,19 +1311,19 @@ fn visit_test_inputs<T>(
     }
 
     // 2. Corner-case tables per parameter.
-    let mut corner_storage = guard(Vec::with_capacity(arity, alloc), alloc);
+    let mut corner_storage = guard(Vec::with_capacity(arity), alloc);
     let corners = corner_storage.get_mut();
     let mut max_corners = 0usize;
     for p in params {
         let c = corner_values_for_ty(p.ty, literals, alloc);
         max_corners = max_corners.max(c.len());
-        corners.push(c, alloc);
+        corners.push(c);
     }
 
-    let mut tuple_storage = guard(Vec::with_capacity(arity, alloc), alloc);
+    let mut tuple_storage = guard(Vec::with_capacity(arity), alloc);
     let tuple = tuple_storage.get_mut();
     for table in corners.as_slice() {
-        tuple.push(*table.as_slice().first()?, alloc);
+        tuple.push(*table.as_slice().first()?);
     }
 
     // 2a. Diagonal sweep over corners (hits equal-arg cases like `x == y`).
@@ -1392,7 +1392,7 @@ impl<'a> Counterexample<'a> {
     fn new(args: &[EvalVal], output: EvalVal, reason: fmt::Arguments<'_>, alloc: Alloc<'a>) -> Self
     {
         Self {
-            inputs: guard(Vec::from_slice(args, alloc), alloc),
+            inputs: guard(<[_]>::to_vec(args), alloc),
             output,
             reason: format_scratch(alloc, reason),
         }
@@ -2288,13 +2288,13 @@ pub(crate) fn lower_params<'a>(
 ) -> Result<LoweredParams<'a>, KernelError> {
     { let alloc = env.alloc();
         let arity = func.params.len();
-        let mut binders = guard(Vec::with_capacity(arity, alloc), alloc);
-        let mut exprs = guard(Vec::with_capacity(arity, alloc), alloc);
+        let mut binders = guard(Vec::with_capacity(arity), alloc);
+        let mut exprs = guard(Vec::with_capacity(arity), alloc);
         for p in func.params.as_slice() {
             let ty = lower_ty_to_cic(env, prelude, p.ty);
             let (id, expr) = env.try_mk_fresh_fvar(ty)?;
-            binders.get_mut().push((id, ty), alloc);
-            exprs.get_mut().push(expr, alloc);
+            binders.get_mut().push((id, ty));
+            exprs.get_mut().push(expr);
         }
         Ok(LoweredParams { binders, exprs })
     }

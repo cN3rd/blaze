@@ -21,6 +21,7 @@
 //! ```
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::fmt;
 use core::marker::PhantomData;
@@ -342,7 +343,7 @@ fn pad_zeros_to(
     let additional = pad.checked_add(payload_len)
         .ok_or(DeriveRecordError::LengthOverflow { field })?;
     // Reserve both parts before publishing any padding.
-    out.try_reserve(additional, alloc).map_err(DeriveRecordError::AllocFailed)?;
+    out.try_reserve(additional).map_err(blaze_own::AllocFailure::from).map_err(DeriveRecordError::AllocFailed)?;
     if pad == 0 {
         return Ok(());
     }
@@ -392,7 +393,7 @@ pub fn write_preamble(
     schema_hash: SchemaHash,
     alloc: Alloc<'_>,
 ) -> Result<(), DeriveRecordError> {
-    out.try_reserve(PREAMBLE_LEN, alloc).map_err(DeriveRecordError::AllocFailed)?;
+    out.try_reserve(PREAMBLE_LEN).map_err(blaze_own::AllocFailure::from).map_err(DeriveRecordError::AllocFailed)?;
     extend_checked(out, &magic, alloc)?;
     extend_checked(out, &version.to_le_bytes(), alloc)?;
     extend_checked(out, &flags.to_le_bytes(), alloc)?;
@@ -1257,7 +1258,7 @@ impl<T: ScalarRow> SortedPodRow for T {
 #[inline]
 fn write_descriptor(plan: EncodePlan, out: &mut ByteVec<u8>, alloc: Alloc<'_>) -> Result<(), DeriveRecordError>
 {
-    out.try_reserve(DESCRIPTOR_LEN, alloc).map_err(DeriveRecordError::AllocFailed)?;
+    out.try_reserve(DESCRIPTOR_LEN).map_err(blaze_own::AllocFailure::from).map_err(DeriveRecordError::AllocFailed)?;
     extend_checked(out, &usize_to_u64(plan.offset).to_le_bytes(), alloc)?;
     extend_checked(out, &usize_to_u64(plan.count).to_le_bytes(), alloc)
 }
@@ -1780,7 +1781,8 @@ impl<R: SortedPodRow> FieldSpec for SortedRows<R> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::{Alloc, AllocFailure, Erased, Inline};
+    use blaze_own::cap::VecCompat;
+use blaze_own::{Alloc, AllocFailure, Erased, Inline};
 
     use crate::{Part, SCHEMA_DOMAIN, SchemaHash, schema_of};
 
@@ -1899,8 +1901,8 @@ mod tests {
             -> Result<(), DeriveRecordError> {
             let total = body.checked_add(if digest { DIGEST_LEN } else { 0 })
                 .ok_or(DeriveRecordError::LengthOverflow { field: Self::NAME })?;
-            out.try_reserve(total, alloc)
-                .or_else(|_| out.try_reserve_exact(total, alloc))
+            out.try_reserve(total)
+                .or_else(|_| out.try_reserve_exact(total)).map_err(blaze_own::AllocFailure::from)
                 .map_err(DeriveRecordError::AllocFailed)?;
             let flags = if digest { FLAG_HAS_DIGEST } else { 0 };
             super::write_preamble(out, Self::MAGIC, Self::VERSION, flags, super::usize_to_u64(total), Self::SCHEMA_HASH, alloc)

@@ -96,13 +96,13 @@ struct Printer<'t, 'a> {
 
 impl Printer<'_, '_> {
     fn push(&mut self, i: Item, alloc: Alloc<'_>) {
-        self.stack.push(i, alloc);
+        self.stack.push(i);
     }
 
     /// Pushes, to come out in this order, `items` (pushed in reverse).
     fn seq(&mut self, items: &[Item], alloc: Alloc<'_>) {
         for &i in items.iter().rev() {
-            self.stack.push(i, alloc);
+            self.stack.push(i);
         }
     }
 

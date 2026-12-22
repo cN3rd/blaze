@@ -3,6 +3,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -587,7 +588,7 @@ impl<'a, A: Allocator> Filing<'a, A> {
             // A successful put cannot be undone. Reserve its placement before publishing.
             if !self.forgetful {
                 { let alloc = self.alloc.handle();
-                    self.placed.try_reserve(1, alloc).map_err(|why| Error::Placement { at, why })?;
+                    self.placed.try_reserve(1).map_err(|why| Error::Placement { at, why: why.into() })?;
                 }
             }
             match store.put(Kind::List, key, list) {

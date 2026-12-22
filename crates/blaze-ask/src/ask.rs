@@ -23,6 +23,7 @@
 //!
 //! A frame's claim is linear (blaze-core `Claim`): every path that pops one publishes it.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 

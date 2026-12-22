@@ -151,8 +151,8 @@ fn decoder_handles_extended_and_operation_index_state() {
         let encoder = must_ok(Encoder::new(&DIRS, &FILES[..1], 4, &mut bytes, alloc));
         let bytes = &mut *encoder.bytes;
         bytes[11] = 2; // Two operations per instruction.
-        bytes.extend_from_slice(&[0, 9, 2], alloc);
-        bytes.extend_from_slice(&START.to_le_bytes(), alloc);
+        bytes.extend_from_slice(&[0, 9, 2]);
+        bytes.extend_from_slice(&START.to_le_bytes());
         bytes.extend_from_slice(&[
             0, 10, 3, b'd', b'y', b'n', b'.', b'c', 0, 1, 0, 0, // define_file
             4, 2,    // set_file(dynamic)
@@ -165,8 +165,7 @@ fn decoder_handles_extended_and_operation_index_state() {
             19,      // special opcode: no address change, line delta +1
             8,       // const_add_pc: 17 operations, 8 instructions
             0, 1, 1, // end_sequence
-        ],
-        alloc);
+        ]);
         must_ok(encoder.finish());
     }
     let table = must_ok(decode_debug_line(&bytes, bump));

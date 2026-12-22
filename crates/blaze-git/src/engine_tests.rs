@@ -2,6 +2,7 @@
 //! `storage`, `slab` (`BGOB`/`BGIX`/`BGRF`/`CGPH`), `merge` (ORT 3-way), `pack_write`, `wire`
 //! (client + server + Smart HTTP), and `infect`/`disinfect`.
 
+use blaze_own::cap::VecCompat;
 use blaze_git_fetch::{Kind as ObjectKind, Oid, PackLimits, store::Idx};
 use blaze_own::{
     Alloc, Vec,
@@ -54,8 +55,8 @@ fn ssh_commit_requires_a_single_complete_signature() {
             .expect("sign");
         assert_eq!(verify_git_commit_ssh(&signed, alloc), Ok(*key.public_key()));
         let mut altered = Scratch::new(alloc);
-        altered.extend_from_slice(b"gpgsig \n", alloc);
-        altered.extend_from_slice(&signed, alloc);
+        altered.extend_from_slice(b"gpgsig \n");
+        altered.extend_from_slice(&signed);
         assert_eq!(verify_git_commit_ssh(&altered, alloc), Err(SshKeyError::Malformed));
         assert_eq!(sign_git_commit_ssh(&signed, &key, &mut altered, alloc), Err(SshKeyError::Malformed));
         // Replacing the final base64 pad with a zero sextet appends one
@@ -64,7 +65,7 @@ fn ssh_commit_requires_a_single_complete_signature() {
         signed[pad] = b'A';
         assert_eq!(verify_git_commit_ssh(&signed, alloc), Err(SshKeyError::Malformed));
         signed[pad] = b'=';
-        signed.push(b'!', alloc);
+        signed.push(b'!');
         assert_eq!(verify_git_commit_ssh(&signed, alloc), Err(SshKeyError::CheckFailed));
     }
 }
@@ -78,7 +79,7 @@ fn openssh_private_key_checks_outer_public_key_and_envelope() {
         let key = Ed25519SigningKey::from_seed([42; 32]);
         let pem = key.encode_openssh_private_key("test", 1, alloc).expect("encode test key");
         let mut bytes = Scratch::from_slice_in(pem.as_str().as_bytes(), alloc);
-        bytes.push(b'!', alloc);
+        bytes.push(b'!');
         assert_eq!(Ed25519SigningKey::parse_openssh_private_key(&bytes, alloc), Err(SshKeyError::Malformed));
         // Base64 symbol 84 encodes the second byte of the outer public key
         // (byte 63), after a 70-column line break.
@@ -158,10 +159,10 @@ fn run_slab_roundtrip_and_corruption<P: Planted<GitEnginePlant>>(plant: P) {
                     } else {
                         (i * 31 + j * 17).to_le_bytes()[0]
                     };
-                    body.push(b, alloc);
+                    body.push(b);
                 }
                 let entry = writer.append(kind, &body).expect("append");
-                expected.push((entry.oid, kind, body), alloc);
+                expected.push((entry.oid, kind, body));
             }
         }
 
@@ -763,11 +764,10 @@ fn run_pack_and_wire_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
         let mut raw = Scratch::new(alloc);
         raw.extend_from_slice(
             b"POST /repo.git/git-upload-pack HTTP/1.1\r\nHost: localhost\r\nGit-Protocol: version=2\r\nTransfer-Encoding: chunked\r\n\r\n",
-            alloc,
         );
-        raw.extend_from_slice(hex_len.0.as_bytes(), alloc);
-        raw.extend_from_slice(&ls_req, alloc);
-        raw.extend_from_slice(b"\r\n0\r\n\r\n", alloc);
+        raw.extend_from_slice(hex_len.0.as_bytes());
+        raw.extend_from_slice(&ls_req);
+        raw.extend_from_slice(b"\r\n0\r\n\r\n");
         raw
     };
 
@@ -1014,11 +1014,11 @@ fn parallel_slab_records_and_chunked_pack_match_reference() {
         for i in 0..24u8 {
             body.clear();
             for _ in 0..20 {
-                body.extend_from_slice(b"compressible line repeated for zstd + delta testing ", alloc);
-                body.push(b'a' + i, alloc);
-                body.push(b'\n', alloc);
+                body.extend_from_slice(b"compressible line repeated for zstd + delta testing ");
+                body.push(b'a' + i);
+                body.push(b'\n');
             }
-            oids.push(store.write_object(ObjectKind::Blob, &body).unwrap(), alloc);
+            oids.push(store.write_object(ObjectKind::Blob, &body).unwrap());
         }
         oids
     };
@@ -1309,12 +1309,12 @@ fn lazy_vfs_cow_status_write_tree_and_nfs3_protocol_roundtrip() {
         {
             let mut body = Scratch::new(alloc);
             for w in [xid, 0u32, 2, prog, vers, proc_id, 0, 0, 0, 0] {
-                body.extend_from_slice(&w.to_be_bytes(), alloc);
+                body.extend_from_slice(&w.to_be_bytes());
             }
-            body.extend_from_slice(args, alloc);
+            body.extend_from_slice(args);
             let rm = 0x8000_0000u32 | u32::try_from(body.len()).expect("small RPC message");
-            rpc_req.extend_from_slice(&rm.to_be_bytes(), alloc);
-            rpc_req.extend_from_slice(&body, alloc);
+            rpc_req.extend_from_slice(&rm.to_be_bytes());
+            rpc_req.extend_from_slice(&body);
         }
     };
 

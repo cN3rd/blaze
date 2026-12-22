@@ -49,6 +49,7 @@
 #![deny(blaze::implicit_allocator)]
 #![deny(blaze::process_static)]
 
+use blaze_own::cap::VecCompat;
 #[cfg(test)]
 extern crate alloc;
 
@@ -748,7 +749,7 @@ pub fn encode_blzpgo(
         return Err(PortablePgoError::TooLarge);
     }
 
-    let Ok(out) = Vec::try_with_capacity(total_len, alloc) else {
+    let Ok(out) = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(total_len)) else {
         return Err(PortablePgoError::AllocFailure);
     };
     let mut out = LinearGuard::new(out, move |v: Vec<u8>| v.drop_with(alloc));
@@ -1517,7 +1518,7 @@ fn alloc_vec<'id, T, A: Allocator>(
 ) -> Result<Vec<T>, PortablePgoError> {
     let scratch_allocator = Erased::new(alloc.alloc());
     let scratch_alloc = scratch_allocator.handle();
-    let Ok(rows) = ({ Vec::try_with_capacity(cap, scratch_alloc) }) else {
+    let Ok(rows) = ({ Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(cap)) }) else {
         return Err(PortablePgoError::AllocFailure);
     };
     Ok(rows)

@@ -794,7 +794,8 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
 
 #[cfg(test)]
 mod tests {
-    use core::num::NonZeroU32;
+    use blaze_own::cap::VecCompat;
+use core::num::NonZeroU32;
 
     use blaze_own::testing::heap;
     use blaze_own::{DropWith, LinearGuard, cap::Vec, with_brand};
@@ -842,7 +843,7 @@ mod tests {
                                         ));
                                         return;
                                     }
-                                    { live.push((task, hdl, val), alloc); }
+                                    { live.push((task, hdl, val)); }
                                 }
                                 Err(HandleError::TableFull { .. }) => {}
                                 Err(e) => {
@@ -857,7 +858,7 @@ mod tests {
                                 let idx = tape.index(live.len(), "close_idx");
                                 let (owner, hdl, val) = live.remove_swap(idx);
                                 match table.remove(hdl, owner) {
-                                    Ok(got) if got == val => { dead.push(hdl, alloc) },
+                                    Ok(got) if got == val => { dead.push(hdl) },
                                     Ok(got) => {
                                         result = Err(Broke::Oracle(format!(
                                             "close returned {got}, expected {val}"
@@ -881,7 +882,7 @@ mod tests {
                                     return true;
                                 }
                                 expected_reclaimed += 1;
-                                dead.push(*hdl, alloc);
+                                dead.push(*hdl);
                                 false
                             });
                             let mut actual = 0u32;
@@ -903,7 +904,7 @@ mod tests {
                                     return true;
                                 }
                                 task_owned += 1;
-                                dead.push(*hdl, alloc);
+                                dead.push(*hdl);
                                 false
                             });
                             let res = table.reclaim_task(task, ExitKind::Normal, |_| {});

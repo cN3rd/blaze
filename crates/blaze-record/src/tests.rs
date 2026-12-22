@@ -716,9 +716,9 @@ fn a_read_list_round_trips_and_refuses_what_is_not_one() {
     let mut in_place = buffer();
     let mut none = buffer();
     { let alloc = heap();
-        bytes.extend_from_slice(&[9, 9], alloc);
+        bytes.extend_from_slice(&[9, 9]);
         write_list(&mut bytes, &base, b"note", names, alloc).unwrap();
-        in_place.extend_from_slice(&[9, 9], alloc);
+        in_place.extend_from_slice(&[9, 9]);
         let failed = write_list_with(&mut in_place, &base, |append| {
             append(b"partial")?;
             Err(WriteError::NoteTooLong)

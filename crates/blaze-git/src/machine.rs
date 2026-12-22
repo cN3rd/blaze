@@ -8,6 +8,7 @@
 
 #![blaze::sans_io]
 
+use core::str::FromStr;
 use blaze_git_fetch::{
     Kind as ObjectKind, Oid, oid_of,
     store::{self, Base, Idx},
@@ -120,7 +121,7 @@ impl<'a> DirListing<'a> {
             self.entries.push_in(DirEntry { name_start: 0, name_len: 0, stat });
             return;
         };
-        { let alloc = self.names.alloc(); self.names.extend_from_slice(name.as_bytes(), alloc) }
+        { let alloc = self.names.alloc(); self.names.extend_from_slice(name.as_bytes()) }
         self.entries.push_in(DirEntry { name_start, name_len, stat });
     }
 
@@ -442,7 +443,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
             collapse_found: Scratch::new(alloc),
             collapse_roots: Scratch::new(alloc),
             worktree_entries_seen: 0,
-            child_scratch: guard(cap::String::with_capacity(256, alloc), alloc),
+            child_scratch: guard(cap::String::with_capacity(256), alloc),
             stat_pending_indices: Scratch::new(alloc),
             hash_file_indices: Scratch::new(alloc),
             hash_link_indices: Scratch::new(alloc),
@@ -482,45 +483,43 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                     let count = if self.worktree_kind == WorktreeKind::Bare { 17 } else { 18 };
                     let mut paths = Scratch::with_capacity(count, alloc);
                     for &(scope, rel) in CONTROL_FILES.iter().take(count) {
-                        paths.push(ScopedPath::new(scope, rel, self.alloc), alloc);
+                        paths.push(ScopedPath::new(scope, rel, self.alloc));
                     }
                     return Ok(Step::Need(Want::ReadFiles(paths)));
                 }
                 Phase::ReadBinaryMeta => {
                     let mut paths = Scratch::new(alloc);
                     if self.worktree_kind != WorktreeKind::Bare {
-                        paths.push(ScopedPath::new(PathScope::GitDir, "index", self.alloc), alloc);
+                        paths.push(ScopedPath::new(PathScope::GitDir, "index", self.alloc));
                     }
                     if !self.graph_layer_oids.0.is_empty() {
                         for oid in self.graph_layer_oids.0.iter() {
                             let hex = oid.hex();
-                            let mut p = guard(cap::String::from_str("objects/info/commit-graphs/graph-", alloc), alloc);
-                            for &byte in hex.iter() { p.0.push(char::from(byte), alloc); }
-                            p.0.push_str(".graph", alloc);
-                            paths.push(ScopedPath { scope: PathScope::CommonDir, path: Text::from_guard(p) }, alloc);
+                            let mut p = guard(cap::String::from("objects/info/commit-graphs/graph-"), alloc);
+                            for &byte in hex.iter() { p.0.push(char::from(byte)); }
+                            p.0.push_str(".graph");
+                            paths.push(ScopedPath { scope: PathScope::CommonDir, path: Text::from_guard(p) });
                         }
                     } else {
                         paths.push(ScopedPath::new(
                             PathScope::CommonDir,
                             "objects/info/commit-graph",
                             self.alloc,
-                        ),
-                        alloc);
+                        ));
                     }
                     return Ok(Step::Need(Want::ReadWithStat(paths)));
                 }
                 Phase::ResolveRefs => {
                     let mut paths = Scratch::new(alloc);
                     if let Some(sym) = &self.head_sym_ref {
-                        paths.push(ScopedPath::new(PathScope::CommonDir, sym.0.as_str(), self.alloc), alloc);
+                        paths.push(ScopedPath::new(PathScope::CommonDir, sym.0.as_str(), self.alloc));
                     }
                     if let (None, Some(up)) = (self.upstream_oid, &self.upstream_ref) {
                         paths.push(ScopedPath::new(
                             PathScope::CommonDir,
                             up.ref_path.0.as_str(),
                             self.alloc,
-                        ),
-                        alloc);
+                        ));
                     }
                     if paths.is_empty() {
                         self.phase = Phase::ScanTags;
@@ -536,7 +535,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                     };
                     if let (true, Some(oid), Some(packed)) = (want_tag, self.head_oid, &self.packed_refs_raw) {
                         if let Some(found) = find_packed_tag_for_oid(packed, oid) {
-                            self.tag = Some(guard(cap::String::from_str(found, alloc), alloc));
+                            self.tag = Some(guard(cap::String::from(found), alloc));
                         }
                     }
                     self.phase = Phase::WorktreeStart;
@@ -555,8 +554,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                                 index_start: 0,
                                 index_end: 0,
                                 collapse_group: None,
-                            },
-                            alloc);
+                            });
                             self.phase = Phase::WalkDirs;
                         } else {
                             self.phase = Phase::ObjectsStart;
@@ -586,7 +584,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                                 kind: ErrorKind::Malformed,
                             });
                         }
-                        self.verified_entries.push(false, alloc);
+                        self.verified_entries.push(false);
                     }
 
                     if self.opts.untracked == UntrackedMode::Off {
@@ -617,22 +615,22 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                     }
                     let mut dirs = Scratch::with_capacity(self.walk_queue.len(), alloc);
                     for wd in self.walk_queue.iter() {
-                        dirs.push(ScopedPath::new(PathScope::Worktree, wd.path.0.as_str(), self.alloc), alloc);
+                        dirs.push(ScopedPath::new(PathScope::Worktree, wd.path.0.as_str(), self.alloc));
                     }
                     return Ok(Step::Need(Want::ListDirs(dirs)));
                 }
                 Phase::WalkReadIgnores => {
                     let mut files = Scratch::with_capacity(self.pending_ignore_dirs.len(), alloc);
                     for dir in self.pending_ignore_dirs.iter() {
-                        let mut p = guard(cap::String::from_str(dir.0.as_str(), alloc), alloc);
+                        let mut p = guard(cap::String::from(dir.0.as_str()), alloc);
                         if !p.0.is_empty() {
-                            p.0.push('/', alloc);
+                            p.0.push('/');
                         }
-                        p.0.push_str(".gitignore", alloc);
+                        p.0.push_str(".gitignore");
                         if !crate::valid_worktree_path(p.0.as_bytes()) {
                             return Err(GitError { file: GitFile::Worktree, at: 0, kind: ErrorKind::BudgetExceeded });
                         }
-                        files.push(ScopedPath { scope: PathScope::Worktree, path: Text::from_guard(p) }, alloc);
+                        files.push(ScopedPath { scope: PathScope::Worktree, path: Text::from_guard(p) });
                     }
                     return Ok(Step::Need(Want::ReadFiles(files)));
                 }
@@ -647,7 +645,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                         let p = idx_view.entries.get(idx).and_then(|entry| idx_view.path_str(entry)).ok_or(GitError {
                             file: GitFile::Index, at: crate::offset(idx), kind: ErrorKind::Malformed,
                         })?;
-                        paths.push(ScopedPath::new(PathScope::Worktree, p, self.alloc), alloc);
+                        paths.push(ScopedPath::new(PathScope::Worktree, p, self.alloc));
                     }
                     return Ok(Step::Need(Want::StatPaths(paths)));
                 }
@@ -665,7 +663,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                         let p = idx_view.entries.get(idx).and_then(|entry| idx_view.path_str(entry)).ok_or(GitError {
                             file: GitFile::Index, at: crate::offset(idx), kind: ErrorKind::Malformed,
                         })?;
-                        paths.push(ScopedPath::new(PathScope::Worktree, p, self.alloc), alloc);
+                        paths.push(ScopedPath::new(PathScope::Worktree, p, self.alloc));
                     }
                     return Ok(Step::Need(Want::ReadFiles(paths)));
                 }
@@ -683,7 +681,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                         let p = idx_view.entries.get(idx).and_then(|entry| idx_view.path_str(entry)).ok_or(GitError {
                             file: GitFile::Index, at: crate::offset(idx), kind: ErrorKind::Malformed,
                         })?;
-                        paths.push(ScopedPath::new(PathScope::Worktree, p, self.alloc), alloc);
+                        paths.push(ScopedPath::new(PathScope::Worktree, p, self.alloc));
                     }
                     return Ok(Step::Need(Want::ReadLinks(paths)));
                 }
@@ -696,17 +694,17 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                 Phase::ObjectsReadLoose => return Ok(Step::Need(self.loose_files(alloc))),
                 Phase::ObjectsListPacks => {
                     let mut dirs = Scratch::with_capacity(1, alloc);
-                    dirs.push(ScopedPath::new(PathScope::CommonDir, "objects/pack", self.alloc), alloc);
+                    dirs.push(ScopedPath::new(PathScope::CommonDir, "objects/pack", self.alloc));
                     return Ok(Step::Need(Want::ListDirs(dirs)));
                 }
                 Phase::ObjectsReadPackIdx => {
                     let mut paths = Scratch::with_capacity(self.pack_oids.len(), alloc);
                     for oid in self.pack_oids.iter() {
                         let hex = oid.hex();
-                        let mut idx_p = guard(cap::String::from_str("objects/pack/pack-", alloc), alloc);
-                        for &byte in hex.iter() { idx_p.0.push(char::from(byte), alloc); }
-                        idx_p.0.push_str(".idx", alloc);
-                        paths.push(ScopedPath { scope: PathScope::CommonDir, path: Text::from_guard(idx_p) }, alloc);
+                        let mut idx_p = guard(cap::String::from("objects/pack/pack-"), alloc);
+                        for &byte in hex.iter() { idx_p.0.push(char::from(byte)); }
+                        idx_p.0.push_str(".idx");
+                        paths.push(ScopedPath { scope: PathScope::CommonDir, path: Text::from_guard(idx_p) });
                     }
                     return Ok(Step::Need(Want::ReadWithStat(paths)));
                 }
@@ -736,17 +734,16 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                         }
                         remaining -= len;
                         let hex = pack_oid.hex();
-                        let mut p = guard(cap::String::from_str("objects/pack/pack-", alloc), alloc);
-                        for &byte in hex.iter() { p.0.push(char::from(byte), alloc); }
-                        p.0.push_str(".pack", alloc);
+                        let mut p = guard(cap::String::from("objects/pack/pack-"), alloc);
+                        for &byte in hex.iter() { p.0.push(char::from(byte)); }
+                        p.0.push_str(".pack");
                         reads.push(RangeRead {
                             scope: PathScope::CommonDir,
                             path: Text::from_guard(p),
                             offset: pending.offset,
                             len,
-                        },
-                        alloc);
-                        self.pack_range_map.push((len, row.1), alloc);
+                        });
+                        self.pack_range_map.push((len, row.1));
                     }
                     if reads.is_empty() {
                         self.phase = Phase::ObjectsStart;
@@ -816,8 +813,8 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                 match parse_head(head_bytes)? {
                     HeadFile::Symbolic(ref_name) => {
                         let branch = ref_name.strip_prefix("refs/heads/").unwrap_or(ref_name);
-                        self.branch_name = Some(guard(cap::String::from_str(branch, alloc), alloc));
-                        self.head_sym_ref = Some(guard(cap::String::from_str(ref_name, alloc), alloc));
+                        self.branch_name = Some(guard(cap::String::from(branch), alloc));
+                        self.head_sym_ref = Some(guard(cap::String::from(ref_name), alloc));
                     }
                     HeadFile::Detached(oid) => {
                         self.head_oid = Some(oid);
@@ -864,7 +861,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                                     });
                                 }
                             }
-                            layers.push(bytes, alloc);
+                            layers.push(bytes);
                         } else if !expected.is_empty() {
                             return Err(GitError {
                                 file: GitFile::CommitGraph,
@@ -914,7 +911,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                                         kind: ErrorKind::RefCycle,
                                     });
                                 }
-                                self.head_sym_ref = Some(guard(cap::String::from_str(next, alloc), alloc));
+                                self.head_sym_ref = Some(guard(cap::String::from(next), alloc));
                                 follow_again = true;
                             }
                         }
@@ -960,9 +957,9 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                         .is_ok_and(|i| entries.entries.get(i).is_some_and(|e| e.stat.kind == FileKind::File))
                     {
                         self.pending_ignore_dirs
-                            .push(guard(cap::String::from_str(wd.path.0.as_str(), alloc), alloc), alloc);
+                            .push(guard(cap::String::from(wd.path.0.as_str()), alloc));
                     }
-                    self.buffered_dirs.push((wd, entries), alloc);
+                    self.buffered_dirs.push((wd, entries));
                 }
 
                 if !self.pending_ignore_dirs.is_empty() {
@@ -1109,12 +1106,11 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                             at,
                             kind: ErrorKind::ObjectStore(why),
                         })?;
-                        let body = guard(cap::Vec::from_slice(whole.get(body_start..)
-                            .ok_or_else(|| unexpected_reply(GitFile::LooseObject(oid)))?,
-                            alloc), alloc);
+                        let body = guard(<[_]>::to_vec(whole.get(body_start..)
+                            .ok_or_else(|| unexpected_reply(GitFile::LooseObject(oid)))?), alloc);
                         self.objects.0.insert(oid, (kind, body), alloc);
                     } else {
-                        still_missing.push(oid, alloc);
+                        still_missing.push(oid);
                     }
                 }
                 self.fetching_oids = still_missing;
@@ -1164,8 +1160,8 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                             if self.pack_oids.len() >= self.opts.limits.most_packs {
                                 break;
                             }
-                            self.pack_oids.push(oid, alloc);
-                            self.pack_sizes.push(pack_size, alloc);
+                            self.pack_oids.push(oid);
+                            self.pack_sizes.push(pack_size);
                         }
                     }
                 }
@@ -1215,7 +1211,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                     let end = self.pack_sizes.get(i).ok_or_else(|| unexpected_reply(GitFile::Worktree))?.saturating_sub(20);
                     let mut offsets = Scratch::with_capacity(crate::index32(idx.len()).min(bytes.len() / 20), alloc);
                     for row in 0..idx.len() {
-                        offsets.push((idx.offset(row, end).map_err(error)?, row), alloc);
+                        offsets.push((idx.offset(row, end).map_err(error)?, row));
                     }
                     offsets.sort_unstable();
                     for pair in offsets.windows(2) {
@@ -1225,8 +1221,8 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                             }
                         }
                     }
-                    self.pack_offsets.push(offsets, alloc);
-                    self.pack_idx_bytes.push(bytes, alloc);
+                    self.pack_offsets.push(offsets);
+                    self.pack_idx_bytes.push(bytes);
                 }
                 self.locate_in_packs(alloc)?;
                 Ok(())
@@ -1262,7 +1258,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
             if entry.assume_valid || entry.skip_worktree || entry.is_sparse_dir() || entry.is_gitlink() {
                 *verified = true;
             } else if !*verified {
-                self.stat_pending_indices.push(i, alloc);
+                self.stat_pending_indices.push(i);
             }
         }
         Ok(())
@@ -1389,10 +1385,10 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                 // Build child path in reusable scratch buffer (ZERO allocation unless queued!).
                 self.child_scratch.0.clear();
                 if !wd.path.0.is_empty() {
-                    self.child_scratch.0.push_str(wd.path.0.as_str(), alloc);
-                    self.child_scratch.0.push('/', alloc);
+                    self.child_scratch.0.push_str(wd.path.0.as_str());
+                    self.child_scratch.0.push('/');
                 }
-                self.child_scratch.0.push_str(name, alloc);
+                self.child_scratch.0.push_str(name);
 
                 // Check for a tracked subtree even under a non-directory when its
                 // listing may have been prequeued before seeing this entry.
@@ -1430,13 +1426,12 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                     if sub_start < sub_end {
                         if !prequeued {
                             self.walk_queue.push(WalkDir {
-                                path: guard(cap::String::from_str(self.child_scratch.0.as_str(), alloc), alloc),
+                                path: guard(cap::String::from(self.child_scratch.0.as_str()), alloc),
                                 depth: wd.depth + 1,
                                 index_start: sub_start,
                                 index_end: sub_end,
                                 collapse_group: None,
-                            },
-                            alloc);
+                            });
                         }
                         continue;
                     }
@@ -1448,15 +1443,15 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                             Some(g) => g,
                             None => {
                                 let g = self.collapse_found.len();
-                                self.collapse_found.push(false, alloc);
+                                self.collapse_found.push(false);
                                 if self.opts.detail == Detail::Full {
                                     let mut root = guard(
-                                        cap::String::with_capacity(self.child_scratch.0.len() + 1, alloc),
+                                        cap::String::with_capacity(self.child_scratch.0.len() + 1),
                                         alloc,
                                     );
-                                    root.0.push_str(self.child_scratch.0.as_str(), alloc);
-                                    root.0.push('/', alloc);
-                                    self.collapse_roots.push(root, alloc);
+                                    root.0.push_str(self.child_scratch.0.as_str());
+                                    root.0.push('/');
+                                    self.collapse_roots.push(root);
                                 }
                                 g
                             }
@@ -1466,22 +1461,20 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                         None
                     };
                     self.walk_queue.push(WalkDir {
-                        path: guard(cap::String::from_str(self.child_scratch.0.as_str(), alloc), alloc),
+                        path: guard(cap::String::from(self.child_scratch.0.as_str()), alloc),
                         depth: wd.depth + 1,
                         index_start: 0,
                         index_end: 0,
                         collapse_group,
-                    },
-                    alloc);
+                    });
                 } else {
                     // If a non-directory (e.g. symlink to another dir) replaced a tracked subtree,
                     // suppress any pre-queued listings beneath it so its tracked files stay Deleted.
                     if sub_start < sub_end {
                         non_dir_prefixes.push(guard(
-                            cap::String::from_str(self.child_scratch.0.as_str(), alloc),
+                            cap::String::from(self.child_scratch.0.as_str()),
                             alloc,
-                        ),
-                        alloc);
+                        ));
                     }
                     if dir_is_ignored {
                         continue;
@@ -1510,8 +1503,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                                     index: FileStatus::Untracked,
                                     worktree: FileStatus::Untracked,
                                     unmerged: false,
-                                },
-                                alloc);
+                                });
                             }
                         }
                         break;
@@ -1524,8 +1516,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                                 index: FileStatus::Untracked,
                                 worktree: FileStatus::Untracked,
                                 unmerged: false,
-                            },
-                            alloc);
+                            });
                         }
                     }
                 }
@@ -1595,8 +1586,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                 index: FileStatus::Unmodified,
                 worktree: status,
                 unmerged: false,
-            },
-            alloc);
+            });
         }
     }
 
@@ -1607,8 +1597,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         self.changed_samples.push(ChangedSample {
             path: Text::new(self.child_scratch.0.as_str(), alloc),
             kind,
-        },
-        alloc);
+        });
     }
 
     fn record_sample_bytes(&mut self, path: &[u8], kind: ChangeKind, alloc: Alloc<'a>) {
@@ -1619,8 +1608,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
             self.changed_samples.push(ChangedSample {
                 path: Text::new(s, alloc),
                 kind,
-            },
-            alloc);
+            });
         }
     }
 
@@ -1706,9 +1694,9 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         }
 
         if want_kind == FileKind::Symlink {
-            self.hash_link_indices.push(idx_pos, alloc);
+            self.hash_link_indices.push(idx_pos);
         } else {
-            self.hash_file_indices.push(idx_pos, alloc);
+            self.hash_file_indices.push(idx_pos);
         }
     }
 
@@ -1743,7 +1731,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                             let commit = crate::objects::parse_commit(head_oid, &body.0)?;
                             self.head_tree_oid = Some(commit.tree);
                         } else if requested.0.insert(head_oid, alloc) {
-                            needed.push(head_oid, alloc);
+                            needed.push(head_oid);
                         }
                     }
                 }
@@ -1790,8 +1778,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                                 index: st,
                                 worktree: FileStatus::Unmodified,
                                 unmerged: false,
-                            },
-                            alloc);
+                            });
                         }
                     }
                     break;
@@ -1829,7 +1816,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                     }
                     // Supply any newly fetched commit objects.
                     let mut walker = self.ahead_behind.take().ok_or_else(|| unexpected_reply(GitFile::CommitObject(head)))?;
-                    let missing_prev = guard(cap::Vec::from_slice(walker.missing_commits(), alloc), alloc);
+                    let missing_prev = guard(<[_]>::to_vec(walker.missing_commits()), alloc);
                     for oid in missing_prev.0.iter() {
                         if let Some((kind, body)) = self.objects.0.get(oid) {
                             if *kind != ObjectKind::Commit {
@@ -1860,7 +1847,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                         WalkStep::NeedCommits => {
                             for &oid in walker.missing_commits() {
                                 if requested.0.insert(oid, alloc) {
-                                    needed.push(oid, alloc);
+                                    needed.push(oid);
                                 }
                             }
                         }
@@ -1883,12 +1870,12 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         let mut paths = Scratch::with_capacity(self.fetching_oids.len(), alloc);
         for oid in self.fetching_oids.iter() {
             let hex = oid.hex();
-            let mut p = guard(cap::String::from_str("objects/", alloc), alloc);
+            let mut p = guard(cap::String::from("objects/"), alloc);
             for (i, byte) in hex.iter().enumerate() {
-                if i == 2 { p.0.push('/', alloc); }
-                p.0.push(char::from(*byte), alloc);
+                if i == 2 { p.0.push('/'); }
+                p.0.push(char::from(*byte));
             }
-            paths.push(ScopedPath { scope: PathScope::CommonDir, path: Text::from_guard(p) }, alloc);
+            paths.push(ScopedPath { scope: PathScope::CommonDir, path: Text::from_guard(p) });
         }
         Want::ReadFiles(paths)
     }
@@ -1923,8 +1910,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                 pack_idx,
                 offset,
                 deltas: Scratch::new(alloc),
-            },
-            alloc);
+            });
         }
         self.phase = Phase::ObjectsReadPackRanges;
         Ok(())
@@ -2020,14 +2006,14 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                         at: pending.offset,
                         kind: ErrorKind::Malformed,
                     })?;
-                    pending.deltas.push((expected, guard(cap::Vec::from_slice(&buf, alloc), alloc)), alloc);
+                    pending.deltas.push((expected, guard(<[_]>::to_vec(&buf), alloc)));
                     pending.offset = base_offset;
-                    next_pending.push(pending, alloc);
+                    next_pending.push(pending);
                     continue;
                 }
                 Base::Ref { base } => {
                     if let Some((kind, body)) = self.objects.0.get(&base) {
-                        pending.deltas.push((expected, guard(cap::Vec::from_slice(&buf, alloc), alloc)), alloc);
+                        pending.deltas.push((expected, guard(<[_]>::to_vec(&buf), alloc)));
                         buf.clear();
                         buf.extend_from_slice(&body.0);
                         *kind
@@ -2039,10 +2025,10 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                                 kind: ErrorKind::ObjectMissing(base),
                             });
                         };
-                        pending.deltas.push((expected, guard(cap::Vec::from_slice(&buf, alloc), alloc)), alloc);
+                        pending.deltas.push((expected, guard(<[_]>::to_vec(&buf), alloc)));
                         pending.pack_idx = base_pack;
                         pending.offset = base_off;
-                        next_pending.push(pending, alloc);
+                        next_pending.push(pending);
                         continue;
                     }
                 }
@@ -2082,7 +2068,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                     }),
                 });
             }
-            let body = guard(cap::Vec::from_slice(&buf, alloc), alloc);
+            let body = guard(<[_]>::to_vec(&buf), alloc);
             self.objects.0.insert(pending.want_oid, (kind, body), alloc);
         }
 
@@ -2127,8 +2113,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                             index: x,
                             worktree: y,
                             unmerged: true,
-                        },
-                        alloc);
+                        });
                     }
                 }
             }
@@ -2156,7 +2141,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                             }
                         }
                     } else {
-                        merged.push(e, alloc);
+                        merged.push(e);
                     }
                 }
                 entries = merged;
@@ -2242,7 +2227,7 @@ fn collect_tracked_dirs<'a>(
         let Ok(s) = core::str::from_utf8(dir_bytes) else {
             return Ok(());
         };
-        guard(cap::String::from_str(s, alloc), alloc)
+        guard(cap::String::from(s), alloc)
     };
     out.push(WalkDir {
         path,
@@ -2250,8 +2235,7 @@ fn collect_tracked_dirs<'a>(
         index_start: start,
         index_end: end,
         collapse_group: None,
-    },
-    alloc);
+    });
     if depth >= max_depth {
         return Ok(());
     }

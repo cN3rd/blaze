@@ -6,6 +6,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::{cmp::Ordering, fmt};
 
 use blaze_git_fetch::{Kind as ObjectKind, Oid};
@@ -149,7 +150,7 @@ fn split_path<'a, 'p>(path: &'p str, alloc: Alloc<'a>) -> Result<Scratch<'a, &'p
         if parts.len() >= usize::from(MAX_VFS_DEPTH) {
             return Err(VfsError::NameTooLong);
         }
-        parts.push(comp, alloc);
+        parts.push(comp);
     }
     Ok(parts)
 }
@@ -262,7 +263,7 @@ fn load_tree_entries<'a>(
             kind: ErrorKind::Missing,
         }));
     };
-    out.reserve(crate::index32(view.len()).min(65_536), alloc);
+    out.reserve(crate::index32(view.len()).min(65_536));
     let mut child_buf = Scratch::new(alloc);
     let mut totals = (0u32, 0u64);
     for i in 0..view.len() {
@@ -295,8 +296,7 @@ fn load_tree_entries<'a>(
             child_sha1: e.child_sha1,
             subtree_files: sub_files,
             subtree_bytes: sub_bytes,
-        },
-        alloc);
+        });
     }
     // Native and Git tree hashes cover edges, not the cached subtree counters.
     if totals != (view.subtree_files(), view.subtree_bytes()) {
@@ -326,8 +326,7 @@ fn write_owned_tree_planted<'a, P: Planted<GitEnginePlant>>(
             child_sha1: e.child_sha1,
             subtree_files: e.subtree_files,
             subtree_bytes: e.subtree_bytes,
-        },
-        alloc);
+        });
     }
     let mut encoded = Scratch::new(alloc);
     let mut dual = encode_b3_tree_into_planted(&build, &mut encoded, plant, alloc)?;
@@ -494,7 +493,7 @@ impl MerkleVfs {
         let Some(view) = store.read_tree_b3_into(&dir_b3, &mut buf, alloc)? else {
             return Err(VfsError::NoEnt);
         };
-        out.reserve(crate::index32(view.len()).min(65_536), alloc);
+        out.reserve(crate::index32(view.len()).min(65_536));
         let mut sub_buf = Scratch::new(alloc);
         let depth = if dir.is_empty() { 0 } else { dir.split('/').count() };
         for i in 0..view.len() {
@@ -528,8 +527,7 @@ impl MerkleVfs {
                 is_dir: e.is_dir(),
                 subtree_files: sub_files,
                 subtree_bytes: sub_bytes,
-            },
-            alloc);
+            });
         }
         Ok(())
     }
@@ -841,7 +839,7 @@ impl MerkleVfs {
         export_tar_rec(store, root, "", 0, out, &mut count, alloc)?;
         // Standard tar EOF trailer: two 512-byte zero blocks.
         for _ in 0..1024 {
-            out.push(0, alloc);
+            out.push(0);
         }
         Ok(count)
     }
@@ -1116,8 +1114,8 @@ fn write_signed_or_unsigned_commit<'a>(
                 file: GitFile::CommitObject(p.sha1), at: 0, kind: ErrorKind::ObjectMissing(p.sha1),
             }));
         }
-        parent_sha1s.push(p.sha1, alloc);
-        parent_b3s.push(p.b3, alloc);
+        parent_sha1s.push(p.sha1);
+        parent_b3s.push(p.b3);
     }
     let mut raw_commit = Scratch::new(alloc);
     encode_commit_into(tree.sha1, &parent_sha1s, author, committer, message, &mut raw_commit, alloc);
@@ -1212,8 +1210,7 @@ fn insert_rec_planted<'a, P: Planted<GitEnginePlant>>(
                 child_sha1: leaf.child_sha1,
                 subtree_files: leaf.subtree_files,
                 subtree_bytes: leaf.subtree_bytes,
-            },
-            alloc);
+            });
             }
         }
         return write_owned_tree_planted(store, &entries, old_sha1, plant, alloc);
@@ -1258,8 +1255,7 @@ fn insert_rec_planted<'a, P: Planted<GitEnginePlant>>(
                 child_sha1: new_child.sha1,
                 subtree_files: sub_files,
                 subtree_bytes: sub_bytes,
-            },
-            alloc);
+            });
             }
         }
     }
@@ -1390,12 +1386,12 @@ fn join_rel_path<'a>(prefix: &str, name: &[u8], alloc: Alloc<'a>) -> Result<Guar
     if len > crate::MAX_PATH_BYTES {
         return Err(VfsError::NameTooLong);
     }
-    let mut s = guard(CapString::with_capacity(len, alloc), alloc);
+    let mut s = guard(CapString::with_capacity(len), alloc);
     if !prefix.is_empty() {
-        s.0.push_str(prefix, alloc);
-        s.0.push('/', alloc);
+        s.0.push_str(prefix);
+        s.0.push('/');
     }
-    s.0.push_str(name_str, alloc);
+    s.0.push_str(name_str);
     Ok(s)
 }
 
@@ -1498,8 +1494,7 @@ fn diff_trees_rec<'a, P: Planted<GitEnginePlant>>(
                 new_b3,
                 old_sha1: old.map(|e| e.child_sha1),
                 new_sha1: new.map(|e| e.child_sha1),
-            },
-            alloc);
+            });
         }
     }
     Ok(())
@@ -1608,7 +1603,7 @@ fn merge_trees_rec<'a>(
             // Prefer ours on ties, including when the SHA-1 metadata differs.
             let keep = if ours != theirs && base == ours { te } else { oe };
             if let Some(entry) = keep {
-                result_entries.push(clone_owned_entry(entry, alloc), alloc);
+                result_entries.push(clone_owned_entry(entry, alloc));
             }
             continue;
         }
@@ -1653,8 +1648,7 @@ fn merge_trees_rec<'a>(
                     child_sha1: sub.sha1,
                     subtree_files: sf,
                     subtree_bytes: sb,
-                },
-                alloc);
+                });
             }
             continue;
         }
@@ -1667,17 +1661,17 @@ fn merge_trees_rec<'a>(
             theirs: stage(te),
         };
         if any_dir && any_non_dir {
-            conflicts.push(conflict(ConflictKind::DirectoryFile), alloc);
+            conflicts.push(conflict(ConflictKind::DirectoryFile));
             if let Some(keep) = oe.or(te) {
-                result_entries.push(clone_owned_entry(keep, alloc), alloc);
+                result_entries.push(clone_owned_entry(keep, alloc));
             }
             continue;
         }
 
         match (be, oe, te) {
             (Some(_), None, Some(keep)) | (Some(_), Some(keep), None) => {
-                conflicts.push(conflict(ConflictKind::ModifyDelete), alloc);
-                result_entries.push(clone_owned_entry(keep, alloc), alloc);
+                conflicts.push(conflict(ConflictKind::ModifyDelete));
+                result_entries.push(clone_owned_entry(keep, alloc));
             }
             (b_e, Some(o_e), Some(t_e)) => {
                 let mode = if o_e.mode == t_e.mode {
@@ -1687,15 +1681,15 @@ fn merge_trees_rec<'a>(
                 } else if b_e.is_some_and(|x| x.mode == t_e.mode) {
                     o_e.mode
                 } else {
-                    conflicts.push(conflict(ConflictKind::Mode), alloc);
-                    result_entries.push(clone_owned_entry(o_e, alloc), alloc);
+                    conflicts.push(conflict(ConflictKind::Mode));
+                    result_entries.push(clone_owned_entry(o_e, alloc));
                     continue;
                 };
 
                 let content = if b_e.is_none() { ConflictKind::AddAdd } else { ConflictKind::Content };
                 if (mode & 0o170000) != 0o100000 {
-                    conflicts.push(conflict(content), alloc);
-                    result_entries.push(clone_owned_entry(o_e, alloc), alloc);
+                    conflicts.push(conflict(content));
+                    result_entries.push(clone_owned_entry(o_e, alloc));
                     continue;
                 }
 
@@ -1711,14 +1705,14 @@ fn merge_trees_rec<'a>(
                     BlobMerge::Clean(bytes) => (bytes, false),
                     BlobMerge::Conflicted(bytes) => (bytes, true),
                     BlobMerge::BinaryConflict => {
-                        conflicts.push(conflict(ConflictKind::Binary), alloc);
-                        result_entries.push(clone_owned_entry(o_e, alloc), alloc);
+                        conflicts.push(conflict(ConflictKind::Binary));
+                        result_entries.push(clone_owned_entry(o_e, alloc));
                         continue;
                     }
                 };
                 let dual = store.write_blob(&merged)?;
                 if conflicted {
-                    conflicts.push(conflict(content), alloc);
+                    conflicts.push(conflict(content));
                 }
                 result_entries.push(OwnedB3Entry {
                     mode,
@@ -1727,8 +1721,7 @@ fn merge_trees_rec<'a>(
                     child_sha1: dual.sha1,
                     subtree_files: 1,
                     subtree_bytes: crate::offset(merged.len()),
-                },
-                alloc);
+                });
             }
             (None, None, Some(_)) | (None, Some(_), None)
             | (Some(_), None, None) | (None, None, None) => {}
@@ -1820,11 +1813,11 @@ fn export_tar_rec<'a>(
             };
             let perm = if e.mode == 0o100755 { 0o755 } else { 0o644 };
             write_ustar_header(rel.0.as_bytes(), perm, crate::offset(data.len()), b'0', b"", out, alloc)?;
-            out.extend_from_slice(data, alloc);
+            out.extend_from_slice(data);
             let rem = data.len() % 512;
             if rem != 0 {
                 for _ in rem..512 {
-                    out.push(0, alloc);
+                    out.push(0);
                 }
             }
             *count = count.saturating_add(1);
@@ -1834,9 +1827,9 @@ fn export_tar_rec<'a>(
 }
 
 fn write_ustar_directory(path: &str, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), VfsError> {
-    let mut name = guard(CapString::with_capacity(path.len() + 1, alloc), alloc);
-    name.0.push_str(path, alloc);
-    name.0.push('/', alloc);
+    let mut name = guard(CapString::with_capacity(path.len() + 1), alloc);
+    name.0.push_str(path);
+    name.0.push('/');
     write_ustar_header(name.0.as_bytes(), 0o755, 0, b'5', b"", out, alloc)
 }
 
@@ -1883,7 +1876,7 @@ fn write_ustar_header(
     let chksum: u64 = hdr.iter().map(|&b| u64::from(b)).sum();
     write_tar_octal(hdr.get_mut(148..155).ok_or(VfsError::Inval)?, chksum)?;
 
-    out.extend_from_slice(&hdr, alloc);
+    out.extend_from_slice(&hdr);
     Ok(())
 }
 

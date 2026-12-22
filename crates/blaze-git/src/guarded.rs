@@ -1,5 +1,6 @@
 //! Shared lifetime-covariant, `#![forbid(unsafe_code)]` RAII guards and formatting helpers for
 //! `blaze_own::cap::*` and `blaze_hash::cap::*` linear containers inside `blaze-git`.
+use core::str::FromStr;
 use core::borrow::Borrow;
 use core::fmt;
 use core::hash::{Hash, Hasher};
@@ -61,7 +62,7 @@ pub struct Text<'a>(Guarded<'a, String>);
 
 impl<'a> Text<'a> {
     pub(crate) fn new(text: &str, alloc: Alloc<'a>) -> Self {
-        Self::from_guard(guard(String::from_str(text, alloc), alloc))
+        Self::from_guard(guard(String::from(text), alloc))
     }
 
     pub(crate) fn from_guard(#[blaze::consumes] value: Guarded<'a, String>) -> Self {
@@ -136,7 +137,7 @@ impl<'a, T> Scratch<'a, T> {
     where
         T: Clone,
     {
-        Self(guard(Vec::from_slice(values, alloc), alloc))
+        Self(guard(<[_]>::to_vec(values), alloc))
     }
 
     pub(crate) fn alloc(&self) -> Alloc<'a> {
@@ -145,7 +146,7 @@ impl<'a, T> Scratch<'a, T> {
 
     /// Grow with the grant already held for cleanup.
     pub fn push_in(&mut self, #[blaze::consumes] value: T) {
-        { let alloc = self.alloc(); self.0.0.push(value, alloc) }
+        { let alloc = self.alloc(); self.0.0.push(value) }
     }
 
     pub(crate) fn new(alloc: Alloc<'a>) -> Self {
@@ -154,7 +155,7 @@ impl<'a, T> Scratch<'a, T> {
 
     pub(crate) fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
         let max_hint = (64 << 20) / core::mem::size_of::<T>().max(1);
-        Self(guard(Vec::with_capacity(capacity.min(max_hint), alloc), alloc))
+        Self(guard(Vec::with_capacity(capacity.min(max_hint)), alloc))
     }
 }
 
@@ -202,7 +203,7 @@ pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: All
     impl fmt::Write for Writer<'_, '_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
             { let alloc = self.1;
-                self.0.push_str(text, alloc);
+                self.0.push_str(text);
             }
             Ok(())
         }

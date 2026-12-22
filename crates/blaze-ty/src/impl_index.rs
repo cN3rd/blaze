@@ -193,9 +193,9 @@ impl<'a> TraitImplIndexBuilder<'a> {
             "numeric wildcard is a query-only shape"
         );
         { let alloc = self.alloc;
-            self.entries.push((trait_id, shape, id), alloc);
+            self.entries.push((trait_id, shape, id));
             if let Some(family) = shape.family() {
-                self.entries.push((trait_id, family, id), alloc);
+                self.entries.push((trait_id, family, id));
             }
         }
     }
@@ -221,7 +221,7 @@ impl<'a> TraitImplIndexBuilder<'a> {
         let mut index = Index::with_capacity_in(count, alloc);
         let rows = { Soa::<Bucket>::with_capacity(count, alloc) };
         let mut rows = guard(rows, alloc);
-        let members = { CompactVec::<ImplId>::with_capacity(self.entries.len(), alloc) };
+        let members = { CompactVec::<ImplId>::with_capacity(self.entries.len()) };
         let mut members = guard(members, alloc);
         // Sorted runs give the prefix offsets directly, including blanket runs.
         let mut i = 0;
@@ -229,7 +229,7 @@ impl<'a> TraitImplIndexBuilder<'a> {
             let (t, s, _) = self.entries[i];
             let Ok(start) = len32(i) else { panic!("impl member offset") };
             while i < self.entries.len() && (self.entries[i].0, self.entries[i].1) == (t, s) {
-                members.0.push(self.entries[i].2, alloc);
+                members.0.push(self.entries[i].2);
                 i += 1;
             }
             let Ok(end) = len32(i) else { panic!("impl member offset") };

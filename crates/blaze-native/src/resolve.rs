@@ -31,6 +31,7 @@
 //!
 //! Iteration only: the worklist is a vector read from a cursor.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::{FixedState, Map, MapOpts};
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
@@ -180,7 +181,7 @@ pub fn mangle<'a>(platform: Platform, name: &str, alloc: Alloc<'a>) -> Result<Ve
     };
     {
         let len = prefix.len().checked_add(rest.len()).ok_or(ResolveError::Overflow { what: "mangled symbol length" })?;
-        let out = Vec::try_with_capacity(len, alloc).map_err(ResolveError::Alloc)?;
+        let out = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(len)).map_err(blaze_own::AllocFailure::from).map_err(ResolveError::Alloc)?;
         let mut out = LinearGuard::new(out, |v| v.drop_with(alloc));
         out.try_extend_from_slice(prefix, alloc).map_err(ResolveError::Alloc)?;
         out.try_extend_from_slice(rest, alloc).map_err(ResolveError::Alloc)?;
@@ -203,7 +204,7 @@ pub fn plan<'a>(
             return Err(ResolveError::Library { name: library.library().name, resolved_for: library.platform() });
         }
     }
-    let libraries = { Vec::try_from_slice(wanted.libraries, alloc) }.map_err(ResolveError::Alloc)?;
+    let libraries = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(wanted.libraries)) }.map_err(ResolveError::Alloc)?;
 
     // Only the plan escapes. Keep the worklist and the unpulled objects under
     // guards for every refusal as well as the successful handoff.

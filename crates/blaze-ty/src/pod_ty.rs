@@ -29,6 +29,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_int::Cast;
@@ -509,7 +510,7 @@ impl<'a> LayoutByteMap<'a> {
         let mut map = Self::zst(align, alloc);
         map.bytes.try_resize(n, BitValidity::AllBitsValid, alloc)?;
         if size > 0 {
-            map.spans.try_reserve_exact(1, alloc)?;
+            map.spans.try_reserve_exact(1).map_err(blaze_own::AllocFailure::from)?;
             map.spans.try_push(FieldSpan { offset: 0, len: size, field: 0, ty }, alloc)?;
         }
         Ok(map)
@@ -532,7 +533,7 @@ impl<'a> LayoutByteMap<'a> {
             BitValidity::ZeroValidOnly,
         ],
         alloc)?;
-        map.constraints.try_reserve_exact(1, alloc)?;
+        map.constraints.try_reserve_exact(1).map_err(blaze_own::AllocFailure::from)?;
         map.constraints.try_push(ScalarConstraint {
             offset: 0,
             len: 4,
@@ -541,7 +542,7 @@ impl<'a> LayoutByteMap<'a> {
             kind: ScalarConstraintKind::UnicodeScalar,
         },
         alloc)?;
-        map.spans.try_reserve_exact(1, alloc)?;
+        map.spans.try_reserve_exact(1).map_err(blaze_own::AllocFailure::from)?;
         map.spans.try_push(FieldSpan { offset: 0, len: 4, field: 0, ty: Ty::CHAR }, alloc)?;
         Ok(map)
     }
@@ -568,9 +569,9 @@ impl<'a> LayoutByteMap<'a> {
         } else {
             BitValidity::Restricted { valid_ranges }
         };
-        map.bytes.try_reserve_exact(1, alloc)?;
+        map.bytes.try_reserve_exact(1).map_err(blaze_own::AllocFailure::from)?;
         map.bytes.try_push(validity, alloc)?;
-        map.spans.try_reserve_exact(1, alloc)?;
+        map.spans.try_reserve_exact(1).map_err(blaze_own::AllocFailure::from)?;
         map.spans.try_push(FieldSpan { offset: 0, len: 1, field: 0, ty }, alloc)?;
         Ok(map)
     }
@@ -652,7 +653,7 @@ impl<'a> LayoutByteMap<'a> {
         if total == 0 {
             return Ok(map);
         }
-        { map.bytes.try_reserve_exact(total_usize, alloc)?; }
+        { map.bytes.try_reserve_exact(total_usize).map_err(blaze_own::AllocFailure::from)?; }
         let mut idx = 0u32;
         while idx < count {
             let base = idx.checked_mul(stride).ok_or(PodViolation::LayoutOverflow)?;

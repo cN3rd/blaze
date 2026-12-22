@@ -7,6 +7,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeMap, BTreeSet, String, Vec};
 use blaze_own::{Alloc, DropWith, LinearGuard};
 use parser::SyntaxKind;
@@ -282,7 +283,7 @@ impl<'src> ModuleInfo<'src> {
                 if seen.try_insert(u.name, alloc).map_err(|r| r.why)? {
                     let mut ts_s = scoped(String::new(), alloc);
                     if let Some(known) = edge_binding_ts_type(u.kind) {
-                        ts_s.try_push_str(known, alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(ts_s.push_str(known))?;
                     } else if let Some(ty_node) = u.type_node {
                         let mut usage = TsTypeUsage::default();
                         let mut writer = TextSink::new(&mut ts_s, alloc);
@@ -292,11 +293,11 @@ impl<'src> ModuleInfo<'src> {
                         )?;
                         writer.status?;
                     } else {
-                        ts_s.try_push_str("unknown", alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(ts_s.push_str("unknown"))?;
                     }
 
-                    let name = scoped(String::try_from_str(u.name, alloc)?, alloc);
-                    let rust_type = String::try_from_str(u.rust_type, alloc)?;
+                    let name = scoped(Ok::<_, blaze_own::AllocFailure>(String::from(u.name))?, alloc);
+                    let rust_type = Ok::<_, blaze_own::AllocFailure>(String::from(u.rust_type))?;
                     push_owned(&mut info.env_bindings, EnvBinding {
                         name: LinearGuard::dismiss(name),
                         rust_type,

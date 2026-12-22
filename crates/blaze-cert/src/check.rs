@@ -287,17 +287,17 @@ impl<'a> Checker<'a> {
             cost.rows += 1;
             let goal = self.decode_goal(tys, view, step, &mut cost)?;
             { let alloc = self.alloc;
-                self.goals.get_mut().push(goal, alloc);
+                self.goals.get_mut().push(goal);
             }
             let class = class_of(&ask, &mut reads, goal).map_err(|s| stop(step, s))?;
             { let alloc = self.alloc;
-                self.class.get_mut().push(class, alloc);
+                self.class.get_mut().push(class);
             }
             let rule = match view.step(step) {
                 // Checked once every row is decoded: its target is a later row.
                 Step::Coinductive { .. } => {
                     { let alloc = self.alloc;
-                        self.cycle_marks.get_mut().push(1, alloc);
+                        self.cycle_marks.get_mut().push(1);
                     }
                     continue;
                 }
@@ -379,7 +379,7 @@ impl<'a> Checker<'a> {
                 for &p in h.where_clauses {
                     let p = { let alloc = self.alloc; import_pred(tys, &mut w.scratch, h.portable, p, self.terms.as_slice(), w.list.get_mut(), alloc) }.map_err(solve(step))?;
                     { let alloc = self.alloc;
-                        self.expected.get_mut().push(p, alloc);
+                        self.expected.get_mut().push(p);
                     }
                 }
             }
@@ -407,7 +407,7 @@ impl<'a> Checker<'a> {
     pub(crate) fn set_terms(&mut self, args: &[Ty]) {
         self.terms.get_mut().clear();
         { let alloc = self.alloc;
-            self.terms.get_mut().extend_from_slice(args, alloc);
+            self.terms.get_mut().extend_from_slice(args);
         }
     }
 
@@ -453,7 +453,7 @@ impl<'a> Checker<'a> {
         self.terms.get_mut().clear();
         while let Some(t) = self.decode.take_ty() {
             { let alloc = self.alloc;
-                self.terms.get_mut().push(t, alloc);
+                self.terms.get_mut().push(t);
             }
         }
         self.terms.get_mut().reverse();
@@ -489,7 +489,7 @@ impl<'a> Checker<'a> {
             }
         }
         { let alloc = self.alloc;
-            self.cycle_marks.get_mut().push(mark, alloc);
+            self.cycle_marks.get_mut().push(mark);
         }
         Ok(())
     }
@@ -505,7 +505,7 @@ impl<'a> Checker<'a> {
         let stamp = 2 * back.0 + 1 + u32::from(projections_only);
         self.words.get_mut().clear();
         { let alloc = self.alloc;
-            self.words.get_mut().push(target.0, alloc);
+            self.words.get_mut().push(target.0);
         }
         while let Some(row) = self.words.get_mut().pop() {
             let here = StepId(row);
@@ -533,7 +533,7 @@ impl<'a> Checker<'a> {
                 if *seen != stamp {
                     *seen = stamp;
                     { let alloc = self.alloc;
-                        self.words.get_mut().push(child.0, alloc);
+                        self.words.get_mut().push(child.0);
                     }
                 }
             }
@@ -546,13 +546,13 @@ impl<'a> Checker<'a> {
         self.cycle_marks.get_mut().clear();
         let mut f = 0u32;
         { let alloc = self.alloc;
-            self.forced.get_mut().push(0, alloc);
+            self.forced.get_mut().push(0);
         }
         for &k in self.class.iter() {
             f += u32::from(k == FORCED);
             { let alloc = self.alloc;
-                self.forced.get_mut().push(f, alloc);
-                self.cycle_marks.get_mut().push(0, alloc);
+                self.forced.get_mut().push(f);
+                self.cycle_marks.get_mut().push(0);
             }
         }
         // Bound the total work even for many overlapping walks on a shared DAG.
@@ -637,11 +637,11 @@ impl<'a> Checker<'a> {
         // The value is over the impl's generics, then the item's own (the alias's tail).
         w.cons.get_mut().clear();
         { let alloc = self.alloc;
-            w.cons.get_mut().extend_from_slice(self.terms.as_slice(), alloc);
+            w.cons.get_mut().extend_from_slice(self.terms.as_slice());
         }
         for i in ad.parent_generics..aargs.len {
             { let alloc = self.alloc;
-                w.cons.get_mut().push(tys.list_get(aargs, i), alloc);
+                w.cons.get_mut().push(tys.list_get(aargs, i));
             }
         }
         let value = fold::import(tys, &mut w.scratch, h.portable, ia.value, Inst { args: w.cons.as_slice(), bound: &[] }).map_err(solve(step))?;
@@ -653,7 +653,7 @@ impl<'a> Checker<'a> {
         for &p in h.where_clauses {
             let p = { let alloc = self.alloc; import_pred(tys, &mut w.scratch, h.portable, p, self.terms.as_slice(), w.list.get_mut(), alloc) }.map_err(solve(step))?;
             { let alloc = self.alloc;
-                self.expected.get_mut().push(p, alloc);
+                self.expected.get_mut().push(p);
             }
         }
         Ok(())
@@ -664,7 +664,7 @@ impl<'a> Checker<'a> {
         for &t in self.work.cons.iter() {
             let args = tys.mk_list(&[t]).map_err(solve(step))?;
             { let alloc = self.alloc;
-                self.expected.get_mut().push(Pred::Trait { trait_, args, polarity: Polarity::Positive }, alloc);
+                self.expected.get_mut().push(Pred::Trait { trait_, args, polarity: Polarity::Positive });
             }
         }
         Ok(())
@@ -851,7 +851,7 @@ impl<'a> Checker<'a> {
             { let alloc = self.alloc; list_into(tys, args, w.list.get_mut(), alloc) };
             let args = tys.mk_list(w.list.as_slice().get(..idx(parent)).ok_or(bad)?).map_err(solve(step))?;
             { let alloc = self.alloc;
-                self.expected.get_mut().push(Pred::Trait { trait_, args, polarity: Polarity::Positive }, alloc);
+                self.expected.get_mut().push(Pred::Trait { trait_, args, polarity: Polarity::Positive });
             }
             return Ok(());
         }
@@ -872,15 +872,15 @@ impl<'a> Checker<'a> {
         }
         let mut witnesses = guard(CapVec::new(), self.alloc);
         if auto {
-            { let alloc = self.alloc; witnesses.get_mut().push(gargs, alloc) };
+            { let alloc = self.alloc; witnesses.get_mut().push(gargs) };
         }
         // Assembly always elaborates the principal, even for an explicit auto bound.
         if let TyKind::ExTrait(d, l) = tys.kind(tys.list_get(preds, 0)) {
             w.list.get_mut().clear();
             { let alloc = self.alloc;
-                w.list.get_mut().push(self_ty, alloc);
+                w.list.get_mut().push(self_ty);
                 for i in 0..l.len {
-                    w.list.get_mut().push(tys.list_get(l, i), alloc);
+                    w.list.get_mut().push(tys.list_get(l, i));
                 }
             }
             let principal = tys.mk_list(w.list.as_slice()).map_err(solve(step))?;
@@ -894,7 +894,7 @@ impl<'a> Checker<'a> {
         let mut bindings = guard(CapVec::new(), self.alloc);
         for i in 0..preds.len {
             if let TyKind::ExProj(d, args, term) = tys.kind(tys.list_get(preds, i)) {
-                { let alloc = self.alloc; bindings.get_mut().push((d, args, term), alloc) };
+                { let alloc = self.alloc; bindings.get_mut().push((d, args, term)) };
             }
         }
         bindings.get_mut().as_mut_slice().sort_unstable_by_key(|b| b.0);
@@ -911,7 +911,7 @@ impl<'a> Checker<'a> {
             for &p in td.supertraits {
                 let p = { let alloc = self.alloc; import_pred(tys, &mut w.scratch, td.portable, p, w.list.as_slice(), w.cons.get_mut(), alloc) }.map_err(solve(step))?;
                 { let alloc = self.alloc;
-                    self.expected.get_mut().push(p, alloc);
+                    self.expected.get_mut().push(p);
                 }
             }
             for at in td.assoc {
@@ -924,7 +924,7 @@ impl<'a> Checker<'a> {
                 for &p in bs {
                     let p = { let alloc = self.alloc; import_pred(tys, &mut w.scratch, td.portable, p, w.list.as_slice(), w.cons.get_mut(), alloc) }.map_err(solve(step))?;
                     { let alloc = self.alloc;
-                        self.expected.get_mut().push(p, alloc);
+                        self.expected.get_mut().push(p);
                     }
                 }
             }
@@ -1130,12 +1130,12 @@ fn object_supertraits<T: Tys, F: Facts>(
     let self_ty = tys.list_get(principal.1, 0);
     let mut queue = guard(CapVec::new(), alloc);
     let mut seen = guard(blaze_own::cap::BTreeSet::new(), alloc);
-    queue.get_mut().push(principal, alloc);
+    queue.get_mut().push(principal);
     let mut next = 0;
     while let Some(&(d, args)) = queue.as_slice().get(next) {
         next += 1;
         if d == query.0 && object_args(tys, query.1, args, 1, None, w.pairs.get_mut(), cost, alloc).map_err(solve(step))?.is_some() {
-            witnesses.push(args, alloc);
+            witnesses.push(args);
         }
         let td = ask.trait_def(reads, d).map_err(|s| stop(step, s))?;
         cost.headers += 1;
@@ -1156,7 +1156,7 @@ fn object_supertraits<T: Tys, F: Facts>(
             if queue.len() >= 4096 {
                 return Err(solve(step)(SolveError::Limit(Limit::Table)));
             }
-            queue.get_mut().push((trait_, args), alloc);
+            queue.get_mut().push((trait_, args));
         }
     }
     Ok(())
@@ -1206,7 +1206,7 @@ fn fold_object<T: Tys>(
         }
         let k = tys.kind(t);
         if matches!(k, TyKind::FnPtr(..) | TyKind::ExTrait(..) | TyKind::ExProj(..)) {
-            exits.get_mut().push(pending, alloc);
+            exits.get_mut().push(pending);
         }
         let count = match children(k) {
             Children::None => 0,
@@ -1437,7 +1437,7 @@ fn class_of<F: Facts>(ask: &Ask<'_, F>, reads: &mut FactReads<'_>, goal: Pred) -
 fn list_into<T: Tys>(tys: &T, l: List, out: &mut CapVec<Ty>, alloc: Alloc<'_>) {
     out.clear();
     for i in 0..l.len {
-        out.push(tys.list_get(l, i), alloc);
+        out.push(tys.list_get(l, i));
     }
 }
 
@@ -1474,13 +1474,13 @@ fn sizedness<T: Tys, F: Facts>(
         TyKind::Str | TyKind::Slice(_) | TyKind::Dynamic(..) => meta,
         TyKind::Tuple(l) => {
             if l.len > 0 {
-                w.cons.get_mut().push(tys.list_get(l, l.len - 1), alloc);
+                w.cons.get_mut().push(tys.list_get(l, l.len - 1));
             }
             true
         }
         TyKind::Record(_, _, l) | TyKind::Union(l) => {
             for i in 0..l.len {
-                w.cons.get_mut().push(tys.list_get(l, i), alloc);
+                w.cons.get_mut().push(tys.list_get(l, i));
             }
             true
         }
@@ -1490,7 +1490,7 @@ fn sizedness<T: Tys, F: Facts>(
             if let Some(t) = adt.sized_tail {
                 list_into(tys, args, w.list.get_mut(), alloc);
                 let tail = fold::import(tys, &mut w.scratch, adt.portable, t, Inst { args: w.list.as_slice(), bound: &[] })?;
-                w.cons.get_mut().push(tail, alloc);
+                w.cons.get_mut().push(tail);
             }
             true
         }
@@ -1510,12 +1510,12 @@ fn copy_clone<T: Tys>(tys: &T, k: TyKind, out: &mut CapVec<Ty>, alloc: Alloc<'_>
         TyKind::FnDef(..) | TyKind::FnPtr(..) | TyKind::Error => true,
         TyKind::Tuple(l) | TyKind::Record(_, _, l) | TyKind::Union(l) => {
             for i in 0..l.len {
-                out.push(tys.list_get(l, i), alloc);
+                out.push(tys.list_get(l, i));
             }
             true
         }
         TyKind::Pat(base, _) => {
-            out.push(base, alloc);
+            out.push(base);
             true
         }
         TyKind::Closure(def, args) if args.len >= 3 => {
@@ -1523,7 +1523,7 @@ fn copy_clone<T: Tys>(tys: &T, k: TyKind, out: &mut CapVec<Ty>, alloc: Alloc<'_>
             if tys.kind(tys.shallow_resolve(env)) == TyKind::Foreign(def) {
                 return false;
             }
-            out.push(env, alloc);
+            out.push(env);
             true
         }
         TyKind::Bool | TyKind::Char | TyKind::Int(_) | TyKind::Uint(_) | TyKind::Float(_)
@@ -1617,16 +1617,16 @@ fn auto_constituents<T: Tys, F: Facts>(
         // `str` is `[u8]`.
         TyKind::Str => {
             let u8_ = tys.mk(TyKind::Uint(UintTy::U8))?;
-            w.cons.get_mut().push(tys.mk(TyKind::Slice(u8_))?, alloc);
+            w.cons.get_mut().push(tys.mk(TyKind::Slice(u8_))?);
             true
         }
         TyKind::RawPtr(e, _) | TyKind::Ref(_, e, _) | TyKind::OutRef(_, e) | TyKind::Array(e, _) | TyKind::Slice(e) | TyKind::Pat(e, _) => {
-            w.cons.get_mut().push(e, alloc);
+            w.cons.get_mut().push(e);
             true
         }
         TyKind::Tuple(l) | TyKind::Record(_, _, l) | TyKind::Union(l) => {
             for i in 0..l.len {
-                w.cons.get_mut().push(tys.list_get(l, i), alloc);
+                w.cons.get_mut().push(tys.list_get(l, i));
             }
             true
         }
@@ -1635,11 +1635,11 @@ fn auto_constituents<T: Tys, F: Facts>(
             if tys.kind(tys.shallow_resolve(env)) == TyKind::Foreign(def) {
                 return Ok(false);
             }
-            w.cons.get_mut().push(env, alloc);
+            w.cons.get_mut().push(env);
             true
         }
         TyKind::Coroutine(_, args) if args.len >= 2 => {
-            w.cons.get_mut().push(tys.list_get(args, 1), alloc);
+            w.cons.get_mut().push(tys.list_get(args, 1));
             true
         }
         TyKind::Adt(d, args) => {
@@ -1652,12 +1652,12 @@ fn auto_constituents<T: Tys, F: Facts>(
                 if args.len != 1 {
                     return Ok(false);
                 }
-                w.cons.get_mut().push(tys.list_get(args, 0), alloc);
+                w.cons.get_mut().push(tys.list_get(args, 0));
             } else {
                 list_into(tys, args, w.list.get_mut(), alloc);
                 for &f in adt.fields {
                     let t = fold::import(tys, &mut w.scratch, adt.portable, f, Inst { args: w.list.as_slice(), bound: &[] })?;
-                    w.cons.get_mut().push(t, alloc);
+                    w.cons.get_mut().push(t);
                 }
             }
             true
@@ -1672,7 +1672,7 @@ fn auto_constituents<T: Tys, F: Facts>(
                 Some(h) => {
                     list_into(tys, args, w.list.get_mut(), alloc);
                     let t = fold::import(tys, &mut w.scratch, op.portable, h, Inst { args: w.list.as_slice(), bound: &[] })?;
-                    w.cons.get_mut().push(t, alloc);
+                    w.cons.get_mut().push(t);
                     true
                 }
                 None => false,
@@ -1703,7 +1703,7 @@ pub(crate) fn import_list<T: Tys>(
         let bad = SolveError::Malformed(Malformed::PortableIndex { node: l.start, len: len32(p.lists.len()).unwrap_or(u32::MAX) });
         let at = l.start.checked_add(i).ok_or(bad)?;
         let Some(&x) = p.lists.get(idx(at)) else { return Err(bad) };
-        out.push(fold::import(tys, s, p, x, Inst { args, bound: &[] })?, alloc);
+        out.push(fold::import(tys, s, p, x, Inst { args, bound: &[] })?);
     }
     tys.mk_list(out)
 }
@@ -1784,7 +1784,7 @@ fn bare(k: TyKind) -> TyKind {
 
 fn push_list<T: Tys>(tys: &T, l: List, m: List, pairs: &mut CapVec<(Ty, Ty)>, alloc: Alloc<'_>) {
     for i in 0..l.len {
-        pairs.push((tys.list_get(l, i), tys.list_get(m, i)), alloc);
+        pairs.push((tys.list_get(l, i), tys.list_get(m, i)));
     }
 }
 
@@ -1825,7 +1825,7 @@ fn same_with<T: Tys>(
     alloc: Alloc<'_>,
 ) -> Result<bool, SolveError> {
     pairs.clear();
-    pairs.push((a, b), alloc);
+    pairs.push((a, b));
     // The pending stack returns to its old length when a binder's children end.
     // Existential rows introduce a level without a declared function slot count.
     let mut binders = guard(CapVec::<(usize, Option<u16>)>::new(), alloc);
@@ -1919,22 +1919,22 @@ fn same_with<T: Tys>(
                     }));
                 }
             }
-            binders.get_mut().push((pairs.len(), Some(binder.bound_vars)), alloc);
+            binders.get_mut().push((pairs.len(), Some(binder.bound_vars)));
         } else if matches!(kx, TyKind::ExTrait(..) | TyKind::ExProj(..)) {
-            binders.get_mut().push((pairs.len(), None), alloc);
+            binders.get_mut().push((pairs.len(), None));
         }
         // Equal bare kinds have the same children's shape.
         match (children(kx), children(ky)) {
             (Children::None, Children::None) => {}
-            (Children::One(p), Children::One(q)) => pairs.push((p, q), alloc),
+            (Children::One(p), Children::One(q)) => pairs.push((p, q)),
             (Children::Two(p1, p2), Children::Two(q1, q2)) => {
-                pairs.push((p1, q1), alloc);
-                pairs.push((p2, q2), alloc);
+                pairs.push((p1, q1));
+                pairs.push((p2, q2));
             }
             (Children::List(l), Children::List(m)) => push_list(tys, l, m, pairs, alloc),
             (Children::ListThen(l, p), Children::ListThen(m, q)) => {
                 push_list(tys, l, m, pairs, alloc);
-                pairs.push((p, q), alloc);
+                pairs.push((p, q));
             }
             (Children::None | Children::One(_) | Children::Two(..) | Children::List(_) | Children::ListThen(..), _) => {
                 pairs.clear();

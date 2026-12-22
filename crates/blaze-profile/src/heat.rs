@@ -204,14 +204,14 @@ impl<'id> WeightedPatriciaTree<'id> {
             return Err(HeatError::TooManySymbols);
         }
         let fresh = LEAF | offset;
-        self.leaves.try_reserve(1, alloc).map_err(HeatError::Allocation)?;
+        self.leaves.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(HeatError::Allocation)?;
         let Some(root) = self.root else {
-            self.leaves.push(item, alloc);
+            self.leaves.push(item);
             self.root = Some(fresh);
             return Ok(());
         };
         // Reserve both slabs before changing any counts, links or lengths.
-        self.branches.try_reserve(1, alloc).map_err(HeatError::Allocation)?;
+        self.branches.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(HeatError::Allocation)?;
         let key = item.rank();
         let mut node = root;
         while let Some(b) = self.branch(node) {
@@ -237,14 +237,13 @@ impl<'id> WeightedPatriciaTree<'id> {
         }
         let (weight, count) = self.totals(node)?;
         let children = if direction(&key, bit)? == 0 { [fresh, node] } else { [node, fresh] };
-        self.leaves.push(item, alloc);
+        self.leaves.push(item);
         self.branches.push(Branch {
             bit,
             children,
             subtree_weight: weight + u128::from(item.weight),
             subtree_count: count + 1,
-        },
-        alloc);
+        });
         match parent {
             Some((p, side)) => {
                 let child = self.branches.as_mut_slice().get_mut(index(p)?)
@@ -356,7 +355,7 @@ impl<'id> WeightedPatriciaTree<'id> {
             let handle = alloc;
             let mut scratch = LinearGuard::new(
                 { let alloc = handle;
-                    CapVec::try_from_elem([0u8; 32], selected_count, alloc)
+                    Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n([0u8; 32], selected_count)))
                         .map_err(HeatError::Allocation)?
                 },
                 |buf| buf.drop_with(handle),

@@ -177,7 +177,7 @@ fn block_count(len: usize) -> usize {
 
 fn try_block_storage(len: usize, alloc: Alloc<'_>) -> Result<CapVec<MaybeUninit<Block>>, AllocFailure>
 {
-    CapVec::try_from_elem(MaybeUninit::uninit(), block_count(len), alloc)
+    Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(MaybeUninit::uninit(), block_count(len))))
 }
 
 pub(crate) fn try_copy_into_blocks(bytes: &[u8], alloc: Alloc<'_>) -> Result<CapVec<Block>, AllocFailure>
@@ -188,7 +188,7 @@ pub(crate) fn try_copy_into_blocks(bytes: &[u8], alloc: Alloc<'_>) -> Result<Cap
 }
 
 pub(crate) fn copy_into_blocks(bytes: &[u8], alloc: Alloc<'_>) -> CapVec<Block> {
-    let slots = CapVec::from_elem(MaybeUninit::uninit(), block_count(bytes.len()), alloc);
+    let slots = CapVec::from_iter(core::iter::repeat_n(MaybeUninit::uninit(), block_count(bytes.len())));
     // SAFETY: slots holds exactly the rounded source length in blocks.
     unsafe { initialize_blocks(bytes, slots) }
 }
@@ -222,7 +222,8 @@ unsafe fn initialize_blocks(
 
 #[cfg(test)]
 mod tests {
-    use super::{bytes_of, in_place, try_block_storage};
+    use blaze_own::cap::VecCompat;
+use super::{bytes_of, in_place, try_block_storage};
     use crate::{FormatError, Record, Rel, Slice, must_ok};
     use blaze_own::AllocFailure;
 

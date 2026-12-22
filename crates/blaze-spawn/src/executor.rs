@@ -4,6 +4,7 @@
 //! setting (rule 78). `Off` is the strategy when no sandbox runs on this machine: it refuses every
 //! spawn by name and never runs the program natively (rule 3; D92, D94).
 
+use core::str::FromStr;
 use core::fmt;
 
 use blaze_own::cap::String;
@@ -135,6 +136,6 @@ impl Executor for Off {
         _files: &dyn Files,
         alloc: Alloc<'_>,
     ) -> Result<SpawnAnswer, SpawnRefused> {
-        Err(SpawnRefused::NoSandbox { program: String::from_str(&request.program.name, alloc), why: self.why })
+        Err(SpawnRefused::NoSandbox { program: String::from(&request.program.name), why: self.why })
     }
 }

@@ -16,6 +16,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_git_fetch::{
@@ -360,7 +361,7 @@ fn packet_error(at: usize, why: PktWhy) -> GitError {
 }
 
 fn owned_wire_text<'a>(text: &str, alloc: Alloc<'a>) -> Result<Text<'a>, GitError> {
-    let value = { blaze_own::cap::String::try_from_str(text, alloc) }
+    let value = { Ok::<_, blaze_own::AllocFailure>(blaze_own::cap::String::from(text)) }
         .map_err(|why| GitError::allocation(GitFile::Wire, 0, why))?;
     Ok(Text::from_guard(guard(value, alloc)))
 }
@@ -693,14 +694,14 @@ impl UploadPackServer {
                 };
                 let capacity = r.name.len().checked_add(symbolic_len).and_then(|n| n.checked_add(128))
                     .ok_or(wire_budget(out.len()))?;
-                line.try_reserve(capacity, alloc).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why))?;
-                line.extend_from_slice(&oid.hex(), alloc);
-                line.push(b' ', alloc);
-                line.extend_from_slice(r.name.as_str().as_bytes(), alloc);
+                line.try_reserve(capacity).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why.into()))?;
+                line.extend_from_slice(&oid.hex());
+                line.push(b' ');
+                line.extend_from_slice(r.name.as_str().as_bytes());
                 if symrefs {
                     if let RefTarget::Symbolic(sym) = &r.target {
-                        line.extend_from_slice(b" symref-target:", alloc);
-                        line.extend_from_slice(sym.as_str().as_bytes(), alloc);
+                        line.extend_from_slice(b" symref-target:");
+                        line.extend_from_slice(sym.as_str().as_bytes());
                     }
                 }
                 if peel {
@@ -709,11 +710,11 @@ impl UploadPackServer {
                         None => peel_tag(store, oid, 8, alloc)?,
                     };
                     if let Some(p) = peeled {
-                        line.extend_from_slice(b" peeled:", alloc);
-                        line.extend_from_slice(&p.hex(), alloc);
+                        line.extend_from_slice(b" peeled:");
+                        line.extend_from_slice(&p.hex());
                     }
                 }
-                line.push(b'\n', alloc);
+                line.push(b'\n');
                 line
             };
             pkt::data(&line, out).map_err(|why| packet_error(out.len(), why))?;
@@ -1344,32 +1345,32 @@ impl WireClient {
         let limits = limits.bounded();
         {
             let mut caps = Scratch::new(alloc);
-            caps.try_reserve(64 + SERVER_AGENT.len(), alloc).map_err(|why| GitError::allocation(GitFile::Wire, 0, why))?;
+            caps.try_reserve(64 + SERVER_AGENT.len()).map_err(|why| GitError::allocation(GitFile::Wire, 0, why.into()))?;
             if advert.report_status {
-                caps.extend_from_slice(b"report-status", alloc);
+                caps.extend_from_slice(b"report-status");
             }
             if advert.sideband_64k {
                 if !caps.is_empty() {
-                    caps.push(b' ', alloc);
+                    caps.push(b' ');
                 }
-                caps.extend_from_slice(b"side-band-64k", alloc);
+                caps.extend_from_slice(b"side-band-64k");
             }
             if advert.ofs_delta {
                 if !caps.is_empty() {
-                    caps.push(b' ', alloc);
+                    caps.push(b' ');
                 }
-                caps.extend_from_slice(b"ofs-delta", alloc);
+                caps.extend_from_slice(b"ofs-delta");
             }
             if atomic && advert.atomic {
                 if !caps.is_empty() {
-                    caps.push(b' ', alloc);
+                    caps.push(b' ');
                 }
-                caps.extend_from_slice(b"atomic", alloc);
+                caps.extend_from_slice(b"atomic");
             }
             if !caps.is_empty() {
-                caps.push(b' ', alloc);
+                caps.push(b' ');
             }
-            caps.extend_from_slice(SERVER_AGENT, alloc);
+            caps.extend_from_slice(SERVER_AGENT);
 
             let mut wants = Scratch::new(alloc);
             if updates.len() > limits.most_commands {
@@ -1728,18 +1729,18 @@ fn write_http_response(
         .and_then(|n| n.checked_add(reason.len()))
         .and_then(|n| n.checked_add(content_type.len()))
         .ok_or(wire_budget(0))?;
-    out.try_reserve(needed, alloc).map_err(|why| packet_error(0, PktWhy::Alloc(why)))?;
-    out.extend_from_slice(b"HTTP/1.1 ", alloc);
+    out.try_reserve(needed).map_err(|why| packet_error(0, PktWhy::Alloc(why.into())))?;
+    out.extend_from_slice(b"HTTP/1.1 ");
     let mut digits = [0; 20];
-    out.extend_from_slice(format_usize_dec(usize::from(status), &mut digits), alloc);
-    out.push(b' ', alloc);
-    out.extend_from_slice(reason.as_bytes(), alloc);
-    out.extend_from_slice(b"\r\nContent-Type: ", alloc);
-    out.extend_from_slice(content_type.as_bytes(), alloc);
-    out.extend_from_slice(b"\r\nCache-Control: no-cache\r\nContent-Length: ", alloc);
-    out.extend_from_slice(format_usize_dec(body.len(), &mut digits), alloc);
-    out.extend_from_slice(b"\r\nConnection: close\r\n\r\n", alloc);
-    out.extend_from_slice(body, alloc);
+    out.extend_from_slice(format_usize_dec(usize::from(status), &mut digits));
+    out.push(b' ');
+    out.extend_from_slice(reason.as_bytes());
+    out.extend_from_slice(b"\r\nContent-Type: ");
+    out.extend_from_slice(content_type.as_bytes());
+    out.extend_from_slice(b"\r\nCache-Control: no-cache\r\nContent-Length: ");
+    out.extend_from_slice(format_usize_dec(body.len(), &mut digits));
+    out.extend_from_slice(b"\r\nConnection: close\r\n\r\n");
+    out.extend_from_slice(body);
     Ok(())
 }
 

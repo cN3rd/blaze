@@ -313,7 +313,7 @@ impl<'a> RegionAnalysis<'a> {
             }
         }
         let Ok(row) = u32::try_from(self.scopes.len()) else { panic!("region scope table exhausted") };
-        self.scopes.push(scope, self.alloc);
+        self.scopes.push(scope);
         self.scope_rows.insert(u64::from(scope.id.0), row);
         Ok(())
     }
@@ -531,9 +531,9 @@ impl<'a> RegionAnalysis<'a> {
         root: RegionTyId,
         mut check_region: impl FnMut(LexicalRegionId) -> Result<bool, RegionAnalysisError>,
     ) -> Result<bool, RegionAnalysisError> {
-        let mut owner = guard({ Vec::with_capacity(16, self.alloc) }, self.alloc);
+        let mut owner = guard({ Vec::with_capacity(16) }, self.alloc);
         let stack = &mut owner.0;
-        stack.push((root, 0usize), self.alloc);
+        stack.push((root, 0usize));
         let mut steps: usize = 0;
 
         while let Some((ty_id, depth)) = stack.pop() {
@@ -552,7 +552,7 @@ impl<'a> RegionAnalysis<'a> {
                     if check_region(region)? {
                         return Ok(true);
                     }
-                    { stack.push((inner, next_depth), self.alloc); }
+                    { stack.push((inner, next_depth)); }
                 }
                 RegionTyKind::Slice { region, elem, .. } => {
                     if let Some(r) = region {
@@ -560,10 +560,10 @@ impl<'a> RegionAnalysis<'a> {
                             return Ok(true);
                         }
                     }
-                    { stack.push((elem, next_depth), self.alloc); }
+                    { stack.push((elem, next_depth)); }
                 }
                 RegionTyKind::Array { elem, .. } => {
-                    stack.push((elem, next_depth), self.alloc);
+                    stack.push((elem, next_depth));
                 }
                 RegionTyKind::Tuple { start, len }
                 | RegionTyKind::Closure { captures_start: start, captures_len: len } => {
@@ -602,7 +602,7 @@ impl<'a> RegionAnalysis<'a> {
             return Err(StepLimitExceeded { max_steps: MAX_WALK_STEPS }.into());
         }
         for &child in slice.iter().rev() {
-            stack.push((child, next_depth), self.alloc);
+            stack.push((child, next_depth));
         }
         Ok(())
     }
@@ -614,14 +614,14 @@ impl<'a> RegionAnalysis<'a> {
 
     fn push_node(&mut self, kind: RegionTyKind) -> RegionTyId {
         let Ok(idx) = u32::try_from(self.nodes.len()) else { panic!("region type table exhausted") };
-        self.nodes.push(kind, self.alloc);
+        self.nodes.push(kind);
         RegionTyId(idx)
     }
 
     fn push_pool(&mut self, items: &[RegionTyId]) -> (u32, u32) {
         let Ok(start) = u32::try_from(self.pool.len()) else { panic!("region pool exhausted") };
         let Ok(len) = u32::try_from(items.len()) else { panic!("region field count overflow") };
-        self.pool.extend_from_slice(items, self.alloc);
+        self.pool.extend_from_slice(items);
         (start, len)
     }
 }
@@ -655,9 +655,9 @@ pub(super) fn walk_regions(
     alloc: Alloc<'_>,
     mut visit: impl FnMut(Region) -> bool,
 ) -> Result<bool, WalkLimit> {
-    let mut owner = guard({ Vec::with_capacity(16, alloc) }, alloc);
+    let mut owner = guard({ Vec::with_capacity(16) }, alloc);
     let stack = &mut owner.0;
-    stack.push((root.node(), 0usize), alloc);
+    stack.push((root.node(), 0usize));
     let mut remaining = MAX_WALK_STEPS;
     while let Some((node, depth)) = stack.pop() {
         if depth > MAX_WALK_DEPTH {
@@ -675,7 +675,7 @@ pub(super) fn walk_regions(
                 return Err(WalkLimit::Steps);
             }
             for arg in args.iter().rev() {
-                stack.push((arg.node(), depth), alloc);
+                stack.push((arg.node(), depth));
             }
         } else {
             let desc = tys.desc(node);
@@ -685,7 +685,7 @@ pub(super) fn walk_regions(
                     if stack.len() == remaining {
                         return Err(WalkLimit::Steps);
                     }
-                    { stack.push((Node(bits), depth + 1), alloc); }
+                    { stack.push((Node(bits), depth + 1)); }
                 }
             }
         }

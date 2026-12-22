@@ -2,6 +2,7 @@
 //! when a driver's loop stops polling, as the daemon's did inside a maintain pass (lane
 //! reaphang, 2026-11-03), and the one place a child leaves it, its reap.
 
+use blaze_own::cap::VecCompat;
 use std::path::{Path, PathBuf};
 
 use super::{State, Unreaped, Waiter, reap, start, unreaped, wait_exited};

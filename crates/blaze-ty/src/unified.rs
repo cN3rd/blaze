@@ -2,6 +2,7 @@
 //! one pool. Local Ty and TyListId leaves additionally require one shared Tys
 //! namespace. Use portable nodes and pooled lists for arena-independent data.
 
+use blaze_own::cap::VecCompat;
 use crate::{Ty, TyListId, Tys, guarded::guard, hash, ids::ix};
 use blaze_id::{ContentId, ItemKey};
 use blaze_int::{Int, len32};
@@ -642,10 +643,10 @@ impl<A: Allocator + Copy> InternPool<A> {
 
     fn try_reserve_columns(&mut self, rows: usize, words: usize, items: usize) -> Result<(), AllocFailure> {
         { let alloc = self.alloc.handle();
-            self.tags.try_reserve(rows, alloc)?;
-            self.payloads.try_reserve(rows, alloc)?;
-            self.extra.try_reserve(words, alloc)?;
-            self.items.try_reserve(items, alloc)
+            self.tags.try_reserve(rows)?;
+            self.payloads.try_reserve(rows)?;
+            self.extra.try_reserve(words)?;
+            self.items.try_reserve(items).map_err(blaze_own::AllocFailure::from)
         }
     }
 
@@ -709,8 +710,8 @@ impl<A: Allocator + Copy> InternPool<A> {
             }
         }
         { let alloc = self.alloc.handle();
-            self.tags.push(tag.code(), alloc);
-            self.payloads.push(payload, alloc);
+            self.tags.push(tag.code());
+            self.payloads.push(payload);
         }
         self.slots[p] = id.raw() + 1;
         id
@@ -718,7 +719,7 @@ impl<A: Allocator + Copy> InternPool<A> {
 
     fn append(&mut self, tag: Tag, words: &[u32]) -> InternId {
         let p = self.begin_row(words.len());
-        { let alloc = self.alloc.handle(); self.extra.extend_from_slice(words, alloc); }
+        { let alloc = self.alloc.handle(); self.extra.extend_from_slice(words); }
         self.finish(tag, p)
     }
 
@@ -740,9 +741,9 @@ impl<A: Allocator + Copy> InternPool<A> {
         let scratch = Erased::new(*self.alloc.inner());
         let alloc = scratch.handle();
         {
-            let mut ids = guard(Vec::with_capacity(src.len(), alloc), alloc);
+            let mut ids = guard(Vec::with_capacity(src.len()), alloc);
             for &ty in src {
-                ids.0.push(self.intern_ty_from_tys(tys, ty), alloc);
+                ids.0.push(self.intern_ty_from_tys(tys, ty));
             }
             self.intern_ty_list(ids.0.as_slice())
         }
@@ -758,8 +759,8 @@ impl<A: Allocator + Copy> InternPool<A> {
         let list = self.intern_ty_list(children);
         let p = self.begin_row(3 + data.len());
         { let alloc = self.alloc.handle();
-            self.extra.extend_from_slice(&[kind, list.raw(), narrow(data.len())], alloc);
-            self.extra.extend_from_slice(data, alloc);
+            self.extra.extend_from_slice(&[kind, list.raw(), narrow(data.len())]);
+            self.extra.extend_from_slice(data);
         }
         PoolTyId(self.finish(Tag::TyNode, p))
     }
@@ -768,17 +769,17 @@ impl<A: Allocator + Copy> InternPool<A> {
         let list = self.intern_ty_list(args);
         let p = self.begin_row(2);
         let idx = allocated(self.try_item_idx(item));
-        { let alloc = self.alloc.handle(); self.extra.extend_from_slice(&[idx, list.raw()], alloc); }
+        { let alloc = self.alloc.handle(); self.extra.extend_from_slice(&[idx, list.raw()]); }
         PoolTyId(self.finish(Tag::TyItem, p))
     }
 
     pub fn intern_ty_list(&mut self, types: &[PoolTyId]) -> PoolTyListId {
         let p = self.begin_row(1 + types.len());
         { let alloc = self.alloc.handle();
-            self.extra.push(narrow(types.len()), alloc);
+            self.extra.push(narrow(types.len()));
             let mut i = 0;
             while i < types.len() {
-                self.extra.push(types[i].raw(), alloc);
+                self.extra.push(types[i].raw());
                 i += 1;
             }
         }
@@ -788,10 +789,10 @@ impl<A: Allocator + Copy> InternPool<A> {
     pub fn intern_const_list(&mut self, values: &[ConstValId]) -> ConstListId {
         let p = self.begin_row(1 + values.len());
         { let alloc = self.alloc.handle();
-            self.extra.push(narrow(values.len()), alloc);
+            self.extra.push(narrow(values.len()));
             let mut i = 0;
             while i < values.len() {
-                self.extra.push(values[i].raw(), alloc);
+                self.extra.push(values[i].raw());
                 i += 1;
             }
         }
@@ -818,13 +819,13 @@ impl<A: Allocator + Copy> InternPool<A> {
     pub fn intern_bytes(&mut self, ty: PoolTyId, bytes: &[u8]) -> ConstValId {
         let p = self.begin_row(2 + bytes.len().div_ceil(4));
         { let alloc = self.alloc.handle();
-            self.extra.extend_from_slice(&[ty.raw(), narrow(bytes.len())], alloc);
+            self.extra.extend_from_slice(&[ty.raw(), narrow(bytes.len())]);
             let mut i = 0;
             while i < bytes.len() {
                 let mut word = [0; 4];
                 let n = (bytes.len() - i).min(4);
                 word[..n].copy_from_slice(&bytes[i..i + n]);
-                self.extra.push(u32::from_le_bytes(word), alloc);
+                self.extra.push(u32::from_le_bytes(word));
                 i += n;
             }
         }
@@ -872,8 +873,8 @@ impl<A: Allocator + Copy> InternPool<A> {
         let p = self.begin_row(4 + bits.len());
         let idx = allocated(self.try_item_idx(item));
         { let alloc = self.alloc.handle();
-            self.extra.extend_from_slice(&[idx, tys.raw(), consts.raw(), narrow(bits.len())], alloc);
-            self.extra.extend_from_slice(bits, alloc);
+            self.extra.extend_from_slice(&[idx, tys.raw(), consts.raw(), narrow(bits.len())]);
+            self.extra.extend_from_slice(bits);
         }
         MonoKeyId(self.finish(Tag::MonoKey, p))
     }
@@ -1043,20 +1044,20 @@ impl<A: Allocator + Copy> InternPool<A> {
         let mut pool = Self::new_in(alloc);
         allocated(pool.try_reserve_columns(view.len(), view.extra.len(), view.item_count()));
         { let alloc = pool.alloc.handle();
-            pool.tags.extend_from_slice(view.tags, alloc);
+            pool.tags.extend_from_slice(view.tags);
             let mut i = 0;
             while i < view.item_count() {
-                pool.items.push(view.item(i), alloc);
+                pool.items.push(view.item(i));
                 i += 1;
             }
             i = 0;
             while i < view.len() {
-                pool.payloads.push(view.payloads.at(i), alloc);
+                pool.payloads.push(view.payloads.at(i));
                 i += 1;
             }
             i = 0;
             while i < view.extra.len() {
-                pool.extra.push(view.extra.at(i), alloc);
+                pool.extra.push(view.extra.at(i));
                 i += 1;
             }
         }
@@ -1175,11 +1176,11 @@ impl<A: Allocator + Copy> InternPool<A> {
         };
         let SnapshotOrder { order, item_map, ranks, .. } = &mut columns;
         { let alloc = scratch.handle();
-            order.reserve(self.len().max(self.items.len()), alloc);
-            ranks.reserve(self.len(), alloc);
-            item_map.resize(self.items.len(), 0, alloc);
+            order.reserve(self.len().max(self.items.len()));
+            ranks.reserve(self.len());
+            item_map.resize(self.items.len(), 0);
             for item in 0..self.items.len() {
-                order.push(narrow(item), alloc);
+                order.push(narrow(item));
             }
         }
         SortKey::Item(self.items.as_slice()).sort(order.as_mut_slice());
@@ -1207,8 +1208,8 @@ impl<A: Allocator + Copy> InternPool<A> {
                 j += 1;
             }
             { let alloc = scratch.handle();
-                ranks.push(depth, alloc);
-                order.push(id.raw(), alloc);
+                ranks.push(depth);
+                order.push(id.raw());
             }
             i += 1;
         }

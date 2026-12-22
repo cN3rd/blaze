@@ -4,6 +4,7 @@
 //! incremental builds persist 1,000-row causal graphs in well under a millisecond while remaining
 //! directly queryable by DuckDB (`read_parquet('causal.parquet')`) with zero joins.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -158,7 +159,7 @@ pub fn write_causal_parquet_with_options<'a, A: Allocator>(
     // The codec returns an allocator-owning buffer without a safe ownership transfer.
     // Keep the default CLI path zero-copy and convert only for custom options.
     let bytes = encode_checked(graph, meta, options, alloc)?;
-    cap::Vec::try_from_slice(bytes.as_slice(), alloc)
+    Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(bytes.as_slice()))
         .map_err(|failure| CausalParquetError::Parquet(allocation_error("parquet output", failure)))
 }
 
@@ -319,8 +320,8 @@ pub(super) fn validate_forest<A: Allocator, B: Allocator + Copy>(
     let arena = Erased::new(alloc);
     let scratch = arena.handle();
     let mut sums = { let alloc = scratch;
-        let buffer = cap::Vec::try_with_capacity(rows.len().min(crate::graph::INITIAL_ROWS), alloc)
-            .map_err(|failure| allocation_error("fanout_total", failure))?;
+        let buffer = Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(rows.len().min(crate::graph::INITIAL_ROWS)))
+            .map_err(|failure| allocation_error("fanout_total", failure.into()))?;
         LinearGuard::new(buffer, move |v| v.drop_with(scratch))
     };
     let mut total_ns = 0u64;
@@ -475,8 +476,8 @@ pub fn read_causal_parquet<'a>(
 
     // Reserve only a bounded prefix from metadata and grow fallibly as rows decode.
     let initial = total_rows.widen_to::<usize>().min(crate::graph::INITIAL_ROWS);
-    let buffer = { cap::Vec::try_with_capacity(initial, alloc) }
-        .map_err(|failure| allocation_error("task_idx", failure))?;
+    let buffer = { Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(initial)) }
+        .map_err(|failure| allocation_error("task_idx", failure.into()))?;
     let mut rows = LinearGuard::new(buffer, |v| v.drop_with(alloc));
 
     let copy_text = |value: Option<&str>, column: &'static str, row: usize| {

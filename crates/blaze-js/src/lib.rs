@@ -22,6 +22,7 @@
 #![deny(blaze::process_static)]
 #![deny(clippy::as_conversions)]
 
+use blaze_own::cap::VecCompat;
 mod analysis;
 mod cst;
 mod emit_dts;
@@ -84,7 +85,7 @@ impl<'s, 'a> TextSink<'s, 'a> {
 impl Put for TextSink<'_, '_> {
     fn put_str(&mut self, text: &str) {
         if self.status.is_ok() {
-            self.status = { let alloc = self.alloc; self.text.try_push_str(text, alloc) };
+            self.status = { let alloc = self.alloc; Ok::<_, blaze_own::AllocFailure>(self.text.push_str(text)) };
         }
     }
 }

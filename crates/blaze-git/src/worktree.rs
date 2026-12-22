@@ -88,10 +88,10 @@ pub fn encode_worktrees<'a>(records: &[WorktreeRecord<'_>], alloc: Alloc<'a>) ->
     }
     let count: u32 = crate::narrow(records.len(), budget)?;
     let mut out = Scratch::new(alloc);
-    out.try_reserve(16, alloc).map_err(|why| GitError::allocation(GitFile::Worktree, 0, why))?;
-    out.extend_from_slice(BGWT_MAGIC, alloc);
-    out.extend_from_slice(&BGWT_VERSION.to_le_bytes(), alloc);
-    out.extend_from_slice(&count.to_le_bytes(), alloc);
+    out.try_reserve(16).map_err(|why| GitError::allocation(GitFile::Worktree, 0, why.into()))?;
+    out.extend_from_slice(BGWT_MAGIC);
+    out.extend_from_slice(&BGWT_VERSION.to_le_bytes());
+    out.extend_from_slice(&count.to_le_bytes());
 
     for r in records {
         if !valid_record(&r.name, &r.path, &r.branch, &r.track_branch) {
@@ -101,15 +101,15 @@ pub fn encode_worktrees<'a>(records: &[WorktreeRecord<'_>], alloc: Alloc<'a>) ->
         let fields = [&r.name, &r.path, &r.branch, &r.track_branch];
         let bytes = fields.iter().try_fold(4 * 4 + 3 * 20 + 1 + 4usize, |n, field| n.checked_add(field.len()))
             .ok_or(budget)?;
-        out.try_reserve(bytes, alloc).map_err(|why| GitError::allocation(GitFile::Worktree, out.len(), why))?;
+        out.try_reserve(bytes).map_err(|why| GitError::allocation(GitFile::Worktree, out.len(), why.into()))?;
         for field in fields {
             let len: u32 = crate::narrow(field.len(), budget)?;
-            out.extend_from_slice(&len.to_le_bytes(), alloc);
-            out.extend_from_slice(field.as_bytes(), alloc);
+            out.extend_from_slice(&len.to_le_bytes());
+            out.extend_from_slice(field.as_bytes());
         }
-        out.extend_from_slice(&r.base_commit.0, alloc);
-        out.extend_from_slice(&r.head_commit.0, alloc);
-        out.extend_from_slice(&r.head_tree.0, alloc);
+        out.extend_from_slice(&r.base_commit.0);
+        out.extend_from_slice(&r.head_commit.0);
+        out.extend_from_slice(&r.head_tree.0);
         let mut flags = 0u8;
         if r.is_vfs {
             flags |= FLAG_IS_VFS;
@@ -117,11 +117,11 @@ pub fn encode_worktrees<'a>(records: &[WorktreeRecord<'_>], alloc: Alloc<'a>) ->
         if r.auto_delete_on_merge {
             flags |= FLAG_AUTO_DELETE_ON_MERGE;
         }
-        out.push(flags, alloc);
+        out.push(flags);
     }
 
     let crc = blaze_deflate::crc32(&out);
-    out.extend_from_slice(&crc.to_le_bytes(), alloc);
+    out.extend_from_slice(&crc.to_le_bytes());
     Ok(out)
 }
 
@@ -201,8 +201,7 @@ pub fn decode_worktrees<'a>(
             head_tree: Oid(tree_raw),
             is_vfs: (flags & FLAG_IS_VFS) != 0,
             auto_delete_on_merge: (flags & FLAG_AUTO_DELETE_ON_MERGE) != 0,
-        },
-        alloc);
+        });
     }
     if at != body_end {
         return Err(mal(at));
@@ -603,14 +602,13 @@ where
         return Ok(());
     };
     if normalize_mode(disk.mode) == normalize_mode(b.mode) && oid_of(ObjectKind::Blob, &disk.bytes) == b.oid {
-        plan.output.actions.push(FsAction::DeleteFile { path }, alloc);
+        plan.output.actions.push(FsAction::DeleteFile { path });
     } else {
         plan.output.conflicts.push(FsConflict {
             path,
             kind: FsConflictKind::ModifyDelete,
             merged_with_markers: None,
-        },
-        alloc);
+        });
     }
     Ok(())
 }
@@ -652,11 +650,10 @@ where
             path,
             kind: FsConflictKind::UntrackedOverwrite,
             merged_with_markers: None,
-        },
-        alloc);
+        });
         return Ok(());
     }
-    plan.output.actions.push(write_action(path, t.mode, t_bytes), alloc);
+    plan.output.actions.push(write_action(path, t.mode, t_bytes));
     Ok(())
 }
 
@@ -681,8 +678,7 @@ where
             path,
             kind: FsConflictKind::DeleteModify,
             merged_with_markers: None,
-        },
-        alloc);
+        });
         return Ok(());
     };
 
@@ -693,7 +689,7 @@ where
     }
     // Untouched on disk relative to `base_tree` -> fast-path direct write!
     if disk_oid == b.oid && normalize_mode(disk.mode) == normalize_mode(b.mode) {
-        plan.output.actions.push(write_action(path, t.mode, t_bytes), alloc);
+        plan.output.actions.push(write_action(path, t.mode, t_bytes));
         return Ok(());
     }
 
@@ -703,8 +699,7 @@ where
             path,
             kind: FsConflictKind::ContentConflict,
             merged_with_markers: None,
-        },
-        alloc);
+        });
         return Ok(());
     }
 
@@ -719,7 +714,7 @@ where
             } else {
                 t.mode
             };
-            plan.output.actions.push(FsAction::WriteFile { path, mode, bytes: merged }, alloc);
+            plan.output.actions.push(FsAction::WriteFile { path, mode, bytes: merged });
         }
         BlobMerge::Conflicted(marked) => {
             plan.charge(marked.len())?;
@@ -727,16 +722,14 @@ where
                 path,
                 kind: FsConflictKind::ContentConflict,
                 merged_with_markers: Some(marked),
-            },
-            alloc);
+            });
         }
         BlobMerge::BinaryConflict => {
             plan.output.conflicts.push(FsConflict {
                 path,
                 kind: FsConflictKind::ContentConflict,
                 merged_with_markers: None,
-            },
-            alloc);
+            });
         }
     }
     Ok(())
@@ -787,9 +780,9 @@ fn join_rel<'a>(prefix: &str, entry: TreeEntry<'_>, alloc: Alloc<'a>) -> Result<
     if prefix.is_empty() {
         return Ok(Text::new(name_str, alloc));
     }
-    let mut s = guard(CapString::with_capacity(prefix.len() + 1 + name_str.len(), alloc), alloc);
-    s.0.push_str(prefix, alloc);
-    s.0.push('/', alloc);
-    s.0.push_str(name_str, alloc);
+    let mut s = guard(CapString::with_capacity(prefix.len() + 1 + name_str.len()), alloc);
+    s.0.push_str(prefix);
+    s.0.push('/');
+    s.0.push_str(name_str);
     Ok(Text::from_guard(s))
 }

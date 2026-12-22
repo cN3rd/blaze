@@ -7,6 +7,7 @@
 //! is seen to be caught; the unchecked reads run only once the reference has accepted the
 //! buffer, so a planted run never reads past what it may (the tests stay Miri-clean).
 
+use blaze_own::cap::VecCompat;
 use std::borrow::ToOwned;
 use std::format;
 use std::string::String;

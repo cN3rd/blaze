@@ -17,6 +17,7 @@
 //! ported; it is deprecated in its doc and names [`AlignedIn`] as what replaces it.
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::mem::{align_of, size_of};
 use blaze_own::{Erased, cap::Vec};

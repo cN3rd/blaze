@@ -3,6 +3,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, Refused, replace_linear};
 
@@ -15,8 +16,8 @@ pub(crate) fn try_push_linear<T: for<'a> DropWith<Alloc<'a>>>(
 ) -> Result<(), AllocFailure> {
     // Keep ownership through the only operation that can allocate or unwind.
     let value = LinearGuard::new(value, |v| v.drop_with(alloc));
-    vec.try_reserve(1, alloc)?;
-    vec.push(LinearGuard::dismiss(value), alloc);
+    vec.try_reserve(1)?;
+    vec.push(LinearGuard::dismiss(value));
     Ok(())
 }
 

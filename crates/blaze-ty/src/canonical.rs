@@ -2,6 +2,7 @@
 //! smaller depths participate in a sort key. Equal keys cannot occur within a worker
 //! because every source column is hash-consed, so even an unstable sort is deterministic.
 
+use blaze_own::cap::VecCompat;
 use blaze_int::len32;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
@@ -32,7 +33,7 @@ impl<'a> Depths<'a> {
         let l = c + src.ct.len();
         let total = l + src.list_start.len();
         let mut rows = Self { base: [0, r, c, l, total], values: Vec::new(), alloc };
-        rows.values.resize(total, 0, alloc);
+        rows.values.resize(total, 0);
         rows
     }
 
@@ -123,9 +124,9 @@ impl TyRemap<'_> {
 fn indices(ids: &mut Vec<u32>, count: usize, alloc: Alloc<'_>) {
     let Ok(end) = len32(count) else { panic!("arena column exceeds u32") };
     ids.clear();
-    ids.reserve_exact(count, alloc);
+    ids.reserve_exact(count);
     for i in 0..end {
-        ids.push(i, alloc);
+        ids.push(i);
     }
 }
 
@@ -152,12 +153,12 @@ impl<'a> Tys<'a> {
         let alloc = rows.alloc;
         let mut scratch = guard(Vec::<(Node, bool)>::new(), alloc);
         let stack = &mut scratch.0;
-        order.reserve_exact(rows.values.len(), alloc);
+        order.reserve_exact(rows.values.len());
         let counts = [self.type_count(), self.re.len(), self.ct.len(), self.list_start.len()];
         for tag in 0..=TAG_LIST {
             let Ok(count) = len32(counts[ix(tag)]) else { panic!("arena column exceeds u32") };
             for i in PRESETS[ix(tag)]..count {
-                stack.push((Node(i << 2 | tag), false), alloc);
+                stack.push((Node(i << 2 | tag), false));
                 while let Some((n, expanded)) = stack.pop() {
                     if n.index() < PRESETS[ix(n.tag())] || rows.get(n) != 0 {
                         continue;
@@ -166,11 +167,11 @@ impl<'a> Tys<'a> {
                         let mut depth = 1;
                         self.children(n, |child| depth = depth.max(rows.get(child) + 1));
                         rows.set(n, depth);
-                        order.push((depth, n), alloc);
+                        order.push((depth, n));
                     } else {
-                        stack.push((n, true), alloc);
+                        stack.push((n, true));
                         self.children(n, |child| {
-                            stack.push((child, false), alloc);
+                            stack.push((child, false));
                         });
                     }
                 }
@@ -203,13 +204,13 @@ impl<'a> Tys<'a> {
         let mut scratch = guard(Vec::<u32>::new(), alloc);
         let ids = &mut scratch.0;
         indices(ids, self.items.len(), alloc);
-        map.defs.resize(ids.len(), 0, alloc);
+        map.defs.resize(ids.len(), 0);
         ids.sort_unstable_by_key(|i| self.items[ix(*i)]);
         for &i in ids.as_slice() {
             map.defs[ix(i)] = target.def(self.items[ix(i)]).index();
         }
         indices(ids, self.scalars.len(), alloc);
-        map.scalars.resize(ids.len(), 0, alloc);
+        map.scalars.resize(ids.len(), 0);
         ids.sort_unstable_by_key(|i| self.scalar_value(*i));
         for &i in ids.as_slice() {
             map.scalars[ix(i)] = target.scalar(self.scalar_value(i));
@@ -259,7 +260,7 @@ impl<'a> Tys<'a> {
         drop(sorted);
 
         indices(ids, self.ty_slice_count(), alloc);
-        map.lists.resize(ids.len(), 0, alloc);
+        map.lists.resize(ids.len(), 0);
         ids.sort_unstable_by(|a, b| {
             let mapped = |t: &Ty| map.ty(*t);
             self.ty_slice(TyListId(*a)).iter().map(mapped)
@@ -270,7 +271,7 @@ impl<'a> Tys<'a> {
         for &i in ids.as_slice() {
             members.clear();
             for &ty in self.ty_slice(TyListId(i)) {
-                members.push(map.ty(ty), alloc);
+                members.push(map.ty(ty));
             }
             map.lists[ix(i)] = target.intern_ty_slice(members).0;
         }

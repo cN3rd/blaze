@@ -101,10 +101,10 @@ fn shared(waker: Waker) -> Arc<Shared, SharedAlloc<'static>> {
 
 /// The body the scripted server answers a path of `len` with.
 fn body_of(len: usize, alloc: Alloc<'_>) -> Vec<u8> {
-    let mut body = Vec::with_capacity(len, alloc);
+    let mut body = Vec::with_capacity(len);
     for i in 0..len {
         let [low, ..] = (i.wrapping_mul(31) ^ len).to_le_bytes();
-        body.push(low, alloc);
+        body.push(low);
     }
     body
 }
@@ -233,12 +233,12 @@ impl Server {
             (Did::Recv(conn), NetDone::Read(bytes)) => { let alloc = a().local();
                 let mut answers = Vec::new();
                 if let Some(peer) = self.peers.get_mut(&conn) {
-                    peer.asked.extend_from_slice(&bytes, alloc);
+                    peer.asked.extend_from_slice(&bytes);
                     while let Some(end) = peer.asked.windows(4).position(|it| it == b"\r\n\r\n") {
                         let consumed = end + 4;
                         let head = must_some(peer.asked.get(..consumed), "complete request header");
                         let line = core::str::from_utf8(head).unwrap_or("");
-                        answers.push(String::from_str_in(line.split(' ').nth(1).unwrap_or(""), a()), alloc);
+                        answers.push(String::from_str_in(line.split(' ').nth(1).unwrap_or(""), a()));
                         peer.asked.copy_within(consumed.., 0);
                         peer.asked.truncate(peer.asked.len() - consumed);
                     }
@@ -326,11 +326,10 @@ fn requests(alloc: Alloc<'_>) -> Vec<(Text, Text)> {
         asked.push((
             format(a(), core::format_args!("http://127.0.0.1:8080/n/{len}/{i}")),
             format(a(), core::format_args!("/n/{len}/{i}")),
-        ),
-        alloc);
+        ));
     }
-    asked.push((String::from_str_in("http://origin.test:8080/n/5/4", a()), String::from_str_in("/n/5/4", a())), alloc);
-    asked.push((String::from_str_in("http://127.0.0.1:8080/silent/5", a()), String::from_str_in("/silent/5", a())), alloc);
+    asked.push((String::from_str_in("http://origin.test:8080/n/5/4", a()), String::from_str_in("/n/5/4", a())));
+    asked.push((String::from_str_in("http://127.0.0.1:8080/silent/5", a()), String::from_str_in("/silent/5", a())));
     asked
 }
 
@@ -366,7 +365,7 @@ fn run(seed: u64, faults: Faults, plant: Plant, alloc: Alloc<'_>) -> Result<(), 
             match told {
                 Told::Event(Event::Head { status, .. }) => it.status = Some(status),
                 Told::Event(Event::Body { bytes, .. }) => {
-                    { let alloc = a().local(); it.body.extend_from_slice(&bytes, alloc) };
+                    { let alloc = a().local(); it.body.extend_from_slice(&bytes) };
                     core.consumed(id, bytes.len());
                 }
                 Told::Event(Event::Done { .. }) => it.done = true,
@@ -507,7 +506,7 @@ fn a_request_asked_after_a_long_wait_is_timed_from_its_start() {
             for _ in 0..TURNS_MOST {
                 core.step(sim.now(), &mut effects);
                 while let Some(it) = core.next_told() {
-                    told.push((sim.now(), it), alloc);
+                    told.push((sim.now(), it));
                 }
                 if core.requests() == 0 {
                     break;
@@ -597,7 +596,7 @@ fn requests_past_the_bound_wait_and_an_askers_deadline_ends_one() {
                 if let Told::Event(Event::Body { request, bytes }) = &it {
                     core.consumed(*request, bytes.len());
                 }
-                told.push((sim.now(), it), alloc);
+                told.push((sim.now(), it));
             }
             if core.requests() == 0 {
                 break;
@@ -762,7 +761,7 @@ fn served_run(tape: &Tape, fault: Fault) -> Result<(), Broke> {
                 let asker = Asker::Collect { key, to: super::CollectTo::Direct(to), response: None };
                 posting.inbox.post(Message::Ask { id: RequestId(key), request: Request::get(&asking, a()), within: None, asker });
             });
-            posted.push((at, *what, url), alloc);
+            posted.push((at, *what, url));
         }
         drop(to);
         // Every request has ended by then, its timeout and the simulation's latency past its post.
@@ -979,7 +978,7 @@ fn a_request_through_the_stepped_driver_is_read_whole_through_its_answer() {
             while !done {
                 match answer.next(THERE) {
                     Ok(Some(Event::Head { status: it, .. })) => status = Some(it),
-                    Ok(Some(Event::Body { bytes, .. })) => body.extend_from_slice(&bytes, alloc),
+                    Ok(Some(Event::Body { bytes, .. })) => body.extend_from_slice(&bytes),
                     Ok(Some(Event::Done { .. })) => done = true,
                     other @ (Ok(Some(Event::Failed { .. }) | None) | Err(Unanswered::TimedOut { .. })) => {
                         panic!("seed {seed}: the answer read {other:?} before its end")
@@ -1034,7 +1033,7 @@ fn a_peer_that_closes_mid_response_is_the_typed_error() {
             let failed = loop {
                 match answer.next(THERE) {
                     Ok(Some(Event::Head { status: 200, .. })) => {}
-                    Ok(Some(Event::Body { bytes, .. })) => body.extend_from_slice(&bytes, alloc),
+                    Ok(Some(Event::Body { bytes, .. })) => body.extend_from_slice(&bytes),
                     Ok(Some(Event::Failed { error, .. })) => break error,
                     other @ (Ok(Some(Event::Head { .. } | Event::Done { .. }) | None) | Err(Unanswered::TimedOut { .. })) => {
                         panic!("seed {seed}: the answer read {other:?}, not the failure of a body cut short")

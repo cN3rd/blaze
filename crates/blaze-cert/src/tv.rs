@@ -160,7 +160,7 @@ impl AirFuncBuilder {
             return AirNodeId(u16::MAX);
         }
         let id = AirNodeId(u16::try_from(self.nodes.len()).unwrap_or(u16::MAX));
-        self.nodes.push(op, alloc);
+        self.nodes.push(op);
         id
     }
 
@@ -832,10 +832,10 @@ pub fn emit_smtlib2_qf_bv(
     validate_pair(before, after)?;
 
     let w = before.width;
-    let mut buffer = LinearGuard::new(String::with_capacity(1024, alloc), |s| s.drop_with(alloc));
+    let mut buffer = LinearGuard::new(String::with_capacity(1024), |s| s.drop_with(alloc));
     let out = &mut *buffer;
-    out.push_str("; Blaze Opt-In AIR Translation Validation (Alive2 QF_BV)\n", alloc);
-    out.push_str("(set-logic QF_BV)\n", alloc);
+    out.push_str("; Blaze Opt-In AIR Translation Validation (Alive2 QF_BV)\n");
+    out.push_str("(set-logic QF_BV)\n");
     format_into(out, format_args!("(set-option :rlimit {rlimit})\n"), alloc);
     for p in 0..before.param_count {
         format_into(out, format_args!("(declare-const p{p} (_ BitVec {w}))\n"), alloc);
@@ -850,7 +850,7 @@ pub fn emit_smtlib2_qf_bv(
         "(assert (and (not b{br}_ub) (or a{ar}_ub (not (= b{br}_trap a{ar}_trap)) (and (not b{br}_trap) (not (= b{br}_val a{ar}_val))))))\n"
     ),
     alloc);
-    out.push_str("(check-sat)\n", alloc);
+    out.push_str("(check-sat)\n");
     Ok(LinearGuard::dismiss(buffer))
 }
 
@@ -1061,7 +1061,7 @@ fn emit_strict_bin_guards(
         ),
         alloc);
     }
-    out.push_str("))\n", alloc);
+    out.push_str("))\n");
 
     format_into(out, format_args!(
         "(define-fun {prefix}{idx}_trap () Bool (or (and (not {prefix}{a}_ub) {prefix}{a}_trap) (and (not {prefix}{a}_ub) (not {prefix}{a}_trap) (not {prefix}{b}_ub) {prefix}{b}_trap)"
@@ -1073,7 +1073,7 @@ fn emit_strict_bin_guards(
         ),
         alloc);
     }
-    out.push_str("))\n", alloc);
+    out.push_str("))\n");
 }
 
 #[cfg(test)]

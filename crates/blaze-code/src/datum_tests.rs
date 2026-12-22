@@ -1,6 +1,7 @@
 //! [`crate::datum`]: a static's datum seals into one form, reads back in place, refuses what
 //! breaks the form, and fills at its address against the run's words.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 
 use crate::datum::{Datum, DatumError, DatumView, FillError, OWN_DATUM, Place, fill};
@@ -78,7 +79,7 @@ fn a_datum_round_trips_and_fills() -> Result<(), DatumError> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let mut plain = Datum::new_in(Place::ReadOnly, 0, alloc);
-        plain.bytes.extend_from_slice(b"Hello, world!\n", alloc);
+        plain.bytes.extend_from_slice(b"Hello, world!\n");
         let bytes = encode(plain, alloc);
         let view = DatumView::read(&bytes)?;
         assert_eq!(view.place(), Place::ReadOnly);
@@ -90,14 +91,14 @@ fn a_datum_round_trips_and_fills() -> Result<(), DatumError> {
         // `static P: (&u8, fn(), &u8) = (&S, f, &OWN[1])` with its own allocation after its words.
         let worded = |order: [Target; 2]| {
             let mut d = Datum::new_in(Place::ReadOnly, 3, alloc);
-            d.bytes.extend_from_slice(&[0; 24], alloc);
-            d.bytes.extend_from_slice(&[7, 8], alloc);
+            d.bytes.extend_from_slice(&[0; 24]);
+            d.bytes.extend_from_slice(&[7, 8]);
             let a = d.target(order[0]);
             let b = d.target(order[1]);
             let (s, f) = if order[0] == static_("s") { (a, b) } else { (b, a) };
-            d.words.push(Word { at: 8, target: f, addend: 0 }, alloc);
-            d.words.push(Word { at: 0, target: s, addend: 0 }, alloc);
-            d.words.push(Word { at: 16, target: OWN_DATUM, addend: 25 }, alloc);
+            d.words.push(Word { at: 8, target: f, addend: 0 });
+            d.words.push(Word { at: 0, target: s, addend: 0 });
+            d.words.push(Word { at: 16, target: OWN_DATUM, addend: 25 });
             encode(d, alloc)
         };
         let one = worded([static_("s"), func("f")]);
@@ -126,28 +127,28 @@ fn a_datum_that_breaks_the_form_is_refused_by_name() -> Result<(), DatumError> {
     {
         let base = || {
             let mut d = Datum::new_in(Place::Writable, 3, alloc);
-            d.bytes.extend_from_slice(&[0; 16], alloc);
+            d.bytes.extend_from_slice(&[0; 16]);
             d
         };
         let seal = |d: Datum<'static>| d.seal().map(|_| ());
         assert_eq!(seal(base()), Ok(()), "the control seals");
 
         let mut d = base();
-        d.words.push(Word { at: 16, target: OWN_DATUM, addend: 0 }, alloc);
+        d.words.push(Word { at: 16, target: OWN_DATUM, addend: 0 });
         assert_eq!(seal(d), Err(DatumError::WordOutside { at: 16, len: 16 }));
 
         let mut d = base();
         d.align = 2;
-        d.words.push(Word { at: 8, target: OWN_DATUM, addend: 0 }, alloc);
+        d.words.push(Word { at: 8, target: OWN_DATUM, addend: 0 });
         assert_eq!(seal(d), Err(DatumError::WordMisaligned { at: 8 }));
 
         let mut d = base();
-        d.words.push(Word { at: 8, target: OWN_DATUM, addend: 0 }, alloc);
-        d.words.push(Word { at: 8, target: OWN_DATUM, addend: 4 }, alloc);
+        d.words.push(Word { at: 8, target: OWN_DATUM, addend: 0 });
+        d.words.push(Word { at: 8, target: OWN_DATUM, addend: 4 });
         assert_eq!(seal(d), Err(DatumError::WordsOverlap { at: 8 }));
 
         let mut d = base();
-        d.words.push(Word { at: 0, target: OWN_DATUM, addend: 17 }, alloc);
+        d.words.push(Word { at: 0, target: OWN_DATUM, addend: 17 });
         assert_eq!(seal(d), Err(DatumError::OwnOutside { at: 0, addend: 17, len: 16 }));
 
         let mut d = base();
@@ -157,7 +158,7 @@ fn a_datum_that_breaks_the_form_is_refused_by_name() -> Result<(), DatumError> {
 
         let mut d = Datum::new_in(Place::Zeroed { len: 64 }, 3, alloc);
         assert_eq!(seal(Datum::new_in(Place::Zeroed { len: 64 }, 3, alloc)), Ok(()), "a zeroed control seals");
-        d.bytes.push(1, alloc);
+        d.bytes.push(1);
         assert_eq!(seal(d), Err(DatumError::ZeroedHolds));
 
         let mut d = base();
@@ -167,7 +168,7 @@ fn a_datum_that_breaks_the_form_is_refused_by_name() -> Result<(), DatumError> {
         // The fill's two refusals over a datum naming static `s` and an unbound one.
         let mut d = base();
         let s = d.target(static_("s"));
-        d.words.push(Word { at: 0, target: s, addend: 0 }, alloc);
+        d.words.push(Word { at: 0, target: s, addend: 0 });
         let bytes = encode(d, alloc);
         let view = DatumView::read(&bytes)?;
         let mut out = [0u8; 16];
@@ -176,7 +177,7 @@ fn a_datum_that_breaks_the_form_is_refused_by_name() -> Result<(), DatumError> {
         assert_eq!(fill(&view, sym, 0x1008, &mut Run, &mut out), Ok(()), "the aligned control fills");
         let mut d = base();
         let gone_at = d.target(static_("gone"));
-        d.words.push(Word { at: 8, target: gone_at, addend: 0 }, alloc);
+        d.words.push(Word { at: 8, target: gone_at, addend: 0 });
         let bytes = encode(d, alloc);
         let view = DatumView::read(&bytes)?;
         assert_eq!(
@@ -195,11 +196,11 @@ fn bytes_that_are_no_datum_do_not_read() {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let mut d = Datum::new_in(Place::ReadOnly, 3, alloc);
-        d.bytes.extend_from_slice(&[0; 16], alloc);
+        d.bytes.extend_from_slice(&[0; 16]);
         let a = d.target(func("f"));
         let b = d.target(static_("s"));
-        d.words.push(Word { at: 0, target: a, addend: 0 }, alloc);
-        d.words.push(Word { at: 8, target: b, addend: 0 }, alloc);
+        d.words.push(Word { at: 0, target: a, addend: 0 });
+        d.words.push(Word { at: 8, target: b, addend: 0 });
         let bytes = encode(d, alloc);
         assert!(DatumView::read(&bytes).is_ok(), "the control reads");
         for cut in 0..bytes.len() {
@@ -256,7 +257,7 @@ fn a_datum_names_a_c_name_by_its_text() -> Result<(), DatumError> {
     {
         let table = |puts_first: bool| {
             let mut d = Datum::new_in(Place::ReadOnly, 3, alloc);
-            d.bytes.extend_from_slice(&[0; 24], alloc);
+            d.bytes.extend_from_slice(&[0; 24]);
             let (p, f) = if puts_first {
                 let p = d.outside("puts");
                 (p, d.target(func("f")))
@@ -266,9 +267,9 @@ fn a_datum_names_a_c_name_by_its_text() -> Result<(), DatumError> {
             };
             // The same name added twice is one target and one text.
             let again = d.outside("puts");
-            d.words.push(Word { at: 0, target: f, addend: 0 }, alloc);
-            d.words.push(Word { at: 8, target: p, addend: 0 }, alloc);
-            d.words.push(Word { at: 16, target: again, addend: 4 }, alloc);
+            d.words.push(Word { at: 0, target: f, addend: 0 });
+            d.words.push(Word { at: 8, target: p, addend: 0 });
+            d.words.push(Word { at: 16, target: again, addend: 4 });
             encode(d, alloc)
         };
         let one = table(true);
@@ -284,19 +285,19 @@ fn a_datum_names_a_c_name_by_its_text() -> Result<(), DatumError> {
 
         // The control: no C name, so no names section and the fourth count 0.
         let mut plain = Datum::new_in(Place::ReadOnly, 3, alloc);
-        plain.bytes.extend_from_slice(&[0; 8], alloc);
+        plain.bytes.extend_from_slice(&[0; 8]);
         let f = plain.target(func("f"));
-        plain.words.push(Word { at: 0, target: f, addend: 0 }, alloc);
+        plain.words.push(Word { at: 0, target: f, addend: 0 });
         let plain = encode(plain, alloc);
         assert_eq!(&plain[36..40], &[0; 4], "a datum naming no C name keeps the old form's fourth count");
         assert_eq!(plain.len(), 40 + 8 + 40 + 16, "and no names section");
 
         // A C name as a bare target has no text: refused at the seal.
         let mut bare = Datum::new_in(Place::ReadOnly, 3, alloc);
-        bare.bytes.extend_from_slice(&[0; 8], alloc);
+        bare.bytes.extend_from_slice(&[0; 8]);
         let puts = Target { space: Space::Outside, symbol: Symbol::of_name("puts") };
         let at = bare.target(puts);
-        bare.words.push(Word { at: 0, target: at, addend: 0 }, alloc);
+        bare.words.push(Word { at: 0, target: at, addend: 0 });
         assert_eq!(bare.seal().err(), Some(DatumError::NoName { symbol: puts.symbol }));
 
         // The names section is after the head, 24 bytes, 2 targets and 3 words: one row, then "puts".
@@ -315,7 +316,7 @@ fn a_datum_names_a_c_name_by_its_text() -> Result<(), DatumError> {
         assert!(matches!(DatumView::read(&forged), Err(DatumError::Names { .. })), "nonzero padding is refused");
         let mut forged = LinearGuard::new(plain.clone_in(alloc), |v| v.drop_with(alloc));
         forged[36] = 8;
-        forged.extend_from_slice(&[0; 8], alloc);
+        forged.extend_from_slice(&[0; 8]);
         assert!(matches!(DatumView::read(&forged), Err(DatumError::Names { .. })), "a section with no C name is refused");
     }
     Ok(())
@@ -348,15 +349,15 @@ fn datum_weak_and_strong_outside_targets_round_trip_and_fill() {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let mut d = Datum::new_in(Place::ReadOnly, 3, alloc);
-        d.bytes.extend_from_slice(&[0; 32], alloc);
+        d.bytes.extend_from_slice(&[0; 32]);
         let t_strong = d.outside("puts");
         let t_weak_same = d.weak_outside("puts");
         let t_weak_present = d.weak_outside("weak_present");
         let t_weak_missing = d.weak_outside("weak_missing");
-        d.words.push(Word { at: 0, target: t_strong, addend: 0 }, alloc);
-        d.words.push(Word { at: 8, target: t_weak_same, addend: 0 }, alloc);
-        d.words.push(Word { at: 16, target: t_weak_present, addend: 0 }, alloc);
-        d.words.push(Word { at: 24, target: t_weak_missing, addend: 0 }, alloc);
+        d.words.push(Word { at: 0, target: t_strong, addend: 0 });
+        d.words.push(Word { at: 8, target: t_weak_same, addend: 0 });
+        d.words.push(Word { at: 16, target: t_weak_present, addend: 0 });
+        d.words.push(Word { at: 24, target: t_weak_missing, addend: 0 });
         let bytes = encode(d, alloc);
         assert_eq!(&bytes[..8], b"bzdata02");
 
@@ -379,7 +380,7 @@ fn datum_weak_and_strong_outside_targets_round_trip_and_fill() {
 
         // Control: bzdata01 bytes are refused as Magic.
         let mut old = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
-        old.extend_from_slice(&bytes, alloc);
+        old.extend_from_slice(&bytes);
         old[..8].copy_from_slice(b"bzdata01");
         assert_eq!(DatumView::read(&old).err(), Some(DatumError::Magic));
     }
@@ -390,7 +391,7 @@ fn datum_requires_canonical_padding_and_exact_section_lengths() {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let mut d = Datum::new_in(Place::ReadOnly, 0, alloc);
-        d.bytes.push(7, alloc);
+        d.bytes.push(7);
         d.target(func("f"));
         let mut bytes = encode(d, alloc);
         for offset in [10, 15, 41, 47, 49, 55] {
@@ -411,7 +412,7 @@ fn datum_requires_canonical_padding_and_exact_section_lengths() {
             }
             assert!(matches!(DatumView::read(&bad), Err(DatumError::Length { .. } | DatumError::TooLarge { .. })));
         }
-        bytes.push(0, alloc);
+        bytes.push(0);
         assert!(matches!(DatumView::read(&bytes), Err(DatumError::Length { .. })));
     }
 }
@@ -443,8 +444,8 @@ fn datum_addresses_cannot_wrap() -> Result<(), DatumError> {
     {
         let symbol = Symbol::of_name("p");
         let mut d = Datum::new_in(Place::ReadOnly, 3, alloc);
-        d.bytes.extend_from_slice(&[0; 8], alloc);
-        d.words.push(Word { at: 0, target: OWN_DATUM, addend: 8 }, alloc);
+        d.bytes.extend_from_slice(&[0; 8]);
+        d.words.push(Word { at: 0, target: OWN_DATUM, addend: 8 });
         let bytes = encode(d, alloc);
         let view = DatumView::read(&bytes)?;
         let mut out = [0; 8];
@@ -456,9 +457,9 @@ fn datum_addresses_cannot_wrap() -> Result<(), DatumError> {
         assert_eq!(u64::from_le_bytes(out), 16);
 
         let mut d = Datum::new_in(Place::ReadOnly, 3, alloc);
-        d.bytes.extend_from_slice(&[0; 16], alloc);
+        d.bytes.extend_from_slice(&[0; 16]);
         let target = d.target(func("f"));
-        d.words.push(Word { at: 0, target, addend: i64::MIN }, alloc);
+        d.words.push(Word { at: 0, target, addend: i64::MIN });
         let bytes = encode(d, alloc);
         let view = DatumView::read(&bytes)?;
         let mut out = [0; 16];
@@ -496,8 +497,8 @@ fn word_row_stride_cannot_wrap() {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let mut d = Datum::new_in(Place::ReadOnly, 3, alloc);
-        d.bytes.extend_from_slice(&[0; 8], alloc);
-        d.words.push(Word { at: 0, target: OWN_DATUM, addend: 0 }, alloc);
+        d.bytes.extend_from_slice(&[0; 8]);
+        d.words.push(Word { at: 0, target: OWN_DATUM, addend: 0 });
         let bytes = encode(d, alloc);
         let view = match DatumView::read(&bytes) {
             Ok(v) => v,

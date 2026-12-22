@@ -83,7 +83,8 @@
 extern crate std;
 
 mod scratch {
-    use core::fmt;
+    use blaze_own::cap::VecCompat;
+use core::fmt;
     use blaze_own::{AllocFailure, DropWith, SharedAlloc, cap, replace_linear};
 
     /// HTTP buffers may outlive a driver turn or cross a mailbox. Keep the
@@ -128,7 +129,7 @@ mod scratch {
         }
 
         pub(super) fn push(&mut self, value: T) {
-            { let alloc = self.grant.local(); self.values.push(value, alloc) }
+            { let alloc = self.grant.local(); self.values.push(value) }
         }
 
         pub(crate) fn try_push(&mut self, value: T) -> Result<(), AllocFailure> {
@@ -154,7 +155,7 @@ mod scratch {
         }
 
         pub(super) fn try_reserve(&mut self, more: usize) -> Result<(), AllocFailure> {
-            { let alloc = self.grant.local(); self.values.try_reserve(more, alloc) }
+            { let alloc = self.grant.local(); self.values.try_reserve(more).map_err(blaze_own::AllocFailure::from) }
         }
     }
 
@@ -173,7 +174,7 @@ mod scratch {
         }
 
         pub(super) fn extend_from_slice(&mut self, slice: &[T]) {
-            { let alloc = self.grant.local(); self.values.extend_from_slice(slice, alloc) }
+            { let alloc = self.grant.local(); self.values.extend_from_slice(slice) }
         }
 
         pub(super) fn try_extend_from_slice(&mut self, slice: &[T]) -> Result<(), AllocFailure> {

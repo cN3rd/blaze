@@ -7,6 +7,7 @@
 //!
 //! No allocation but the scratch the caller passes; no host.
 
+use blaze_own::cap::VecCompat;
 use blaze_ids::ContentId;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
@@ -95,9 +96,9 @@ mod tests {
         let mut want = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
         for (path, bytes) in files {
             let len = u32::try_from(path.len()).expect("fixture path length fits in u32");
-            want.extend_from_slice(&len.to_le_bytes(), alloc);
-            want.extend_from_slice(path, alloc);
-            want.extend_from_slice(&ContentId::of("blaze v2 spawn file 1", bytes).0, alloc);
+            want.extend_from_slice(&len.to_le_bytes());
+            want.extend_from_slice(path);
+            want.extend_from_slice(&ContentId::of("blaze v2 spawn file 1", bytes).0);
         }
         assert_eq!(got, ContentId::of("blaze v2 spawn tree 1", want.as_slice()));
     }

@@ -35,12 +35,12 @@ fn must_some<T>(value: Option<T>, what: &str) -> T {
 /// Encodes raw 16-byte LE pad rows (the exact section layout of `bzcode10` `ROWS`).
 fn encode_raw_pads(pads: &[Pad], out: &mut CapVec<u8>, alloc: Alloc<'_>) {
     out.clear();
-    out.reserve(pads.len() * 16, alloc);
+    out.reserve(pads.len() * 16);
     for p in pads {
-        out.extend_from_slice(&p.start.to_le_bytes(), alloc);
-        out.extend_from_slice(&p.len.to_le_bytes(), alloc);
-        out.extend_from_slice(&p.landing.to_le_bytes(), alloc);
-        out.extend_from_slice(&p.action.to_le_bytes(), alloc);
+        out.extend_from_slice(&p.start.to_le_bytes());
+        out.extend_from_slice(&p.len.to_le_bytes());
+        out.extend_from_slice(&p.landing.to_le_bytes());
+        out.extend_from_slice(&p.action.to_le_bytes());
     }
 }
 

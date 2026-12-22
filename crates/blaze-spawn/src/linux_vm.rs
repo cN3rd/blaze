@@ -7,6 +7,8 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeMap, Vec};
 use blaze_own::{ABTreeMap, ARc, Alloc, AllocFailure, DropWith, LinearGuard, Refused};
 
@@ -897,7 +899,7 @@ impl<'a> CowVfs<'a> {
             }
             {
                 current.try_push('/', alloc).map_err(allocation_errno)?;
-                current.try_push_str(part, alloc).map_err(allocation_errno)?;
+                Ok::<_, blaze_own::AllocFailure>(current.push_str(part)).map_err(allocation_errno)?;
             }
             if pending.is_empty() && !follow_last_symlink {
                 break;
@@ -1236,7 +1238,7 @@ pub fn normalize_abs_path<'a>(base_dir: &str, raw: &str, alloc: Alloc<'a>) -> Gu
             let _ = parts.pop();
             continue;
         }
-        parts.push(seg, alloc);
+        parts.push(seg);
     }
     if parts.is_empty() {
         return GuardedString::from_str("/", alloc);

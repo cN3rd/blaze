@@ -28,6 +28,7 @@
 //!    `Soa<C>`, statically discharging `0 <= i < Self::len(receiver)` into an unforgeable
 //!    [`IndexBoundProof`] for direct LIR `Op::Assume(i < len)` lowering with zero wrapper types.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_int::Cast;
@@ -204,7 +205,7 @@ impl<'a> IntPatTy<'a> {
         }
         let mut pattern = Self {
             base, bit_width, signed, alloc,
-            ranges: { Vec::from_slice(raw, alloc) },
+            ranges: { <[_]>::to_vec(raw) },
         };
         let ranges = &mut pattern.ranges;
         ranges.sort_unstable();
@@ -222,7 +223,7 @@ impl<'a> IntPatTy<'a> {
                 true
             }
         });
-        ranges.push(pending, alloc);
+        ranges.push(pending);
         Ok(pattern)
     }
 
@@ -349,12 +350,12 @@ impl<'a> IntPatTy<'a> {
     /// Interns this integer pattern type directly into `cx.tys` as a first-class `ty::PAT` node
     /// (`TyKind::Pat(base, ranges)`).
     pub fn intern_into(&self, cx: &mut TyCx<'_>, scratch: Alloc<'_>) -> Ty {
-        let mut args = guard({ Vec::<Arg>::with_capacity(self.ranges.len() * 2, scratch) }, scratch);
+        let mut args = guard({ Vec::<Arg>::with_capacity(self.ranges.len() * 2) }, scratch);
         for r in self.ranges.iter() {
             let lo_bits = u128::from_ne_bytes(r.lo.to_ne_bytes());
             let hi_bits = u128::from_ne_bytes(r.hi.to_ne_bytes());
-            args.0.push(cx.tys.const_value(self.base, lo_bits).arg(), scratch);
-            args.0.push(cx.tys.const_value(self.base, hi_bits).arg(), scratch);
+            args.0.push(cx.tys.const_value(self.base, lo_bits).arg());
+            args.0.push(cx.tys.const_value(self.base, hi_bits).arg());
         }
         let list = cx.tys.mk_list(&args.0);
         cx.tys.pat(self.base, list)
@@ -642,7 +643,7 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
         if raw.is_empty() {
             return Err(PatTyError::EmptyPattern);
         }
-        let mut set = Self { base, alloc, values: { Vec::from_slice(raw, alloc) } };
+        let mut set = Self { base, alloc, values: { <[_]>::to_vec(raw) } };
         set.values.sort_unstable();
         set.values.dedup();
         Ok(set)
@@ -727,11 +728,11 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
         let mut rem = ConstSetPatTy {
             base: self.base,
             alloc,
-            values: { Vec::with_capacity(self.values.len() - 1, alloc) },
+            values: { Vec::with_capacity(self.values.len() - 1) },
         };
         for (i, &m) in self.values.iter().enumerate() {
             if i != idx {
-                rem.values.push(m, alloc);
+                rem.values.push(m);
             }
         }
         Ok(Some(rem))
@@ -744,9 +745,9 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
         covered: &[ConstPatMember<'_>],
         alloc: Alloc<'b>,
     ) -> GuardedVec<'b, ConstPatMember<'s>> {
-        let mut ordered = guard({ Vec::with_capacity(covered.len(), alloc) }, alloc);
+        let mut ordered = guard({ Vec::with_capacity(covered.len()) }, alloc);
         for c in covered {
-            ordered.0.push(c.bytes, alloc);
+            ordered.0.push(c.bytes);
         }
         ordered.0.sort_unstable();
         let mut missing = GuardedVec::new_in(alloc);
@@ -774,16 +775,16 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
     /// Because `self.values` is canonically sorted and deduplicated, two sets with the same
     /// members in different declaration orders intern to the exact same `Ty` id.
     pub fn intern_into(&self, cx: &mut TyCx<'_>, scratch: Alloc<'_>) -> Ty {
-        let mut digests = guard({ Vec::with_capacity(self.values.len(), scratch) }, scratch);
+        let mut digests = guard({ Vec::with_capacity(self.values.len()) }, scratch);
         for &m in self.values.iter() {
-            digests.0.push(m.digest128(), scratch);
+            digests.0.push(m.digest128());
         }
         digests.0.sort_unstable();
         assert!(digests.0.windows(2).all(|w| w[0] != w[1]), "distinct pattern members share a digest");
-        let mut args = guard({ Vec::with_capacity(digests.0.len() + 1, scratch) }, scratch);
-        args.0.push(Ty::NEVER.arg(), scratch);
+        let mut args = guard({ Vec::with_capacity(digests.0.len() + 1) }, scratch);
+        args.0.push(Ty::NEVER.arg());
         for &digest in digests.0.iter() {
-            args.0.push(cx.tys.const_value(IdxIntTy::U128.to_ty(), digest).arg(), scratch);
+            args.0.push(cx.tys.const_value(IdxIntTy::U128.to_ty(), digest).arg());
         }
         let list = cx.tys.mk_list(&args.0);
         cx.tys.pat(self.base, list)
@@ -1065,12 +1066,12 @@ impl<'a, 's> SoaColumnLayout<'a, 's> {
         }
         let mut layout = Self {
             row_ty, shared_len, alloc,
-            columns: { Vec::with_capacity(fields.len(), alloc) },
+            columns: { Vec::with_capacity(fields.len()) },
         };
         let mut names = GuardedVec::with_capacity_in(fields.len(), alloc);
         for (&(name, elem_ty), ordinal) in fields.iter().zip(0u16..) {
             names.push((name, ordinal));
-            layout.columns.push(SoaColumnField { name, ordinal, elem_ty, len: shared_len }, alloc);
+            layout.columns.push(SoaColumnField { name, ordinal, elem_ty, len: shared_len });
         }
         names.sort_unstable();
         let duplicate = names.windows(2).filter(|w| w[0].0 == w[1].0).map(|w| w[1].1).min();

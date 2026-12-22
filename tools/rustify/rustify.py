@@ -1908,7 +1908,13 @@ def own_edits(diagnostics):
             source = path.read_bytes()
             convert = f".map_err({own_failure(path)}::from)"
             if re.match(r"expected `(?:[\w:]+::)?AllocFailure`, found `(?:[\w:]+::)?TryReserveError`", label) and IDENT.fullmatch(source[span["byte_start"]:span["byte_end"]]):
-                add(path, (span["byte_end"], span["byte_end"], ".into()"))
+                name = source[span["byte_start"]:span["byte_end"]].decode()
+                node = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+                shorthand = node is not None and "shorthand_field_initializer" in (node.type, node.parent.type if node.parent else "")
+                if shorthand:
+                    add(path, (span["byte_start"], span["byte_end"], f"{name}: {name}.into()"))
+                else:
+                    add(path, (span["byte_end"], span["byte_end"], ".into()"))
             elif re.match(r"expected `(?:[\w:]+::)?AllocFailure`, found `(?:[\w:]+::)?TryReserveError`", label):
                 call = innermost_call(source, span["byte_start"], span["byte_end"], args=True)
                 fn = call and call.child_by_field_name("function")

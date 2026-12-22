@@ -10,6 +10,7 @@
 #![deny(blaze::implicit_allocator)]
 #![deny(blaze::process_static)]
 
+use blaze_own::cap::VecCompat;
 use blaze_code::record::Symbol;
 use blaze_leb128::{encode_i64, encode_u64, read_i64, read_u64, LebError};
 use blaze_own::{Alloc, Bump, DropWith, LinearGuard, cap::Vec, replace_linear};

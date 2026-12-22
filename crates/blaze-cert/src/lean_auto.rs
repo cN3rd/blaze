@@ -1531,7 +1531,7 @@ fn collect_subterms(env: &KernelEnv<'_>, e: ExprId, out: &mut Vec<ExprId>, depth
         return;
     }
     if !out.as_slice().contains(&e) {
-        out.push(e, alloc);
+        out.push(e);
     }
     match env.expr(e) {
         Expr::App(f, a) => {
@@ -2225,7 +2225,7 @@ fn try_logical_non_invertible<'a>(
             if let Expr::Const { name: ind_n, .. } = env.expr(alpha_head) {
                 if let Some(ctors) = env.inductive_ctors(ind_n) {
                     let ctor_copy = { let alloc = env.alloc();
-                        guard(Vec::from_slice(ctors, alloc), alloc)
+                        guard(<[_]>::to_vec(ctors), alloc)
                     };
                     for &c_name in ctor_copy.as_slice() {
                         if let Some(DeclKind::Ctor { num_params: 0, num_fields: 0, .. }) =
@@ -2766,8 +2766,7 @@ fn collect_backward_candidates<'a>(
                 unassigned_premises: unassigned_props,
                 tie_score: tie_break(seed, tag),
                 insertion_order: out.len(),
-            },
-            alloc);
+            });
         }
         return;
     }
@@ -2815,7 +2814,7 @@ fn collect_backward_candidates<'a>(
             }
             if !still_non_prop {
                 let binders_copy = { let alloc = env.alloc();
-                    guard(Vec::from_slice(binders.as_slice(), alloc), alloc)
+                    guard(<[_]>::to_vec(binders.as_slice()), alloc)
                 };
                 { let alloc = env.alloc();
                     out.push(BackwardCandidate {
@@ -2826,8 +2825,7 @@ fn collect_backward_candidates<'a>(
                         unassigned_premises: rem_props,
                         tie_score: tie_break(seed, tag ^ (h_idx.widen_to::<u64>() << 16)),
                         insertion_order: out.len(),
-                    },
-                    alloc);
+                    });
                 }
             }
         }
@@ -2996,7 +2994,7 @@ fn try_finite_enum_cases<'a>(
     let Some(&rec_n) = idx_env.recursors.get(&ind_n) else { return Ok(None) };
     let ctors_copy = { let alloc = env.alloc();
         let Some(ctors) = env.inductive_ctors(ind_n) else { return Ok(None) };
-        guard(Vec::from_slice(ctors, alloc), alloc)
+        guard(<[_]>::to_vec(ctors), alloc)
     };
 
     // Build `motive = fun (x : ind_ty) => goal[x / fv_id]`.

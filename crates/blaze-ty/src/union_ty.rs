@@ -24,6 +24,7 @@
 //! 6. **No implicit union inference**: unannotated heterogeneous branches (`if c { 1u8 } else { "x" }`)
 //!    never infer a union type ([`UnionError::NoImplicitUnion`]).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Alloc, Vec, cap};
@@ -714,7 +715,7 @@ impl<'a> UnionTy<'a> {
     ) -> Result<Self, UnionError> {
         let mut union = Self::empty(alloc);
         let disjoint_bounds = &mut union.disjoint_bounds;
-        ({ disjoint_bounds.try_reserve(raw_bounds.len(), alloc) })?;
+        ({ disjoint_bounds.try_reserve(raw_bounds.len()) }).map_err(blaze_own::AllocFailure::from)?;
         for &b in raw_bounds {
             ({ disjoint_bounds.try_push(DisjointBound::new(cx, b.lhs, b.rhs, alloc), alloc) })?;
         }
@@ -722,7 +723,7 @@ impl<'a> UnionTy<'a> {
         disjoint_bounds.dedup();
 
         let members = &mut union.members;
-        ({ members.try_reserve(raw_members.len(), alloc) })?;
+        ({ members.try_reserve(raw_members.len()) }).map_err(blaze_own::AllocFailure::from)?;
         visit_union_members(cx, raw_members, policy, alloc, |cx, ty| {
             let key = erase_regions(cx, ty, alloc);
             ({ members.try_push(UnionMember { key, ty }, alloc) })?;
@@ -967,7 +968,7 @@ impl<'a> UnionTy<'a> {
                 let head = self.members.get(..pos).ok_or(UnionError::UnknownMember { key: erased_key })?;
                 let rest = self.members.get(pos + 1..).ok_or(UnionError::UnknownMember { key: erased_key })?;
                 let mut residual = Self::empty(alloc);
-                residual.members.try_reserve(rem_len, alloc)?;
+                residual.members.try_reserve(rem_len).map_err(blaze_own::AllocFailure::from)?;
                 residual.members.try_extend_from_slice(head, alloc)?;
                 residual.members.try_extend_from_slice(rest, alloc)?;
                 residual.disjoint_bounds.try_extend_from_slice(&self.disjoint_bounds, alloc)?;
@@ -1134,7 +1135,7 @@ impl<'a> UnionTy<'a> {
     /// Computes the optimal local-tag layout from a slice of [`MemberLayout`] descriptors (order
     /// independent). Rejects missing or conflicting descriptors and invalid layout arithmetic.
     pub fn compute_layout(&self, layouts: &[MemberLayout]) -> Result<UnionLayout, UnionLayoutError> {
-        let copy = { cap::Vec::try_from_slice(layouts, self.alloc) }
+        let copy = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(layouts)) }
             .map_err(UnionLayoutError::AllocationRefused)?;
         let mut ordered = guard(copy, self.alloc);
         ordered.0.sort_unstable_by_key(|l| l.key);
@@ -1182,9 +1183,9 @@ impl<'a> UnionTy<'a> {
     /// sorted tag order.
     pub fn to_ty(&self, cx: &mut TyCx<'_>) -> Ty {
         let scratch = cx.tys.allocator();
-        let mut tys = guard({ cap::Vec::with_capacity(self.members.len(), scratch) }, scratch);
+        let mut tys = guard({ cap::Vec::with_capacity(self.members.len()) }, scratch);
         for m in self.members.iter() {
-            tys.0.push(m.ty, scratch);
+            tys.0.push(m.ty);
         }
         let list = cx.tys.mk_ty_list(&tys.0);
         cx.tys.union(list)
@@ -1226,7 +1227,7 @@ impl<'a> UnionTy<'a> {
             return Ok(NarrowResult::Single(first.ty));
         };
         let mut residual = UnionTy::empty(alloc);
-        residual.members.try_reserve(2 + retained.clone().count(), alloc)?;
+        residual.members.try_reserve(2 + retained.clone().count())?;
         residual.members.try_extend_from_slice(&[first, second], alloc)?;
         residual.members.try_extend_from_iter(retained, alloc)?;
         residual.disjoint_bounds.try_extend_from_slice(&self.disjoint_bounds, alloc)?;
@@ -1572,7 +1573,7 @@ impl<'a> ParametricUnionTy<'a> {
     /// Constructs a parametric union from raw member types (preserving type parameters without
     /// requiring `T != U` bounds up front; `!` is dropped immediately).
     pub fn from_members(raw: &[Ty], alloc: Alloc<'a>) -> Self {
-        let mut members = { cap::Vec::from_slice(raw, alloc) };
+        let mut members = { <[_]>::to_vec(raw) };
         members.retain_mut(|ty| *ty != Ty::NEVER);
         Self { members, alloc }
     }
@@ -1635,7 +1636,7 @@ impl<'a> ErrorSetInfer<'a> {
     /// Records a single error type produced by an expression (`?`, `Err(e)`).
     pub fn record_member(&mut self, ty: Ty) {
         if ty != Ty::NEVER {
-            self.collected.push(ty, self.alloc);
+            self.collected.push(ty);
         }
     }
 
@@ -1664,7 +1665,8 @@ impl<'a> ErrorSetInfer<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
+    use blaze_own::cap::VecCompat;
+use super::{
         AUTO_TRAITS, AutoTrait, BranchCheck, DisjointBound, DuplicatePolicy, ErrorSetInfer, InstMember,
         MatchArm, MatchExhaustiveness, MemberLayout, NarrowResult, NicheKind,
         ParametricUnionTy, TryWidenPlan, Ty, TyCx, UnionError, UnionLayout, UnionLayoutError,
@@ -1751,7 +1753,7 @@ mod tests {
     fn tags_use_every_u16_value_once_after_deduplication() -> Result<(), UnionError> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut cx = TyCx::new_in(alloc);
-        let mut storage = guard({ cap::Vec::try_with_capacity(65_538, alloc) }?, alloc);
+        let mut storage = guard({ Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(65_538)) }.map_err(blaze_own::AllocFailure::from)?, alloc);
         let raw = &mut storage.0;
         for id in 0..65_536u32 {
             ({ raw.try_push(cx.tys.adt(Def(id), List::EMPTY), alloc) })?;

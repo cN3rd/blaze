@@ -111,7 +111,7 @@ pub struct Nfs3Conn<'a> {
 impl<'a> Nfs3Conn<'a> {
     pub fn new(alloc: Alloc<'a>) -> Nfs3Conn<'a> {
         Nfs3Conn {
-            rx_buf: guard(CapVec::with_capacity(8192, alloc), alloc),
+            rx_buf: guard(CapVec::with_capacity(8192), alloc),
             rx_pos: 0,
             assembled: guard(CapVec::new(), alloc),
             over_limit: false,
@@ -132,7 +132,7 @@ impl<'a> Nfs3Conn<'a> {
             self.rx_pos = 0;
         }
         let alloc = self.rx_buf.1;
-        self.rx_buf.0.extend_from_slice(bytes, alloc);
+        self.rx_buf.0.extend_from_slice(bytes);
     }
 
     /// Append framed replies to `tx_out`. Close the connection on a framing or input
@@ -174,7 +174,7 @@ impl<'a> Nfs3Conn<'a> {
                 fragment
             } else {
                 { let alloc = self.assembled.1;
-                    self.assembled.0.extend_from_slice(fragment, alloc);
+                    self.assembled.0.extend_from_slice(fragment);
                 }
                 if !is_last {
                     continue;
@@ -193,8 +193,8 @@ impl<'a> Nfs3Conn<'a> {
                     return Err(());
                 };
                 let rm = 0x8000_0000u32 | len;
-                tx_out.extend_from_slice(&rm.to_be_bytes(), alloc);
-                tx_out.extend_from_slice(&reply_body, alloc);
+                tx_out.extend_from_slice(&rm.to_be_bytes());
+                tx_out.extend_from_slice(&reply_body);
             }
             handled = handled.saturating_add(1);
         }
@@ -475,7 +475,7 @@ fn handle_nfs3<'a>(
                     put_wcc_data(out, Some(attr), alloc);
                     put_u32(out, count, alloc);
                     put_u32(out, 0, alloc); // UNSTABLE
-                    out.extend_from_slice(&WRITE_VERF, alloc);
+                    out.extend_from_slice(&WRITE_VERF);
                 }
                 Err(e) => {
                     put_u32(out, vfs_err_to_nfs3(e), alloc);
@@ -599,7 +599,7 @@ fn handle_nfs3<'a>(
                     }
                     put_u32(out, NFS3_OK, alloc);
                     put_post_op_attr(out, vfs.getattr(dir_ino, store).ok(), alloc);
-                    out.extend_from_slice(&[0u8; 8], alloc); // cookieverf
+                    out.extend_from_slice(&[0u8; 8]); // cookieverf
                     for e in entries.iter() {
                         let size = pad4(e.name.len())?.checked_add(24)?;
                         let total = size.checked_add(extra)?;
@@ -691,7 +691,7 @@ fn handle_nfs3<'a>(
                 Ok(attr) => {
                     put_u32(out, NFS3_OK, alloc);
                     put_wcc_data(out, Some(attr), alloc);
-                    out.extend_from_slice(&WRITE_VERF, alloc);
+                    out.extend_from_slice(&WRITE_VERF);
                 }
                 Err(e) => {
                     put_u32(out, vfs_err_to_nfs3(e), alloc);
@@ -860,27 +860,27 @@ fn pad4(len: usize) -> Option<usize> {
 
 #[inline]
 fn put_u32(out: &mut CapVec<u8>, v: u32, alloc: Alloc<'_>) {
-    out.extend_from_slice(&v.to_be_bytes(), alloc);
+    out.extend_from_slice(&v.to_be_bytes());
 }
 
 #[inline]
 fn put_u64(out: &mut CapVec<u8>, v: u64, alloc: Alloc<'_>) {
-    out.extend_from_slice(&v.to_be_bytes(), alloc);
+    out.extend_from_slice(&v.to_be_bytes());
 }
 
 fn put_opaque(out: &mut CapVec<u8>, data: &[u8], alloc: Alloc<'_>) -> Option<()> {
     put_u32(out, u32::try_from(data.len()).ok()?, alloc);
-    out.extend_from_slice(data, alloc);
+    out.extend_from_slice(data);
     let pad = (4 - (data.len() & 3)) & 3;
     for _ in 0..pad {
-        out.push(0, alloc);
+        out.push(0);
     }
     Some(())
 }
 
 fn put_fh(out: &mut CapVec<u8>, ino: u64, alloc: Alloc<'_>) {
     put_u32(out, 8, alloc);
-    out.extend_from_slice(&ino.to_be_bytes(), alloc);
+    out.extend_from_slice(&ino.to_be_bytes());
 }
 
 fn write_rpc_reply_header(xid: u32, accept_stat: u32, out: &mut CapVec<u8>, alloc: Alloc<'_>) {

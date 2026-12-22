@@ -12,6 +12,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
+use core::str::FromStr;
 use blaze_git_fetch::{Kind as ObjectKind, Oid, oid_of};
 use blaze_own::Alloc;
 use blaze_own::cap::{String as CapString, Vec as CapVec};
@@ -215,8 +217,7 @@ impl<'a> LazyVfs<'a> {
                     subtree_dirty: false,
                     dir_dirty: false,
                 }),
-            },
-            alloc);
+            });
             nodes
         };
         let stats = VfsStats { total_inodes: 1, ..VfsStats::default() };
@@ -286,7 +287,7 @@ impl<'a> LazyVfs<'a> {
         }
         let ino = crate::offset(self.nodes.len()) + 1;
         { let alloc = self.alloc;
-            self.nodes.push(VfsNode { ino, parent, name_len, mtime_sec: now_sec, ctime_sec: now_sec, body }, alloc);
+            self.nodes.push(VfsNode { ino, parent, name_len, mtime_sec: now_sec, ctime_sec: now_sec, body });
         }
         self.stats.total_inodes = ino;
         Ok(ino)
@@ -351,11 +352,10 @@ impl<'a> LazyVfs<'a> {
             }
             {
                 base_children.push(BaseChild {
-                    name: guard(CapString::from_str(name_str, alloc), alloc),
+                    name: guard(CapString::from(name_str), alloc),
                     oid: te.oid,
                     mode: te.mode,
-                },
-                alloc);
+                });
             }
         }
         // Publish inodes only after validating every name and the complete inode budget.
@@ -426,7 +426,7 @@ impl<'a> LazyVfs<'a> {
                 })
             };
             let child_ino = self.alloc_node(dir_ino, name_str.len(), base_mtime, body)?;
-            live_children.push((guard(CapString::from_str(name_str, alloc), alloc), child_ino), alloc);
+            live_children.push((guard(CapString::from(name_str), alloc), child_ino));
         }
 
         if let NodeBody::Dir(ref mut d) = self.nodes.get_mut(idx).ok_or(VfsError::NoEnt)?.body {
@@ -573,7 +573,7 @@ impl<'a> LazyVfs<'a> {
                     (Text::new(name.0.as_str(), alloc), *ino)
                 };
                 let attr = self.getattr(ino, store)?;
-                out.push(VfsDirEntry { name, ino, cookie: crate::offset(pos + 1), attr }, alloc);
+                out.push(VfsDirEntry { name, ino, cookie: crate::offset(pos + 1), attr });
             }
             Ok((out, end == total))
         }
@@ -616,7 +616,7 @@ impl<'a> LazyVfs<'a> {
                 if let Some(ref bytes) = f.overlay_bytes {
                     let start = usize::try_from(offset).unwrap_or(bytes.len()).min(bytes.len());
                     let end = start.saturating_add(count).min(bytes.len());
-                    out.extend_from_slice(bytes.get(start..end).ok_or(VfsError::Inval)?, alloc);
+                    out.extend_from_slice(bytes.get(start..end).ok_or(VfsError::Inval)?);
                     return Ok(end >= bytes.len());
                 }
                 f.base_oid
@@ -634,7 +634,7 @@ impl<'a> LazyVfs<'a> {
         }
         let start = usize::try_from(offset).unwrap_or(whole.len()).min(whole.len());
         let end = start.saturating_add(count).min(whole.len());
-        out.extend_from_slice(whole.get(start..end).ok_or(VfsError::Inval)?, alloc);
+        out.extend_from_slice(whole.get(start..end).ok_or(VfsError::Inval)?);
         Ok(end >= whole.len())
     }
 
@@ -657,7 +657,7 @@ impl<'a> LazyVfs<'a> {
             if !crate::valid_symlink_target(target, depth) {
                 return Err(VfsError::Inval);
             }
-            out.extend_from_slice(target, alloc);
+            out.extend_from_slice(target);
             return Ok(());
         }
         let oid = link.base_oid.ok_or(VfsError::Inval)?;
@@ -665,7 +665,7 @@ impl<'a> LazyVfs<'a> {
         if !crate::valid_symlink_target(&target, depth) {
             return Err(VfsError::Inval);
         }
-        out.extend_from_slice(&target, alloc);
+        out.extend_from_slice(&target);
         Ok(())
     }
 
@@ -722,7 +722,7 @@ impl<'a> LazyVfs<'a> {
         if let NodeBody::File(ref mut f) = node.body {
             let buf = f.overlay_bytes.as_mut().ok_or(VfsError::Inval)?;
             if end > buf.len() {
-                { let alloc = self.alloc; buf.resize(end, 0, alloc); }
+                { let alloc = self.alloc; buf.resize(end, 0); }
             }
             buf.as_mut_slice().get_mut(start..end).ok_or(VfsError::NoSpc)?.copy_from_slice(data);
             f.size_hint = Some(crate::offset(buf.len()));
@@ -760,7 +760,7 @@ impl<'a> LazyVfs<'a> {
             self.ensure_file_cow(idx, new_len == 0, store)?;
             if let NodeBody::File(ref mut f) = self.nodes.get_mut(idx).ok_or(VfsError::NoEnt)?.body {
                 let buf = f.overlay_bytes.as_mut().ok_or(VfsError::Inval)?;
-                { let alloc = self.alloc; buf.resize(new_len, 0, alloc); }
+                { let alloc = self.alloc; buf.resize(new_len, 0); }
                 f.size_hint = Some(new_sz);
                 f.dirty = true;
                 changed_content = true;
@@ -892,7 +892,7 @@ impl<'a> LazyVfs<'a> {
         };
         let child_ino = self.alloc_node(dir_ino, name.len(), now_sec, body)?;
         if let NodeBody::Dir(ref mut d) = self.nodes.get_mut(dir_idx).ok_or(VfsError::NoEnt)?.body {
-            { let alloc = self.alloc; d.children.insert_shift(pos, (guard(CapString::from_str(name, alloc), self.alloc), child_ino), alloc); }
+            { let alloc = self.alloc; d.children.insert_shift(pos, (guard(CapString::from(name), self.alloc), child_ino), alloc); }
             d.dir_dirty = true;
         }
         let dir = self.nodes.get_mut(dir_idx).ok_or(VfsError::NoEnt)?;
@@ -1111,7 +1111,7 @@ impl<'a> LazyVfs<'a> {
             {
                 Ok(pos) => d.children.get_mut(pos).ok_or(VfsError::Inval)?.1 = src_ino,
                 Err(pos) => {
-                    { let alloc = self.alloc; d.children.insert_shift(pos, (guard(CapString::from_str(to_name, alloc), self.alloc), src_ino), alloc); }
+                    { let alloc = self.alloc; d.children.insert_shift(pos, (guard(CapString::from(to_name), self.alloc), src_ino), alloc); }
                 }
             }
             d.dir_dirty = true;
@@ -1252,7 +1252,7 @@ impl<'a> LazyVfs<'a> {
                                 if untracked == UntrackedMode::Normal {
                                     if self.dir_has_any_file(child_ino, depth.checked_add(1).ok_or(VfsError::NameTooLong)?, store)? {
                                         let mut path = path;
-                                        path.0.push('/', alloc);
+                                        path.0.push('/');
                                         counts.untracked = counts.untracked.saturating_add(1);
                                         emit(StatusEntry {
                                             path: Text::from_guard(path),
@@ -1582,7 +1582,7 @@ impl<'a> LazyVfs<'a> {
                 }
             };
             { let alloc = self.alloc;
-                inputs.push(TreeBuildEntry { mode, name: name.0.as_bytes(), oid }, alloc);
+                inputs.push(TreeBuildEntry { mode, name: name.0.as_bytes(), oid });
             }
         }
         { let alloc = self.alloc;
@@ -1613,12 +1613,12 @@ fn join_path<'a>(prefix: &str, name: &str, alloc: Alloc<'a>) -> Result<Guarded<'
         return Err(VfsError::NameTooLong);
     }
     if prefix.is_empty() {
-        return Ok(guard(CapString::from_str(name, alloc), alloc));
+        return Ok(guard(CapString::from(name), alloc));
     }
-    let mut s = guard(CapString::with_capacity(prefix.len() + 1 + name.len(), alloc), alloc);
-    s.0.push_str(prefix, alloc);
-    s.0.push('/', alloc);
-    s.0.push_str(name, alloc);
+    let mut s = guard(CapString::with_capacity(prefix.len() + 1 + name.len()), alloc);
+    s.0.push_str(prefix);
+    s.0.push('/');
+    s.0.push_str(name);
     Ok(s)
 }
 
@@ -1670,57 +1670,57 @@ pub fn encode_overlay_status(
     }
     let Ok(count) = u32::try_from(entries.len()) else { return };
     let Ok(branch_len) = u32::try_from(branch.map_or(0, str::len)) else { return };
-    out.extend_from_slice(BGOV_MAGIC, alloc);
-    out.extend_from_slice(&BGOV_VERSION.to_le_bytes(), alloc);
-    out.extend_from_slice(&generation.to_le_bytes(), alloc);
+    out.extend_from_slice(BGOV_MAGIC);
+    out.extend_from_slice(&BGOV_VERSION.to_le_bytes());
+    out.extend_from_slice(&generation.to_le_bytes());
 
     match head_oid {
         Some(oid) => {
-            out.push(1, alloc);
-            out.extend_from_slice(&oid.0, alloc);
+            out.push(1);
+            out.extend_from_slice(&oid.0);
         }
         None => {
-            out.push(0, alloc);
-            out.extend_from_slice(&[0u8; 20], alloc);
+            out.push(0);
+            out.extend_from_slice(&[0u8; 20]);
         }
     }
 
     match branch {
         Some(b) => {
-            out.push(1, alloc);
-            out.extend_from_slice(&branch_len.to_le_bytes(), alloc);
-            out.extend_from_slice(b.as_bytes(), alloc);
+            out.push(1);
+            out.extend_from_slice(&branch_len.to_le_bytes());
+            out.extend_from_slice(b.as_bytes());
         }
         None => {
-            out.push(0, alloc);
-            out.extend_from_slice(&0u32.to_le_bytes(), alloc);
+            out.push(0);
+            out.extend_from_slice(&0u32.to_le_bytes());
         }
     }
 
-    out.extend_from_slice(&counts.modified.to_le_bytes(), alloc);
-    out.extend_from_slice(&counts.deleted.to_le_bytes(), alloc);
-    out.extend_from_slice(&counts.typechanged.to_le_bytes(), alloc);
-    out.extend_from_slice(&counts.untracked.to_le_bytes(), alloc);
-    out.extend_from_slice(&count.to_le_bytes(), alloc);
+    out.extend_from_slice(&counts.modified.to_le_bytes());
+    out.extend_from_slice(&counts.deleted.to_le_bytes());
+    out.extend_from_slice(&counts.typechanged.to_le_bytes());
+    out.extend_from_slice(&counts.untracked.to_le_bytes());
+    out.extend_from_slice(&count.to_le_bytes());
 
     for e in entries {
         if !valid_overlay_path(e.path.as_str(), e.worktree) || out.len() + 11 + e.path.len() > MAX_OVERLAY_BYTES {
             out.clear();
             return;
         }
-        out.push(encode_file_status(e.index), alloc);
-        out.push(encode_file_status(e.worktree), alloc);
-        out.push(u8::from(e.unmerged), alloc);
+        out.push(encode_file_status(e.index));
+        out.push(encode_file_status(e.worktree));
+        out.push(u8::from(e.unmerged));
         let Ok(len) = u32::try_from(e.path.len()) else {
             out.clear();
             return;
         };
-        out.extend_from_slice(&len.to_le_bytes(), alloc);
-        out.extend_from_slice(e.path.as_bytes(), alloc);
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(e.path.as_bytes());
     }
 
     let crc = blaze_deflate::crc32(out);
-    out.extend_from_slice(&crc.to_le_bytes(), alloc);
+    out.extend_from_slice(&crc.to_le_bytes());
 }
 
 /// Decode and CRC-verify a `BGOV` v1 overlay status manifest.

@@ -3,6 +3,7 @@
 //! gaps zeroed, and the trailing digest covers the entire preceding image.
 //! Canonical ids are local to this image. Solver markers are task-local caches.
 
+use blaze_own::cap::VecCompat;
 use blaze_id::{ContentId, ItemKey};
 
 use blaze_own::{Alloc, cap::Vec};
@@ -120,7 +121,7 @@ impl TySnapshot<'_> {
         self.0[at + 4..at + 8].copy_from_slice(&narrow(count)?.to_le_bytes());
         let end = align(self.0.len())?;
         narrow(end)?;
-        { let alloc = self.1; self.0.resize(end, 0, alloc); }
+        { let alloc = self.1; self.0.resize(end, 0); }
         Ok(end)
     }
 }
@@ -140,10 +141,10 @@ impl<'a> Tys<'a> {
     {
         let (arena, depths, remap) = self.canonical().map_err(SnapshotError::Conflict)?;
         let mut out = TySnapshot(Vec::new(), alloc);
-        out.0.extend_from_slice(MAGIC, alloc);
-        out.0.extend_from_slice(&VERSION.to_le_bytes(), alloc);
-        out.0.extend_from_slice(&narrow(WIDTH.len())?.to_le_bytes(), alloc);
-        out.0.resize(HEADER, 0, alloc);
+        out.0.extend_from_slice(MAGIC);
+        out.0.extend_from_slice(&VERSION.to_le_bytes());
+        out.0.extend_from_slice(&narrow(WIDTH.len())?.to_le_bytes());
+        out.0.resize(HEADER, 0);
         let mut start = HEADER;
         let counts = [arena.type_count(), arena.re.len(), arena.ct.len(), arena.list_start.len()];
         for tag in 0..=TAG_LIST {
@@ -159,38 +160,38 @@ impl<'a> Tys<'a> {
                         classes |= arg_class(node.tag(), arena.raw(node).0);
                     }
                 }
-                out.0.extend_from_slice(&[k, classes], alloc);
-                out.0.extend_from_slice(&arena.node_flags(n).bits().to_le_bytes(), alloc);
+                out.0.extend_from_slice(&[k, classes]);
+                out.0.extend_from_slice(&arena.node_flags(n).bits().to_le_bytes());
                 for value in [a, b, depths.get(n)] {
-                    out.0.extend_from_slice(&value.to_le_bytes(), alloc);
+                    out.0.extend_from_slice(&value.to_le_bytes());
                 }
             }
             start = out.finish_section(ix(tag), start)?;
         }
         for arg in arena.pool.iter() {
-            out.0.extend_from_slice(&arg.bits().to_le_bytes(), alloc);
+            out.0.extend_from_slice(&arg.bits().to_le_bytes());
         }
         start = out.finish_section(ARGS, start)?;
         let mut offset = 0u32;
         for i in 0..narrow(arena.ty_slice_count())? {
             let len = narrow(arena.ty_slice(TyListId(i)).len())?;
-            out.0.extend_from_slice(&offset.to_le_bytes(), alloc);
-            out.0.extend_from_slice(&len.to_le_bytes(), alloc);
+            out.0.extend_from_slice(&offset.to_le_bytes());
+            out.0.extend_from_slice(&len.to_le_bytes());
             offset = offset.checked_add(len).ok_or(Bounds)?;
         }
         start = out.finish_section(SLICES, start)?;
         for i in 0..narrow(arena.ty_slice_count())? {
             for t in arena.ty_slice(TyListId(i)) {
-                out.0.extend_from_slice(&t.index().to_le_bytes(), alloc);
+                out.0.extend_from_slice(&t.index().to_le_bytes());
             }
         }
         start = out.finish_section(TYPES, start)?;
         for item in arena.items.iter() {
-            out.0.extend_from_slice(&item.0.0, alloc);
+            out.0.extend_from_slice(&item.0.0);
         }
         start = out.finish_section(ITEMS, start)?;
         for scalar in arena.scalars.iter() {
-            out.0.extend_from_slice(&scalar.to_le_bytes(), alloc);
+            out.0.extend_from_slice(&scalar.to_le_bytes());
         }
         start = out.finish_section(SCALARS, start)?;
         let props = arena.props();
@@ -199,14 +200,14 @@ impl<'a> Tys<'a> {
             let mut remaining = stride;
             for value in props.words(plane) {
                 let take = remaining.min(8);
-                out.0.extend_from_slice(&value.to_le_bytes()[..take], alloc);
+                out.0.extend_from_slice(&value.to_le_bytes()[..take]);
                 remaining -= take;
             }
             debug_assert_eq!(remaining, 0);
         }
         out.finish_section(BITS, start)?;
         let digest = ContentId::of(DOMAIN, &out.0);
-        out.0.extend_from_slice(&digest.0, alloc);
+        out.0.extend_from_slice(&digest.0);
         Ok((out, remap))
     }
 }
@@ -730,7 +731,7 @@ impl TySnapshotView<'_> {
         for i in 0..narrow(self.ty_slice_count())? {
             members.0.clear();
             for index in self.ty_slice(TyListId(i)).iter() {
-                members.0.push(Ty(index), alloc);
+                members.0.push(Ty(index));
             }
             if out.intern_ty_slice(members.0.as_slice()).index() != i {
                 return Err(Order);

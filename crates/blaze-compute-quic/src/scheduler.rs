@@ -18,6 +18,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::CloneIn;
+use blaze_own::cap::VecCompat;
 use core::cmp::{Ordering, Reverse};
 use core::fmt;
 
@@ -852,7 +854,7 @@ impl ComputeCluster {
         let mut sub_guard = LinearGuard::new(submissions, |v| v.drop_with_alloc_elems(alloc));
 
         let mut ids = LinearGuard::new(Vec::<(Digest, usize)>::new(), |v| v.drop_with(alloc));
-        ids.try_reserve(sub_guard.len(), alloc)?;
+        ids.try_reserve(sub_guard.len())?;
         for (pos, sub) in sub_guard.iter().rev().enumerate() {
             let task_id = sub.spec.task_id;
             let count = sub.required_blobs.len();
@@ -881,17 +883,17 @@ impl ComputeCluster {
 
         // Stage the whole batch before publishing any task. Reserve enough heap
         // space to requeue every outstanding slice on disconnect without growing.
-        self.tasks.try_reserve(sub_guard.len(), alloc)?;
+        self.tasks.try_reserve(sub_guard.len())?;
         self.pending.try_reserve(total.saturating_sub(self.pending.len()), alloc)?;
         let mut staged = LinearGuard::new(Vec::<TaskSlot>::new(), |v| v.drop_with_alloc_elems(alloc));
-        staged.try_reserve(sub_guard.len(), alloc)?;
+        staged.try_reserve(sub_guard.len())?;
         while let Some(sub) = sub_guard.pop() {
             let TaskSubmission { spec, required_blobs } = sub;
             let mut blobs = LinearGuard::new(required_blobs, |v| v.drop_with(alloc));
             // Mark first occurrences by sorting (digest, position), then restore wire order.
             // Reuse the submission buffer and avoid shifting a sorted set on every insert.
             if blobs.len() > 1 {
-                let indexed = Vec::try_with_capacity(blobs.len(), alloc)?;
+                let indexed = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(blobs.len()))?;
                 let mut indexed = LinearGuard::new(indexed, |v| v.drop_with(alloc));
                 for (pos, &digest) in blobs.iter().enumerate() {
                     indexed.try_push((digest, pos), alloc).map_err(|refused| refused.why)?;
@@ -913,8 +915,7 @@ impl ComputeCluster {
                 completed: None,
                 last_peer: None,
                 active_slices: Vec::<u64>::new(),
-            },
-            alloc);
+            });
         }
         // All IDs are distinct and absent from the old index. Roll back only
         // this batch if a tree node allocation fails before publication.
@@ -933,7 +934,7 @@ impl ComputeCluster {
         staged.reverse();
         while let Some(task) = staged.pop() {
             self.pending.push((Reverse(task.spec.estimated_cost), task.spec.task_id, self.tasks.len()), alloc);
-            self.tasks.push(task, alloc);
+            self.tasks.push(task);
         }
 
         if self.config.deadline_ms == 0 {
@@ -1146,13 +1147,13 @@ impl ComputeCluster {
                 what: "compute blob actions", len: offered_digests.len(), additional: 1,
             },
         )?;
-        actions.try_reserve(action_count, alloc)?;
+        actions.try_reserve(action_count)?;
         let max_known = self.config.max_known_blobs_per_peer;
         let Some(peer) = self.peers.get_mut_at(peer_idx) else {
             return Ok(());
         };
         let known = peer.known_blobs.len();
-        peer.known_blobs.try_reserve(max_known.saturating_sub(known).min(offered_digests.len()), alloc)?;
+        peer.known_blobs.try_reserve(max_known.saturating_sub(known).min(offered_digests.len()))?;
         let Some(slice) = self.slices.get_mut_at(slice_pos) else {
             return Ok(());
         };
@@ -1168,14 +1169,14 @@ impl ComputeCluster {
                 .is_some_and(|prefix| sorted_set_contains(prefix, &digest));
 
             if needs_ship && !already_known {
-                actions.push(ClusterAction::ShipBlob { peer_id, slice_id: reply_slice_id, digest }, alloc);
+                actions.push(ClusterAction::ShipBlob { peer_id, slice_id: reply_slice_id, digest });
                 self.stats.blobs_shipped = self.stats.blobs_shipped.saturating_add(1);
             } else {
                 self.stats.blobs_dedup_saved = self.stats.blobs_dedup_saved.saturating_add(1);
             }
 
             if !already_known && peer.known_blobs.len() < max_known {
-                peer.known_blobs.push(digest, alloc);
+                peer.known_blobs.push(digest);
             }
         }
         if peer.known_blobs.len() > known {
@@ -1187,8 +1188,7 @@ impl ComputeCluster {
                 slice_id: reply_slice_id,
                 tasks: LinearGuard::dismiss(req_tasks),
             }),
-        },
-        alloc);
+        });
 
         Ok(())
     }
@@ -1331,7 +1331,7 @@ impl ComputeCluster {
                 }
             }
         }
-        actions.try_reserve(action_count, alloc)?;
+        actions.try_reserve(action_count)?;
         if let Some(finished_slice) = self.retire_slice(slice_pos, alloc) {
             if let Some(peer) = self.peers.get_mut_at(peer_idx) {
                 peer.in_flight = peer.in_flight.saturating_sub(1);
@@ -1444,8 +1444,8 @@ impl ComputeCluster {
 
         self.stats.peers_quarantined = self.stats.peers_quarantined.saturating_add(1);
         self.evict_peer_slices(peer_id, alloc);
-        actions.try_reserve(2, alloc)?;
-        actions.push(ClusterAction::QuarantinePeer { peer_id, reason }, alloc);
+        actions.try_reserve(2)?;
+        actions.push(ClusterAction::QuarantinePeer { peer_id, reason });
 
         if self.check_all_peers_failed(Some(peer_id), actions, alloc)? {
             return Ok(());
@@ -1512,9 +1512,9 @@ impl ComputeCluster {
         actions: &mut Vec<ClusterAction>,
         alloc: Alloc<'_>,
     ) -> Result<(), AllocFailure> {
-        actions.try_reserve(1, alloc)?;
+        actions.try_reserve(1)?;
         self.outcome = ClusterOutcome::Failed(err);
-        actions.push(ClusterAction::ClusterFailed(err), alloc);
+        actions.push(ClusterAction::ClusterFailed(err));
         Ok(())
     }
 
@@ -1633,9 +1633,9 @@ impl ComputeCluster {
 
         // Reserve all three destinations before publishing the dispatch. Once ownership
         // starts moving, none of the pushes can allocate or require a partial rollback.
-        self.slices.try_reserve(1, alloc)?;
-        actions.try_reserve(1, alloc)?;
-        task.active_slices.try_reserve(1, alloc)?;
+        self.slices.try_reserve(1)?;
+        actions.try_reserve(1)?;
+        task.active_slices.try_reserve(1)?;
 
         let mut missing = LinearGuard::new(Vec::<Digest>::new(), |v| v.drop_with(alloc));
         let mut saved_count = 0u64;
@@ -1650,9 +1650,9 @@ impl ComputeCluster {
         }
 
         let peer_id = peer.desc.peer_id;
-        let task_indices = LinearGuard::new(Vec::try_from_slice(&[task_idx], alloc)?, |v| v.drop_with(alloc));
+        let task_indices = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&[task_idx]))?, |v| v.drop_with(alloc));
         let (phase, frame) = if missing.is_empty() {
-            let tasks = Vec::try_from_slice(&[task.spec], alloc)?;
+            let tasks = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&[task.spec]))?;
             (SlicePhase::Running, WireFrame::TaskSliceRequest(TaskSliceRequest { slice_id, tasks }))
         } else {
             let digests = missing.try_clone_in(alloc)?;
@@ -1672,10 +1672,9 @@ impl ComputeCluster {
             task_indices: LinearGuard::dismiss(task_indices),
             dispatched_at_ms: now_ms,
             phase: LinearGuard::dismiss(phase),
-        },
-        alloc);
-        actions.push(ClusterAction::SendFrame { peer_id, frame: LinearGuard::dismiss(frame) }, alloc);
-        task.active_slices.push(slice_id, alloc);
+        });
+        actions.push(ClusterAction::SendFrame { peer_id, frame: LinearGuard::dismiss(frame) });
+        task.active_slices.push(slice_id);
         task.last_peer = Some(peer_id);
         peer.in_flight = next_in_flight;
         self.next_slice_id = next_slice_id;

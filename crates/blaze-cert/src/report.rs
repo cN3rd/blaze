@@ -31,18 +31,18 @@ pub(crate) fn format_counterexample<'a>(
     let mut out = guard(String::new(), alloc);
     for (name, width, value) in counterexample.bv_values.as_slice() {
         if !out.is_empty() {
-            out.get_mut().push_str(", ", alloc);
+            out.get_mut().push_str(", ");
         }
         format_into(out.get_mut(), format_args!("{}:u{}={}", name.as_str(), width, value), alloc);
     }
     for (name, value) in counterexample.bool_values.as_slice() {
         if !out.is_empty() {
-            out.get_mut().push_str(", ", alloc);
+            out.get_mut().push_str(", ");
         }
         format_into(out.get_mut(), format_args!("{}:bool={}", name.as_str(), value), alloc);
     }
     if out.is_empty() {
-        out.get_mut().push_str("<empty counterexample>", alloc);
+        out.get_mut().push_str("<empty counterexample>");
     }
     out
 }
