@@ -210,18 +210,12 @@ fn live<K, V>(at: *mut Entry<K, V>) -> bool {
 /// Build the two fixed-size arrays directly in their final allocations.
 /// A shard lock constructor can unwind after earlier shards were initialized.
 fn boxed_array<T, A: Allocator>(len: usize, allocator: A, mut make: impl FnMut() -> T) -> Box<[T], A> {
-    let erased = Erased::new(&allocator);
-    let handle = erased.handle();
-    let (ptr, count, _) = { let alloc = handle;
-        let mut values = crate::DropGuard::new(Vec::<T>::with_capacity(len), |values| values.drop_with(handle));
-        for _ in 0..len {
-            values.push(make());
-        }
-        crate::DropGuard::dismiss(values).into_raw_parts()
-    };
-    // SAFETY: with_capacity reserves exactly len slots, all initialized above.
-    // The box takes that allocation and the very allocator Erased borrowed.
-    unsafe { Box::from_raw_in(ptr::slice_from_raw_parts_mut(ptr.as_ptr(), count), allocator) }
+    // A std vector in `allocator`: on unwind it drops the values made so far and frees its block.
+    let mut values = Vec::with_capacity_in(len, allocator);
+    for _ in 0..len {
+        values.push(make());
+    }
+    values.into_boxed_slice()
 }
 
 impl<K, V, A: Allocator> Table<K, V, A> {

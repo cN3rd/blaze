@@ -509,7 +509,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
                         // Acquire space for the whole removal before publishing its first splice.
                         self.splices.try_reserve(ranges.len()).map_err(|error| EditError {
                             at: item.span().start,
-                            what: EditWhat::Alloc(error),
+                            what: EditWhat::Alloc(error.into()),
                         })?;
                         ranges.as_mut_slice().sort_unstable();
                         let mut done = 0;

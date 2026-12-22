@@ -517,7 +517,7 @@ impl<K, V> Clone for Iter<'_, K, V> {
 pub struct IterMut<'a, K, V>(core::slice::IterMut<'a, Slot<K, V>>);
 
 /// The entries of an [`OrderMap`] taken by value, in insertion order.
-pub struct IntoIter<K, V, A: Allocator>(blaze_own::vec::IntoIter<Slot<K, V>, A>);
+pub struct IntoIter<K, V, A: Allocator>(<Vec<Slot<K, V>> as IntoIterator>::IntoIter, core::marker::PhantomData<A>);
 
 // Both directions expose the same entry without its cached hash.
 impl<'a, K, V> Iterator for Iter<'a, K, V> {
@@ -595,14 +595,10 @@ impl<K, V, S, A: Allocator + Clone> IntoIterator for OrderMap<K, V, S, A> {
 
     #[inline]
     fn into_iter(mut self) -> IntoIter<K, V, A> {
-        let alloc = self.table.take_index_allocator();
-        let entries = blaze_own::replace_linear(&mut self.entries, Vec::new());
-        let (ptr, len, cap) = entries.into_raw_parts();
-        // SAFETY: Erased forwarded every request to this exact allocator.
-        // Transfer all initialized slots and the unchanged capacity once to
-        // the owning iterator, which frees the block even on partial walks.
-        let owned = unsafe { blaze_own::Vec::from_raw_parts_in(ptr, len, cap, alloc) };
-        IntoIter(owned.into_iter())
+        let _index = self.table.take_index_allocator();
+        // The entries are a std vector on the global heap: its own iterator frees them.
+        let entries = core::mem::take(&mut self.entries);
+        IntoIter(entries.into_iter(), core::marker::PhantomData)
     }
 }
 

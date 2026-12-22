@@ -16,7 +16,7 @@ fn a_cap_vec_writes_what_a_slice_writes() {
             let new = <[_]>::to_vec(&items);
             let expected = items.as_slice().to_value(alloc);
             assert_eq!(ToValue::to_value(&new, alloc), expected);
-            new.free(alloc);
+            drop(new);
             let compact = cap::CompactVec::from_slice(&items, alloc);
             assert_eq!(ToValue::to_value(&compact, alloc), expected);
             compact.free(alloc);
@@ -36,7 +36,7 @@ fn a_cap_string_writes_what_a_str_writes() {
             let new = cap::String::from(text);
             let expected = text.to_value(alloc);
             assert_eq!(ToValue::to_value(&new, alloc), expected, "{text:?}");
-            new.free(alloc);
+            drop(new);
             let compact = cap::CompactString::from_str(text, alloc);
             assert_eq!(ToValue::to_value(&compact, alloc), expected, "{text:?}");
             compact.free(alloc);
@@ -105,7 +105,7 @@ fn a_flat_map_writes_a_map_in_key_order() {
                 assert_eq!(keyed.insert(key.as_str(), true, alloc), None);
                 let value = ToValue::to_value(&keyed, alloc);
                 keyed.free(alloc);
-                key.free(alloc);
+                drop(key);
                 value
             };
             assert!(value.as_map().is_some_and(|m| m.iter().eq([("k", &true.to_value(alloc))])));

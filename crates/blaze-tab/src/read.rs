@@ -60,7 +60,7 @@ struct Parser<'t, 'a> {
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<Parser<'static, 'static>>() == 240);
+const _: () = assert!(core::mem::size_of::<Parser<'static, 'static>>() == 232);
 
 impl Drop for Parser<'_, '_> {
     fn drop(&mut self) {

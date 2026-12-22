@@ -7,7 +7,7 @@
 use alloc::{collections::TryReserveError, string::String, vec::Vec};
 use core::any::type_name;
 
-use crate::{AllocFailure, DropWith, vec::Refused};
+use crate::{AllocFailure, DropWith, MayDangleDropWith, vec::Refused};
 
 impl From<TryReserveError> for AllocFailure {
     fn from(_: TryReserveError) -> AllocFailure {
@@ -30,6 +30,12 @@ impl<C> DropWith<C> for String {
     fn drop_with(self, _: C) {}
 }
 
+// SAFETY: `drop_with` is a no-op; the value's ordinary drop glue is std's, which is `#[may_dangle]`
+// over `T` and never touches a payload but to drop it.
+unsafe impl<T, C> MayDangleDropWith<C> for Vec<T> {}
+// SAFETY: as for `Vec<T>`; a string holds no borrowed payload.
+unsafe impl<C> MayDangleDropWith<C> for String {}
+
 /// The arena vector's methods std's `Vec` lacks (see the module).
 pub trait VecCompat<T> {
     fn try_push<C>(&mut self, value: T, alloc: C) -> Result<(), Refused<T>>;
@@ -43,6 +49,9 @@ pub trait VecCompat<T> {
     fn free<C>(self, alloc: C);
     fn drop_in_bump(self);
     fn drop_with_fn<C, F: FnMut(T)>(self, alloc: C, teardown: F);
+    fn drop_with_each<A, C: Copy>(self, alloc: A, elem_cx: C)
+    where
+        T: DropWith<C>;
     fn drop_with_alloc_elems<C: Copy>(self, alloc: C)
     where
         T: DropWith<C>;
@@ -101,6 +110,15 @@ impl<T> VecCompat<T> for Vec<T> {
 
     fn drop_with_fn<C, F: FnMut(T)>(self, _: C, teardown: F) {
         self.into_iter().for_each(teardown);
+    }
+
+    fn drop_with_each<A, C: Copy>(self, _: A, elem_cx: C)
+    where
+        T: DropWith<C>,
+    {
+        for value in self {
+            value.drop_with(elem_cx);
+        }
     }
 
     fn drop_with_alloc_elems<C: Copy>(self, alloc: C)

@@ -465,7 +465,7 @@ impl<'a> ArenaLocal<'a> {
         let ptr = self.alloc_layout(layout).cast::<MaybeUninit<T>>();
         // SAFETY: Layout::array bounds the exclusive storage by isize::MAX. Even for
         // zero bytes the pointer is non-null and aligned. Reset is excluded for 'a.
-        unsafe { slice::from_raw_parts_mut(ptr.as_ptr(), len) }
+        unsafe { slice::from_raw_parts_mut(ptr, len) }
     }
 
     #[inline]
@@ -504,7 +504,7 @@ impl<'a> ArenaLocal<'a> {
         let (ptr, len, _) = LinearGuard::dismiss(values).into_raw_parts();
         // SAFETY: construction here fixes the allocation to this local's arena, which lives
         // for 'a. Consuming the vector transfers exclusive access to its initialized prefix.
-        unsafe { slice::from_raw_parts_mut(ptr.as_ptr(), len) }
+        unsafe { slice::from_raw_parts_mut(ptr, len) }
     }
 
     /// Whether `[ptr, ptr + size)` is in the local block and ends where its free part begins.
