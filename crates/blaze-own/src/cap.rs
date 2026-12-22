@@ -43,6 +43,7 @@
 //! `rows.drop_with_fn(cx, |row| row.drop_with_alloc_inner(cx))`. Branding an outer
 //! container cannot establish the provenance of unbranded blocks inside its elements.
 
+use crate::make::CloneIn;
 use core::alloc::{Allocator, Layout};
 use core::{
     any::type_name,
@@ -228,7 +229,7 @@ impl BitCol {
         let len_idx = packed_col_len("BitCol", 0, len)?;
         let word_count = groups_for(len, 64);
         let fill = if val { u64::MAX } else { 0 };
-        let mut words = CompactVec::try_from_elem(fill, word_count, alloc)?;
+        let mut words = Ok::<_, crate::AllocFailure>(CompactVec::from_iter(core::iter::repeat_n(fill, word_count)))?;
         let tail = len % 64;
         if val && tail != 0 {
             if let Some(last) = words.as_mut_slice().last_mut() {
@@ -445,7 +446,7 @@ impl<const BITS: u32> SmallTagCol<BITS> {
     fn try_with_capacity_for(tags: usize, what: &'static str, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
     {
         packed_col_len(what, 0, tags)?;
-        let words = CompactVec::try_with_capacity(groups_for(tags, Self::TAGS_PER_WORD), alloc)?;
+        let words = Ok::<_, crate::AllocFailure>(CompactVec::with_capacity(groups_for(tags, Self::TAGS_PER_WORD)))?;
         Ok(Self { words, len: 0 })
     }
 
@@ -555,7 +556,7 @@ impl<const BITS: u32> SmallTagCol<BITS> {
         let len = Cast::<u32, usize>::widen(packed_col_len(what, self.len, additional)?);
         let words = groups_for(len, Self::TAGS_PER_WORD);
         let additional_words = words - self.words.len();
-        self.words.try_reserve(additional_words, alloc)
+        self.words.try_reserve(additional_words).map_err(crate::AllocFailure::from)
     }
 
     #[inline]
@@ -4626,12 +4627,12 @@ impl<K, V> FlatMap<K, V> {
     }
 
     pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        Ok(Self { entries: CompactVec::try_with_capacity(capacity, alloc)? })
+        Ok(Self { entries: Ok::<_, crate::AllocFailure>(CompactVec::with_capacity(capacity))? })
     }
 
     #[track_caller]
     pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
-        Self { entries: CompactVec::with_capacity(capacity, alloc) }
+        Self { entries: CompactVec::with_capacity(capacity) }
     }
 
     pub fn len(&self) -> usize {
@@ -4812,12 +4813,12 @@ impl<K> FlatSet<K> {
     }
 
     pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        Ok(Self { values: CompactVec::try_with_capacity(capacity, alloc)? })
+        Ok(Self { values: Ok::<_, crate::AllocFailure>(CompactVec::with_capacity(capacity))? })
     }
 
     #[track_caller]
     pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
-        Self { values: CompactVec::with_capacity(capacity, alloc) }
+        Self { values: CompactVec::with_capacity(capacity) }
     }
 
     pub fn len(&self) -> usize {
@@ -5356,9 +5357,9 @@ impl<T> Lists<T> {
     /// Creates an empty list with room for `rows` rows and `items` total elements.
     pub fn try_with_capacity(rows: usize, items: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
     {
-        let items = CompactVec::try_with_capacity(items, alloc)?;
+        let items = Ok::<_, crate::AllocFailure>(CompactVec::with_capacity(items))?;
         let guard = crate::LinearGuard::new(items, |items| items.drop_with(alloc));
-        let ends = CompactVec::try_with_capacity(rows, alloc)?;
+        let ends = Ok::<_, crate::AllocFailure>(CompactVec::with_capacity(rows))?;
         Ok(Self { items: crate::LinearGuard::dismiss(guard), ends })
     }
 
@@ -5437,7 +5438,7 @@ impl<T> Lists<T> {
         items: impl IntoIterator<Item = T>,
         alloc: Alloc<'_>,
     ) -> Result<usize, AllocFailure> {
-        self.ends.try_reserve(1, alloc)?;
+        self.ends.try_reserve(1)?;
         let row = self.open_row();
         row.lists.items.try_extend_from_iter(items, alloc)?;
         row.try_finish(alloc)
@@ -5456,7 +5457,7 @@ impl<T> Lists<T> {
     where
         T: Clone,
     {
-        self.ends.try_reserve(1, alloc)?;
+        self.ends.try_reserve(1)?;
         let mut row = self.open_row();
         row.try_extend_from_slice(items, alloc)?;
         row.try_finish(alloc)
@@ -5567,7 +5568,7 @@ impl<T> OpenRow<'_, T> {
     #[track_caller]
     pub fn push(#[blaze::consumes] &mut self, #[blaze::consumes] item: T, alloc: Alloc<'_>)
     {
-        self.lists.items.push(item, alloc);
+        self.lists.items.push(item);
     }
 
     #[inline]
@@ -5584,7 +5585,7 @@ impl<T> OpenRow<'_, T> {
     where
         T: Clone,
     {
-        self.lists.items.extend_from_slice(items, alloc);
+        self.lists.items.extend_from_slice(items);
     }
 
     /// Commits the row and returns its index. Rolls it back if publishing the row end fails.

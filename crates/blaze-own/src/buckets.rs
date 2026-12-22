@@ -2,6 +2,7 @@
 //! Count first with [`BucketCounts`] and scatter with [`BucketWriter`], or
 //! buffer a single pass in arena scratch with [`BucketBuilder`].
 
+use crate::cap::compat::VecCompat;
 use core::{alloc::Allocator, iter::FusedIterator, marker::PhantomData, ops::Range};
 
 use crate::{
@@ -187,7 +188,7 @@ impl<'a, T, const K: usize> BucketBuilder<'a, T, K> {
         capacity: usize,
     ) -> Result<Self, AllocFailure> {
         let scratch = Erased::new(arena.inner());
-        let tagged = { let alloc = scratch.handle(); CompactVec::try_with_capacity(capacity, alloc) }?;
+        let tagged = { let alloc = scratch.handle(); Ok::<_, crate::AllocFailure>(CompactVec::with_capacity(capacity)) }?;
         Ok(Self { tagged, counts: BucketCounts::new(), _brand: PhantomData })
     }
 
