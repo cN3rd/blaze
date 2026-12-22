@@ -7,10 +7,13 @@
 //! gzip/tar/bzip2 unpackers, attestation, or network fetch state machines.
 
 #![no_std]
+
 #![forbid(unsafe_code)]
 #![deny(blaze::std_use)]
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
+
+extern crate alloc;
 
 pub mod blake3;
 mod casefold;

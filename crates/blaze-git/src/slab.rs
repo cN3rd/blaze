@@ -22,7 +22,7 @@ use blaze_own::{
     Alloc, AllocFailure, cap,
     planted::{NoPlant, Planted},
 };
-use blaze_zstd::{CompressOpts, ZstdError, ZstdLimits, compress_in, decompress_in};
+use blaze_zstd::{CompressOpts, ZstdError, ZstdLimits, compress, decompress};
 
 use crate::{
     ErrorKind, GitError, GitFile,
@@ -158,7 +158,7 @@ const RECORD_TAIL: usize = 16;
 fn codec_error(error: ZstdError) -> ErrorKind {
     match error {
         ZstdError::ChecksumMismatch { .. } => ErrorKind::ChecksumMismatch,
-        ZstdError::Alloc(_) | ZstdError::WindowTooLarge { .. }
+        ZstdError::Reserve { .. } | ZstdError::WindowTooLarge { .. }
         | ZstdError::OutputTooLarge { .. } | ZstdError::TooManyFrames { .. } => ErrorKind::BudgetExceeded,
         ZstdError::BadMagic | ZstdError::Truncated | ZstdError::ReservedBitSet
         | ZstdError::UnsupportedDictionary { .. } | ZstdError::BadBlockType
@@ -189,7 +189,7 @@ pub(crate) fn write_record(
     let codec = match compression {
         SlabCompression::RawOnly => SlabCodec::Raw,
         SlabCompression::AutoZstd if body.len() >= 128 => {
-            match compress_in(body, CompressOpts::FAST, alloc) {
+            match compress(body, CompressOpts::FAST) {
                 Ok(c) if c.len() + 16 < body.len() => {
                     zstd_buf = Some(c);
                     SlabCodec::Zstd
@@ -595,7 +595,7 @@ impl<'b> RecordHeader<'b> {
                     most_window_bytes: 8 << 20,
                     most_frames: 1,
                 };
-                let dec = decompress_in(payload, limits, alloc)
+                let dec = decompress(payload, limits)
                     .map_err(|error| self.error(self.hdr.len(), codec_error(error)))?;
                 if dec.len() != crate::index32(self.raw_len) {
                     return Err(self.error(0, ErrorKind::Malformed));

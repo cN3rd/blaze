@@ -17,7 +17,6 @@ doctest = false
 blaze-own.workspace = true
 
 [dev-dependencies]
-blaze-own = { workspace = true, features = ["testing"] }
 blaze-sim.workspace = true
 # The tests' frames, written as hex.
 blaze-hex.workspace = true

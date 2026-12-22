@@ -326,7 +326,7 @@ pub fn record_in<'a, S: Sink>(
                 most_window_bytes: 128 << 20,
                 most_frames: 1_024,
             };
-            let tar = blaze_zstd::decompress_in(bytes, zstd, alloc).map_err(NativeError::Zstd)?;
+            let tar = blaze_zstd::decompress(bytes, zstd).map_err(NativeError::Zstd)?;
             into.take(&tar).map_err(NativeError::Unpack)?;
         }
     }

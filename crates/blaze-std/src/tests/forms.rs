@@ -633,8 +633,8 @@ fn batteries_are_exposed_and_work_in_a_frame() {
 
     // Batch 5 codecs & checksums: zstd, lz4, snappy, xxh32, xxh64, crc32c
     let sample = b"blaze-std zstd lz4 snappy compression test payload blaze-std zstd lz4 snappy!";
-    let zc = crate::zstd::compress_in(sample, crate::zstd::CompressOpts::DEFAULT, alloc).expect("zstd c");
-    let zd = crate::zstd::decompress_in(zc.as_slice(), crate::zstd::ZstdLimits::USUAL, alloc).expect("zstd d");
+    let zc = crate::zstd::compress(sample, crate::zstd::CompressOpts::DEFAULT).expect("zstd c");
+    let zd = crate::zstd::decompress(zc.as_slice(), crate::zstd::ZstdLimits::USUAL).expect("zstd d");
     assert_eq!(zd.as_slice(), sample);
 
     let lc = crate::lz4::compress_frame_in(sample, crate::lz4::Lz4FrameOpts::DEFAULT, alloc).expect("lz4 c");

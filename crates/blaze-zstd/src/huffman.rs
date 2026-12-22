@@ -5,7 +5,7 @@ use core::alloc::Allocator;
 
 use blaze_own::blaze_int::Cast;
 use blaze_own::byte_cursor::RevBitSlack8;
-use blaze_own::{AllocFailure, Int, Pow2Array, RevBitCursor, SliceWriter, Vec};
+use blaze_own::{Int, Pow2Array, RevBitCursor, SliceWriter, Vec};
 
 use crate::ZstdError;
 use crate::fse::{
@@ -1231,7 +1231,7 @@ fn emit_compressed_literals(
     use_4_streams: bool,
     lit_len: usize,
     payload: &[u8],
-    mut write: impl FnMut(&[u8]) -> Result<(), AllocFailure>,
+    mut write: impl FnMut(&[u8]) -> Result<(), ZstdError>,
 ) -> Result<(), ZstdError> {
     let comp_size = payload.len();
     if !use_4_streams && lit_len < 1_024 && comp_size < 1_024 {
@@ -1270,7 +1270,7 @@ pub(crate) fn encode_huffman_literals_into<A: Allocator + Copy>(
     fast_mode: bool,
     cache: &mut HuffEncCache,
     payload: &mut Vec<u8, A>,
-    mut write: impl FnMut(&[u8]) -> Result<(), AllocFailure>,
+    mut write: impl FnMut(&[u8]) -> Result<(), ZstdError>,
 ) -> Result<bool, ZstdError> {
     let lit_len = literals.len();
     if lit_len < 32 {

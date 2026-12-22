@@ -77,12 +77,15 @@
 //! with only their offsets moved in the new footer.
 
 #![no_std]
+
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
+
+extern crate alloc;
 
 use core::fmt;
 

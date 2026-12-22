@@ -1303,7 +1303,7 @@ pub(crate) mod tests {
         let mut wire = OwnVec::new_in(alloc);
         encode_wire_segment(raw.as_slice(), &mut wire, alloc).expect("encode multi-tag");
 
-        let mono = blaze_zstd::compress_in(raw.as_slice(), CompressOpts { level: Level::Default, checksum: false }, alloc).expect("mono zstd");
+        let mono = blaze_zstd::compress(raw.as_slice(), CompressOpts { level: Level::Default, checksum: false }).expect("mono zstd");
         assert!(wire.len() < raw.len() / 2, "BZS1/BZWC01 did not achieve >2x compression on structured records: wire={} raw={}", wire.len(), raw.len());
         assert!(wire.len() < mono.len(), "BZS1/BZWC01 ({}) should beat monolithic Zstd ({}) on multi-tag BLPS", wire.len(), mono.len());
 

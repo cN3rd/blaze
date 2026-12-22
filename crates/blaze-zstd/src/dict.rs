@@ -1,11 +1,10 @@
 //! Pre-hashed RFC 8878 §5 raw-content dictionary for compressing many small related records
 //! (such as Rust source files or columnar records) without re-hashing the dictionary per frame.
 
-use core::alloc::Allocator;
+use alloc::vec::Vec;
 
 use blaze_own::{
-    Erased, LZ77_DEF_BUCKETS, LZ77_FAST_HASH_SIZE, LinearGuard, cap::Vec, lz77_preload_default,
-    lz77_preload_fast, replace_linear,
+    LZ77_DEF_BUCKETS, LZ77_FAST_HASH_SIZE, lz77_preload_default, lz77_preload_fast,
 };
 
 use crate::ZstdError;
@@ -20,48 +19,29 @@ pub const MAX_DICT_BYTES: usize = 128 * 1024;
 /// embedded dictionary) and reused across arbitrarily many [`crate::ZstdEncoder::compress_with_dict_into`]
 /// calls: each frame copies the pre-hashed LZ77 table in one `memcpy` and matches directly into
 /// the dictionary prefix.
-pub struct ZstdDict<A: Allocator + Copy> {
-    alloc: A,
+pub struct ZstdDict {
     bytes: Vec<u8>,
     fast_table: Vec<u32>,
     default_table: Vec<u64>,
 }
 
-impl<A: Allocator + Copy> Drop for ZstdDict<A> {
-    fn drop(&mut self) {
-        let alloc = &self.alloc;
-        let _default = LinearGuard::new(replace_linear(&mut self.default_table, Vec::new()), |v| {
-            v.drop_with_fn(alloc, drop)
-        });
-        let _fast = LinearGuard::new(replace_linear(&mut self.fast_table, Vec::new()), |v| {
-            v.drop_with_fn(alloc, drop)
-        });
-        replace_linear(&mut self.bytes, Vec::new()).drop_with_fn(alloc, drop);
-    }
-}
-
-impl<A: Allocator + Copy> ZstdDict<A> {
-    /// Build a pre-hashed raw-content dictionary from `dict_bytes` in `alloc`.
+impl ZstdDict {
+    /// Build a pre-hashed raw-content dictionary from `dict_bytes`.
     ///
     /// If `dict_bytes` exceeds [`MAX_DICT_BYTES`], only its trailing [`MAX_DICT_BYTES`] are kept
     /// (the closest prefix to the start of compressed frames).
-    pub fn try_new_in(dict_bytes: &[u8], alloc: A) -> Result<Self, ZstdError> {
+    pub fn new(dict_bytes: &[u8]) -> Result<Self, ZstdError> {
         let slice = dict_bytes
             .get(dict_bytes.len().saturating_sub(MAX_DICT_BYTES)..)
             .ok_or(ZstdError::CorruptSequences)?;
         let mut dict = Self {
-            alloc,
             bytes: Vec::new(),
             fast_table: Vec::new(),
             default_table: Vec::new(),
         };
-        let storage = Erased::new(alloc);
-        { let alloc = storage.handle();
-            dict.bytes.try_reserve_exact(slice.len(), alloc)?;
-            dict.bytes.try_extend_from_slice(slice, alloc)?;
-            dict.fast_table.try_resize(LZ77_FAST_HASH_SIZE, 0, alloc)?;
-            dict.default_table.try_resize(LZ77_DEF_BUCKETS, 0, alloc)?;
-        }
+        dict.bytes.extend_from_slice(slice);
+        dict.fast_table.resize(LZ77_FAST_HASH_SIZE, 0);
+        dict.default_table.resize(LZ77_DEF_BUCKETS, 0);
         let Ok(fast) = dict.fast_table.as_mut_slice().try_into() else {
             return Err(ZstdError::CorruptSequences);
         };
