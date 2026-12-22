@@ -16,7 +16,7 @@
 
 use blaze_cli_spec::blaze_app::BLAZE_APP;
 use blaze_codemod::{
-    RuleKind, StringMatch, apply_rule_to_file_in, format_plan_json_into,
+    RuleKind, StringMatch, apply_rule_to_file, format_plan_json_into,
     format_plan_text_into, validate_rule,
 };
 use blaze_own::cap::String as CapString;
@@ -41,8 +41,8 @@ const MAX_FILES: usize = 8192;
 /// Maximum size of a single `.rs` source file processed by `blaze codemod` (16 MiB).
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
-/// Bound tokenization, expanded replacements and previews together. A single long
-/// source line can otherwise be repeated once for every match on that line.
+/// Bound rendered previews. A single long source line can otherwise be repeated
+/// once for every match on that line.
 const MAX_PLAN_BYTES: usize = 512 << 20;
 
 /// Bounded directory walk limits (Rule 18).
@@ -107,7 +107,7 @@ pub(crate) fn command(
     let json = parsed.flag("json");
 
     // Validate pattern / path / `add_use` upfront before touching the filesystem.
-    validate_rule(&rule, add_use, frame_alloc).map_err(|err| {
+    validate_rule(&rule, add_use).map_err(|err| {
         CliError::UsageText(crate::format_usage_text(&format_args!(
             "`blaze codemod`: {err}"
         )))
@@ -167,7 +167,7 @@ pub(crate) fn command(
                 "`blaze codemod`: invalid UTF-8 in `{display}`: {err}"
             )))
         })?;
-        let plan = apply_rule_to_file_in(display, src, &rule, add_use, planning.alloc())
+        let plan = apply_rule_to_file(display, src, &rule, add_use)
             .map_err(|err| CliError::UsageText(crate::format_usage_text(&format_args!(
                 "`blaze codemod`: {err} in `{display}`"
             ))))?;

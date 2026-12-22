@@ -937,7 +937,6 @@ name = "blaze-codemod"
 version = "0.0.0"
 dependencies = [
  "blaze-lex",
- "blaze-own",
 ]
 
 [[package]]
