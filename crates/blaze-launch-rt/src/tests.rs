@@ -482,7 +482,7 @@ fn a_walk_of_a_threads_own_stack_reaches_its_end_and_finds_no_frame_in_an_area_i
     let walked = std::thread::spawn(move || {
         let alloc = blaze_own::testing::heap().alloc();
         let mut frames = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        let complete = { crate::table::walk(&area, &mut frames.get_mut().0) };
+        let complete = { crate::table::walk(&area, &mut frames.get_mut().0, alloc) };
         (complete, frames.as_slice().len())
     });
     assert_eq!(walked.join().expect("walked"), (true, 0));

@@ -1094,7 +1094,7 @@ use super::*;
 
         let image = {
             let mut regions = cap::Vec::new();
-            regions.extend_from_iter(rows);
+            regions.extend(rows);
             guard(Image {
                 platform,
                 regions,
@@ -1115,7 +1115,7 @@ use super::*;
             }, alloc)
         };
         let mut bnl2_file = guard(cap::Vec::new(), alloc);
-        ({ write_bnl2(&image.get().0, IDENT, &mut bnl2_file.get_mut().0) }).expect("write synthetic BNL2");
+        ({ write_bnl2(&image.get().0, IDENT, &mut bnl2_file.get_mut().0, alloc) }).expect("write synthetic BNL2");
 
         let target = host_target_triple();
         let archive_name = if cfg!(target_os = "macos") {

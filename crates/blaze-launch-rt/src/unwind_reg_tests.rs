@@ -314,7 +314,7 @@ mod placed {
             record.unwind.push(Row { start: 8, len: 4, landing: LANDING, action: Action::Cleanup });
             record.unwind.push(Row { start: 36, len: 4, landing: 0, action: Action::Continue });
 
-            let mut eh = crate::guarded::guard(Vec::with_capacity(1024), alloc);
+            let mut eh = crate::guarded::guard(Vec::<u8>::with_capacity(1024), alloc);
             let eh_at = crate::wide(eh.as_slice().as_ptr().expose_provenance());
             let routine: unsafe extern "C" fn(c_int, c_int, u64, *mut c_void, *mut c_void) -> c_int = personality;
             // SAFETY: the typed binding coerces the routine to a thin C function pointer.

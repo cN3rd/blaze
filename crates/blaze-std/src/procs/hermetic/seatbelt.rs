@@ -119,10 +119,10 @@ impl Confiner for Seatbelt {
         // No `--`: the working start was `sandbox-exec -p <profile> <program> <args>`, and the
         // program is an absolute path (the plan checks it), never read as an option.
         for arg in ["-p", text, path] {
-            ({ args.try_push(arg) }).map_err(|_| Fault::OutOfMemory)?;
+            args.try_push(arg, ()).map_err(|_| Fault::OutOfMemory)?;
         }
         for arg in spec.args() {
-            ({ args.try_push(arg) }).map_err(|_| Fault::OutOfMemory)?;
+            args.try_push(arg, ()).map_err(|_| Fault::OutOfMemory)?;
         }
         spawner.start(cx, &run_spec(SANDBOX_EXEC, &args, start, streams)).map_err(Fault::Run)
     }

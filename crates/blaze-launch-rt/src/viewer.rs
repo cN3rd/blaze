@@ -1220,7 +1220,8 @@ pub fn host_topology_json(out: &mut CapString, alloc: Alloc<'_>) {
         crate::guarded::write_fmt(out, format_args!(
             r#"{{"arch":"aarch64","os":"macos","brand":"{}","ncpu":{ncpu},"p_cores":{p_cores},"e_cores":{e_cores},"numa_nodes":1,"l1d_bytes":{l1d},"l2_bytes":{l2},"mem_bytes":{mem}}}"#,
             escape_json(&brand),
-        ));
+        ),
+        alloc);
     }
     #[cfg(not(target_os = "macos"))]
     {

@@ -140,8 +140,8 @@ fn run(old: bool) -> [u64; 4] {
         inner_rec.unwind.push(Row { start: CALL, len: 4, landing: 0, action: Action::Continue });
 
         // Fixed capacity: the entries' addresses are absolute, so their bytes never move.
-        let mut outer_eh = crate::guarded::guard(Vec::with_capacity(1024), alloc);
-        let mut inner_eh = crate::guarded::guard(Vec::with_capacity(1024), alloc);
+        let mut outer_eh = crate::guarded::guard(Vec::<u8>::with_capacity(1024), alloc);
+        let mut inner_eh = crate::guarded::guard(Vec::<u8>::with_capacity(1024), alloc);
         let (outer_eh_at, inner_eh_at) = (crate::wide(outer_eh.as_slice().as_ptr().expose_provenance()), crate::wide(inner_eh.as_slice().as_ptr().expose_provenance()));
         let routine: unsafe extern "C" fn(c_int, c_int, u64, *mut c_void, *mut c_void) -> c_int = personality;
         // SAFETY: the typed binding coerces the routine to a thin C function pointer.

@@ -8188,7 +8188,7 @@ mod boot_image_native_tests {
         let ident = core::str::from_utf8(&hex_bytes).expect("hex utf8");
         let img = { guard(build_native_image(word_count, inits_count, alloc), alloc) };
         let mut bytes = guard(cap::Vec::new(), alloc);
-        write_native_lib(&img.get().0, ident, &mut bytes.get_mut().0).unwrap_or_else(|e| panic!("native lib write failed: {e:?}"));
+        write_native_lib(&img.get().0, ident, &mut bytes.get_mut().0, alloc).unwrap_or_else(|e| panic!("native lib write failed: {e:?}"));
         let mut path_buf = [0u8; PATH_MOST];
         let len = native_lib::record_path(folder.as_os_str().as_encoded_bytes(), record, &mut path_buf).expect("record path");
         let path = std::path::PathBuf::from(core::str::from_utf8(&path_buf[..len]).expect("path utf8"));
