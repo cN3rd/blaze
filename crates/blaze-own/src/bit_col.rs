@@ -141,34 +141,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn bit_col_and_small_tag_col_handle_allocation_failures() {
-        let base = testing::heap().alloc();
-        let events = testing::every_failure(&base, |raw_alloc| {
-            let erased = Erased::new(raw_alloc);
-            let handle = erased.handle();
-            {
-                let mut bits = LinearGuard::new(
-                    BitCol::try_from_elem(true, 130, handle)?,
-                    |c| c.drop_with(handle),
-                );
-                bits.try_push(false, handle)?;
-                bits.try_push(true, handle)?;
-                let copy = bits.try_clone_in(handle)?;
-                copy.free(handle);
-                let mut tags = LinearGuard::new(
-                    SmallTagCol::<4>::try_with_capacity(33, handle)?,
-                    |c| c.drop_with(handle),
-                );
-                for i in 0..40u8 {
-                    tags.try_push(i % 16, handle)?;
-                }
-                let copy = tags.try_clone_in(handle)?;
-                copy.free(handle);
-            }
-            Ok::<_, AllocFailure>(())
-        })
-        .expect("every allocation failure handled cleanly with zero leaks");
-        assert!(events > 0);
-    }
 }

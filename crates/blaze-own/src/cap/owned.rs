@@ -293,30 +293,26 @@ where
     }
 }
 
-impl<T, I: LenIdx, A: OwnerAlloc> Borrow<[T]> for Owner<VecIdx<T, I>, A> {
+impl<T, A: OwnerAlloc> Borrow<[T]> for Owner<Vec<T>, A> {
     fn borrow(&self) -> &[T] {
         self.as_slice()
     }
 }
 
-impl<T, I: LenIdx, A: OwnerAlloc> Owner<VecIdx<T, I>, A> {
+impl<T, A: OwnerAlloc> Owner<Vec<T>, A> {
     pub fn new_in(alloc: A) -> Self {
-        // SAFETY: empty storage has no allocator provenance yet.
-        unsafe { Self::from_parts(VecIdx::new(), alloc) }
+        // SAFETY: a std vector is on the global heap; the handle is kept for teardown only.
+        unsafe { Self::from_parts(Vec::new(), alloc) }
     }
 
     pub fn with_capacity_in(capacity: usize, provider: A) -> Self {
-        { let alloc = provider.handle();
-            // SAFETY: the retained handle supplied this allocation.
-            unsafe { Self::from_parts(VecIdx::with_capacity(capacity, alloc), provider) }
-        }
+        // SAFETY: a std vector is on the global heap; the handle is kept for teardown only.
+        unsafe { Self::from_parts(Vec::with_capacity(capacity), provider) }
     }
 
     pub fn from_slice_in(items: &[T], provider: A) -> Self where T: Clone {
-        { let alloc = provider.handle();
-            // SAFETY: the retained handle supplied this allocation.
-            unsafe { Self::from_parts(VecIdx::from_slice(items, alloc), provider) }
-        }
+        // SAFETY: a std vector is on the global heap; the handle is kept for teardown only.
+        unsafe { Self::from_parts(items.to_vec(), provider) }
     }
 
     pub fn as_slice(&self) -> &[T] {
@@ -327,42 +323,42 @@ impl<T, I: LenIdx, A: OwnerAlloc> Owner<VecIdx<T, I>, A> {
         self.value.as_mut_slice()
     }
 
-    pub fn clone_into_in<'a>(&self, alloc: Alloc<'a>) -> Owned<'a, VecIdx<T, I>> where T: Clone {
-        Owned::<VecIdx<T, I>>::from_slice_in(self.as_slice(), alloc)
+    pub fn clone_into_in<'a>(&self, alloc: Alloc<'a>) -> Owned<'a, Vec<T>> where T: Clone {
+        Owned::<Vec<T>>::from_slice_in(self.as_slice(), alloc)
     }
 
     pub fn push_in(&mut self, value: T) {
-        { let alloc = self.alloc.handle(); self.value.push(value, alloc); }
+        self.value.push(value);
     }
 
     pub fn reserve_in(&mut self, additional: usize) {
-        { let alloc = self.alloc.handle(); self.value.reserve(additional, alloc); }
+        self.value.reserve(additional);
     }
 
     pub fn extend_from_slice_in(&mut self, items: &[T]) where T: Clone {
-        { let alloc = self.alloc.handle(); self.value.extend_from_slice(items, alloc); }
+        self.value.extend_from_slice(items);
     }
 
     pub fn extend_in(&mut self, items: impl IntoIterator<Item = T>) {
-        { let alloc = self.alloc.handle(); self.value.extend_from_iter(items, alloc); }
+        self.value.extend(items);
     }
 
     pub fn insert_shift_in(&mut self, index: usize, value: T) {
-        { let alloc = self.alloc.handle(); self.value.insert_shift(index, value, alloc); }
+        self.value.insert(index, value);
     }
 
     pub fn resize_in(&mut self, len: usize, value: T) where T: Clone {
-        { let alloc = self.alloc.handle(); self.value.resize(len, value, alloc); }
+        self.value.resize(len, value);
     }
 }
 
-impl<T, I: LenIdx, A: OwnerAlloc> Extend<T> for Owner<VecIdx<T, I>, A> {
+impl<T, A: OwnerAlloc> Extend<T> for Owner<Vec<T>, A> {
     fn extend<It: IntoIterator<Item = T>>(&mut self, iter: It) {
         self.extend_in(iter);
     }
 }
 
-impl<T: Clone, I: LenIdx, A: OwnerAlloc> Clone for Owner<VecIdx<T, I>, A> {
+impl<T: Clone, A: OwnerAlloc> Clone for Owner<Vec<T>, A> {
     fn clone(&self) -> Self {
         Self::from_slice_in(self.as_slice(), self.alloc)
     }
@@ -414,21 +410,19 @@ impl<C: CloneColumns, A: OwnerAlloc> Clone for Owner<Soa<C>, A> {
     }
 }
 
-impl<I: LenIdx, A: OwnerAlloc> Owner<StringIdx<I>, A> {
+impl<A: OwnerAlloc> Owner<String, A> {
     pub fn new_in(alloc: A) -> Self {
-        // SAFETY: empty storage has no allocator provenance yet.
-        unsafe { Self::from_parts(StringIdx::new(), alloc) }
+        // SAFETY: a std string is on the global heap; the handle is kept for teardown only.
+        unsafe { Self::from_parts(String::new(), alloc) }
     }
 
     pub fn from_str_in(text: &str, provider: A) -> Self {
-        { let alloc = provider.handle();
-            // SAFETY: the retained handle supplied this allocation.
-            unsafe { Self::from_parts(StringIdx::from_str(text, alloc), provider) }
-        }
+        // SAFETY: a std string is on the global heap; the handle is kept for teardown only.
+        unsafe { Self::from_parts(String::from(text), provider) }
     }
 
     pub fn push_str_in(&mut self, text: &str) {
-        { let alloc = self.alloc.handle(); self.value.push_str(text, alloc); }
+        self.value.push_str(text);
     }
 
     pub fn as_str(&self) -> &str {
@@ -436,7 +430,7 @@ impl<I: LenIdx, A: OwnerAlloc> Owner<StringIdx<I>, A> {
     }
 }
 
-impl<I: LenIdx, A: OwnerAlloc> Clone for Owner<StringIdx<I>, A> {
+impl<A: OwnerAlloc> Clone for Owner<String, A> {
     fn clone(&self) -> Self {
         Self::from_str_in(self, self.alloc)
     }

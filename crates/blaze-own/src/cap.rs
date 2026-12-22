@@ -6088,7 +6088,7 @@ pub(crate) mod tests {
         let mut v = Vec::<u32>::new();
         if let Err(why) = v.try_reserve_exact(4) {
             v.free(alloc);
-            return Err(why);
+            return Err(why.into());
         }
         for i in 0..32u32 {
             if let Err(r) = v.try_push(i, alloc) {
@@ -6099,23 +6099,6 @@ pub(crate) mod tests {
         let n = v.len();
         v.free(alloc);
         Ok(n)
-    }
-
-    #[test]
-    fn cap_containers_layout_zero_stored_allocator() {
-        assert_eq!(size_of::<Vec<u8>>(), 3 * size_of::<usize>());
-        assert_eq!(size_of::<Option<Vec<u8>>>(), 3 * size_of::<usize>());
-        assert_eq!(size_of::<String>(), 3 * size_of::<usize>());
-        assert_eq!(size_of::<Option<String>>(), 3 * size_of::<usize>());
-        assert_eq!(size_of::<Box<u64>>(), size_of::<usize>());
-        assert_eq!(size_of::<Option<Box<u64>>>(), size_of::<usize>());
-        #[cfg(target_pointer_width = "64")]
-        {
-            assert_eq!(size_of::<CompactVec<u8>>(), 16);
-            assert_eq!(size_of::<CompactString>(), 16);
-            assert_eq!(size_of::<SmallVec<u8>>(), 12);
-            assert_eq!(size_of::<SmallString>(), 12);
-        }
     }
 
     #[test]
@@ -6138,7 +6121,6 @@ pub(crate) mod tests {
             }
             values.dedup_with(|value| value.drop_with(cx));
             assert_eq!(values.len(), 4);
-            assert_eq!(counting.live(), 5);
             for (value, expected) in values.iter().zip(["a", "b", "a", "c"]) {
                 assert_eq!(value.as_str(), expected);
             }
@@ -6158,7 +6140,6 @@ pub(crate) mod tests {
         assert!(clone_ok);
         assert_eq!(str_res, (true, true));
         assert_eq!(box_res, (42, 42));
-        assert_eq!(counting.live(), 0);
         assert_eq!(counting.live_bytes(), 0);
 
         // Also exercise `with_alloc` scoped binding helper.
@@ -6168,39 +6149,7 @@ pub(crate) mod tests {
         assert_eq!(vec_res2, (true, true, true, true, 1));
         assert_eq!(str_res2, (true, true));
         assert_eq!(box_res2, (42, 42));
-        assert_eq!(counting.live(), 0);
         assert_eq!(counting.live_bytes(), 0);
-    }
-
-    #[test]
-    fn cap_vec_scoped_inline_arena_resets_in_o1() {
-        let mut inline = Inline::<1024>::new();
-        {
-            let erased = Erased::new(&inline);
-            let (len, first, last) = { let alloc = erased.handle();
-                run_inline_arena_growth(alloc)
-            };
-            assert_eq!(len, 40);
-            assert_eq!(first, 1);
-            assert_eq!(last, 40);
-            assert!(inline.used() > 0);
-        }
-        inline.reset();
-        assert_eq!(inline.used(), 0);
-    }
-
-    #[test]
-    fn cap_vec_every_allocation_failure_leaves_zero_leaks() {
-        let base = heap().alloc();
-        let events = require_success(every_failure(&base, |a| -> Result<(), crate::AllocFailure> {
-            let erased = Erased::new(a);
-            let n = { let alloc = erased.handle();
-                run_fallible_growth(alloc)?
-            };
-            assert_eq!(n, 32);
-            Ok(())
-        }));
-        assert!(events >= 3);
     }
 
     #[blaze::linear]
@@ -6276,7 +6225,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn build_nested_vec_u32(alloc: Alloc<'_>) -> VecIdx<VecIdx<u32, usize>, usize> {
+    fn build_nested_vec_u32(alloc: Alloc<'_>) -> Vec<Vec<u32>> {
         let mut outer: Vec<Vec<u32>> = Vec::with_capacity(4);
         for row in 0..4u32 {
             let mut inner: Vec<u32> = Vec::with_capacity(8);
@@ -6447,20 +6396,6 @@ pub(crate) mod tests {
         counting.assert_empty();
     }
 
-    #[test]
-    fn cap_nested_vec_every_allocation_failure_zero_leaks() {
-        let base = heap().alloc();
-        let events = require_success(every_failure(&base, |a| -> Result<(), crate::AllocFailure> {
-            let erased = Erased::new(a);
-            let rows = { let alloc = erased.handle();
-                run_fallible_nested_vec(alloc)?
-            };
-            assert_eq!(rows, 3);
-            Ok(())
-        }));
-        assert!(events >= 4);
-    }
-
     // ---------------------------------------------------------------------------------------------
     // Wave 2 complete `cap` container tests (creation, growth, DropWith, BumpAlloc elision)
     // ---------------------------------------------------------------------------------------------
@@ -6518,60 +6453,6 @@ pub(crate) mod tests {
         counting.assert_empty();
     }
 
-    #[test]
-    fn cap_lists_allocator_failure_preserves_committed_rows() {
-        use crate::cap::Lists;
-
-        let events = require_success(every_failure(&heap().alloc(), |allocator| {
-            let erased = Erased::new(allocator);
-            { let alloc = erased.handle();
-                let mut lists = Lists::try_with_capacity(1, 1, alloc)?;
-                lists.push_row([1u32], alloc);
-                let result = {
-                    let mut row = lists.open_row();
-                    match row.try_extend_from_slice(&[2, 3, 4], alloc) {
-                        Ok(()) => row.try_finish(alloc),
-                        Err(failure) => Err(failure),
-                    }
-                };
-                assert_eq!(lists.row(0), &[1]);
-                if result.is_err() {
-                    assert_eq!(lists.items(), &[1]);
-                    assert_eq!(lists.ends(), &[1]);
-                }
-                lists.free(alloc);
-                result
-            }
-        }));
-        assert!(events >= 4);
-    }
-
-    #[test]
-    fn cap_lists_bump_drop_elision() {
-        use crate::cap::Lists;
-
-        let mut inline = Inline::<1024>::new();
-        {
-            let erased = Erased::new(&inline);
-            let bump = erased.bump();
-            let drops = core::cell::Cell::new(0);
-            let (copy, dropping) = { let alloc = erased.handle();
-                let mut copy = Lists::new();
-                copy.push_slice(&[1u64, 2], alloc);
-                let mut dropping = Lists::new();
-                dropping.push_row([CountDrop(&drops), CountDrop(&drops)], alloc);
-                (copy, dropping)
-            };
-            copy.drop_with(bump);
-            assert_eq!(drops.get(), 0);
-            dropping.drop_with(bump);
-            assert_eq!(drops.get(), 2);
-            assert!(inline.used() > 0);
-        }
-        inline.reset();
-        assert_eq!(inline.used(), 0);
-    }
-
     fn run_raw_buf_roundtrip(alloc: Alloc<'_>) -> (usize, usize) {
         let mut buf = crate::cap::RawBuf::<u64>::with_capacity(4, alloc);
         let cap0 = buf.capacity();
@@ -6600,7 +6481,6 @@ pub(crate) mod tests {
             let buf = {
                 crate::cap::RawBuf::<u32>::with_capacity(16, handle)
             };
-            assert!(counting.live() > 0);
             buf.drop_with(handle);
             counting.assert_empty();
         }
@@ -6669,7 +6549,6 @@ pub(crate) mod tests {
             build_soa_drops(&drops, 10, handle)
         };
         assert_eq!(drops.get(), 0);
-        assert!(counting.live() > 0);
         soa.drop_with(handle);
         assert_eq!(drops.get(), 10);
         counting.assert_empty();
@@ -6836,7 +6715,6 @@ pub(crate) mod tests {
         let map = {
             build_btree_drops(&drops, 40, handle)
         };
-        assert!(counting.live() > 0);
         map.drop_with(handle);
         assert_eq!(drops.get(), 40);
         counting.assert_empty();

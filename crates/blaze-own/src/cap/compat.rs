@@ -36,6 +36,29 @@ unsafe impl<T, C> MayDangleDropWith<C> for Vec<T> {}
 // SAFETY: as for `Vec<T>`; a string holds no borrowed payload.
 unsafe impl<C> MayDangleDropWith<C> for String {}
 
+/// Tears down what is left of `items` with `teardown` if a teardown unwinds, as the arena
+/// vector's guard did: every element reaches `teardown` once.
+struct Resume<'v, T, F: FnMut(T)> {
+    items: &'v mut Vec<T>,
+    teardown: &'v mut F,
+}
+
+impl<T, F: FnMut(T)> Drop for Resume<'_, T, F> {
+    fn drop(&mut self) {
+        while let Some(value) = self.items.pop() {
+            (self.teardown)(value);
+        }
+    }
+}
+
+fn tear_down<T>(mut items: Vec<T>, mut teardown: impl FnMut(T)) {
+    // Last to first, as the arena vector tore down; the guard resumes only if one unwinds.
+    let guard = Resume { items: &mut items, teardown: &mut teardown };
+    while let Some(value) = guard.items.pop() {
+        (guard.teardown)(value);
+    }
+}
+
 /// The arena vector's methods std's `Vec` lacks (see the module).
 pub trait VecCompat<T> {
     fn try_push<C>(&mut self, value: T, alloc: C) -> Result<(), Refused<T>>;
@@ -109,25 +132,21 @@ impl<T> VecCompat<T> for Vec<T> {
     fn drop_in_bump(self) {}
 
     fn drop_with_fn<C, F: FnMut(T)>(self, _: C, teardown: F) {
-        self.into_iter().for_each(teardown);
+        tear_down(self, teardown);
     }
 
     fn drop_with_each<A, C: Copy>(self, _: A, elem_cx: C)
     where
         T: DropWith<C>,
     {
-        for value in self {
-            value.drop_with(elem_cx);
-        }
+        tear_down(self, |value| value.drop_with(elem_cx));
     }
 
     fn drop_with_alloc_elems<C: Copy>(self, alloc: C)
     where
         T: DropWith<C>,
     {
-        for value in self {
-            value.drop_with(alloc);
-        }
+        tear_down(self, |value| value.drop_with(alloc));
     }
 
     fn get_mut_at(&mut self, index: usize) -> Option<&mut T> {
