@@ -204,16 +204,16 @@ impl<'a> PlainReport<'a> {
     fn check_patches(&self, patches: &mut Vec<(usize, CheckedFix<'a>)>, alloc: Alloc<'_>) -> Result<CheckedPlain<'a>, PlainError> {
         let mut order = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
         if let Some((edit, reason)) = self.plain.fix {
-            order.push((None, edit, reason), alloc);
+            order.push((None, edit, reason));
         }
         for (i, patch) in self.patches.iter().enumerate() {
             let edit = Edit { start: patch.start, end: patch.end, insert: patch.with };
-            order.push((Some(i), edit, patch.reason), alloc);
+            order.push((Some(i), edit, patch.reason));
         }
         // Insertions sort before replacements sharing their start.
         order.sort_unstable_by_key(|(_, edit, _)| (edit.start, edit.end));
         let checked = check_edits(&self.plain, order.iter().copied(), |i, edit| {
-            patches.push((i, edit), alloc);
+            patches.push((i, edit));
         })?;
         patches.sort_unstable_by_key(|(i, _)| *i);
         Ok(checked)

@@ -23,6 +23,7 @@
 
 #![expect(unsafe_code, reason = "C ABI entry points and guarded process state for the child")]
 
+use blaze_own::cap::VecCompat;
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicBool, Ordering};
 use core::ffi::{CStr, c_char, c_int, c_long, c_uint, c_void};
@@ -499,10 +500,10 @@ fn build_argv(layer: &mut Layer, alloc: Alloc<'_>) -> Result<(), ChildFault> {
     }
     let mut count: c_int = 0;
     for word in words.split_inclusive_mut(|b| *b == 0) {
-        layer.buffers.0.argv.push(word.as_mut_ptr().cast::<c_char>().cast_const(), alloc);
+        layer.buffers.0.argv.push(word.as_mut_ptr().cast::<c_char>().cast_const());
         count = count.checked_add(1).ok_or(ChildFault::Unanswerable { name: "argc" })?;
     }
-    layer.buffers.0.argv.push(core::ptr::null(), alloc);
+    layer.buffers.0.argv.push(core::ptr::null());
     // SAFETY: install holds the gate and publishes only complete arrays.
     unsafe {
         *LAYER.argv.get() = layer.buffers.0.argv.as_mut_ptr();
@@ -531,10 +532,10 @@ fn build_environ(layer: &mut Layer) {
                 layer.transport.get().fault(ChildFault::AnswerMissing { what: "environ terminator" });
             }
             for word in words.split_inclusive_mut(|b| *b == 0) {
-                layer.buffers.0.environ.push(word.as_mut_ptr().cast::<c_char>().cast_const(), alloc);
+                layer.buffers.0.environ.push(word.as_mut_ptr().cast::<c_char>().cast_const());
             }
         }
-        layer.buffers.0.environ.push(core::ptr::null(), alloc);
+        layer.buffers.0.environ.push(core::ptr::null());
     }
     // SAFETY: published under the gate after rebuilding every pointer.
     unsafe { *LAYER.environ.get() = layer.buffers.0.environ.as_mut_ptr() };
@@ -1097,7 +1098,7 @@ unsafe fn write_many(layer: &mut Layer, fd: Fd, iov: *const IoVec, count: c_int,
                 if one.len != 0 {
                     // SAFETY: as for one record above.
                     let bytes = unsafe { core::slice::from_raw_parts(one.base.cast::<u8>(), one.len) };
-                    layer.buffers.0.gather.extend_from_slice(bytes, alloc);
+                    layer.buffers.0.gather.extend_from_slice(bytes);
                 }
             }
         }
@@ -1681,10 +1682,10 @@ unsafe fn write_dirent(os: Os, to: *mut u8, name_bytes: usize, entry: DirEnt<'_>
 
 fn entry_buffer(dirents: &mut Vec<Vec<u64>>, fd: usize, alloc: Alloc<'_>) -> *mut u8 {
     while dirents.len() <= fd {
-        dirents.push(Vec::new(), alloc);
+        dirents.push(Vec::new());
     }
     let slot = &mut dirents[fd];
-    slot.resize(131, 0, alloc);
+    slot.resize(131, 0);
     slot.as_mut_ptr().cast()
 }
 
@@ -1753,7 +1754,8 @@ pub(crate) type Mode = c_uint;
 
 #[cfg(test)]
 mod layout_tests {
-    use super::*;
+    use blaze_own::cap::VecCompat;
+use super::*;
 
     #[test]
     fn stat_extent_and_signed_size() {
@@ -1985,7 +1987,7 @@ unsafe extern "C" fn copyfile_state_alloc() -> *mut c_void {
             }
             None => {
                 let index = buffers.copies.len();
-                buffers.copies.push(Some(0), alloc);
+                buffers.copies.push(Some(0));
                 index
             }
         };
@@ -2001,7 +2003,7 @@ unsafe extern "C" fn copyfile_state_free(state: *mut c_void) -> c_int {
         let buffers = &mut layer.buffers.0;
         let result = copy_slot(&buffers.copies, state).map(|index| {
             buffers.copies[index] = None;
-            buffers.free_copies.push(index, alloc);
+            buffers.free_copies.push(index);
             0
         });
         answer(result, layer)
@@ -2053,7 +2055,7 @@ unsafe extern "C" fn fcopyfile(from: c_int, to: c_int, state: *mut c_void, _: c_
             Err(errno) => return answer(Err(errno), layer),
         };
         layer.buffers.0.gather.clear();
-        { let alloc = layer.buffers.1; layer.buffers.0.gather.resize(len, 0, alloc); }
+        { let alloc = layer.buffers.1; layer.buffers.0.gather.resize(len, 0); }
         let read = layer.sys.read(Fd(from), &mut layer.buffers.0.gather, Some(0));
         let ret = match read {
             Ok(n) => {
@@ -2126,10 +2128,10 @@ unsafe fn change_env(name: *const c_char, value: Option<*const c_char>, overwrit
         buffers.envp.clear();
         {
             // SAFETY: C string inputs remain valid until the mutation below.
-            buffers.words.extend_from_slice(unsafe { bytes(name) }, alloc);
+            buffers.words.extend_from_slice(unsafe { bytes(name) });
             if let Some(p) = value {
                 // SAFETY: the old environment is still live and unmodified.
-                buffers.envp.extend_from_slice(unsafe { bytes(p) }, alloc);
+                buffers.envp.extend_from_slice(unsafe { bytes(p) });
             }
         }
         if !overwrite && layer.sys.env_needs_host_check(&buffers.words) {
@@ -2702,8 +2704,8 @@ unsafe fn join(list: *const *const c_char, skip: usize, into: &mut Vec<u8>, allo
         }
         if at >= skip {
             // SAFETY: a C string.
-            into.extend_from_slice(unsafe { bytes(one) }, alloc);
-            into.push(0, alloc);
+            into.extend_from_slice(unsafe { bytes(one) });
+            into.push(0);
         }
         at += 1;
     }

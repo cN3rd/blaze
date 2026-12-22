@@ -33,6 +33,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_comptime::{
     Answer, Call, ClockKind, FileKind, Guest, GuestEffect, GuestError, GuestEvent, GuestOpts, Nanos, Stream, SysError, Want,
     WireLimits, Words,
@@ -339,7 +340,7 @@ impl Files {
 
     fn index(&mut self, i: usize, alloc: Alloc<'_>) {
         let bucket = self.bucket(&self.slots[i].path);
-        self.buckets[bucket].push(i, alloc);
+        self.buckets[bucket].push(i);
     }
 
     fn rebuild(&mut self, alloc: Alloc<'_>) {
@@ -347,7 +348,7 @@ impl Files {
             bucket.clear();
         }
         while self.buckets.len() < self.slots.len().next_power_of_two() {
-            self.buckets.push(Vec::new(), alloc);
+            self.buckets.push(Vec::new());
         }
         for i in 0..self.slots.len() {
             if !self.slots[i].path.is_empty() {
@@ -376,7 +377,7 @@ impl Files {
         let file = &mut self.slots[i];
         let len = file.bytes.len();
         file.bytes.clear_and_free(alloc);
-        self.free.push(i, alloc);
+        self.free.push(i);
         byte_count(len)
     }
 }
@@ -393,8 +394,8 @@ fn relocate(path: &mut Vec<u8>, from: &[u8], to: Option<&[u8]>, alloc: Alloc<'_>
         return;
     }
     if let Some(to) = to {
-        let mut target = Vec::from_slice(to, alloc);
-        target.extend_from_slice(rest, alloc);
+        let mut target = <[_]>::to_vec(to);
+        target.extend_from_slice(rest);
         replace_linear(path, target).drop_with(alloc);
     } else {
         path.clear();
@@ -420,10 +421,10 @@ struct Var {
 impl Var {
     fn assign(&mut self, name: &[u8], value: &[u8], set: bool, alloc: Alloc<'_>) {
         self.text.clear();
-        self.text.extend_from_slice(name, alloc);
-        self.text.push(b'=', alloc);
-        self.text.extend_from_slice(value, alloc);
-        self.text.push(0, alloc);
+        self.text.extend_from_slice(name);
+        self.text.push(b'=');
+        self.text.extend_from_slice(value);
+        self.text.push(0);
         self.name_len = name.len();
         self.set = set;
     }
@@ -584,7 +585,7 @@ impl Buffers {
     // Stable indices back Ret::Env. A digest selects the chain, full bytes decide equality.
     fn insert_var(&mut self, #[blaze::consumes] mut var: Var, alloc: Alloc<'_>) {
         var.previous = self.var_heads.insert(ino_of(&var.text[..var.name_len]), self.vars.len(), alloc);
-        self.vars.push(var, alloc);
+        self.vars.push(var);
     }
     fn release((buffers, alloc): (Self, Alloc<'_>)) {
         let Self {
@@ -689,8 +690,8 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             buffers: LinearGuard::new((buffers, alloc), release),
         };
         for (at, stream) in [(0, None), (1, Some(Stream::Out)), (2, Some(Stream::Err))] {
-            sys.buffers.0.opens.push(Some(Open { desc: Desc::Std(stream), refs: 1 }), alloc);
-            sys.buffers.0.fds.push(Some(at), alloc);
+            sys.buffers.0.opens.push(Some(Open { desc: Desc::Std(stream), refs: 1 }));
+            sys.buffers.0.fds.push(Some(at));
         }
         // Even Hello can exceed a caller-supplied frame limit.
         if let Err(error) = sys.guest.call(&Call::Hello { protocol: blaze_comptime::PROTOCOL }) {
@@ -839,13 +840,13 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         if raw[0] != b'/' && !self.plant.has(SysPlant::CwdIgnored) {
             if at == consts(self.os).at_fdcwd {
                 if buffers.cwd.is_empty() { return Err(Errno::NoEnt); }
-                buffers.path.extend_from_slice(&buffers.cwd, alloc);
+                buffers.path.extend_from_slice(&buffers.cwd);
             } else {
                 let open = buffers.fds.get(Fd(at).index()?).copied().flatten().ok_or(Errno::BadF)?;
                 match buffers.opens.get(native(open)).and_then(Option::as_ref).map(|open| &open.desc) {
                     Some(Desc::DirStub { path } | Desc::Dir { path, .. }) => {
                         if path.is_empty() { return Err(Errno::NoEnt); }
-                        buffers.path.extend_from_slice(path, alloc);
+                        buffers.path.extend_from_slice(path);
                     }
                     Some(Desc::Std(_) | Desc::Null { .. } | Desc::File { .. }
                         | Desc::PipeRead { .. } | Desc::PipeWrite { .. }) => return Err(Errno::NotDir),
@@ -853,8 +854,8 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 }
             }
         }
-        buffers.path.push(b'/', alloc);
-        buffers.path.extend_from_slice(raw, alloc);
+        buffers.path.push(b'/');
+        buffers.path.extend_from_slice(raw);
         // Resolve lexically: `.` dropped, `..` takes back a segment and stops at `/`.
         buffers.path2.clear();
         for segment in buffers.path[..].split(|b| *b == b'/') {
@@ -866,13 +867,13 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 }
                 _ if segment.contains(&0) => return Err(Errno::Inval),
                 _ => {
-                    buffers.path2.push(b'/', alloc);
-                    buffers.path2.extend_from_slice(segment, alloc);
+                    buffers.path2.push(b'/');
+                    buffers.path2.extend_from_slice(segment);
                 }
             }
         }
         if buffers.path2.is_empty() {
-            buffers.path2.push(b'/', alloc);
+            buffers.path2.push(b'/');
         }
         swap_linear(&mut buffers.path, &mut buffers.path2);
         if buffers.path.len() > native(self.limits.most_path) {
@@ -890,34 +891,34 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         Ok(match answer {
             Answer::Hello { protocol } => Got::Hello(protocol),
             Answer::File { bytes } => {
-                scratch.extend_from_slice(bytes, alloc);
+                scratch.extend_from_slice(bytes);
                 Got::File
             }
             Answer::Stat { kind, len } => Got::Stat { kind, len },
             Answer::Listing { names } => {
-                scratch.extend_from_slice(names.as_bytes(), alloc);
+                scratch.extend_from_slice(names.as_bytes());
                 Got::Listing
             }
             Answer::Value { value } => {
                 if let Some(value) = value {
-                    scratch.extend_from_slice(value, alloc);
+                    scratch.extend_from_slice(value);
                 }
                 Got::Value { set: value.is_some() }
             }
             Answer::Words { words } => {
-                scratch.extend_from_slice(words.as_bytes(), alloc);
+                scratch.extend_from_slice(words.as_bytes());
                 Got::Words
             }
             Answer::Clock { ns } => Got::Clock(ns),
             Answer::Random { bytes } => {
-                scratch.extend_from_slice(bytes, alloc);
+                scratch.extend_from_slice(bytes);
                 Got::Random
             }
             Answer::Done => Got::Done,
             Answer::Spawned { status, stdout, stderr } => {
                 buffers.spawned.clear();
-                buffers.spawned.extend_from_slice(stdout, alloc);
-                buffers.spawned.extend_from_slice(stderr, alloc);
+                buffers.spawned.extend_from_slice(stdout);
+                buffers.spawned.extend_from_slice(stderr);
                 self.spawned_split = stdout.len();
                 Got::Spawned { status }
             }
@@ -931,7 +932,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
     }
 
     fn path_owned(&self) -> Vec<u8> {
-        { let alloc = self.buffers.1; Vec::from_slice(&self.buffers.0.path, alloc) }
+        { let alloc = self.buffers.1; <[_]>::to_vec(&self.buffers.0.path) }
     }
 
     /// The host has confirmed the open. Only now publish truncation to every alias.
@@ -954,7 +955,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             }
             let file = File {
                 ino: ino_of(&buffers.path),
-                path: Vec::from_slice(&buffers.path, alloc),
+                path: <[_]>::to_vec(&buffers.path),
                 bytes: replace_linear(&mut buffers.scratch, Vec::new()),
                 refs: 1,
             };
@@ -964,7 +965,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                     i
                 }
                 None => {
-                    files.slots.push(file, alloc);
+                    files.slots.push(file);
                     files.slots.len() - 1
                 }
             };
@@ -1004,7 +1005,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                     && self.scratch().len() <= native(self.limits.most_path)) => {
                 let buffers = &mut self.buffers.0;
                 buffers.cwd.clear();
-                buffers.cwd.extend_from_slice(&buffers.scratch, alloc);
+                buffers.cwd.extend_from_slice(&buffers.scratch);
                 self.pending = Pending::None;
                 self.state = SysState::Ready;
                 Ok(())
@@ -1144,7 +1145,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             (Pending::Chdir, Got::Stat { kind: FileKind::Dir, .. }) => {
                 let buffers = &mut self.buffers.0;
                 buffers.cwd.clear();
-                buffers.cwd.extend_from_slice(&buffers.path, alloc);
+                buffers.cwd.extend_from_slice(&buffers.path);
                 self.finish(Ok(Ret::Int(0)))
             }
             (Pending::Chdir, Got::Stat { kind: FileKind::File, .. }) => self.finish(Err(Errno::NotDir)),
@@ -1152,7 +1153,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             (Pending::Realpath, Got::Stat { .. }) => {
                 let buffers = &mut self.buffers.0;
                 buffers.scratch.clear();
-                buffers.scratch.extend_from_slice(&buffers.path, alloc);
+                buffers.scratch.extend_from_slice(&buffers.path);
                 self.finish(Ok(Ret::Scratch))
             }
             (Pending::Getenv, Got::Value { set }) => {
@@ -1177,12 +1178,12 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                             None => entry,
                         };
                         if self.find_var(key).is_none() {
-                            merged.extend_from_slice(word, alloc);
+                            merged.extend_from_slice(word);
                         }
                     }
                     for var in self.buffers.0.vars.iter() {
                         if var.set {
-                            merged.extend_from_slice(&var.text, alloc);
+                            merged.extend_from_slice(&var.text);
                         }
                     }
                     merged
@@ -1212,7 +1213,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 let end = data_at + len;
                 if shadow.len() < end {
                     *held += byte_count(end - shadow.len());
-                    shadow.resize(end, 0, alloc);
+                    shadow.resize(end, 0);
                 }
                 shadow[data_at..end].copy_from_slice(&buffers.path2[..len]);
                 if moves {
@@ -1227,7 +1228,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 };
                 let shadow = &mut buffers.files.slots[*file].bytes;
                 self.held = self.held - byte_count(shadow.len()) + byte_count(len);
-                shadow.resize(len, 0, alloc);
+                shadow.resize(len, 0);
                 self.finish(Ok(Ret::Int(0)))
             }
             // The host refuses threads and sockets; the C caller is told what the real system
@@ -1250,7 +1251,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                     return self.finish(Err(Errno::Again));
                 };
                 let pid = FIRST_PID + index;
-                self.buffers.0.children.push(Child { pid, status, reaped: false }, alloc);
+                self.buffers.0.children.push(Child { pid, status, reaped: false });
                 self.finish(Ok(Ret::Int(i64::from(pid))))
             }
             // Cwd is part of startup. There is no caller to consume an errno here.
@@ -1288,7 +1289,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
 
     fn bind(&mut self, number: usize, open: u32) {
         while self.buffers.0.fds.len() <= number {
-            { let alloc = self.buffers.1; self.buffers.0.fds.push(None, alloc); }
+            { let alloc = self.buffers.1; self.buffers.0.fds.push(None); }
         }
         let buffers = &mut self.buffers.0;
         buffers.fds[number] = Some(open);
@@ -1317,7 +1318,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                     desc.drop_with(self.buffers.1);
                     return Err(Errno::MFile);
                 };
-                { let alloc = self.buffers.1; self.buffers.0.opens.push(Some(Open { desc, refs: 1 }), alloc); }
+                { let alloc = self.buffers.1; self.buffers.0.opens.push(Some(Open { desc, refs: 1 })); }
                 at
             }
         };
@@ -1350,7 +1351,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         open.refs -= 1;
         if open.refs == 0 {
             let open = take_option(&mut self.buffers.0.opens[at]).ok_or(Errno::BadF)?;
-            self.buffers.0.free_opens.push(slot, alloc);
+            self.buffers.0.free_opens.push(slot);
             match &open.desc {
                 Desc::File { file, .. } => {
                     self.held -= self.buffers.0.files.release(*file, alloc);
@@ -1402,7 +1403,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 let file = *file;
                 let desc = Desc::File { file, at: *offset, append: *append, access: *access };
                 self.buffers.0.files.slots[file].refs += 1;
-                self.buffers.0.opens.push(Some(Open { desc, refs: 1 }), alloc);
+                self.buffers.0.opens.push(Some(Open { desc, refs: 1 }));
                 self.bind(number, fresh);
                 return Ok(duplicate);
             }
@@ -1847,7 +1848,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                         pipe.at = 0;
                     }
                 }
-                { pipe.bytes.extend_from_slice(bytes, alloc); }
+                { pipe.bytes.extend_from_slice(bytes); }
                 self.held += count;
                 self.finish(Ok(Ret::Int(count.cast_signed())))
             }
@@ -1876,7 +1877,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 }
                 // The bytes are kept for the shadow until the host says done.
                 buffers.path2.clear();
-                buffers.path2.extend_from_slice(bytes, alloc);
+                buffers.path2.extend_from_slice(bytes);
                 let pending = Pending::WriteOut { open, len, at: data_at, moves: at.is_none() };
                 if path.is_empty() {
                     self.pending = pending;
@@ -2060,7 +2061,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             return self.finish(Err(Errno::NameTooLong));
         }
         self.buffers.0.path2.clear();
-        { let alloc = self.buffers.1; self.buffers.0.path2.extend_from_slice(name, alloc); }
+        { let alloc = self.buffers.1; self.buffers.0.path2.extend_from_slice(name); }
         self.ask(&call, Pending::Getenv)
     }
 
@@ -2225,7 +2226,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             }
             None => {
                 let Ok(index) = u32::try_from(self.buffers.0.pipes.len()) else { return Err(Errno::MFile) };
-                { let alloc = self.buffers.1; self.buffers.0.pipes.push(Pipe { bytes: Vec::new(), at: 0, writers: 1, readers: 1 }, alloc); }
+                { let alloc = self.buffers.1; self.buffers.0.pipes.push(Pipe { bytes: Vec::new(), at: 0, writers: 1, readers: 1 }); }
                 index
             }
         };
@@ -2259,7 +2260,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         };
         let fresh = Actions { dup2: Vec::new(), chdir: None };
         if index == len {
-            { let alloc = self.buffers.1; self.buffers.0.actions.push(Some(fresh), alloc); }
+            { let alloc = self.buffers.1; self.buffers.0.actions.push(Some(fresh)); }
         } else {
             replace_linear(&mut self.buffers.0.actions[index], Some(fresh)).drop_with(self.buffers.1);
         }
@@ -2280,7 +2281,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         }
         let alloc = self.buffers.1;
         let action = self.buffers.0.actions.get_mut_at(native(actions)).and_then(Option::as_mut).ok_or(Errno::Inval)?;
-        action.dup2.push((fd, to), alloc);
+        action.dup2.push((fd, to));
         Ok(())
     }
 
@@ -2304,11 +2305,11 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                     if dir.len().saturating_add(1).saturating_add(path.len()) > native(self.limits.most_path) {
                         return Err(Errno::NameTooLong);
                     }
-                    dir.push(b'/', alloc);
+                    dir.push(b'/');
                 }
-                dir.extend_from_slice(path, alloc);
+                dir.extend_from_slice(path);
             } else {
-                replace_linear(&mut action.chdir, Some(Vec::from_slice(path, alloc))).drop_with(alloc);
+                replace_linear(&mut action.chdir, Some(<[_]>::to_vec(path))).drop_with(alloc);
             }
         }
         Ok(())
@@ -2351,7 +2352,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         let dir = actions.and_then(|at| buffers.actions[native(at)].as_ref()).and_then(|action| action.chdir.as_ref());
         let cwd = if let Some(path) = dir {
             buffers.scratch.clear();
-            buffers.scratch.extend_from_slice(path, alloc);
+            buffers.scratch.extend_from_slice(path);
             let raw = self.scratch_owned();
             let res = { self.resolve_into_path(consts(self.os).at_fdcwd, &raw, alloc) };
             replace_linear(&mut self.buffers.0.scratch, raw).drop_with(alloc);
@@ -2377,13 +2378,13 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
 
     /// Replay dup2 in order. A later action can name an earlier destination.
     fn spawn_sinks(&self, act: Option<&Actions>, alloc: Alloc<'_>) -> Result<[Sink; 2], Errno> {
-        let mut fds = LinearGuard::new(Vec::from_slice(&self.buffers.0.fds, alloc), |fds| fds.drop_with(alloc));
+        let mut fds = LinearGuard::new(<[_]>::to_vec(&self.buffers.0.fds), |fds| fds.drop_with(alloc));
         if let Some(act) = act {
             for &(from, to) in act.dup2.iter() {
                 let open = fds.get(Fd(from).index()?).copied().flatten().ok_or(Errno::BadF)?;
                 let to = Fd(to).index()?;
                 if to >= fds.len() {
-                    fds.resize(to + 1, None, alloc);
+                    fds.resize(to + 1, None);
                 }
                 fds[to] = Some(open);
             }
@@ -2467,7 +2468,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                         p.at = 0;
                     }
                     self.held += byte_count(range.len());
-                    p.bytes.extend_from_slice(&buffers.spawned[range], alloc);
+                    p.bytes.extend_from_slice(&buffers.spawned[range]);
                 }
             }
         }

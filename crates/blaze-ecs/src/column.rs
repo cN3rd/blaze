@@ -8,6 +8,7 @@
 //!   for Flecs 4.2 `Sparse` components and data-bearing `(Comp, Target)` pairs (zero archetype
 //!   table moves!).
 
+use blaze_own::cap::VecCompat;
 use core::any::{Any, TypeId};
 
 use blaze_data::Value;
@@ -484,8 +485,8 @@ impl<T: 'static> TypedColumn<T> {
     }
 
     fn reserve_row(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        self.data.try_reserve(1, alloc)?;
-        self.changed_ticks.try_reserve(1, alloc)?;
+        self.data.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+        self.changed_ticks.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         if let Some(bits) = self.enabled.as_mut() {
             bits.try_reserve(1, alloc)?;
         }

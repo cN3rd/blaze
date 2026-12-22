@@ -2,6 +2,8 @@
 //! all, from the design (one loud thing, three colour places, quiet code, the enclosing scope as
 //! context, the label hung from its span); none is regenerated from the renderer.
 
+use blaze_own::cap::StringCompat;
+use std::str::FromStr;
 use super::tests::{at, must_ok};
 use super::words::{Area, say_into};
 use super::{
@@ -89,7 +91,7 @@ fn caller_owned_output_appends_the_same_frame() {
     let input = Input { findings: &[problem], sources: &[source], link: LINK_FILE, fixes: Fixes::ByHand, ids: &[] };
     let expected = draw("Cargo.toml", "", MANIFEST, problem, ansi(80));
     {
-        let mut out = blaze_own::cap::String::from_str("before\n", alloc);
+        let mut out = blaze_own::cap::String::from("before\n");
         let result = super::render(&mut out, &input, ansi(80), alloc);
         let appended = out.as_str().strip_prefix("before\n") == Some(expected.as_str());
         out.free(alloc);

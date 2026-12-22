@@ -1,6 +1,7 @@
 //! Phased Flecs 4.2 system pipeline and deterministic conflict-free parallel batch scheduler
 //! (zero `<A: Allocator>`, 100% `using alloc: Alloc<'_>` + `#[blaze::linear]`).
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{self, BTreeMap};
 use blaze_own::{Alloc, DropWith};
 

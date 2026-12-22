@@ -3,6 +3,7 @@
 //! (`opt_all` on `jit`, `eager` on `experimental_aot`, `limit` on `why.target`), invalid tags,
 //! dotted error paths, `CompileMode` `--opts` decoding, `Response` round-trips, and `blaze-tab`.
 
+use core::str::FromStr;
 use blaze_data::{Kind, Shape};
 use blaze_own::testing::FailAt;
 use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard, String, Vec, cap};
@@ -473,12 +474,12 @@ fn request_byte_limit_includes_whitespace_before_decoding() {
     let a = heap();
     let most = 1024 * 1024;
     {
-        let mut text = LinearGuard::new(cap::String::from_str(r#"{"cmd":"check"}"#, a), |s| s.drop_with(a));
+        let mut text = LinearGuard::new(cap::String::from(r#"{"cmd":"check"}"#), |s| s.drop_with(a));
         for _ in text.as_str().len()..most {
-            text.push(' ', a);
+            text.push(' ');
         }
         must_ok(decode_request_json(text.as_str(), a), "exactly 1 MiB");
-        text.push(' ', a);
+        text.push(' ');
         let input = text.as_str();
         for error in [
             must_err(decode_request_json(input, a), "request"),
@@ -926,15 +927,15 @@ fn build_spec_rejects_unknown_keys_and_illegal_combinations() {
 fn tab_decoders_bound_expansion_before_rejecting_unknown_fields() {
     let a = heap();
     {
-        let mut tab = LinearGuard::new(cap::String::from_str("{cmd:check extra:[[", a), |s| s.drop_with(a));
+        let mut tab = LinearGuard::new(cap::String::from("{cmd:check extra:[["), |s| s.drop_with(a));
         for _ in 0..1024 {
-            tab.push('x', a);
+            tab.push('x');
         }
-        tab.push_str("];", a);
+        tab.push_str("];");
         for _ in 0..65 {
-            tab.push_str(" [1]", a);
+            tab.push_str(" [1]");
         }
-        tab.push_str("]}", a);
+        tab.push_str("]}");
         for error in [
             must_err(decode_request_tab(tab.as_str(), a), "request"),
             must_err(decode_build_spec_tab(tab.as_str(), a), "build"),

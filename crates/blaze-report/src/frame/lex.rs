@@ -2,6 +2,7 @@
 //! and their neighbours (an identifier before `(` is a function, before `!` a macro), and the
 //! header of the item a finding is in (`fn main`), for the frame's context.
 
+use blaze_own::cap::VecCompat;
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use blaze_own::cap::Vec;
 use blaze_own::Alloc;
@@ -106,7 +107,7 @@ impl Highlighter for Toml {
             let Some(&byte) = tail.first() else { break };
             let start = frame_size(at);
             let run = |runs: &mut Vec<(u32, u32, Class)>, end: usize, class: Class| {
-                runs.push((start, frame_size(end), class), alloc);
+                runs.push((start, frame_size(end), class));
                 end
             };
             at = match byte {
@@ -123,19 +124,19 @@ impl Highlighter for Toml {
                 b'[' if key_side && containers.is_empty() && line_start(text, at) => {
                     // `[name]` or `[[name]]`: the brackets punctuation, the name a name.
                     header = true;
-                    classes.headers.push((frame_size(line), Some(start)), alloc);
+                    classes.headers.push((frame_size(line), Some(start)));
                     let Some(table) = tail.split(|&b| b == b'\n' || b == b'#').next() else { break };
                     let len = table.iter().rposition(|&b| b == b']').map_or(table.len(), |it| it + 1);
                     let Some(bracketed) = table.get(..len) else { break };
                     let close = at + len;
                     let open = at + bracketed.iter().take_while(|&&b| b == b'[').count();
                     let shut = close - bracketed.iter().rev().take_while(|&&b| b == b']').count();
-                    runs.push((start, frame_size(open), Class::Punct), alloc);
+                    runs.push((start, frame_size(open), Class::Punct));
                     if shut > open {
-                        runs.push((frame_size(open), frame_size(shut), Class::Type), alloc);
+                        runs.push((frame_size(open), frame_size(shut), Class::Type));
                     }
                     if close > shut {
-                        runs.push((frame_size(shut), frame_size(close), Class::Punct), alloc);
+                        runs.push((frame_size(shut), frame_size(close), Class::Punct));
                     }
                     close
                 }
@@ -149,7 +150,7 @@ impl Highlighter for Toml {
                     run(runs, at + 1, Class::Punct)
                 }
                 b'[' | b'{' => {
-                    containers.push(byte, alloc);
+                    containers.push(byte);
                     key_side = byte == b'{';
                     run(runs, at + 1, Class::Punct)
                 }
@@ -248,7 +249,7 @@ impl Highlighter for Rust {
         let mut at = 0u32;
         for token in tokenize(source, FrontmatterAllowed::Yes, Cpu::BASELINE) {
             let Some(end) = at.checked_add(token.len) else { break };
-            tokens.push((at, end, token.kind), alloc);
+            tokens.push((at, end, token.kind));
             at = end;
         }
         let next_significant = |from: usize| {
@@ -271,7 +272,7 @@ impl Highlighter for Rust {
                         attribute = None;
                     }
                 }
-                classes.runs.push((start, end, Class::Attribute), alloc);
+                classes.runs.push((start, end, Class::Attribute));
                 continue;
             }
             let class = if kind == TokenKind::Whitespace {
@@ -326,14 +327,14 @@ impl Highlighter for Rust {
                 Class::Punct
             };
             if class != Class::Plain {
-                classes.runs.push((start, end, class), alloc);
+                classes.runs.push((start, end, class));
             }
             // Save the current innermost item even for ordinary blocks. Leaving a
             // block then restores it in constant time regardless of nesting depth.
             if matches!(kind, TokenKind::OpenBrace | TokenKind::CloseBrace | TokenKind::Semi) {
                 let previous = header;
                 if kind == TokenKind::OpenBrace {
-                    stack.push(header, alloc);
+                    stack.push(header);
                     if item {
                         header = statement;
                     }
@@ -341,7 +342,7 @@ impl Highlighter for Rust {
                     header = stack.pop().flatten();
                 }
                 if previous != header {
-                    classes.headers.push((end, header), alloc);
+                    classes.headers.push((end, header));
                 }
                 statement = None;
                 item = false;

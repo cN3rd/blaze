@@ -3,6 +3,7 @@
 //! Use [`guard_in`] for a lifetime-bound owner such as a world, [`guard`] for an
 //! independent value, and [`guard_vec_linear`] for a vector of linear elements.
 
+use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write as _};
 
 use blaze_own::cap::{
@@ -401,7 +402,7 @@ impl fmt::Write for CapStringWriter<'_, '_> {
             return Err(fmt::Error);
         }
         {
-            if let Err(e) = self.out.try_push_str(s, self.alloc) {
+            if let Err(e) = Ok::<_, blaze_own::AllocFailure>(self.out.push_str(s)) {
                 self.err = Some(e);
                 return Err(fmt::Error);
             }
@@ -435,7 +436,7 @@ pub fn f64_to_f32_no_cast(v: f64) -> Option<f32> {
 fn bump_and_arena_drain_each_element_once_in_reverse() -> Result<(), AllocFailure> {
     blaze_own::testing::with_arena(|arena| {
         { let alloc = arena.alloc();
-            let items = cap::Vec::try_from_slice(&[1, 2, 3], alloc)?;
+            let items = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&[1, 2, 3]))?;
             let mut expected = [3, 2, 1].into_iter();
             arena.bump().drain(items, |item| assert_eq!(expected.next(), Some(item)));
             assert_eq!(expected.next(), None);

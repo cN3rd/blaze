@@ -23,6 +23,8 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::StringCompat;
+use core::str::FromStr;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -686,7 +688,7 @@ fn encode_result_body<A: Allocator>(
         out.push('}');
     }
     out.push('}');
-    String::from_str(out.as_str(), alloc)
+    String::from(out.as_str())
 }
 
 /// Encode a JSON-RPC 2.0 error response with `id: null` (linear-safe helper avoiding an
@@ -868,16 +870,16 @@ fn insert_str<A: Allocator + Clone>(map: &mut Map<A>, key: &str, value: &str, al
 fn encode_map_compact(map: Map<Alloc<'_>>, alloc: Alloc<'_>) -> String {
     let val = Value::Map(map);
     match to_string_in(&val, JsonWriteOptions::COMPACT, alloc) {
-        Ok(text) => String::from_str(text.as_str(), alloc),
+        Ok(text) => String::from(text.as_str()),
         // The error envelope itself failed to encode. Do not re-enter the writer.
         Err(error) => {
             let reason = match error.what {
                 blaze_json::Unwritable::Bytes => "raw bytes",
                 blaze_json::Unwritable::NonFinite(_) => "non-finite float",
             };
-            let mut reply = String::from_str(r#"{"error":{"code":-32603,"message":"cannot encode error response: "#, alloc);
-            reply.push_str(reason, alloc);
-            reply.push_str(r#""},"id":null,"jsonrpc":"2.0"}"#, alloc);
+            let mut reply = String::from(r#"{"error":{"code":-32603,"message":"cannot encode error response: "#);
+            reply.push_str(reason);
+            reply.push_str(r#""},"id":null,"jsonrpc":"2.0"}"#);
             reply
         }
     }
@@ -1101,32 +1103,32 @@ fn append_diagnostic(
     alloc: Alloc<'_>,
 ) {
     if !out.is_empty() && !out.as_str().ends_with('\n') {
-        out.push('\n', alloc);
+        out.push('\n');
     }
-    out.push_str(severity.as_str(), alloc);
+    out.push_str(severity.as_str());
     if let Some(code) = code {
-        out.push('[', alloc);
-        out.push_str(code, alloc);
-        out.push(']', alloc);
+        out.push('[');
+        out.push_str(code);
+        out.push(']');
     }
-    out.push_str(": ", alloc);
-    out.push_str(message, alloc);
+    out.push_str(": ");
+    out.push_str(message);
 }
 
 /// Format concise human-readable MCP `content[0].text` for an [`EvalResponse`].
 pub fn format_eval_summary_in(resp: &EvalResponse, alloc: Alloc<'_>) -> String {
     let mut out = String::new();
     if !resp.stdout.is_empty() {
-        out.push_str(resp.stdout.as_str(), alloc);
+        out.push_str(resp.stdout.as_str());
         if !out.as_str().ends_with('\n') {
-            out.push('\n', alloc);
+            out.push('\n');
         }
     }
     if !resp.ok {
         let mut reported = "".lines();
         if !resp.diagnostics.iter().any(|d| d.severity == DiagnosticSeverity::Error) {
             let reason = resp.stderr.as_str().trim();
-            out.push_str(if reason.is_empty() { "evaluation failed" } else { reason }, alloc);
+            out.push_str(if reason.is_empty() { "evaluation failed" } else { reason });
             // The driver also parses stderr into diagnostics in source order.
             // Walk the lines once, even for a frame full of warnings.
             reported = reason.lines();
@@ -1147,9 +1149,9 @@ pub fn format_eval_summary_in(resp: &EvalResponse, alloc: Alloc<'_>) -> String {
             }
         }
     } else if let Some(val) = &resp.value {
-        out.push_str(val.as_str(), alloc);
+        out.push_str(val.as_str());
     } else if out.is_empty() {
-        out.push_str("()", alloc);
+        out.push_str("()");
     }
     out
 }
@@ -1164,29 +1166,29 @@ pub fn format_rpc_summary_in<A: Allocator>(resp: &Response<A>, alloc: Alloc<'_>)
             if *exit_code != 0 {
                 let mut status = FixedString::<{ "failed (exit_code=-2147483648)".len() }>::new();
                 blaze_own::text::format_into(&mut status, core::format_args!("failed (exit_code={exit_code})"));
-                out.push_str(status.as_str(), alloc);
+                out.push_str(status.as_str());
                 if !diagnostics.iter().any(|d| d.severity == DiagnosticSeverity::Error) {
                     for field in [stderr, tab, stdout] {
                         if let Some(text) = field {
                             if !text.is_empty() {
-                                out.push('\n', alloc);
-                                out.push_str(text.as_str(), alloc);
+                                out.push('\n');
+                                out.push_str(text.as_str());
                             }
                         }
                     }
                 }
             } else if let Some(t) = tab {
-                out.push_str(t.as_str(), alloc);
+                out.push_str(t.as_str());
             } else if let Some(s) = stdout {
-                out.push_str(s.as_str(), alloc);
+                out.push_str(s.as_str());
             } else if let Some(art) = artifact {
-                out.push_str("built artifact: ", alloc);
-                out.push_str(art.as_str(), alloc);
+                out.push_str("built artifact: ");
+                out.push_str(art.as_str());
             } else if diagnostics.is_empty() {
                 if let Some(e) = stderr {
-                    out.push_str(e.as_str().trim(), alloc);
+                    out.push_str(e.as_str().trim());
                 } else {
-                    out.push_str("ok (exit_code=0)", alloc);
+                    out.push_str("ok (exit_code=0)");
                 }
             }
             if *exit_code == 0 && !out.is_empty() {
@@ -1195,9 +1197,9 @@ pub fn format_rpc_summary_in<A: Allocator>(resp: &Response<A>, alloc: Alloc<'_>)
             diagnostics
         }
         Response::Err { error, diagnostics } => {
-            out.push_str(error.code.as_str(), alloc);
-            out.push_str(": ", alloc);
-            out.push_str(error.message.as_str(), alloc);
+            out.push_str(error.code.as_str());
+            out.push_str(": ");
+            out.push_str(error.message.as_str());
             diagnostics
         }
     };

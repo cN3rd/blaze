@@ -9,6 +9,7 @@
 //! reads the same. With a width, the lines of the box wrap at words; a command never wraps,
 //! so it pastes whole.
 
+use std::str::FromStr;
 use blaze_data::{ToValue, Value};
 use blaze_json::{BytesAs, KeyOrder, WriteOptions};
 use blaze_own::{Alloc, cap};
@@ -325,12 +326,12 @@ pub fn json_message(report: &Report, alloc: Alloc<'_>) -> cap::String {
 // The JSON writer still produces its own allocator-bound string.
 fn json_text(value: &Value<Alloc<'_>>, alloc: Alloc<'_>) -> cap::String {
     match blaze_json::to_string_in(value, JSON, alloc) {
-        Ok(text) => cap::String::from_str(text.as_str(), alloc),
+        Ok(text) => cap::String::from(text.as_str()),
         Err(error) => {
             use blaze_text::Writes;
             let mut line = crate::frame::Buffer::new(alloc);
             line.str(r#"{"reason":"blaze-report-error","error":"#).json_str(&error.to_string()).str("}");
-            cap::String::from_str(line.as_str(), alloc)
+            cap::String::from(line.as_str())
         }
     }
 }

@@ -2,6 +2,8 @@
 //! error, an unresolved import, and the type checker's unknown name with its fix, and of their
 //! closing lines.
 
+use blaze_own::cap::StringCompat;
+use std::str::FromStr;
 use super::plain::{
     Plain, PlainClosing, View, agent_into as agent, agent_closing_into as agent_closing, json_into as json,
     json_closing_into as json_closing, view,
@@ -302,7 +304,7 @@ fn a_bad_later_patch_leaves_both_outputs_untouched() {
     let plain = Plain { text: Some("é".as_bytes()), start: 0, end: 2, ..syntax() };
     let valid = PatchRef { start: 0, end: 2, with: "e", reason: "normalize" };
     { let alloc = blaze_own::testing::heap().alloc();
-        let mut out = blaze_own::cap::String::from_str("prior\n", alloc);
+        let mut out = blaze_own::cap::String::from("prior\n");
         for (start, end) in [(1, 1), (2, 1), (0, 3)] {
             let report = PlainReport { plain, witness: &[], patches: &[valid, PatchRef { start, end, ..valid }] };
             let bad = PlainError::OutOfText { start, end, len: 2 };
@@ -320,7 +322,7 @@ fn colliding_edits_leave_both_outputs_untouched() {
     use crate::PatchRef;
 
     { let alloc = blaze_own::testing::heap().alloc();
-        let mut out = blaze_own::cap::String::from_str("prior\n", alloc);
+        let mut out = blaze_own::cap::String::from("prior\n");
         for (first_start, first_end, second_start, second_end) in [(1, 4, 3, 5), (2, 2, 2, 2), (1, 4, 2, 2)] {
             let first = PatchRef { start: first_start, end: first_end, with: "a", reason: "first" };
             let second = PatchRef { start: second_start, end: second_end, with: "b", reason: "second" };

@@ -6,6 +6,8 @@
 //! (D165). Every cap of [`Limits`] is drawn down to its smallest legal value and must refuse
 //! exactly what passes it.
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_data::{Int, Map, Value};
@@ -1113,7 +1115,7 @@ fn draw_text(tape: &Tape) -> (TestString, Measures) {
         let depth = tape.int_in(0usize..=3, "depth");
         m.depth = m.depth.max(depth);
         { let alloc = heap();
-            let mut opens = cap::Vec::with_capacity(depth, alloc);
+            let mut opens = cap::Vec::with_capacity(depth);
             opens.extend_from_iter((0..depth).map(|_| tape.coin("array")), alloc);
             for &array in opens.as_slice() {
                 text.push_str(if array { "[" } else { "{ x = " });

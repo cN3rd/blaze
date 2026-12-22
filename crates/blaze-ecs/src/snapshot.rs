@@ -14,6 +14,7 @@
 //!
 //! Zero `unsafe`, zero `<A: Allocator>`, zero ambient I/O.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{self, BTreeMap, BTreeSet};
 use blaze_own::Alloc;
 
@@ -668,7 +669,7 @@ pub(crate) fn restore_world_snapshot<'a>(
     if r.pos != bytes.len() {
         return Err(EcsError::InvalidSnapshot { reason: "trailing snapshot data" });
     }
-    let mut user_entities = guard(cap::Vec::<Entity>::try_with_capacity(names.0.len(), alloc)?, alloc);
+    let mut user_entities = guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::<Entity>::with_capacity(names.0.len())).map_err(blaze_own::AllocFailure::from)?, alloc);
     for (_, &(cid, policy, sparse, toggle)) in traits.0.iter() {
         if let Some(id) = cid {
             world.set_on_instantiate_by_id(id, policy)?;

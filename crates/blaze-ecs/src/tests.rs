@@ -1,3 +1,5 @@
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::cell::Cell;
 
 use blaze_own::cap::{self, FlatMap as CapFlatMap};
@@ -822,7 +824,7 @@ impl RefWorld {
 
     fn despawn_cascade(&mut self, root: Entity, alloc: Alloc<'_>) {
         let mut queue = cap::Vec::<Entity>::new();
-        queue.push(root, alloc);
+        queue.push(root);
         let mut head = 0usize;
         while let Some(&cur) = queue.as_slice().get(head) {
             head += 1;
@@ -839,11 +841,11 @@ impl RefWorld {
             let mut kids = cap::Vec::<Entity>::new();
             for (&e, rec) in self.entities.iter() {
                 if rec.alive && rec.parent == Some(cur) {
-                    kids.push(e, alloc);
+                    kids.push(e);
                 }
             }
             for &k in kids.as_slice() {
-                queue.push(k, alloc);
+                queue.push(k);
             }
             kids.free(alloc);
         }
@@ -854,7 +856,7 @@ impl RefWorld {
             if rec.alive {
                 if let Some(target) = rec.isa {
                     if !self.entities.get(&target).is_some_and(|t| t.alive) {
-                        dead_isa_holders.push(e, alloc);
+                        dead_isa_holders.push(e);
                     }
                 }
             }
@@ -931,7 +933,7 @@ fn run_ecs_model_body(
                         break 'outer;
                     }
                 };
-                history.push(e, alloc);
+                history.push(e);
                 assert!(matches!(ref_world.entities.try_insert(
                     e,
                     RefEntity { alive: true, pos: None, hp: None, parent: None, isa: None },
@@ -1537,7 +1539,7 @@ fn typed_queries_chunks_3_and_4_components_filters_and_aliasing_rejection() -> R
         let mut visited_guard = guard_in(cap::Vec::new(), a);
         let visited = &mut visited_guard.0;
         w.each_with_entity::<(&Pos, &Vel)>(|ent, _| {
-            visited.push(ent, a);
+            visited.push(ent);
         })?;
         assert_eq!(visited.len(), 3);
         assert!(visited.as_slice().contains(&e1));
@@ -1712,7 +1714,7 @@ fn change_ticks_set_if_changed_and_reverse_relation_indices() -> Result<(), EcsE
         let mut changed_guard = guard_in(cap::Vec::new(), a);
         let changed = &mut changed_guard.0;
         w.each_changed::<Pos>(t0, |e, _| {
-            changed.push(e, a);
+            changed.push(e);
         })?;
         assert_eq!(changed.as_slice(), &[e2], "only e2 changed after t0 (t1={t1})");
 
@@ -1963,10 +1965,10 @@ fn resolved_slot_iteration_borrows_names_and_preserves_generations() -> Result<(
         );
         let inst = &mut inst_guard.0;
         assert_eq!(inst.slots().len(), 0);
-        inst.entities.push(root, a);
+        inst.entities.push(root);
         for (key, child) in [("title", title), ("body", body)] {
-            inst.entities.push(child, a);
-            let name = blaze_own::cap::String::try_from_str(key, a)?;
+            inst.entities.push(child);
+            let name = Ok::<_, blaze_own::AllocFailure>(blaze_own::cap::String::from(key))?;
             assert_eq!(super::guarded::insert_linear_key(&mut inst.slots, name, child, a)?, None);
         }
         assert_eq!(inst.slots().len(), 2);
@@ -2613,7 +2615,7 @@ fn blaze_sim_flecs_4_2_sparse_toggle_parent_defer_dst() {
                             Ok(e)
                         });
                         match spawned {
-                            Ok(e) => ents.push(e, a),
+                            Ok(e) => ents.push(e),
                             Err(err) => {
                                 res = Err(Broke::Oracle(
                                     blaze_own::text::format(a, format_args!("spawn with Pos and Vel: {err}"))

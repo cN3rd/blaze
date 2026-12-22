@@ -1,6 +1,7 @@
 //! Declarative Flecs 4.2 queries, incremental [`CachedQuery`], wildcard & `Any` pair matching,
 //! `Parent` & `ChildOf` cascade ordering, `group_by` partitioning, and change-detection filters.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap;
 use blaze_own::{Alloc, DropWith};
 

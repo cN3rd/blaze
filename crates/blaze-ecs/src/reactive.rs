@@ -2,6 +2,7 @@
 //! DBSP-style O(log N)-per-delta incremental collection helpers (`IncrementalCount`,
 //! `IncrementalFilter`) — zero `<A: Allocator>`, `using alloc: Alloc<'_>`, `#[blaze::linear]`.
 
+use blaze_own::cap::VecCompat;
 use core::any::Any;
 use core::cell::Cell;
 use core::marker::PhantomData;
@@ -476,11 +477,11 @@ impl<'a> ReactiveGraph<'a> {
     // halfway through a write or disposal.
     fn reserve_propagation(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError> {
         let bound = self.nodes.len().checked_add(1).ok_or(EcsError::EntityCapacityExceeded)?;
-        self.push_stack.try_reserve(bound, alloc)?;
+        self.push_stack.try_reserve(bound).map_err(blaze_own::AllocFailure::from)?;
         let memos = self.pending_memos.len();
         let effects = self.pending_effects.len();
-        self.pending_memos.try_reserve(bound - memos, alloc)?;
-        self.pending_effects.try_reserve(bound - effects, alloc)?;
+        self.pending_memos.try_reserve(bound - memos).map_err(blaze_own::AllocFailure::from)?;
+        self.pending_effects.try_reserve(bound - effects).map_err(blaze_own::AllocFailure::from)?;
         Ok(())
     }
 
@@ -499,12 +500,12 @@ impl<'a> ReactiveGraph<'a> {
                     }
                     next.state.set(if direct { DirtyState::Dirty } else { DirtyState::Check });
                     if next.kind == NodeKind::Memo {
-                        self.push_stack.push(sub, alloc);
+                        self.push_stack.push(sub);
                         if !next.queued.replace(true) {
-                            self.pending_memos.push(sub, alloc);
+                            self.pending_memos.push(sub);
                         }
                     } else if next.kind == NodeKind::Effect && !next.queued.replace(true) {
-                        self.pending_effects.push(sub, alloc);
+                        self.pending_effects.push(sub);
                     }
                 }
             }
@@ -902,9 +903,9 @@ impl<K: Ord + Copy> IncrementalFilter<K> {
         let next_v = version.checked_add(1).ok_or(EcsError::EntityCapacityExceeded)?;
         if matches {
             let pos = self.matched.len();
-            self.matched.try_reserve(1, alloc)?;
+            self.matched.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             let _ = self.pos_by_key.try_insert(key, pos, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-            self.matched.push(key, alloc);
+            self.matched.push(key);
         } else {
             let Some(pos) = self.pos_by_key.remove(&key, alloc) else {
                 return Ok(false);

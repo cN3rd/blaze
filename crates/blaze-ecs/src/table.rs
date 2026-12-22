@@ -6,6 +6,7 @@
 //! Flecs 4.2 `CanToggle` bitmasks, and cached `add_edges` / `remove_edges` for O(log degree) steady-state
 //! archetype transitions.
 
+use blaze_own::cap::VecCompat;
 use core::borrow::Borrow;
 use core::cmp::Ordering;
 
@@ -28,7 +29,7 @@ pub(crate) struct ArchetypeKey(pub(crate) cap::Vec<Id>);
 
 impl ArchetypeKey {
     pub(crate) fn from_slice(ids: &[Id], alloc: Alloc<'_>) -> Result<Self, EcsError> {
-        Ok(Self(cap::Vec::try_from_slice(ids, alloc)?))
+        Ok(Self(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(ids))?))
     }
 }
 
@@ -595,7 +596,7 @@ impl<'a> Table<'a> {
 
     /// A decoded destination-only component may already have been staged at the new row.
     pub(crate) fn reserve_row(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        self.entities.try_reserve(1, alloc)?;
+        self.entities.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         let row = self.len();
         for entry in self.columns.as_mut_slice() {
             if entry.col.len() == row {

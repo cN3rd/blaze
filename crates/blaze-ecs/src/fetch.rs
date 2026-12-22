@@ -2,6 +2,7 @@
 //! filtered query builder (`TypedQuery`) — zero `<A: Allocator>`, automatic `CanToggle` disabled
 //! row skipping, `Parent` cascade, `changed_since`, and `group_by` support.
 
+use blaze_own::cap::VecCompat;
 use core::any::TypeId;
 use core::marker::PhantomData;
 use core::ops::Range;

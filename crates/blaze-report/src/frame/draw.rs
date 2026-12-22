@@ -2,6 +2,8 @@
 //! header and the span's lines), the window over long lines, the span marked on the code (or a
 //! row of `^` under it), its label hung from it, fixes, the location row and the closing corner.
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeSet, String, Vec};
 use blaze_own::Alloc;
 use blaze_text::Writes;
@@ -61,11 +63,11 @@ struct Lines {
 impl Lines {
     fn reset(&mut self, text: &[u8], alloc: Alloc<'_>) {
         self.starts.clear();
-        self.starts.push(0, alloc);
+        self.starts.push(0);
         self.len = frame_size(text.len());
         for (at, &byte) in text.iter().take(index_of(self.len)).enumerate() {
             if byte == b'\n' {
-                self.starts.push(frame_size(at + 1), alloc);
+                self.starts.push(frame_size(at + 1));
             }
         }
     }
@@ -265,22 +267,22 @@ fn group(
         for (mark, ink, label) in spans {
             let first = lines.of_byte(mark.start);
             let last = if mark.end > mark.start { lines.of_byte(mark.end - 1).max(first) } else { first };
-            marks.push(Drawn { start: mark.start, end: mark.end, first, last, ink, label }, alloc);
+            marks.push(Drawn { start: mark.start, end: mark.end, first, last, ink, label });
         }
     }
 
     // The lines shown: each span's first and last, a fix's, and the enclosing item's header.
     let mut shown: Vec<u32> = Vec::new();
     for mark in marks.iter() {
-        shown.push(mark.first, alloc);
-        shown.push(mark.last, alloc);
+        shown.push(mark.first);
+        shown.push(mark.last);
     }
     let mut fixes: Vec<(usize, u32, u32)> = Vec::new();
     for &(at, finding) in group {
         if let (Some(first), Some(last)) = (finding.fix.first(), finding.fix.last()) {
             let from = lines.of_byte(first.start);
             let to = lines.of_byte(last.end.saturating_sub(1).max(last.start));
-            fixes.push((at, from, to), alloc);
+            fixes.push((at, from, to));
         }
     }
     // Expand overlapping edit ranges only once.
@@ -298,7 +300,7 @@ fn group(
         if let Some(head) = classes.enclosing(finding.item, finding.primary.start) {
             let head = lines.of_byte(head);
             if head < line {
-                shown.push(head, alloc);
+                shown.push(head);
             }
         }
     }
@@ -310,9 +312,9 @@ fn group(
             continue;
         }
         if filled.last().is_some_and(|&previous| line - previous == 2) && !lines.blank(line - 1, text) {
-            filled.push(line - 1, alloc);
+            filled.push(line - 1);
         }
-        filled.push(line, alloc);
+        filled.push(line);
     }
     shown.free(alloc);
     let shown = filled;
@@ -342,11 +344,11 @@ fn group(
     let mut cells: Vec<Cell<'_>> = Vec::new();
     // Endpoints are shown individually. Spans strictly crossing a line have identical
     // coverage, so only the earliest (focus) and strongest (ink) matter.
-    let mut events = Vec::with_capacity(marks.len().min(256), alloc);
+    let mut events = Vec::with_capacity(marks.len().min(256));
     for (index, mark) in marks.iter().enumerate() {
-        events.push((mark.first, true, index), alloc);
+        events.push((mark.first, true, index));
         if mark.last > mark.first {
-            events.push((mark.last, false, index), alloc);
+            events.push((mark.last, false, index));
         }
     }
     events.sort_unstable();
@@ -379,20 +381,20 @@ fn group(
             if let Some(mark) = marks.get(index) {
                 strength.remove(&(mark.ink, index), alloc);
             }
-            visible.push(index, alloc);
+            visible.push(index);
             pending += 1;
         }
         if let (Some(&first), Some(&(_, strongest))) = (active.first(), strength.last()) {
-            visible.push(first, alloc);
+            visible.push(first);
             if strongest != first {
-                visible.push(strongest, alloc);
+                visible.push(strongest);
             }
         }
         while let Some(&(event_line, _, index)) = events.get(pending) {
             if event_line != line {
                 break;
             }
-            visible.push(index, alloc);
+            visible.push(index);
             if let Some(mark) = marks.get(index).filter(|mark| mark.last > line) {
                 active.insert(index, alloc);
                 strength.insert((mark.ink, index), alloc);
@@ -412,15 +414,14 @@ fn group(
                 cells.push(Cell {
                     byte: line_end, col: line_width, width: 1, show: Show::Spaces(1),
                     class: Class::Plain, diff: Diff::Same, ink: Ink::None,
-                },
-                alloc);
+                });
             }
             let begin = cells.partition_point(|cell| cell.byte <= from).saturating_sub(1);
             let end = cells.partition_point(|cell| cell.byte < to).max(begin + 1).min(cells.len());
             focus = focus.or_else(|| cells.get(begin).map(|cell| cell.byte));
             let priority = (mark.ink, index);
-            edges.push((begin, true, priority), alloc);
-            edges.push((end, false, priority), alloc);
+            edges.push((begin, true, priority));
+            edges.push((end, false, priority));
         }
         // Sweep the endpoints once, even for many coincident or overlapping spans.
         edges.sort_unstable();
@@ -448,7 +449,7 @@ fn group(
                     .filter(|cell| begin >= left || cell.byte < mark.end)
                     .and_then(|cell| window.screen(cell, width))
                     .unwrap_or(0);
-                hung.push(Label { at, ink: mark.ink, text: mark.label }, alloc);
+                hung.push(Label { at, ink: mark.ink, text: mark.label });
             }
         }
         code_line(pen, &frame, &cells, Some(first_line.saturating_add(line).saturating_add(1)), window, focus.is_some());
@@ -648,13 +649,13 @@ fn wrap(cells: &[Cell<'_>], first: u32, rest: u32, alloc: Alloc<'_>) -> (Vec<Wor
                 break;
             }
             if width > 0 && width.saturating_add(cell.width) > piece {
-                words.push(Word { from, to: at, width, glued }, alloc);
+                words.push(Word { from, to: at, width, glued });
                 (from, width, glued) = (at, 0, true);
             }
             width = width.saturating_add(cell.width);
             at += 1;
         }
-        words.push(Word { from, to: at, width, glued }, alloc);
+        words.push(Word { from, to: at, width, glued });
     }
     let mut rows: Vec<(usize, usize)> = Vec::new();
     let (mut col, mut row_from) = (0u32, 0);
@@ -662,14 +663,14 @@ fn wrap(cells: &[Cell<'_>], first: u32, rest: u32, alloc: Alloc<'_>) -> (Vec<Wor
         let room = if rows.is_empty() { first } else { rest };
         let need = if col == 0 || word.glued { word.width } else { word.width.saturating_add(1) };
         if col > 0 && col.saturating_add(need) > room {
-            rows.push((row_from, index), alloc);
+            rows.push((row_from, index));
             (row_from, col) = (index, word.width);
         } else {
             col = col.saturating_add(need);
         }
     }
     if !words.is_empty() {
-        rows.push((row_from, words.len()), alloc);
+        rows.push((row_from, words.len()));
     }
     if let [.., before, last] = rows.as_mut_slice() {
         if last.1 - last.0 == 1 && before.1 - before.0 >= 2 {
@@ -986,8 +987,7 @@ fn fix<'t>(pen: &mut Pen<'_, '_>, frame: &Frame<'t>, finding: &Finding<'t>, cell
             class: Class::Plain,
             diff,
             ink: Ink::None,
-        },
-        alloc);
+        });
         *col = col.saturating_add(2);
     };
     let mut at = from;
@@ -1190,9 +1190,9 @@ fn draw_callout(out: &mut dyn Output<'_>, fix: &FixBox<'_>, caps: Caps, alloc: A
         let room = super::text::word_room(text, max_inner.saturating_sub(lead + pad), max_inner, alloc);
         super::text::styled_rows(text, room, room, |line, cols| {
             let start = body.len();
-            body.push_str(line, alloc);
+            body.push_str(line);
             let lead = lead.min(max_inner.saturating_sub(cols));
-            rows.push((start..body.len(), lead, cols), alloc);
+            rows.push((start..body.len(), lead, cols));
             inner = inner.max((lead + cols + pad).min(max_inner));
         },
         alloc);

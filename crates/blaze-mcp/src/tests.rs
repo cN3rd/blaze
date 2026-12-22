@@ -6,6 +6,7 @@
 //! - oversized frame refusal (`> MAX_MESSAGE_BYTES`),
 //! - deterministic `encode_tool_result_in` and `encode_error_in`.
 
+use blaze_own::cap::StringCompat;
 use core::mem::size_of;
 
 use blaze_api::{CompileMode, DiagnosticSeverity, Request, Response, ResponseError, Target};

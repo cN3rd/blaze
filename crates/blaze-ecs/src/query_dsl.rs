@@ -34,6 +34,7 @@
 //!      iteration executes purely over `ComponentId` / `Entity` / archetype tables with zero
 //!      string parsing.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_comptime::types::{
@@ -2054,7 +2055,7 @@ fn push_component_field_name(
     if matches!(written, "crate" | "self" | "Self" | "super" | "_") {
         out.try_extend_from_slice(b"_comp", alloc)?;
     } else if is_rust_keyword(written) {
-        out.try_reserve(2, alloc)?;
+        out.try_reserve(2).map_err(blaze_own::AllocFailure::from)?;
         out.try_insert_shift(start, b'#', alloc)?;
         out.try_insert_shift(start, b'r', alloc)?;
     }
@@ -4639,7 +4640,8 @@ fn find_component_up(
 
 #[cfg(test)]
 mod tests {
-    use blaze_comptime::types::{ComptimeTypeArena, FieldVis, TypeExprKind};
+    use blaze_own::cap::VecCompat;
+use blaze_comptime::types::{ComptimeTypeArena, FieldVis, TypeExprKind};
     use blaze_own::cap;
     use blaze_own::{Alloc, LinearGuard, testing::heap};
 

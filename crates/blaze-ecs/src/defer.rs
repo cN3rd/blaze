@@ -6,6 +6,7 @@
 //! safely during active query iteration without invalidating table slices, and flushes all queued
 //! operations deterministically in FIFO order when defer depth returns to `0`.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap;
 use blaze_own::{Alloc, Box as OwnBox, DropWith};
 

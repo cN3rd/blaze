@@ -3,6 +3,7 @@
 //! keeps from before reports; the API encoding; the rules, the script directive and the
 //! terminal's capabilities.
 
+use blaze_own::cap::StringCompat;
 use crate::terminal::{self, Config, Notifier, Progress};
 use crate::{Blocks, Caps, Fix, PatchEdit, Report, Roots, Text, WitnessChain, WitnessStep, json, render, rules, script};
 
