@@ -513,7 +513,7 @@ mod tests {
     }
 
     // Start at the output of blaze-world (not a ladder dependency). The app's
-    // path dependency and the sysroot bstd edge both target the pinned unit.
+    // The app reaches the pinned DropWith through its ordinary bstd dependency.
     fn resolved<'a>(bump: Bump<'a>) -> Names<'a> {
         let input = |name: &'static str, root: &'static str, manifest, deps: &'static [(&'static str, usize)]| CrateInput {
             name,
@@ -531,10 +531,10 @@ mod tests {
             input("core", "/core/lib.rs", "2024", &[]),
             input("blaze_own", "/sysroot/blaze-own/lib.rs", "2024", &[]),
             input("bstd", "/bstd/lib.rs", "2024", &[("blaze_own", OWN)]),
-            input("app", "/app/lib.rs", "2024", &[("blaze_own", OWN)]),
+            input("app", "/app/lib.rs", "2024", &[("bstd", BSTD)]),
             input("other", "/other/lib.rs", "2024", &[]),
         ];
-        let sysroot = Sysroot { core: Some(CrateId(0)), bstd: Some(CrateId(2)), ..Sysroot::default() };
+        let sysroot = Sysroot { core: Some(CrateId(0)), ..Sysroot::default() };
         must_ok(resolve_crates(&crates, sysroot, &Files, &Serial, bump), "resolve lang item fixture")
     }
 

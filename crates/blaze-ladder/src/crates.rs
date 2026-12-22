@@ -759,7 +759,7 @@ mod tests {
 
         // Deterministic for identical inputs.
         assert_eq!(mac_key, mac(UnitKind::Lib, "2024"));
-        assert_ne!(mac_key, mac(UnitKind::Lib, "2024"), "same Rust syntax, different prelude");
+        assert_ne!(mac_key, mac(UnitKind::Lib, "2021"), "different Rust syntax changes the unit key");
         assert_ne!(mac_key, mac(UnitKind::ProcMacro, "2024"), "proc macros have different implicit externs");
         // Negative control: distinct target cfgs produce distinct unit keys.
         assert_ne!(mac_key, linux_key, "target cfg must enter Toolchain unit_key");
