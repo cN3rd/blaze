@@ -3697,7 +3697,7 @@ mod tests {
             names_tls_desc: false,
             slot_flags: 0,
         };
-        let mut img = { Scratch::new() };
+        let mut img = { Scratch::new(alloc) };
         build_image(head, &[group], geom, false, alloc, &mut img).expect("build BZEX01");
 
         let mut opts = blaze_launch_rt::EmbedOpts::new(blaze_own::testing::heap().shared());

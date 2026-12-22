@@ -40,11 +40,11 @@ fn function(
     let mut b = Builder::<Global, Full>::new_in(64, Global);
     let test_alloc = blaze_own::testing::heap().alloc();
     let sig = { let alloc = test_alloc;
-        let mut sig_params = crate::scratch_vec(blaze_own::cap::Vec::with_capacity(params.len()));
+        let mut sig_params = crate::scratch_vec(blaze_own::cap::Vec::with_capacity(params.len()), alloc);
         for &ty in params {
             sig_params.0.push(Param::of(ty));
         }
-        let mut sig_rets = crate::scratch_vec(blaze_own::cap::Vec::with_capacity(rets.len()));
+        let mut sig_rets = crate::scratch_vec(blaze_own::cap::Vec::with_capacity(rets.len()), alloc);
         for &ty in rets {
             sig_rets.0.push(Param::of(ty));
         }
@@ -54,7 +54,7 @@ fn function(
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
     let out = { let alloc = test_alloc;
-        let mut values = crate::scratch_vec(blaze_own::cap::Vec::with_capacity(params.len()));
+        let mut values = crate::scratch_vec(blaze_own::cap::Vec::with_capacity(params.len()), alloc);
         for &ty in params {
             values.0.push(b.param(ty));
         }

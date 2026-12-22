@@ -1489,7 +1489,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
 
         let mut runtimes = { Scratch::with_capacity(bins.len(), alloc) };
         #[cfg(target_os = "macos")]
-        let mut natives = { Scratch::new() };
+        let mut natives = { Scratch::new(alloc) };
         let share_front = pool.is_some() || backing_heads.is_some();
 
         for (idx, bin) in bins.iter().enumerate() {

@@ -3649,9 +3649,9 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
         #[cfg(target_os = "macos")]
         let mut bin_socket_text: Option<String<&Frame>> = None;
         #[cfg(target_os = "macos")]
-        let mut bin_natives: Scratch<'_, crate::engine_native::NativeSend<'_>> = { Scratch::new() };
+        let mut bin_natives: Scratch<'_, crate::engine_native::NativeSend<'_>> = { Scratch::new(alloc) };
         #[cfg(target_os = "macos")]
-        let mut bin_boot_images: Scratch<'_, &str> = { Scratch::new() };
+        let mut bin_boot_images: Scratch<'_, &str> = { Scratch::new(alloc) };
         let mut _row_stubs = None;
         if let Some(bins_cell) = self.bins.filter(|_| self.expose_bins) {
             let bins_ref = bins_cell.borrow();
@@ -3775,7 +3775,7 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
                 alloc,
             )?;
             let args = {
-                let mut args = Scratch::with_capacity(self.args.len() + 3);
+                let mut args = Scratch::with_capacity(self.args.len() + 3, alloc);
                 args.extend_from_slice(&["-p", profile.as_str(), self.launcher]);
                 args.extend_from_slice(self.args);
                 args

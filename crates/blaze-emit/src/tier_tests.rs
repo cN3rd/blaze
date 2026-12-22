@@ -14,6 +14,7 @@
 //! The ladder's rungs are not here: blaze-ladder exposes no rung's LIR, and it depends on this
 //! crate (a dev-dependency on it would be a cycle).
 
+use blaze_own::cap::StringCompat;
 use crate::test_support::{must_ok, must_ok_msg, must_some_msg};
 use core::cell::RefCell;
 
@@ -214,7 +215,7 @@ impl Tally {
             if let Some(count) = self.not.get_mut(&key) {
                 *count += 1;
             } else {
-                self.not.insert(key, 1);
+                self.not.insert(key, 1, alloc);
             }
         }
     }
@@ -223,7 +224,7 @@ impl Tally {
         if let Some(count) = self.compared.get_mut(&tier) {
             *count += 1;
         } else {
-            { let alloc = Alloc::global(); self.compared.insert(tier, 1); }
+            { let alloc = Alloc::global(); self.compared.insert(tier, 1, alloc); }
         }
     }
 
@@ -253,8 +254,8 @@ impl Tally {
     fn free(self) {
         let Tally { compared, not, .. } = self;
         { let alloc = Alloc::global();
-            compared.free();
-            not.free();
+            compared.free(alloc);
+            not.free(alloc);
         }
     }
 }
@@ -295,12 +296,12 @@ fn evaluated(view: View<'_>, args: &[Val]) -> Result<u64, String> {
         Ok(Outcome::Returned(values)) => match values.first() {
             Some(Val::Int(it)) => Ok(low_u64(*it)),
             None | Some(Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. }) =>
-                Err({ let alloc = Alloc::global(); String::from_str("a return other than one integer") }),
+                Err({ let alloc = Alloc::global(); core::convert::identity::<&str>("a return other than one integer").into() }),
         },
         // A trap stops this process; traps are run in a child (tests.rs `traps_stop_with_sigtrap`).
-        Ok(Outcome::Trapped(_)) => Err({ let alloc = Alloc::global(); String::from_str("the run traps") }),
+        Ok(Outcome::Trapped(_)) => Err({ let alloc = Alloc::global(); core::convert::identity::<&str>("the run traps").into() }),
         Ok(Outcome::Undefined { why, .. }) => Err(reason_text(format_args!("undefined behaviour: {why}"))),
-        Ok(Outcome::OutOfFuel) => Err({ let alloc = Alloc::global(); String::from_str("out of fuel") }),
+        Ok(Outcome::OutOfFuel) => Err({ let alloc = Alloc::global(); core::convert::identity::<&str>("out of fuel").into() }),
     }
 }
 

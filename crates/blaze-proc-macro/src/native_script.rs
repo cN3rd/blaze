@@ -1350,8 +1350,8 @@ mod stored_tests {
 
                 let tree = RootKind::Tree { tree: Digest([7; 32]) };
                 let (root_list, spellings, out_id) = {
-                    let mut root_list = Scratch::new();
-                    let mut spellings = Scratch::<'_, &str>::new();
+                    let mut root_list = Scratch::new(alloc);
+                    let mut spellings = Scratch::<'_, &str>::new(alloc);
                     root_list.push(Root { name: "pkg", kind: tree });
                     spellings.push(&ro_pkg_str);
                     for dir in &sh_reads {

@@ -17,6 +17,7 @@
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 
+use blaze_own::cap::VecCompat;
 use blaze_code::record::Symbol as CodeSymbol;
 #[cfg(target_os = "macos")]
 use blaze_export::native_dylib::write;
@@ -163,7 +164,7 @@ fn image(alloc: Alloc<'_>) -> Image<'static> {
     ];
     let mut regions = CapVec::new();
     regions.extend_from_iter(rows.map(|(region, at, len, align_log2)| Placed { region, at, len, align_log2 }));
-    let mut bytes = CapVec::from_elem(0u8, (ZERO_AT - START) as usize);
+    let mut bytes = CapVec::from_iter(core::iter::repeat_n(0u8, (ZERO_AT - START) as usize));
     put32(&mut bytes, START, MOV_W0_7);
     put32(&mut bytes, START + 4, RET);
     put32(&mut bytes, START + 8, RET);
@@ -194,14 +195,14 @@ fn image(alloc: Alloc<'_>) -> Image<'static> {
         bytes,
         file_start: START,
         end: ZERO_AT + 16,
-        fixups: CapVec::from_slice(&fixups),
+        fixups: <[_]>::to_vec(&fixups),
         tls: CapVec::new(),
-        imports: CapVec::from_slice(&[Import { name: puts, weak: false }]),
-        exports: CapVec::from_slice(&[(descriptor, DATA_AT), (ret, START + 8), (seven, START)]),
-        words: CapVec::from_slice(&[word]),
+        imports: <[_]>::to_vec(&[Import { name: puts, weak: false }]),
+        exports: <[_]>::to_vec(&[(descriptor, DATA_AT), (ret, START + 8), (seven, START)]),
+        words: <[_]>::to_vec(&[word]),
         inits: 1,
         descriptor_at: DATA_AT,
-        libraries: CapVec::from_slice(&[lib_system()]),
+        libraries: <[_]>::to_vec(&[lib_system()]),
         unwind: CapVec::new(),
         frames: CapVec::new(),
         eh_pointers: CapVec::new(),
@@ -212,9 +213,9 @@ fn image(alloc: Alloc<'_>) -> Image<'static> {
 /// folder of this test's own under the system's temporary folder.
 fn filed(test: &str) -> std::path::PathBuf {
     let a = alloc();
-    let img = { let alloc = a; LinearGuard::new(image(), |v| v.drop_with(a)) };
+    let img = { let alloc = a; LinearGuard::new(image(alloc), |v| v.drop_with(a)) };
     let mut file = LinearGuard::new(CapVec::new(), |v| v.drop_with(a));
-    ({ let alloc = a; write(&img, IDENT, &mut file) }).expect("the writer accepts the image");
+    ({ let alloc = a; write(&img, IDENT, &mut file, alloc) }).expect("the writer accepts the image");
     let folder = std::env::temp_dir().join(format!("blaze-native-load-{}-{test}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{}: {e}", folder.display()));
     let mut path = [0u8; PATH_MOST];

@@ -136,8 +136,8 @@ fn the_record_asks_its_alignment_and_lay_out_gives_it() {
     assert_eq!(view.code_align(), 6, "the record asks 64 of its code's placement");
     let offset = row_in(view.code());
     assert_eq!(offset % 64, 0, "the row at code offset {offset}");
-    let mut code = { crate::scratch_vec(CapVec::from_elem(0u8, view.code().len())) };
-    let mut relro = { crate::scratch_vec(CapVec::from_elem(0u8, view.relro().len())) };
+    let mut code = { crate::scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, view.code().len())), alloc) };
+    let mut relro = { crate::scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, view.relro().len())), alloc) };
     // Placing at 0x10010 (16-aligned, not 64-aligned) must be refused when `code_align == 6`.
     assert!(place(&view, Symbol([2; 32]), At { code: 0x10010, relro: 0x20000 }, &mut NoWords, code.as_mut_slice(), relro.as_mut_slice()).is_err());
     must_ok_msg(place(&view, Symbol([2; 32]), At { code: 0x10040, relro: 0x20000 }, &mut NoWords, code.as_mut_slice(), relro.as_mut_slice()), "64-aligned placement succeeds");
