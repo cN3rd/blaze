@@ -972,11 +972,11 @@ fn build_image_with_cx(
                 }
             });
         }
-        guard(order_functions(&lengths, &[], &edges, alloc), alloc)
+        order_functions(&lengths, &[], &edges)
     };
     drop(bound_groups);
     // Only physical code order changes. Keep every offset table indexed by input group.
-    let code_order = order.0.iter().map(|&gi| {
+    let code_order = order.iter().map(|&gi| {
         usize::try_from(gi).map_err(|_| BootImageError::Overflow { what: "group index" })
     });
     let mut code_cursor = 0usize;
