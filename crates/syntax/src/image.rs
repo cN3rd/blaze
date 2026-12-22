@@ -539,14 +539,14 @@ mod tests {
     }
 
     #[test]
-    fn highest_extension_survives_deferred_expansion_and_image_restore() -> Result<(), ImageError> {
+    fn error_union_survives_deferred_expansion_and_image_restore() -> Result<(), ImageError> {
         let edition = Edition::CURRENT;
-        let text = Text::from("fn f() { let x = &uniq value; }");
-        let extensions = Extensions::ENUM_LITERALS.with(Extensions::UNIQ);
+        let text = Text::from("fn f(e: A | B) { let x = e; }");
+        let extensions = Extensions::ERROR_UNIONS;
         let parse = SourceFile::parse_outline_with(text.clone(), edition, extensions);
         assert_eq!(parse.syntax_tree().flat().lazy_nodes().len(), 1);
         let (bytes, at) = stored(&parse);
-        assert!(read(&bytes, at, &text, edition, true, Extensions::UNIQ).is_err());
+        assert!(read(&bytes, at, &text, edition, true, Extensions::NONE).is_err());
         let restored = read(&bytes, at, &text, edition, true, extensions)?;
         assert!(restored.errors_with_bodies().is_empty());
         let fresh = SourceFile::parse_shared_with(text, edition, extensions);
@@ -583,10 +583,8 @@ mod tests {
     #[test]
     fn a_stored_gated_parse_reads_back_under_its_extensions_only() {
         let edition = Edition::CURRENT;
-        let both = Extensions::UNIQ.with(Extensions::ERROR_UNIONS);
-        let sets = [Extensions::NONE, Extensions::UNIQ, Extensions::ERROR_UNIONS, both];
-        let source = "fn f(x: &uniq u8) -> &uniq u8 { let y: &uniq u8 = &uniq *x; y }\n\
-                      fn g(e: A | B) { h(e) }\n";
+        let sets = [Extensions::NONE, Extensions::ERROR_UNIONS];
+        let source = "fn g(e: A | B) { h(e) }\n";
         for extensions in sets {
             let text = Text::from(source);
             for outline in [false, true] {
@@ -594,7 +592,7 @@ mod tests {
                     true => SourceFile::parse_outline_with(text.clone(), edition, extensions),
                     false => SourceFile::parse_shared_with(text.clone(), edition, extensions),
                 };
-                assert_eq!(parse.errors_with_bodies().is_empty(), extensions == both);
+                assert_eq!(parse.errors_with_bodies().is_empty(), extensions == Extensions::ERROR_UNIONS);
                 let (bytes, at) = stored(&parse);
                 let read = super::read(&bytes, at, &text, edition, outline, extensions)
                     .unwrap_or_else(|it| panic!("{extensions:?}: {it}"));

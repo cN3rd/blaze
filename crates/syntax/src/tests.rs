@@ -653,25 +653,20 @@ fn a_program_without_unions_parses_the_same_under_the_extension() {
 #[test]
 fn each_extension_turns_on_its_own_syntax_only() {
     use crate::Extensions;
-    let uniq_text = "fn f(r: &uniq u32) {}\n";
     let union_text = "fn f(e: A | B) {}\n";
     let parse = |text: &str, extensions| {
         SourceFile::parse_shared_with(text, Edition::CURRENT, extensions)
     };
-    let both = Extensions::UNIQ.with(Extensions::ERROR_UNIONS);
-    for (extensions, uniq, unions) in [
-        (Extensions::NONE, false, false),
-        (Extensions::UNIQ, true, false),
-        (Extensions::ERROR_UNIONS, false, true),
-        (both, true, true),
+    for (extensions, unions) in [
+        (Extensions::NONE, false),
+        (Extensions::ERROR_UNIONS, true),
     ] {
-        let (r, e) = (parse(uniq_text, extensions), parse(union_text, extensions));
-        assert_eq!(r.errors().is_empty(), uniq, "`&uniq T` under {extensions:?}");
+        let e = parse(union_text, extensions);
         assert_eq!(e.errors().is_empty(), unions, "`A | B` under {extensions:?}");
         assert_eq!(union_types(&e), usize::from(unions), "{extensions:?}");
-        assert_eq!((r.extensions(), e.extensions()), (extensions, extensions));
+        assert_eq!(e.extensions(), extensions);
     }
-    for text in [uniq_text, union_text] {
+    for text in [union_text] {
         let none = parse(text, Extensions::NONE);
         assert_eq!(none, SourceFile::parse_shared(text, Edition::CURRENT));
     }
