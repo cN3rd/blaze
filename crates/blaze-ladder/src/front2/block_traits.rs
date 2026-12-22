@@ -130,7 +130,7 @@ impl BlockTraits {
     pub fn add(&mut self, own: ItemKey, alloc: Alloc<'static>) {
         {
             let mut keys = Covariant::new(Vec::new(), alloc);
-            let mut scopes = Covariant::new(Vec::with_capacity(self.scopes.len(), alloc), alloc);
+            let mut scopes = Covariant::new(Vec::with_capacity(self.scopes.len()), alloc);
             // Old range to new, for each distinct range met.
             let mut moved = guard(Vec::<(usize, usize, usize, usize)>::new(), alloc);
             let mut redo = |at: At, keys: &mut Vec<ItemKey>| -> At {
@@ -140,20 +140,20 @@ impl BlockTraits {
                 }
                 let s = keys.len();
                 let old = self.keys.as_slice().get(start..end).unwrap_or_default();
-                keys.extend_from_slice(old, alloc);
+                keys.extend_from_slice(old);
                 if old.binary_search(&own).is_err() {
-                    keys.push(own, alloc);
+                    keys.push(own);
                     if let Some(added) = keys.as_mut_slice().get_mut(s..) {
                         added.sort_unstable();
                     }
                 }
                 let e = keys.len();
-                moved.0.push((start, end, s, e), alloc);
+                moved.0.push((start, end, s, e));
                 At::Traits { start: s, end: e }
             };
             let default = self.default.map(|d| redo(d, &mut keys));
             for &(s, at) in self.scopes.iter() {
-                scopes.push((s, redo(at, &mut keys)), alloc);
+                scopes.push((s, redo(at, &mut keys)));
             }
             self.default = default;
             self.scopes = scopes;
@@ -195,7 +195,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
         // through a block import, that import's (its path's first segment is first then).
         let mut first_mark = row.first_mark;
         let mut path = Covariant::new(Vec::new(), alloc);
-        path.extend_from_slice(row.path, alloc);
+        path.extend_from_slice(row.path);
         // Where the path is walked: the body's module, or the block module of the block `mod`
         // or `extern crate` its first segment names (the scope table's, `Row::module`).
         let mut at = self.module;
@@ -217,8 +217,8 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
                         return Err(Self::gap(row, CHAIN));
                     }
                     let mut through = Covariant::new(Vec::new(), alloc);
-                    through.extend_from_slice(local.path, alloc);
-                    through.extend_from_slice(path.as_slice().get(1..).ok_or(Self::gap(row, UNRESOLVED))?, alloc);
+                    through.extend_from_slice(local.path);
+                    through.extend_from_slice(path.as_slice().get(1..).ok_or(Self::gap(row, UNRESOLVED))?);
                     path = through;
                     abs = local.abs;
                     first_mark = local.first_mark;
@@ -254,7 +254,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
         let len = w.segments.len();
         match self.names.walk(at, Namespace::Types, w) {
             Ok(r) if r.consumed == len => match r.def.kind {
-                DefKind::Trait => out.push(checker_of(r.def.key), alloc),
+                DefKind::Trait => out.push(checker_of(r.def.key)),
                 DefKind::Other => {
                     if let Ok(Kind::TraitAlias) = (Paths { names: self.names }).kind_of(r.def) {
                         return Err(Self::gap(row, TRAIT_ALIAS));
@@ -301,7 +301,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
         match self.names.walk(module, Namespace::Types, w) {
             Ok(r) if r.consumed == 1 => match r.def.kind {
                 DefKind::Trait => {
-                    out.push(checker_of(r.def.key), alloc);
+                    out.push(checker_of(r.def.key));
                     Ok(())
                 }
                 DefKind::Other if matches!((Paths { names: self.names }).kind_of(r.def), Ok(Kind::TraitAlias)) => Err(Self::gap(row, LOCAL_TRAIT_ALIAS)),
@@ -344,7 +344,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
         // its declaring block. A `$crate` head changes the target alone.
         let traits = self.names.traits_exported_for(target, at, alloc).map_err(|_| Self::gap(row, UNRESOLVED))?;
         for &k in traits.iter() {
-            out.push(checker_of(k), alloc);
+            out.push(checker_of(k));
         }
         Ok(())
     }
@@ -376,7 +376,7 @@ fn keep_list(keys: &mut Vec<ItemKey>, last: &mut Option<(usize, usize)>, list: &
         }
     }
     let s = keys.len();
-    keys.extend_from_slice(list, alloc);
+    keys.extend_from_slice(list);
     let e = keys.len();
     *last = Some((s, e));
     At::Traits { start: s, end: e }
@@ -399,7 +399,7 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
     // The base: the module's traits and those of the blocks around the body's item, when the
     // body is a local item's (its declaration's block, then each block and item outward).
     let mut base = Covariant::new(Vec::new(), alloc);
-    base.extend_from_slice(module_traits, alloc);
+    base.extend_from_slice(module_traits);
     let mut base_refused: Option<LocalGap> = None;
     let mut cur = owner;
     let mut nested = 0u32;
@@ -428,7 +428,7 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
     // Each block's own rows, read once: `own[s]` is its range in `own_keys` and its refusal.
     let blocks = b.parents.len();
     let mut own_keys = Covariant::new(Vec::new(), alloc);
-    let mut own = guard(Vec::with_capacity(blocks, alloc), alloc);
+    let mut own = guard(Vec::with_capacity(blocks), alloc);
     for s in (0..=u32::MAX).take(blocks) {
         let start = own_keys.len();
         let mut refused = None;
@@ -437,22 +437,22 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
                 refused = refused.or(Some(g));
             }
         }
-        own.0.push((start, own_keys.len(), refused), alloc);
+        own.0.push((start, own_keys.len(), refused));
     }
     // Each block's answer: `None` is the default's. A block that adds nothing answers as its
     // parent does.
-    let mut answer = guard(Vec::with_capacity(blocks, alloc), alloc);
+    let mut answer = guard(Vec::with_capacity(blocks), alloc);
     let mut list = Covariant::new(Vec::new(), alloc);
     for (s, (&(start, end, refused), &parent)) in (0..=u32::MAX).zip(own.0.iter().zip(b.parents.iter())) {
         if start == end && refused.is_none() {
             match parent {
                 None => {
-                    answer.0.push(None, alloc);
+                    answer.0.push(None);
                     continue;
                 }
                 Some(p) if p < s => {
                     if let Some(&a) = usize::try_from(p).ok().and_then(|i| answer.0.as_slice().get(i)) {
-                        answer.0.push(a, alloc);
+                        answer.0.push(a);
                         continue;
                     }
                 }
@@ -460,14 +460,14 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
             }
         }
         list.clear();
-        list.extend_from_slice(base.as_slice(), alloc);
+        list.extend_from_slice(base.as_slice());
         let mut refused = None;
         let mut here = Some(s);
         for _ in 0..=blocks {
             let Some(h) = here else { break };
             let Some(&(a, e, r)) = usize::try_from(h).ok().and_then(|i| own.0.as_slice().get(i)) else { break };
             let Some(keys) = own_keys.as_slice().get(a..e) else { break };
-            list.extend_from_slice(keys, alloc);
+            list.extend_from_slice(keys);
             if refused.is_none() {
                 refused = r;
             }
@@ -481,12 +481,12 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
                 if list.as_slice() == base.as_slice() { None } else { Some(keep_list(&mut out.keys, &mut last, list.as_slice(), alloc)) }
             }
         };
-        answer.0.push(a, alloc);
+        answer.0.push(a);
     }
     for (s, a) in (0..=u32::MAX).zip(answer.0.iter()) {
         if let Some(a) = *a {
             if Some(a) != out.default {
-                out.scopes.push((s, a), alloc);
+                out.scopes.push((s, a));
             }
         }
     }

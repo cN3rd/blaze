@@ -8,6 +8,7 @@
 #![register_tool(blaze)]
 #![deny(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 #[expect(unsafe_code, reason = "host executable mappings, guest entry and lazy ABI dispatch")]
 mod jit;
 mod output;
@@ -274,7 +275,7 @@ fn drive<'a>(
     let mut res = Resolution::new(lock, target_desc, host_desc, ask, resolver, alloc);
     let mut members: Buffer<'a, Member<'a>> = Buffer::new_in(alloc);
     let mut member_dirs = LinearGuard::new(
-        { cap::Vec::<Option<&'a str>>::from_elem(None, lock.packages.len(), alloc) },
+        { cap::Vec::<Option<&'a str>>::from_iter(core::iter::repeat_n(None, lock.packages.len())) },
         |v| v.drop_in_bump(),
     );
 
@@ -377,7 +378,7 @@ fn drive<'a>(
     let mut cli: Option<StageEnvTable<'a>> = None;
     let empty: &'a [(&'a str, &'a str)] = &[];
     let mut vars = LinearGuard::new(
-        { cap::Vec::<&'a [(&'a str, &'a str)]>::from_elem(empty, unit_crates_val.crates.len(), alloc) },
+        { cap::Vec::<&'a [(&'a str, &'a str)]>::from_iter(core::iter::repeat_n(empty, unit_crates_val.crates.len())) },
         |v| v.drop_in_bump(),
     );
     let mut generated: Buffer<'a, Option<(String, Generated<'a>)>> =
@@ -762,11 +763,11 @@ fn capture_tree<'a>(
     let alloc = bump.alloc();
     let mut exclusions = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| v.drop_in_bump());
     if let Some(paths) = outputs {
-        exclusions.push(".git", alloc);
-        exclusions.push("target", alloc);
+        exclusions.push(".git");
+        exclusions.push("target");
         for output in paths.iter() {
             if let Some(relative) = capture_exclusion(tree.root, output, bump)? {
-                exclusions.push(relative, alloc);
+                exclusions.push(relative);
             }
         }
     }
@@ -780,7 +781,7 @@ fn capture_tree<'a>(
             let bytes = tree.read_file(path)?;
             key.part(&bytes);
             if outputs.is_none() {
-                { files.push((path, bump.alloc_slice_copy(&bytes)), alloc); }
+                { files.push((path, bump.alloc_slice_copy(&bytes))); }
             }
         }
     }
@@ -834,7 +835,7 @@ fn script_inputs<'a, R: Records<'a>>(
     let bump = workspace.bump;
     let alloc = bump.alloc();
     let mut needed = LinearGuard::new(
-        { cap::Vec::<bool>::from_elem(false, graph.units.len(), alloc) },
+        { cap::Vec::<bool>::from_iter(core::iter::repeat_n(false, graph.units.len())) },
         |v| v.drop_in_bump(),
     );
     let invalid_unit = |id: UnitId| BootstrapError::UnitGraph(fmt_msg(
@@ -873,7 +874,7 @@ fn script_inputs<'a, R: Records<'a>>(
     }
     let manifest = ContentId::of("blaze-bootstrap workspace manifest 1", &workspace.read_file("Cargo.toml")?);
     let mut trees = LinearGuard::new(
-        { cap::Vec::<Option<ScriptInputs<'a>>>::from_elem(None, members.len(), alloc) },
+        { cap::Vec::<Option<ScriptInputs<'a>>>::from_iter(core::iter::repeat_n(None, members.len())) },
         |v| v.drop_in_bump(),
     );
     for &id in topo {
@@ -1197,7 +1198,7 @@ impl<'a> WorkspaceFs<'a> for StageWorkspace<'_, 'a> {
             }
             #[cfg(not(mblaze))]
             let directory = kind.is_dir();
-            rows.push((self.bump.alloc_str(name), directory), alloc);
+            rows.push((self.bump.alloc_str(name), directory));
         }
         Ok(self.bump.alloc_slice_copy(rows.as_slice()))
     }
@@ -1759,13 +1760,13 @@ impl<'a> SourceTexts<'a> for OfflineTexts<'a> {
                 let Some(capacity) = dir.len().checked_add(rest.len()) else {
                     return Found::Unknown(self.unread(path, String::from("offline source path too long")));
                 };
-                let storage = { cap::String::try_with_capacity(capacity, alloc) };
+                let storage = { Ok::<_, blaze_own::AllocFailure>(cap::String::with_capacity(capacity)) };
                 let Ok(storage) = storage else {
                     return Found::Unknown(self.unread(path, String::from("cannot allocate offline source path")));
                 };
                 let mut full = LinearGuard::new(storage, move |s| s.drop_with(alloc));
-                full.push_str(dir.as_str(), alloc);
-                full.push_str(rest, alloc);
+                full.push_str(dir.as_str());
+                full.push_str(rest);
                 match view.read_bump(full.as_str(), self.bump) {
                     Ok(Some(bytes)) => Found::Known(bytes),
                     Ok(None) => Found::Absent,

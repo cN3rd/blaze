@@ -91,7 +91,7 @@ impl TlsVars {
             return Err(cap);
         }
         { let alloc = self.order.get().1;
-            self.order.push(key, alloc);
+            self.order.push(key);
         }
         Ok(next)
     }
@@ -110,7 +110,7 @@ impl TlsVars {
         let mut found = guard(CapVec::new(), alloc);
         for (key, record) in values.iter().chain(program.static_records()) {
             if program.static_item(*key).is_some_and(|s| s.thread_local) {
-                found.0.push((*key, record), alloc);
+                found.0.push((*key, record));
             }
         }
         found.0.sort_unstable_by_key(|f| f.0);

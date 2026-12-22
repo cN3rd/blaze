@@ -3,6 +3,7 @@
 //! resolved links, including implementations and initializers which need
 //! not have been type checked when the intrinsic runs.
 
+use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, DropWith, LinearGuard, replace_linear};
@@ -566,7 +567,7 @@ pub fn macro_inputs<'t, 'a>(
             }
             let bytes = crate::lit::bytes(part, alloc, false).ok()?;
             let decoded = core::str::from_utf8(&bytes).ok()?;
-            ({ value.try_push_str(decoded, alloc) }).ok()?;
+            ({ Ok::<_, blaze_own::AllocFailure>(value.push_str(decoded)) }).ok()?;
             if !concat {
                 break;
             }
@@ -600,7 +601,7 @@ pub fn macro_inputs<'t, 'a>(
         if end.as_bytes() != [close] {
             return None;
         }
-        ({ reads.0.try_reserve(1, alloc) }).ok()?;
+        ({ reads.0.try_reserve(1) }).ok()?;
         let value = MacroText(LinearGuard::dismiss(value), PhantomData);
         let input = if name == "include" {
             MacroInput::Source(value)
@@ -609,7 +610,7 @@ pub fn macro_inputs<'t, 'a>(
         } else {
             MacroInput::Env(value)
         };
-        reads.0.push(input, alloc)
+        reads.0.push(input)
     }
     source.next().is_none().then_some(reads)
 }
@@ -731,7 +732,7 @@ fn write_rows(
     alloc: Alloc<'_>,
 ) -> Option<()> {
     if rows.len() > 1 {
-        let mut scratch = LinearGuard::new(Vec::try_from_slice(rows, alloc).ok()?, move |v| v.drop_with(alloc));
+        let mut scratch = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(rows)).ok()?, move |v| v.drop_with(alloc));
         // ContentId has 32 bytes, each selecting one of 256 buckets.
         // Counts, prefix sums and cursors never exceed rows.len().
         for byte in (0..32).rev() {

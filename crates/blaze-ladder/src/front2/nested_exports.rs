@@ -50,6 +50,7 @@
 //!
 //! A new stage: no existing producer's output changes, no key domain is bumped.
 
+use blaze_own::cap::VecCompat;
 use std::boxed::Box;
 use std::vec::Vec;
 
@@ -374,14 +375,14 @@ impl<'a> Walk<'a> {
         let mut out = Covariant::new(String::new(), alloc);
         for (n, &i) in self.line(within, alloc)?.iter().enumerate() {
             if n > 0 {
-                ({ out.try_push_str("::", alloc) }).map_err(|_| NestedRefusal::Alloc)?;
+                ({ Ok::<_, blaze_own::AllocFailure>(out.push_str("::")) }).map_err(|_| NestedRefusal::Alloc)?;
             }
             let name = self.encloser(i, alloc)?.name;
-            ({ out.try_push_str(name, alloc) }).map_err(|_| NestedRefusal::Alloc)?;
+            ({ Ok::<_, blaze_own::AllocFailure>(out.push_str(name)) }).map_err(|_| NestedRefusal::Alloc)?;
         }
         if !last.is_empty() {
-            ({ out.try_push_str("::", alloc) }).map_err(|_| NestedRefusal::Alloc)?;
-            ({ out.try_push_str(last, alloc) }).map_err(|_| NestedRefusal::Alloc)?;
+            ({ Ok::<_, blaze_own::AllocFailure>(out.push_str("::")) }).map_err(|_| NestedRefusal::Alloc)?;
+            ({ Ok::<_, blaze_own::AllocFailure>(out.push_str(last)) }).map_err(|_| NestedRefusal::Alloc)?;
         }
         Ok(out)
     }
@@ -701,7 +702,7 @@ fn tops<'n, S: NamesSource<'n>>(names: S, alloc: Alloc<'n>) -> Result<Covariant<
     let mut keys = Covariant::new(CapVec::new(), alloc);
     let listed = names.each_item(0, &mut |key, _module| {
         if matches!(names.kind_of_item(key), Some(ItemKind::Function | ItemKind::Const | ItemKind::Static)) && names.member_owner(key).is_none() {
-            keys.push(key, alloc);
+            keys.push(key);
         }
     });
     if !listed {

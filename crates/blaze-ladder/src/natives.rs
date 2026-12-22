@@ -56,6 +56,7 @@
 //! Names given to resolve and layout live as long as the allocator (`alloc` is the task's frame:
 //! they are given up into it, never freed one by one).
 
+use blaze_own::cap::VecCompat;
 use blaze_build_script::instr::{LinkTo, SearchKind};
 use blaze_build_script::outputs::OutputsRef;
 use blaze_export::native_dylib::{self, DylibError};
@@ -193,7 +194,7 @@ pub(crate) fn asked<'a>(inputs: &NativeInputs<'_, 'a>, alloc: Alloc<'a>) -> Resu
 fn bind<'a>(asked: &[Asked<'a>], installs: &[Linked<'a>], alloc: Alloc<'a>) -> Result<Covariant<'a, Vec<Linked<'a>>>, NativeError<'a>>
 {
     let mut linked = Covariant::new(Vec::<Linked<'a>>::new(), alloc);
-    linked.try_reserve_exact(asked.len(), alloc).map_err(|_| NativeError::Alloc)?;
+    linked.try_reserve_exact(asked.len()).map_err(|_| NativeError::Alloc)?;
     for one in asked {
         let library = match one.source {
             Source::Linked(library) => library,
@@ -237,7 +238,7 @@ fn native_layout_parts<'a>(
     let libraries: &'a [Linked<'a>] = bump.alloc_slice_copy(&linked);
 
     let mut objects = guard(Vec::new(), alloc);
-    objects.0.try_reserve_exact(line.inputs.len(), alloc).map_err(|_| NativeError::Alloc)?;
+    objects.0.try_reserve_exact(line.inputs.len()).map_err(|_| NativeError::Alloc)?;
     for entry in line.inputs.iter() {
         push(&mut objects.0, Input { from: entry.from, bytes: entry.bytes, kind: entry.kind() }, alloc)?;
     }
@@ -580,14 +581,14 @@ fn mangled<'a>(platform: Platform, names: &[&'a str], bump: Bump<'a>) -> Result<
     let mut ends = guard(Vec::new(), alloc);
     let mut out = guard(Vec::new(), alloc);
     {
-        ends.0.try_reserve_exact(names.len(), alloc).map_err(|_| NativeError::Alloc)?;
+        ends.0.try_reserve_exact(names.len()).map_err(|_| NativeError::Alloc)?;
         for &name in names {
             let one = resolve::mangle(platform, name, alloc).map_err(NativeError::Resolve)?;
             text.0.try_extend_from_slice(&one, alloc).map_err(|_| NativeError::Alloc)?;
             push(&mut ends.0, text.0.len(), alloc)?;
         }
         let text: &'a [u8] = arena.try_put_slice(&text.0).map_err(|_| NativeError::Alloc)?;
-        out.0.try_reserve_exact(ends.0.len(), alloc).map_err(|_| NativeError::Alloc)?;
+        out.0.try_reserve_exact(ends.0.len()).map_err(|_| NativeError::Alloc)?;
         let mut start = 0;
         for &end in ends.0.iter() {
             let name = text.get(start..end).ok_or(NativeError::Alloc)?;

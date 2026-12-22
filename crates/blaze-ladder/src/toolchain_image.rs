@@ -28,6 +28,7 @@
 #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::marker::PhantomData;
 use core::cmp::Ordering;
@@ -267,7 +268,7 @@ impl<'id> ToolchainImageBuilder<'id> {
         let count_usize = self.entries.len();
 
         // Build deterministic sorted permutation of staged entries without mutating `self`.
-        let mut order = guard(CompactVec::try_with_capacity(count_usize, alloc).map_err(ToolchainImageError::Alloc)?, alloc);
+        let mut order = guard(Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(count_usize)).map_err(blaze_own::AllocFailure::from).map_err(ToolchainImageError::Alloc)?, alloc);
         for idx in 0..entry_count {
             order.0.try_push(idx, alloc).map_err(|r| ToolchainImageError::Alloc(r.why))?;
         }
@@ -316,7 +317,7 @@ impl<'id> ToolchainImageBuilder<'id> {
             .and_then(|n| n.checked_add(CHECKSUM_LEN))
             .ok_or(ToolchainImageError::SizeOverflow { what: "image total length" })?;
 
-        let mut out = Covariant::new(Vec::try_with_capacity(total_len, alloc).map_err(ToolchainImageError::Alloc)?, alloc);
+        let mut out = Covariant::new(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(total_len)).map_err(blaze_own::AllocFailure::from).map_err(ToolchainImageError::Alloc)?, alloc);
 
         // 1. Header (32 bytes, 8-byte aligned).
         out.try_extend_from_slice(&TOOLCHAIN_IMAGE_MAGIC, alloc)

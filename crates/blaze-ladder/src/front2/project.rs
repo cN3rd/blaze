@@ -8,6 +8,7 @@
 //!
 //! "Own" is the program's crate, index 0 of `names` ([`super::Front2::new`]'s convention).
 
+use blaze_own::cap::VecCompat;
 use blaze_effects::{CapSet, EffectCapBridge, EffectSet};
 use blaze_id::ItemKey as LibKey;
 use blaze_ids::ContentId;
@@ -437,16 +438,16 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
         let push_list = |list: blaze_typeck::List, work: &mut Vec<PTy>| {
             if let Ok(items) = view.list(list) {
                 for &t in items {
-                    work.push(t, alloc);
+                    work.push(t);
                 }
             }
         };
         let push_fn = |ck: Ck, work: &mut Vec<PTy>| {
             if let Some(sig) = s.fns.get(&ck) {
                 for &t in sig.inputs.iter() {
-                    work.push(t, alloc);
+                    work.push(t);
                 }
-                { work.push(sig.output, alloc); }
+                { work.push(sig.output); }
             }
         };
 
@@ -459,18 +460,18 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                 }
             }
             if let Some(Some((_, ty))) = s.maps.aliases.get(&lib).copied() {
-                work.push(ty, alloc);
+                work.push(ty);
             }
             if let Some(adt) = s.adts.get(&ck) {
                 for field in adt.fields.iter() {
-                    work.push(field.ty, alloc);
+                    work.push(field.ty);
                 }
             }
             if let Some(imp) = s.impls.get(&ck) {
                 if let Some(tr) = imp.trait_ {
                     emit_ck(tr, f);
                 }
-                { work.push(imp.self_ty, alloc); }
+                { work.push(imp.self_ty); }
                 push_list(imp.trait_args.list(), &mut work);
                 for &(_, mk) in imp.fns.iter() {
                     push_fn(mk, &mut work);
@@ -509,7 +510,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                 PNode::ExProj { trait_: ck, args, term, .. } => {
                     emit_ck(ck, f);
                     push_list(args, &mut work);
-                    work.push(term, alloc);
+                    work.push(term);
                 }
                 PNode::ExAuto(ck) | PNode::Foreign(ck) => emit_ck(ck, f),
                 PNode::Tuple(l)
@@ -520,14 +521,14 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                 | PNode::Closure { args: l, .. }
                 | PNode::Coroutine { args: l, .. } => push_list(l, &mut work),
                 PNode::Ref(_, t) | PNode::OutRef(t) | PNode::Ptr(_, t) | PNode::Slice(t) | PNode::ConstValue { ty: t, .. } => {
-                    work.push(t, alloc);
+                    work.push(t);
                 }
                 PNode::Array(a, b) | PNode::Future(_, a, b) => {
-                    work.push(a, alloc);
-                    work.push(b, alloc);
+                    work.push(a);
+                    work.push(b);
                 }
                 PNode::Pat(t, l) => {
-                    work.push(t, alloc);
+                    work.push(t);
                     push_list(l, &mut work);
                 }
                 PNode::Bool
@@ -566,9 +567,9 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// fn members), each with where it is written.
     pub fn bodies<'a>(&self, alloc: Alloc<'a>) -> Covariant<'a, Vec<(BodyRef<'n>, Option<BodyAt>)>> {
         let listed = list_bodies(self.front.names, alloc);
-        let mut out = Covariant::new({ Vec::with_capacity(listed.len(), alloc) }, alloc);
+        let mut out = Covariant::new({ Vec::with_capacity(listed.len()) }, alloc);
         for l in listed.iter() {
-            out.push((l.body, l.at), alloc);
+            out.push((l.body, l.at));
         }
         out
     }
@@ -800,11 +801,11 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                 for e in errors.iter() {
                     {
                         let mut text = Covariant::new(String::new(), alloc);
-                        text.push_str("the call of `", alloc);
-                        text.push_str(&e.path, alloc);
-                        text.push_str("!`: ", alloc);
-                        text.push_str(&e.why, alloc);
-                        verdict.diagnostics.push(BodyDiagnostic { code: "", text, start: e.at.start, end: e.at.end, notes: Covariant::new(Vec::new(), alloc) }, alloc);
+                        text.push_str("the call of `");
+                        text.push_str(&e.path);
+                        text.push_str("!`: ");
+                        text.push_str(&e.why);
+                        verdict.diagnostics.push(BodyDiagnostic { code: "", text, start: e.at.start, end: e.at.end, notes: Covariant::new(Vec::new(), alloc) });
                     }
                 }
                 verdict.diagnostics.sort_by_key(|d| (d.start, d.end, d.code));
@@ -835,18 +836,17 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                     }
                     CheckFail::Gap { gaps, .. } => {
                         for g in gaps {
-                            verdict.gaps.push(g, alloc);
+                            verdict.gaps.push(g);
                         }
                     }
                     CheckFail::InlineFor { at, why, .. } => {
                         verdict.diagnostics.push(BodyDiagnostic {
                             code: "E0277",
-                            text: Covariant::new(String::from_str(why, alloc), alloc),
+                            text: Covariant::new(String::from(why), alloc),
                             start: at.start,
                             end: at.end,
                             notes: Covariant::new(Vec::new(), alloc),
-                        },
-                        alloc);
+                        });
                     }
                     other => verdict.refused = Some(Refused::Check(other)),
                 }
@@ -907,17 +907,16 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                     let about = super::check::diag_about(&r, &spell, done.types.view(), &written, d, &done.why);
                     verdict.diagnostics.push(BodyDiagnostic {
                         code: d.code.code(),
-                        text: Covariant::new(String::from_str(&about, alloc), alloc),
+                        text: Covariant::new(String::from(&about), alloc),
                         start: d.at.start,
                         end: d.at.end,
                         notes: Covariant::new(Vec::new(), alloc),
-                    },
-                    alloc);
+                    });
                 }
                 // Release the spelling table's borrowed text before publishing mutates the body.
                 drop(spell);
                 for f in done.findings.iter() {
-                    verdict.findings.push(lint_finding(&r, f, alloc), alloc);
+                    verdict.findings.push(lint_finding(&r, f, alloc));
                 }
                 for u in done.undecided.iter() {
                     let at = u.at();
@@ -926,7 +925,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                             format_covariant(alloc, format_args!("the call of `{}` is not checked for `unsafe`", super::check::item_shown(&r, callee)))
                         }
                     };
-                    verdict.undecided.push(BodyUndecided { cause: u.says(), text, start: at.start, end: at.end }, alloc);
+                    verdict.undecided.push(BodyUndecided { cause: u.says(), text, start: at.start, end: at.end });
                 }
                 if done.diags.is_empty() {
                     // Keep the full type verdict and reads above. Runtime effects,
@@ -954,7 +953,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
             }
             Err(CheckFail::Gap { gaps, .. }) => {
                 for g in gaps {
-                    verdict.gaps.push(g, alloc);
+                    verdict.gaps.push(g);
                 }
             }
             Err(other) => verdict.refused = Some(Refused::Check(other)),
@@ -1070,7 +1069,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
             typed: Some(Ok(typed)),
         };
         for finding in checked.findings.iter() {
-            verdict.findings.push(lint_finding(&r, finding, alloc), alloc);
+            verdict.findings.push(lint_finding(&r, finding, alloc));
         }
         check_contracts(&mut r, prepared, &lowered, checked, &mut verdict, alloc);
         then(&mut r, &lowered, checked);
@@ -1102,7 +1101,7 @@ fn check_diagnostics<'a, 'n, S: NamesSource<'n>>(
     });
     for (i, (code, at, about)) in diags.iter().enumerate() {
         let (start, end, mut text) = match &declaration {
-            None => (at.start, at.end, Covariant::new(String::from_str(about, alloc), alloc)),
+            None => (at.start, at.end, Covariant::new(String::from(about), alloc)),
             Some(name) => {
                 let text = match file_start {
                     Some((path, base)) => format_covariant(alloc, format_args!(
@@ -1121,8 +1120,7 @@ fn check_diagnostics<'a, 'n, S: NamesSource<'n>>(
         }
         verdict.diagnostics.push(BodyDiagnostic {
             code: code.code(), text, start, end, notes: Covariant::new(Vec::new(), alloc),
-        },
-        alloc);
+        });
     }
 }
 
@@ -1132,28 +1130,28 @@ fn lint_finding<'a, 'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_ty
     let mut text = Covariant::new(String::new(), alloc);
     let show_item = |text: &mut Covariant<'a, String>, k: blaze_typeck::ItemKey| {
         let shown = super::item_shown::ItemShown::of_in(r.names, &*r.keys, r.store, k);
-        text.push_str("`", alloc);
+        text.push_str("`");
         match shown.path() {
-            Some(path) => text.push_str(path, alloc),
-            None => text.push_str(&shown.boxed(), alloc),
+            Some(path) => text.push_str(path),
+            None => text.push_str(&shown.boxed()),
         }
-        text.push_str("`", alloc);
+        text.push_str("`");
     };
     match *f {
         blaze_typeck::TypedFinding::WildcardEnumMatch { enum_adt, .. } => {
-            text.push_str("name the variants of ", alloc);
+            text.push_str("name the variants of ");
             show_item(&mut text, enum_adt);
-            text.push_str(" explicitly so adding a variant requires updating this match", alloc);
+            text.push_str(" explicitly so adding a variant requires updating this match");
         }
         blaze_typeck::TypedFinding::ArgsInline { misuse, adt, .. } => {
             show_item(&mut text, adt);
-            text.push_str(" is an options struct (`#[blaze::args]`), a call's named arguments and nothing else: it ", alloc);
-            text.push_str(misuse.says(), alloc);
+            text.push_str(" is an options struct (`#[blaze::args]`), a call's named arguments and nothing else: it ");
+            text.push_str(misuse.says());
         }
         // rustc's words for `unsafe_op_in_unsafe_fn` (edition 2024).
         blaze_typeck::TypedFinding::UnsafeOpInUnsafeFn { op, .. } => {
-            text.push_str(&super::check::unsafe_op_shown(r, op), alloc);
-            text.push_str(" is unsafe and requires unsafe block (the body of an `unsafe fn` is no unsafe block in edition 2024)", alloc);
+            text.push_str(&super::check::unsafe_op_shown(r, op));
+            text.push_str(" is unsafe and requires unsafe block (the body of an `unsafe fn` is no unsafe block in edition 2024)");
         }
         blaze_typeck::TypedFinding::Cost { violation, declared, actual, declared_sync, actual_sync, loop_depth, callee, .. } => {
             use core::fmt::Write as _;
@@ -1165,14 +1163,12 @@ fn lint_finding<'a, 'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_ty
                          (`O(1)`, `amortized O(1)`, `O(log n)`, `O(n)`, `O(n log n)`, `O(n^2)`), optional \
                          `space = <class>`, optional sync mark (`lock_free` | `atomic` | `locks`), and optional \
                          `trusted = \"<reason>\"`",
-                        alloc,
                     );
                 }
                 V::MalformedLoopMark => {
                     text.push_str(
                         "malformed or duplicate `#[blaze::cost(..)]` loop mark: expected `bounded`, `amortized`, \
                          or `reset` (each optionally with `= \"<reason>\"`)",
-                        alloc,
                     );
                 }
                 V::LoopExceedsBudget => {
@@ -1185,10 +1181,10 @@ fn lint_finding<'a, 'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_ty
                     );
                 }
                 V::CallExceedsBudget => {
-                    text.push_str("call to ", alloc);
+                    text.push_str("call to ");
                     match callee {
                         Some(k) => show_item(&mut text, k),
-                        None => text.push_str("callee", alloc),
+                        None => text.push_str("callee"),
                     }
                     let _ = write!(
                         text,
@@ -1199,10 +1195,10 @@ fn lint_finding<'a, 'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_ty
                     );
                 }
                 V::DirectRecursion => {
-                    text.push_str("direct recursive call to ", alloc);
+                    text.push_str("direct recursive call to ");
                     match callee {
                         Some(k) => show_item(&mut text, k),
-                        None => text.push_str("self", alloc),
+                        None => text.push_str("self"),
                     }
                     let _ = write!(
                         text,
@@ -1212,10 +1208,10 @@ fn lint_finding<'a, 'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_ty
                     );
                 }
                 V::SpaceExceedsBudget => {
-                    text.push_str("call to ", alloc);
+                    text.push_str("call to ");
                     match callee {
                         Some(k) => show_item(&mut text, k),
-                        None => text.push_str("callee", alloc),
+                        None => text.push_str("callee"),
                     }
                     let _ = write!(
                         text,
@@ -1226,10 +1222,10 @@ fn lint_finding<'a, 'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_ty
                     );
                 }
                 V::SyncExceedsBudget => {
-                    text.push_str("call to ", alloc);
+                    text.push_str("call to ");
                     match callee {
                         Some(k) => show_item(&mut text, k),
-                        None => text.push_str("callee", alloc),
+                        None => text.push_str("callee"),
                     }
                     let _ = write!(
                         text,
@@ -1241,10 +1237,10 @@ fn lint_finding<'a, 'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_ty
                     );
                 }
                 V::LockInLoop => {
-                    text.push_str("call to ", alloc);
+                    text.push_str("call to ");
                     match callee {
                         Some(k) => show_item(&mut text, k),
-                        None => text.push_str("callee", alloc),
+                        None => text.push_str("callee"),
                     }
                     let _ = write!(
                         text,
@@ -1257,25 +1253,24 @@ fn lint_finding<'a, 'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_ty
         }
         blaze_typeck::TypedFinding::CapabilityInSansIo { adt, capability, via_adt, borrowed, .. } => {
             show_item(&mut text, adt);
-            text.push_str(" is defined in `#![blaze::sans_io]` and ", alloc);
+            text.push_str(" is defined in `#![blaze::sans_io]` and ");
             if borrowed {
-                text.push_str("borrows", alloc);
+                text.push_str("borrows");
             } else {
-                text.push_str("stores", alloc);
+                text.push_str("stores");
             }
-            text.push_str(" `#[blaze::capability]` type ", alloc);
+            text.push_str(" `#[blaze::capability]` type ");
             show_item(&mut text, capability);
             if let Some(via) = via_adt {
-                text.push_str(" transitively through ", alloc);
+                text.push_str(" transitively through ");
                 show_item(&mut text, via);
             }
-            text.push_str(": pass capabilities as method arguments instead of storing them in sans-IO data", alloc);
+            text.push_str(": pass capabilities as method arguments instead of storing them in sans-IO data");
         }
         blaze_typeck::TypedFinding::LocalBorrowAcrossDo { .. } => {
             text.push_str(
                 "local variable is borrowed across a `.do` suspension point: \
                  move owned values or arena-allocated data across `.do` so the compiled state machine remains movable without `Pin`",
-                alloc,
             );
         }
         blaze_typeck::TypedFinding::SuspendInSansIo { owner, .. } => {
@@ -1283,7 +1278,6 @@ fn lint_finding<'a, 'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_ty
             text.push_str(
                 " is inside `#![blaze::sans_io]` and cannot suspend via `.do`: \
                  sans-IO cores must return requests synchronously for a `#![blaze::driver]` to execute",
-                alloc,
             );
         }
         blaze_typeck::TypedFinding::CoarseKeyInItemQuery { func, param_index, coarse_adt, via_adt, borrowed, .. } => {
@@ -1291,25 +1285,25 @@ fn lint_finding<'a, 'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_ty
             show_item(&mut text, func);
             let _ = write!(text, " is marked `#[blaze::item_query]` and parameter #{param_index} ");
             if borrowed {
-                text.push_str("borrows", alloc);
+                text.push_str("borrows");
             } else {
-                text.push_str("takes", alloc);
+                text.push_str("takes");
             }
-            text.push_str(" `#[blaze::coarse_key]` type ", alloc);
+            text.push_str(" `#[blaze::coarse_key]` type ");
             show_item(&mut text, coarse_adt);
             if let Some(via) = via_adt {
-                text.push_str(" transitively through ", alloc);
+                text.push_str(" transitively through ");
                 show_item(&mut text, via);
             }
-            text.push_str(": pass an item-grained key instead of a coarse crate/file container", alloc);
+            text.push_str(": pass an item-grained key instead of a coarse crate/file container");
         }
         blaze_typeck::TypedFinding::PodInvariant { adt, kind, violation, .. } => {
             use core::fmt::Write as _;
             show_item(&mut text, adt);
-            text.push_str(" violates `#[blaze::", alloc);
+            text.push_str(" violates `#[blaze::");
             match kind {
-                blaze_typeck::PodAttrKind::Pod => text.push_str("pod", alloc),
-                blaze_typeck::PodAttrKind::Zeroable => text.push_str("zeroable", alloc),
+                blaze_typeck::PodAttrKind::Pod => text.push_str("pod"),
+                blaze_typeck::PodAttrKind::Zeroable => text.push_str("zeroable"),
             }
             let _ = write!(text, "]`: {violation}");
         }
@@ -1457,10 +1451,10 @@ fn lowering_errors<'a>(findings: &[super::body::BodyFinding], verdict: &mut Body
         BodyFinding::Macro { .. } | BodyFinding::Unhandled { .. } | BodyFinding::PointerRow { .. } | BodyFinding::CfgOut => None,
     });
     let push = |verdict: &mut BodyVerdict<'a>, code: &'static str, text: Covariant<'a, String>, range: blaze_surface::Range| {
-        verdict.diagnostics.push(BodyDiagnostic { code, text, start: range.start, end: range.end, notes: Covariant::new(Vec::new(), alloc) }, alloc);
+        verdict.diagnostics.push(BodyDiagnostic { code, text, start: range.start, end: range.end, notes: Covariant::new(Vec::new(), alloc) });
     };
     if let Some((_, range)) = diags().filter(|(kind, _)| *kind == K::Syntax).min_by_key(|(_, range)| (range.start, range.end)) {
-        push(verdict, SYNTAX_CODE, Covariant::new(String::from_str("this body's text does not parse here", alloc), alloc), range);
+        push(verdict, SYNTAX_CODE, Covariant::new(String::from("this body's text does not parse here"), alloc), range);
         return;
     }
     for finding in findings {
@@ -1475,43 +1469,43 @@ fn lowering_errors<'a>(findings: &[super::body::BodyFinding], verdict: &mut Body
         let code = match kind {
             K::Syntax => SYNTAX_CODE,
             K::CapabilityInEffectRow => {
-                text.push_str(CAPABILITY_IN_ROW, alloc);
+                text.push_str(CAPABILITY_IN_ROW);
                 EFFECT_CODE
             }
             K::BreakOutsideLoop => {
-                text.push_str("`break` or `continue` outside of a loop", alloc);
+                text.push_str("`break` or `continue` outside of a loop");
                 "E0268"
             }
             K::UndeclaredLabel => {
-                text.push_str("use of undeclared label", alloc);
+                text.push_str("use of undeclared label");
                 "E0426"
             }
             K::ContinueToBlock => {
-                text.push_str("`continue` pointing to a labeled block", alloc);
+                text.push_str("`continue` pointing to a labeled block");
                 "E0696"
             }
             K::AwaitOutsideAsync => {
-                text.push_str("`await` is only allowed inside `async` functions and blocks", alloc);
+                text.push_str("`await` is only allowed inside `async` functions and blocks");
                 "E0728"
             }
             K::YieldOutsideCoroutine => {
-                text.push_str("yield expression outside of coroutine literal", alloc);
+                text.push_str("yield expression outside of coroutine literal");
                 "E0627"
             }
             K::InclusiveRangeNoEnd => {
-                text.push_str("inclusive range with no end", alloc);
+                text.push_str("inclusive range with no end");
                 "E0586"
             }
             K::FormatArgMissing => {
-                text.push_str("invalid reference to positional argument in format string", alloc);
+                text.push_str("invalid reference to positional argument in format string");
                 ""
             }
             K::FruInDestructuringAssignment => {
-                text.push_str("functional record updates are not allowed in destructuring assignments", alloc);
+                text.push_str("functional record updates are not allowed in destructuring assignments");
                 ""
             }
             K::PatternShadows => {
-                text.push_str("this identifier pattern may not bind its name: it names a static, a tuple struct or a tuple variant (or is a `ref`, `mut` or `@` binding of a constant, a unit struct or a unit variant)", alloc);
+                text.push_str("this identifier pattern may not bind its name: it names a static, a tuple struct or a tuple variant (or is a `ref`, `mut` or `@` binding of a constant, a unit struct or a unit variant)");
                 "E0530"
             }
             K::Asm(rule) => {
@@ -1519,7 +1513,7 @@ fn lowering_errors<'a>(findings: &[super::body::BodyFinding], verdict: &mut Body
                 ""
             }
             K::UnstableCfgVersion => {
-                text.push_str("`cfg(version)` is experimental and subject to change", alloc);
+                text.push_str("`cfg(version)` is experimental and subject to change");
                 "E0658"
             }
         };
@@ -2384,10 +2378,10 @@ impl super::effects_driver::EffectBodies for ProjectEffectBodies<'_, '_, '_> {
 fn parse_effect_float<'a>(text: &str, ty: blaze_typeck::PTy, tys: blaze_typeck::PTys<'_>, alloc: Alloc<'a>) -> Option<u128> {
     let raw = text.trim();
     let stripped = raw.strip_suffix("f32").or_else(|| raw.strip_suffix("f64")).unwrap_or(raw);
-    let mut clean = guard({ String::with_capacity(stripped.len().min(128), alloc) }, alloc);
+    let mut clean = guard({ String::with_capacity(stripped.len().min(128)) }, alloc);
     for c in stripped.chars() {
         if c != '_' {
-            clean.0.push(c, alloc);
+            clean.0.push(c);
         }
     }
     let PNode::Float(float) = tys.get(ty).copied()? else { return None };
@@ -2792,25 +2786,25 @@ fn project_effect_operands<'a>(
             };
             if copy.0 != index { return Err(bad()); }
         }
-        b.refs.extend_from_slice(view.refs, alloc);
-        b.local_items.extend_from_slice(view.local_items, alloc);
-        b.data.extend_from_slice(view.data, alloc);
-        b.locals.extend_from_slice(view.locals, alloc);
-        b.places.extend_from_slice(view.places, alloc);
-        b.consts.extend_from_slice(view.consts, alloc);
-        b.callees.extend_from_slice(view.callees, alloc);
-        b.blocks.extend_from_slice(view.blocks, alloc);
-        b.statements.extend_from_slice(view.statements, alloc);
-        b.operands.extend_from_slice(view.operands, alloc);
-        b.asm_outputs.extend_from_slice(view.asm_outputs, alloc);
-        b.cases.extend_from_slice(view.cases, alloc);
-        b.loans.extend_from_slice(view.loans, alloc);
-        b.subsets.extend_from_slice(view.subsets, alloc);
-        b.lir.refs.extend_from_slice(view.lir.refs, alloc);
-        b.lir.asms.extend_from_slice(view.lir.asms, alloc);
-        b.lir.asm_pieces.extend_from_slice(view.lir.asm_pieces, alloc);
-        b.lir.asm_operands.extend_from_slice(view.lir.asm_operands, alloc);
-        b.lir.asm_text.extend_from_slice(view.lir.asm_text, alloc);
+        b.refs.extend_from_slice(view.refs);
+        b.local_items.extend_from_slice(view.local_items);
+        b.data.extend_from_slice(view.data);
+        b.locals.extend_from_slice(view.locals);
+        b.places.extend_from_slice(view.places);
+        b.consts.extend_from_slice(view.consts);
+        b.callees.extend_from_slice(view.callees);
+        b.blocks.extend_from_slice(view.blocks);
+        b.statements.extend_from_slice(view.statements);
+        b.operands.extend_from_slice(view.operands);
+        b.asm_outputs.extend_from_slice(view.asm_outputs);
+        b.cases.extend_from_slice(view.cases);
+        b.loans.extend_from_slice(view.loans);
+        b.subsets.extend_from_slice(view.subsets);
+        b.lir.refs.extend_from_slice(view.lir.refs);
+        b.lir.asms.extend_from_slice(view.lir.asms);
+        b.lir.asm_pieces.extend_from_slice(view.lir.asm_pieces);
+        b.lir.asm_operands.extend_from_slice(view.lir.asm_operands);
+        b.lir.asm_text.extend_from_slice(view.lir.asm_text);
     }
     for place in b.places.as_mut_slice() {
         if place.parent.is_some() || !pointer(place.ty) { continue; }
@@ -2902,22 +2896,22 @@ fn lower_effect_ir_in<'n, 'a, S: NamesSource<'n>>(
         match lit {
             blaze_typeck::Lit::Int(_) => {
                 if let Some(v) = crate::front_words::int_value(text) {
-                    ints.push((id, v), alloc);
+                    ints.push((id, v));
                 }
             }
             blaze_typeck::Lit::Char => {
                 if let Some(v) = crate::front_words::int_value(text) {
-                    ints.push((id, v), alloc);
+                    ints.push((id, v));
                 }
             }
             blaze_typeck::Lit::Float(_) => {
                 if let Some(bits) = done.expr_ty.get(e).and_then(|&ty| parse_effect_float(text, ty, done_tys, alloc)) {
-                    floats.push((id, bits), alloc);
+                    floats.push((id, bits));
                 }
             }
             blaze_typeck::Lit::Str | blaze_typeck::Lit::ByteStr(_) | blaze_typeck::Lit::CStr => {
                 if let Some(bytes) = crate::front_words::string_bytes(text, alloc) {
-                    owned_strs.push((id, bytes), alloc);
+                    owned_strs.push((id, bytes));
                 }
             }
             blaze_typeck::Lit::Bool(_) => {}
@@ -2936,31 +2930,31 @@ fn lower_effect_ir_in<'n, 'a, S: NamesSource<'n>>(
         match lit {
             blaze_typeck::Lit::Int(_) | blaze_typeck::Lit::Char => {
                 if let Some(v) = crate::front_words::int_value(text) {
-                    int_pats.push((id, v), alloc);
+                    int_pats.push((id, v));
                 }
             }
             blaze_typeck::Lit::Float(_) => {
                 let mag = text.trim().trim_start_matches('-').trim();
                 if let Some(bits) = done.pat_ty.get(p).and_then(|&ty| parse_effect_float(mag, ty, done_tys, alloc)) {
-                    float_pats.push((id, bits), alloc);
+                    float_pats.push((id, bits));
                 }
             }
             blaze_typeck::Lit::Str | blaze_typeck::Lit::ByteStr(_) => {
                 if let Some(bytes) = crate::front_words::string_bytes(text, alloc) {
-                    owned_str_pats.push((id, bytes), alloc);
+                    owned_str_pats.push((id, bytes));
                 }
             }
             blaze_typeck::Lit::CStr | blaze_typeck::Lit::Bool(_) => {}
         }
     }
 
-    let mut strs = { Covariant::new(Vec::with_capacity(owned_strs.len(), alloc), alloc) };
+    let mut strs = { Covariant::new(Vec::with_capacity(owned_strs.len()), alloc) };
     for (id, bytes) in owned_strs.iter() {
-        strs.push((*id, bytes.as_slice()), alloc);
+        strs.push((*id, bytes.as_slice()));
     }
-    let mut str_pats = { Covariant::new(Vec::with_capacity(owned_str_pats.len(), alloc), alloc) };
+    let mut str_pats = { Covariant::new(Vec::with_capacity(owned_str_pats.len()), alloc) };
     for (id, bytes) in owned_str_pats.iter() {
-        str_pats.push((*id, bytes.as_slice()), alloc);
+        str_pats.push((*id, bytes.as_slice()));
     }
 
     (|| {
@@ -2978,13 +2972,13 @@ fn lower_effect_ir_in<'n, 'a, S: NamesSource<'n>>(
             what: "the effect AIR generic count",
         })?;
         let mut closure_tys = blaze_typeck::PortableTys::new_in(alloc);
-        let mut closures = Covariant::new({ Vec::with_capacity(done.closures.len(), alloc) }, alloc);
+        let mut closures = Covariant::new({ Vec::with_capacity(done.closures.len()) }, alloc);
         for ordinal in 0..done.closures.len() {
             let ordinal = u32::try_from(ordinal).map_err(|_| blaze_build::BuildError::Malformed {
                 what: "the effect AIR closure ordinal",
             })?;
             let facts = blaze_build::layout::closure_facts(&view, done, ordinal, count, &mut closure_tys, alloc)?;
-            closures.push(facts, alloc);
+            closures.push(facts);
         }
         let plans = super::borrows::call_arguments(r.store, body, view, done, Some, alloc)
             .map_err(EffectLowerError::Binding)?.into_source_ids(&view);
@@ -3007,7 +3001,7 @@ fn lower_effect_ir_in<'n, 'a, S: NamesSource<'n>>(
             let ty = ground.intern(node).map_err(|_| blaze_build::BuildError::Malformed {
                 what: "an effect AIR generic parameter",
             })?;
-            args.push(ty, alloc);
+            args.push(ty);
         }
         let mut subst = blaze_build::Subst { args: &args, ground: &mut ground, scratch: alloc };
         let air = match closure {
@@ -3032,7 +3026,7 @@ fn lower_effect_ir_in<'n, 'a, S: NamesSource<'n>>(
                 Callee::FnItem { args, .. } | Callee::Method { args, .. } | Callee::Intrinsic { args, .. },
                 blaze_build::CalleeTarget::Direct(instance),
             ) = (callee, target) {
-                { let alloc = output; calls.push((args, instance.args), alloc); }
+                { let alloc = output; calls.push((args, instance.args)); }
             }
         }
         let mut drops = Covariant::new(Vec::new(), output);
@@ -3048,7 +3042,7 @@ fn lower_effect_ir_in<'n, 'a, S: NamesSource<'n>>(
                     .ok_or(blaze_build::BuildError::Malformed { what: "effect AIR drop context type" })?;
                 let args = ground.intern_list(&[*place_ty, *context_ty])
                     .map_err(|_| blaze_build::BuildError::Malformed { what: "effect AIR contextual drop arguments" })?;
-                { let alloc = output; drops.push(((place, context), args), alloc); }
+                { let alloc = output; drops.push(((place, context), args)); }
             }
         }
         Ok(EffectAir { layout, air, ground, calls, drops, callbacks })
@@ -3304,7 +3298,7 @@ fn resolve_effect_call<'n, 'a, S: NamesSource<'n>>(
     scratch: Alloc<'_>,
 ) -> ResolvedCallEntry {
     let trait_origin = effect_trait_member(r, callee).map(|(container, name)| {
-        let name = Covariant::new({ let alloc = scratch; String::from_str(name, alloc) }, scratch);
+        let name = Covariant::new({ let alloc = scratch; String::from(name) }, scratch);
         (container, name)
     });
 
@@ -3422,7 +3416,7 @@ fn resolve_effect_call<'n, 'a, S: NamesSource<'n>>(
         } else {
             let count = inst_counts.get(&resolved_item).copied().unwrap_or(0);
             if let Some(Ok(list)) = (count < MAX_INSTS_PER_ITEM).then(|| r.store.tys.intern_list(resolved_args)) {
-                let key_vec = Covariant::new({ Vec::from_slice(resolved_args, alloc) }, alloc);
+                let key_vec = Covariant::new({ <[_]>::to_vec(resolved_args) }, alloc);
                 inst_args_cache.insert(key_vec, list, alloc);
                 inst_counts.insert(resolved_item, count + 1, alloc);
                 Some(list)
@@ -3472,8 +3466,7 @@ fn effect_scratch_error<'a>(
         start: 0,
         end: 0,
         notes: Covariant::new(Vec::new(), alloc),
-    },
-    alloc); }
+    }); }
 }
 
 /// Check effect contracts for a cleanly typed body.
@@ -3556,8 +3549,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
             start: 0,
             end: 0,
             notes: Covariant::new(Vec::new(), alloc),
-        },
-        alloc);
+        });
         return;
     }
     if (declared == blaze_effects::ItemRow::Unmarked || all_trusted)
@@ -3646,8 +3638,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                     start: 0,
                     end: 0,
                     notes: Covariant::new(Vec::new(), alloc),
-                },
-                alloc);
+                });
                 return;
             }
             last_need = Some(*need);
@@ -3658,12 +3649,11 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                 let Some((&inst, &row)) = closure_rows.get_index(index) else {
                     diagnostics.push(BodyDiagnostic {
                         code: EFFECT_CODE,
-                        text: Covariant::new(String::from_str("missing closure contract", alloc), alloc),
+                        text: Covariant::new(String::from("missing closure contract"), alloc),
                         start: 0,
                         end: 0,
                         notes: Covariant::new(Vec::new(), alloc),
-                    },
-                    alloc);
+                    });
                     return;
                 };
                 root_inst = inst;
@@ -3680,7 +3670,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                             if let Some(site) = range.flatten() {
                                 at = site;
                             }
-                            Covariant::new(String::from_str(CAPABILITY_IN_ROW, alloc), alloc)
+                            Covariant::new(String::from(CAPABILITY_IN_ROW), alloc)
                         }
                         Err(error) => format_covariant(alloc, format_args!("{CAPABILITY_IN_ROW} (signature error: {error:?})")),
                     }
@@ -3693,14 +3683,13 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                     start: at.start,
                     end: at.end,
                     notes: Covariant::new(Vec::new(), alloc),
-                },
-                alloc);
+                });
                 return;
             }
             EffectCheckOutcome::Violations(findings) => {
                 for f in findings.into_items() {
                     if let Some(steps) = f.chain {
-                        witnesses.push(EffectWitness { word: f.word, steps }, alloc);
+                        witnesses.push(EffectWitness { word: f.word, steps });
                     }
                     diagnostics.push(BodyDiagnostic {
                         code: EFFECT_CODE,
@@ -3708,8 +3697,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                         start: f.span.lo,
                         end: f.span.hi,
                         notes: Covariant::new(Vec::new(), alloc),
-                    },
-                    alloc);
+                    });
                 }
                 return;
             }
@@ -3720,8 +3708,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                     start: 0,
                     end: 0,
                     notes: Covariant::new(Vec::new(), alloc),
-                },
-                alloc);
+                });
                 return;
             }
             EffectCheckOutcome::Need(EffectNeed::Head(key)) => {
@@ -3748,18 +3735,18 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                     let mut subst = Covariant::new(Vec::new(), scratch);
                     if let Some(caller_args) = caller.type_args() {
                         if let Ok(slice) = r.store.tys.view().list(caller_args) {
-                            { let alloc = scratch; subst.extend_from_slice(slice, alloc); }
+                            { let alloc = scratch; subst.extend_from_slice(slice); }
                         }
                     }
                     let caller_tys = caller_air?.ground.view();
                     let raw = caller_tys.list(args).ok()?;
                     let store_alloc = r.store.tys.alloc();
-                    let mut copied = Covariant::new({ let alloc = scratch; Vec::with_capacity(raw.len(), alloc) }, scratch);
+                    let mut copied = Covariant::new({ let alloc = scratch; Vec::with_capacity(raw.len()) }, scratch);
                     for &ty in raw {
                         let ty = super::drop_with::copy_ty_into_portable(
                             caller_tys, ty, &subst, &mut r.store.tys, store_alloc, 0,
                         )?;
-                        { let alloc = scratch; copied.push(ty, alloc); }
+                        { let alloc = scratch; copied.push(ty); }
                     }
                     Some(resolve_effect_call(r, crates, callee, &copied, &mut inst_args_cache, &mut inst_counts, alloc, scratch))
                 }) else {
@@ -3768,12 +3755,11 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                 let Some(entry) = entry else {
                     diagnostics.push(BodyDiagnostic {
                         code: EFFECT_CODE,
-                        text: Covariant::new(String::from_str("effect check could not read AIR call type arguments", alloc), alloc),
+                        text: Covariant::new(String::from("effect check could not read AIR call type arguments"), alloc),
                         start: 0,
                         end: 0,
                         notes: Covariant::new(Vec::new(), alloc),
-                    },
-                    alloc);
+                    });
                     return;
                 };
                 resolved_calls.insert(ResolvedCallKey { caller, callee, args, is_method }, entry, alloc);
@@ -3792,7 +3778,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                 let Some(entry) = with_effect_scratch(r, diagnostics, alloc, |r, scratch| {
                     let mut copied_args = Covariant::new(Vec::new(), scratch);
                     if let Ok(slice) = r.store.tys.view().list(args) {
-                        { let alloc = scratch; copied_args.extend_from_slice(slice, alloc); }
+                        { let alloc = scratch; copied_args.extend_from_slice(slice); }
                     }
                     resolve_effect_call(r, crates, callee, &copied_args, &mut inst_args_cache, &mut inst_counts, alloc, scratch)
                 }) else {
@@ -3812,8 +3798,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                                 start: 0,
                                 end: 0,
                                 notes: Covariant::new(Vec::new(), alloc),
-                            },
-                            alloc);
+                            });
                             return;
                         }
                         Err(EffectLowerError::Lower(err)) => {
@@ -3823,8 +3808,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                                 start: 0,
                                 end: 0,
                                 notes: Covariant::new(Vec::new(), alloc),
-                            },
-                            alloc);
+                            });
                             return;
                         }
                         Err(EffectLowerError::TypeTable(err)) => {
@@ -3834,8 +3818,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                                 start: 0,
                                 end: 0,
                                 notes: Covariant::new(Vec::new(), alloc),
-                            },
-                            alloc);
+                            });
                             return;
                         }
                         Err(EffectLowerError::Frame(err)) => {
@@ -3858,8 +3841,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                                 start: 0,
                                 end: 0,
                                 notes: Covariant::new(Vec::new(), alloc),
-                            },
-                            alloc);
+                            });
                             return;
                         }
                         Some(Err(EffectLowerError::Lower(err))) => {
@@ -3869,8 +3851,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                                 start: 0,
                                 end: 0,
                                 notes: Covariant::new(Vec::new(), alloc),
-                            },
-                            alloc);
+                            });
                             return;
                         }
                         Some(Err(EffectLowerError::TypeTable(err))) => {
@@ -3880,8 +3861,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                                 start: 0,
                                 end: 0,
                                 notes: Covariant::new(Vec::new(), alloc),
-                            },
-                            alloc);
+                            });
                             return;
                         }
                         Some(Err(EffectLowerError::Frame(err))) => {
@@ -3891,12 +3871,11 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                         None => {
                             diagnostics.push(BodyDiagnostic {
                                 code: EFFECT_CODE,
-                                text: Covariant::new(String::from_str("effect check closure body unavailable or failed verification", alloc), alloc),
+                                text: Covariant::new(String::from("effect check closure body unavailable or failed verification"), alloc),
                                 start: 0,
                                 end: 0,
                                 notes: Covariant::new(Vec::new(), alloc),
-                            },
-                            alloc);
+                            });
                             return;
                         }
                     }
@@ -3966,8 +3945,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                                 start: 0,
                                 end: 0,
                                 notes: Covariant::new(Vec::new(), alloc),
-                            },
-                            alloc);
+                            });
                             return;
                         }
                         { failed_bodies.insert(body_key, why, alloc); }
@@ -3977,24 +3955,22 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
             EffectCheckOutcome::Need(EffectNeed::DropGlue(_)) => {
                 diagnostics.push(BodyDiagnostic {
                     code: EFFECT_CODE,
-                    text: Covariant::new(String::from_str("effect check requested unresolved drop glue", alloc), alloc),
+                    text: Covariant::new(String::from("effect check requested unresolved drop glue"), alloc),
                     start: 0,
                     end: 0,
                     notes: Covariant::new(Vec::new(), alloc),
-                },
-                alloc);
+                });
                 return;
             }
         }
     }
     diagnostics.push(BodyDiagnostic {
         code: EFFECT_CODE,
-        text: Covariant::new(String::from_str("effect check exceeded round limit while resolving dependencies", alloc), alloc),
+        text: Covariant::new(String::from("effect check exceeded round limit while resolving dependencies"), alloc),
         start: 0,
         end: 0,
         notes: Covariant::new(Vec::new(), alloc),
-    },
-    alloc);
+    });
 }
 
 #[cfg(test)]

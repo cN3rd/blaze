@@ -35,6 +35,7 @@
 //! name where it is made (program.rs `object_tables`, `Front2Refusal::ObjectTrait`), so the
 //! program never holds a table this walk did not fill.
 
+use blaze_own::cap::VecCompat;
 use super::{Coerced, Global, HashMap, ItemKey, Met, PNode, Records, Shape, Vec, supertrait_closure, tc};
 use blaze_hash::cap::Map;
 use blaze_own::{Alloc, cap::{String, Vec as CapVec}};
@@ -109,16 +110,16 @@ impl Tables {
             for slot in list.iter() {
                 if first_of_p {
                     {
-                        let name = Covariant::new(String::from_str(slot.name.as_str(), alloc), alloc);
+                        let name = Covariant::new(String::from(slot.name.as_str()), alloc);
                         fns.push(Met { trait_: slot.trait_, f: slot.f, name, how: IN_TABLE });
                     }
                 }
                 if let Some(s) = at {
                     match (*self.shapes).get_mut(&slot.f) {
-                        Some(v) => v.push(s, alloc),
+                        Some(v) => v.push(s),
                         None => {
                             let mut v = Covariant::new(CapVec::new(), alloc);
-                            v.push(s, alloc);
+                            v.push(s);
                             self.shapes.insert(slot.f, v, alloc);
                         }
                     }
@@ -183,8 +184,8 @@ fn slots_of(r: &mut Records<'_, '_>, principal: ItemKey, alloc: Alloc<'static>) 
             // `member`): its origin holds the name each impl's fn is filed under.
             let Some(Origin::Member { name, .. }) = r.keys.origin(f) else { continue };
             {
-                let name = Covariant::new(String::from_str(name, alloc), alloc);
-                out.push(Slot { trait_: t, f, name }, alloc);
+                let name = Covariant::new(String::from(name), alloc);
+                out.push(Slot { trait_: t, f, name });
             }
         }
     }

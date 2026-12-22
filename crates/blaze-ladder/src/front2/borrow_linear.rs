@@ -38,6 +38,7 @@
 //! **Asked past the gathering.** One the check asks about that has no answer is
 //! [`BorrowRefused::LinearUngathered`], by the ADT's path and where it was met.
 
+use blaze_own::cap::VecCompat;
 use core::cell::RefCell;
 use core::fmt::Write as _;
 
@@ -212,7 +213,7 @@ fn alternatives(
                     entry.moved_in = Some(branch);
                 }
             } else {
-                uses.0.push(AlternativeUse { local, moved_in: consumes.then_some(branch), reused: false }, alloc);
+                uses.0.push(AlternativeUse { local, moved_in: consumes.then_some(branch), reused: false });
             }
             Ok(())
         })?;
@@ -310,7 +311,7 @@ impl LinearView<'_, '_> {
                 for (j, &arg) in list.iter().enumerate() {
                     if held_argument(adt, j) && self.ty_holds_linear(work_tys.view(), arg, 0) {
                         held |= 1u64 << j;
-                        elems.0.push(arg, alloc);
+                        elems.0.push(arg);
                     }
                 }
                 if held != 0 && !adt.holder && !adt.boxed && adt.mark != Mark::Linear {
@@ -373,7 +374,7 @@ impl LinearView<'_, '_> {
         match node {
             N::Union(l) => {
                 let mut elems = guard(Vec::new(), alloc);
-                elems.0.extend_from_slice(work_tys.view().list(l).ok()?, alloc);
+                elems.0.extend_from_slice(work_tys.view().list(l).ok()?);
                 alternatives(elems.0.len(), used, |i, branch| {
                     let &elem = elems.0.as_slice().get(i)?;
                     if !self.ty_holds_linear(work_tys.view(), elem, 0) {
@@ -387,7 +388,7 @@ impl LinearView<'_, '_> {
             }
             N::Tuple(l) | N::Record(_, l) => {
                 let mut elems = guard(Vec::new(), alloc);
-                elems.0.extend_from_slice(work_tys.view().list(l).ok()?, alloc);
+                elems.0.extend_from_slice(work_tys.view().list(l).ok()?);
                 let mut saw_linear = false;
                 for &elem in elems.0.iter() {
                     if !self.ty_holds_linear(work_tys.view(), elem, 0) {
@@ -435,7 +436,7 @@ impl LinearView<'_, '_> {
                 if list.len() > 64 {
                     return None;
                 }
-                subst_args.0.extend_from_slice(list, alloc);
+                subst_args.0.extend_from_slice(list);
                 let mut saw_linear = false;
                 let result = alternatives(blaze_own::blaze_int::idx(v_count), used, |v, branch| {
                     let &(f_start, f_count) = self.s.variants.as_slice().get(blaze_own::blaze_int::idx(v_start).checked_add(v)?)?;
@@ -549,19 +550,18 @@ impl LinearFacts for LinearView<'_, '_> {
         match with_round_scratch(&mut scratch, |alloc| {
             let mut work_tys = tc::PortableTys::new_in(alloc);
             let root_ty = drop_with::copy_ty_into_portable(tys, self_ty, &[], &mut work_tys, alloc, 0)?;
-            let mut work_cands = guard(Vec::with_capacity(candidates.len(), alloc), alloc);
+            let mut work_cands = guard(Vec::with_capacity(candidates.len()), alloc);
             for c in candidates {
                 let base_ty = drop_with::copy_ty_into_portable(tys, c.base_ty, &[], &mut work_tys, alloc, 0)?;
                 work_cands.0.push(CandidateBinding {
                     local: c.local, base_ty, form: c.form, initialized: c.initialized, borrow: c.borrow,
-                },
-                alloc);
+                });
             }
             let mut tiers = guard(Vec::new(), alloc);
             let mut rest = work_cands.0.as_slice();
             for tier in DropWithCandidate::tiers(candidates) {
                 let frame = rest.get(..tier.len())?;
-                tiers.0.push(CandidateTier { bindings: frame, converted: tier.first()?.converted }, alloc);
+                tiers.0.push(CandidateTier { bindings: frame, converted: tier.first()?.converted });
                 rest = rest.get(tier.len()..)?;
             }
             let mut bindings = guard(Vec::new(), alloc);
@@ -604,7 +604,7 @@ fn adts_in(
     alloc: Alloc<'_>,
 ) -> Result<(), WalkError> {
     stack.clear();
-    stack.push(t, alloc);
+    stack.push(t);
     while let Some(t) = stack.pop() {
         *steps += 1;
         if *steps > blaze_own::blaze_int::idx(MOST_STEPS) {
@@ -613,14 +613,14 @@ fn adts_in(
         match payload(tys, t, through).map_err(WalkError::Malformed)? {
             Payload::Adt(k, args) => {
                 if !out.contains(&k) {
-                    out.push(k, alloc);
+                    out.push(k);
                 }
-                stack.extend_from_slice(args, alloc);
+                stack.extend_from_slice(args);
             }
             Payload::Parts(args, term) => {
-                stack.extend_from_slice(args, alloc);
+                stack.extend_from_slice(args);
                 if let Some(e) = term {
-                    stack.push(e, alloc);
+                    stack.push(e);
                 }
             }
             Payload::Param(_) => {}
@@ -795,17 +795,17 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
     // Gather `DropWith<C>` impl patterns for every reached ADT and 2-tuple so `check_linear` can
     // resolve contextual teardown via `blaze_typeck::rules::drop_with::resolve_drop_with_context`.
     if let Some(dw_tr) = langs.drop_with {
-        let mut shapes = Covariant::new(Vec::with_capacity(g.s.nodes.len() + 4, alloc), alloc);
+        let mut shapes = Covariant::new(Vec::with_capacity(g.s.nodes.len() + 4), alloc);
         for n in g.s.nodes.iter() {
-            shapes.push(tc::Shape::Adt(n.key), alloc);
+            shapes.push(tc::Shape::Adt(n.key));
         }
-        shapes.push(tc::Shape::Tuple(2), alloc);
-        shapes.push(tc::Shape::Array, alloc);
+        shapes.push(tc::Shape::Tuple(2));
+        shapes.push(tc::Shape::Array);
         for &t in seen.0.iter() {
             let Ok(tc::PNode::Tuple(l)) = tys.node(t) else { continue };
             let Ok(sl) = tys.list(l) else { continue };
             if let Ok(arity) = u32::try_from(sl.len()) {
-                shapes.push(tc::Shape::Tuple(arity), alloc);
+                shapes.push(tc::Shape::Tuple(arity));
             }
         }
         shapes.sort_unstable();
@@ -828,12 +828,12 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
                         ).map_err(|error| FactUnread::Table {
                             item: Some(imp), what: "DropWith pattern", error,
                         })?;
-                        g.s.drop_with_patterns.push(pat, alloc);
+                        g.s.drop_with_patterns.push(pat);
                     }
                 }
                 let count = u32::try_from(g.s.drop_with_patterns.len()).map_err(|_| bound)? - start;
                 if count > 0 {
-                    g.s.drop_with_impls.push((shape, start, count), alloc);
+                    g.s.drop_with_impls.push((shape, start, count));
                 }
             }
         }
@@ -857,16 +857,16 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
         "index_mut",
     ] {
         if let Some(lib) = r.index.lang(lang) {
-            desugar_containers.push(checker_of(lib), alloc);
+            desugar_containers.push(checker_of(lib));
         }
     }
     for lang in ["branch", "from_output", "from_residual", "from_yeet", "from", "into_future", "poll"] {
         if let Some(lib) = r.index.lang(lang) {
-            desugar_containers.push(checker_of(lib), alloc);
+            desugar_containers.push(checker_of(lib));
             if let Some((owner, name)) = r.names.member_owner(lib) {
                 let owner_ck = checker_of(owner);
-                desugar_containers.push(owner_ck, alloc);
-                desugar_containers.push(member_key_of(owner_ck, MemberKind::Fn, name), alloc);
+                desugar_containers.push(owner_ck);
+                desugar_containers.push(member_key_of(owner_ck, MemberKind::Fn, name));
             }
         }
     }
@@ -876,7 +876,7 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
         }
         let c = callee_kind(r, langs, desugar_containers.as_slice(), k, alloc)?;
         if c != Callee::Plain {
-            g.s.callees.push((k, c), alloc);
+            g.s.callees.push((k, c));
         }
     }
     g.s.callees.sort_unstable_by_key(|&(k, _)| k);
@@ -950,7 +950,7 @@ impl<'a> Gather<'a> {
                     if !soft && self.unmade.is_none() {
                         self.unmade = Some(why);
                     }
-                    self.s.nodes.push(Node { key, adt: unmarked(), variants: None, inert: true }, alloc);
+                    self.s.nodes.push(Node { key, adt: unmarked(), variants: None, inert: true });
                     continue;
                 }
             }
@@ -958,7 +958,7 @@ impl<'a> Gather<'a> {
                 if !soft && self.unmade.is_none() {
                     self.unmade = Some(FactUnread::Unmade { item: key, why: AdtUnmade::NoRow, what: "an ADT the linearity check reaches" });
                 }
-                self.s.nodes.push(Node { key, adt: unmarked(), variants: None, inert: true }, alloc);
+                self.s.nodes.push(Node { key, adt: unmarked(), variants: None, inert: true });
                 continue;
             };
             let s = &mut self.s;
@@ -984,9 +984,9 @@ impl<'a> Gather<'a> {
                 let offset = u32::try_from(s.fields.len()).map_err(|_| bound)?;
                 let count = u32::try_from(fs.len()).map_err(|_| bound)?;
                 offset.checked_add(count).ok_or(bound)?;
-                s.variants.push((offset, count), alloc);
+                s.variants.push((offset, count));
                 for f in fs {
-                    s.fields.push((f.ty, Holds::default()), alloc);
+                    s.fields.push((f.ty, Holds::default()));
                 }
             }
             let count = u32::try_from(row.variants.len()).map_err(|_| bound)?;
@@ -994,7 +994,7 @@ impl<'a> Gather<'a> {
             let variants = (start, count);
             let holds = if boxed { Holds { fixed: 0, args: 1, args_m: 1 } } else { Holds::default() };
             let adt = LinearAdt { mark, drop_boundary: false, holds, is_enum, variants: variants.1, boxed, holder: marks.holds() };
-            s.nodes.push(Node { key, adt, variants: Some(variants), inert }, alloc);
+            s.nodes.push(Node { key, adt, variants: Some(variants), inert });
             if inert || boxed {
                 // `Box`'s argument is reached through the body's own types; its fields are not.
                 continue;
@@ -1026,7 +1026,7 @@ impl<'a> Gather<'a> {
             let index = u32::try_from(i).map_err(|_| FactUnread::Bound {
                 item: n.key, what: "linearity node index", most: u32::MAX,
             })?;
-            s.index.push((n.key, index), alloc);
+            s.index.push((n.key, index));
         }
         s.index.sort_unstable_by_key(|&(k, _)| k);
         let mut rounds = 0usize;
@@ -1179,7 +1179,7 @@ fn file_reads(s: &Summaries<'_>, reads: &mut Vec<Read>, alloc: Alloc<'_>) -> Res
     for n in s.nodes.iter() {
         let fact = Fact { kind: FactKind::BorrowAdt, key: n.key.0, detail: LINEAR_DETAIL };
         let Some((vs, vn)) = n.variants else {
-            reads.push(Read { fact, answer: None }, alloc);
+            reads.push(Read { fact, answer: None });
             continue;
         };
         let mut h = StableHasher::new(LINEAR_DOMAIN);
@@ -1197,7 +1197,7 @@ fn file_reads(s: &Summaries<'_>, reads: &mut Vec<Read>, alloc: Alloc<'_>) -> Res
                 holds_digest(&mut h, holds);
             }
         }
-        reads.push(Read { fact, answer: Some(h.finish()) }, alloc);
+        reads.push(Read { fact, answer: Some(h.finish()) });
         let dw_pats = s.drop_with_for(tc::Shape::Adt(n.key));
         let mut dh = StableHasher::new(DROP_WITH_DOMAIN);
         dh.u32(u32::try_from(dw_pats.len()).map_err(|_| FactUnread::Bound {
@@ -1214,8 +1214,7 @@ fn file_reads(s: &Summaries<'_>, reads: &mut Vec<Read>, alloc: Alloc<'_>) -> Res
         reads.push(Read {
             fact: Fact { kind: FactKind::BorrowAdt, key: n.key.0, detail: DROP_WITH_DETAIL },
             answer: Some(dh.finish()),
-        },
-        alloc);
+        });
     }
     Ok(())
 }
@@ -1235,7 +1234,7 @@ fn owned_or_mut_params(
     alloc: Alloc<'_>,
 ) -> u64 {
     stack.clear();
-    stack.push(ty, alloc);
+    stack.push(ty);
     let mut mask = 0u64;
     let mut steps = 0usize;
     while let Some(cur) = stack.pop() {
@@ -1246,21 +1245,21 @@ fn owned_or_mut_params(
         match tys.node(cur) {
             Ok(tc::PNode::Param(i)) if i < 64 => mask |= 1u64 << i,
             Ok(tc::PNode::Ref(tc::Mutbl::Not, _) | tc::PNode::Ptr(tc::Mutbl::Not, _) | tc::PNode::FnPtr(..)) => {}
-            Ok(tc::PNode::Ref(tc::Mutbl::Mut, inner) | tc::PNode::Ptr(tc::Mutbl::Mut, inner)) => stack.push(inner, alloc),
+            Ok(tc::PNode::Ref(tc::Mutbl::Mut, inner) | tc::PNode::Ptr(tc::Mutbl::Mut, inner)) => stack.push(inner),
             Ok(tc::PNode::Adt(adt_k, args)) => {
                 if langs.phantom_data == Some(adt_k) || langs.manually_drop == Some(adt_k) {
                     continue;
                 }
                 if let Ok(list) = tys.list(args) {
-                    stack.extend_from_slice(list, alloc);
+                    stack.extend_from_slice(list);
                 }
             }
             Ok(N::Tuple(l) | N::Record(_, l) | N::Union(l)) => {
                 if let Ok(list) = tys.list(l) {
-                    stack.extend_from_slice(list, alloc);
+                    stack.extend_from_slice(list);
                 }
             }
-            Ok(tc::PNode::Array(e, _) | tc::PNode::Slice(e) | tc::PNode::Pat(e, _)) => stack.push(e, alloc),
+            Ok(tc::PNode::Array(e, _) | tc::PNode::Slice(e) | tc::PNode::Pat(e, _)) => stack.push(e),
             Ok(N::Bool | N::Char | N::Int(_) | N::Uint(_) | N::Float(_) | N::Str | N::Never
                 | N::OutRef(_) | N::FnDef(..) | N::Closure { .. } | N::Future(..)
                 | N::Coroutine { .. } | N::Alias { .. } | N::Opaque(..) | N::Infer | N::Error
@@ -1479,7 +1478,7 @@ pub(super) fn check_body<'n, 'a, S: NamesSource<'n>>(
             for &LinearFinding { lo, hi, kind, must_handle } in found.iter() {
                 let code = if must_handle { "must_handle" } else { "linear" };
                 { let alloc = verdict.findings.get().1;
-                    verdict.findings.push(BorrowDiagnostic { start: lo, end: hi, code, text: words(kind, must_handle), borrowed: None, kept: None }, alloc);
+                    verdict.findings.push(BorrowDiagnostic { start: lo, end: hi, code, text: words(kind, must_handle), borrowed: None, kept: None });
                 }
             }
             None

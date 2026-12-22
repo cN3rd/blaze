@@ -46,6 +46,7 @@
 //! packs; [`MemoryStore`] is the in-memory one the tests use. Two different values under one key
 //! is a typed refusal ([`StoreError::TwoValues`], rule 21), never a second write.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use std::boxed::Box;
 
@@ -387,10 +388,10 @@ impl core::hash::Hasher for Fixed<'_, '_> {
         blaze_own::Int::widen_to::<u64>(self.0.len())
     }
     fn write(&mut self, bytes: &[u8]) {
-        { let alloc = self.0.get().1; self.0.extend_from_slice(bytes, alloc) };
+        { let alloc = self.0.get().1; self.0.extend_from_slice(bytes) };
     }
     fn write_u8(&mut self, v: u8) {
-        { let alloc = self.0.get().1; self.0.push(v, alloc) };
+        { let alloc = self.0.get().1; self.0.push(v) };
     }
     fn write_u16(&mut self, v: u16) {
         self.write(&v.to_le_bytes());
@@ -924,7 +925,7 @@ fn collect_direct_call_clobbers<'a>(
             let Ok(pos) = callee_clobbers.binary_search_by_key(&rec.place, |&(p, _)| p) else { continue };
             let Some(&(_, clobbers)) = callee_clobbers.get(pos) else { continue };
             let Ok(inst_u32) = u32::try_from(inst) else { continue };
-            inst_call_clobbers.push((inst_u32, clobbers), alloc);
+            inst_call_clobbers.push((inst_u32, clobbers));
         }
     }
     inst_call_clobbers
@@ -1087,7 +1088,7 @@ pub(crate) fn make_body_entry_with_vtables<'a, 'd>(
     // Which soft-float routines the record calls is the emitter's answer (only legalize maps an
     // `f128` operation to its routine): exactly those are declared, as any instance it reaches.
     for r in called.iter() {
-        declared.push(routines.declared(r)?, alloc);
+        declared.push(routines.declared(r)?);
     }
     declared.sort_unstable_by(|a, b| (a.tabled, a.name).cmp(&(b.tabled, b.name)));
     dedup_sorted(declared);
@@ -1288,7 +1289,7 @@ pub fn emit_code_record_for_machine_with_profile_and_abi_tracked<'a, 'd>(
     };
     let mut extra_declared = Covariant::new(CapVec::new(), alloc);
     for r in called.iter() {
-        extra_declared.push(routines.declared(r)?, alloc);
+        extra_declared.push(routines.declared(r)?);
     }
     declare(&mut record, &EntryDeclares::new(extra_declared.as_slice(), names, alloc))
         .map_err(CodeRecordError::Seal)?;
@@ -1331,7 +1332,7 @@ pub(crate) fn local_statics<'a>(
         for entry in foreign {
             excluded.0.insert(entry.item, alloc);
         }
-        let mut own = guard(CapVec::with_capacity(statics.len(), alloc), alloc);
+        let mut own = guard(CapVec::with_capacity(statics.len()), alloc);
         own.0.extend_from_iter(statics.iter().copied().filter(|s| !excluded.0.contains(s)), alloc);
         own
     }
@@ -1340,7 +1341,7 @@ pub(crate) fn local_statics<'a>(
 /// Emit the declared statics block, their count (4), then each item key (16), ascending
 /// and each once (a record may name one static at two places). `Err` names what is too large.
 pub(crate) fn put_statics(statics: &[ItemKey], mut write: impl FnMut(&[u8]), alloc: Alloc<'_>) -> Result<(), &'static str> {
-    let mut sorted = { guard(CapVec::from_slice(statics, alloc), alloc) };
+    let mut sorted = { guard(<[_]>::to_vec(statics), alloc) };
     sorted.0.sort_unstable();
     dedup_sorted(&mut sorted.0);
     let count = u32::try_from(sorted.0.len()).map_err(|_| "entry's declared statics")?;
@@ -1810,7 +1811,7 @@ impl CodeStore for MemoryStore<'_> {
             Err(at) => {
                 let alloc = self.rows.get().1;
                 {
-                    let value = Covariant::new(CapVec::from_slice(bytes, alloc), alloc);
+                    let value = Covariant::new(<[_]>::to_vec(bytes), alloc);
                     self.rows.insert_shift(at, (key, value), alloc);
                 }
                 Ok(())

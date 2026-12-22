@@ -649,7 +649,7 @@ pub(crate) fn shown_segments<'a, 'n, S: NamesSource<'n>>(
         let mut segments = crate::Covariant::new(blaze_own::cap::Vec::new(), alloc);
         loop {
             let segment = path.rsplit("::").next().filter(|s| !s.is_empty())?;
-            segments.push(segment, alloc);
+            segments.push(segment);
             match names.written_module(named, 1) {
                 Ok(parent) => {
                     // A parent loses at least the child's segment. This bounds the walk

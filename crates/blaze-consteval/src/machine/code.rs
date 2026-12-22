@@ -12,6 +12,7 @@
 //! evaluation that asks for it compiles that body again (machine/late.rs).
 //! The compiler is an explicit work stack, as the run is: no recursion on the input.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cell::Cell;
 
@@ -943,11 +944,11 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         }
         let params = u32::from_usize(typed.body.params.len()).ok_or(malformed("too many parameters"))?;
         let alloc = self.alloc;
-        let addressed = { cap::Vec::try_from_elem(false, typed.body.pats.len(), alloc) }?;
+        let addressed = { Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(false, typed.body.pats.len()))) }?;
         let mut addressed = LinearGuard::new(addressed, move |v| v.drop_with(alloc));
         // Grounding can move the table. Keep one snapshot across all restarts.
         let args = type_list(self.ground.view(), args).ok_or(malformed("arguments past the ground table"))?;
-        let args = { cap::Vec::try_from_slice(args, alloc) }?;
+        let args = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(args)) }?;
         let args = LinearGuard::new(args, move |v| v.drop_with(alloc));
         let code = loop {
             let mut code = Code {
@@ -989,9 +990,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 #[cfg(test)]
                 compiles: 1,
             };
-            let homes = { cap::Vec::try_from_elem(Home::None, typed.body.pats.len(), alloc) }?;
+            let homes = { Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(Home::None, typed.body.pats.len()))) }?;
             let mut homes = LinearGuard::new(homes, move |v| v.drop_with(alloc));
-            let promotion = { cap::Vec::try_from_elem(false, typed.body.exprs.len(), alloc) }?;
+            let promotion = { Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(false, typed.body.exprs.len()))) }?;
             let mut promotion = LinearGuard::new(promotion, move |v| v.drop_with(alloc));
             let mut tys = scratch_vec::<u32>(alloc);
             let mut or_canon = scratch_vec::<PatId>(alloc);
@@ -1194,7 +1195,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     fn emit<A: Allocator + Clone>(&self, code: &mut Code<A>, cc: &mut Cc<'w, '_>, op: Op) -> R<'a, u32> {
         let i = code_index(code.ops.len())?;
         { let alloc = code.alloc.handle();
-            code.at.try_reserve(1, alloc)?;
+            code.at.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             code.ops.try_push(op, alloc)?;
             code.at.try_push(cc.at, alloc)?;
         }
@@ -1664,7 +1665,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             .record_names(schema)
             .or_else(|| cc.typed.types.record_names(schema))
             .ok_or(malformed("a structural record schema missing its field names"))?;
-        Ok({ let alloc = self.alloc; cap::Vec::try_from_slice(names, alloc) }?)
+        Ok({ let alloc = self.alloc; Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(names)) }?)
     }
 
     fn record_field_index_c(&self, cc: &Cc<'w, '_>, schema: RecordSchema, name: Name) -> R<'a, u32> {
@@ -1742,9 +1743,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let view = self.ground.view();
         let src = type_list(view, src_l).ok_or(malformed("a source union's members past the ground table"))?;
         let dst = type_list(view, dst_l).ok_or(malformed("a target union's members past the ground table"))?;
-        let src_members = { cap::Vec::try_from_slice(src, alloc) }?;
+        let src_members = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(src)) }?;
         let src_members = LinearGuard::new(src_members, move |v| v.drop_with(alloc));
-        let dst_members = { cap::Vec::try_from_slice(dst, alloc) }?;
+        let dst_members = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(dst)) }?;
         let dst_members = LinearGuard::new(dst_members, move |v| v.drop_with(alloc));
         if let [only] = src_members.as_slice() {
             let Some(j_idx) = dst_members.iter().position(|dm| dm == only) else {
@@ -1918,7 +1919,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             let pat = body.pats.get(q.ix()).copied().ok_or(malformed("a pattern past the body"))?;
             if matches!(pat, Pat::Or { .. }) {
                 if cc.or_canon.is_empty() {
-                    { let alloc = self.alloc; cc.or_canon.try_reserve(body.pats.len(), alloc)?; }
+                    { let alloc = self.alloc; cc.or_canon.try_reserve(body.pats.len()).map_err(blaze_own::AllocFailure::from)?; }
                     for i in 0..body.pats.len() {
                         { let alloc = self.alloc; cc.or_canon.try_push(PatId(u32::from_usize(i).ok_or(malformed("pattern count past u32"))?), alloc)?; }
                     }
@@ -2250,7 +2251,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             // The pool reserves u32::MAX, so every slot must be filled exactly once.
             let vacant = ConstValId::from_raw(u32::MAX);
             let alloc = self.alloc;
-            let ids = { cap::Vec::try_from_elem(vacant, parts.len(), alloc) }?;
+            let ids = { Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(vacant, parts.len()))) }?;
             let mut ids = LinearGuard::new(ids, move |v| v.drop_with(alloc));
             // Scatter from the original registers, so named fields can occur in
             // any order without reordering stores. Only scalar fields read the list.
@@ -3514,7 +3515,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     let all = type_list(self.ground.view(), sig).ok_or(malformed("a list past the ground table"))?;
                     let (_, ins) = all.split_last().ok_or(malformed("a fn pointer type without its output"))?;
                     let alloc = self.alloc;
-                    let inputs = { cap::Vec::try_from_slice(ins, alloc) }?;
+                    let inputs = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(ins)) }?;
                     let inputs = LinearGuard::new(inputs, move |v| v.drop_with(alloc));
                     let list = self.ground.intern_list(inputs.as_slice()).map_err(super::ground_failure)?;
                     let tuple = self.ground.intern(PNode::Tuple(list)).map_err(super::ground_failure)?;

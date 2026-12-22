@@ -84,7 +84,7 @@ fn digest_rows(list: &ReadList<'_>, scratch: Alloc<'_>, mut keep: Option<&mut Co
         h.update(&answer.to_le_bytes());
         if let Some(keep) = keep.as_deref_mut() {
             { let alloc = keep.get().1;
-                keep.push(KeptRow { question: question_print(&bytes), answer: *answer }, alloc);
+                keep.push(KeptRow { question: question_print(&bytes), answer: *answer });
             }
         }
     }
@@ -332,20 +332,20 @@ fn provisional_pending_assoc_cycle(
     }
     let Ok(tys) = body.tys.view(&store.tys) else { return None };
     let mut work = Covariant::new(CapVec::new(), alloc);
-    work.extend_from_slice(&body.typeck.type_lists, alloc);
+    work.extend_from_slice(&body.typeck.type_lists);
     for &opt in body.typeck.opt_types.iter() {
         if let Some(t) = opt {
-            work.push(t, alloc);
+            work.push(t);
         }
     }
     for &(_, t) in body.typeck.legacy_args.iter() {
-        work.push(t, alloc);
+        work.push(t);
     }
     for e in body.typeck.exprs.iter() {
         match *e {
-            tc::Expr::Cast { ty, .. } | tc::Expr::OffsetOf { ty, .. } => work.push(ty, alloc),
-            tc::Expr::Repeat { len, .. } => work.push(len, alloc),
-            tc::Expr::Closure { ret: Some(ty), .. } => work.push(ty, alloc),
+            tc::Expr::Cast { ty, .. } | tc::Expr::OffsetOf { ty, .. } => work.push(ty),
+            tc::Expr::Repeat { len, .. } => work.push(len),
+            tc::Expr::Closure { ret: Some(ty), .. } => work.push(ty),
             tc::Expr::Closure { ret: None, .. }
             | tc::Expr::Missing | tc::Expr::Lit(..) | tc::Expr::Local(..) | tc::Expr::Path(..) | tc::Expr::Paren(..) | tc::Expr::Block { .. }
             | tc::Expr::If { .. } | tc::Expr::Let { .. } | tc::Expr::Match { .. } | tc::Expr::Loop { .. } | tc::Expr::Break { .. }
@@ -359,24 +359,24 @@ fn provisional_pending_assoc_cycle(
     }
     for s in body.typeck.stmts.iter() {
         if let tc::Stmt::Let { ty: Some(ty), .. } = *s {
-            work.push(ty, alloc);
+            work.push(ty);
         }
     }
     for p in body.typeck.pats.iter() {
         if let tc::Pat::Bind { ty: Some(ty), .. } = *p {
-            work.push(ty, alloc);
+            work.push(ty);
         }
     }
     for p in body.typeck.paths.iter() {
         if let Some(anchor) = p.anchor {
-            work.push(anchor.ty, alloc);
+            work.push(anchor.ty);
         }
     }
     for site in body.typeck.inline_fors.iter() {
         if let blaze_typeck::zir::InlineForKind::Variants { ty, .. }
         | blaze_typeck::zir::InlineForKind::Fields { ty, .. } = site.kind
         {
-            work.push(ty, alloc);
+            work.push(ty);
         }
     }
     let mut steps = 0u32;
@@ -392,7 +392,7 @@ fn provisional_pending_assoc_cycle(
                     return Some(waiting);
                 }
                 if let Ok(list) = tys.list(args) {
-                    work.extend_from_slice(list, alloc);
+                    work.extend_from_slice(list);
                 }
             }
             tc::PNode::Tuple(l)
@@ -407,32 +407,32 @@ fn provisional_pending_assoc_cycle(
             | tc::PNode::Closure { args: l, .. }
             | tc::PNode::Coroutine { args: l, .. } => {
                 if let Ok(list) = tys.list(l) {
-                    work.extend_from_slice(list, alloc);
+                    work.extend_from_slice(list);
                 }
             }
-            tc::PNode::Ref(_, p) | tc::PNode::OutRef(p) | tc::PNode::Ptr(_, p) | tc::PNode::Slice(p) | tc::PNode::ConstValue { ty: p, .. } => work.push(p, alloc),
+            tc::PNode::Ref(_, p) | tc::PNode::OutRef(p) | tc::PNode::Ptr(_, p) | tc::PNode::Slice(p) | tc::PNode::ConstValue { ty: p, .. } => work.push(p),
             tc::PNode::Array(e, n) => {
-                work.push(e, alloc);
-                work.push(n, alloc);
+                work.push(e);
+                work.push(n);
             }
             tc::PNode::Pat(b, l) => {
-                work.push(b, alloc);
+                work.push(b);
                 if let Ok(list) = tys.list(l) {
-                    work.extend_from_slice(list, alloc);
+                    work.extend_from_slice(list);
                 }
             }
             tc::PNode::Future(_, output, interior) => {
-                work.push(output, alloc);
-                work.push(interior, alloc);
+                work.push(output);
+                work.push(interior);
             }
             tc::PNode::ExProj { trait_, name, args, term } => {
                 if let Some(waiting) = matches_pending(trait_, name) {
                     return Some(waiting);
                 }
                 if let Ok(list) = tys.list(args) {
-                    work.extend_from_slice(list, alloc);
+                    work.extend_from_slice(list);
                 }
-                work.push(term, alloc);
+                work.push(term);
             }
             tc::PNode::Bool
             | tc::PNode::Char

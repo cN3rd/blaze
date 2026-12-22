@@ -25,6 +25,7 @@
 //! lengths `const MAX_DEC_N: usize = $T::MAX.ilog10() as usize + 1;` (core/src/fmt/num.rs) and
 //! `const SIZE: usize = $unsigned::MAX.ilog10() as usize + 1;` (alloc/src/string.rs) call it.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_typeck::{BinOp, Expr, ExprId};

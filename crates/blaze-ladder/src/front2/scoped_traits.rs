@@ -51,7 +51,7 @@ impl ScopedWitnessTable {
     pub fn push_scope(&mut self) {
         let owner = self.scopes.get().1;
         { let alloc = owner;
-            self.scopes.push(Scope(Covariant::new(Map::new(), owner)), alloc);
+            self.scopes.push(Scope(Covariant::new(Map::new(), owner)));
         }
     }
 

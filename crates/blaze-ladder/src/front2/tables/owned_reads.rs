@@ -24,6 +24,7 @@
 //! owned_reads_tests.rs shows a cell's reads from a shared source equal its reads from a source
 //! that froze it alone, and that the plant breaks the equality.
 
+use blaze_own::cap::VecCompat;
 use core::cell::{Cell, RefCell};
 
 use blaze_id::ItemKey;
@@ -197,7 +198,7 @@ impl<'a> OwnedRecorder<'a> {
             }
             sorted.clear();
             { let alloc = self.alloc;
-                sorted.extend_from_slice(&slot.reads, alloc);
+                sorted.extend_from_slice(&slot.reads);
             }
         }
         sorted.sort_unstable();
@@ -231,7 +232,7 @@ impl<'a> OwnedRecorder<'a> {
             }
             buf.clear();
             { let alloc = self.alloc;
-                buf.extend_from_slice(&slot.mod_blooms, alloc);
+                buf.extend_from_slice(&slot.mod_blooms);
             }
         }
         for &(module, bits) in buf.iter() {
@@ -260,7 +261,7 @@ impl<'a> OwnedRecorder<'a> {
             return None;
         };
         { let alloc = self.alloc;
-            slots.push(Slot { reads: Covariant::new(Vec::new(), alloc), mod_blooms: Covariant::new(Vec::new(), alloc), full: false }, alloc);
+            slots.push(Slot { reads: Covariant::new(Vec::new(), alloc), mod_blooms: Covariant::new(Vec::new(), alloc), full: false });
             self.by_owner.borrow_mut().insert(key, at, alloc);
         }
         Some(at)
@@ -302,7 +303,7 @@ impl ReadOwners for OwnedRecorder<'_> {
         // Past a refusal nothing is answered, so nothing need be entered.
         let Some(at) = self.slot(cell) else { return };
         { let alloc = self.alloc;
-            self.stack.borrow_mut().push(at, alloc);
+            self.stack.borrow_mut().push(at);
         }
         self.last.set(None);
     }
@@ -349,7 +350,7 @@ impl OwnedRecorder<'_> {
                     return;
                 }
             } else if seen.insert(one, alloc) {
-                slot.reads.push(read, alloc);
+                slot.reads.push(read);
             }
         }
         // The cap limits distinct reads. A repeat can still widen an exact binding

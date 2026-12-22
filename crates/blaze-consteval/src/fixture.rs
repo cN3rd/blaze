@@ -7,6 +7,7 @@
 //! `Def::Const` path by its item's `fn_sig` output). Layout is blaze-build's, one
 //! [`Layouts`](crate::Layouts) and ground table kept for every evaluation of the world.
 
+use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Hasher};
 use blaze_typeck::LangItem;
 use blaze_own::{DropWith, LenIdx, cap, format_in, replace_linear};
@@ -82,8 +83,8 @@ fn fixture_iterator_drops_only_unconsumed_rows() {
     let token = Rc::new(());
     let mut rows = cap::Vec::new();
     { let alloc = heap();
-        rows.push(Rc::clone(&token), alloc);
-        rows.push(Rc::clone(&token), alloc);
+        rows.push(Rc::clone(&token));
+        rows.push(Rc::clone(&token));
     }
     let mut iter = FixtureIter::new(rows);
     let first = iter.next();
@@ -182,7 +183,7 @@ impl Types for Names<'_> {
             Ok(())
         };
         charge(1)?;
-        { let alloc = heap(); work.push(Step::Visit(t), alloc); }
+        { let alloc = heap(); work.push(Step::Visit(t)); }
         while let Some(step) = work.pop() {
             match step {
                 Step::Visit(cur) => {
@@ -205,28 +206,28 @@ impl Types for Names<'_> {
                         }
                         TypeRef::Ref { mutbl, inner, .. } => {
                             charge(1)?;
-                            { let alloc = heap(); work.push(Step::FinishRef(mutbl), alloc); }
-                            { let alloc = heap(); work.push(Step::Visit(inner), alloc); }
+                            { let alloc = heap(); work.push(Step::FinishRef(mutbl)); }
+                            { let alloc = heap(); work.push(Step::Visit(inner)); }
                             continue;
                         }
                         TypeRef::OutRef { inner, .. } => {
                             charge(1)?;
-                            { let alloc = heap(); work.push(Step::FinishOutRef, alloc); }
-                            { let alloc = heap(); work.push(Step::Visit(inner), alloc); }
+                            { let alloc = heap(); work.push(Step::FinishOutRef); }
+                            { let alloc = heap(); work.push(Step::Visit(inner)); }
                             continue;
                         }
                         TypeRef::Ptr { mutbl, inner } => {
                             charge(1)?;
-                            { let alloc = heap(); work.push(Step::FinishPtr(mutbl), alloc); }
-                            { let alloc = heap(); work.push(Step::Visit(inner), alloc); }
+                            { let alloc = heap(); work.push(Step::FinishPtr(mutbl)); }
+                            { let alloc = heap(); work.push(Step::Visit(inner)); }
                             continue;
                         }
                         TypeRef::Tuple(l) => {
                             let ids = v.ids(l)?;
                             charge(ids.len())?;
-                            { let alloc = heap(); work.push(Step::FinishTuple(ids.len()), alloc); }
+                            { let alloc = heap(); work.push(Step::FinishTuple(ids.len())); }
                             for &i in ids.iter().rev() {
-                                { let alloc = heap(); work.push(Step::Visit(TypeId(i)), alloc); }
+                                { let alloc = heap(); work.push(Step::Visit(TypeId(i))); }
                             }
                             continue;
                         }
@@ -234,14 +235,14 @@ impl Types for Names<'_> {
                             let r = v.const_range(len)?;
                             let n = int_text(v.text_at(r)?).ok_or(refuse("an array length that is not a literal"))?;
                             charge(1)?;
-                            { let alloc = heap(); work.push(Step::FinishArray(n), alloc); }
-                            { let alloc = heap(); work.push(Step::Visit(elem), alloc); }
+                            { let alloc = heap(); work.push(Step::FinishArray(n)); }
+                            { let alloc = heap(); work.push(Step::Visit(elem)); }
                             continue;
                         }
                         TypeRef::Slice(e) => {
                             charge(1)?;
-                            { let alloc = heap(); work.push(Step::FinishSlice, alloc); }
-                            { let alloc = heap(); work.push(Step::Visit(e), alloc); }
+                            { let alloc = heap(); work.push(Step::FinishSlice); }
+                            { let alloc = heap(); work.push(Step::Visit(e)); }
                             continue;
                         }
                         TypeRef::Never => PNode::Never,
@@ -279,9 +280,9 @@ impl Types for Names<'_> {
                             }
                             let count = named + usize::from(ret.is_some());
                             charge(count)?;
-                            { let alloc = heap(); work.push(Step::FinishFnPtr { count, has_ret: ret.is_some(), header }, alloc); }
+                            { let alloc = heap(); work.push(Step::FinishFnPtr { count, has_ret: ret.is_some(), header }); }
                             if let Some(r) = ret {
-                                { let alloc = heap(); work.push(Step::Visit(r), alloc); }
+                                { let alloc = heap(); work.push(Step::Visit(r)); }
                             }
                             for &n in rows.iter().rev() {
                                 let p = Param::decode(n)?;
@@ -289,7 +290,7 @@ impl Types for Names<'_> {
                                     continue;
                                 }
                                 let pt = p.ty.ok_or(refuse("a fn pointer parameter with no type"))?;
-                                { let alloc = heap(); work.push(Step::Visit(pt), alloc); }
+                                { let alloc = heap(); work.push(Step::Visit(pt)); }
                             }
                             continue;
                         }
@@ -298,47 +299,47 @@ impl Types for Names<'_> {
                         | TypeRef::Union(_) | TypeRef::InRegion { .. } | TypeRef::Refined { .. }
                         | TypeRef::Error => return Err(refuse("a written type the fixture does not resolve")),
                     };
-                    { let alloc = heap(); vals.push(tys.intern(leaf)?, alloc); }
+                    { let alloc = heap(); vals.push(tys.intern(leaf)?); }
                 }
                 Step::FinishRef(mutbl) => {
                     let inner = vals.pop().ok_or(refuse("type stack underflow"))?;
-                    { let alloc = heap(); vals.push(tys.intern(PNode::Ref(mutbl, inner))?, alloc); }
+                    { let alloc = heap(); vals.push(tys.intern(PNode::Ref(mutbl, inner))?); }
                 }
                 Step::FinishOutRef => {
                     let inner = vals.pop().ok_or(refuse("type stack underflow"))?;
-                    { let alloc = heap(); vals.push(tys.intern(PNode::OutRef(inner))?, alloc); }
+                    { let alloc = heap(); vals.push(tys.intern(PNode::OutRef(inner))?); }
                 }
                 Step::FinishPtr(mutbl) => {
                     let inner = vals.pop().ok_or(refuse("type stack underflow"))?;
-                    { let alloc = heap(); vals.push(tys.intern(PNode::Ptr(mutbl, inner))?, alloc); }
+                    { let alloc = heap(); vals.push(tys.intern(PNode::Ptr(mutbl, inner))?); }
                 }
                 Step::FinishTuple(len) => {
                     let start = vals.len().checked_sub(len).ok_or(refuse("type stack underflow"))?;
                     let slice = vals.get(start..).ok_or(refuse("type stack underflow"))?;
                     let list = tys.intern_list(slice)?;
                     vals.truncate(start);
-                    { let alloc = heap(); vals.push(tys.intern(PNode::Tuple(list))?, alloc); }
+                    { let alloc = heap(); vals.push(tys.intern(PNode::Tuple(list))?); }
                 }
                 Step::FinishArray(n) => {
                     let elem = vals.pop().ok_or(refuse("type stack underflow"))?;
                     let len = tys.usize_value(n)?;
-                    { let alloc = heap(); vals.push(tys.intern(PNode::Array(elem, len))?, alloc); }
+                    { let alloc = heap(); vals.push(tys.intern(PNode::Array(elem, len))?); }
                 }
                 Step::FinishSlice => {
                     let elem = vals.pop().ok_or(refuse("type stack underflow"))?;
-                    { let alloc = heap(); vals.push(tys.intern(PNode::Slice(elem))?, alloc); }
+                    { let alloc = heap(); vals.push(tys.intern(PNode::Slice(elem))?); }
                 }
                 Step::FinishFnPtr { count, has_ret, header } => {
                     if !has_ret {
                         let unit = tys.intern(PNode::Tuple(List::EMPTY))?;
-                        { let alloc = heap(); vals.push(unit, alloc); }
+                        { let alloc = heap(); vals.push(unit); }
                     }
                     let total = count + usize::from(!has_ret);
                     let start = vals.len().checked_sub(total).ok_or(refuse("type stack underflow"))?;
                     let slice = vals.get(start..).ok_or(refuse("type stack underflow"))?;
                     let list = tys.intern_list(slice)?;
                     vals.truncate(start);
-                    { let alloc = heap(); vals.push(tys.intern(PNode::FnPtr(list, header))?, alloc); }
+                    { let alloc = heap(); vals.push(tys.intern(PNode::FnPtr(list, header))?); }
                 }
             }
         }
@@ -464,8 +465,8 @@ impl LitTable {
                 let range = view.expr_range(source).map_err(|e| Skip::Convert(Refused::Bad(e)))?;
                 let s = view.text_at(range).map_err(|e| Skip::Convert(Refused::Text(e)))?;
                 let r = put(&mut t.text, s)?;
-                { let alloc = heap(); t.exprs.0.push(id, alloc); }
-                { let alloc = heap(); t.exprs.1.push(r, alloc); }
+                { let alloc = heap(); t.exprs.0.push(id); }
+                { let alloc = heap(); t.exprs.1.push(r); }
             }
         }
         for (i, p) in body.pats.iter().enumerate() {
@@ -475,8 +476,8 @@ impl LitTable {
                 let range = view.pat_range(source).map_err(|e| Skip::Convert(Refused::Bad(e)))?;
                 let s = view.text_at(range).map_err(|e| Skip::Convert(Refused::Text(e)))?;
                 let r = put(&mut t.text, s)?;
-                { let alloc = heap(); t.pats.0.push(id, alloc); }
-                { let alloc = heap(); t.pats.1.push(r, alloc); }
+                { let alloc = heap(); t.pats.0.push(id); }
+                { let alloc = heap(); t.pats.1.push(r); }
             }
         }
         Ok(t)
@@ -691,8 +692,8 @@ impl World {
         let item = self.fx.impl_fn(imp, name, true, &[receiver], output);
         self.declare(name, item);
         { let alloc = heap();
-            self.tables.kinds.push((item, FnKind::NotConst), alloc);
-            self.tables.texts.push((item, format_in!(heap(), "fn {name}(raw: &str) -> {out} {body}")), alloc);
+            self.tables.kinds.push((item, FnKind::NotConst));
+            self.tables.texts.push((item, format_in!(heap(), "fn {name}(raw: &str) -> {out} {body}")));
         }
         item
     }
@@ -700,19 +701,19 @@ impl World {
     fn name_text_known(&mut self, text: &str) {
         let name = Name::of(text);
         if !self.tables.name_texts.iter().any(|(n, _)| *n == name) {
-            { let alloc = heap(); self.tables.name_texts.push((name, String::from_str_in(text, heap())), alloc); }
+            { let alloc = heap(); self.tables.name_texts.push((name, String::from_str_in(text, heap()))); }
         }
     }
 
     /// ADT `adt` has a `Drop` impl (`impl Drop for ADT`; by E0367 an impl for the ADT's
     /// generic parameters, so it applies at every argument).
     pub fn drop_impl_on(&mut self, adt: ItemKey) {
-        { let alloc = heap(); self.tables.drop_impls.push(adt, alloc); }
+        { let alloc = heap(); self.tables.drop_impls.push(adt); }
     }
 
     /// Give a fixture struct byte-packed fields, as in core's unaligned pointer wrapper.
     pub fn packed_is(&mut self, adt: ItemKey) {
-        { let alloc = heap(); self.tables.packed.push(adt, alloc); }
+        { let alloc = heap(); self.tables.packed.push(adt); }
     }
 
     /// ADT `adt` is core's `ManuallyDrop` (`#[lang = "manually_drop"]`) in this world.
@@ -723,19 +724,19 @@ impl World {
     /// Marks `callee` with `#[rustc_const_unstable(feature = feature, implied_by = implied_by)]`.
     pub fn set_const_unstable(&mut self, callee: ItemKey, feature: &str, implied_by: Option<&str>) {
         self.tables.const_unstable.retain_mut(|(k, _, _)| *k != callee);
-        { let alloc = heap(); self.tables.const_unstable.push((callee, Name::of(feature), implied_by.map(Name::of)), alloc); }
+        { let alloc = heap(); self.tables.const_unstable.push((callee, Name::of(feature), implied_by.map(Name::of))); }
     }
 
     /// Adds `#[rustc_allow_const_fn_unstable(feature)]` to `caller`.
     pub fn allow_const_fn_unstable(&mut self, caller: ItemKey, feature: &str) {
-        { let alloc = heap(); self.tables.allow_const_fn_unstable.push((caller, Name::of(feature)), alloc); }
+        { let alloc = heap(); self.tables.allow_const_fn_unstable.push((caller, Name::of(feature))); }
     }
 
     /// Enables `#![feature(feature)]` on this world's crate.
     pub fn enable_feature(&mut self, feature: &str) {
         let n = Name::of(feature);
         if !self.tables.crate_features.contains(&n) {
-            { let alloc = heap(); self.tables.crate_features.push(n, alloc); }
+            { let alloc = heap(); self.tables.crate_features.push(n); }
         }
     }
 
@@ -747,7 +748,7 @@ impl World {
     /// ADT `adt` is core's `UnsafeCell` (`#[lang = "unsafe_cell"]`) in this world: its repr
     /// hides its field's niche, and a type holding it by value is not `Freeze`.
     pub fn unsafe_cell_is(&mut self, adt: ItemKey) {
-        { let alloc = heap(); self.tables.cells.push(adt, alloc); }
+        { let alloc = heap(); self.tables.cells.push(adt); }
     }
 
     /// Item `item` is `FnOnce::call_once` in this world ([`ConstWorld::fn_trait_method`]).
@@ -765,7 +766,7 @@ impl World {
 
     /// Records that `trait_fn` resolved at `Self = self_adt` runs `impl_fn`.
     pub fn resolve_to(&mut self, trait_fn: ItemKey, self_adt: ItemKey, impl_fn: ItemKey) {
-        { let alloc = heap(); self.tables.resolves.push((trait_fn, self_adt, impl_fn), alloc); }
+        { let alloc = heap(); self.tables.resolves.push((trait_fn, self_adt, impl_fn)); }
     }
 
     /// The item declared as `name`, or the invalid key zero (Fx assigns only positive keys).
@@ -776,7 +777,7 @@ impl World {
     // Hand-written fixture builders retain their infallible signatures. Invalid declarations
     // become checker error nodes and prevent evaluation, with the cause retained for build().
     fn invalid_declaration(&mut self, why: Skip) -> ItemKey {
-        { let alloc = heap(); self.tables.failures.push((ItemKey(0), why), alloc); }
+        { let alloc = heap(); self.tables.failures.push((ItemKey(0), why)); }
         ItemKey(0)
     }
 
@@ -813,7 +814,7 @@ impl World {
     }
 
     fn declare(&mut self, name: &str, k: ItemKey) {
-        { let alloc = heap(); self.tables.names.push((String::from_str_in(name, heap()), k), alloc); }
+        { let alloc = heap(); self.tables.names.push((String::from_str_in(name, heap()), k)); }
     }
 
     /// `const NAME: TY = BODY;`
@@ -823,8 +824,8 @@ impl World {
         self.fx.set_const_initializer(k);
         self.fx.use_path(name, Def::Const(k));
         self.declare(name, k);
-        { let alloc = heap(); self.tables.kinds.push((k, FnKind::NotConst), alloc); }
-        { let alloc = heap(); self.tables.texts.push((k, format_in!(heap(), "const {name}: {ty} = {body};")), alloc); }
+        { let alloc = heap(); self.tables.kinds.push((k, FnKind::NotConst)); }
+        { let alloc = heap(); self.tables.texts.push((k, format_in!(heap(), "const {name}: {ty} = {body};"))); }
         k
     }
 
@@ -841,8 +842,8 @@ impl World {
         self.fx.use_path(param.0, Def::TyParam(0));
         self.fx.use_path(name, Def::Const(k));
         self.declare(name, k);
-        { let alloc = heap(); self.tables.kinds.push((k, FnKind::NotConst), alloc); }
-        { let alloc = heap(); self.tables.texts.push((k, format_in!(heap(), "const {name}: {ty} = {body};")), alloc); }
+        { let alloc = heap(); self.tables.kinds.push((k, FnKind::NotConst)); }
+        { let alloc = heap(); self.tables.texts.push((k, format_in!(heap(), "const {name}: {ty} = {body};"))); }
         k
     }
 
@@ -853,9 +854,9 @@ impl World {
         self.fx.set_const_initializer(k);
         self.fx.use_path(name, Def::Static(k, Mutbl::Not));
         self.declare(name, k);
-        { let alloc = heap(); self.tables.statics.push(k, alloc); }
-        { let alloc = heap(); self.tables.kinds.push((k, FnKind::NotConst), alloc); }
-        { let alloc = heap(); self.tables.texts.push((k, format_in!(heap(), "static {name}: {ty} = {body};")), alloc); }
+        { let alloc = heap(); self.tables.statics.push(k); }
+        { let alloc = heap(); self.tables.kinds.push((k, FnKind::NotConst)); }
+        { let alloc = heap(); self.tables.texts.push((k, format_in!(heap(), "static {name}: {ty} = {body};"))); }
         k
     }
 
@@ -866,9 +867,9 @@ impl World {
         self.fx.set_const_initializer(k);
         self.fx.use_path(name, Def::Static(k, Mutbl::Mut));
         self.declare(name, k);
-        { let alloc = heap(); self.tables.statics.push(k, alloc); }
-        { let alloc = heap(); self.tables.kinds.push((k, FnKind::NotConst), alloc); }
-        { let alloc = heap(); self.tables.texts.push((k, format_in!(heap(), "static mut {name}: {ty} = {body};")), alloc); }
+        { let alloc = heap(); self.tables.statics.push(k); }
+        { let alloc = heap(); self.tables.kinds.push((k, FnKind::NotConst)); }
+        { let alloc = heap(); self.tables.texts.push((k, format_in!(heap(), "static mut {name}: {ty} = {body};"))); }
         k
     }
 
@@ -888,7 +889,7 @@ impl World {
         let o = self.ty(out);
         let k = self.fx.func(name, 0, &inputs, o, no_clauses());
         self.declare(name, k);
-        { let alloc = heap(); self.tables.kinds.push((k, kind), alloc); }
+        { let alloc = heap(); self.tables.kinds.push((k, kind)); }
         let c = if kind == FnKind::Const { "const " } else { "" };
         let mut text = format_in!(heap(), "{c}fn {name}(");
         for (i, &(n, t)) in params.iter().enumerate() {
@@ -896,7 +897,7 @@ impl World {
             blaze_own::format_into!(&mut text, "{sep}{n}: {t}");
         }
         blaze_own::format_into!(&mut text, ") -> {out} {body}");
-        { let alloc = heap(); self.tables.texts.push((k, text), alloc); }
+        { let alloc = heap(); self.tables.texts.push((k, text)); }
         k
     }
 
@@ -913,7 +914,7 @@ impl World {
         let k = self.key(name);
         match self.tables.kinds.iter_mut().find(|(x, _)| *x == k) {
             Some(row) => row.1 = kind,
-            None => { let alloc = heap(); self.tables.kinds.push((k, kind), alloc); },
+            None => { let alloc = heap(); self.tables.kinds.push((k, kind)); },
         }
     }
 
@@ -921,7 +922,7 @@ impl World {
     pub fn intrinsic(&mut self, name: &str, own: u32, inputs: &[PTy], out: PTy, what: Intrinsic) -> ItemKey {
         let k = self.fx.func(name, own, inputs, out, no_clauses());
         self.declare(name, k);
-        { let alloc = heap(); self.tables.kinds.push((k, FnKind::Intrinsic(what)), alloc); }
+        { let alloc = heap(); self.tables.kinds.push((k, FnKind::Intrinsic(what))); }
         k
     }
 
@@ -929,7 +930,7 @@ impl World {
     pub fn unknown_intrinsic(&mut self, name: &str, own: u32, inputs: &[PTy], out: PTy) -> ItemKey {
         let k = self.fx.func(name, own, inputs, out, no_clauses());
         self.declare(name, k);
-        { let alloc = heap(); self.tables.kinds.push((k, FnKind::UnknownIntrinsic), alloc); }
+        { let alloc = heap(); self.tables.kinds.push((k, FnKind::UnknownIntrinsic)); }
         k
     }
 
@@ -940,7 +941,7 @@ impl World {
         let never = self.fx.ty(PNode::Never);
         let k = self.fx.func(name, 0, &[a], never, no_clauses());
         self.declare(name, k);
-        { let alloc = heap(); self.tables.kinds.push((k, FnKind::Panic), alloc); }
+        { let alloc = heap(); self.tables.kinds.push((k, FnKind::Panic)); }
         k
     }
 
@@ -961,10 +962,10 @@ impl World {
         let mut row = AdtRow { key: k, kind: AdtKind::Struct, variants: cap::Vec::new(), fields: cap::Vec::new() };
         { let alloc = heap();
             row.fields.extend_from_iter(tys.iter().map(|&(n, ty)| Field { name: Name::of(n), ty }), alloc);
-            row.variants.push(v, alloc);
-            self.tables.adts.push(row, alloc);
+            row.variants.push(v);
+            self.tables.adts.push(row);
         }
-        { let alloc = heap(); self.tables.adt_names.push((String::from_str_in(name, heap()), k), alloc); }
+        { let alloc = heap(); self.tables.adt_names.push((String::from_str_in(name, heap()), k)); }
         self.declare(name, k);
         Ok(k)
     }
@@ -977,7 +978,7 @@ impl World {
             for &(n, fs, _) in variants {
                 let mut ts = scratch_vec(heap());
                 ts.extend_from_iter(fs.iter().map(|t| self.ty(t)), alloc);
-                shaped.push((n, ts), alloc);
+                shaped.push((n, ts));
             }
         }
         let k = match repr.map(integer_repr).transpose().and_then(|r| self.enum_typed(name, r, &shaped)) {
@@ -989,7 +990,7 @@ impl World {
             if let Some(d) = disc {
                 let rt = repr.unwrap_or("isize");
                 let dk = self.konst(&format_in!(heap(), "{name}_{vname}_DISC"), rt, d);
-                { let alloc = heap(); self.tables.discs.push(((k, i), dk), alloc); }
+                { let alloc = heap(); self.tables.discs.push(((k, i), dk)); }
             }
         }
         k
@@ -1020,24 +1021,24 @@ impl World {
             let ctor = if ts.is_empty() { CtorKind::Unit } else { CtorKind::Tuple };
             { let alloc = heap();
                 for (j, &ty) in (0..len).zip(ts.iter()) {
-                    row.fields.push(Field { name: Name::of_index(j), ty }, alloc);
+                    row.fields.push(Field { name: Name::of_index(j), ty });
                 }
-                row.variants.push(Variant { key, name: Name::of(vname), ctor, is_cold: false, fields: List { start, len } }, alloc);
+                row.variants.push(Variant { key, name: Name::of(vname), ctor, is_cold: false, fields: List { start, len } });
             }
             if !ts.is_empty() {
-                { let alloc = heap(); self.tables.kinds.push((key, FnKind::Ctor { adt: k, variant: i }), alloc); }
+                { let alloc = heap(); self.tables.kinds.push((key, FnKind::Ctor { adt: k, variant: i })); }
             }
         }
         if let Some(r) = repr {
-            { let alloc = heap(); self.tables.reprs.push((k, r), alloc); }
+            { let alloc = heap(); self.tables.reprs.push((k, r)); }
         }
         if name == "Option" {
             self.option_adt = Some(k);
         } else if name == "Result" {
             self.result_adt = Some(k);
         }
-        { let alloc = heap(); self.tables.adts.push(row, alloc); }
-        { let alloc = heap(); self.tables.adt_names.push((String::from_str_in(name, heap()), k), alloc); }
+        { let alloc = heap(); self.tables.adts.push(row); }
+        { let alloc = heap(); self.tables.adt_names.push((String::from_str_in(name, heap()), k)); }
         self.declare(name, k);
         Ok(k)
     }
@@ -1074,13 +1075,13 @@ impl World {
                 .map_err(|_| Skip::Open)
                 .and_then(|lowered| self.check_body(key, &lowered.view()));
             if let Err(why) = checked {
-                self.tables.failures.push((key, why), alloc);
+                self.tables.failures.push((key, why));
             }
         }
         self.tables.lowered.reverse();
         while let Some((key, pending)) = self.tables.lowered.pop() {
             if let Err(why) = pending.and_then(|body| self.check_pending(key, body)) {
-                self.tables.failures.push((key, why), alloc);
+                self.tables.failures.push((key, why));
             }
         }
     }
@@ -1119,8 +1120,7 @@ impl World {
         { let alloc = heap();
             self.tables.bodies.push(Body {
                 key, hash: hash_text(&text), text, body, tys, checked, lits,
-            },
-            alloc);
+            });
         }
         Ok(())
     }
@@ -1157,13 +1157,13 @@ impl World {
         let k = self.fx.func(&format_in!(heap(), "{label} {name}"), 0, &[], t, no_clauses());
         self.fx.set_const_initializer(k);
         if def.is_some() {
-            { let alloc = heap(); self.tables.statics.push(k, alloc); }
+            { let alloc = heap(); self.tables.statics.push(k); }
         }
         if named {
             self.fx.use_path(name, def.map_or(Def::Const(k), |m| Def::Static(k, m)));
             self.declare(name, k);
         }
-        { let alloc = heap(); self.tables.kinds.push((k, FnKind::NotConst), alloc); }
+        { let alloc = heap(); self.tables.kinds.push((k, FnKind::NotConst)); }
         Ok(k)
     }
 
@@ -1174,7 +1174,7 @@ impl World {
         let n = self.tables.kinds.len();
         let k = self.fx.func(&format_in!(heap(), "anon const {n}"), 0, &[], t, no_clauses());
         self.fx.set_const_initializer(k);
-        { let alloc = heap(); self.tables.kinds.push((k, FnKind::NotConst), alloc); }
+        { let alloc = heap(); self.tables.kinds.push((k, FnKind::NotConst)); }
         k
     }
 
@@ -1191,7 +1191,7 @@ impl World {
                 return Err(Skip::Signature("a `self` parameter"));
             }
             let t = p.ty.ok_or(Skip::Signature("a parameter with no type"))?;
-            { let alloc = heap(); inputs.push(self.written(sig, t)?, alloc); }
+            { let alloc = heap(); inputs.push(self.written(sig, t)?); }
         }
         let out = match sig.head_opt(head::TY) {
             Some(t) => self.written(sig, TypeId(t))?,
@@ -1203,7 +1203,7 @@ impl World {
         let konst = *sig.head.get(head::FLAGS).ok_or(Skip::Open)? & blaze_zir::body::machine::sig::CONST != 0;
         let k = self.fx.func(name, 0, &inputs, out, no_clauses());
         self.declare(name, k);
-        { let alloc = heap(); self.tables.kinds.push((k, if konst { FnKind::Const } else { FnKind::NotConst }), alloc); }
+        { let alloc = heap(); self.tables.kinds.push((k, if konst { FnKind::Const } else { FnKind::NotConst })); }
         Ok(k)
     }
 
@@ -1225,7 +1225,7 @@ impl World {
                     Some(n) => String::from_str_in(sig.name_text(n).map_err(|_| Skip::Open)?, heap()),
                     None => format_in!(heap(), "{i}"),
                 };
-                { let alloc = heap(); fs.push((n, self.written(sig, f.ty)?), alloc); }
+                { let alloc = heap(); fs.push((n, self.written(sig, f.ty)?)); }
             }
             let mut fields = scratch_vec(heap());
             { let alloc = heap(); fields.extend_from_iter(fs.iter().map(|(n, t)| (n.as_str(), *t)), alloc); }
@@ -1250,11 +1250,11 @@ impl World {
             }
             let mut ts = scratch_vec(heap());
             for &f in sig.rows(v.fields).map_err(bad)? {
-                { let alloc = heap(); ts.push(self.written(sig, LField::decode(f).map_err(bad)?.ty)?, alloc); }
+                { let alloc = heap(); ts.push(self.written(sig, LField::decode(f).map_err(bad)?.ty)?); }
             }
             { let alloc = heap();
-                variants.push((sig.name_text(v.name).map_err(|_| Skip::Open)?, ts), alloc);
-                discs.push(v.discriminant.map(|c| sig.const_range(c)), alloc);
+                variants.push((sig.name_text(v.name).map_err(|_| Skip::Open)?, ts));
+                discs.push(v.discriminant.map(|c| sig.const_range(c)));
             }
         }
         let k = self.enum_typed(name, repr, &variants)?;
@@ -1270,8 +1270,8 @@ impl World {
             // an expansion (a signature expands nothing in place).
             let r = sig.item_relative(r.map_err(bad)?).ok_or(Skip::Signature("a discriminant made by a macro expansion"))?;
             let dk = self.declare_anon(disc_ty);
-            { let alloc = heap(); self.tables.discs.push(((k, u32::from_usize(i).ok_or(Skip::Open)?), dk), alloc); }
-            { let alloc = heap(); out.push((r, dk), alloc); }
+            { let alloc = heap(); self.tables.discs.push(((k, u32::from_usize(i).ok_or(Skip::Open)?), dk)); }
+            { let alloc = heap(); out.push((r, dk)); }
         }
         Ok(FixtureIter::new(blaze_own::LinearGuard::dismiss(out)))
     }
@@ -1280,7 +1280,7 @@ impl World {
     /// by the next [`World::try_build`].
     pub fn attach(&mut self, key: ItemKey, body: &View<'_>) {
         let pending = self.convert_body(key, body);
-        { let alloc = heap(); self.tables.lowered.push((key, pending), alloc); }
+        { let alloc = heap(); self.tables.lowered.push((key, pending)); }
     }
 
     /// Evaluates `name` and everything it needs, storing each record: its record, or the

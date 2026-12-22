@@ -23,6 +23,7 @@
 //! A `macro_rules!` or `macro` is lexed and compiled once per build, not at each call:
 //! [`Prepares`] holds each by the key of the item that defines it.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx as u32_idx;
 use blaze_expand::{DefAt, DefSite, Export, LocalInner, MacroDefinition, ProcKind};
 use blaze_id::ItemKey;
@@ -228,11 +229,11 @@ impl<'a> BodyBlocks<'a> {
         let additional = wanted.saturating_sub(read.made.0.len());
         if additional != 0 {
             { let alloc = self.alloc;
-                read.made.0.reserve(additional, alloc);
+                read.made.0.reserve(additional);
                 for _ in 0..additional {
-                    read.made.0.push(None, alloc);
+                    read.made.0.push(None);
                 }
-                read.at.0.resize(wanted, None, alloc);
+                read.at.0.resize(wanted, None);
             }
         }
         // The chain from `e` out to the body's text, innermost first.
@@ -243,7 +244,7 @@ impl<'a> BodyBlocks<'a> {
                 break;
             }
             { let alloc = self.alloc;
-                chain.0.push(j, alloc);
+                chain.0.push(j);
             }
             match expansions.call_at(j).ok_or("an expansion's call is not in the body's text")? {
                 CallAt::Item { .. } => break,

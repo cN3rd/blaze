@@ -6,6 +6,7 @@
 //! each constant it reads by value (`const_values`). The build reads the same body and
 //! type overlay that the checker used.
 
+use blaze_own::cap::VecCompat;
 use super::super::{
     Alloc, At, Body, BodyError, Box, CheckFail, Checked, DataRecord, FnKind, Front2Refusal, Global, HashMap,
     Intrinsic, ItemKey, LibKey, MemberKind, PTy, PTys, PortableTys, Spelling, StartOf,
@@ -508,7 +509,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             return;
         }
         *row = None;
-        { let alloc = self.alloc; self.free_live.push(slot, alloc); }
+        { let alloc = self.alloc; self.free_live.push(slot); }
         self.counts.live = self.counts.live.saturating_sub(1);
     }
 
@@ -994,10 +995,10 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         let symbol_span = span(symbol)?;
         let export_span = export.map(span).transpose()?;
         { let alloc = self.rows.text.get().1;
-            self.rows.text.push_str(path, alloc);
-            self.rows.text.push_str(symbol, alloc);
+            self.rows.text.push_str(path);
+            self.rows.text.push_str(symbol);
             if let Some(name) = export {
-                self.rows.text.push_str(name, alloc);
+                self.rows.text.push_str(name);
             }
         }
         self.rows.cols.push(FnRow {
@@ -1815,7 +1816,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             slot
         } else {
             let slot = u32::try_from(self.live.len()).map_err(|_| invalid("body slot exceeds u32"))?;
-            { let alloc = self.alloc; self.live.push(Some(live), alloc); }
+            { let alloc = self.alloc; self.live.push(Some(live)); }
             slot
         };
         *target = Some(slot);

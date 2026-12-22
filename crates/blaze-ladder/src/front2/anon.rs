@@ -34,6 +34,7 @@
 //! `use .. as _` trait are not seen from such a constant's body (front2/glob_uses.rs and
 //! front2/block_traits.rs walk local items' heads only).
 
+use blaze_own::cap::VecCompat;
 use std::alloc::Global;
 use std::borrow::Cow;
 use std::boxed::Box;
@@ -96,7 +97,7 @@ pub(super) fn compose_edits(
     alloc: Alloc<'static>,
 ) -> Option<Covariant<'static, CapVec<TextEdit>>> {
     let mut merged = {
-        Covariant::new(CapVec::with_capacity(first.len().checked_add(second.len())?, alloc), alloc)
+        Covariant::new(CapVec::with_capacity(first.len().checked_add(second.len())?), alloc)
     };
     // Advance each input once. Between edits, offsets in the intermediate text
     // translate from the end of the last consumed edit in each pass.
@@ -110,7 +111,7 @@ pub(super) fn compose_edits(
             }
             let sub_start = final_pos.checked_add(edit.sub_start.checked_sub(mid_second)?)?;
             let sub_end = final_pos.checked_add(edit.sub_end.checked_sub(mid_second)?)?;
-            merged.push(TextEdit { sub_start, sub_end, ..edit }, alloc);
+            merged.push(TextEdit { sub_start, sub_end, ..edit });
             (mid_first, orig) = (edit.sub_end, edit.orig_end);
             inner.next();
         }
@@ -127,13 +128,13 @@ pub(super) fn compose_edits(
             inner.next();
         }
         let orig_end = orig.checked_add(outer.orig_end.checked_sub(mid_first)?)?;
-        merged.push(TextEdit { orig_start, orig_end, ..outer }, alloc);
+        merged.push(TextEdit { orig_start, orig_end, ..outer });
         (mid_second, final_pos) = (outer.orig_end, outer.sub_end);
     }
     for edit in inner {
         let sub_start = final_pos.checked_add(edit.sub_start.checked_sub(mid_second)?)?;
         let sub_end = final_pos.checked_add(edit.sub_end.checked_sub(mid_second)?)?;
-        merged.push(TextEdit { sub_start, sub_end, ..edit }, alloc);
+        merged.push(TextEdit { sub_start, sub_end, ..edit });
     }
     Some(merged)
 }
@@ -568,7 +569,7 @@ impl Ask {
         let key = anon_const_key(checker_of(self.module), member.as_str());
         self.need = if self.body.is_some() { body_need_key(key) } else { need_key(key) };
         let exp_text = {
-            exp_text.map(|t| Covariant::new(CapString::from_str(t, alloc), alloc))
+            exp_text.map(|t| Covariant::new(CapString::from(t), alloc))
         };
         self.head_owner = Some(HeadOwned { owner, exp_text, edits, member });
         self
@@ -580,7 +581,7 @@ impl Ask {
 
     pub(super) fn attach_marks(self, rows: &[(u32, TextMark)], leading: u32, alloc: Alloc<'static>) -> Self {
         {
-            let mut kept = Covariant::new(CapVec::from_slice(rows, alloc), alloc);
+            let mut kept = Covariant::new(<[_]>::to_vec(rows), alloc);
             for (start, _) in kept.iter_mut() {
                 *start -= leading;
             }
@@ -629,8 +630,8 @@ impl Ask {
             format_into(&mut member, format_args!("shadowed {:x}", hash.finish()), alloc);
             let key = anon_const_key(checker_of(self.module), member.as_str());
             self.need = if self.body.is_some() { body_need_key(key) } else { need_key(key) };
-            let params_vec = Covariant::new(CapVec::from_slice(params, alloc), alloc);
-            let consts_vec = Covariant::new(CapVec::from_slice(consts, alloc), alloc);
+            let params_vec = Covariant::new(<[_]>::to_vec(params), alloc);
+            let consts_vec = Covariant::new(<[_]>::to_vec(consts), alloc);
             self.shadowed_params = Some(ShadowedParams { member, params: params_vec, consts: consts_vec });
         }
         self
@@ -696,7 +697,7 @@ pub(super) fn file_parts_marks<'n>(
         let Ok(slice_marks) = blaze_zir::body::mark_site::ItemMarks::of(part, marks) else { continue };
         for (offset, mark) in slice_marks.marked() {
             let at = prefix_u32.checked_add(offset).ok_or(ColumnError::TooLarge { at: usize::MAX })?;
-            rows.0.push((at, mark), alloc);
+            rows.0.push((at, mark));
         }
     }
     if rows.0.is_empty() {
@@ -721,11 +722,11 @@ fn file_marks<'n>(
     alloc: Alloc<'_>,
 ) -> Result<(), ColumnError> {
     let rows = {
-        let mut rows = guard(CapVec::with_capacity(marked.rows.len(), alloc), alloc);
+        let mut rows = guard(CapVec::with_capacity(marked.rows.len()), alloc);
         for &(offset, mark) in marked.rows.iter() {
             let at = usize::try_from(offset).ok().and_then(|n| prefix.checked_add(n))
                 .ok_or(ColumnError::TooLarge { at: usize::MAX })?;
-            rows.0.push((u32::try_from(at).map_err(|_| ColumnError::TooLarge { at })?, mark), alloc);
+            rows.0.push((u32::try_from(at).map_err(|_| ColumnError::TooLarge { at })?, mark));
         }
         rows
     };
@@ -836,7 +837,7 @@ pub(super) fn head_marks_with_edits(
             }
             marked.next();
             if s >= from {
-                rows.push((at(s - from + out)?, mark), alloc);
+                rows.push((at(s - from + out)?, mark));
             }
         }
         Ok(out + seg.len())
@@ -923,8 +924,8 @@ pub fn file_asked<'n>(store: &mut Store<'n>, keys: &mut Keys) -> Result<Vec<LibK
         let alloc = store.tys.alloc();
         let mut declaration = crate::format_covariant(alloc, format_args!("const _: {prim} = {{ "));
         let prefix = declaration.len();
-        declaration.push_str(&a.text, alloc);
-        declaration.push_str(" };", alloc);
+        declaration.push_str(&a.text);
+        declaration.push_str(" };");
         let text = store.locals.keep_text(&declaration);
         if let Some(marked) = &a.marked {
             file_marks(&mut store.anon_marks, key, text, prefix, marked, alloc)

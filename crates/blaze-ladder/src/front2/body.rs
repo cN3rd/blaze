@@ -99,9 +99,9 @@ impl<'a> CrateBodyScopes<'a> {
             let bump = blaze_own::Bump::of(arena);
             let alloc = bump.alloc();
             {
-                let mut records = Covariant::new(CapVec::with_capacity(count.saturating_sub(1).min(4096), alloc), alloc);
+                let mut records = Covariant::new(CapVec::with_capacity(count.saturating_sub(1).min(4096)), alloc);
                 for index in 1..count {
-                    records.push((index, blaze_scope::scope_record::DepRecord::open(proof(index)?)), alloc);
+                    records.push((index, blaze_scope::scope_record::DepRecord::open(proof(index)?)));
                 }
                 let deps = blaze_scope::resolve::BodyDeps::of_dep_records(&records, count, bump);
                 Ok(ScopeDeps(bump.alloc_val(deps)))
@@ -597,7 +597,7 @@ impl BodyNeeds {
             self.index.insert(key, alloc)
         };
         if added {
-            self.order.push(key, alloc);
+            self.order.push(key);
             if self.order.len() == 17 {
                 for &old in self.order.iter() {
                     self.index.insert(old, alloc);
@@ -1710,7 +1710,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
             if word != "$crate" && (ident.is_empty() || !ident.chars().all(|c| c == '_' || c.is_alphanumeric())) {
                 return Ok(None);
             }
-            { segments.push(word, self.mark_alloc); }
+            { segments.push(word); }
         }
         let Some((&first, rest)) = segments.as_slice().split_first() else { return Ok(None) };
         let offset = blaze_scope::expansion_origins::offset_in(source, first)
@@ -1727,7 +1727,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
             ).map_err(|gap| Why::Unsupported(gap.form, range))?;
             if let Some(hit) = hit {
                 let mut path = hit.path;
-                { path.extend_from_slice(rest, self.mark_alloc); }
+                { path.extend_from_slice(rest); }
                 through = Some(path);
                 module = hit.at;
                 absolute = hit.abs;
@@ -2011,7 +2011,7 @@ pub(super) fn trim_marks(
 }
 
 fn copy_scratch<'a, T: Copy>(src: &[T], alloc: Alloc<'a>) -> Covariant<'a, CapVec<T>> {
-    Covariant::new(CapVec::from_slice(src, alloc), alloc)
+    Covariant::new(<[_]>::to_vec(src), alloc)
 }
 
 /// Lowers `owner`'s body from rewritten item text `text` (produced by `inline for` unrolling),

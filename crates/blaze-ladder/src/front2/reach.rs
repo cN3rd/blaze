@@ -6,6 +6,7 @@
 //! list. A call is walked to the body it runs ([`callee_target`]): a trait's method on a concrete
 //! receiver to the selected impl's method; on a parameter or `dyn`, nothing at the site.
 
+use blaze_own::cap::VecCompat;
 use core::fmt::Write as _;
 use std::alloc::Global;
 use std::boxed::Box;
@@ -116,7 +117,7 @@ pub(crate) fn key_crate(r: &Records<'_, '_>, k: ItemKey) -> Option<usize> {
 pub(crate) fn by_crate(r: &Records<'_, '_>, fns: &[(ItemKey, Reached)]) -> Vec<(usize, usize), Global> {
     let alloc = Alloc::global();
     let mut crates = {
-        let mut crates = guard(CapVec::with_capacity(fns.len(), alloc), alloc);
+        let mut crates = guard(CapVec::with_capacity(fns.len()), alloc);
         crates.0.extend_from_iter(fns.iter().map(|(k, _)| key_crate(r, *k).unwrap_or(usize::MAX)), alloc);
         crates
     };
@@ -152,7 +153,7 @@ pub(crate) fn capped_report(r: &Records<'_, '_>, census: &Census<'_>) -> String 
     }
     let alloc = Alloc::global();
     let mut keys = {
-        let mut keys = guard(CapVec::with_capacity(census.fns.len(), alloc), alloc);
+        let mut keys = guard(CapVec::with_capacity(census.fns.len()), alloc);
         keys.0.extend_from_iter(census.fns.iter().map(|(k, _)| *k), alloc);
         keys
     };
@@ -168,7 +169,7 @@ pub(crate) fn capped_report(r: &Records<'_, '_>, census: &Census<'_>) -> String 
             count += 1;
         }
         if count > 1 {
-            repeats.push((count, key), alloc);
+            repeats.push((count, key));
         }
     }
     repeats.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
@@ -334,7 +335,7 @@ fn queue_by_name(r: &mut Records<'_, '_>, body: &Body<'_>, scope: &BodyScope<'_>
                 }
             };
             if let Some(tc::Def::Fn(k)) = def {
-                found.push(k, alloc);
+                found.push(k);
             }
         }
         let fills = world.fills.into_inner();
@@ -613,19 +614,19 @@ pub fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, starts: V
     let mut needs = BackNeeds::new();
     // The statics and constants reached bodies name: their initializers read once each.
     let mut inits = initializers::Initializers::new();
-    let mut firsts = { guard(CapVec::<&Checked<'_>>::with_capacity(starts.len(), alloc), alloc) };
+    let mut firsts = { guard(CapVec::<&Checked<'_>>::with_capacity(starts.len()), alloc) };
     for s in starts {
         let (queue_mark, fns_mark) = (queue.len(), census.fns.len());
         match s.first {
             First::Checked(c) => {
                 queue_targets(r, s.scope, s.owner, c, &mut queue);
                 needs.read(r, s.owner, None, c, &mut queue, &mut census.fns);
-                firsts.0.push(&*c, alloc);
+                firsts.0.push(&*c);
             }
             First::CheckedBody(body, c) => {
                 queue_targets(r, s.scope, s.owner, c, &mut queue);
                 needs.read(r, s.owner, Some(body), c, &mut queue, &mut census.fns);
-                firsts.0.push(&*c, alloc);
+                firsts.0.push(&*c);
             }
             First::Unchecked(body) => {
                 queue_by_name(r, body, s.scope, &mut queue, &mut census.not_followed);

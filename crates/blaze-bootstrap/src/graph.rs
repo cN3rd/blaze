@@ -1,6 +1,8 @@
 //! Offline workspace unit-graph assembly, deterministic Kahn topological sorting, binary target
 //! selection, and `--print-closure` formatting.
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::fmt::Write as _;
 
 use blaze_build::compiled_world::{DagBuilder, NodeId, PriorityMode, SchedulerError};
@@ -257,7 +259,7 @@ fn cycle_error<'a>(graph: &UnitGraph<'_>, alloc: Alloc<'a>) -> BootstrapError<'a
     // Visit each dependency once. An unfinished unit is either on the current
     // path or already blocked. Reaching either blocks the entire active path.
     let mut resolved = LinearGuard::new(
-        cap::Vec::<Option<bool>>::from_elem(None, graph.units.len(), alloc),
+        cap::Vec::<Option<bool>>::from_iter(core::iter::repeat_n(None, graph.units.len())),
         move |v| v.drop_with(alloc),
     );
     let mut path = LinearGuard::new(cap::Vec::<(usize, usize)>::new(), move |v| v.drop_with(alloc));
@@ -270,7 +272,7 @@ fn cycle_error<'a>(graph: &UnitGraph<'_>, alloc: Alloc<'a>) -> BootstrapError<'a
             continue;
         }
         *state = Some(false);
-        path.push((root, 0), alloc);
+        path.push((root, 0));
         while let Some((i, next)) = path.pop() {
             let Some(unit) = graph.units.get(i) else { return invalid(i) };
             let dependency = if next == unit.deps.len() {
@@ -286,11 +288,11 @@ fn cycle_error<'a>(graph: &UnitGraph<'_>, alloc: Alloc<'a>) -> BootstrapError<'a
             let Some(state) = resolved.get_mut(dep.index()) else { return invalid(dep.index()) };
             match *state {
                 Some(false) => path.clear(),
-                Some(true) => path.push((i, next + 1), alloc),
+                Some(true) => path.push((i, next + 1)),
                 None => {
-                    path.push((i, next + 1), alloc);
+                    path.push((i, next + 1));
                     *state = Some(false);
-                    path.push((dep.index(), 0), alloc);
+                    path.push((dep.index(), 0));
                 }
             }
         }
@@ -335,7 +337,7 @@ pub fn select_target_bin<'a>(
         let id = u32::try_from(idx).map_err(|_| {
             BootstrapError::UnitGraph(fmt_msg(format_args!("binary unit index {idx} exceeds u32"), alloc))
         })?;
-        matches.push((UnitId(id), unit.name.as_str(), bin_name.as_str()), alloc);
+        matches.push((UnitId(id), unit.name.as_str(), bin_name.as_str()));
     }
 
     match matches.as_slice() {
@@ -1418,23 +1420,23 @@ fn crate_digest<'a>(
     let mut pending = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| v.drop_in_bump());
     let build = joined(dir, "build.rs", bump);
     if fs.file_exists(build)? {
-        files.push(build, alloc);
+        files.push(build);
     }
-    { pending.push(joined(dir, "src", bump), alloc); }
+    { pending.push(joined(dir, "src", bump)); }
     if let Some(file) = embedded_member_file(name) {
-        files.push(joined(dir, file, bump), alloc);
+        files.push(joined(dir, file, bump));
     }
     if let Some(folder) = embedded_directory(name) {
-        pending.push(folder, alloc);
+        pending.push(folder);
     }
-    { files.extend_from_slice(embedded_files(name), alloc); }
+    { files.extend_from_slice(embedded_files(name)); }
     while let Some(folder) = pending.pop() {
         for &(entry, directory) in fs.list_dir(folder)? {
             let path = joined(folder, entry, bump);
             if directory {
-                pending.push(path, alloc);
+                pending.push(path);
             } else {
-                files.push(path, alloc);
+                files.push(path);
             }
         }
     }
@@ -1445,7 +1447,7 @@ fn crate_digest<'a>(
         if file.contains('\\') {
             let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_in_bump());
             for ch in file.chars() {
-                text.push(if ch == '\\' { '/' } else { ch }, alloc);
+                text.push(if ch == '\\' { '/' } else { ch });
             }
             hash.part(text.as_bytes());
         } else {
@@ -1492,7 +1494,7 @@ fn stage_crates<'a>(
             let &dir = indexed.get(name).ok_or_else(|| BootstrapError::Layout(fmt_msg(
                 format_args!("missing CLI stage crate {name} in Cargo.toml"), bump.alloc(),
             )))?;
-            pending.push((name, dir), alloc);
+            pending.push((name, dir));
         }
     }
     let mut crates: StageMap<'a, &'a str, StageCrate<'a>> = StageMap::new_in(bump);
@@ -1516,10 +1518,10 @@ fn stage_crates<'a>(
                 Location::Workspace(local) => member_dir("", local, bump).ok_or_else(|| invalid_manifest(path, bump))?,
                 Location::External => continue,
             };
-            edges.push((dep.name, next), alloc);
+            edges.push((dep.name, next));
         }
         let stored = bump.alloc_slice_copy(edges.as_slice());
-        pending.extend_from_slice(stored, alloc);
+        pending.extend_from_slice(stored);
         let digest = crate_digest(fs, name, dir, &bytes, bump)?;
         crates.insert(name, StageCrate { dir, digest, edges: stored });
     }
@@ -1544,18 +1546,18 @@ pub fn compute_cli_stage_envs<'a>(
     let alloc = bump.alloc();
     let mut vars = LinearGuard::new(cap::Vec::<(&'a str, &'a str)>::new(), |v| v.drop_in_bump());
     let mut pending = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| v.drop_in_bump());
-    vars.push(("BLAZE_STAGE_SCHEMA", "1"), alloc);
+    vars.push(("BLAZE_STAGE_SCHEMA", "1"));
     for spec in SPECS {
         let mut hash = StageHasher::stage(spec.domain_tag, spec.name, &manifest_digest.0);
         let mut closure: StageMap<'a, &'a str, StageDigest> = StageMap::new_in(bump);
-        pending.extend_from_slice(spec.root_crates, alloc);
+        pending.extend_from_slice(spec.root_crates);
         while let Some(name) = pending.pop() {
             let krate = crates.get(name).ok_or_else(|| BootstrapError::Layout(fmt_msg(
                 format_args!("missing CLI stage dependency {name}"), bump.alloc(),
             )))?;
             if closure.insert(name, krate.digest).is_none() {
                 for &(edge, _) in krate.edges {
-                    pending.push(edge, alloc);
+                    pending.push(edge);
                 }
             }
         }
@@ -1575,7 +1577,7 @@ pub fn compute_cli_stage_envs<'a>(
         }
         let mut hex = [0u8; 64];
         let value = blaze_hex::encode_array_str(&hash.finalize().0, &mut hex);
-        vars.push((spec.env_var, bump.alloc_str(value)), alloc);
+        vars.push((spec.env_var, bump.alloc_str(value)));
     }
     Ok(StageEnvTable { vars: bump.alloc_slice_copy(vars.as_slice()) })
 }

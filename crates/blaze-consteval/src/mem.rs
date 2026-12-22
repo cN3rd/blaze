@@ -8,6 +8,7 @@
 //!
 //! The machine sets the target pointer width before allocating any memory.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_build::InstanceKey;
@@ -451,9 +452,9 @@ impl<A: Allocator + Clone> Memory<A> {
         let words = words_for(end);
         if end > self.heap.len() {
             { let alloc = self.alloc.handle();
-                self.heap.try_reserve(end - self.heap.len(), alloc).map_err(|error| memory_failure(error, limit))?;
+                self.heap.try_reserve(end - self.heap.len()).map_err(|error| memory_failure(blaze_own::AllocFailure::from(error), limit))?;
                 self.init.try_resize(words, 0u64, alloc).map_err(|error| memory_failure(error, limit))?;
-                self.heap.resize(end, 0u8, alloc);
+                self.heap.resize(end, 0u8);
             }
         }
         self.set_init(start, host_count(end), false)?;
@@ -470,10 +471,10 @@ impl<A: Allocator + Clone> Memory<A> {
         }
         let limit = self.limit;
         { let alloc = self.alloc.handle();
-            self.allocs.try_reserve(1, alloc).map_err(|error| memory_failure(error, limit))?;
-            self.regions.try_reserve(1, alloc).map_err(|error| memory_failure(error, limit))?;
+            self.allocs.try_reserve(1).map_err(|error| memory_failure(blaze_own::AllocFailure::from(error), limit))?;
+            self.regions.try_reserve(1).map_err(|error| memory_failure(blaze_own::AllocFailure::from(error), limit))?;
             if self.relocs.len() == self.allocs.len() {
-                self.relocs.try_reserve(1, alloc).map_err(|error| memory_failure(error, limit))?;
+                self.relocs.try_reserve(1).map_err(|error| memory_failure(blaze_own::AllocFailure::from(error), limit))?;
             }
         }
         let id = AllocId(u32::try_from(self.allocs.len()).map_err(integer_overflow(Refusal::MemoryLimit { limit }))?);
@@ -484,12 +485,11 @@ impl<A: Allocator + Clone> Memory<A> {
                 in_regions: true, addr_taken: false, promoted: false,
                 escaped_mem: matches!(origin, Origin::Static(_) | Origin::Fn(_) | Origin::Vtable(_)),
                 mut_static: false, record_mutable: false, shared_root: None, decoded_root: false,
-            },
-            alloc);
+            });
             if self.relocs.len() < self.allocs.len() {
-                self.relocs.push(Vec::new(), alloc);
+                self.relocs.push(Vec::new());
             }
-            self.regions.push(id, alloc);
+            self.regions.push(id);
         }
         Ok(id)
     }
@@ -670,8 +670,8 @@ impl<A: Allocator + Clone> Memory<A> {
         let hi = lo + r.get(lo..).ok_or(BAD_RELOC)?.partition_point(|&(at, _)| at < end);
         if incoming > hi - lo {
             { let alloc = self.alloc.handle();
-                r.try_reserve(incoming - (hi - lo), alloc)
-                    .map_err(|error| memory_failure(error, limit))?;
+                r.try_reserve(incoming - (hi - lo))
+                    .map_err(|error| memory_failure(blaze_own::AllocFailure::from(error), limit))?;
             }
         }
         Ok((lo, hi))
@@ -881,7 +881,7 @@ impl<A: Allocator + Clone> Memory<A> {
         let start = if relocs.windows(2).all(|pair| matches!(pair, [a, b] if a.0 <= b.0)) {
             self.fill_data(id, bytes, relocs, None)?
         } else {
-            let mut sorted = { let alloc = self.alloc.handle(); Vec::try_from_slice(relocs, alloc) }
+            let mut sorted = { let alloc = self.alloc.handle(); Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(relocs)) }
                 .map_err(|error| memory_failure(error, self.limit))?;
             sorted.sort_unstable_by_key(|&(at, _)| at);
             let result = self.fill_data(id, bytes, &sorted, None);
@@ -929,10 +929,10 @@ impl<A: Allocator + Clone> Memory<A> {
         let limit = self.limit;
         let r = self.relocs.get_mut_at(host_index(id.0)).ok_or(BAD_RELOC)?;
         { let alloc = self.alloc.handle();
-            r.try_reserve(relocs.len().saturating_sub(r.len()), alloc).map_err(|error| memory_failure(error, limit))?;
+            r.try_reserve(relocs.len().saturating_sub(r.len())).map_err(|error| memory_failure(blaze_own::AllocFailure::from(error), limit))?;
             self.heap.get_mut(heap_index(start)?..heap_index(start + len)?).ok_or(BAD_HEAP)?.copy_from_slice(bytes);
             r.clear();
-            r.extend_from_slice(relocs, alloc);
+            r.extend_from_slice(relocs);
         }
         for &(_, target) in relocs {
             self.mark_escaped(target);
@@ -1012,7 +1012,7 @@ fn splice_relocs_shifted(
         if next > r.capacity() {
             return Err(BAD_RELOC);
         }
-        r.resize(next, (0, AllocId(0)), alloc);
+        r.resize(next, (0, AllocId(0)));
         r.copy_within(hi..len, lo + new);
     }
     let slots = r.get_mut(lo..lo + new).ok_or(BAD_RELOC)?;

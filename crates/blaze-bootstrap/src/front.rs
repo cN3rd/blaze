@@ -7,6 +7,7 @@
 //! glue, constructor shims, static initializers, and monomorphization reachability directly in
 //! memory with zero CAS store, zero network, zero JIT, and zero forbidden heavy crates.
 
+use blaze_own::cap::VecCompat;
 use blaze_build::compiled_world::{
     AirRow, CheckedBodyRow, CompiledWorldBuilder, OutlineRow, WorldFnId, WorldItemId,
 };
@@ -8878,7 +8879,7 @@ fn reused_pointer_body_keeps_distinct_bindings_until_the_escape_scan() {
             instance_key(item_symbol_id(item), args, ground.view(), alloc),
             "compute instance key",
         );
-        seen.queue.push((key, Instance { item, args }), alloc);
+        seen.queue.push((key, Instance { item, args }));
     }
     let mut builder = Builder::<_, Full>::new_in(64, alloc);
     let params = [Param::of(Ty::PTR)];
@@ -8983,11 +8984,11 @@ impl<'s, 'a> Reachability<'s, 'a> {
             current: usize::MAX,
             scratch: blaze_own::HeapArena::new(),
         };
-        seen.queue.reserve_exact(items, alloc);
-        seen.bindings.reserve_exact(items, alloc);
-        seen.refs.reserve_exact(items, alloc);
-        seen.ends.reserve_exact(items, alloc);
-        seen.paths.reserve_exact(items, alloc);
+        seen.queue.reserve_exact(items);
+        seen.bindings.reserve_exact(items);
+        seen.refs.reserve_exact(items);
+        seen.ends.reserve_exact(items);
+        seen.paths.reserve_exact(items);
         seen
     }
 
@@ -9029,7 +9030,7 @@ impl<'s, 'a> Reachability<'s, 'a> {
                 prior = count;
             }
         }
-        { self.nodes.push(node, self.storage); }
+        { self.nodes.push(node); }
         Some((self.nodes.len().checked_sub(1)?, prior))
     }
 
@@ -9100,8 +9101,8 @@ impl<'s, 'a> Reachability<'s, 'a> {
 
         let index = queue.len();
         self.by_key.insert(key, index);
-        self.paths.push(path, self.storage);
-        queue.push((key, instance), self.storage);
+        self.paths.push(path);
+        queue.push((key, instance));
 
         let item = instance.item;
         let count = if let Some(total) = self.counts.get_mut(&item) {
@@ -10637,7 +10638,7 @@ fn walk<'a>(
                         alloc,
                     )));
                 }
-                { seen.bindings.push(Binding::Foreign(explicit.unwrap_or(fn_name)), seen.storage); }
+                { seen.bindings.push(Binding::Foreign(explicit.unwrap_or(fn_name))); }
                 continue;
             }
             let export_c_name = explicit;
@@ -11463,7 +11464,7 @@ impl<'s, 'a> Reachability<'s, 'a> {
             format_args!("reference index overflow in {name}"), bump.alloc(),
         ));
         let size = start.checked_add(count).ok_or_else(overflow)?;
-        self.refs.resize(size, 0, self.storage);
+        self.refs.resize(size, 0);
         let places = self.refs.get_mut(start..).ok_or_else(overflow)?;
         let prepared = prepare_inline_body(original, traps, name, &mut self.scratch, bump, places)?;
         let mut end = start;
@@ -11483,8 +11484,8 @@ impl<'s, 'a> Reachability<'s, 'a> {
         let id = u32::try_from(functions.len()).map_err(|_| BootstrapError::Build(fmt_msg(
             format_args!("function index overflow for {}", function.display_name), alloc,
         )))?;
-        self.ends.push(self.refs.len(), self.storage);
-        self.bindings.push(Binding::Local(WorldFnId(id)), self.storage);
+        self.ends.push(self.refs.len());
+        self.bindings.push(Binding::Local(WorldFnId(id)));
         functions.push(function);
         Ok(())
     }

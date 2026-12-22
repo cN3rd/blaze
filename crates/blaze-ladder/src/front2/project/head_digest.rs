@@ -22,6 +22,7 @@
 //! A body's read list (reads.rs) names heads by checker key under the head kinds of
 //! [`FactKind`]; [`ProjectWorld::want_of_fact`] gives each such fact its want.
 
+use blaze_own::cap::VecCompat;
 use blaze_id::ItemKey as LibKey;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::{Alloc, cap::Vec};
@@ -279,7 +280,7 @@ pub fn want_digest_in<'n, N: crate::front2::source::NamesSource<'n>>(names: N, k
         let origin = |key| opaque_origin(names, keys, store, key);
         let digest = head_record::reader_digest_with_origins(head, store.tys.view(), alloc, &origin)
             .map_err(|error| HeadDigestError::Record { want, at, error })?;
-        digests.push(digest, alloc);
+        digests.push(digest);
     }
     Ok(digest_of_heads(digests.len(), digests.iter().copied()))
 }
@@ -351,9 +352,9 @@ pub fn import_with_opaque_origins<'n, 'a, N: NamesSource<'n>>(
 ) -> Result<Covariant<'a, Vec<(HeadAt, Head<'n>)>>, FreezeError> {
     let boxed = import_with_opaque_origins_boxed(names, keys, store, frozen, text_of, alloc, out)?;
     { let alloc = out;
-        let mut heads = Covariant::new(Vec::with_capacity(boxed.len(), alloc), out);
+        let mut heads = Covariant::new(Vec::with_capacity(boxed.len()), out);
         for (at, head) in boxed.into_items() {
-            heads.push((at, blaze_own::Box::into_inner(head)), alloc);
+            heads.push((at, blaze_own::Box::into_inner(head)));
         }
         Ok(heads)
     }
@@ -406,7 +407,7 @@ pub fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'n>>(
             verify_text,
             &mut |key, origin| {
                 { let alloc = out;
-                    origins.push((key, origin, false), alloc);
+                    origins.push((key, origin, false));
                 }
                 Ok(())
             },
@@ -419,7 +420,7 @@ pub fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'n>>(
                     return Err(rec(HeadRecordError::MissingOpaqueRow { key: *key, origin: Box::new(origin) }));
                 }
                 { let alloc = out;
-                    origins.push((*key, origin, true), alloc);
+                    origins.push((*key, origin, true));
                 }
             }
             (HeadAt::Opaque(_), _) | (_, Head::Opaque { .. }) =>
@@ -428,7 +429,7 @@ pub fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'n>>(
                 | Head::Impl { .. } | Head::Alias { .. } | Head::AliasRefused { .. }
                 | Head::FnRefused { .. } | Head::TraitAlias { .. }) => {}
         }
-        { let alloc = out; heads.push((entry.at, head), alloc); }
+        { let alloc = out; heads.push((entry.at, head)); }
     }
     verify_opaque_origins(names, keys, store, want, &mut origins)?;
     Ok(heads)
@@ -526,16 +527,16 @@ pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, alloc
         };
         match want {
             Want::Fn(lib) => {
-                out.push(HeadAt::Fn(checker_of(lib)), alloc);
+                out.push(HeadAt::Fn(checker_of(lib)));
                 opaques_of(&[checker_of(lib)], &mut out);
             }
             Want::MemberFn(_, f) => {
-                out.push(HeadAt::Fn(f), alloc);
+                out.push(HeadAt::Fn(f));
                 opaques_of(&[f], &mut out);
             }
             Want::Impl(lib) => {
                 let ck = checker_of(lib);
-                out.push(HeadAt::Impl(ck), alloc);
+                out.push(HeadAt::Impl(ck));
                 if let Some(head) = store.impls.get(&ck) {
                     let mut consts = Covariant::new(Vec::new(), alloc);
                     let held = |k: &ItemKey| store.fns.contains_key(k) || store.fn_gaps.contains_key(k);
@@ -545,7 +546,7 @@ pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, alloc
                 }
             }
             Want::Adt(lib) => {
-                out.push(HeadAt::Adt(lib), alloc);
+                out.push(HeadAt::Adt(lib));
                 let adt = checker_of(lib);
                 // Each variant's ctor fn (a tuple variant's or tuple struct's), by the row's own
                 // variant keys: a struct's is its `MemberKind::Ctor` key, an enum variant's the
@@ -566,7 +567,7 @@ pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, alloc
                 out.extend_from_iter(defaults.iter().map(|k| HeadAt::Fn(*k)), alloc);
             }
             Want::Members(lib) => {
-                out.push(HeadAt::Trait(lib), alloc);
+                out.push(HeadAt::Trait(lib));
                 if let Some(head) = store.maps.traits.get(&lib) {
                     let mut fns = Covariant::new(Vec::new(), alloc);
                     let held = |k: &ItemKey| store.fns.contains_key(k) || store.fn_gaps.contains_key(k);
@@ -582,14 +583,14 @@ pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, alloc
             }
             Want::Head(lib) => {
                 if store.maps.aliases.contains_key(&lib) {
-                    out.push(HeadAt::Alias(lib), alloc);
+                    out.push(HeadAt::Alias(lib));
                     opaques_of(&[checker_of(lib)], &mut out);
                 } else if store.maps.trait_aliases.contains_key(&lib) {
-                    out.push(HeadAt::TraitAlias(lib), alloc);
+                    out.push(HeadAt::TraitAlias(lib));
                 } else if store.maps.traits.contains_key(&lib) {
-                    out.push(HeadAt::Trait(lib), alloc);
+                    out.push(HeadAt::Trait(lib));
                 } else {
-                    out.push(HeadAt::Adt(lib), alloc);
+                    out.push(HeadAt::Adt(lib));
                 }
             }
         }

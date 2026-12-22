@@ -4,6 +4,7 @@
 //! Struct transforms probe the record index before synthesis. Explicit descriptors
 //! and KeyOf validate arena metadata before consulting their records.
 
+use blaze_own::cap::VecCompat;
 pub use blaze_air::consteval_host::{
     AirBodyProvider, COMPTIME_ARGS_HASH_DOMAIN, CachedComptimeType, ComptimeArgVal, ComptimeEvalError,
     ComptimeEvalLimits, ComptimeTypeExpr as AirTypeExpr, ComptimeTypeKey, ConstEvalHost,

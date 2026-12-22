@@ -20,6 +20,7 @@
 //! - in an ADT (`Mode::Adt`) `'static` is no target (RFC 2093: `T: 'static` is never
 //!   inferred; it stays an ADT's own declared bound); in a signature (`Mode::Fn`) it is.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx as u32_idx;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;

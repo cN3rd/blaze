@@ -1210,7 +1210,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
                 for n in v.nodes() {
                     if let tc::PNode::Adt(k, _) = n {
                         if !records.store.adts.contains_key(k) && !given_up.contains(k) {
-                            { let alloc = self.alloc; missing.push(*k, alloc); }
+                            { let alloc = self.alloc; missing.push(*k); }
                         }
                     }
                 }
@@ -1218,7 +1218,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
             if let Some(lib) = records.index.lang("panic_location") {
                 let k = super::keys::asked_key(records.names, lib);
                 if !records.store.adts.contains_key(&k) && !given_up.contains(&k) {
-                    { let alloc = self.alloc; missing.push(k, alloc); }
+                    { let alloc = self.alloc; missing.push(k); }
                 }
             }
             missing.sort_unstable();

@@ -2,6 +2,7 @@
 //! keeps the literal's kind and suffix. The evaluator reads its value from the token text
 //! at the expression's item-relative range.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, LinearGuard, cap::Vec};
 
 use crate::Refusal;

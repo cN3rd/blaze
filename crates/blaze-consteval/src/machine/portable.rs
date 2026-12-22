@@ -1,6 +1,7 @@
 //! Import only the reachable ground DAG. Ground indices live as long as Codes,
 //! but neither an index nor a list offset is part of a pool key.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_hash::HashMap;

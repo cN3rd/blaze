@@ -37,6 +37,7 @@
 //! and reads, its crate's fact), so an edit of the initializer moves this record's key alone:
 //! code names the static's word, not its value.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_build::data::DataTarget;
@@ -231,7 +232,7 @@ where
 {
     let first = value.allocs.first().ok_or(StaticRecordError::Empty)?;
     // Each allocation's offset in the datum, in order, each at its own alignment.
-    let mut starts = { guard(CapVec::with_capacity(value.allocs.len(), alloc), alloc) };
+    let mut starts = { guard(CapVec::with_capacity(value.allocs.len()), alloc) };
     let mut end = 0u64;
     let mut align = first.align;
     let too_large = |what| StaticRecordError::TooLarge { what };
@@ -240,7 +241,7 @@ where
             .and_then(|boundary| blaze_mem::align::checked_align_up_u64(end, boundary))
             .ok_or_else(|| too_large("value"))?;
         let start = u32::try_from(at).map_err(|_| too_large("value"))?;
-        starts.0.push(start, alloc);
+        starts.0.push(start);
         let size = u64::try_from(a.bytes.len()).map_err(|_| too_large("value"))?;
         end = at.checked_add(size).ok_or_else(|| too_large("value"))?;
         align = align.max(a.align);
@@ -248,7 +249,7 @@ where
     let len = u32::try_from(end).map_err(|_| too_large("value"))?;
     let len = usize::try_from(len).map_err(|_| too_large("value"))?;
     let mut d = Datum::new_in(place, align, alloc);
-    d.bytes.resize(len, 0, alloc);
+    d.bytes.resize(len, 0);
     for (a, &start) in value.allocs.iter().zip(starts.0.iter()) {
         let at = usize::try_from(start).map_err(|_| too_large("value"))?;
         let end = at.checked_add(a.bytes.len()).ok_or_else(|| too_large("value"))?;
@@ -256,7 +257,7 @@ where
     }
     let mut statics = guard(CapVec::new(), alloc);
     let mut declared = {
-        let mut rows = guard(CapVec::with_capacity(extra_declared.len(), alloc), alloc);
+        let mut rows = guard(CapVec::with_capacity(extra_declared.len()), alloc);
         rows.0.extend_from_iter(extra_declared.iter().map(|row| (row.tabled, DeclaredName::Borrowed(row.name))), alloc);
         rows
     };
@@ -291,7 +292,7 @@ where
                         let target = if weak { d.weak_outside(cname) } else { d.outside(cname) };
                         (target, addend)
                     } else {
-                        statics.0.push(k, alloc);
+                        statics.0.push(k);
                         (d.target(Target { space: Space::Static, symbol: static_symbol(k) }), addend)
                     }
                 }
@@ -302,7 +303,7 @@ where
                     {
                         StaticFnTarget::Instance { tabled, name } => {
                             let symbol = fn_symbol_of_name(&name);
-                            declared.0.push((tabled, DeclaredName::Target(name)), alloc);
+                            declared.0.push((tabled, DeclaredName::Target(name)));
                             (d.target(Target { space: Space::Func, symbol }), addend)
                         }
                         StaticFnTarget::Foreign { symbol, weak } => {
@@ -318,7 +319,7 @@ where
                     (d.target(Target { space: Space::Vtable, symbol }), addend)
                 }
             };
-            d.words.push(Word { at, target, addend }, alloc);
+            d.words.push(Word { at, target, addend });
         }
     }
     let sealed = d.seal().map_err(StaticRecordError::Datum)?;
@@ -341,7 +342,7 @@ where
         out.extend_from_slice_in(name);
     }
     put_statics(&statics.0, |bytes| out.extend_from_slice_in(bytes), alloc).map_err(too_large)?;
-    let mut carried = { guard(CapVec::from_slice(vtables, alloc), alloc) };
+    let mut carried = { guard(<[_]>::to_vec(vtables), alloc) };
     let tables = canonical_vtables(&mut carried.0);
     out.extend_from_slice_in(&u32::try_from(tables.len()).map_err(|_| too_large("vtables"))?.to_le_bytes());
     for v in tables {

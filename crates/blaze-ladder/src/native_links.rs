@@ -21,6 +21,7 @@
 //! item indices of the text's outline (rule 71); the lists are in links.rs's order (decls in
 //! source order, foreign and exports sorted), so one crate gives one byte string anywhere.
 
+use blaze_own::cap::VecCompat;
 use blaze_build_script::outputs::OutputsRef;
 use blaze_hash::FixedState;
 use blaze_ids::producer::{Native, ProducerId};
@@ -259,7 +260,7 @@ pub fn program_layout<'a>(
 
 fn as_natives<'a>(crates: &'a [ProgramCrate<'a>], alloc: Alloc<'a>) -> Result<Covariant<'a, Vec<CrateNative<'a>>>, NativeError<'a>> {
     let mut natives = Covariant::new(Vec::new(), alloc);
-    natives.try_reserve_exact(crates.len(), alloc).map_err(|_| NativeError::Alloc)?;
+    natives.try_reserve_exact(crates.len()).map_err(|_| NativeError::Alloc)?;
     for c in crates.iter() {
         natives.try_push(CrateNative { package: c.package, outputs: c.outputs, links: c.links }, alloc).map_err(|_| NativeError::Alloc)?;
     }
@@ -292,7 +293,7 @@ fn write_words(out: &mut String, refused: LinksError<'_>, alloc: Alloc<'_>) -> c
     impl core::fmt::Write for Sink<'_, '_> {
         fn write_str(&mut self, s: &str) -> core::fmt::Result {
             { let alloc = self.1;
-                self.0.try_push_str(s, alloc).map_err(|_| core::fmt::Error)
+                Ok::<_, blaze_own::AllocFailure>(self.0.push_str(s)).map_err(|_| core::fmt::Error)
             }
         }
     }

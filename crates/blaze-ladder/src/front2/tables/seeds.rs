@@ -30,6 +30,7 @@
 //! [`Seeded::Lower`] for it, so the body's own store lowers it from its own rows, as a store with
 //! no seed always did.
 
+use blaze_own::cap::VecCompat;
 use core::cell::{Cell, RefCell};
 
 use blaze_own::{Alloc, cap::Vec};
@@ -245,11 +246,11 @@ impl<'a> FrozenTable<'a> {
             return Err(TableError::Full { cells: wants.len() });
         }
         let mut cells = {
-            Covariant::new(Vec::with_capacity(wants.len(), alloc), alloc)
+            Covariant::new(Vec::with_capacity(wants.len()), alloc)
         };
         for w in wants.iter().copied() {
             let frozen = heads.frozen(w).map_err(TableError::Freeze)?;
-            cells.push(frozen.copy_in(alloc), alloc);
+            cells.push(frozen.copy_in(alloc));
         }
         cells.sort_unstable_by_key(|head| want_bytes(head.view().want()));
         Ok(FrozenTable { cells })
@@ -265,7 +266,7 @@ impl<'a> FrozenTable<'a> {
                 return Err(TableError::Full { cells: MOST_CELLS + 1 });
             }
             let frozen = FrozenHead::read(bytes).map_err(TableError::Read)?;
-            cells.push(frozen.copy_in(alloc), alloc);
+            cells.push(frozen.copy_in(alloc));
         }
         cells.sort_unstable_by_key(|head| want_bytes(head.view().want()));
         for (left, right) in cells.iter().zip(cells.iter().skip(1)) {

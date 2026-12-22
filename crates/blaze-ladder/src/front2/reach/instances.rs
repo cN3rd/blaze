@@ -38,6 +38,7 @@
 //! The set of pairs asked is the set met; each answer is the buckets' own (asked again, it is a
 //! lookup), and nothing else is kept.
 
+use blaze_own::cap::VecCompat;
 use std::alloc::Global;
 use std::boxed::Box;
 use std::format;
@@ -150,7 +151,7 @@ impl Coerced {
                 continue;
             };
             pairs.clear();
-            pairs.push((source, ty), alloc);
+            pairs.push((source, ty));
             let mut steps = 0;
             while let Some((from, to)) = pairs.pop() {
                 steps += 1;
@@ -173,14 +174,14 @@ impl Coerced {
                                 self.tables.insert((p, s), alloc);
                             }
                         },
-                        (None, Some(p)) => { self.open.push(p, alloc) },
+                        (None, Some(p)) => { self.open.push(p) },
                         // A `dyn` of auto traits alone has no method in its vtable (the
                         // Reference, "Auto traits": they have no associated items): no trait fn
                         // is called through it.
                         (None, None) => {}
                     },
                     (PNode::Ref(_, x) | PNode::Ptr(_, x), PNode::Ref(_, y) | PNode::Ptr(_, y)) =>
-                        { pairs.push((*x, *y), alloc) },
+                        { pairs.push((*x, *y)) },
                     (PNode::Adt(ka, la), PNode::Adt(kb, lb)) if ka == kb => match (t.list(*la), t.list(*lb)) {
                         (Ok(xs), Ok(ys)) if xs.len() == ys.len() => {
                             pairs.extend_from_iter(xs.iter().copied().zip(ys.iter().copied()), alloc);
@@ -350,8 +351,8 @@ impl Instances {
         let open_all = object_only && (self.coerced.open_all || inits.open_all || {
             {
                 let mut principals = guard(CapVec::new(), alloc);
-                principals.0.extend_from_slice(self.coerced.open.as_slice(), alloc);
-                principals.0.extend_from_slice(inits.open.as_slice(), alloc);
+                principals.0.extend_from_slice(self.coerced.open.as_slice());
+                principals.0.extend_from_slice(inits.open.as_slice());
                 principals.0.sort_unstable();
                 dedup_sorted(&mut principals.0);
                 !supertrait_closure(r, principals.0.as_slice(), &mut open.0, alloc)
@@ -371,13 +372,13 @@ impl Instances {
             let wide = m.how & (AT_INSTANCE | BY_BUILDER) != 0 || open_all || open.0.binary_search(&m.trait_).is_ok();
             shapes.clear();
             if wide {
-                shapes.push(Shape::Param, alloc);
+                shapes.push(Shape::Param);
                 if self.every_met_shape(r, m.trait_) {
                     if met_sorted.0.is_empty() {
                         met_sorted.0.extend_from_iter(self.shapes.iter().copied(), alloc);
                         met_sorted.0.sort_unstable();
                     }
-                    shapes.extend_from_slice(met_sorted.0.as_slice(), alloc);
+                    shapes.extend_from_slice(met_sorted.0.as_slice());
                 } else {
                     let met = &self.shapes;
                     let filed: &[Shape] = (*self.by_trait).get(&m.trait_).map_or(&[], |v| v.as_slice());
@@ -388,10 +389,10 @@ impl Instances {
                     shapes.extend_from_iter(filed.iter().chain(self.unread_shapes.iter()).chain(lowered.iter()).copied().filter(|s| met.contains(s)), alloc);
                 }
             } else if m.how & AT_OBJECT != 0 {
-                shapes.extend_from_slice(coerced.0.as_slice(), alloc);
+                shapes.extend_from_slice(coerced.0.as_slice());
             } else {
                 // A slot fn no call names: the shapes coerced to a principal whose table holds it.
-                shapes.extend_from_slice(self.tables.shapes_of(m.f), alloc);
+                shapes.extend_from_slice(self.tables.shapes_of(m.f));
             }
             shapes.sort_unstable();
             dedup_sorted(shapes);
@@ -496,7 +497,7 @@ impl Instances {
             };
             if let Some(Origin::Member { container, kind: MemberKind::Fn, name }) = r.keys.origin(*k) {
                 {
-                    let name = Covariant::new(String::from_str(name, alloc), alloc);
+                    let name = Covariant::new(String::from(name), alloc);
                     fns.push(Met { trait_: *container, f: *k, name, how });
                 }
             }
@@ -506,7 +507,7 @@ impl Instances {
         for (k, &how) in self.decided.iter() {
             if let Some(Origin::Member { container, kind: MemberKind::Fn, name }) = r.keys.origin(*k) {
                 {
-                    let name = Covariant::new(String::from_str(name, alloc), alloc);
+                    let name = Covariant::new(String::from(name), alloc);
                     fns.push(Met { trait_: *container, f: *k, name, how });
                 }
             }
@@ -528,7 +529,7 @@ impl Instances {
             let Some(lib) = r.index.lang(lang) else { continue };
             match r.keys.item(lib).and_then(|tr| r.keys.member(tr, MemberKind::Fn, name).map(|f| (tr, f))) {
                 Ok((tr, f)) => {
-                    let name = Covariant::new(String::from_str(name, alloc), alloc);
+                    let name = Covariant::new(String::from(name), alloc);
                     fns.push(Met { trait_: tr, f, name, how: BY_BUILDER });
                 },
                 // Two origins under the fn's key: refused by name, as the walk's own entries are.
@@ -544,11 +545,11 @@ impl Instances {
         self.tables.add(r, [&self.coerced, inits], &mut fns);
         fns.sort_unstable_by_key(|m| m.f);
         {
-            let mut out: Covariant<'static, CapVec<Met>> = Covariant::new(CapVec::with_capacity(fns.len(), alloc), alloc);
+            let mut out: Covariant<'static, CapVec<Met>> = Covariant::new(CapVec::with_capacity(fns.len()), alloc);
             for m in fns {
                 match out.last_mut() {
                     Some(last) if last.f == m.f => last.how |= m.how,
-                    Some(_) | None => out.push(m, alloc),
+                    Some(_) | None => out.push(m),
                 }
             }
             out
@@ -571,7 +572,7 @@ impl Instances {
                         if let Some(b) = r.buckets.as_ref() {
                             ks.0.extend_from_iter(b.shapeless_unread().into_items(), alloc);
                             // Narrowed as the `(trait_, Param)` question just answered was.
-                            ks.0.extend_from_slice(&b.negative_of(trait_, Shape::Param, b.home_of(trait_, Shape::Param)), alloc);
+                            ks.0.extend_from_slice(&b.negative_of(trait_, Shape::Param, b.home_of(trait_, Shape::Param)));
                         }
                         let view = r.store.tys.view();
                         let mut lowered = Covariant::new(CapVec::new(), alloc);
@@ -579,7 +580,7 @@ impl Instances {
                             if let Some(h) = r.store.impls.get(&checker_of(k)) {
                                 if h.trait_ == Some(trait_) {
                                     if let Some(s) = shape_of(view, h.self_ty) {
-                                        lowered.push(s, alloc);
+                                        lowered.push(s);
                                     }
                                 }
                             }
@@ -605,10 +606,10 @@ impl Instances {
             let by_trait = &mut *self.by_trait;
             b.each_trait_bucket(|t, s| {
                 match by_trait.get_mut(&t) {
-                    Some(v) => v.push(s, alloc),
+                    Some(v) => v.push(s),
                     None => {
                         let mut v = Covariant::new(CapVec::new(), alloc);
-                        v.push(s, alloc);
+                        v.push(s);
                         by_trait.insert(t, v, alloc);
                     }
                 }
@@ -618,7 +619,7 @@ impl Instances {
             }
             self.unread_shapes.clear();
             let unread = &mut self.unread_shapes;
-            b.each_unread_shape(|s| { unread.push(s, alloc) });
+            b.each_unread_shape(|s| { unread.push(s) });
             self.unread_shapes.sort_unstable();
             self.by_trait_of = Some(filed);
         }
@@ -632,7 +633,7 @@ fn supertrait_closure(r: &mut Records<'_, '_>, principals: &[ItemKey], out: &mut
 {
     let mut stack = guard(CapVec::new(), alloc);
     let stack = &mut stack.0;
-    stack.extend_from_slice(principals, alloc);
+    stack.extend_from_slice(principals);
     while let Some(t) = stack.pop() {
         if out.contains(&t) {
             continue;
@@ -640,7 +641,7 @@ fn supertrait_closure(r: &mut Records<'_, '_>, principals: &[ItemKey], out: &mut
         if out.len() == MOST_SUPERTRAITS {
             return false;
         }
-        out.push(t, alloc);
+        out.push(t);
         if matches!(r.store.trait_defs.probe(t), super::super::heads::CacheHit::Unknown) {
             let Ok(want) = want_of_key(r.names, r.keys, t) else { return false };
             if r.store.ensure(r.names, r.keys, want).is_err() {
@@ -650,7 +651,7 @@ fn supertrait_closure(r: &mut Records<'_, '_>, principals: &[ItemKey], out: &mut
         let Some(def) = r.store.trait_defs.probe(t).loaded() else { return false };
         for c in def.supertraits.iter() {
             match c {
-                tc::PClause::Trait { trait_, .. } | tc::PClause::Projection { trait_, .. } => stack.push(*trait_, alloc),
+                tc::PClause::Trait { trait_, .. } | tc::PClause::Projection { trait_, .. } => stack.push(*trait_),
                 tc::PClause::Const { .. } | tc::PClause::ForFields { .. } | tc::PClause::TypeOutlives { .. } | tc::PClause::RegionOutlives { .. } | tc::PClause::RowLacks { .. } => {}
             }
         }

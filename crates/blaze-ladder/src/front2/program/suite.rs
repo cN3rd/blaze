@@ -17,6 +17,7 @@
 //! named: what the builder calls on its own (reach.rs `AMBIENT`: the FnLang fns, drop glue's
 //! `Drop::drop` impls, overloaded index and `poll` impls) is in every test's reach.
 
+use blaze_own::cap::VecCompat;
 use super::{
     Alloc, Box, ContentId, EntryShape, Front2Program, Front2Refusal, Global, ItemKey, Names, SourceFile,
     Starts, Tabled, TestEntryRefusal, Vec, checker_of,
@@ -148,15 +149,15 @@ impl<'n> Front2Program<'n> {
         let mut listed = Covariant::new(CapVec::new(), alloc);
         for i in 0..tests.len() {
             let row = tests.row(i).map_err(SuiteError::Record)?.ok_or(SuiteError::Record(TestsRecordError::Row { row: i, what: "a row inside the count" }))?;
-            listed.push((i, row.bench), alloc);
+            listed.push((i, row.bench));
             if !row.bench {
-                roots.push(row.key, alloc);
+                roots.push(row.key);
             }
         }
         // A suite of given files: no package and no proc-macro runner, so no body sources.
         let made = Self::make_from(names, frame, user, left_out, Starts::Tests(&roots), None, alloc).map_err(SuiteError::Program)?;
         let program = made.program;
-        let mut rows = { Covariant::new(CapVec::with_capacity(listed.len(), alloc), alloc) };
+        let mut rows = { Covariant::new(CapVec::with_capacity(listed.len()), alloc) };
         let mut root = 0usize;
         for &(i, bench) in listed.iter() {
             let row = tests.row(i).map_err(SuiteError::Record)?.ok_or(SuiteError::Record(TestsRecordError::Row { row: i, what: "a row inside the count" }))?;
@@ -177,14 +178,14 @@ impl<'n> Front2Program<'n> {
                     },
                 }
             };
-            rows.push(SuiteRow { path: row.path, test, ignore: row.ignore, should_panic: row.should_panic, entry }, alloc);
+            rows.push(SuiteRow { path: row.path, test, ignore: row.ignore, should_panic: row.should_panic, entry });
         }
         let mut nodes = {
-            let mut nodes = Covariant::new(CapVec::with_capacity(program.edges.len() * 2 + 1, alloc), alloc);
-            nodes.push(AMBIENT, alloc);
+            let mut nodes = Covariant::new(CapVec::with_capacity(program.edges.len() * 2 + 1), alloc);
+            nodes.push(AMBIENT);
             for &(from, to) in program.edges.iter() {
-                nodes.push(from, alloc);
-                nodes.push(to, alloc);
+                nodes.push(from);
+                nodes.push(to);
             }
             nodes.extend_from_iter(rows.iter().map(|r| r.test), alloc);
             nodes
@@ -192,7 +193,7 @@ impl<'n> Front2Program<'n> {
         nodes.sort_unstable();
         dedup_sorted(&mut nodes);
         let mut codes = {
-            let mut codes = Covariant::new(CapVec::with_capacity(program.fns.len(), alloc), alloc);
+            let mut codes = Covariant::new(CapVec::with_capacity(program.fns.len()), alloc);
             codes.extend_from_iter(program.fns.iter().map(|row| (row.key, code_identity(&program, row))), alloc);
             codes
         };
@@ -219,8 +220,8 @@ impl<'n, 'r, 'a> Suite<'n, 'r, 'a> {
         let index = |k: ItemKey| self.nodes.binary_search(&k).ok();
         let mut seen = {
             let words = self.nodes.len() / 64 + usize::from(self.nodes.len() % 64 != 0);
-            let mut seen = Covariant::new(CapVec::with_capacity(words, alloc), alloc);
-            seen.resize(words, 0u64, alloc);
+            let mut seen = Covariant::new(CapVec::with_capacity(words), alloc);
+            seen.resize(words, 0u64);
             seen
         };
         let mut work = Covariant::new(CapVec::new(), alloc);
@@ -229,7 +230,7 @@ impl<'n, 'r, 'a> Suite<'n, 'r, 'a> {
             let slot = seen.get_mut(word)?;
             if *slot & bit == 0 {
                 *slot |= bit;
-                work.push(i, alloc);
+                work.push(i);
             }
             Some(())
         };
@@ -256,7 +257,7 @@ impl<'n, 'r, 'a> Suite<'n, 'r, 'a> {
             if k == AMBIENT || *seen.as_slice().get(i / 64)? & (1u64 << (i % 64)) == 0 {
                 continue;
             }
-            { fns.push(k, alloc); }
+            { fns.push(k); }
             h.part(&k.0.to_be_bytes());
             match self.codes.binary_search_by(|(c, _)| c.cmp(&k)) {
                 Ok(at) => h.part(&self.codes.as_slice().get(at)?.1.0),

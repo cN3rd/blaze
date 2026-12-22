@@ -26,6 +26,7 @@
 //! reads the log after each body ([`Records::errors`]) and, when it is not empty, prints those
 //! INSTEAD of the body's result: the result of a body checked over a logged error is void.
 
+use blaze_own::cap::VecCompat;
 use core::cell::{Cell, OnceCell, Ref, RefCell};
 
 use blaze_hash::HashMap;
@@ -875,7 +876,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
             for (lib, _, place) in self.items(krate) {
                 let (_, outline) = self.outline_at(krate, place.at).ok_or(PositionGap::NoItem)?;
                 if holds(outline.item(place.item).detail) {
-                    keys.push(lib, alloc);
+                    keys.push(lib);
                 }
             }
             for members in c.tables.members.values() {
@@ -1097,7 +1098,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
             let no_mangle = head.contains("no_mangle");
             let export_name = head.contains("export_name");
             if no_mangle || export_name {
-                rows.push((key, self.name_of(key), no_mangle, export_name), alloc);
+                rows.push((key, self.name_of(key), no_mangle, export_name));
             }
         }
         rows.sort_unstable_by_key(|&(key, ..)| key);
@@ -1231,7 +1232,7 @@ pub struct Log<'n> {
 
 impl<'n> Log<'n> {
     pub fn new(crate_names: &'n [&'n str], alloc: Alloc<'n>) -> Log<'n> {
-        let errors = { Covariant::new(Vec::with_capacity(8, alloc), alloc) };
+        let errors = { Covariant::new(Vec::with_capacity(8), alloc) };
         Log { crate_names, errors: RefCell::new(errors), dropped: Cell::new(0) }
     }
 
@@ -1243,7 +1244,7 @@ impl<'n> Log<'n> {
         let mut errors = self.errors.borrow_mut();
         if errors.len() < MOST_ERRORS {
             { let alloc = errors.get().1;
-                errors.push(error, alloc);
+                errors.push(error);
             }
         } else {
             // Keep the first changed file even if secondary errors filled the log.
@@ -2354,8 +2355,8 @@ impl<'n> Records<'n> {
         { let alloc = self.alloc;
             for krate in lang_crates.iter() {
                 if let Some(key) = self.keys.get(*krate) {
-                    bytes.extend_from_slice(&key.0.0, alloc);
-                    bytes.push(u8::from(marked(*krate)), alloc);
+                    bytes.extend_from_slice(&key.0.0);
+                    bytes.push(u8::from(marked(*krate)));
                 }
             }
         };

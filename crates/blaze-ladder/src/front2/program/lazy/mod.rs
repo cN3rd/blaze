@@ -690,7 +690,7 @@ impl<'n, S: NamesSource<'n>> LazySeed<'n, S> {
             if asked.contains(&c) || asked.len() == MOST_FREEZE_CONSTS {
                 return Err(());
             }
-            { let alloc = self.alloc; asked.push(c, alloc); }
+            { let alloc = self.alloc; asked.push(c); }
             if self.names.seeded_text_of(c).is_some() && !state.store.made(Want::Fn(c))
                 && (state.keys.item(c).is_err() || state.store.ensure(self.names, &mut state.keys, Want::Fn(c)).is_err())
             {
@@ -1019,11 +1019,11 @@ impl<'n> LazyProgram<'n, &'n crate::front2::source::Records<'n>> {
 /// Only the owner and the sorted, unique explicit shims seed the link walk.
 fn export_roots<'a>(crate_count: usize, shims: &[usize], alloc: Alloc<'a>) -> Covariant<'a, CapVec<usize>> {
     {
-        let mut roots = Covariant::new(CapVec::with_capacity(1 + shims.len(), alloc), alloc);
+        let mut roots = Covariant::new(CapVec::with_capacity(1 + shims.len()), alloc);
         if crate_count != 0 && shims.first() != Some(&0) {
-            roots.push(0, alloc);
+            roots.push(0);
         }
-        roots.extend_from_slice(shims, alloc);
+        roots.extend_from_slice(shims);
         roots
     }
 }
@@ -1041,7 +1041,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         let verified_bridge: &'n VerifiedTextsBridge = front.frame.alloc(VerifiedTextsBridge::new());
         let (seed, buckets) = if seeded_heads {
             let scope = {
-                Covariant::new(CapVec::from_slice(front.index.scope(), alloc), alloc)
+                Covariant::new(<[_]>::to_vec(front.index.scope()), alloc)
             };
             let consts_cell: &'n RefCell<Option<LazyConsts<'n, S>>> = front.frame.alloc(RefCell::new(Some(LazyConsts {
                 names: front.names,
@@ -1134,7 +1134,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     /// Must be called before any body is checked; resets cached export bindings.
     pub fn set_export_override_crates(&mut self, crates: &[usize]) {
         self.export_override_crates.clear();
-        { let alloc = self.alloc; self.export_override_crates.extend_from_slice(crates, alloc); }
+        { let alloc = self.alloc; self.export_override_crates.extend_from_slice(crates); }
         self.export_override_crates.sort_unstable();
         dedup_sorted(&mut self.export_override_crates);
         self.export_roots = export_roots(self.front.names.crate_count(), self.export_override_crates.as_slice(), self.alloc);

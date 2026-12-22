@@ -1,6 +1,7 @@
 //! Teardown for values that cross the driver's ordinary Rust return and callback boundaries.
 //! Borrow only slices and str so no caller can detach storage from its allocator.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, AllocFailure, DropWith};
 use core::borrow::Borrow;
@@ -32,7 +33,7 @@ impl<'a, T> Buffer<'a, T> {
     where
         T: Clone,
     {
-        let value = { Vec::<T>::from_slice(items, alloc) };
+        let value = { <[_]>::to_vec(items) };
         Self(value, alloc)
     }
 
@@ -41,13 +42,13 @@ impl<'a, T> Buffer<'a, T> {
     where
         T: Clone,
     {
-        let items = { Vec::<T>::from_elem(value, n, alloc) };
+        let items = { Vec::<T>::from_iter(core::iter::repeat_n(value, n)) };
         Self(items, alloc)
     }
 
     #[inline]
     pub(crate) fn reserve(&mut self, additional: usize) {
-        { let alloc = self.1; self.0.reserve(additional, alloc) }
+        { let alloc = self.1; self.0.reserve(additional) }
     }
 
     pub(crate) fn resize_with(&mut self, len: usize, mut make: impl FnMut() -> T) {
@@ -80,13 +81,13 @@ impl<'a, T> Buffer<'a, T> {
 
     #[inline]
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
-        let vec = { Vec::<T>::with_capacity(capacity, alloc) };
+        let vec = { Vec::<T>::with_capacity(capacity) };
         Self(vec, alloc)
     }
 
     #[inline]
     pub(crate) fn try_with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        let vec = { Vec::<T>::try_with_capacity(capacity, alloc) }?;
+        let vec = { Ok::<_, blaze_own::AllocFailure>(Vec::<T>::with_capacity(capacity)) }?;
         Ok(Self(vec, alloc))
     }
 
@@ -122,7 +123,7 @@ impl<'a, T> Buffer<'a, T> {
 
     #[inline]
     pub fn push(&mut self, value: T) {
-        { let alloc = self.1; self.0.push(value, alloc) }
+        { let alloc = self.1; self.0.push(value) }
     }
 
     #[inline]
@@ -130,7 +131,7 @@ impl<'a, T> Buffer<'a, T> {
     where
         T: Clone,
     {
-        { let alloc = self.1; self.0.extend_from_slice(values, alloc) }
+        { let alloc = self.1; self.0.extend_from_slice(values) }
     }
 
     #[inline]
@@ -138,7 +139,7 @@ impl<'a, T> Buffer<'a, T> {
     where
         T: Clone,
     {
-        { let alloc = self.1; self.0.resize(len, value, alloc) }
+        { let alloc = self.1; self.0.resize(len, value) }
     }
 
     #[inline]
@@ -219,7 +220,7 @@ impl<'a> Text<'a> {
 
     #[inline]
     pub(crate) fn from_str_in(s: &str, alloc: Alloc<'a>) -> Self {
-        let text = { String::from_str(s, alloc) };
+        let text = { String::from(s) };
         Self(text, alloc)
     }
 
@@ -230,12 +231,12 @@ impl<'a> Text<'a> {
 
     #[inline]
     pub(crate) fn push(&mut self, ch: char) {
-        { let alloc = self.1; self.0.push(ch, alloc) }
+        { let alloc = self.1; self.0.push(ch) }
     }
 
     #[inline]
     pub(crate) fn push_str(&mut self, s: &str) {
-        { let alloc = self.1; self.0.push_str(s, alloc) }
+        { let alloc = self.1; self.0.push_str(s) }
     }
 }
 

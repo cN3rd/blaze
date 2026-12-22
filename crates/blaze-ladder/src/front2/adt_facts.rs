@@ -146,7 +146,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         let at = self.fields.len();
         let refused = (self.rows.len() >= MOST_ADTS).then_some(AdtFactsRefusal::TooMany);
         h.tag(u8::from(refused.is_some()));
-        self.rows.push(InRow { key, lang, lifetimes, generics, declared: (0, 0), fields: (at, at), input: h, refused, orefused: None }, self.alloc);
+        self.rows.push(InRow { key, lang, lifetimes, generics, declared: (0, 0), fields: (at, at), input: h, refused, orefused: None });
     }
 
     /// ADT `key` has no facts, for `why`.
@@ -157,7 +157,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         h.tag(0xff);
         hash_refusal(&mut h, why);
         let at = self.fields.len();
-        self.rows.push(InRow { key, lang: AdtLang::Plain, lifetimes: 0, generics: 0, declared: (0, 0), fields: (at, at), input: h, refused: Some(why), orefused: None }, self.alloc);
+        self.rows.push(InRow { key, lang: AdtLang::Plain, lifetimes: 0, generics: 0, declared: (0, 0), fields: (at, at), input: h, refused: Some(why), orefused: None });
     }
 
     /// Lays `ty` over `col` for the ADT begun last, its nodes and column hashed into its input
@@ -207,7 +207,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         let Some(row) = self.rows.last_mut() else { return };
         match laid {
             Ok((laid, col)) => {
-                fields.push(FieldIn { laid, col }, self.alloc);
+                fields.push(FieldIn { laid, col });
                 row.fields.1 = fields.len();
             }
             Err(why) => row.refused = Some(why),
@@ -227,7 +227,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         match laid {
             Ok((laid, col)) => {
                 let seq = decls.len();
-                decls.push(Decl { owner: row.key, seq, kind: DeclKind::Type { laid, col, region } }, self.alloc);
+                decls.push(Decl { owner: row.key, seq, kind: DeclKind::Type { laid, col, region } });
             }
             Err(why) => row.orefused = Some(why),
         }
@@ -254,7 +254,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         hash_region(&mut row.input, short);
         let owner = row.key;
         let seq = self.decls.len();
-        self.decls.push(Decl { owner, seq, kind: DeclKind::Region { long, short } }, self.alloc);
+        self.decls.push(Decl { owner, seq, kind: DeclKind::Region { long, short } });
     }
 
     /// Both declaration assertions and borrow checking read the same field columns.
@@ -274,7 +274,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
                     TypeParamVariance::Invariant => Solving::In,
                 };
                 current.input.tag(constraint.tag());
-                self.declared.push(constraint, self.alloc);
+                self.declared.push(constraint);
             }
             current.declared = (from, self.declared.len());
         }
@@ -346,7 +346,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         { let alloc = self.alloc;
             let mut ctx = guard(Vec::new(), self.alloc);
             let mut out = guard(Vec::new(), self.alloc);
-            out.0.resize(table.variances(key)?.len(), Solving::Bi, alloc);
+            out.0.resize(table.variances(key)?.len(), Solving::Bi);
             for (index, field) in fields.iter().enumerate() {
                 let laid = self.laid.as_slice().get(field.laid.0..field.laid.1)?;
                 constrain_field(laid, field.col, row.lifetimes, row.generics, &look, &mut ctx.0, &mut out.0, alloc).ok()?;
@@ -364,14 +364,14 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         self.rows.retain_mut(|row| previous.replace(row.key) != Some(row.key));
         self.decls.sort_unstable_by_key(|d| (d.owner, d.seq));
         let mut table = AdtFactsTable {
-            rows: Covariant::new(Vec::with_capacity(self.rows.len().min(MOST_ADTS), alloc), alloc),
+            rows: Covariant::new(Vec::with_capacity(self.rows.len().min(MOST_ADTS)), alloc),
             variances: Covariant::new(Vec::new(), alloc),
             params: Covariant::new(Vec::new(), alloc),
             regions: Covariant::new(Vec::new(), alloc),
         };
         for row in self.rows.iter() {
             let input = row.input.finish();
-            table.rows.push(FactsRow { key: row.key, input, state: RowState::Pending, at: (0, 0), ostate: RowState::Pending, oat: ((0, 0), (0, 0)), result: 0 }, alloc);
+            table.rows.push(FactsRow { key: row.key, input, state: RowState::Pending, at: (0, 0), ostate: RowState::Pending, oat: ((0, 0), (0, 0)), result: 0 });
         }
         // An unrepresentable graph or a missing slot invalidates the whole fixed point.
         if self.solve_groups(&mut table, alloc).is_none() {
@@ -402,7 +402,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     fn solve_groups(&self, table: &mut AdtFactsTable<'a>, alloc: Alloc<'a>) -> Option<()> {
         let n = self.rows.len().min(MOST_ADTS);
         // Each ADT's edges: the given ADTs its fields name, sorted, no repeats.
-        let mut edge_at = guard(Vec::with_capacity(n, alloc), alloc);
+        let mut edge_at = guard(Vec::with_capacity(n), alloc);
         let mut edges = guard(Vec::new(), alloc);
         for row in self.rows.iter() {
             let lo = edges.0.len();
@@ -410,7 +410,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
                 for l in self.laid.as_slice().get(f.laid.0..f.laid.1)? {
                     if let tc::PNode::Adt(k, _) = l.node {
                         if let Ok(at) = self.rows.binary_search_by_key(&k.0, |r| r.key) {
-                            edges.0.push(u32::try_from(at).ok()?, alloc);
+                            edges.0.push(u32::try_from(at).ok()?);
                         }
                     }
                 }
@@ -427,7 +427,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
                 }
             }
             edges.0.truncate(lo + w);
-            edge_at.0.push((u32::try_from(lo).ok()?, u32::try_from(edges.0.len()).ok()?), alloc);
+            edge_at.0.push((u32::try_from(lo).ok()?, u32::try_from(edges.0.len()).ok()?));
         }
         let groups = tarjan(&edge_at.0, &edges.0, alloc)?;
         let mut ctx = guard(Vec::new(), alloc);
@@ -476,7 +476,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
             let lo = u32::try_from(table.variances.len()).ok()?;
             let slots = row.lifetimes.checked_add(row.generics)?;
             let hi = lo.checked_add(slots)?;
-            table.variances.resize(usize::try_from(hi).ok()?, Solving::Bi, alloc);
+            table.variances.resize(usize::try_from(hi).ok()?, Solving::Bi);
             let t = table.rows.as_mut_slice().get_mut(usize::try_from(m).ok()?)?;
             t.at = (lo, hi);
             t.state = match row.refused {
@@ -521,7 +521,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
                     let row = self.rows.as_slice().get(usize::try_from(m).ok()?)?;
                     let from = next.len();
                     let len = usize::try_from(t.at.1.checked_sub(t.at.0)?).ok()?;
-                    next.resize(from.checked_add(len)?, Solving::Bi, alloc);
+                    next.resize(from.checked_add(len)?, Solving::Bi);
                     match lang_variances(row.lang, row.lifetimes, row.generics) {
                         Err(why) => {
                             failed = Some((m, why));
@@ -597,12 +597,12 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     /// and the rounds started again without it.
     fn solve_outlives(&self, members: &[u32], table: &mut AdtFactsTable<'a>, alloc: Alloc<'a>) -> Option<()> {
         let capacity = members.len().min(MOST_ADTS);
-        let mut old = guard(Vec::with_capacity(capacity, alloc), alloc);
-        let mut new = guard(Vec::with_capacity(capacity, alloc), alloc);
+        let mut old = guard(Vec::with_capacity(capacity), alloc);
+        let mut new = guard(Vec::with_capacity(capacity), alloc);
         let mut most_rounds = 2u32;
         for &m in members.iter() {
-            old.0.push(OutlivesBuf::new_in(alloc), alloc);
-            new.0.push(OutlivesBuf::new_in(alloc), alloc);
+            old.0.push(OutlivesBuf::new_in(alloc));
+            new.0.push(OutlivesBuf::new_in(alloc));
             let row = self.rows.as_slice().get(usize::try_from(m).ok()?)?;
             // Each round adds at least one requirement, of at most this many.
             let regions = row.lifetimes.saturating_add(1);
@@ -675,9 +675,9 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
                 RowState::Solving | RowState::Made => {
                     let bounds = old.0.as_slice().get(j)?;
                     let p = u32::try_from(table.params.len()).ok()?;
-                    table.params.extend_from_slice(&bounds.params, alloc);
+                    table.params.extend_from_slice(&bounds.params);
                     let r = u32::try_from(table.regions.len()).ok()?;
-                    table.regions.extend_from_slice(&bounds.regions, alloc);
+                    table.regions.extend_from_slice(&bounds.regions);
                     t.oat = ((p, u32::try_from(table.params.len()).ok()?), (r, u32::try_from(table.regions.len()).ok()?));
                     t.ostate = RowState::Made;
                 }
@@ -950,7 +950,7 @@ impl<'a> ImpliedInput<'a> {
                 let mut h = StableHasher::new(IMPLIED_DOMAIN);
                 h.u32(ADT_FACTS_VERSION);
                 h.u128(who);
-                self.whos.push((who, h), self.alloc);
+                self.whos.push((who, h));
                 self.whos.len() - 1
             }
         }
@@ -974,8 +974,8 @@ impl<'a> ImpliedInput<'a> {
             return;
         }
         let c0 = self.cols.len();
-        self.cols.extend_from_slice(col, self.alloc);
-        self.pieces.push(((lo, self.laid.len()), (c0, self.cols.len())), self.alloc);
+        self.cols.extend_from_slice(col);
+        self.pieces.push(((lo, self.laid.len()), (c0, self.cols.len())));
     }
 
     /// Each item a piece was read of, and the digest of what was read: one `BorrowHead` row
@@ -1025,9 +1025,9 @@ const UNSEEN: u32 = u32::MAX;
 
 fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32], alloc: Alloc<'a>) -> Option<Groups<'a>> {
     let n = edge_at.len();
-    let mut index = Covariant::new(Vec::from_elem(UNSEEN, n, alloc), alloc);
-    let mut low = Covariant::new(Vec::from_elem(0u32, n, alloc), alloc);
-    let mut on = Covariant::new(Vec::from_elem(false, n, alloc), alloc);
+    let mut index = Covariant::new(Vec::from_iter(core::iter::repeat_n(UNSEEN, n)), alloc);
+    let mut low = Covariant::new(Vec::from_iter(core::iter::repeat_n(0u32, n)), alloc);
+    let mut on = Covariant::new(Vec::from_iter(core::iter::repeat_n(false, n)), alloc);
     let mut stack = Covariant::new(Vec::new(), alloc);
     let mut calls = Covariant::new(Vec::new(), alloc);
     let mut out = Groups {
@@ -1039,11 +1039,11 @@ fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32], alloc: Alloc<'a>) -> Option
         if *index.as_slice().get(usize::try_from(root).ok()?)? != UNSEEN {
             continue;
         }
-        calls.push((root, edge_at.get(usize::try_from(root).ok()?)?.0), alloc);
+        calls.push((root, edge_at.get(usize::try_from(root).ok()?)?.0));
         *index.as_mut_slice().get_mut(usize::try_from(root).ok()?)? = next;
         *low.as_mut_slice().get_mut(usize::try_from(root).ok()?)? = next;
         next += 1;
-        stack.push(root, alloc);
+        stack.push(root);
         *on.as_mut_slice().get_mut(usize::try_from(root).ok()?)? = true;
         while let Some(&(v, pos)) = calls.last() {
             let hi = edge_at.get(usize::try_from(v).ok()?)?.1;
@@ -1057,9 +1057,9 @@ fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32], alloc: Alloc<'a>) -> Option
                     *seen = next;
                     *low.as_mut_slice().get_mut(usize::try_from(w).ok()?)? = next;
                     next += 1;
-                    stack.push(w, alloc);
+                    stack.push(w);
                     *on.as_mut_slice().get_mut(usize::try_from(w).ok()?)? = true;
-                    calls.push((w, edge_at.get(usize::try_from(w).ok()?)?.0), alloc);
+                    calls.push((w, edge_at.get(usize::try_from(w).ok()?)?.0));
                 } else if *on.as_slice().get(usize::try_from(w).ok()?)? {
                     let node_low = low.as_mut_slice().get_mut(usize::try_from(v).ok()?)?;
                     *node_low = (*node_low).min(*seen);
@@ -1076,13 +1076,13 @@ fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32], alloc: Alloc<'a>) -> Option
                 let lo = out.members.len();
                 while let Some(w) = stack.pop() {
                     *on.as_mut_slice().get_mut(usize::try_from(w).ok()?)? = false;
-                    out.members.push(w, alloc);
+                    out.members.push(w);
                     if w == v {
                         break;
                     }
                 }
                 out.members.as_mut_slice().get_mut(lo..)?.sort_unstable();
-                out.groups.push((u32::try_from(lo).ok()?, u32::try_from(out.members.len()).ok()?), alloc);
+                out.groups.push((u32::try_from(lo).ok()?, u32::try_from(out.members.len()).ok()?));
             }
         }
     }

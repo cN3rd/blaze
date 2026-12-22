@@ -4075,7 +4075,7 @@ fn scale_decimal(digits: &mut cap::Vec<u8>, point: &mut i64, halve: bool, alloc:
         carry = n / 10;
     }
     if carry != 0 {
-        digits.push(carry, alloc);
+        digits.push(carry);
         *point += 1;
     }
 }
@@ -4104,7 +4104,7 @@ fn decimal_bits(text: &[u8], single: bool, alloc: Alloc<'_>) -> Option<u64> {
                 } else if digits.len() < 800 {
                     // Even a fractional f64 midpoint needs at most 768 digits:
                     // removing its denominator gives at most (2^54 - 1) * 5^1075.
-                    digits.push(b - b'0', alloc);
+                    digits.push(b - b'0');
                 } else if b != b'0' {
                     sticky = true;
                 }

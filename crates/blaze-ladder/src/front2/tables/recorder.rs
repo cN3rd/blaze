@@ -11,6 +11,7 @@
 //! A read is not given its digest here: the merge decides each cell's digest from the same
 //! tables a later run checks it against (names_cells.rs `seen_in`), so the two cannot disagree.
 
+use blaze_own::cap::VecCompat;
 use core::cell::{Cell, OnceCell, RefCell};
 
 pub use super::dense_reads::BodyReadScratch;
@@ -573,7 +574,7 @@ impl<'a> BindingSeenFilter<'a> {
         }
         let prev_head = state.buckets.get().0.get(&hash).copied().unwrap_or(u32::MAX);
         { let alloc = state.names.get().1;
-            state.names.extend_from_slice(name_bytes, alloc);
+            state.names.extend_from_slice(name_bytes);
             state.entries.push(BindingSeenEntry {
                 hash,
                 module,
@@ -581,8 +582,7 @@ impl<'a> BindingSeenFilter<'a> {
                 at,
                 len,
                 next: prev_head,
-            },
-            alloc);
+            });
             state.buckets.insert(hash, idx, alloc);
         }
         l0.set(idx.saturating_add(1));
@@ -1495,7 +1495,7 @@ impl Recorder<'_> {
         let fresh = scratch.seen.insert(key);
         if fresh {
             self.allocating.set(Some("the distinct read list"));
-            { let alloc = reads.get().1; reads.push(read, alloc); }
+            { let alloc = reads.get().1; reads.push(read); }
             self.note_coverage(read);
         }
         self.allocating.set(None);

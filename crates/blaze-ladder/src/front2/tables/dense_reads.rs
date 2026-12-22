@@ -38,12 +38,12 @@ impl<'a> CoarseBitset<'a> {
         } else {
             let at = index - INLINE_WORDS;
             if at >= self.spill.len() {
-                { let alloc = self.spill.get().1; self.spill.resize(at + 1, 0, alloc); }
+                { let alloc = self.spill.get().1; self.spill.resize(at + 1, 0); }
             }
             let Some(word) = self.spill.as_mut_slice().get_mut(at) else { return false };
             if *word == 0 {
                 let Ok(index) = u32::try_from(at) else { return false };
-                { let alloc = self.touched.get().1; self.touched.push(index, alloc); }
+                { let alloc = self.touched.get().1; self.touched.push(index); }
             }
             word
         };
@@ -146,7 +146,7 @@ impl<'a, K: Copy + Eq + Hash> DenseReadIndex<'a, K> {
     fn rebuild(&mut self, count: usize) {
         if count > self.slots.len() {
             self.slots.fill(0);
-            { let alloc = self.slots.get().1; self.slots.resize(count, 0, alloc); }
+            { let alloc = self.slots.get().1; self.slots.resize(count, 0); }
         }
         for (index, key) in (0..GENERATION).zip(self.keys.iter()) {
             let at = match self.probe(key) {
@@ -180,8 +180,8 @@ impl<'a, K: Copy + Eq + Hash> DenseReadIndex<'a, K> {
                 return true;
             }
             { let alloc = self.keys.get().1;
-                self.keys.reserve(INLINE_KEYS * 2, alloc);
-                self.keys.extend_from_slice(keys, alloc);
+                self.keys.reserve(INLINE_KEYS * 2);
+                self.keys.extend_from_slice(keys);
             }
             self.inline = None;
             self.small = 0;
@@ -199,7 +199,7 @@ impl<'a, K: Copy + Eq + Hash> DenseReadIndex<'a, K> {
         }
         let Ok(index) = u32::try_from(index) else { return false };
         let Some(slot) = self.slots.as_mut_slice().get_mut(at) else { return false };
-        { let alloc = self.keys.get().1; self.keys.push(key, alloc); }
+        { let alloc = self.keys.get().1; self.keys.push(key); }
         *slot = self.epoch | index;
         true
     }

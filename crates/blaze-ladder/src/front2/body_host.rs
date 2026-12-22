@@ -140,7 +140,7 @@ impl<'s, 'a: 's, S: SourceTexts<'a>> BodySources for Sourced<'s, S> {
 
     fn shown_file<'b>(&self, krate: usize, path: &str, alloc: Alloc<'b>) -> Option<Covariant<'b, String>> {
         let text = self.0.crate_env(krate)?.shown_file(path, alloc)?;
-        Some({ Covariant::new(String::from_str(text.as_str(), alloc), alloc) })
+        Some({ Covariant::new(String::from(text.as_str()), alloc) })
     }
 
     fn script_file(&self, krate: usize, path: &str) -> Option<Result<Option<&[u8]>, HostError>> {

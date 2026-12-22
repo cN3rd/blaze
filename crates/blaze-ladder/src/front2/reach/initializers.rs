@@ -39,6 +39,7 @@
 //! static, each fn its initializer queued); an entry's own body names its statics from
 //! [`super::AMBIENT`] (the entries' bodies are not tabled by key here: a superset, named).
 
+use blaze_own::cap::VecCompat;
 use std::alloc::Global;
 use std::vec::Vec;
 
@@ -82,7 +83,7 @@ impl Initializers {
             };
             if let Err(at) = self.seen.binary_search(&k) {
                 self.seen.insert_shift(at, k, alloc);
-                todo.push((from, k), alloc);
+                todo.push((from, k));
             }
         }
     }
@@ -164,7 +165,7 @@ impl Initializers {
                 let mut more = guard(CapVec::new(), alloc);
                 self.note(k, &c, &mut more.0, alloc);
                 more.0.sort_unstable_by(|a, b| b.1.cmp(&a.1));
-                todo.extend_from_slice(more.0.as_slice(), alloc);
+                todo.extend_from_slice(more.0.as_slice());
             }
             // The body-owner rule (module docs): an initializer that writes a closure is its
             // closures' owner row.

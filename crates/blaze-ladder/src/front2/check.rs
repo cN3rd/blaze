@@ -7,6 +7,7 @@
 //! The body's types are in the store's table ([`super::body`] converts it there): the table
 //! only grows, so the body's view is taken again each round, after the fills.
 
+use blaze_own::cap::VecCompat;
 use std::alloc::Global;
 use std::boxed::Box;
 use std::format;
@@ -1113,7 +1114,7 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
         }
         if let Some(asked) = asked.as_deref_mut() {
             asked.questions.clear();
-            { let alloc = asked.questions.get().1; asked.questions.extend_from_slice(&needs.questions, alloc); }
+            { let alloc = asked.questions.get().1; asked.questions.extend_from_slice(&needs.questions); }
         }
         if fills.is_empty() && !all_gaps.is_empty() {
             if !r.store.inferring_output_stack.is_empty() {
@@ -1243,7 +1244,7 @@ fn handle_check_error<'n, S: NamesSource<'n>>(
         Ok(false) => {}
         Err(why) => {
             if let (Some(asked), tc::CheckError::OpaqueHiddenUnknown { opaque, .. }) = (asked, &error) {
-                { let alloc = asked.questions.get().1; asked.questions.push(tc::Question::Opaque(*opaque), alloc); }
+                { let alloc = asked.questions.get().1; asked.questions.push(tc::Question::Opaque(*opaque)); }
             }
             return Err(why);
         }

@@ -182,7 +182,7 @@ pub fn children<'t>(tys: tc::PTys<'t>, t: tc::PTy, node: tc::PNode) -> Result<(&
 pub fn lay_out<F: Arity + ?Sized>(tys: tc::PTys<'_>, ty: tc::PTy, arity: &F, col_len: u32, out: &mut Vec<LaidNode>, alloc: Alloc<'_>) -> Result<(), LaidError> {
     let base = out.len();
     let mut stack = guard(Vec::<Step>::new(), alloc);
-    stack.0.push(Step::Enter { ty, parent: NO_PARENT, nth: 0 }, alloc);
+    stack.0.push(Step::Enter { ty, parent: NO_PARENT, nth: 0 });
     let mut cursor = 0u32;
     let mut budget = MOST_LAID_NODES;
     while let Some(step) = stack.0.pop() {
@@ -205,15 +205,15 @@ pub fn lay_out<F: Arity + ?Sized>(tys: tc::PTys<'_>, ty: tc::PTy, arity: &F, col
                 let kids = u32::try_from(list.len() + usize::from(last.is_some())).map_err(|_| LaidError::Bound { ty })?;
                 let at = out.len();
                 let me = u32::try_from(at - base).map_err(|_| LaidError::Bound { ty })?;
-                out.push(LaidNode { ty: t, node, start: cursor, own, end: cursor, parent, nth, kids, after: me + 1 }, alloc);
+                out.push(LaidNode { ty: t, node, start: cursor, own, end: cursor, parent, nth, kids, after: me + 1 });
                 cursor = cursor.checked_add(own).ok_or(LaidError::Bound { ty })?;
-                stack.0.push(Step::Exit(at), alloc);
+                stack.0.push(Step::Exit(at));
                 // Reversed onto the stack, so the first child is entered first.
                 if let Some(c) = last {
-                    stack.0.push(Step::Enter { ty: c, parent: me, nth: kids - 1 }, alloc);
+                    stack.0.push(Step::Enter { ty: c, parent: me, nth: kids - 1 });
                 }
                 for (j, &c) in list.iter().enumerate().rev() {
-                    stack.0.push(Step::Enter { ty: c, parent: me, nth: u32::try_from(j).map_err(|_| LaidError::Bound { ty })? }, alloc);
+                    stack.0.push(Step::Enter { ty: c, parent: me, nth: u32::try_from(j).map_err(|_| LaidError::Bound { ty })? });
                 }
             }
         }
@@ -265,7 +265,7 @@ pub fn constrain_field(
     // unavailable variance for Wrapper<Header> must not make an unrelated &'a T
     // invariant. In reverse pre-order mark each occurrence and its ancestors.
     // Unmarked subtrees contribute no constraints (Bi) in the forward pass.
-    ctx.resize(laid.len(), Solving::Bi, alloc);
+    ctx.resize(laid.len(), Solving::Bi);
     for (i, n) in laid.iter().enumerate().rev() {
         let invalid = VarianceRefusal::ParamPast { index: n.parent, count: u32::try_from(i).unwrap_or(u32::MAX) };
         let slots = col.get(u32_idx(n.start)..).and_then(|tail| tail.get(..u32_idx(n.own)))

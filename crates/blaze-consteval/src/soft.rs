@@ -22,6 +22,7 @@
 //! decimal conversion in blaze-ladder's `front2/program/half_quad_text.rs`, both private to
 //! their crates; the three belong in one home (named in the lane's report).
 
+use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};

@@ -77,7 +77,7 @@ fn binding_reads<'n, S: NamesSource<'n>>(
                 reads.clear();
                 return Err(Front2Refusal::Unlisted { krate });
             };
-            { let alloc = reads.get().1; reads.push(search(key), alloc); }
+            { let alloc = reads.get().1; reads.push(search(key)); }
         }
         reads.sort_unstable();
         dedup_sorted(reads);
@@ -122,7 +122,7 @@ impl<'n> InlineForRows<'n> {
         };
         let alloc = *self.by_item.allocator();
         let rows = self.by_item.entry(item).or_insert_with(|| Map::new_in(alloc));
-        let stored = { Covariant::new(CapVec::from_slice(&key, alloc), alloc) };
+        let stored = { Covariant::new(<[_]>::to_vec(&key), alloc) };
         rows.entry(stored).or_insert(row);
     }
 }
@@ -134,8 +134,8 @@ fn inline_for_arg_key<'a>(tys: PTys<'_>, args: &[PTy], alloc: Alloc<'a>) -> Opti
     if args.len() > MAX_TY_WALK {
         return None;
     }
-    let mut key = { Covariant::new(CapVec::with_capacity(args.len(), alloc), alloc) };
-    let mut pending = { Covariant::new(CapVec::from_slice(args, alloc), alloc) };
+    let mut key = { Covariant::new(CapVec::with_capacity(args.len()), alloc) };
+    let mut pending = { Covariant::new(<[_]>::to_vec(args), alloc) };
     pending.reverse();
     while let Some(ty) = pending.pop() {
         let node = tys.node(ty).ok()?;
@@ -143,7 +143,7 @@ fn inline_for_arg_key<'a>(tys: PTys<'_>, args: &[PTy], alloc: Alloc<'a>) -> Opti
         if matches!(node, tc::PNode::OutRef(_) | tc::PNode::Future(..)) {
             return None;
         }
-        { key.push(tc::node_shape(node), alloc); }
+        { key.push(tc::node_shape(node)); }
         let start = pending.len();
         tys.children_of(node, &mut ExtendScratch(&mut pending, alloc)).ok()?;
         if key.len() + pending.len() > MAX_TY_WALK {
@@ -817,7 +817,7 @@ impl<'n, S: PositionSource<'n>> FrontEnd for LazyProgram<'n, S> {
         self.internal_bindings.get_mut().inline_for_rows.insert(
             orig_key, &spec.args, self.store.tys.view(), spec_row, self.store.work_alloc(),
         );
-        { let alloc = self.alloc; self.inline_for_specs.push(spec, alloc); }
+        { let alloc = self.alloc; self.inline_for_specs.push(spec); }
         for callee in callees {
             self.bind_internal(orig_key, callee).map_err(crate::run::RunError::Front2)?;
         }

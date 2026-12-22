@@ -10,6 +10,7 @@
 //! keeps what it was written as ([`Src`]: its `Self`, its bound's path, its `for<..>`
 //! binders), which heads_regions.rs lays the clause's region column from.
 
+use blaze_own::cap::VecCompat;
 use crate::guarded::OwnedVec;
 use std::format;
 use std::vec::Vec;

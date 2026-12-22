@@ -189,7 +189,7 @@ pub fn find<'n, S: NamesSource<'n>>(names: S, roots: &[usize], alloc: Alloc<'_>)
         }
         let Some(name) = names.name_of(key) else { return };
         if let Some(r) = SoftFloat::ALL.into_iter().find(|r| r.symbol() == name) {
-            named.0.push((r, key), alloc);
+            named.0.push((r, key));
         }
     });
     if !read {
@@ -332,7 +332,7 @@ impl<'a> BoundRef<'a> {
                 .filter(|&p| p != u32::MAX)
                 .ok_or(CodeRecordError::Seal(FormError::TooLarge { what: "an instance's function references" }))?;
             places.bind(r, place);
-            funcs.push(Callee::Symbol(symbol), alloc);
+            funcs.push(Callee::Symbol(symbol));
         }
         Ok(Routines { places, bound: Some(self) })
     }

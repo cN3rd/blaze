@@ -40,6 +40,7 @@
 //! in the order checked bodies kept them (each body's rows in the lowering's order, a function
 //! of its text alone).
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, cap::Vec};
 use crate::guarded::{Covariant, guard};
 use blaze_typeck::ItemKey;
@@ -85,17 +86,17 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// one outline entry asks this with the entry's one root (blaze-cli body_types/covered.rs).
     pub fn each_from<'a, T>(&mut self, roots: &[Listed<'n>], alloc: Alloc<'a>, mut check: impl FnMut(&mut ProjectWorld<'n, S>, BodyRef<'n>) -> T) -> Covariant<'a, Vec<Reached<'n, T>>> {
         let mut work = {
-            let mut work = guard(Vec::with_capacity(roots.len(), alloc), alloc);
+            let mut work = guard(Vec::with_capacity(roots.len()), alloc);
             work.0.extend_from_iter(roots.iter().map(|&listed| (listed, None)), alloc);
             work
         };
-        let mut out = { Covariant::new(Vec::with_capacity(work.0.len(), alloc), alloc) };
+        let mut out = { Covariant::new(Vec::with_capacity(work.0.len()), alloc) };
         // A queue over `work`: each body checked appends its local fns after the rest.
         let mut next = 0usize;
         while let Some(&(l, within)) = work.0.get(next) {
             next += 1;
             let got = check(self, l.body);
-            out.push(Reached { listed: l, within, got }, alloc);
+            out.push(Reached { listed: l, within, got });
             let Some(owner) = self.owner_of(l.body) else { continue };
             // The rows live in the command's frame (`'n`): no borrow of the store is held.
             let rows = match self.store.locals.body(owner) {
@@ -123,7 +124,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                     (Some(outer), Some(head)) => self.front.names.own_file(outer.file).and_then(|file| offset_in(file, head.text)).map(|start| BodyAt { file: outer.file, start }),
                     (None, _) | (Some(_), None) => None,
                 };
-                work.0.push((Listed { body: BodyRef::Free(row.key), at, entry: None }, Some((l.body, row.name))), alloc);
+                work.0.push((Listed { body: BodyRef::Free(row.key), at, entry: None }, Some((l.body, row.name))));
             }
         }
         out

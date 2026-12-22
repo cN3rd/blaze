@@ -5,6 +5,7 @@
 //! An impl's header is lowered when selection first asks for its trait or self shape
 //! (`items.rs`); here an impl is only its crate, its key and its module.
 
+use blaze_own::cap::VecCompat;
 use core::borrow::Borrow;
 use core::hash::{Hash, Hasher};
 use std::sync::OnceLock;
@@ -65,7 +66,7 @@ fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize)>, scope: Covariant<'n, Vec<u
 }
 
 fn copy_scope<'a>(scope: &[usize], alloc: Alloc<'a>) -> Covariant<'a, Vec<usize>> {
-    let mut copy = Covariant::new(Vec::from_slice(scope, alloc), alloc);
+    let mut copy = Covariant::new(<[_]>::to_vec(scope), alloc);
     copy.sort_unstable();
     dedup_sorted(&mut copy);
     copy
@@ -168,18 +169,18 @@ impl IndexIn {
             let mut langs = Covariant::new(Map::with_capacity(found.len(), alloc), alloc);
             let mut lang_by_key = Covariant::new(Map::<LibKey, IndexName>::with_capacity(found.len(), alloc), alloc);
             for (&name, &(key, _)) in found.iter() {
-                langs.insert(IndexName(Covariant::new(String::from_str(name, alloc), alloc)), key, alloc);
+                langs.insert(IndexName(Covariant::new(String::from(name), alloc)), key, alloc);
                 // Aliases use the lexicographically smallest name, regardless of iteration order.
                 match lang_by_key.entry(key, alloc) {
                     Entry::Occupied(mut entry) => {
                         let prev = &mut entry.get_mut().0;
                         if name < prev.as_str() {
                             prev.clear();
-                            prev.push_str(name, alloc);
+                            prev.push_str(name);
                         }
                     }
                     Entry::Vacant(entry) => {
-                        entry.insert(IndexName(Covariant::new(String::from_str(name, alloc), alloc)));
+                        entry.insert(IndexName(Covariant::new(String::from(name), alloc)));
                     }
                 }
             }
@@ -396,7 +397,7 @@ impl<'n> Index<'n> {
         impls.sort_by_key(|i| i.key);
         let impls: &'n [ImplAt<'n>] = frame.alloc_slice_copy(&impls);
         let data = {
-            let scope = Covariant::new(Vec::from_slice(linked.roots(), alloc), alloc);
+            let scope = Covariant::new(<[_]>::to_vec(linked.roots()), alloc);
             keys_of(&langs, scope, Some(names), alloc)
         };
         Ok(Index { impls, data: IndexData::Owned(data) })

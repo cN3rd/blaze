@@ -28,6 +28,7 @@
 //! filed for an earlier question is not read again, its digest is kept), so a body's read list
 //! takes the rows of each impl question it asked whatever body asked it first.
 
+use blaze_own::cap::VecCompat;
 use blaze_id::ContentId;
 use blaze_scope::items_record::buckets::{BucketKey, Head, NOT_FILED, NotFiled};
 
@@ -175,7 +176,7 @@ fn push_prim_head(
     alloc: blaze_own::Alloc<'static>,
 ) {
     if let Some(def) = blaze_scope::builtin_type(prim.builtin_name()) {
-        out.push((Head::Named(def.key), prim.checker_shape()), alloc);
+        out.push((Head::Named(def.key), prim.checker_shape()));
     }
 }
 
@@ -204,8 +205,8 @@ pub(super) fn heads_of_with_lib(
             }
             {
                 for w in arbitrary_widths() {
-                    out.push(int_bits_head(true, w)?, alloc);
-                    out.push(int_bits_head(false, w)?, alloc);
+                    out.push(int_bits_head(true, w)?);
+                    out.push(int_bits_head(false, w)?);
                 }
             }
         }
@@ -214,27 +215,27 @@ pub(super) fn heads_of_with_lib(
                 push_prim_head(&mut out, prim, alloc);
             }
         }
-        ShapeHead::Never => { out.push((Head::Never, shape), alloc); },
+        ShapeHead::Never => { out.push((Head::Never, shape)); },
         ShapeHead::Tuple(n) => {
             if let Ok(n) = u16::try_from(n) {
-                out.push((Head::Tuple(n), shape), alloc);
+                out.push((Head::Tuple(n), shape));
             }
         }
-        ShapeHead::Ref(Mutbl::Not) => { out.push((Head::Ref, shape), alloc); },
-        ShapeHead::Ref(Mutbl::Mut) => { out.push((Head::RefMut, shape), alloc); },
-        ShapeHead::Ptr(Mutbl::Not) => { out.push((Head::PtrConst, shape), alloc); },
-        ShapeHead::Ptr(Mutbl::Mut) => { out.push((Head::PtrMut, shape), alloc); },
-        ShapeHead::Array => { out.push((Head::Array, shape), alloc); },
-        ShapeHead::Slice => { out.push((Head::Slice, shape), alloc); },
+        ShapeHead::Ref(Mutbl::Not) => { out.push((Head::Ref, shape)); },
+        ShapeHead::Ref(Mutbl::Mut) => { out.push((Head::RefMut, shape)); },
+        ShapeHead::Ptr(Mutbl::Not) => { out.push((Head::PtrConst, shape)); },
+        ShapeHead::Ptr(Mutbl::Mut) => { out.push((Head::PtrMut, shape)); },
+        ShapeHead::Array => { out.push((Head::Array, shape)); },
+        ShapeHead::Slice => { out.push((Head::Slice, shape)); },
         ShapeHead::Def(k) => {
             let lib = lib(k).ok_or(ImplQuestionError::NoLibraryKey {
                 of: "the nominal type an impl question is about",
                 key: k,
             })?;
-            out.push((Head::Named(lib), shape), alloc);
+            out.push((Head::Named(lib), shape));
         }
-        ShapeHead::TableOnly(TableOnlyShape::IntBits(w)) => { out.push(int_bits_head(true, w)?, alloc); },
-        ShapeHead::TableOnly(TableOnlyShape::UintBits(w)) => { out.push(int_bits_head(false, w)?, alloc); },
+        ShapeHead::TableOnly(TableOnlyShape::IntBits(w)) => { out.push(int_bits_head(true, w)?); },
+        ShapeHead::TableOnly(TableOnlyShape::UintBits(w)) => { out.push(int_bits_head(false, w)?); },
         ShapeHead::TableOnly(TableOnlyShape::Pat | TableOnlyShape::FnPtr(_) | TableOnlyShape::Closure | TableOnlyShape::DynMarker)
         | ShapeHead::Placeholder => {}
     }
@@ -264,7 +265,7 @@ impl BucketIndex {
         let mut reads = Covariant::new(CapVec::new(), alloc);
         if [all, bare, blanket].contains(&Home::Incoherent) {
             if let Some(digest) = self.indexed.incoherent {
-                reads.push(BucketRead { krate: 0, bucket: INCOHERENT_FACT, answer: digest }, alloc);
+                reads.push(BucketRead { krate: 0, bucket: INCOHERENT_FACT, answer: digest });
             } else {
                 match names.incoherent_crates() {
                     Some((crates, digest)) => {
@@ -273,7 +274,7 @@ impl BucketIndex {
                         }
                         let answer = first8(digest);
                         self.indexed.incoherent = Some(answer);
-                        reads.push(BucketRead { krate: 0, bucket: INCOHERENT_FACT, answer }, alloc);
+                        reads.push(BucketRead { krate: 0, bucket: INCOHERENT_FACT, answer });
                     }
                     // Not told: every crate stays admitted (the wide side), and the gap voids
                     // the verdict by name.
@@ -300,7 +301,7 @@ impl BucketIndex {
                 let lib = keys.library_in(names, t).ok_or(ImplQuestionError::NoLibraryKey { of: "the trait an impl question is about", key: t })?;
                 trait_krate = names.crate_of(lib);
                 wanted.extend_from_iter(all_heads.map(|(head, of)| (BucketKey::of_trait(lib, head), Under::Trait(of), head == Head::Any)), alloc);
-                wanted.push((BucketKey::negatives(lib), Under::Negative, false), alloc);
+                wanted.push((BucketKey::negatives(lib), Under::Negative, false));
             }
             None => {
                 wanted.extend_from_iter(all_heads.map(|(head, of)| (BucketKey::inherent(head), Under::Inherent(of), head == Head::Any)), alloc);
@@ -326,21 +327,21 @@ impl BucketIndex {
                 None => {
                     let mut rows = Covariant::new(CapVec::new(), alloc);
                     // No record, or one that did not read: the source filed why.
-                    let Some(digest) = names.unfiled(krate, &mut |row, why| { rows.push((row, why), alloc) }) else { continue };
+                    let Some(digest) = names.unfiled(krate, &mut |row, why| { rows.push((row, why)) }) else { continue };
                     filed += rows.len();
                     self.file_unfiled(names, krate, &rows);
                     self.indexed.unfiled.insert(krate, first8(digest));
                     first8(digest)
                 }
             };
-            reads.push(BucketRead { krate: krate_id, bucket: UNFILED_LIST, answer: unfiled }, alloc);
+            reads.push(BucketRead { krate: krate_id, bucket: UNFILED_LIST, answer: unfiled });
             for (key, under, any_head) in wanted.iter() {
                 let digest = match self.indexed.filed.get().0.get(&(krate, *key)).copied() {
                     Some(digest) => digest,
                     None => {
                         let mut got = Covariant::new(CapVec::new(), alloc);
                         self.indexed.lookups += 1;
-                        let Some(digest) = names.bucket(krate, key, &mut |it| { got.push(it, alloc) }) else { continue };
+                        let Some(digest) = names.bucket(krate, key, &mut |it| { got.push(it) }) else { continue };
                         for it in got.iter() {
                             { let alloc = self.alloc; self.krates.insert(it.key, krate, alloc); }
                             if it.blanket {
@@ -364,7 +365,7 @@ impl BucketIndex {
                         first8(digest)
                     }
                 };
-                reads.push(BucketRead { krate: krate_id, bucket: first8(ContentId::of(KEY_DOMAIN, key.bytes())), answer: digest }, alloc);
+                reads.push(BucketRead { krate: krate_id, bucket: first8(ContentId::of(KEY_DOMAIN, key.bytes())), answer: digest });
             }
         }
         // Nothing filed is sorted here: each set above is a hash set (`Buckets`'s docs). The
@@ -395,7 +396,7 @@ impl BucketIndex {
     /// resolve what the writer's did not), else by the header's text.
     fn file_unfiled<'n, S: NamesSource<'n>>(&mut self, names: S, krate: usize, rows: &[(ImplRow<'n>, NotFiled)]) {
         let mut plain = { let alloc = self.indexed.alloc;
-            Covariant::new(CapVec::with_capacity(rows.len(), alloc), alloc)
+            Covariant::new(CapVec::with_capacity(rows.len()), alloc)
         };
         for (row, why) in rows.iter() {
             // Match the order of blaze_scope's NOT_FILED labels.
@@ -415,7 +416,7 @@ impl BucketIndex {
             if let Some(count) = self.indexed.not_filed.get_mut(index) {
                 *count = count.saturating_add(1);
             }
-            { let alloc = self.indexed.alloc; plain.push(*row, alloc); }
+            { let alloc = self.indexed.alloc; plain.push(*row); }
         }
         let mut aliases = self.alias_shapes.take();
         let alloc = self.indexed.alloc;

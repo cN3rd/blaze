@@ -12,6 +12,7 @@
 //!
 //! A new stage: it changes what no existing producer makes, so no key domain is bumped.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx as u32_idx;
 use blaze_expand::AttrLiteralError;
 use blaze_hash::cap::{Map, Set};
@@ -746,9 +747,9 @@ impl<'a, 'c> Gather<'a, 'c> {
         let mut path = Covariant::new(String::new(), alloc);
         for (n, name) in names.iter().rev().enumerate() {
             if n > 0 {
-                path.try_push_str("::", alloc).map_err(|_| LinksError::Alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(path.push_str("::")).map_err(|_| LinksError::Alloc)?;
             }
-            path.try_push_str(name, alloc).map_err(|_| LinksError::Alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(path.push_str(name)).map_err(|_| LinksError::Alloc)?;
         }
         Arena::of(self.bump).try_put_str(path.as_str()).map_err(|_| LinksError::Alloc)
     }
@@ -1002,8 +1003,8 @@ impl<'a, 'c> Gather<'a, 'c> {
                         let erased = Erased::new(frame);
                         let alloc = erased.handle();
                         let mut item = Covariant::new(String::new(), alloc);
-                        item.try_push_str(attrs, alloc).map_err(|_| LinksError::Alloc)?;
-                        item.try_push_str("\nmod __blaze_block {}", alloc).map_err(|_| LinksError::Alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(item.push_str(attrs)).map_err(|_| LinksError::Alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(item.push_str("\nmod __blaze_block {}")).map_err(|_| LinksError::Alloc)?;
                         let low = blaze_zir::body::lower_signature(item.as_str(), self.edition, &mut { self.cfg }, alloc)
                             .map_err(|_| LinksError::Cfg { krate: self.krate, at: self.at(at) })?;
                         Ok(low.view().cfg_out())

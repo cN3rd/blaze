@@ -3,6 +3,7 @@
 //! on the input (consteval.md, "The machine"). Each operation run is one step of the bound;
 //! each byte allocated counts against the memory bound; each call against the depth.
 
+use blaze_own::cap::VecCompat;
 mod code;
 mod portable;
 mod late;
@@ -2482,7 +2483,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     }
 
     fn temp_region(&mut self, size: u64, align: u8) -> R<'a, Pointer> {
-        { let alloc = self.work.mem.storage(); self.work.temps.try_reserve(1, alloc)?; }
+        { let alloc = self.work.mem.storage(); self.work.temps.try_reserve(1).map_err(blaze_own::AllocFailure::from)?; }
         let id = self.grow_memory(|mem| mem.allocate(size, align, true, Origin::Data))?;
         { let alloc = self.work.mem.storage(); self.work.temps.try_push(id, alloc)?; }
         Ok(Pointer { alloc: id, offset: 0 })
@@ -4439,9 +4440,8 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let alloc = self.alloc;
         {
             // Interning a grounded type can move the list storage.
-            let substitutions = cap::Vec::try_from_slice(type_list(self.ground.view(), args)
-                .ok_or(malformed("invalid function code hash substitutions"))?,
-                alloc)?;
+            let substitutions = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(type_list(self.ground.view(), args)
+                .ok_or(malformed("invalid function code hash substitutions"))?))?;
             let substitutions = LinearGuard::new(substitutions, move |v| v.drop_with(alloc));
             let mut signature = scratch_vec(alloc);
             for &ty in params.iter().chain(captures).chain(core::iter::once(&output)) {
@@ -5565,7 +5565,8 @@ fn word<'a>(bytes: &[u8], at: u64, width: u64) -> R<'a, u64> {
 /// Keep the constructor private even to the interpreter. A proof travels with
 /// its type, so publication cannot reinterpret the checked bytes again.
 mod validity {
-    use super::{
+    use blaze_own::cap::VecCompat;
+use super::{
         AdtKind, Alloc, AllocId, Allocator, ConstWorld, HashSet, Held, IntTy, ItemKey, Layout,
         LenIdx, MOST_PARTS, Machine, Mutbl, NO_ALLOC, Origin, PNode, PTy, Place, Pointer, R,
         ReflectedFields, Refusal, Repr, Scalar, StaticLayout, Stop, TyInfo, UintTy, Val, Valid,
