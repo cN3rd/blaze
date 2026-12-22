@@ -220,10 +220,10 @@ mod sealed {
 /// determine whether a drained buffer needs a separate deallocation.
 pub trait Release: Copy + sealed::Context {
     #[blaze::consumes]
-    fn buffer<T, I: LenIdx>(self, items: VecIdx<T, I>);
+    fn buffer<T>(self, items: cap::Vec<T>);
 
     #[blaze::consumes]
-    fn drain<T, I: LenIdx>(self, items: VecIdx<T, I>, release: impl FnMut(T)) {
+    fn drain<T>(self, items: cap::Vec<T>, release: impl FnMut(T)) {
         // Pop before calling user teardown. If it unwinds, the guard resumes
         // at the preceding element and returns the empty buffer to its context.
         let mut pending = LinearGuard::new((items, release), |(mut items, mut release)| {
@@ -270,13 +270,13 @@ impl<'a> ReleaseIn<'a> for Alloc<'a> {}
 impl Release for Alloc<'_> {
     #[inline]
     #[blaze::consumes]
-    fn buffer<T, I: LenIdx>(self, items: VecIdx<T, I>) {
+    fn buffer<T>(self, items: cap::Vec<T>) {
         items.drop_with(self);
     }
 
     #[inline]
     #[blaze::consumes]
-    fn drain<T, I: LenIdx>(self, items: VecIdx<T, I>, release: impl FnMut(T)) {
+    fn drain<T>(self, items: cap::Vec<T>, release: impl FnMut(T)) {
         items.drop_with_fn(self, release);
     }
 
@@ -304,7 +304,7 @@ impl<'a> ReleaseIn<'a> for Bump<'a> {}
 impl Release for Bump<'_> {
     #[inline]
     #[blaze::consumes]
-    fn buffer<T, I: LenIdx>(self, items: VecIdx<T, I>) {
+    fn buffer<T>(self, items: cap::Vec<T>) {
         items.drop_with(self);
     }
 
@@ -332,7 +332,7 @@ impl<'a> ReleaseIn<'a> for Arena<'a> {}
 impl Release for Arena<'_> {
     #[inline]
     #[blaze::consumes]
-    fn buffer<T, I: LenIdx>(self, items: VecIdx<T, I>) {
+    fn buffer<T>(self, items: cap::Vec<T>) {
         items.drop_with(self);
     }
 

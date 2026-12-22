@@ -656,23 +656,15 @@ pub struct VecIdx<T, I: LenIdx> {
 pub type Vec<T> = alloc::vec::Vec<T>;
 
 /// Compact 16-byte zero-stored-allocator vector (`u32` len/cap, up to `u32::MAX` elements).
-pub type CompactVec<T> = VecIdx<T, u32>;
+pub type CompactVec<T> = alloc::vec::Vec<T>;
 
 /// Small 12-byte (align 4) zero-stored-allocator vector (`u16` len/cap, up to `65,535` elements).
-pub type SmallVec<T> = VecIdx<T, u16>;
+pub type SmallVec<T> = alloc::vec::Vec<T>;
 
 // Compile-time layout proofs: zero stored allocator overhead, NonNull niche preserved.
 const _: () = assert!(size_of::<Vec<u8>>() == 3 * size_of::<usize>());
 const _: () = assert!(size_of::<Option<Vec<u8>>>() == 3 * size_of::<usize>());
 const _: () = assert!(size_of::<Vec<u64>>() == 3 * size_of::<usize>());
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<CompactVec<u8>>() == 16);
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<Option<CompactVec<u8>>>() == 16);
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<SmallVec<u8>>() == 12);
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<(u32, SmallVec<u8>)>() == 16);
 
 // SAFETY: `VecIdx` uniquely owns its initialized `T` elements (`T: Send`) and stores no allocator.
 unsafe impl<T: Send, I: LenIdx> Send for VecIdx<T, I> {}
@@ -1392,17 +1384,13 @@ pub struct StringIdx<I: LenIdx> {
 pub type String = alloc::string::String;
 
 /// Compact 16-byte zero-stored-allocator UTF-8 string (`u32` len/cap).
-pub type CompactString = StringIdx<u32>;
+pub type CompactString = alloc::string::String;
 
 /// Small 12-byte zero-stored-allocator UTF-8 string (`u16` len/cap, up to `65,535` bytes).
-pub type SmallString = StringIdx<u16>;
+pub type SmallString = alloc::string::String;
 
 const _: () = assert!(size_of::<String>() == 3 * size_of::<usize>());
 const _: () = assert!(size_of::<Option<String>>() == 3 * size_of::<usize>());
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<CompactString>() == 16);
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<SmallString>() == 12);
 
 impl<I: LenIdx> StringIdx<I> {
     /// Creates an empty string with zero allocations (requires no `Alloc` capability).

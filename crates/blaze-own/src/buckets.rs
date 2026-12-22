@@ -250,10 +250,7 @@ impl<'a, T, const K: usize> BucketBuilder<'a, T, K> {
                 why: AllocFailure::CapacityOverflow { what: "BucketBuilder bucket index", len: 0, additional: bucket },
             });
         };
-        // SAFETY: only BrandedBump borrows for 'a supply the private tagged buffer.
-        // The invariant marker ties the builder to those borrows even across arena
-        // switches. Drop destroys the elements and leaves the blocks to their arenas.
-        if let Err(refused) = unsafe { self.tagged.try_push_in_bump(arena, (tag, item)) } {
+        if let Err(refused) = crate::cap::VecCompat::try_push(&mut self.tagged, (tag, item), arena) {
             return Err(Refused { value: refused.value.1, why: refused.why });
         }
         self.counts.inc(bucket);
