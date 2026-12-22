@@ -166,11 +166,9 @@ fn delegation_target<'t>(
 
     // A header can end in a block expression, and a whole item can end in overrides.
     // Let the grammar's expr_no_struct distinguish the two in this ambiguous case.
-    use parser::{Extensions, OutlineStrStep, StrStep, TopEntryPoint};
+    use parser::{OutlineStrStep, StrStep, TopEntryPoint};
     let input = lexed.to_input(parser_edition(edition));
-    // An isolated item has no crate attributes from which to detect its extensions.
-    let tokens = input.tokens().with_extensions(Extensions::ALL_BLAZE);
-    let output = TopEntryPoint::SourceFile.parse_outline(tokens);
+    let output = TopEntryPoint::SourceFile.parse_outline(input.tokens());
     let mut offset = 0usize;
     let mut nesting = 0usize;
     let mut end = None;
@@ -1097,19 +1095,6 @@ mod tests {
             ("impl Tr for S where T: Clone, by<T>: Copy {}", "S", None),
             ("impl Tr for S where T: for<'a> by<'a> {}", "S", None),
             ("impl Tr for dyn for<'a> by<'a> {}", "dyn for<'a> by<'a>", None),
-            ("impl Tr for S by self.inner {}", "S", Some("self.inner")),
-            (
-                "impl Tr for S by with numeric(acc = f32) { self.inner } {}",
-                "S",
-                Some("with numeric(acc = f32) { self.inner }"),
-            ),
-            (
-                "impl Tr for S by self.get::<fn() -> Vec<T>>();",
-                "S",
-                Some("self.get::<fn() -> Vec<T>>()"),
-            ),
-            ("impl Tr for S by a < b;", "S", Some("a < b")),
-            ("impl Tr for S by self.get::<A<B>>();", "S", Some("self.get::<A<B>>()")),
             ("impl Tr for S by self.get::<T>> 1;", "S", Some("self.get::<T>> 1")),
             ("impl Tr for S by self.get::<T>() >> 1;", "S", Some("self.get::<T>() >> 1")),
             ("impl Tr for S by self.a >> 1;", "S", Some("self.a >> 1")),

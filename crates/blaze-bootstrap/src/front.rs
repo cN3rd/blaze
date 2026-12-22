@@ -2280,12 +2280,7 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
         for (k, c) in names.crates().iter().enumerate() {
             let include = is_linked(k)?;
             crate_envs.push(if include { sources.crate_env(k) } else { None });
-            let mut extensions = edition::Extensions::NONE;
-            if let Some(root) = c.files.first() {
-                extensions = extensions
-                    .with(blaze_zir::detect_blaze_extensions(root.text));
-            }
-            crate_extensions.push(extensions);
+            crate_extensions.push(edition::Extensions::NONE);
             if !include {
                 continue;
             }

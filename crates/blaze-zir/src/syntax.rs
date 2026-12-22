@@ -176,14 +176,6 @@ pub(crate) fn wide(at: u32) -> usize {
     usize::try_from(at).unwrap_or(usize::MAX)
 }
 
-/// Scans leading inner attributes (`#![blaze::uniq]`, `#![blaze::records]`,
-/// `#![blaze::error_unions]`, `#![blaze::compute]`, `#![blaze::numeric]`,
-/// `#![blaze::schedule]`, and `#![blaze::edition = "2027"]`) at the top of `text` before the
-/// first item, returning the combined [`Extensions`] set with zero allocations.
-pub fn detect_blaze_extensions(text: &str) -> Extensions {
-    syntax_settings(text).0
-}
-
 /// Parse-wide verification syntax is independent of token-local extension bits.
 pub fn detect_verification_enabled(text: &str) -> VerificationEnabled {
     syntax_settings(text).1
@@ -209,17 +201,16 @@ pub(super) fn after_shebang(text: &str) -> &str {
     source
 }
 
-/// Read both file-level settings together for callers caching crate syntax.
+/// Read the file-level verification setting without enabling syntax extensions.
 pub fn syntax_settings(text: &str) -> (Extensions, VerificationEnabled) {
     use blaze_lex::{Cpu, DocStyle, FrontmatterAllowed, TokenKind as K, tokenize};
 
     let mut verification = VerificationEnabled::Disabled;
-    let mut ext = Extensions::NONE;
-    if u32::try_from(text.len()).is_err() { return (ext, verification); }
+    if u32::try_from(text.len()).is_err() { return (Extensions::NONE, verification); }
     let source = after_shebang(text);
     // The usual item slice starts directly with a declaration.
     if !matches!(source.trim_start().as_bytes().first(), Some(b'#' | b'/' | b'-')) {
-        return (ext, verification);
+        return (Extensions::NONE, verification);
     }
 
     // Brackets inside strings and commas inside comments do not delimit attributes
@@ -254,7 +245,6 @@ pub fn syntax_settings(text: &str) -> (Extensions, VerificationEnabled) {
             depth != 0
         }).fuse();
         let mut enable = false;
-        let mut extension = Extensions::NONE;
         if let Some((K::Ident, name)) = attr.next() {
             if name == "feature" && matches!(attr.next(), Some((K::OpenParen, _))) {
                 let mut found = false;
@@ -270,31 +260,15 @@ pub fn syntax_settings(text: &str) -> (Extensions, VerificationEnabled) {
                         break;
                     }
                 }
-            } else if name == "blaze"
-                && matches!(attr.next(), Some((K::Colon, _)))
-                && matches!(attr.next(), Some((K::Colon, _)))
-            {
-                let setting = attr.next().filter(|(kind, _)| *kind == K::Ident).map(|(_, name)| name);
-                extension = match setting {
-                    Some("uniq") => Extensions::UNIQ,
-                    Some("records") => Extensions::RECORDS,
-                    Some("error_unions") => Extensions::ERROR_UNIONS,
-                    Some("compute") => Extensions::COMPUTE,
-                    Some("numeric") => Extensions::NUMERIC,
-                    Some("schedule") => Extensions::SCHEDULE,
-                    Some("enum_literals") => Extensions::ENUM_LITERALS,
-                    Some(_) | None => Extensions::NONE,
-                };
             }
         }
         if attr.count() == 0 && depth == 0 {
-            ext = ext.with(extension);
             if enable {
                 verification = VerificationEnabled::Enabled;
             }
         }
     }
-    (ext, verification)
+    (Extensions::NONE, verification)
 }
 
 /// Where a range of an item's text is as its tokens count it (`parser::token_key::TokenPlace`):
@@ -453,17 +427,17 @@ mod tests {
 
     #[test]
     fn only_bracket_tokens_delimit_inner_attributes() {
-        for (source, expected) in [
-            ("#![doc = \"]\"]\n#![blaze::uniq]", Extensions::UNIQ),
-            ("#![doc = \"[\"]\n#![blaze::records]", Extensions::RECORDS),
-            ("#![doc = r#\"]\"#]\n#![blaze::compute]", Extensions::COMPUTE),
-            ("#![cfg_attr(a, doc = \"]\")]\n#![blaze::error_unions]", Extensions::ERROR_UNIONS),
-            ("#![attr([']', '['])]\n#![blaze::numeric]", Extensions::NUMERIC),
-            ("#[doc = \"]\"]\n#![blaze::uniq]\n#![feature(blaze_verify)]", Extensions::NONE),
-            ("/// outer doc\n#![blaze::uniq]\n#![feature(blaze_verify)]", Extensions::NONE),
-            ("//! inner doc\n#![blaze::uniq]", Extensions::UNIQ),
+        for source in [
+            "#![doc = \"]\"]\n#![blaze::uniq]",
+            "#![doc = \"[\"]\n#![blaze::records]",
+            "#![doc = r#\"]\"#]\n#![blaze::compute]",
+            "#![cfg_attr(a, doc = \"]\")]\n#![blaze::error_unions]",
+            "#![attr([']', '['])]\n#![blaze::numeric]",
+            "#[doc = \"]\"]\n#![blaze::uniq]\n#![feature(blaze_verify)]",
+            "/// outer doc\n#![blaze::uniq]\n#![feature(blaze_verify)]",
+            "//! inner doc\n#![blaze::uniq]",
         ] {
-            assert_eq!(syntax_settings(source), (expected, Disabled), "{source}");
+            assert_eq!(syntax_settings(source), (Extensions::NONE, Disabled), "{source}");
         }
     }
 

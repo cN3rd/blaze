@@ -7,7 +7,7 @@ use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use blaze_own::{Alloc, DropWith, FixedString, FixedVec, LinearGuard};
 use blaze_own::cap::{BTreeSet, String, Vec};
 use blaze_sim::{Broke, Config, Tape};
-use blaze_zir::{Edition, ZirFile, detect_blaze_extensions, lower_file};
+use blaze_zir::{Edition, Extensions, ZirFile, lower_file};
 
 use bstd::automaton::{TokenDfa, TokenDfaDims, TokenPattern, compile_token_dfa, token_dfa_dims};
 use crate::rules::tests::{Rows, message};
@@ -2887,7 +2887,7 @@ fn whole(text: &str, scope: Scope, alloc: Alloc<'_>) -> Vec<Abs> {
 
 pub(super) fn parsed_zir<'a>(text: &str, alloc: Alloc<'a>) -> LinearGuard<ZirFile, impl FnOnce(ZirFile) + 'a> {
     let zir = {
-        lower_file(text.as_bytes(), Edition::Edition2024, detect_blaze_extensions(text), alloc)
+        lower_file(text.as_bytes(), Edition::Edition2024, Extensions::NONE, alloc)
     };
     let Ok(zir) = zir else { panic!("failed to lower ZIR fixture") };
     LinearGuard::new(zir, move |zir| zir.drop_with(alloc))

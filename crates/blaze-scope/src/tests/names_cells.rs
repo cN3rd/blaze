@@ -751,7 +751,7 @@ fn impl_rows_and_files_cells_stand_on_private_fn_and_move_on_own_change() {
 }
 
 #[test]
-fn extensions_and_cfg_atoms_cells_stand_on_private_fn_and_move_on_own_change() {
+fn extension_attributes_leave_cfg_atoms_cell_unchanged() {
     const BASE: &str = "#![no_core]\npub fn a() {}\n";
     const WITH_PRIV_FN: &str = "#![no_core]\npub fn a() {}\nfn __priv() {}\n";
     const WITH_UNIQ: &str = "#![no_core]\n#![blaze::uniq]\npub fn a() {}\n";
@@ -787,9 +787,9 @@ fn extensions_and_cfg_atoms_cells_stand_on_private_fn_and_move_on_own_change() {
     assert_eq!(lookup(WITH_PRIV_FN, &|krate| NameCell::CfgAtoms { krate }), base_cfg, "adding private fn must not move CfgAtoms");
 
     let uniq_ext = lookup(WITH_UNIQ, &|krate| NameCell::Extensions { krate });
-    assert!(uniq_ext.is_some(), "#![blaze::uniq] defines Extensions cell");
+    assert_eq!(uniq_ext, None, "#![blaze::uniq] no longer enables syntax");
     let both_ext = lookup(WITH_UNIQ_RECORDS, &|krate| NameCell::Extensions { krate });
-    assert!(both_ext.is_some() && both_ext != uniq_ext, "adding #![blaze::records] moves Extensions cell");
+    assert_eq!(both_ext, None, "#![blaze::records] no longer enables syntax");
 }
 
 #[test]

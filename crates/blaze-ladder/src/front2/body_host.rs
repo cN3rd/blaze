@@ -178,13 +178,8 @@ pub(super) fn included_body<'n, S: NamesSource<'n>>(names: S, krate: usize, item
 }
 
 /// Signatures, bodies and expanded types share the enclosing item's syntax.
-pub(super) fn item_extensions<'n, S: NamesSource<'n>>(names: S, krate: usize, item: LibKey) -> parser::Extensions {
-    let extensions = names.blaze_extensions(krate);
-    if body_file(names, krate, item).is_some_and(|f| false) {
-        extensions.with(parser::Extensions::ALL_BLAZE)
-    } else {
-        extensions
-    }
+pub(super) fn item_extensions<'n, S: NamesSource<'n>>(names: S, krate: usize, _item: LibKey) -> parser::Extensions {
+    names.blaze_extensions(krate)
 }
 
 /// The file the body of `item` is written in (the outermost call's file for a body a macro

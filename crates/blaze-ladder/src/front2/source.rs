@@ -250,8 +250,7 @@ pub trait NamesSource<'n>: Copy {
     /// the crate root record's sorted `features` (blaze-surface `CrateRootView::has_feature`).
     fn has_feature(self, krate: usize, name: &str) -> Option<bool>;
 
-    /// The crate's default syntax extensions and the root's `#![blaze::...]` flags
-    /// (`blaze_zir::detect_blaze_extensions` on the root file). Answered via
+    /// The crate's syntax settings, including verification from its root file. Answered via
     /// `NameCell::Extensions` on `Tables` so adding or editing items in any file never records
     /// `NameCell::Whole { section: Items }`.
     fn blaze_extensions(self, krate: usize) -> parser::Extensions {
@@ -1671,9 +1670,7 @@ pub struct Records<'n> {
     /// segment and per lexical layer. Records are one thread's (they hold `RefCell`s), and a walk
     /// calls nothing that walks again, so the borrow is never contended.
     scratch: RefCell<ThroughScratch<'n>>,
-    /// Per-crate `#![blaze::...]` extension flags detected once from file 0 (`Records::blaze_extensions`),
-    /// avoiding repeated full scans of crate root files on every lowered item head. A root that
-    /// did not read is not kept.
+    /// Per-crate syntax settings read once from file 0. A root that did not read is not kept.
     extensions: BoundedMemo<'n, usize, (parser::Extensions, parser::VerificationEnabled)>,
     /// Per-crate written-local item start cache (`local_position::in_source`), built lazily once
     /// per crate on the first written-local source-position lookup so repeated publications do

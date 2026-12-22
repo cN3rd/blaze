@@ -28,7 +28,7 @@ use blaze_surface::{
 pub use crate::parser_edition;
 pub use crate::{
     Bodies, GenericsError, HeaderError, ImplHeader, body_paths, declared_lifetimes,
-    detect_blaze_extensions, detect_verification_enabled, impl_delegate_expr, impl_header, impl_may_dangle_params, nested,
+    detect_verification_enabled, impl_delegate_expr, impl_header, impl_may_dangle_params, nested,
     place_bytes, syntax_kind,
     token_place,
 };
@@ -172,8 +172,7 @@ impl OutlineScratch<'_> {
         self.out.copy_in(alloc)
     }
 
-    /// [`OutlineScratch::outline_with_extensions`] with the extensions `text`'s leading inner
-    /// attributes declare ([`outline_auto_extensions`]).
+    /// Outline with the file's verification setting and standard Rust syntax.
     pub fn outline_auto_extensions<'a>(
         &mut self,
         text: &str,
@@ -281,8 +280,7 @@ pub fn outline_with_syntax<'a>(
     source_outline::<SideBySide, ByTokens>(text, edition, bodies, extensions, verification, alloc)
 }
 
-/// [`outline_with_extensions`] using the blaze syntax extensions declared in `text`'s leading
-/// `#![blaze::...]` inner attributes ([`detect_blaze_extensions`]).
+/// Outline a source file with its verification setting and standard Rust syntax.
 pub fn outline_auto_extensions<'a>(
     text: &str,
     edition: Edition,
@@ -626,7 +624,7 @@ mod extensions_tests {
 
     use super::{
         Assembled, Bodies, Edition, Extensions, ItemIndex, OutlineScratch, chain_at,
-        detect_blaze_extensions, guard, outline, parser_edition,
+        guard, outline, outline_auto_extensions, parser_edition,
     };
 
     #[test]
@@ -719,81 +717,12 @@ mod extensions_tests {
     }
 
     #[test]
-    fn detect_and_outline_uniq_and_records_extensions() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let src = "//! UI module\n#![blaze::uniq]\n#![blaze::records]\nfn obj_row(ui: &uniq UiWorld, p: { name: &str, depth: u32 = 0, open: bool = false }) {}\n";
-        let detected = detect_blaze_extensions(src);
-        assert_eq!(detected, Extensions::UNIQ.with(Extensions::RECORDS));
-
-        let mut scratch = OutlineScratch::new_in(alloc);
-        let out = {
-            scratch.outline_auto_extensions(src, Edition::E2024, Bodies::Skipped, alloc)
-        };
-        assert_eq!(out.extensions(), Extensions::UNIQ.with(Extensions::RECORDS));
-        assert!(
-            out.errors().is_empty(),
-            "expected zero syntax errors with auto extensions, got {:?}",
-            out.errors()
-        );
-        assert_eq!(out.items().len(), 1);
-        assert_eq!(out.items()[0].kind(), ItemKind::Function);
-        assert_eq!(out.items()[0].name.map(|n| out.items()[0].text(src, n)), Some("obj_row"));
-
-        // Surface digest is sensitive to active syntax extensions even without inner attributes.
-        let plain = "fn f(x: &u32) {}\n";
-        let s_none = {
-            scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, Extensions::NONE, alloc).surface()
-        };
-        let s_uniq = {
-            scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, Extensions::UNIQ, alloc).surface()
-        };
-        assert_ne!(s_none, s_uniq, "extensions must participate in Outline::surface()");
-    }
-
-    #[test]
-    fn detect_compute_numeric_and_schedule_extensions() {
-        assert_eq!(detect_blaze_extensions("#![blaze::compute]\nfn f() {}\n"), Extensions::COMPUTE);
-        assert_eq!(detect_blaze_extensions("#![blaze::numeric]\nfn f() {}\n"), Extensions::NUMERIC);
-        assert_eq!(
-            detect_blaze_extensions("#![blaze::schedule]\nfn f() {}\n"),
-            Extensions::SCHEDULE
-        );
-        assert_eq!(
-            detect_blaze_extensions(
-                "#![blaze::compute]\n#![blaze::numeric]\n#![blaze::schedule]\nfn f() {}\n"
-            ),
-            Extensions::COMPUTE.with(Extensions::NUMERIC).with(Extensions::SCHEDULE),
-        );
-        assert_eq!(
-            detect_blaze_extensions("#![blaze::enum_literals]\nfn f() {}\n"),
-            Extensions::ENUM_LITERALS
-        );
-        assert_eq!(
-            detect_blaze_extensions("#![blaze::edition = \"unknown\"]\nfn f() {}\n"),
-            Extensions::NONE
-        );
-        assert_eq!(
-            detect_blaze_extensions("#![blaze::edition_extra = \"2027\"]\nfn f() {}\n"),
-            Extensions::NONE
-        );
-        assert_eq!(detect_blaze_extensions("#[blaze::compute]\nfn f() {}\n"), Extensions::NONE);
-
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let mut scratch = OutlineScratch::new_in(alloc);
-        let src = "#![blaze::compute]\nfn kernel(x: &u32) {}\n";
-        let out = {
-            scratch.outline_auto_extensions(src, Edition::E2024, Bodies::Skipped, alloc)
-        };
-        assert_eq!(out.extensions(), Extensions::COMPUTE);
-        assert!(
-            out.errors().is_empty(),
-            "expected zero syntax errors with an explicit extension, got {:?}",
-            out.errors()
-        );
-        assert_eq!(out.items().len(), 1);
-        assert_eq!(out.items()[0].name.map(|n| out.items()[0].text(src, n)), Some("kernel"));
+    fn extension_attributes_do_not_change_rust_syntax() {
+        let alloc = blaze_own::testing::heap().alloc();
+        let source = "#![blaze::uniq]\n#![blaze::records]\nfn f(x: &uniq u32) {}";
+        let outline = outline_auto_extensions(source, Edition::E2024, Bodies::Skipped, alloc);
+        assert_eq!(outline.extensions(), Extensions::NONE);
+        assert!(!outline.errors().is_empty());
     }
 
     #[test]

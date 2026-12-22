@@ -454,7 +454,8 @@ fn files_digest(items: &ItemsRecord<'_>) -> Result<Option<ContentId>, ItemsRecor
 /// `#![blaze::...]` attributes.
 fn extensions_digest<'a>(items: &ItemsRecord<'a>, read: ReadText<'_, 'a>) -> Result<Option<ContentId>, ItemsRecordError> {
     let written = match items.file_surface(0)? {
-        Some(file) => read(TextOf::File { index: 0, path: file.path }).map(blaze_zir::detect_blaze_extensions),
+        Some(file) => read(TextOf::File { index: 0, path: file.path })
+            .map(|text| blaze_zir::syntax_settings(text).0),
         None => None,
     };
     let bits = written.unwrap_or(blaze_zir::Extensions::NONE).bits();

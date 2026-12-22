@@ -26,7 +26,7 @@ use blaze_own::{Alloc, Erased, String as OwnString};
 use crate::guarded::SharedVec;
 use blaze_surface::{Attr, AttrKind, Item, ItemDetail, ItemIndex, ItemKind};
 use blaze_zir::file_items::{Outline, outline_with_extensions};
-use blaze_zir::{Bodies, Extensions, detect_blaze_extensions};
+use blaze_zir::{Bodies, Extensions};
 use edition::PackageEdition;
 
 use crate::guarded::{Covariant, format_scratch, guard};
@@ -785,8 +785,7 @@ struct UseBinding<'src, 'mem> {
 
 fn outline_for_edition<'a>(source: &str, edition: PackageEdition, alloc: Alloc<'a>) -> Outline<'a> {
     let surf_ed = to_surface_edition(edition.syntax);
-    let mut ext = detect_blaze_extensions(source);
-    outline_with_extensions(source, surf_ed, Bodies::Skipped, ext, alloc)
+    outline_with_extensions(source, surf_ed, Bodies::Skipped, Extensions::NONE, alloc)
 }
 
 struct FrameItem<'mem> {

@@ -322,8 +322,7 @@ pub enum NameCell {
     /// `FileIs::NotHeld`, and `Heads` no-member / not-held checks read. Absent when the crate
     /// holds no files, so adding an item to an existing file never wakes readers of file paths.
     Files { krate: [u8; 8] },
-    /// The crate's leading `#![blaze::...]` syntax extension flags
-    /// (`blaze_zir::detect_blaze_extensions` over the crate root file): what
+    /// The crate's legacy syntax extension flags: what
     /// `NamesSource::blaze_extensions` reads in body/head/symbol lowering. Absent when no
     /// extension is enabled (normal Rust crates), so adding or editing items in any file never
     /// wakes unrelated bodies or heads.

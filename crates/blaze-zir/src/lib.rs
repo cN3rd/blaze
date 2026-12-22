@@ -142,7 +142,7 @@ pub use split::{
     split_top_level_with,
 };
 pub use syntax::{
-    detect_blaze_extensions, detect_verification_enabled, parser_edition, place_bytes, skip_options,
+    detect_verification_enabled, parser_edition, place_bytes, skip_options,
     syntax_kind, syntax_settings, token_place,
 };
 
