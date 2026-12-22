@@ -620,7 +620,7 @@ fn proof_db_bounded_capacity_conflict_refusal_and_round_trip_serialization() {
         let mut corrupted = LinearGuard::new(CompactVec::new(), |v: CompactVec<u8>| {
             v.drop_with(*alloc.alloc());
         });
-        { let alloc = *alloc.alloc(); corrupted.extend_from_slice(encoded.as_slice(), alloc); }
+        { let alloc = *alloc.alloc(); corrupted.extend_from_slice(encoded.as_slice()); }
         *some(corrupted.as_mut_slice().get_mut(20)) ^= 0x01;
         match ProofDb::decode(corrupted.as_slice(), ProofDbLimits::SMALLEST, alloc) {
             Ok(d) => {

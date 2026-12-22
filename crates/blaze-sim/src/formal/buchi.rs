@@ -19,6 +19,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::CompactVec};
 
 /// Maximum number of atomic propositions in one [`PropMask`].

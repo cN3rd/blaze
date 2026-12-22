@@ -120,7 +120,7 @@ impl<'id> SpecEnv<'id> {
         def.definition_digest = SpecDigest::from_spec_def(ir, def, params)?;
         let pos = self.specs.as_slice().partition_point(|d| d.symbol < symbol);
         { let alloc = *alloc.alloc();
-            self.specs.try_reserve(1, alloc).map_err(|_| VerifyError::AllocFailure)?;
+            self.specs.try_reserve(1).map_err(|_| VerifyError::AllocFailure)?;
             self.params.try_extend_from_slice(params, alloc).map_err(|_| VerifyError::AllocFailure)?;
             self.specs.try_insert_shift(pos, def, alloc).map_err(|_| VerifyError::AllocFailure)?;
         }
@@ -144,7 +144,7 @@ impl<'id> SpecEnv<'id> {
         };
         let pos = self.lemmas.as_slice().partition_point(|c| c.symbol < symbol);
         { let alloc = *alloc.alloc();
-            self.lemmas.try_reserve(1, alloc).map_err(|_| VerifyError::AllocFailure)?;
+            self.lemmas.try_reserve(1).map_err(|_| VerifyError::AllocFailure)?;
             self.params.try_extend_from_slice(params, alloc).map_err(|_| VerifyError::AllocFailure)?;
             self.lemmas.try_insert_shift(pos, contract, alloc).map_err(|_| VerifyError::AllocFailure)?;
         }

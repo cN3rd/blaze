@@ -12,6 +12,8 @@
 
 // Rendering stops at the first failed write. Keep the underlying allocation
 // error available even where the WASM host requires an empty string on failure.
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 pub mod graph;
 pub mod icons;
 
@@ -338,7 +340,7 @@ impl<'a> ExplorerApp<'a> {
                             self.collapsed_comps.remove_swap(i).free(alloc);
                         }
                         (Some(false), None) | (None, None) => {
-                            let Ok(s) = CapString::try_from_str(name, alloc) else { return false };
+                            let Ok(s) = Ok::<_, blaze_own::AllocFailure>(CapString::from(name)) else { return false };
                             if let Err(r) = self.collapsed_comps.try_push(s, alloc) {
                                 r.value.free(alloc);
                                 return false;
@@ -383,7 +385,7 @@ impl<'a> ExplorerApp<'a> {
             }
             "find_query" => {
                 if let Some(q) = map_str(map, "q") {
-                    let Ok(query) = CapString::try_from_str(q, alloc) else { return false };
+                    let Ok(query) = Ok::<_, blaze_own::AllocFailure>(CapString::from(q)) else { return false };
                     let mut previous = guard(query, alloc);
                     swap_linear(&mut self.find_query, &mut previous.0);
                     if self.recompute_find(false, alloc).is_err() {
@@ -419,8 +421,8 @@ impl<'a> ExplorerApp<'a> {
                 // Keep the filters and their result together on a rejected action.
                 let mut required = guard(CapString::new(), alloc);
                 let mut excluded = guard(CapString::new(), alloc);
-                if required.0.try_push_str(map_str(map, "with").unwrap_or(self.query_with.as_str()), alloc).is_err()
-                    || excluded.0.try_push_str(map_str(map, "without").unwrap_or(self.query_without.as_str()), alloc).is_err()
+                if Ok::<_, blaze_own::AllocFailure>(required.0.push_str(map_str(map, "with").unwrap_or(self.query_with.as_str()))).is_err()
+                    || Ok::<_, blaze_own::AllocFailure>(excluded.0.push_str(map_str(map, "without").unwrap_or(self.query_without.as_str()))).is_err()
                 {
                     return false;
                 }
@@ -595,7 +597,7 @@ impl<'a> ExplorerApp<'a> {
                         return Err(EcsError::InvalidSnapshot { reason: "failed to format entity slot" });
                     }
                 } else {
-                    new_entry_names.0.try_push_str(name_str, alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(new_entry_names.0.push_str(name_str))?;
                 }
                 let name_end = new_entry_names.0.len();
                 new_entries.0.try_push(NodeEntry {
@@ -1825,7 +1827,7 @@ impl<'a> ExplorerApp<'a> {
                         for (cn, cv) in cm.iter() {
                             if contains_icase(cn, q) {
                                 let comp_start = new_match_text.0.len();
-                                new_match_text.0.try_push_str(cn, alloc)?;
+                                Ok::<_, blaze_own::AllocFailure>(new_match_text.0.push_str(cn))?;
                                 let comp_end = new_match_text.0.len();
                                 new_matches.0.try_push(FindMatch {
                                     slot,
@@ -1850,10 +1852,10 @@ impl<'a> ExplorerApp<'a> {
                                         || contains_icase(val_str.0.as_str(), q)
                                     {
                                         let comp_start = new_match_text.0.len();
-                                        new_match_text.0.try_push_str(cn, alloc)?;
+                                        Ok::<_, blaze_own::AllocFailure>(new_match_text.0.push_str(cn))?;
                                         let comp_end = new_match_text.0.len();
                                         let field_start = new_match_text.0.len();
-                                        new_match_text.0.try_push_str(fk, alloc)?;
+                                        Ok::<_, blaze_own::AllocFailure>(new_match_text.0.push_str(fk))?;
                                         let field_end = new_match_text.0.len();
                                         new_matches.0.try_push(FindMatch {
                                             slot,
@@ -1960,7 +1962,7 @@ impl<'a> ExplorerApp<'a> {
             .and_then(Value::as_map)
         {
             for (cn, _) in cm.iter() {
-                let s = CapString::try_from_str(cn, alloc)?;
+                let s = Ok::<_, blaze_own::AllocFailure>(CapString::from(cn))?;
                 if let Err(r) = names.0.try_push(s, alloc) {
                     r.value.free(alloc);
                     return Err(r.why);
@@ -1984,7 +1986,7 @@ impl<'a> ExplorerApp<'a> {
                 }
             }
         } else {
-            self.collapsed_comps.try_reserve(names.0.len(), alloc)?;
+            self.collapsed_comps.try_reserve(names.0.len())?;
             while let Some(s) = names.0.pop() {
                 if self.collapsed_comps.as_slice().iter().any(|c| c.as_str() == s.as_str()) {
                     s.free(alloc);

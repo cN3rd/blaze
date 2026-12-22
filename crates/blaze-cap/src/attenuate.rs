@@ -5,6 +5,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{
@@ -630,7 +631,7 @@ impl<'id> CrateCapabilityTable<'id> {
             let erased = Erased::new(alloc.alloc());
             // No push can grow the table once a policy has been handed over.
             { let alloc = erased.handle();
-                next.entries.try_reserve(self.entries.len(), alloc)?;
+                next.entries.try_reserve(self.entries.len()).map_err(blaze_own::AllocFailure::from)?;
             }
             for entry in self.entries.as_slice() {
                 let policy = next.root_policy.attenuate(&entry.policy, alloc)?;
@@ -639,8 +640,7 @@ impl<'id> CrateCapabilityTable<'id> {
                         crate_id: entry.crate_id,
                         crate_name: entry.crate_name,
                         policy,
-                    },
-                    alloc);
+                    });
                 }
             }
             let old = replace_linear(self, next.into_inner());
@@ -658,13 +658,12 @@ impl<'id> CrateCapabilityTable<'id> {
         }
         let erased = Erased::new(alloc.alloc());
         { let alloc = erased.handle();
-            self.entries.try_reserve(1, alloc)?;
+            self.entries.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             self.entries.push(CratePolicyEntry {
                 crate_id,
                 crate_name: name,
                 policy: attenuated.into_inner(),
-            },
-            alloc);
+            });
         }
         Ok(())
     }

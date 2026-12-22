@@ -27,6 +27,7 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 #[cfg(any(feature = "commands", test))]
 pub mod direnv;
 #[cfg(any(feature = "commands", test))]
@@ -155,7 +156,7 @@ impl<'a, T: Copy> ArenaGuard<'a, T> {
 
     #[cfg(any(feature = "commands", test))]
     fn try_from_slice(items: &[T], alloc: Alloc<'a>) -> Result<Self, EnvError> {
-        let rows = CompactVec::try_from_slice(items, alloc)?;
+        let rows = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(items))?;
         Ok(Self { rows, lifetime: PhantomData })
     }
 

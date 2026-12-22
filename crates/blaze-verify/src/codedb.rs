@@ -16,6 +16,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::marker::PhantomData;
 
 use blaze_own::cap::CompactVec;
@@ -418,9 +419,9 @@ impl<'id> CodeDb<'id> {
         let item_id = ItemId(count);
         { let alloc = *alloc.alloc();
             // Reserve all buffers before publishing any part of the item.
-            self.items.try_reserve(1, alloc).map_err(|_| CodeDbError::AllocFailure)?;
-            self.current_keys.try_reserve(1, alloc).map_err(|_| CodeDbError::AllocFailure)?;
-            self.obligations.try_reserve(opts.unsafe_obligations.len(), alloc)
+            self.items.try_reserve(1).map_err(|_| CodeDbError::AllocFailure)?;
+            self.current_keys.try_reserve(1).map_err(|_| CodeDbError::AllocFailure)?;
+            self.obligations.try_reserve(opts.unsafe_obligations.len())
                 .map_err(|_| CodeDbError::AllocFailure)?;
             self.names.try_extend_from_slice(name_bytes, alloc).map_err(|_| CodeDbError::AllocFailure)?;
             for &ob in opts.unsafe_obligations {
@@ -800,13 +801,13 @@ impl<'id> CodeDb<'id> {
 
         let scratch = *alloc.alloc();
         let mut visited = LinearGuard::new(
-            { let alloc = scratch; CompactVec::try_from_elem(false, self.items.len(), alloc) }
+            { let alloc = scratch; Ok::<_, blaze_own::AllocFailure>(CompactVec::from_iter(core::iter::repeat_n(false, self.items.len()))) }
                 .map_err(|_| CodeDbError::AllocFailure)?,
             move |v: CompactVec<bool>| v.drop_with(scratch),
         );
         // Index incoming edges once. Each newly visited caller also acts as a queue entry.
         let mut incoming = LinearGuard::new(
-            { let alloc = scratch; CompactVec::try_from_slice(self.call_edges.as_slice(), alloc) }
+            { let alloc = scratch; Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(self.call_edges.as_slice())) }
                 .map_err(|_| CodeDbError::AllocFailure)?,
             move |v: CompactVec<CallEdge>| v.drop_with(scratch),
         );

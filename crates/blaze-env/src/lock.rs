@@ -136,7 +136,7 @@ impl<'a> ArenaGuard<'a, LockedPkg<'a>> {
     /// Reserve the known package count before the host verifies individual artifacts.
     pub fn try_reserve_exact(&mut self, arena: &Arena<'a>, additional: usize) -> Result<(), EnvError> {
         { let alloc = arena.alloc();
-            self.rows.try_reserve_exact(additional, alloc).map_err(EnvError::from)
+            self.rows.try_reserve_exact(additional).map_err(EnvError::from)
         }
     }
 

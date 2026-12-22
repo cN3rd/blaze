@@ -8,6 +8,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::{fmt, marker::PhantomData};
 
 use blaze_own::cap::CompactVec;
@@ -843,8 +844,8 @@ impl<'id> VerifyIr<'id> {
             .map_err(|_| VerifyError::NameTooLong { len: total_len })?;
         let id = VarId(count);
         { let alloc = *alloc.alloc();
-            self.vars.try_reserve(1, alloc).map_err(|_| VerifyError::AllocFailure)?;
-            self.names.try_reserve(total_len, alloc).map_err(|_| VerifyError::AllocFailure)?;
+            self.vars.try_reserve(1).map_err(|_| VerifyError::AllocFailure)?;
+            self.names.try_reserve(total_len).map_err(|_| VerifyError::AllocFailure)?;
             for i in 0..base_len {
                 let index = base_start.checked_add(i).ok_or(VerifyError::AllocFailure)?;
                 let b = *self.names.as_slice().get(index).ok_or(VerifyError::AllocFailure)?;
@@ -924,7 +925,7 @@ impl<'id> VerifyIr<'id> {
         let params_start = u32::try_from(self.contract_params.len())
             .map_err(|_| VerifyError::AllocFailure)?;
         let params_len = u16::try_from(params.len()).map_err(|_| VerifyError::AllocFailure)?;
-        ({ let alloc = *alloc.alloc(); self.contract_params.try_reserve(params.len(), alloc) })
+        ({ let alloc = *alloc.alloc(); self.contract_params.try_reserve(params.len()) })
             .map_err(|_| VerifyError::AllocFailure)?;
         let (name_offset, name_len) = self.intern_name(name, alloc)?;
         ({ let alloc = *alloc.alloc(); self.contract_params.try_extend_from_slice(params, alloc) })
@@ -1183,7 +1184,7 @@ impl<'id> VerifyIr<'id> {
         alloc: &BrandedAlloc<'id, Alloc<'_>>,
     ) -> Result<ExprId, VerifyError> {
         self.check_node_cap()?;
-        ({ let alloc = *alloc.alloc(); self.exprs.try_reserve(1, alloc) })
+        ({ let alloc = *alloc.alloc(); self.exprs.try_reserve(1) })
             .map_err(|_| VerifyError::AllocFailure)?;
         let (args_start, args_len) = self.store_args(func, args, alloc)?;
         self.push_expr(Expr::App { func, args_start, args_len }, alloc)
@@ -1538,7 +1539,7 @@ impl<'id> VerifyIr<'id> {
             self.expr(expr)?;
         }
         self.check_node_cap()?;
-        ({ let alloc = *alloc.alloc(); self.stmts.try_reserve(1, alloc) })
+        ({ let alloc = *alloc.alloc(); self.stmts.try_reserve(1) })
             .map_err(|_| VerifyError::AllocFailure)?;
         let (args_start, args_len) = self.store_args(callee, args, alloc)?;
         self.push_stmt(Stmt::Call {

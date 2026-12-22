@@ -24,6 +24,9 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
+use core::str::FromStr;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -202,9 +205,9 @@ impl EvalDiagnostic {
     pub fn from_api<B: Allocator>(diag: &Diagnostic<B>, alloc: Alloc<'_>) -> Self {
         Self {
             severity: diag.severity,
-            code: diag.code.as_ref().map(|s| CompactString::from_str(s.as_str(), alloc)),
-            message: CompactString::from_str(diag.message.as_str(), alloc),
-            file: diag.file.as_ref().map(|s| CompactString::from_str(s.as_str(), alloc)),
+            code: diag.code.as_ref().map(|s| CompactString::from(s.as_str())),
+            message: CompactString::from(diag.message.as_str()),
+            file: diag.file.as_ref().map(|s| CompactString::from(s.as_str())),
             line: diag.line,
             column: diag.column,
         }
@@ -370,10 +373,10 @@ fn decode_eval_response<'a>(
         let stdout = f.cursor("stdout")?.text()?;
         let stderr = f.cursor("stderr")?.text()?;
         if let Some(dc) = f.cursor_opt("diagnostics")? {
-            diagnostics.reserve(dc.list()?.len().min(MAX_PREALLOC), alloc);
+            diagnostics.reserve(dc.list()?.len().min(MAX_PREALLOC));
             dc.each(|item| {
                 let diag: Diagnostic<Alloc<'a>> = item.get()?;
-                diagnostics.push(EvalDiagnostic::from_api(&diag, alloc), alloc);
+                diagnostics.push(EvalDiagnostic::from_api(&diag, alloc));
                 Ok::<(), ShapeError<Alloc<'a>>>(())
             })?;
         }
@@ -383,9 +386,9 @@ fn decode_eval_response<'a>(
     Ok(EvalResponse {
         ok,
         turn,
-        value: value.map(|s| CompactString::from_str(s, alloc)),
-        stdout: CompactString::from_str(stdout, alloc),
-        stderr: CompactString::from_str(stderr, alloc),
+        value: value.map(|s| CompactString::from(s)),
+        stdout: CompactString::from(stdout),
+        stderr: CompactString::from(stderr),
         diagnostics: LinearGuard::dismiss(diagnostics),
         wall_ms,
     })
@@ -395,7 +398,7 @@ fn decode_eval_response<'a>(
 pub fn encode_eval_response_json(response: &EvalResponse, alloc: Alloc<'_>) -> CompactString {
     let val = response.to_value(alloc);
     match to_string_in(&val, JsonWriteOptions::COMPACT, alloc) {
-        Ok(text) => CompactString::from_str(text.as_str(), alloc),
+        Ok(text) => CompactString::from(text.as_str()),
         Err(err) => {
             // The infallible wire API must still return a decodable failure for this turn.
             let reason = match err.what {
@@ -410,7 +413,7 @@ pub fn encode_eval_response_json(response: &EvalResponse, alloc: Alloc<'_>) -> C
                     response.wall_ms,
                 ),
             );
-            CompactString::from_str(failure.as_str(), alloc)
+            CompactString::from(failure.as_str())
         }
     }
 }

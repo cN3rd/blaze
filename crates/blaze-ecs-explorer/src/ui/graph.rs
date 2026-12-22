@@ -6,6 +6,7 @@
 //! `Transform`/`Velocity` coordinates) and writes tightly packed `f32` WebGPU instance buffers
 //! directly for zero-copy upload from WASM linear memory.
 
+use blaze_own::cap::VecCompat;
 use core::fmt::Write as _;
 
 use blaze_ecs::guarded::{CapStringWriter, Release, f64_to_f32_no_cast, guard};
@@ -262,8 +263,8 @@ pub fn step_and_pack(
         .and_then(|n| n.checked_mul(8)).ok_or(AllocFailure::CapacityOverflow {
             what: "graph edge records", len: rel_edges.0.len(), additional: velocity_edges,
         })?;
-    out.nodes.try_reserve(node_words, alloc)?;
-    out.edges.try_reserve(edge_words, alloc)?;
+    out.nodes.try_reserve(node_words).map_err(blaze_own::AllocFailure::from)?;
+    out.edges.try_reserve(edge_words).map_err(blaze_own::AllocFailure::from)?;
 
     if mode == GraphMode::Relational && !sim.0.is_empty() {
         // Exact for small graphs. Sample evenly spaced pairs for large graphs,

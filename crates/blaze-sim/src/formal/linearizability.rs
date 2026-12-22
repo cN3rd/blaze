@@ -16,6 +16,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::CompactVec};
 
 pub use super::ThreadId;
@@ -410,7 +411,7 @@ fn solve_wing_gong<S: SequentialSpec>(
             if next_linearized.contains_all(target_completed) {
                 // Reconstruct witness linearization order from the explicit stack.
                 let mut order = LinearGuard::new(
-                    CompactVec::try_with_capacity(stack.len(), alloc)
+                    Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(stack.len()))
                         .map_err(|_| HistoryError::AllocFailure)?,
                     move |v: CompactVec<OpId>| v.drop_with(alloc),
                 );

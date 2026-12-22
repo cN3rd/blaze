@@ -1,5 +1,7 @@
 //! The reader: TOML 1.1 text to a [`Document`], line by line, one pass, no backtracking.
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{
@@ -700,7 +702,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
     fn arena_str(&mut self, piece: core::ops::Range<usize>, alloc: Alloc<'_>) -> Result<(), Error> {
         let at = self.at;
         let text = self.doc.text.get(piece).ok_or_else(|| self.unexpected(at, Expected::Quote))?;
-        self.doc.arena.try_push_str(text, alloc).map_err(|why| Error { at, what: What::Memory(why) })
+        Ok::<_, blaze_own::AllocFailure>(self.doc.arena.push_str(text)).map_err(|why| Error { at, what: What::Memory(why) })
     }
 
     /// `ch` appended to the arena, as [`Parser::arena_str`].

@@ -170,16 +170,16 @@ fn cap_width_and_byte_limits_refuse_before_allocating() {
     let erased = Erased::new(&counting);
     { let alloc = erased.handle();
         let limit = usize::from(u16::MAX);
-        let mut full = cap::SmallVec::from_elem(Z, limit, alloc);
+        let mut full = cap::SmallVec::from_iter(core::iter::repeat_n(Z, limit));
         assert!(full.try_push(Z, alloc).is_err());
         assert!(full.try_insert_shift(0, Z, alloc).is_err());
         assert_eq!(full.len(), limit);
         assert_eq!(full.pop(), Some(Z));
-        full.push(Z, alloc);
+        full.push(Z);
         full.free(alloc);
 
-        let mut compact = cap::CompactVec::from_elem((), 1, alloc);
-        assert!(compact.try_reserve_exact(<u32 as LenIdx>::MAX_USIZE, alloc).is_err());
+        let mut compact = cap::CompactVec::from_iter(core::iter::repeat_n((), 1));
+        assert!(compact.try_reserve_exact(<u32 as LenIdx>::MAX_USIZE).is_err());
         compact.free(alloc);
 
         // This many Wide elements fit in usize bytes but exceed isize::MAX.

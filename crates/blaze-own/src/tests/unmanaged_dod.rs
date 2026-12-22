@@ -658,7 +658,7 @@ fn cap_vec_remove_shift_and_unwind_teardown() {
 
         let mut nested = cap::Vec::new();
         for name in ["one", "two", "three", "four"] {
-            nested.push(handle);
+            nested.push(cap::String::from(name));
         }
         let mut seen = 0usize;
         let panicked = catch_unwind(AssertUnwindSafe(|| {

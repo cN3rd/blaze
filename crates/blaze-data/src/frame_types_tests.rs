@@ -17,7 +17,7 @@ fn a_cap_vec_writes_what_a_slice_writes() {
             let expected = items.as_slice().to_value(alloc);
             assert_eq!(ToValue::to_value(&new, alloc), expected);
             drop(new);
-            let compact = cap::CompactVec::from_slice(&items, alloc);
+            let compact = <[_]>::to_vec(&items);
             assert_eq!(ToValue::to_value(&compact, alloc), expected);
             compact.free(alloc);
             let empty = cap::CompactVec::<u32>::new();
@@ -37,7 +37,7 @@ fn a_cap_string_writes_what_a_str_writes() {
             let expected = text.to_value(alloc);
             assert_eq!(ToValue::to_value(&new, alloc), expected, "{text:?}");
             drop(new);
-            let compact = cap::CompactString::from_str(text, alloc);
+            let compact = cap::CompactString::from(text);
             assert_eq!(ToValue::to_value(&compact, alloc), expected, "{text:?}");
             compact.free(alloc);
         }

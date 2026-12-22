@@ -14,6 +14,7 @@
 //! - [`DropWith<Bump<'_>>`] and [`DropWith<Arena<'_>>`] (drops live entries with zero `deallocate`
 //!   calls, eliding to **0 instructions** when `!needs_drop::<(K, V)>()`).
 
+use blaze_own::cap::VecCompat;
 #[cfg(target_pointer_width = "64")]
 use core::mem::size_of;
 use core::{
@@ -1652,7 +1653,7 @@ impl<K, V, S> OrderMap<K, V, S> {
             self.idx_groups_usize(),
             additional,
         )? else {
-            return self.entries.try_reserve(additional, alloc);
+            return self.entries.try_reserve(additional).map_err(blaze_own::AllocFailure::from);
         };
         let groups = raw::groups_for(capacity)?;
         let overflow = AllocFailure::CapacityOverflow {
@@ -1672,7 +1673,7 @@ impl<K, V, S> OrderMap<K, V, S> {
             // SAFETY: the fresh index is empty and unpublished until dense growth succeeds.
             unsafe { raw::deallocate::<u32, _>(fresh, groups, &alloc) };
         });
-        self.entries.try_reserve(additional, alloc)?;
+        self.entries.try_reserve(additional)?;
         let old_ctrl = self.idx_ctrl;
         let old_groups = self.idx_groups_usize();
         self.idx_ctrl = DropGuard::dismiss(pending);
@@ -1948,7 +1949,7 @@ impl<K: Eq, V, S: KeyHash<K>> OrderMap<K, V, S> {
         }
         let at = self.entries.len();
         let at_u32 = self.idx_items;
-        self.entries.push(OrderSlot { hash, key, value }, alloc);
+        self.entries.push(OrderSlot { hash, key, value });
         self.idx_insert_unique(hash, at_u32);
         Ok((at, None))
     }

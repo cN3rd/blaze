@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write as _};
 
 use blaze_ecs::guarded::{Guarded, GuardedIn, guard, guard_in};

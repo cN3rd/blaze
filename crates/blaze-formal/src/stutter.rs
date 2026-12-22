@@ -17,6 +17,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::num::NonZeroU32;
 
 use blaze_blake3::Hasher;
@@ -226,7 +227,7 @@ pub fn verify_stuttering_simulation(
         .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
     edges.as_mut_slice().sort_unstable();
     let mut seen = LinearGuard::new(
-        CompactVec::try_from_elem(false, n_spec, alloc)
+        Ok::<_, blaze_own::AllocFailure>(CompactVec::from_iter(core::iter::repeat_n(false, n_spec)))
             .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?,
         move |v: CompactVec<bool>| v.drop_with(alloc),
     );
@@ -235,7 +236,7 @@ pub fn verify_stuttering_simulation(
         move |v: CompactVec<StateId>| v.drop_with(alloc),
     );
     let mut nodes = LinearGuard::new(
-        CompactVec::try_from_elem(RankNode::default(), n_impl, alloc)
+        Ok::<_, blaze_own::AllocFailure>(CompactVec::from_iter(core::iter::repeat_n(RankNode::default(), n_impl)))
             .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?,
         move |v: CompactVec<RankNode>| v.drop_with(alloc),
     );

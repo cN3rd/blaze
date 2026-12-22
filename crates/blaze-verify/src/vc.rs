@@ -554,7 +554,7 @@ fn finish_vcs<'id>(
     let mut out = LinearGuard::new(CompactVec::new(), move |v: CompactVec<VcObligation>| {
         v.drop_with(*alloc.alloc());
     });
-    ({ let alloc = *alloc.alloc(); out.try_reserve(after.len(), alloc) })
+    ({ let alloc = *alloc.alloc(); out.try_reserve(after.len()) })
         .map_err(|_| VerifyError::AllocFailure)?;
 
     for (i, &ob) in after.iter().enumerate() {

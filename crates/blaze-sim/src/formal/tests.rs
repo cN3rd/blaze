@@ -3,6 +3,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::mem;
 
 use blaze_own::testing::{Counting, TestHeap};
@@ -806,7 +807,6 @@ fn linearizability_dst_concurrent_fifo_and_planted_lifo_bug() {
                                 thread: ThreadId(op_threads[chosen]),
                                 arg: op_args[chosen],
                             },
-                            alloc,
                         );
                     }
                     1 => {
@@ -847,7 +847,6 @@ fn linearizability_dst_concurrent_fifo_and_planted_lifo_bug() {
                         completed += 1;
                         history.push(
                             HistoryEvent::Return { op_id, result: results[chosen] },
-                            alloc,
                         );
                     }
                     3..=u8::MAX => {}

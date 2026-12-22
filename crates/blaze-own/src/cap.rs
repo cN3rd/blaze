@@ -5815,7 +5815,7 @@ pub(crate) mod tests {
         let erased = Erased::new(&counting);
         let handle = erased.handle();
         {
-            let entries = CompactVec::from_slice(&[(1, 10), (3, 30)], handle);
+            let entries = <[_]>::to_vec(&[(1, 10), (3, 30)]);
             let mut map = match FlatMap::from_sorted(entries, handle) {
                 Ok(map) => map,
                 Err(error) => panic!("{error}"),
@@ -5844,7 +5844,7 @@ pub(crate) mod tests {
             assert_eq!(set.as_slice(), &[2]);
             set.drop_with(handle);
 
-            let entries = CompactVec::from_slice(&[(2, 20), (1, 10)], handle);
+            let entries = <[_]>::to_vec(&[(2, 20), (1, 10)]);
             match FlatMap::from_sorted(entries, handle) {
                 Err(error) => assert_eq!(error.at, 1),
                 Ok(map) => {
@@ -5852,7 +5852,7 @@ pub(crate) mod tests {
                     panic!("out-of-order map entries were accepted");
                 }
             }
-            let values = CompactVec::from_slice(&[1, 1], handle);
+            let values = <[_]>::to_vec(&[1, 1]);
             match FlatSet::from_sorted(values, handle) {
                 Err(error) => assert_eq!(error.at, 1),
                 Ok(set) => {
@@ -5878,7 +5878,7 @@ pub(crate) mod tests {
                 map
             };
             let set = { let alloc = erased.handle();
-                match FlatSet::from_sorted(CompactVec::from_slice(&[2, 4], alloc), alloc) {
+                match FlatSet::from_sorted(<[_]>::to_vec(&[2, 4]), alloc) {
                     Ok(set) => set,
                     Err(error) => panic!("{error}"),
                 }
@@ -6127,7 +6127,7 @@ pub(crate) mod tests {
             let mut names = CompactVec::<&str>::new();
             names.dedup();
             assert!(names.is_empty());
-            names.extend_from_slice(&["a", "a", "b", "a"], cx);
+            names.extend_from_slice(&["a", "a", "b", "a"]);
             names.dedup();
             assert_eq!(names.as_slice(), &["a", "b", "a"]);
             names.free(cx);
@@ -6289,10 +6289,10 @@ pub(crate) mod tests {
     }
 
     fn build_nested_strings(alloc: Alloc<'_>) -> CompactVec<String> {
-        let mut names: CompactVec<String> = CompactVec::with_capacity(3, alloc);
-        names.push(String::from("alpha"), alloc);
-        names.push(String::from("beta"), alloc);
-        names.push(String::from("gamma"), alloc);
+        let mut names: CompactVec<String> = CompactVec::with_capacity(3);
+        names.push(String::from("alpha"));
+        names.push(String::from("beta"));
+        names.push(String::from("gamma"));
         names
     }
 
@@ -6368,9 +6368,9 @@ pub(crate) mod tests {
 
     fn run_shared_handles_drop_with_each(log: &SharedLog, alloc: Alloc<'_>) {
         let mut handles: SmallVec<SharedLinearHandle> = SmallVec::new();
-        handles.push(SharedLinearHandle::new(1), alloc);
-        handles.push(SharedLinearHandle::new(2), alloc);
-        handles.push(SharedLinearHandle::new(3), alloc);
+        handles.push(SharedLinearHandle::new(1));
+        handles.push(SharedLinearHandle::new(2));
+        handles.push(SharedLinearHandle::new(3));
         handles.drop_with_each(alloc, log);
     }
 
@@ -6508,7 +6508,7 @@ pub(crate) mod tests {
 
             let mut nested = Lists::new();
             let mut row = nested.open_row();
-            row.push(CompactVec::from_slice(&[7u32, 8], alloc), alloc);
+            row.push(<[_]>::to_vec(&[7u32, 8]), alloc);
             assert_eq!(row.finish(alloc), 0);
             assert_eq!(nested.row(0)[0].as_slice(), &[7, 8]);
             let Lists { items, ends } = nested;
@@ -7242,8 +7242,8 @@ pub(crate) mod tests {
         let map_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             {
                 let mut entries = CompactVec::new();
-                entries.push((PanicKey { id: 1, drops: &drops }, CountDrop(&drops)), handle);
-                entries.push((PanicKey { id: 2, drops: &drops }, CountDrop(&drops)), handle);
+                entries.push((PanicKey { id: 1, drops: &drops }, CountDrop(&drops)));
+                entries.push((PanicKey { id: 2, drops: &drops }, CountDrop(&drops)));
                 if let Ok(map) = FlatMap::from_sorted(entries, handle) {
                     map.free(handle);
                 }
@@ -7256,8 +7256,8 @@ pub(crate) mod tests {
         let set_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             {
                 let mut values = CompactVec::new();
-                values.push(PanicKey { id: 1, drops: &drops }, handle);
-                values.push(PanicKey { id: 2, drops: &drops }, handle);
+                values.push(PanicKey { id: 1, drops: &drops });
+                values.push(PanicKey { id: 2, drops: &drops });
                 if let Ok(set) = FlatSet::from_sorted(values, handle) {
                     set.free(handle);
                 }

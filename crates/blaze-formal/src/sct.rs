@@ -11,6 +11,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_blake3::Hasher;
 use blaze_own::planted::{NoPlant, Planted};
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::CompactVec};
@@ -460,7 +461,7 @@ fn compose_into(
     if total == 0 {
         return Ok(());
     }
-    out.try_reserve(total, alloc).map_err(|_| SctFailure::AllocFailure)?;
+    out.try_reserve(total).map_err(|_| SctFailure::AllocFailure)?;
     let mut r = 0usize;
     while r < r_len {
         let mut c = 0usize;

@@ -15,6 +15,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::brand::Brand;
 use blaze_own::cap::CompactVec;
 use blaze_own::{Alloc, BrandedAlloc, DropWith};

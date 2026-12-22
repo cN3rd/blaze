@@ -13,6 +13,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, DropWith, cap::CompactVec};
 
 /// Maximum number of replica nodes representable in one [`NodeSet`] (`u128` bitmask).
@@ -352,8 +353,8 @@ impl QuorumSystem {
         alloc: Alloc<'_>,
     ) -> Result<QuorumSystem, QuorumError> {
         let read_quorums =
-            CompactVec::try_from_slice(read, alloc).map_err(|_| QuorumError::AllocFailure)?;
-        let write_quorums = match CompactVec::try_from_slice(write, alloc) {
+            Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(read)).map_err(|_| QuorumError::AllocFailure)?;
+        let write_quorums = match Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(write)) {
             Ok(quorums) => quorums,
             Err(_) => {
                 read_quorums.drop_with(alloc);
@@ -440,8 +441,8 @@ impl QuorumSystem {
         };
         let nodes = NodeSet::all_first(total)?;
         let mut system = QuorumSystem::new(nodes);
-        if system.read_quorums.try_reserve_exact(usize::from(cols), alloc).is_err()
-            || system.write_quorums.try_reserve_exact(usize::from(total), alloc).is_err()
+        if system.read_quorums.try_reserve_exact(usize::from(cols)).is_err()
+            || system.write_quorums.try_reserve_exact(usize::from(total)).is_err()
         {
             system.drop_with(alloc);
             return Err(QuorumError::AllocFailure);

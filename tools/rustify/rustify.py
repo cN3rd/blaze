@@ -1807,6 +1807,23 @@ def own_failure(path):
     return "crate::AllocFailure" if str(path).startswith("crates/blaze-own/src") else "blaze_own::AllocFailure"
 
 
+ALLOC_TYPE = re.compile(r"\b(?:Alloc|SharedAlloc|Bump|Arena|Global|Erased|Scratch|Frame|Heap|Stretch|Region|BrandedAlloc|TestHeap)\b")
+ALLOC_WORD = re.compile(r"(?i)alloc|arena|bump|heap|scratch|frame|handle|stretch|region|global|shared|^a$|^cx$")
+PLACE_CHAIN = re.compile(r"[&*]*\s*(?:[A-Za-z_]\w*(?:\(\))?(?:::|\.))*[A-Za-z_]\w*(?:\(\))?")
+
+
+def surplus_allocator(msg, removed):
+    """Whether rustc's 'remove the extra argument' removes an allocator, never a value: the
+    argument rustc calls unexpected is typed as an allocator handle, or (untyped, when it did
+    not typecheck) is a place or empty-call chain naming one. rustc picks the argument whose
+    type is wrong, which mid-migration can be the value rather than the allocator."""
+    typed = [m[1] for s in msg.get("spans", []) for m in [re.match(r"unexpected argument(?: #\d+)?(?: of type `(.*)`)?$", s.get("label") or "")] if m]
+    text = removed.strip().strip(",").strip()
+    if any(t and not ALLOC_TYPE.search(t) for t in typed):
+        return False
+    return bool(PLACE_CHAIN.fullmatch(text)) and bool(ALLOC_WORD.search(text.split("::")[-1] if "::" in text and "." not in text else text))
+
+
 def own_edits(diagnostics):
     """{path: [(start, end, text)]}: rustc's own fixes for the `cap` → std switch.
 
@@ -1854,8 +1871,11 @@ def own_edits(diagnostics):
                 for span in child.get("spans", []):
                     if span.get("expansion") or span.get("suggested_replacement") is None:
                         continue
-                    add(Path(os.path.normpath(span["file_name"])),
-                        (span["byte_start"], span["byte_end"], span["suggested_replacement"]))
+                    path = Path(os.path.normpath(span["file_name"]))
+                    removed = path.read_bytes()[span["byte_start"]:span["byte_end"]].decode(errors="replace")
+                    if not surplus_allocator(msg, removed):
+                        continue
+                    add(path, (span["byte_start"], span["byte_end"], span["suggested_replacement"]))
         elif code in ("E0277", "E0658"):
             span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
             question = msg.get("message", "").startswith("`?` couldn't convert the error")

@@ -8,6 +8,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::CloneIn;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cmp::Ordering;
 

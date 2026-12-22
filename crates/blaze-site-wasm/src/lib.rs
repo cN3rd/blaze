@@ -37,6 +37,7 @@
     reason = "C-ABI raw pointer exports and freestanding wasm32 linear-memory allocator"
 )]
 
+use blaze_own::cap::VecCompat;
 mod href;
 pub mod state;
 

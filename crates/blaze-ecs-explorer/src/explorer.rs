@@ -5,6 +5,7 @@
 //! body)` via [`handle_request`]) and receive deterministic response bytes backed by `using alloc:
 //! Alloc<'_>`.
 
+use blaze_own::cap::VecCompat;
 use core::fmt::Write as _;
 
 use blaze_data::{Int, Map, Value};
@@ -158,12 +159,12 @@ pub fn handle_http_request<'a>(
         );
         w.finish()?;
         if formatted.is_err() {
-            return CapVec::try_from_slice(b"HTTP/1.1 500 Header Formatting Failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", alloc);
+            return Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(b"HTTP/1.1 500 Header Formatting Failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
         }
     }
 
     let total_len = head.0.len().saturating_add(response.0.body.len());
-    let mut wire = guard(CapVec::<u8>::try_with_capacity(total_len, alloc)?, alloc);
+    let mut wire = guard(Ok::<_, blaze_own::AllocFailure>(CapVec::<u8>::with_capacity(total_len))?, alloc);
     wire.0.try_extend_from_slice(head.0.as_str().as_bytes(), alloc)?;
     wire.0.try_extend_from_slice(response.0.body.as_slice(), alloc)?;
     Ok(dismiss(wire))
@@ -687,7 +688,7 @@ fn status_reason(status: u16) -> &'static str {
 
 fn percent_decode(input: &str, alloc: Alloc<'_>) -> Result<Option<CapString>, AllocFailure> {
     let bytes = input.as_bytes();
-    let mut raw = guard(CapVec::<u8>::try_with_capacity(bytes.len(), alloc)?, alloc);
+    let mut raw = guard(Ok::<_, blaze_own::AllocFailure>(CapVec::<u8>::with_capacity(bytes.len()))?, alloc);
     let mut i = 0usize;
     while let Some(&b) = bytes.get(i) {
         if b == b'%' {
@@ -706,7 +707,7 @@ fn percent_decode(input: &str, alloc: Alloc<'_>) -> Result<Option<CapString>, Al
         i = i.saturating_add(1);
     }
     match core::str::from_utf8(raw.0.as_slice()) {
-        Ok(valid) => CapString::try_from_str(valid, alloc).map(Some),
+        Ok(valid) => Ok::<_, blaze_own::AllocFailure>(CapString::from(valid)).map(Some),
         Err(_) => Ok(None),
     }
 }

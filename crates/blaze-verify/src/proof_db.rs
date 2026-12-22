@@ -15,6 +15,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::marker::PhantomData;
 
 use blaze_own::cap::CompactVec;
@@ -1243,7 +1244,7 @@ impl<'id> ProofDb<'id> {
             .and_then(|v| v.checked_add(PROOF_DB_CHECKSUM_LEN))
             .ok_or(ProofDbError::InvalidCertRecord)?;
 
-        out.try_reserve(total_len, alloc).map_err(|_| ProofDbError::AllocFailure)?;
+        out.try_reserve(total_len).map_err(|_| ProofDbError::AllocFailure)?;
         out.try_extend_from_slice(&PROOF_DB_MAGIC, alloc).map_err(|_| ProofDbError::AllocFailure)?;
         let count_bytes = entry_count.to_le_bytes();
         out.try_extend_from_slice(&count_bytes, alloc).map_err(|_| ProofDbError::AllocFailure)?;
@@ -1327,7 +1328,7 @@ impl<'id> ProofDb<'id> {
             LinearGuard::new(CompactVec::new(), move |v: CompactVec<ProofCert>| {
                 v.drop_with(*alloc.alloc());
             });
-        ({ let alloc = *alloc.alloc(); entries.try_reserve(count_usize, alloc) })
+        ({ let alloc = *alloc.alloc(); entries.try_reserve(count_usize) })
             .map_err(|_| ProofDbError::AllocFailure)?;
 
         let mut offset = PROOF_DB_HEADER_LEN;

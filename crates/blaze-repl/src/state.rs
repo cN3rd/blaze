@@ -13,6 +13,9 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
+use core::str::FromStr;
 use core::fmt;
 use core::mem;
 
@@ -121,8 +124,8 @@ impl VarBinding {
     /// Clone into `alloc`.
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         Self {
-            name: CompactString::from_str(self.name.as_str(), alloc),
-            ty_text: CompactString::from_str(self.ty_text.as_str(), alloc),
+            name: CompactString::from(self.name.as_str()),
+            ty_text: CompactString::from(self.ty_text.as_str()),
             layout_hash: self.layout_hash,
             mutable: self.mutable,
             defined_turn: self.defined_turn,
@@ -186,8 +189,8 @@ impl StateSlot {
     /// Clone into `alloc`.
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         Self {
-            name: CompactString::from_str(self.name.as_str(), alloc),
-            ty_text: CompactString::from_str(self.ty_text.as_str(), alloc),
+            name: CompactString::from(self.name.as_str()),
+            ty_text: CompactString::from(self.ty_text.as_str()),
             layout_hash: self.layout_hash,
             ptr: self.ptr,
             drop_fn: self.drop_fn,
@@ -410,11 +413,11 @@ impl ReplStateTable {
         alloc: Alloc<'_>,
     ) -> Result<&StateSlot, StateError> {
         let Some(slot) = self.get(name) else {
-            return Err(StateError::MissingSlot { name: CompactString::from_str(name, alloc) });
+            return Err(StateError::MissingSlot { name: CompactString::from(name) });
         };
         if slot.layout_hash != expected_layout_hash {
             return Err(StateError::LayoutMismatch {
-                name: CompactString::from_str(name, alloc),
+                name: CompactString::from(name),
                 expected: expected_layout_hash,
                 found: slot.layout_hash,
             });
@@ -432,7 +435,7 @@ impl ReplStateTable {
         if let Some(pos) = self.slots.iter().position(|s| s.name.as_str() == slot.name.as_str()) {
             // Rebinding creates the newest definition, dropped first on reset.
             let old = self.slots.remove_shift(pos);
-            self.slots.push(slot, alloc);
+            self.slots.push(slot);
             old.ty_text.free(alloc);
             Some(EvictedSlot {
                 name: old.name,
@@ -442,7 +445,7 @@ impl ReplStateTable {
                 reason: EvictReason::Rebound,
             })
         } else {
-            self.slots.push(slot, alloc);
+            self.slots.push(slot);
             None
         }
     }
@@ -455,11 +458,11 @@ impl ReplStateTable {
         alloc: Alloc<'_>,
     ) -> Result<EvictedSlot, StateError> {
         let Some((pos, slot)) = self.slots.iter().enumerate().find(|(_, s)| s.name.as_str() == name) else {
-            return Err(StateError::MissingSlot { name: CompactString::from_str(name, alloc) });
+            return Err(StateError::MissingSlot { name: CompactString::from(name) });
         };
         if slot.layout_hash != expected_layout_hash {
             return Err(StateError::LayoutMismatch {
-                name: CompactString::from_str(name, alloc),
+                name: CompactString::from(name),
                 expected: expected_layout_hash,
                 found: slot.layout_hash,
             });
@@ -511,8 +514,7 @@ impl ReplStateTable {
                     ptr: slot.ptr,
                     drop_fn: slot.drop_fn,
                     reason,
-                },
-                alloc);
+                });
             } else {
                 if i != kept {
                     swap_survivor(self.slots.as_mut_slice(), i, kept);
@@ -530,7 +532,7 @@ impl ReplStateTable {
 
     /// Evict every slot on `:reset`, returning them in reverse definition order (LIFO drop order).
     pub fn clear(&mut self, alloc: Alloc<'_>) -> CompactVec<EvictedSlot> {
-        let mut evicted = CompactVec::with_capacity(self.slots.len().min(crate::MAX_PREALLOC), alloc);
+        let mut evicted = CompactVec::with_capacity(self.slots.len().min(crate::MAX_PREALLOC));
         while let Some(old) = self.slots.pop() {
             old.ty_text.free(alloc);
             evicted.push(
@@ -541,7 +543,6 @@ impl ReplStateTable {
                     drop_fn: old.drop_fn,
                     reason: EvictReason::SessionReset,
                 },
-                alloc,
             );
         }
         evicted
@@ -549,9 +550,9 @@ impl ReplStateTable {
 
     /// Clone the entire table into `alloc`.
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
-        let mut slots = CompactVec::with_capacity(self.slots.len().min(crate::MAX_PREALLOC), alloc);
+        let mut slots = CompactVec::with_capacity(self.slots.len().min(crate::MAX_PREALLOC));
         for slot in self.slots.iter() {
-            slots.push(slot.clone_in(alloc), alloc);
+            slots.push(slot.clone_in(alloc));
         }
         Self { slots }
     }

@@ -26,6 +26,9 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
+use core::str::FromStr;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -79,7 +82,7 @@ impl ActionExecution {
         Self {
             ok: true,
             exit_code: 0,
-            summary: CompactString::from_str(summary, alloc),
+            summary: CompactString::from(summary),
             wall_ms,
         }
     }
@@ -93,7 +96,7 @@ impl ActionExecution {
         Self {
             ok: false,
             exit_code,
-            summary: CompactString::from_str(summary, alloc),
+            summary: CompactString::from(summary),
             wall_ms,
         }
     }
@@ -249,7 +252,7 @@ impl RecordField {
     }
 
     fn clone_at(&self, depth: usize, alloc: Alloc<'_>) -> Self {
-        Self { key: CompactString::from_str(self.key.as_str(), alloc), value: self.value.clone_at(depth, alloc) }
+        Self { key: CompactString::from(self.key.as_str()), value: self.value.clone_at(depth, alloc) }
     }
 
     #[blaze::consumes]
@@ -280,7 +283,7 @@ impl CapturedBinding {
     }
 
     fn clone_at(&self, depth: usize, alloc: Alloc<'_>) -> Self {
-        Self { name: CompactString::from_str(self.name.as_str(), alloc), value: self.value.clone_at(depth, alloc) }
+        Self { name: CompactString::from(self.name.as_str()), value: self.value.clone_at(depth, alloc) }
     }
 
     #[blaze::consumes]
@@ -320,19 +323,19 @@ impl CompiledClosureRef {
         using_caps: &[&str],
         alloc: Alloc<'_>,
     ) -> Self {
-        let bytes = CompactVec::from_slice(env_bytes, alloc);
-        let mut caps = CompactVec::with_capacity(using_caps.len().min(MAX_PREALLOC), alloc);
+        let bytes = <[_]>::to_vec(env_bytes);
+        let mut caps = CompactVec::with_capacity(using_caps.len().min(MAX_PREALLOC));
         for &c in using_caps {
-            caps.push(CompactString::from_str(c, alloc), alloc);
+            caps.push(CompactString::from(c));
         }
         Self { code_id, env_bytes: bytes, base_offset, using_caps: caps }
     }
 
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         let env_bytes = self.env_bytes.clone_in(alloc);
-        let mut using_caps = CompactVec::with_capacity(self.using_caps.len().min(MAX_PREALLOC), alloc);
+        let mut using_caps = CompactVec::with_capacity(self.using_caps.len().min(MAX_PREALLOC));
         for c in self.using_caps.iter() {
-            using_caps.push(CompactString::from_str(c.as_str(), alloc), alloc);
+            using_caps.push(CompactString::from(c.as_str()));
         }
         Self { code_id: self.code_id, env_bytes, base_offset: self.base_offset, using_caps }
     }
@@ -369,21 +372,21 @@ impl PersistedClosure {
     }
 
     fn clone_at(&self, depth: usize, alloc: Alloc<'_>) -> Self {
-        let mut params = CompactVec::with_capacity(self.params.len().min(MAX_PREALLOC), alloc);
+        let mut params = CompactVec::with_capacity(self.params.len().min(MAX_PREALLOC));
         for p in self.params.iter() {
-            params.push(CompactString::from_str(p.as_str(), alloc), alloc);
+            params.push(CompactString::from(p.as_str()));
         }
-        let mut captures = CompactVec::with_capacity(self.captures.len().min(MAX_PREALLOC), alloc);
+        let mut captures = CompactVec::with_capacity(self.captures.len().min(MAX_PREALLOC));
         for c in self.captures.iter() {
-            captures.push(c.clone_at(depth + 1, alloc), alloc);
+            captures.push(c.clone_at(depth + 1, alloc));
         }
-        let mut using_caps = CompactVec::with_capacity(self.using_caps.len().min(MAX_PREALLOC), alloc);
+        let mut using_caps = CompactVec::with_capacity(self.using_caps.len().min(MAX_PREALLOC));
         for u in self.using_caps.iter() {
-            using_caps.push(CompactString::from_str(u.as_str(), alloc), alloc);
+            using_caps.push(CompactString::from(u.as_str()));
         }
         Self {
             params,
-            body_src: CompactString::from_str(self.body_src.as_str(), alloc),
+            body_src: CompactString::from(self.body_src.as_str()),
             captures,
             using_caps,
             compiled: self.compiled.as_ref().map(|c| c.clone_in(alloc)),
@@ -489,8 +492,8 @@ impl PipelineValue {
     fn clone_at(&self, depth: usize, alloc: Alloc<'_>) -> Self {
         if depth >= MAX_PIPELINE_DEPTH {
             return Self::EphemeralHandle {
-                kind: CompactString::from_str("limit", alloc),
-                label: CompactString::from_str("pipeline value depth exceeded", alloc),
+                kind: CompactString::from("limit"),
+                label: CompactString::from("pipeline value depth exceeded"),
             };
         }
         match self {
@@ -498,21 +501,21 @@ impl PipelineValue {
             Self::Bool(b) => Self::Bool(*b),
             Self::Int(n) => Self::Int(*n),
             Self::Float(n) => Self::Float(*n),
-            Self::Text(s) => Self::Text(CompactString::from_str(s.as_str(), alloc)),
+            Self::Text(s) => Self::Text(CompactString::from(s.as_str())),
             Self::List(items) => {
-                let mut out = CompactVec::with_capacity(items.len().min(MAX_PREALLOC), alloc);
+                let mut out = CompactVec::with_capacity(items.len().min(MAX_PREALLOC));
                 for item in items.iter() {
-                    out.push(item.clone_at(depth + 1, alloc), alloc);
+                    out.push(item.clone_at(depth + 1, alloc));
                 }
                 Self::List(out)
             }
             Self::Record { type_tag, fields } => {
-                let mut out = CompactVec::with_capacity(fields.len().min(MAX_PREALLOC), alloc);
+                let mut out = CompactVec::with_capacity(fields.len().min(MAX_PREALLOC));
                 for f in fields.iter() {
-                    out.push(f.clone_at(depth + 1, alloc), alloc);
+                    out.push(f.clone_at(depth + 1, alloc));
                 }
                 Self::Record {
-                    type_tag: type_tag.as_ref().map(|t| CompactString::from_str(t.as_str(), alloc)),
+                    type_tag: type_tag.as_ref().map(|t| CompactString::from(t.as_str())),
                     fields: out,
                 }
             }
@@ -520,8 +523,8 @@ impl PipelineValue {
             Self::Table(tb) => Self::Table(tb.clone_in(alloc)),
             Self::Closure(cl) => Self::Closure(cl.clone_at(depth, alloc)),
             Self::EphemeralHandle { kind, label } => Self::EphemeralHandle {
-                kind: CompactString::from_str(kind.as_str(), alloc),
-                label: CompactString::from_str(label.as_str(), alloc),
+                kind: CompactString::from(kind.as_str()),
+                label: CompactString::from(label.as_str()),
             },
         }
     }
@@ -538,7 +541,7 @@ impl PipelineValue {
                 Self::Text(s) => s.free(alloc),
                 Self::List(mut items) => {
                     if let Some(child) = items.pop() {
-                        parents.push(Self::List(items), alloc);
+                        parents.push(Self::List(items));
                         current = Some(child);
                         continue;
                     }
@@ -547,7 +550,7 @@ impl PipelineValue {
                 Self::Record { type_tag, mut fields } => {
                     if let Some(field) = fields.pop() {
                         field.key.free(alloc);
-                        parents.push(Self::Record { type_tag, fields }, alloc);
+                        parents.push(Self::Record { type_tag, fields });
                         current = Some(field.value);
                         continue;
                     }
@@ -559,7 +562,7 @@ impl PipelineValue {
                 Self::Closure(mut cl) => {
                     if let Some(cap) = cl.captures.pop() {
                         cap.name.free(alloc);
-                        parents.push(Self::Closure(cl), alloc);
+                        parents.push(Self::Closure(cl));
                         current = Some(cap.value);
                         continue;
                     }
@@ -791,13 +794,12 @@ impl PipelineEnv {
         alloc: Alloc<'_>,
     ) {
         if let Some(slot) = self.bindings.as_mut_slice().iter_mut().find(|b| b.name.as_str() == name) {
-            let entry = PipelineBinding { name: CompactString::from_str(name, alloc), value };
+            let entry = PipelineBinding { name: CompactString::from(name), value };
             let old = replace_linear(slot, entry);
             old.free(alloc);
         } else {
             self.bindings.push(
-                PipelineBinding { name: CompactString::from_str(name, alloc), value },
-                alloc,
+                PipelineBinding { name: CompactString::from(name), value },
             );
         }
     }
@@ -830,7 +832,7 @@ pub struct PipelineError {
 
 impl PipelineError {
     pub fn new_in(msg: &str, alloc: Alloc<'_>) -> Self {
-        Self { message: CompactString::from_str(msg, alloc) }
+        Self { message: CompactString::from(msg) }
     }
 
     #[blaze::consumes]
@@ -951,7 +953,7 @@ fn pipeline_tokens<'s>(
             return Err(PipelineError::new_in("pipeline token limit exceeded", alloc));
         }
         match tok.kind {
-            TokKind::OpenDelim => open.push(tok.text, alloc),
+            TokKind::OpenDelim => open.push(tok.text),
             TokKind::CloseDelim => {
                 if !matches!(
                     (open.pop(), tok.text),
@@ -964,7 +966,7 @@ fn pipeline_tokens<'s>(
             }
             TokKind::Ident | TokKind::Literal | TokKind::Punct => {}
         }
-        toks.push(tok, alloc);
+        toks.push(tok);
     }
     let complete = open.is_empty();
     open.free(alloc);
@@ -1022,13 +1024,13 @@ impl<'s, 't> Parser<'s, 't> {
         if self.eat_punct(d) {
             Ok(())
         } else {
-            let mut msg = CompactString::from_str("expected `", alloc);
-            msg.push_str(d, alloc);
-            msg.push('`', alloc);
+            let mut msg = CompactString::from("expected `");
+            msg.push_str(d);
+            msg.push('`');
             if let Some(got) = self.peek() {
-                msg.push_str(", found `", alloc);
-                msg.push_str(got.text, alloc);
-                msg.push('`', alloc);
+                msg.push_str(", found `");
+                msg.push_str(got.text);
+                msg.push('`');
             }
             Err(PipelineError { message: msg })
         }
@@ -1108,7 +1110,7 @@ pub fn eval_pipeline<H: PipelineHost>(
     ctx.locals.drop_with_alloc_elems(alloc);
 
     let trailing = parser.peek();
-    let bind_owned = bind_name.filter(|_| all_actions_ok).map(|s| CompactString::from_str(s, alloc));
+    let bind_owned = bind_name.filter(|_| all_actions_ok).map(|s| CompactString::from(s));
     toks.free(alloc);
 
     let val = match val_res {
@@ -1121,9 +1123,9 @@ pub fn eval_pipeline<H: PipelineHost>(
     };
 
     if let Some(extra) = trailing {
-        let mut msg = CompactString::from_str("unexpected trailing token `", alloc);
-        msg.push_str(extra.text, alloc);
-        msg.push('`', alloc);
+        let mut msg = CompactString::from("unexpected trailing token `");
+        msg.push_str(extra.text);
+        msg.push('`');
         val.free(alloc);
         bind_owned.drop_with(alloc);
         action_log.drop_with_alloc_elems(alloc);
@@ -1205,11 +1207,11 @@ fn build_action_report_table(
     alloc: Alloc<'_>,
 ) -> (TableValue, u32) {
     let cols = ["action", "status", "crates", "mode", "wall_ms", "summary", "exit_code"];
-    let mut columns = CompactVec::with_capacity(cols.len().min(MAX_PREALLOC), alloc);
+    let mut columns = CompactVec::with_capacity(cols.len().min(MAX_PREALLOC));
     for c in cols {
-        columns.push(CompactString::from_str(c, alloc), alloc);
+        columns.push(CompactString::from(c));
     }
-    let mut rows = CompactVec::with_capacity(log.len().min(MAX_PREALLOC), alloc);
+    let mut rows = CompactVec::with_capacity(log.len().min(MAX_PREALLOC));
     let mut dispatched = 0u32;
     for entry in log {
         let action = match entry.action {
@@ -1224,15 +1226,15 @@ fn build_action_report_table(
             }
             None => ("skipped", CellValue::Null),
         };
-        let mut row = CompactVec::with_capacity(cols.len().min(MAX_PREALLOC), alloc);
-        row.push(CellValue::Text(CompactString::from_str(action, alloc)), alloc);
-        row.push(CellValue::Text(CompactString::from_str(status, alloc)), alloc);
-        row.push(CellValue::Int(i64::from(entry.crates_count)), alloc);
-        row.push(CellValue::Text(CompactString::from_str(entry.mode.as_str(), alloc)), alloc);
-        row.push(CellValue::Int(i64::try_from(entry.wall_ms).unwrap_or(i64::MAX)), alloc);
-        row.push(CellValue::Text(CompactString::from_str(entry.summary.as_str(), alloc)), alloc);
-        row.push(exit_code, alloc);
-        rows.push(row, alloc);
+        let mut row = CompactVec::with_capacity(cols.len().min(MAX_PREALLOC));
+        row.push(CellValue::Text(CompactString::from(action)));
+        row.push(CellValue::Text(CompactString::from(status)));
+        row.push(CellValue::Int(i64::from(entry.crates_count)));
+        row.push(CellValue::Text(CompactString::from(entry.mode.as_str())));
+        row.push(CellValue::Int(i64::try_from(entry.wall_ms).unwrap_or(i64::MAX)));
+        row.push(CellValue::Text(CompactString::from(entry.summary.as_str())));
+        row.push(exit_code);
+        rows.push(row);
     }
     (TableValue::new(columns, rows), dispatched)
 }
@@ -1246,7 +1248,7 @@ fn render_tab_member(
     alloc: Alloc<'_>,
 ) -> CompactString {
     if depth >= MAX_PIPELINE_DEPTH {
-        return CompactString::from_str("\"pipeline value depth exceeded\"", alloc);
+        return CompactString::from("\"pipeline value depth exceeded\"");
     }
     if let PipelineValue::Text(s) = value {
         let mut text = CompactString::new();
@@ -1269,21 +1271,21 @@ fn render_record(
 ) -> CompactString {
     let mut out = CompactString::new();
     if let Some(tag) = type_tag {
-        out.push_str(tag.as_str(), alloc);
-        out.push(' ', alloc);
+        out.push_str(tag.as_str());
+        out.push(' ');
     }
-    out.push('{', alloc);
+    out.push('{');
     for (i, f) in fields.iter().enumerate() {
         if i > 0 {
-            out.push(' ', alloc);
+            out.push(' ');
         }
         push_tab_text(&mut out, f.key.as_str(), alloc);
-        out.push_str(": ", alloc);
+        out.push_str(": ");
         let vs = render_tab_member(&f.value, catalog, depth + 1, alloc);
-        out.push_str(vs.as_str(), alloc);
+        out.push_str(vs.as_str());
         vs.free(alloc);
     }
-    out.push('}', alloc);
+    out.push('}');
     out
 }
 
@@ -1305,9 +1307,9 @@ fn render_at(
     alloc: Alloc<'_>,
 ) -> CompactString {
     match val {
-        PipelineValue::Null => CompactString::from_str("null", alloc),
-        PipelineValue::Bool(true) => CompactString::from_str("true", alloc),
-        PipelineValue::Bool(false) => CompactString::from_str("false", alloc),
+        PipelineValue::Null => CompactString::from("null"),
+        PipelineValue::Bool(true) => CompactString::from("true"),
+        PipelineValue::Bool(false) => CompactString::from("false"),
         PipelineValue::Int(n) => {
             let mut s = CompactString::new();
             push_i64(&mut s, *n, alloc);
@@ -1316,8 +1318,8 @@ fn render_at(
         PipelineValue::Float(n) if format == OutputFormat::Tab => {
             let float: Value<Alloc<'_>> = Value::Float(*n);
             match blaze_tab::write(&float, alloc) {
-                Ok(encoded) => CompactString::from_str(encoded.as_str(), alloc),
-                Err(_) => CompactString::from_str("\"failed to encode Tab float\"", alloc),
+                Ok(encoded) => CompactString::from(encoded.as_str()),
+                Err(_) => CompactString::from("\"failed to encode Tab float\""),
             }
         }
         PipelineValue::Float(n) => {
@@ -1325,7 +1327,7 @@ fn render_at(
             push_f64(&mut s, *n, alloc);
             s
         }
-        PipelineValue::Text(s) => CompactString::from_str(s.as_str(), alloc),
+        PipelineValue::Text(s) => CompactString::from(s.as_str()),
         PipelineValue::CrateSet(cs) => {
             let tbl = cs.to_table(catalog, alloc);
             let out = tbl.render_in(format, alloc);
@@ -1334,39 +1336,39 @@ fn render_at(
         }
         PipelineValue::Table(tb) => tb.render_in(format, alloc),
         PipelineValue::List(items) => {
-            let mut out = CompactString::from_str("[", alloc);
+            let mut out = CompactString::from("[");
             for (i, item) in items.iter().enumerate() {
                 if i > 0 {
-                    out.push(' ', alloc);
+                    out.push(' ');
                 }
                 let s = render_tab_member(item, catalog, depth + 1, alloc);
-                out.push_str(s.as_str(), alloc);
+                out.push_str(s.as_str());
                 s.free(alloc);
             }
-            out.push(']', alloc);
+            out.push(']');
             out
         }
         PipelineValue::Record { type_tag, fields } => {
             render_record(type_tag.as_ref(), fields.as_slice(), catalog, depth, alloc)
         }
         PipelineValue::Closure(cl) => {
-            let mut out = CompactString::from_str("|", alloc);
+            let mut out = CompactString::from("|");
             for (i, p) in cl.params.iter().enumerate() {
                 if i > 0 {
-                    out.push_str(", ", alloc);
+                    out.push_str(", ");
                 }
-                out.push_str(p.as_str(), alloc);
+                out.push_str(p.as_str());
             }
-            out.push_str("| ", alloc);
-            out.push_str(cl.body_src.as_str(), alloc);
+            out.push_str("| ");
+            out.push_str(cl.body_src.as_str());
             out
         }
         PipelineValue::EphemeralHandle { kind, label } => {
-            let mut out = CompactString::from_str("<ephemeral ", alloc);
-            out.push_str(kind.as_str(), alloc);
-            out.push(':', alloc);
-            out.push_str(label.as_str(), alloc);
-            out.push('>', alloc);
+            let mut out = CompactString::from("<ephemeral ");
+            out.push_str(kind.as_str());
+            out.push(':');
+            out.push_str(label.as_str());
+            out.push('>');
             out
         }
     }
@@ -1385,12 +1387,11 @@ fn typed_records_are_single_tab_maps_inside_records_and_lists() {
         let catalog = WorkspaceCatalog::empty();
         let mut fields = CompactVec::new();
         fields.push(RecordField {
-            key: CompactString::from_str("profile", alloc),
-            value: PipelineValue::Text(CompactString::from_str("Release", alloc)),
-        },
-        alloc);
+            key: CompactString::from("profile"),
+            value: PipelineValue::Text(CompactString::from("Release")),
+        });
         let spec = PipelineValue::Record {
-            type_tag: Some(CompactString::from_str("BuildSpec", alloc)),
+            type_tag: Some(CompactString::from("BuildSpec")),
             fields,
         };
         let root = render_pipeline_value(&spec, &catalog, OutputFormat::Tab, alloc);
@@ -1398,14 +1399,13 @@ fn typed_records_are_single_tab_maps_inside_records_and_lists() {
         root.free(alloc);
 
         let mut items = CompactVec::new();
-        items.push(spec.clone_in(alloc), alloc);
+        items.push(spec.clone_in(alloc));
         let mut fields = CompactVec::new();
-        fields.push(RecordField { key: CompactString::from_str("spec", alloc), value: spec }, alloc);
+        fields.push(RecordField { key: CompactString::from("spec"), value: spec });
         fields.push(RecordField {
-            key: CompactString::from_str("specs", alloc),
+            key: CompactString::from("specs"),
             value: PipelineValue::List(items),
-        },
-        alloc);
+        });
         let record = PipelineValue::Record { type_tag: None, fields };
         let text = render_pipeline_value(&record, &catalog, OutputFormat::Tab, alloc);
         let Ok(parsed) = blaze_tab::read(text.as_str().as_bytes(), blaze_tab::Limits::SHIPPED, alloc) else {
@@ -1519,8 +1519,7 @@ impl<H: PipelineHost> EvalCtx<'_, H> {
         alloc: Alloc<'_>,
     ) {
         self.locals.push(
-            LocalBinding { name: CompactString::from_str(name, alloc), value },
-            alloc,
+            LocalBinding { name: CompactString::from(name), value },
         );
     }
 
@@ -1788,7 +1787,7 @@ fn eval_primary<H: PipelineHost>(
         ) {
             return eval_enum_variant(None, variant.text, p, ctx, alloc);
         }
-        return Ok(PipelineValue::Text(CompactString::from_str(variant.text, alloc)));
+        return Ok(PipelineValue::Text(CompactString::from(variant.text)));
     }
 
     // List literal `[a, b, ...]`.
@@ -1802,7 +1801,7 @@ fn eval_primary<H: PipelineHost>(
                     return Err(e);
                 }
             };
-            items.push(item, alloc);
+            items.push(item);
             if !p.eat_punct(",") {
                 break;
             }
@@ -1829,9 +1828,9 @@ fn eval_primary<H: PipelineHost>(
             if let Some(f) = parse_f64_literal(clean, alloc) {
                 return Ok(PipelineValue::Float(f));
             }
-            let mut msg = CompactString::from_str("unsupported float literal `", alloc);
-            msg.push_str(tok.text, alloc);
-            msg.push('`', alloc);
+            let mut msg = CompactString::from("unsupported float literal `");
+            msg.push_str(tok.text);
+            msg.push('`');
             return Err(PipelineError { message: msg });
         }
         let mut val: i64 = 0;
@@ -1860,12 +1859,9 @@ fn eval_primary<H: PipelineHost>(
         if ok && has_digit {
             return Ok(PipelineValue::Int(val));
         }
-        let mut msg = CompactString::from_str(
-            if overflow { "integer literal overflows i64: `" } else { "unsupported literal `" },
-            alloc,
-        );
-        msg.push_str(tok.text, alloc);
-        msg.push('`', alloc);
+        let mut msg = CompactString::from(if overflow { "integer literal overflows i64: `" } else { "unsupported literal `" });
+        msg.push_str(tok.text);
+        msg.push('`');
         return Err(PipelineError { message: msg });
     }
 
@@ -1911,11 +1907,10 @@ fn eval_primary<H: PipelineHost>(
                 if method.text == "usage" {
                     return eval_store_usage_call(p, ctx, alloc);
                 }
-                let mut msg = CompactString::from_str("unknown `store` method `.", alloc);
-                msg.push_str(method.text, alloc);
+                let mut msg = CompactString::from("unknown `store` method `.");
+                msg.push_str(method.text);
                 msg.push_str(
                     "` (known: `store.usage()`, `store.usage(.{ depth: 2, by: .Kind, top: 24 })`)",
-                    alloc,
                 );
                 return Err(PipelineError { message: msg });
             }
@@ -1953,10 +1948,7 @@ fn eval_primary<H: PipelineHost>(
                 };
                 if tok.text == "StoreUsageBy" {
                     if let Some(by) = StoreUsageBy::parse(variant.text) {
-                        return Ok(PipelineValue::Text(CompactString::from_str(
-                            by.as_str(),
-                            alloc,
-                        )));
+                        return Ok(PipelineValue::Text(CompactString::from(by.as_str())));
                     }
                     return Err(PipelineError::new_in(
                         "unknown `StoreUsageBy` variant (valid: `Hybrid`, `Kind`, `Path`, `Crate`)",
@@ -1971,7 +1963,7 @@ fn eval_primary<H: PipelineHost>(
                 return eval_enum_variant(None, tok.text, p, ctx, alloc);
             }
             "Hybrid" | "Kind" | "Path" | "Crate" => {
-                return Ok(PipelineValue::Text(CompactString::from_str(tok.text, alloc)));
+                return Ok(PipelineValue::Text(CompactString::from(tok.text)));
             }
             other => {
                 let mut remaining = ctx.remaining;
@@ -1990,7 +1982,7 @@ fn eval_primary<H: PipelineHost>(
                                 .catalog
                                 .get(*idx)
                                 .map_or("", |c| c.name.as_str());
-                            return Ok(PipelineValue::Text(CompactString::from_str(name, alloc)));
+                            return Ok(PipelineValue::Text(CompactString::from(name)));
                         }
                         LocalValue::TableRow { .. } => {
                             return Err(PipelineError::new_in(
@@ -2006,20 +1998,19 @@ fn eval_primary<H: PipelineHost>(
                     }
                     return Ok(v.clone_in(alloc));
                 }
-                let mut msg = CompactString::from_str("unknown identifier `", alloc);
-                msg.push_str(other, alloc);
+                let mut msg = CompactString::from("unknown identifier `");
+                msg.push_str(other);
                 msg.push_str(
                     "` (expected `crates`, `edges`, `fixpoint`, `reachable_from`, a bound variable, or an EmitMode/Profile/LinkMode variant)",
-                    alloc,
                 );
                 return Err(PipelineError { message: msg });
             }
         }
     }
 
-    let mut msg = CompactString::from_str("unexpected token `", alloc);
-    msg.push_str(tok.text, alloc);
-    msg.push('`', alloc);
+    let mut msg = CompactString::from("unexpected token `");
+    msg.push_str(tok.text);
+    msg.push('`');
     Err(PipelineError { message: msg })
 }
 
@@ -2040,25 +2031,25 @@ fn eval_enum_variant<H: PipelineHost>(
             _ => false,
         };
         if !valid {
-            let mut msg = CompactString::from_str("invalid enum variant `", alloc);
-            msg.push_str(q, alloc);
-            msg.push_str("::", alloc);
-            msg.push_str(variant, alloc);
-            msg.push('`', alloc);
+            let mut msg = CompactString::from("invalid enum variant `");
+            msg.push_str(q);
+            msg.push_str("::");
+            msg.push_str(variant);
+            msg.push('`');
             return Err(PipelineError { message: msg });
         }
     }
     match variant {
-        "Jit" => Ok(PipelineValue::Text(CompactString::from_str("jit", alloc))),
-        "Precompiled" => Ok(PipelineValue::Text(CompactString::from_str("precompiled", alloc))),
-        "Bundle" => Ok(PipelineValue::Text(CompactString::from_str("bundle", alloc))),
-        "Dev" => Ok(PipelineValue::Text(CompactString::from_str("dev", alloc))),
-        "Release" => Ok(PipelineValue::Text(CompactString::from_str("release", alloc))),
-        "Full" => Ok(PipelineValue::Text(CompactString::from_str("full", alloc))),
-        "Incremental" => Ok(PipelineValue::Text(CompactString::from_str("incremental", alloc))),
-        "Thin" => Ok(PipelineValue::Text(CompactString::from_str("thin", alloc))),
-        "Default" => Ok(PipelineValue::Text(CompactString::from_str("default", alloc))),
-        "AllCfgs" => Ok(PipelineValue::Text(CompactString::from_str("all_cfgs", alloc))),
+        "Jit" => Ok(PipelineValue::Text(CompactString::from("jit"))),
+        "Precompiled" => Ok(PipelineValue::Text(CompactString::from("precompiled"))),
+        "Bundle" => Ok(PipelineValue::Text(CompactString::from("bundle"))),
+        "Dev" => Ok(PipelineValue::Text(CompactString::from("dev"))),
+        "Release" => Ok(PipelineValue::Text(CompactString::from("release"))),
+        "Full" => Ok(PipelineValue::Text(CompactString::from("full"))),
+        "Incremental" => Ok(PipelineValue::Text(CompactString::from("incremental"))),
+        "Thin" => Ok(PipelineValue::Text(CompactString::from("thin"))),
+        "Default" => Ok(PipelineValue::Text(CompactString::from("default"))),
+        "AllCfgs" => Ok(PipelineValue::Text(CompactString::from("all_cfgs"))),
         "Standalone" => {
             if p.peek().is_some_and(|t| t.text == "{") {
                 let rec = parse_record_body(Some("Standalone"), p, ctx, alloc)?;
@@ -2071,7 +2062,7 @@ fn eval_enum_variant<H: PipelineHost>(
                 }
                 match arg_val {
                     PipelineValue::Record { type_tag: None, fields } => Ok(PipelineValue::Record {
-                        type_tag: Some(CompactString::from_str("Standalone", alloc)),
+                        type_tag: Some(CompactString::from("Standalone")),
                         fields,
                     }),
                     other @ (PipelineValue::Null | PipelineValue::Bool(_) | PipelineValue::Int(_)
@@ -2079,30 +2070,28 @@ fn eval_enum_variant<H: PipelineHost>(
                     | PipelineValue::Record { type_tag: Some(_), .. } | PipelineValue::CrateSet(_)
                     | PipelineValue::Table(_) | PipelineValue::Closure(_)
                     | PipelineValue::EphemeralHandle { .. }) => {
-                        let mut fields = CompactVec::with_capacity(1, alloc);
+                        let mut fields = CompactVec::with_capacity(1);
                         fields.push(
                             RecordField {
-                                key: CompactString::from_str("link", alloc),
+                                key: CompactString::from("link"),
                                 value: other,
                             },
-                            alloc,
                         );
                         Ok(PipelineValue::Record {
-                            type_tag: Some(CompactString::from_str("Standalone", alloc)),
+                            type_tag: Some(CompactString::from("Standalone")),
                             fields,
                         })
                     }
                 }
             } else {
-                Ok(PipelineValue::Text(CompactString::from_str("standalone", alloc)))
+                Ok(PipelineValue::Text(CompactString::from("standalone")))
             }
         }
         other => {
-            let mut msg = CompactString::from_str("unknown enum variant `", alloc);
-            msg.push_str(other, alloc);
+            let mut msg = CompactString::from("unknown enum variant `");
+            msg.push_str(other);
             msg.push_str(
                 "` (valid EmitMode: Jit, Precompiled, Bundle, Standalone; Profile: Dev, Release; LinkMode: Full, Incremental; LtoMode: Thin, Full; CfgMatrixMode: Default, AllCfgs)",
-                alloc,
             );
             Err(PipelineError { message: msg })
         }
@@ -2130,9 +2119,9 @@ fn parse_record_body<H: PipelineHost>(
             return Err(PipelineError::new_in("expected `:` after record field name", alloc));
         }
         if !keys.insert(key_tok.text, alloc) {
-            let mut msg = CompactString::from_str("duplicate record field `", alloc);
-            msg.push_str(key_tok.text, alloc);
-            msg.push('`', alloc);
+            let mut msg = CompactString::from("duplicate record field `");
+            msg.push_str(key_tok.text);
+            msg.push('`');
             keys.free(alloc);
             fields.drop_with_alloc_elems(alloc);
             return Err(PipelineError { message: msg });
@@ -2147,10 +2136,9 @@ fn parse_record_body<H: PipelineHost>(
         };
         fields.push(
             RecordField {
-                key: CompactString::from_str(key_tok.text, alloc),
+                key: CompactString::from(key_tok.text),
                 value: val,
             },
-            alloc,
         );
         if !p.eat_punct(",") {
             break;
@@ -2162,7 +2150,7 @@ fn parse_record_body<H: PipelineHost>(
         return Err(e);
     }
     Ok(PipelineValue::Record {
-        type_tag: type_tag.map(|t| CompactString::from_str(t, alloc)),
+        type_tag: type_tag.map(|t| CompactString::from(t)),
         fields,
     })
 }
@@ -2178,7 +2166,7 @@ fn parse_closure_literal<H: PipelineHost>(
             params.drop_with_alloc_elems(alloc);
             return Err(PipelineError::new_in("expected parameter name in closure", alloc));
         };
-        params.push(CompactString::from_str(id.text, alloc), alloc);
+        params.push(CompactString::from(id.text));
         if !p.eat_punct(",") {
             break;
         }
@@ -2245,10 +2233,9 @@ fn parse_closure_literal<H: PipelineHost>(
                     return Err(PipelineError::new_in("invalid capture or pipeline capture limit exceeded", alloc));
                 }
                 captures.push(CapturedBinding {
-                    name: CompactString::from_str(bt.text, alloc),
+                    name: CompactString::from(bt.text),
                     value: ev.clone_in(alloc),
-                },
-                alloc);
+                });
             }
         }
     }
@@ -2257,7 +2244,7 @@ fn parse_closure_literal<H: PipelineHost>(
 
     Ok(PipelineValue::Closure(PersistedClosure {
         params,
-        body_src: CompactString::from_str(body_slice, alloc),
+        body_src: CompactString::from(body_slice),
         captures,
         using_caps: CompactVec::new(),
         compiled: None,
@@ -2291,10 +2278,10 @@ fn eval_dot_step<H: PipelineHost>(
                 return Ok(out);
             }
         }
-        let mut msg = CompactString::from_str("unknown field `", alloc);
-        msg.push_str(name, alloc);
-        msg.push_str("` on ", alloc);
-        msg.push_str(recv.type_name(), alloc);
+        let mut msg = CompactString::from("unknown field `");
+        msg.push_str(name);
+        msg.push_str("` on ");
+        msg.push_str(recv.type_name());
         recv.free(alloc);
         return Err(PipelineError { message: msg });
     }
@@ -2307,10 +2294,10 @@ fn eval_dot_step<H: PipelineHost>(
         other @ (PipelineValue::Null | PipelineValue::Bool(_) | PipelineValue::Int(_)
         | PipelineValue::Float(_) | PipelineValue::List(_) | PipelineValue::Record { .. }
         | PipelineValue::Closure(_) | PipelineValue::EphemeralHandle { .. }) => {
-            let mut msg = CompactString::from_str("no method `.`", alloc);
-            msg.push_str(name, alloc);
-            msg.push_str("` on ", alloc);
-            msg.push_str(other.type_name(), alloc);
+            let mut msg = CompactString::from("no method `.`");
+            msg.push_str(name);
+            msg.push_str("` on ");
+            msg.push_str(other.type_name());
             other.free(alloc);
             Err(PipelineError { message: msg })
         }
@@ -2332,7 +2319,7 @@ fn parse_call_args<H: PipelineHost>(
                 return Err(e);
             }
         };
-        args.push(arg, alloc);
+        args.push(arg);
         if !p.eat_punct(",") {
             break;
         }
@@ -2354,20 +2341,19 @@ fn eval_crate_field(
         return Err(PipelineError::new_in("crate index out of bounds", alloc));
     };
     match field {
-        "name" => Ok(PipelineValue::Text(CompactString::from_str(krate.name.as_str(), alloc))),
-        "path" => Ok(PipelineValue::Text(CompactString::from_str(krate.path.as_str(), alloc))),
-        "edition" => Ok(PipelineValue::Text(CompactString::from_str(krate.edition.as_str(), alloc))),
+        "name" => Ok(PipelineValue::Text(CompactString::from(krate.name.as_str()))),
+        "path" => Ok(PipelineValue::Text(CompactString::from(krate.path.as_str()))),
+        "edition" => Ok(PipelineValue::Text(CompactString::from(krate.edition.as_str()))),
         "is_proc_macro" => Ok(PipelineValue::Bool(krate.is_proc_macro)),
         "has_bin" => Ok(PipelineValue::Bool(krate.has_bin)),
         "has_lib" => Ok(PipelineValue::Bool(krate.has_lib)),
         "deps_count" | "deps" => Ok(PipelineValue::Int(i64::try_from(catalog.ws_deps_count(idx)).unwrap_or(i64::MAX))),
         "rdeps_count" | "rdeps" => Ok(PipelineValue::Int(i64::try_from(catalog.ws_rdeps_count(idx)).unwrap_or(i64::MAX))),
         other => {
-            let mut msg = CompactString::from_str("unknown crate field `", alloc);
-            msg.push_str(other, alloc);
+            let mut msg = CompactString::from("unknown crate field `");
+            msg.push_str(other);
             msg.push_str(
                 "` (known: name, path, edition, is_proc_macro, has_bin, has_lib, deps_count, rdeps_count)",
-                alloc,
             );
             Err(PipelineError { message: msg })
         }
@@ -2397,9 +2383,9 @@ fn eval_crate_method<H: PipelineHost>(
             }
         }
         other => {
-            let mut msg = CompactString::from_str("unknown crate method `", alloc);
-            msg.push_str(other, alloc);
-            msg.push_str("` (known: depends_on)", alloc);
+            let mut msg = CompactString::from("unknown crate method `");
+            msg.push_str(other);
+            msg.push_str("` (known: depends_on)");
             Err(PipelineError { message: msg })
         }
     };
@@ -2414,9 +2400,9 @@ fn eval_row_field(
     alloc: Alloc<'_>,
 ) -> Result<PipelineValue, PipelineError> {
     let Some(pos) = columns.iter().position(|c| c.as_str() == col_name) else {
-        let mut msg = CompactString::from_str("unknown table column `", alloc);
-        msg.push_str(col_name, alloc);
-        msg.push('`', alloc);
+        let mut msg = CompactString::from("unknown table column `");
+        msg.push_str(col_name);
+        msg.push('`');
         return Err(PipelineError { message: msg });
     };
     let cell = cells.get(pos);
@@ -2425,11 +2411,11 @@ fn eval_row_field(
         Some(CellValue::Bool(b)) => PipelineValue::Bool(*b),
         Some(CellValue::Int(n)) => PipelineValue::Int(*n),
         Some(CellValue::Float(f)) => PipelineValue::Float(*f),
-        Some(CellValue::Text(s)) => PipelineValue::Text(CompactString::from_str(s.as_str(), alloc)),
+        Some(CellValue::Text(s)) => PipelineValue::Text(CompactString::from(s.as_str())),
         Some(CellValue::List(items)) => {
-            let mut out = CompactVec::with_capacity(items.len().min(MAX_PREALLOC), alloc);
+            let mut out = CompactVec::with_capacity(items.len().min(MAX_PREALLOC));
             for item in items.iter() {
-                out.push(PipelineValue::Text(CompactString::from_str(item.as_str(), alloc)), alloc);
+                out.push(PipelineValue::Text(CompactString::from(item.as_str())));
             }
             PipelineValue::List(out)
         }
@@ -2474,9 +2460,9 @@ fn eval_text_method<H: PipelineHost>(
             }
         }
         other => {
-            let mut msg = CompactString::from_str("unknown string method `", alloc);
-            msg.push_str(other, alloc);
-            msg.push_str("` (known: starts_with, ends_with, contains, matches, len)", alloc);
+            let mut msg = CompactString::from("unknown string method `");
+            msg.push_str(other);
+            msg.push_str("` (known: starts_with, ends_with, contains, matches, len)");
             Err(PipelineError { message: msg })
         }
     };
@@ -2579,9 +2565,9 @@ fn eval_crate_set_method<H: PipelineHost>(
                 }
                 Ok(ref_opt) => match ctx.host.changed_files(ref_opt, alloc) {
                     Ok(files) => {
-                        let mut slices = CompactVec::with_capacity(files.len().min(MAX_PREALLOC), alloc);
+                        let mut slices = CompactVec::with_capacity(files.len().min(MAX_PREALLOC));
                         for f in files.iter() {
-                            slices.push(f.as_str(), alloc);
+                            slices.push(f.as_str());
                         }
                         let matched = ctx.catalog.crates_for_changed_files(slices.as_slice(), alloc);
                         let scoped = cs.intersect(&matched, alloc);
@@ -2659,9 +2645,9 @@ fn eval_crate_set_method<H: PipelineHost>(
                 Err(PipelineError::new_in("`.names()` takes 0 arguments", alloc))
             } else {
                 let names = cs.names_in(ctx.catalog, alloc);
-                let mut list = CompactVec::with_capacity(names.len().min(MAX_PREALLOC), alloc);
+                let mut list = CompactVec::with_capacity(names.len().min(MAX_PREALLOC));
                 for n in names.iter() {
-                    list.push(PipelineValue::Text(CompactString::from_str(n.as_str(), alloc)), alloc);
+                    list.push(PipelineValue::Text(CompactString::from(n.as_str())));
                 }
                 names.drop_with_alloc_elems(alloc);
                 Ok(PipelineValue::List(list))
@@ -2701,11 +2687,10 @@ fn eval_crate_set_method<H: PipelineHost>(
             }
         }
         other => {
-            let mut msg = CompactString::from_str("unknown CrateSet method `.", alloc);
-            msg.push_str(other, alloc);
+            let mut msg = CompactString::from("unknown CrateSet method `.");
+            msg.push_str(other);
             msg.push_str(
                 "` (known: named, package, deps, rdeps, direct_deps, direct_rdeps, changed, where, union, intersect, minus, fixpoint, reachable_from, sccs, cycles, edges, inspect, table, count, names, check, build, test)",
-                alloc,
             );
             Err(PipelineError { message: msg })
         }
@@ -2721,9 +2706,9 @@ fn filter_cycle_rows(
     alloc: Alloc<'_>,
 ) -> TableValue {
     let is_cycle_col = table.col_index("is_cycle");
-    let mut columns = CompactVec::with_capacity(table.columns.len().min(MAX_PREALLOC), alloc);
+    let mut columns = CompactVec::with_capacity(table.columns.len().min(MAX_PREALLOC));
     for c in table.columns.iter() {
-        columns.push(CompactString::from_str(c.as_str(), alloc), alloc);
+        columns.push(CompactString::from(c.as_str()));
     }
     let mut rows: CompactVec<CompactVec<CellValue>> = CompactVec::new();
     for r in table.rows.iter() {
@@ -2731,11 +2716,11 @@ fn filter_cycle_rows(
             .and_then(|ci| r.as_slice().get(ci))
             .is_some_and(|cell| matches!(cell, CellValue::Bool(true)));
         if keep {
-            let mut row = CompactVec::with_capacity(r.len().min(MAX_PREALLOC), alloc);
+            let mut row = CompactVec::with_capacity(r.len().min(MAX_PREALLOC));
             for cell in r.iter() {
-                row.push(cell.clone_in(alloc), alloc);
+                row.push(cell.clone_in(alloc));
             }
-            rows.push(row, alloc);
+            rows.push(row);
         }
     }
     table.free(alloc);
@@ -2789,8 +2774,8 @@ fn integer_option<T: Copy + TryFrom<i64, Error = core::num::TryFromIntError>>(
             if valid(number) {
                 return Ok(number);
             }
-            let mut message = CompactString::from_str(requirement, alloc);
-            message.push_str(", got ", alloc);
+            let mut message = CompactString::from(requirement);
+            message.push_str(", got ");
             push_i64(&mut message, *n, alloc);
             Err(PipelineError { message })
         }
@@ -2851,9 +2836,9 @@ fn decode_store_usage_query(
                 })?;
             }
             unknown => {
-                let mut msg = CompactString::from_str("unknown `store.usage` option `", alloc);
-                msg.push_str(unknown, alloc);
-                msg.push_str("` (known: depth, top, by)", alloc);
+                let mut msg = CompactString::from("unknown `store.usage` option `");
+                msg.push_str(unknown);
+                msg.push_str("` (known: depth, top, by)");
                 return Err(PipelineError { message: msg });
             }
         }
@@ -2978,11 +2963,10 @@ fn eval_runs_method_call<H: PipelineHost>(
             }
         }
         other => {
-            let mut msg = CompactString::from_str("unknown `runs` method `.", alloc);
-            msg.push_str(other, alloc);
+            let mut msg = CompactString::from("unknown `runs` method `.");
+            msg.push_str(other);
             msg.push_str(
                 "` (known: `runs.last()`, `runs.spans()`, `runs.kpis(...)`, `runs.ab(.{ a, b, cmd, pairs })`)",
-                alloc,
             );
             Err(PipelineError { message: msg })
         }
@@ -3056,9 +3040,9 @@ fn decode_ab_request(
                 )?;
             }
             unknown => {
-                let mut msg = CompactString::from_str("unknown `runs.ab` option `", alloc);
-                msg.push_str(unknown, alloc);
-                msg.push_str("` (known: a, b, cmd, pairs, seed)", alloc);
+                let mut msg = CompactString::from("unknown `runs.ab` option `");
+                msg.push_str(unknown);
+                msg.push_str("` (known: a, b, cmd, pairs, seed)");
                 return Err(PipelineError { message: msg });
             }
         }
@@ -3074,9 +3058,9 @@ fn decode_ab_request(
         return Err(PipelineError::new_in("`runs.ab` requires `cmd` command string", alloc));
     };
     Ok(AbRequest {
-        rev_a: CompactString::from_str(a, alloc),
-        rev_b: CompactString::from_str(b, alloc),
-        cmd: CompactString::from_str(c, alloc),
+        rev_a: CompactString::from(a),
+        rev_b: CompactString::from(b),
+        cmd: CompactString::from(c),
         pairs,
         seed,
     })
@@ -3169,8 +3153,8 @@ fn eval_fixpoint_call<H: PipelineHost>(
                 | PipelineValue::EphemeralHandle { .. }) => {
                     let ty = other.type_name();
                     other.free(alloc);
-                    let mut msg = CompactString::from_str("`fixpoint` step must return a CrateSet, got ", alloc);
-                    msg.push_str(ty, alloc);
+                    let mut msg = CompactString::from("`fixpoint` step must return a CrateSet, got ");
+                    msg.push_str(ty);
                     Err(PipelineError { message: msg })
                 }
             }
@@ -3241,9 +3225,9 @@ fn eval_reachable_from_call<H: PipelineHost>(
             "rdeps" => Ok(seed.reachable_workspace(catalog, false, true, alloc)),
             "both" => Ok(seed.reachable_workspace(catalog, true, true, alloc)),
             other => {
-                let mut msg = CompactString::from_str("unknown edge relation `", alloc);
-                msg.push_str(other, alloc);
-                msg.push_str("` (expected \"deps\", \"rdeps\", \"both\", or a closure `|a, b| ...`)", alloc);
+                let mut msg = CompactString::from("unknown edge relation `");
+                msg.push_str(other);
+                msg.push_str("` (expected \"deps\", \"rdeps\", \"both\", or a closure `|a, b| ...`)");
                 Err(PipelineError { message: msg })
             }
         },
@@ -3325,7 +3309,7 @@ fn eval_crate_where<H: PipelineHost>(
         };
         v.free(alloc);
         if pass {
-            kept.push(idx, alloc);
+            kept.push(idx);
         }
     }
     ctx.pop_locals(outer, alloc);
@@ -3363,15 +3347,15 @@ fn eval_table_method<H: PipelineHost>(
                 Err(PipelineError::new_in("`sort_by(col)` expects 1 column name argument", alloc))
             } else if let Some(PipelineValue::Text(col)) = args.as_slice().first() {
                 if !tb.sort_by_col(col.as_str(), desc) {
-                    let mut msg = CompactString::from_str("unknown table column `", alloc);
-                    msg.push_str(col.as_str(), alloc);
-                    msg.push('`', alloc);
+                    let mut msg = CompactString::from("unknown table column `");
+                    msg.push_str(col.as_str());
+                    msg.push('`');
                     Err(PipelineError { message: msg })
                 } else {
                     let mut out = tb.clone_rows_in(alloc);
-                    let mut step = CompactString::from_str("Sort(", alloc);
-                    step.push_str(col.as_str(), alloc);
-                    step.push_str(if desc { " DESC)" } else { " ASC)" }, alloc);
+                    let mut step = CompactString::from("Sort(");
+                    step.push_str(col.as_str());
+                    step.push_str(if desc { " DESC)" } else { " ASC)" });
                     out.push_plan_step(step.as_str(), alloc);
                     step.free(alloc);
                     Ok(PipelineValue::Table(out))
@@ -3389,9 +3373,9 @@ fn eval_table_method<H: PipelineHost>(
                     Ok(count) => {
                         tb.take_rows(count, alloc);
                         let mut out = tb.clone_rows_in(alloc);
-                        let mut step = CompactString::from_str("Limit(", alloc);
+                        let mut step = CompactString::from("Limit(");
                         push_i64(&mut step, n, alloc);
-                        step.push(')', alloc);
+                        step.push(')');
                         out.push_plan_step(step.as_str(), alloc);
                         step.free(alloc);
                         Ok(PipelineValue::Table(out))
@@ -3426,11 +3410,11 @@ fn eval_table_method<H: PipelineHost>(
             if args.len() != 1 {
                 Err(PipelineError::new_in("`project([\"col1\", ...])` expects 1 list argument", alloc))
             } else if let Some(PipelineValue::List(items)) = args.as_slice().first() {
-                let mut cols = CompactVec::with_capacity(items.len().min(MAX_PREALLOC), alloc);
+                let mut cols = CompactVec::with_capacity(items.len().min(MAX_PREALLOC));
                 let mut ok = true;
                 for it in items.iter() {
                     if let PipelineValue::Text(s) = it {
-                        cols.push(s.as_str(), alloc);
+                        cols.push(s.as_str());
                     } else {
                         ok = false;
                         break;
@@ -3440,14 +3424,14 @@ fn eval_table_method<H: PipelineHost>(
                     Err(PipelineError::new_in("`project` expects a list of column name strings", alloc))
                 } else if let Some(mut proj) = tb.project(cols.as_slice(), alloc) {
                     proj.copy_plan_from(&tb, alloc);
-                    let mut step = CompactString::from_str("Project([", alloc);
+                    let mut step = CompactString::from("Project([");
                     for (i, &c) in cols.iter().enumerate() {
                         if i > 0 {
-                            step.push_str(", ", alloc);
+                            step.push_str(", ");
                         }
-                        step.push_str(c, alloc);
+                        step.push_str(c);
                     }
-                    step.push_str("])", alloc);
+                    step.push_str("])");
                     proj.push_plan_step(step.as_str(), alloc);
                     step.free(alloc);
                     Ok(PipelineValue::Table(proj))
@@ -3472,11 +3456,11 @@ fn eval_table_method<H: PipelineHost>(
                 match tb.equi_join(other, lcol.as_str(), rcol.as_str(), alloc) {
                     Some(mut joined) => {
                         joined.copy_plan_from(&tb, alloc);
-                        let mut step = CompactString::from_str("HashJoin(", alloc);
-                        step.push_str(lcol.as_str(), alloc);
-                        step.push_str(" == ", alloc);
-                        step.push_str(rcol.as_str(), alloc);
-                        step.push(')', alloc);
+                        let mut step = CompactString::from("HashJoin(");
+                        step.push_str(lcol.as_str());
+                        step.push_str(" == ");
+                        step.push_str(rcol.as_str());
+                        step.push(')');
                         joined.push_plan_step(step.as_str(), alloc);
                         step.free(alloc);
                         Ok(PipelineValue::Table(joined))
@@ -3545,17 +3529,16 @@ fn eval_table_method<H: PipelineHost>(
             } else {
                 let val = tb.to_data_value(alloc);
                 match to_string_in(&val, JsonWriteOptions::COMPACT, alloc) {
-                    Ok(s) => Ok(PipelineValue::Text(CompactString::from_str(s.as_str(), alloc))),
+                    Ok(s) => Ok(PipelineValue::Text(CompactString::from(s.as_str()))),
                     Err(_) => Err(PipelineError::new_in("failed to encode table as JSON", alloc)),
                 }
             }
         }
         other => {
-            let mut msg = CompactString::from_str("unknown Table method `.", alloc);
-            msg.push_str(other, alloc);
+            let mut msg = CompactString::from("unknown Table method `.");
+            msg.push_str(other);
             msg.push_str(
                 "` (known: where, sort_by, sort_by_desc, take, count, distinct, project, join, bottlenecks, changepoints, explain, to_tab, to_json)",
-                alloc,
             );
             Err(PipelineError { message: msg })
         }
@@ -3579,20 +3562,20 @@ fn eval_table_where<H: PipelineHost>(
     let body = cl.body_src.as_str();
     let outer = ctx.push_captures(cl, alloc);
 
-    let mut columns = CompactVec::with_capacity(tb.columns.len().min(MAX_PREALLOC), alloc);
+    let mut columns = CompactVec::with_capacity(tb.columns.len().min(MAX_PREALLOC));
     for c in tb.columns.iter() {
-        columns.push(CompactString::from_str(c.as_str(), alloc), alloc);
+        columns.push(CompactString::from(c.as_str()));
     }
     let mut rows: CompactVec<CompactVec<CellValue>> = CompactVec::new();
 
     for r in tb.rows.iter() {
-        let mut rcols = CompactVec::with_capacity(tb.columns.len().min(MAX_PREALLOC), alloc);
+        let mut rcols = CompactVec::with_capacity(tb.columns.len().min(MAX_PREALLOC));
         for c in tb.columns.iter() {
-            rcols.push(CompactString::from_str(c.as_str(), alloc), alloc);
+            rcols.push(CompactString::from(c.as_str()));
         }
-        let mut rcells = CompactVec::with_capacity(r.len().min(MAX_PREALLOC), alloc);
+        let mut rcells = CompactVec::with_capacity(r.len().min(MAX_PREALLOC));
         for cell in r.iter() {
-            rcells.push(cell.clone_in(alloc), alloc);
+            rcells.push(cell.clone_in(alloc));
         }
         let base = ctx.locals.len();
         ctx.push_local(param, LocalValue::TableRow { columns: rcols, cells: rcells }, alloc);
@@ -3617,20 +3600,20 @@ fn eval_table_where<H: PipelineHost>(
         };
         v.free(alloc);
         if keep {
-            let mut row = CompactVec::with_capacity(r.len().min(MAX_PREALLOC), alloc);
+            let mut row = CompactVec::with_capacity(r.len().min(MAX_PREALLOC));
             for cell in r.iter() {
-                row.push(cell.clone_in(alloc), alloc);
+                row.push(cell.clone_in(alloc));
             }
-            rows.push(row, alloc);
+            rows.push(row);
         }
     }
 
     ctx.pop_locals(outer, alloc);
     let mut out = TableValue::new(columns, rows);
     out.copy_plan_from(tb, alloc);
-    let mut step = CompactString::from_str("Filter(pure: ", alloc);
-    step.push_str(body, alloc);
-    step.push(')', alloc);
+    let mut step = CompactString::from("Filter(pure: ");
+    step.push_str(body);
+    step.push(')');
     out.push_plan_step(step.as_str(), alloc);
     step.free(alloc);
     Ok(out)
@@ -3655,9 +3638,9 @@ fn eval_snippet_expr<H: PipelineHost>(
     match res {
         Ok(v) => {
             if let Some(extra) = trailing {
-                let mut msg = CompactString::from_str("unexpected token `", alloc);
-                msg.push_str(extra.text, alloc);
-                msg.push_str("` inside closure", alloc);
+                let mut msg = CompactString::from("unexpected token `");
+                msg.push_str(extra.text);
+                msg.push_str("` inside closure");
                 v.free(alloc);
                 Err(PipelineError { message: msg })
             } else {
@@ -3697,12 +3680,11 @@ fn dispatch_check_batch<H: PipelineHost>(
             ActionLogRow {
                 action: ActionKind::Check,
                 crates_count: 0,
-                mode: CompactString::from_str("empty", alloc),
+                mode: CompactString::from("empty"),
                 wall_ms: 0,
-                summary: CompactString::from_str("empty CrateSet (0 crates matched)", alloc),
+                summary: CompactString::from("empty CrateSet (0 crates matched)"),
                 result: None,
             },
-            alloc,
         );
         return Ok(());
     }
@@ -3712,12 +3694,11 @@ fn dispatch_check_batch<H: PipelineHost>(
         ActionLogRow {
             action: ActionKind::Check,
             crates_count,
-            mode: CompactString::from_str("check", alloc),
+            mode: CompactString::from("check"),
             wall_ms: exec.wall_ms,
             summary: exec.summary,
             result: Some((exec.ok, exec.exit_code)),
         },
-        alloc,
     );
     Ok(())
 }
@@ -3743,17 +3724,16 @@ fn dispatch_build_batch<H: PipelineHost>(
             ActionLogRow {
                 action: ActionKind::Build,
                 crates_count: 0,
-                mode: CompactString::from_str("empty", alloc),
+                mode: CompactString::from("empty"),
                 wall_ms: 0,
-                summary: CompactString::from_str("empty CrateSet (0 crates matched)", alloc),
+                summary: CompactString::from("empty CrateSet (0 crates matched)"),
                 result: None,
             },
-            alloc,
         );
         return Ok(());
     }
     let crates_count = batch_crate_count(spec.packages.len(), alloc)?;
-    let mode_label = CompactString::from_str(spec.emit.cli_str(), alloc);
+    let mode_label = CompactString::from(spec.emit.cli_str());
     let exec = ctx.host.execute_build(&spec, alloc);
     ctx.action_log.push(
         ActionLogRow {
@@ -3764,7 +3744,6 @@ fn dispatch_build_batch<H: PipelineHost>(
             summary: exec.summary,
             result: Some((exec.ok, exec.exit_code)),
         },
-        alloc,
     );
     Ok(())
 }
@@ -3790,19 +3769,18 @@ fn dispatch_test_batch<H: PipelineHost>(
             ActionLogRow {
                 action: ActionKind::Test,
                 crates_count: 0,
-                mode: CompactString::from_str("empty", alloc),
+                mode: CompactString::from("empty"),
                 wall_ms: 0,
-                summary: CompactString::from_str("empty CrateSet (0 crates matched)", alloc),
+                summary: CompactString::from("empty CrateSet (0 crates matched)"),
                 result: None,
             },
-            alloc,
         );
         return Ok(());
     }
     let crates_count = batch_crate_count(spec.packages.len(), alloc)?;
     let mode_label = match &spec.filter {
-        Some(f) => CompactString::from_str(f.as_str(), alloc),
-        None => CompactString::from_str("all", alloc),
+        Some(f) => CompactString::from(f.as_str()),
+        None => CompactString::from("all"),
     };
     let exec = ctx.host.execute_test(&spec, alloc);
     ctx.action_log.push(
@@ -3814,7 +3792,6 @@ fn dispatch_test_batch<H: PipelineHost>(
             summary: exec.summary,
             result: Some((exec.ok, exec.exit_code)),
         },
-        alloc,
     );
     Ok(())
 }
@@ -3940,11 +3917,10 @@ fn build_spec_from_value<'a>(
                 spec.debug.stats = b;
             }
             unknown => {
-                let mut msg = CompactString::from_str("unknown BuildSpec field `", alloc);
-                msg.push_str(unknown, alloc);
+                let mut msg = CompactString::from("unknown BuildSpec field `");
+                msg.push_str(unknown);
                 msg.push_str(
                     "` (known: emit, profile, bin, targets, out, out_dir, pgo_profile, opt_all, allow_unsafe, workers, stats)",
-                    alloc,
                 );
                 return Err(PipelineError { message: msg });
             }
@@ -3952,10 +3928,10 @@ fn build_spec_from_value<'a>(
     }
 
     if let Err((field, reason)) = spec.validate() {
-        let mut message = CompactString::from_str("invalid build option `", alloc);
-        message.push_str(field, alloc);
-        message.push_str("`: ", alloc);
-        message.push_str(reason, alloc);
+        let mut message = CompactString::from("invalid build option `");
+        message.push_str(field);
+        message.push_str("`: ");
+        message.push_str(reason);
         return Err(PipelineError { message });
     }
     Ok(spec)
@@ -4017,9 +3993,9 @@ fn decode_emit_from_pipeline_value(
                         })?;
                     }
                     unknown => {
-                        let mut msg = CompactString::from_str("unknown Standalone field `", alloc);
-                        msg.push_str(unknown, alloc);
-                        msg.push_str("` (known: link, lto)", alloc);
+                        let mut msg = CompactString::from("unknown Standalone field `");
+                        msg.push_str(unknown);
+                        msg.push_str("` (known: link, lto)");
                         return Err(PipelineError { message: msg });
                     }
                 }
@@ -4110,11 +4086,10 @@ fn build_test_spec_from_value<'a>(
                 spec.debug.stats = b;
             }
             unknown => {
-                let mut msg = CompactString::from_str("unknown TestSpec field `", alloc);
-                msg.push_str(unknown, alloc);
+                let mut msg = CompactString::from("unknown TestSpec field `");
+                msg.push_str(unknown);
                 msg.push_str(
                     "` (known: filter, workers, lib, doc, fail_fast, allow_unsafe, stats)",
-                    alloc,
                 );
                 return Err(PipelineError { message: msg });
             }
@@ -4205,11 +4180,10 @@ fn build_check_spec_from_value<'a>(
                 spec.debug.stats = b;
             }
             unknown => {
-                let mut msg = CompactString::from_str("unknown CheckSpec field `", alloc);
-                msg.push_str(unknown, alloc);
+                let mut msg = CompactString::from("unknown CheckSpec field `");
+                msg.push_str(unknown);
                 msg.push_str(
                     "` (known: targets, verify, certify, matrix, allow_unsafe, workers, stats)",
-                    alloc,
                 );
                 return Err(PipelineError { message: msg });
             }
@@ -4313,12 +4287,12 @@ pub fn encode_session_snapshot_json(
     root.insert(DataString::from_str_in("bindings", alloc), Value::List(binding_list));
 
     let text = match to_string_in(&Value::Map(root), JsonWriteOptions::COMPACT, alloc) {
-        Ok(s) => CompactString::from_str(s.as_str(), alloc),
+        Ok(s) => CompactString::from(s.as_str()),
         Err(_) => {
             // Never report a successful save or emit a restorable partial snapshot.
             persisted_bindings = 0;
             skipped_ephemeral = env.bindings().len();
-            CompactString::from_str(r#"{"error":"failed to encode BLZREPL1 snapshot"}"#, alloc)
+            CompactString::from(r#"{"error":"failed to encode BLZREPL1 snapshot"}"#)
         }
     };
     (text, SnapshotSaveStats { persisted_bindings, skipped_ephemeral })
@@ -4402,10 +4376,9 @@ pub fn decode_session_snapshot_json(
                         return Err(ic.invalid("bindings", &"duplicate binding name in snapshot"));
                     }
                     env.bindings.push(PipelineBinding {
-                        name: CompactString::from_str(name, alloc),
+                        name: CompactString::from(name),
                         value: pv,
-                    },
-                    alloc);
+                    });
                 }
                 Err(err) => {
                     if let Some((_, pv)) = built_entry {
@@ -4442,9 +4415,9 @@ pub fn decode_session_snapshot_json(
             if let Some((_, _, _, env)) = built_snapshot {
                 env.free(alloc);
             }
-            let mut msg = CompactString::from_str("invalid `.blzrepl` snapshot: ", alloc);
+            let mut msg = CompactString::from("invalid `.blzrepl` snapshot: ");
             let rendered = blaze_own::text::format(alloc, core::format_args!("{err}"));
-            msg.push_str(rendered.as_str(), alloc);
+            msg.push_str(rendered.as_str());
             Err(PipelineError { message: msg })
         }
     }
@@ -4596,10 +4569,10 @@ fn decode_text_list<'a>(
     cursor: &Cursor<'_, '_, Alloc<'a>>,
     alloc: Alloc<'a>,
 ) -> Result<CompactVec<CompactString>, ShapeError<Alloc<'a>>> {
-    let items = CompactVec::<CompactString>::with_capacity(cursor.list()?.len().min(MAX_PREALLOC), alloc);
+    let items = CompactVec::<CompactString>::with_capacity(cursor.list()?.len().min(MAX_PREALLOC));
     let mut items = LinearGuard::new(items, |v| v.drop_with_alloc_elems(alloc));
     cursor.each(|item| {
-        items.push(CompactString::from_str(item.text()?, alloc), alloc);
+        items.push(CompactString::from(item.text()?));
         Ok::<(), ShapeError<Alloc<'a>>>(())
     })?;
     Ok(LinearGuard::dismiss(items))
@@ -4632,14 +4605,14 @@ fn decode_pipeline_value<'a>(
             1 => PipelineValue::Bool(f.cursor("v")?.bool()?),
             2 => PipelineValue::Int(f.take("v")?),
             9 => PipelineValue::Float(f.cursor("v")?.f64_or_int()?),
-            3 => PipelineValue::Text(CompactString::from_str(f.cursor("v")?.text()?, alloc)),
+            3 => PipelineValue::Text(CompactString::from(f.cursor("v")?.text()?)),
             4 => {
                 let items = f.cursor("items")?.list()?;
-                let mut out = CompactVec::with_capacity(items.len().min(MAX_PREALLOC), alloc);
+                let mut out = CompactVec::with_capacity(items.len().min(MAX_PREALLOC));
                 for item in items {
                     let ic = Cursor::root(item, alloc);
                     match decode_pipeline_value(&ic, catalog, depth + 1, alloc) {
-                        Ok(v) => out.push(v, alloc),
+                        Ok(v) => out.push(v),
                         Err(e) => {
                             out.drop_with_alloc_elems(alloc);
                             return Err(e);
@@ -4655,7 +4628,7 @@ fn decode_pipeline_value<'a>(
                 };
                 let flist = f.cursor("fields")?.list()?;
                 let mut fields: CompactVec<RecordField> =
-                    CompactVec::with_capacity(flist.len().min(MAX_PREALLOC), alloc);
+                    CompactVec::with_capacity(flist.len().min(MAX_PREALLOC));
                 let mut keys = BTreeSet::new();
                 for item in flist {
                     let ic = Cursor::root(item, alloc);
@@ -4684,10 +4657,9 @@ fn decode_pipeline_value<'a>(
                             }
                             fields.push(
                                 RecordField {
-                                    key: CompactString::from_str(k, alloc),
+                                    key: CompactString::from(k),
                                     value: v,
                                 },
-                                alloc,
                             );
                         }
                         Err(e) => {
@@ -4702,17 +4674,17 @@ fn decode_pipeline_value<'a>(
                 }
                 keys.free(alloc);
                 PipelineValue::Record {
-                    type_tag: type_tag.map(|t| CompactString::from_str(t, alloc)),
+                    type_tag: type_tag.map(|t| CompactString::from(t)),
                     fields,
                 }
             }
             6 => {
                 let pkgs = f.cursor("packages")?;
                 let count = pkgs.list()?.len();
-                let refs = CompactVec::with_capacity(count.min(MAX_PREALLOC), alloc);
+                let refs = CompactVec::with_capacity(count.min(MAX_PREALLOC));
                 let mut refs = LinearGuard::new(refs, |v| v.drop_with(alloc));
                 pkgs.each(|p| {
-                    refs.push(p.text()?, alloc);
+                    refs.push(p.text()?);
                     Ok::<(), ShapeError<Alloc<'a>>>(())
                 })?;
                 if count > catalog.len() {
@@ -4740,7 +4712,7 @@ fn decode_pipeline_value<'a>(
                 names.free(alloc);
                 let columns = LinearGuard::dismiss(columns);
                 let mut rows: CompactVec<CompactVec<CellValue>> =
-                    CompactVec::with_capacity(rows_v.len().min(MAX_PREALLOC), alloc);
+                    CompactVec::with_capacity(rows_v.len().min(MAX_PREALLOC));
                 for r in rows_v {
                     let Value::List(cells_v) = r else {
                         TableValue::new(columns, rows).free(alloc);
@@ -4750,10 +4722,10 @@ fn decode_pipeline_value<'a>(
                         TableValue::new(columns, rows).free(alloc);
                         return Err(c.invalid("table.rows", &"row width must match column count"));
                     }
-                    let mut row = CompactVec::with_capacity(cells_v.len().min(MAX_PREALLOC), alloc);
+                    let mut row = CompactVec::with_capacity(cells_v.len().min(MAX_PREALLOC));
                     for cv in cells_v.iter() {
                         match value_to_cell(cv, alloc) {
-                            Ok(cell) => row.push(cell, alloc),
+                            Ok(cell) => row.push(cell),
                             Err(msg) => {
                                 row.drop_with_alloc_elems(alloc);
                                 TableValue::new(columns, rows).free(alloc);
@@ -4761,7 +4733,7 @@ fn decode_pipeline_value<'a>(
                             }
                         }
                     }
-                    rows.push(row, alloc);
+                    rows.push(row);
                 }
                 PipelineValue::Table(TableValue::new(columns, rows))
             }
@@ -4813,10 +4785,9 @@ fn decode_pipeline_value<'a>(
                                 };
                                 captures.push(
                                     CapturedBinding {
-                                        name: CompactString::from_str(name, alloc),
+                                        name: CompactString::from(name),
                                         value,
                                     },
-                                    alloc,
                                 );
                             }
                             Err(e) => {
@@ -4876,7 +4847,7 @@ fn decode_pipeline_value<'a>(
                 };
                 PipelineValue::Closure(PersistedClosure {
                     params: LinearGuard::dismiss(params),
-                    body_src: CompactString::from_str(body_s, alloc),
+                    body_src: CompactString::from(body_s),
                     captures: LinearGuard::dismiss(captures),
                     using_caps: LinearGuard::dismiss(using_caps),
                     compiled,
@@ -4912,12 +4883,12 @@ fn value_to_cell<B: Allocator>(
             None => Err("table cell integer out of i64 range"),
         },
         Value::Float(f) => Ok(CellValue::Float(*f)),
-        Value::Text(s) => Ok(CellValue::Text(CompactString::from_str(s.as_str(), alloc))),
+        Value::Text(s) => Ok(CellValue::Text(CompactString::from(s.as_str()))),
         Value::List(items) => {
-            let mut out = CompactVec::with_capacity(items.len().min(MAX_PREALLOC), alloc);
+            let mut out = CompactVec::with_capacity(items.len().min(MAX_PREALLOC));
             for it in items.iter() {
                 if let Value::Text(s) = it {
-                    out.push(CompactString::from_str(s.as_str(), alloc), alloc);
+                    out.push(CompactString::from(s.as_str()));
                 } else {
                     out.drop_with_alloc_elems(alloc);
                     return Err("table cell list elements must be strings");
@@ -4938,8 +4909,8 @@ fn as_bool(
     alloc: Alloc<'_>,
 ) -> Result<bool, PipelineError> {
     let PipelineValue::Bool(b) = v else {
-        let mut msg = CompactString::from_str("expected Bool, found ", alloc);
-        msg.push_str(v.type_name(), alloc);
+        let mut msg = CompactString::from("expected Bool, found ");
+        msg.push_str(v.type_name());
         return Err(PipelineError { message: msg });
     };
     Ok(*b)
@@ -4988,10 +4959,10 @@ fn compare_pipeline_values(
             {
                 return Ok(op == "!=");
             }
-            let mut msg = CompactString::from_str("cannot compare ", alloc);
-            msg.push_str(lhs.type_name(), alloc);
-            msg.push_str(" and ", alloc);
-            msg.push_str(rhs.type_name(), alloc);
+            let mut msg = CompactString::from("cannot compare ");
+            msg.push_str(lhs.type_name());
+            msg.push_str(" and ");
+            msg.push_str(rhs.type_name());
             Err(PipelineError { message: msg })
         }
     }
@@ -5014,7 +4985,7 @@ fn parse_f64_literal(s: &str, alloc: Alloc<'_>) -> Option<f64> {
         let mut clean = CompactString::new();
         for ch in s.chars() {
             if ch != '_' {
-                clean.push(ch, alloc);
+                clean.push(ch);
             }
         }
         let parsed = clean.as_str().parse::<f64>();
@@ -5040,14 +5011,14 @@ fn unescape_str_literal(
     while let Some(c) = chars.next() {
         if c == '\\' {
             match chars.next() {
-                Some('n') => out.push('\n', alloc),
-                Some('r') => out.push('\r', alloc),
-                Some('t') => out.push('\t', alloc),
-                Some('"') => out.push('"', alloc),
-                Some('\\') => out.push('\\', alloc),
+                Some('n') => out.push('\n'),
+                Some('r') => out.push('\r'),
+                Some('t') => out.push('\t'),
+                Some('"') => out.push('"'),
+                Some('\\') => out.push('\\'),
                 Some(other) => {
-                    out.push('\\', alloc);
-                    out.push(other, alloc);
+                    out.push('\\');
+                    out.push(other);
                 }
                 None => {
                     out.free(alloc);
@@ -5055,7 +5026,7 @@ fn unescape_str_literal(
                 }
             }
         } else {
-            out.push(c, alloc);
+            out.push(c);
         }
     }
     Ok(out)
@@ -5113,7 +5084,7 @@ fn decode_hex_bytes(
     if bytes.len() % 2 != 0 {
         return None;
     }
-    let mut out = CompactVec::with_capacity((bytes.len() / 2).min(MAX_PREALLOC), alloc);
+    let mut out = CompactVec::with_capacity((bytes.len() / 2).min(MAX_PREALLOC));
     for chunk in bytes.chunks_exact(2) {
         let Some(hi) = chunk.first().copied().and_then(hex_nibble) else {
             out.free(alloc);
@@ -5123,7 +5094,7 @@ fn decode_hex_bytes(
             out.free(alloc);
             return None;
         };
-        out.push((hi << 4) | lo, alloc);
+        out.push((hi << 4) | lo);
     }
     Some(out)
 }

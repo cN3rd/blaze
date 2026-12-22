@@ -1,3 +1,4 @@
+use blaze_own::cap::VecCompat;
 use blaze_ecs::{Event, EventKind, Id, ReflectComponent, ReflectError, World};
 use blaze_own::{Alloc, format_in, testing::heap};
 
