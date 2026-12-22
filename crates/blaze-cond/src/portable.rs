@@ -17,8 +17,8 @@
 #![blaze::sans_io]
 
 use blaze_int::{Int, idx};
-use blaze_own::cap::CompactVec;
-use blaze_own::{Alloc, AllocFailure, Arena, DropWith, LinearGuard, planted::Planted};
+use alloc::vec::Vec;
+use blaze_own::planted::Planted;
 
 use crate::bdd::{Bdd, Cond, PlantedBdd, Var};
 use crate::error::{CondError, ImportError};
@@ -30,33 +30,30 @@ pub const HEADER: usize = 8;
 /// Bytes of one row.
 pub const ROW: usize = 16;
 
-/// Writes `cond`'s portable form into `out` (cleared first). Reserved exactly before the first
-/// byte, so the writes below never grow it.
-pub fn export<'a>(
-    arena: Arena<'a>,
-    bdd: &mut PlantedBdd<'a, impl Planted<CondPlant>>,
+/// Writes `cond`'s portable form into `out` (cleared first).
+pub fn export(
+    bdd: &mut PlantedBdd<impl Planted<CondPlant>>,
     space: &Space<'_>,
     cond: Cond,
-    out: &mut CompactVec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<u8>,
 ) -> Result<(), CondError> {
     out.clear();
-    bdd.post_order(arena, cond)?;
+    bdd.post_order(cond)?;
     let rows = bdd.order.len();
     let bytes = rows.checked_mul(ROW).and_then(|n| n.checked_add(HEADER))
-        .ok_or(AllocFailure::CapacityOverflow { what: "portable condition", len: rows, additional: HEADER })?;
-    out.try_reserve_exact(bytes, alloc)?;
-    out.try_extend_from_slice(&bdd.slot_ref(cond)?.to_le_bytes(), alloc)?;
-    out.try_extend_from_slice(&rows.narrow_or_stop::<u32>().to_le_bytes(), alloc)?;
+        .ok_or(CondError::PortableSize { rows })?;
+    out.reserve_exact(bytes);
+    out.extend_from_slice(&bdd.slot_ref(cond)?.to_le_bytes());
+    out.extend_from_slice(&rows.narrow_or_stop::<u32>().to_le_bytes());
     for &n in bdd.order.iter() {
         let (var, low, high) = bdd.node_of(n)?;
         if usize::from(var) >= space.len() {
             out.clear();
             return Err(CondError::UnknownVar { var, vars: space.len().narrow_or_stop::<u16>() });
         }
-        out.try_extend_from_slice(&space.key(Var::new(var)).0.to_le_bytes(), alloc)?;
-        out.try_extend_from_slice(&bdd.slot_ref(low)?.to_le_bytes(), alloc)?;
-        out.try_extend_from_slice(&bdd.slot_ref(high)?.to_le_bytes(), alloc)?;
+        out.extend_from_slice(&space.key(Var::new(var)).0.to_le_bytes());
+        out.extend_from_slice(&bdd.slot_ref(low)?.to_le_bytes());
+        out.extend_from_slice(&bdd.slot_ref(high)?.to_le_bytes());
     }
     Ok(())
 }
@@ -67,9 +64,8 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
 }
 
 /// Takes a portable form back into `bdd`, whose variables are `space`'s.
-pub fn import<'a>(
-    arena: Arena<'a>,
-    bdd: &mut PlantedBdd<'a, impl Planted<CondPlant>>,
+pub fn import(
+    bdd: &mut PlantedBdd<impl Planted<CondPlant>>,
     space: &Space<'_>,
     bytes: &[u8],
 ) -> Result<Cond, ImportError> {
@@ -89,12 +85,9 @@ pub fn import<'a>(
     }
     // Each row's condition and variable; index 0 is the constant.
     // Avoid allocating for an entire record before checking its first row.
-    let alloc = arena.alloc();
-    let mut made = LinearGuard::new(
-        { CompactVec::<(Cond, u16)>::try_with_capacity(rows.min(256) + 1, alloc).map_err(CondError::from)? },
-        move |v: CompactVec<(Cond, u16)>| v.drop_with(alloc),
-    );
-    made.try_push((Cond::TRUE, u16::MAX), alloc).map_err(|r| CondError::Alloc(r.why))?;
+    let mut made = Vec::<(Cond, u16)>::new();
+    made.try_reserve(rows.min(256) + 1).map_err(|_| CondError::Reserve { bytes: (rows.min(256) + 1) * core::mem::size_of::<(Cond, u16)>() })?;
+    made.push((Cond::TRUE, u16::MAX));
     for (i, record) in (1..=rows32).zip(records) {
         let &[a, b, c, d, e, f, g, h, ..] = record else { return Err(bad_len) };
         let key = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
@@ -117,13 +110,13 @@ pub fn import<'a>(
             return Err(ImportError::Order { row: i });
         }
         let lo = if low & 1 == 1 { lc.not() } else { lc };
-        let node = bdd.mk(arena, var.index(), lo, hc)?;
-        made.try_push((node, var.index()), alloc).map_err(|r| CondError::Alloc(r.why))?;
+        let node = bdd.mk(var.index(), lo, hc)?;
+        made.push((node, var.index()));
     }
     let &(rc, _) = made.last().ok_or(bad_len)?;
     let cond = if root & 1 == 1 { rc.not() } else { rc };
-    // The canonical order: the arena's walk from the root visits exactly the rows, in order.
-    bdd.post_order(arena, cond)?;
+    // The canonical order: the diagram's walk from the root visits exactly the rows, in order.
+    bdd.post_order(cond)?;
     let order_len = bdd.order.len();
     for (i, &(node, _)) in made.iter().enumerate().skip(1) {
         let expect = Bdd::node_raw(node);

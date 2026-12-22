@@ -9,8 +9,10 @@ use blaze_own::AllocFailure;
 pub enum CondError {
     /// The arena holds `cap` nodes and the operation needed one more (rule 18).
     NodeCap { cap: u32 },
-    /// The arena's columns, unique table or stacks could not grow.
-    Alloc(AllocFailure),
+    /// The portable form's row count cannot fit in an output buffer.
+    PortableSize { rows: usize },
+    /// Reserving space for an untrusted portable input failed.
+    Reserve { bytes: usize },
     /// A variable at or past the arena's count.
     UnknownVar { var: u16, vars: u16 },
     /// A space or an arena of more variables than a node's 16-bit column holds.
@@ -32,7 +34,8 @@ impl fmt::Display for CondError {
             CondError::NodeCap { cap } => {
                 write!(f, "a condition needs more than the arena's {cap} nodes (blaze_cond::Limits::nodes)")
             }
-            CondError::Alloc(failure) => write!(f, "a condition's arena could not grow: {failure}"),
+            CondError::PortableSize { rows } => write!(f, "a portable condition of {rows} rows is too large"),
+            CondError::Reserve { bytes } => write!(f, "could not reserve {bytes} bytes for a portable condition"),
             CondError::UnknownVar { var, vars } => {
                 write!(f, "cfg variable {var} is not in a space of {vars} variables")
             }
@@ -58,13 +61,6 @@ impl fmt::Display for CondError {
 }
 
 impl core::error::Error for CondError {}
-
-impl From<AllocFailure> for CondError {
-    #[inline]
-    fn from(value: AllocFailure) -> Self {
-        Self::Alloc(value)
-    }
-}
 
 /// Why a space could not be built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

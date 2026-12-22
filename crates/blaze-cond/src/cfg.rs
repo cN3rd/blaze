@@ -13,8 +13,8 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::CompactVec;
-use blaze_own::{Alloc, Arena, DropWith, FixedVec, LinearGuard, planted::Planted};
+use alloc::vec::Vec;
+use blaze_own::{Arena, FixedVec, planted::Planted};
 
 use crate::bdd::{Cond, PlantedBdd};
 use crate::error::{CondError, ParseError};
@@ -573,29 +573,23 @@ pub fn lone_atom(text: &str) -> Result<Option<Atom<'_>>, ParseError> {
 /// `expr`'s condition over `space`, in `bdd`, for a crate of `package` (whose `feature = "x"`
 /// atoms are its features). Each atom the space does not hold is false, and its key is pushed
 /// to `absent`.
-pub fn lower<'a>(
-    arena: Arena<'a>,
+pub fn lower(
     expr: &Expr<'_, '_>,
     space: &Space<'_>,
     package: &str,
-    bdd: &mut PlantedBdd<'a, impl Planted<CondPlant>>,
-    absent: &mut CompactVec<VarKey>,
-    alloc: Alloc<'_>,
+    bdd: &mut PlantedBdd<impl Planted<CondPlant>>,
+    absent: &mut Vec<VarKey>,
 ) -> Result<Cond, CondError> {
-    // Long postfix expressions can have a small stack. Grow only as operands accumulate.
-    let mut stack = LinearGuard::new(
-        CompactVec::<Cond>::try_with_capacity(expr.ops.len().min(256), alloc)?,
-        move |v: CompactVec<Cond>| v.drop_with(alloc),
-    );
+    let mut stack = Vec::<Cond>::with_capacity(expr.ops.len().min(256));
     for (at, op) in expr.ops.iter().enumerate() {
         let value = match *op {
             Op::True => Cond::TRUE,
             Op::False => Cond::FALSE,
             Op::Atom(atom) => match space.atom(package, atom) {
-                Some(var) => bdd.var(arena, var)?,
+                Some(var) => bdd.var(var)?,
                 None => {
                     let key = absent_key(package, atom);
-                    absent.try_push(key, alloc).map_err(|r| CondError::Alloc(r.why))?;
+                    absent.push(key);
                     Cond::FALSE
                 }
             },
@@ -615,12 +609,12 @@ pub fn lower<'a>(
                 let mut acc = if all { Cond::TRUE } else { Cond::FALSE };
                 for _ in 0..n {
                     let Some(c) = stack.pop() else { return Err(CondError::MalformedExpr { at }) };
-                    acc = if all { bdd.and(arena, acc, c)? } else { bdd.or(arena, acc, c)? };
+                    acc = if all { bdd.and(acc, c)? } else { bdd.or(acc, c)? };
                 }
                 acc
             }
         };
-        stack.try_push(value, alloc).map_err(|r| CondError::Alloc(r.why))?;
+        stack.push(value);
     }
     match (stack.pop(), stack.is_empty()) {
         (Some(c), true) => Ok(c),

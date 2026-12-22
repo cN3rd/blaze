@@ -13,7 +13,7 @@
 //! | piece | what |
 //! |---|---|
 //! | [`Space`], [`SpaceBuilder`] | the request's variables in one stable order (by name), each with a [`VarKey`] from its name; the configurations it allows ([`Space::valid_in`]): one of the targets, and the features closed under Cargo's implications |
-//! | [`Bdd`], [`Cond`] | the arena (rows of `var`, `low`, `high`; a unique table; a direct-mapped `ite` cache; a node cap) and an id into it, complement in the low bit |
+//! | [`Bdd`], [`Cond`] | owned rows of `var`, `low`, `high`; a unique table; a direct-mapped `ite` cache; a node cap, and an id into the diagram, complement in the low bit |
 //! | [`Bdd::ite`] and the rest | `and`, `or`, `not`, `implies`, `restrict`, `exists`, `support`, `sat_count`, `any_sat`, with explicit stacks, no recursion |
 //! | [`isop`] | an irredundant sum of products (Minato-Morreale), printed in Rust's cfg syntax |
 //! | [`portable`] | a condition as rows of (variable key, low, high) in one canonical order; import refuses malformed rows by name |
@@ -30,7 +30,7 @@
 //! "targets 0 or 2" where it read `unix`. Over atoms, a stored condition says what the code says,
 //! its [`support`](Bdd::support) is its read list in Rust's own terms, and it stays valid when a
 //! target is added. The cost is more variables (one per distinct atom of the targets, about 40
-//! for a dozen targets) and a `valid` of at most targets x atoms nodes, built once per arena.
+//! for a dozen targets) and a `valid` of at most targets x atoms nodes, built once per diagram.
 //!
 //! **The printed form is in cfg syntax and may use `valid` as don't-care.** [`isop::Cover`]
 //! takes a lower and an upper bound: `isop(f, f)` is exact, `isop(f & valid, f | !valid)` is the
@@ -41,11 +41,11 @@
 //! One `ite` step that misses the cache is up to three node reads (one row each: a node is a
 //! 12-byte row, not three columns, since every read wants all three fields), one cache probe and
 //! one unique-table probe (a slot holds the node's hash beside its number, so a probe reads the
-//! node only when the hashes agree). Inside L1 that is about 3 ns. Once the arena outgrows the
+//! node only when the hashes agree). Inside L1 that is about 3 ns. Once the diagram outgrows the
 //! last-level cache the cache probe and the unique-table probe are each a DRAM miss at random
 //! addresses that do not depend on each other, so the floor is about one DRAM latency a step,
-//! 80 to 100 ns on Apple silicon. Measured (`examples/cost.rs`, 32 variables, the arena at 6.2
-//! M nodes and 228 MB): 93 ns a step, so 0.9 to 1.2 times that floor; as three columns with a
+//! 80 to 100 ns on Apple silicon. Before the std-vector migration, `examples/cost.rs` measured
+//! 93 ns a step at 6.2 M nodes and 228 MB; as three columns with a
 //! bare-number unique table it was 108. Real cfg conditions stay in L2 (the roots of tokio and
 //! rustix: 7k and 38k nodes, `valid` included), where lowering is dominated by finding the
 //! atom's variable by name, not by steps. Memory: 12 bytes a node, 16 in the unique table at
@@ -56,7 +56,7 @@
 //! of one key make the same nodes in the same order. A function's diagram can be exponential in
 //! its variables under a bad order (the hidden weighted bit function is under every order);
 //! cfg predicates are short formulas over few atoms and stay linear in their size. Past the
-//! arena's node cap an operation refuses with [`CondError::NodeCap`] (rule 18).
+//! diagram's node cap an operation refuses with [`CondError::NodeCap`] (rule 18).
 //!
 //! # SIMD
 //!
@@ -91,43 +91,4 @@ pub use plant::CondPlant;
 pub use error::{CondError, ImportError, ParseError, SpaceError};
 pub use space::{Atom, Space, SpaceBuilder, VarKey, VarKind};
 
-use blaze_own::{Alloc, AllocFailure, Arena, LinearGuard, cap::CompactVec, replace_linear};
-
-// A later call may supply another live arena. Never grow the old block through
-// that arena's allocator. Copy only on overflow, retaining geometric growth.
-#[inline]
-fn reserve<T: Copy>(column: &mut CompactVec<T>, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>
-{
-    let capacity = column.capacity();
-    let len = column.len();
-    if additional <= capacity - len {
-        return Ok(());
-    }
-    if capacity == 0 {
-        return column.try_reserve(additional, alloc);
-    }
-    let required = len.checked_add(additional).ok_or(AllocFailure::CapacityOverflow {
-        what: "condition column", len, additional,
-    })?;
-    let doubled = capacity.saturating_mul(2).min(blaze_int::idx(u32::MAX));
-    let mut next = LinearGuard::new(
-        CompactVec::<T>::try_with_capacity(required.max(doubled), alloc)?,
-        |v: CompactVec<T>| v.drop_in_bump(),
-    );
-    next.try_extend_from_slice(column.as_slice(), alloc)?;
-    replace_linear(column, LinearGuard::dismiss(next)).drop_in_bump();
-    Ok(())
-}
-
-#[inline]
-fn append<T: Copy>(column: &mut CompactVec<T>, values: &[T], alloc: Alloc<'_>) -> Result<(), AllocFailure>
-{
-    reserve(column, values.len(), alloc)?;
-    column.try_extend_from_slice(values, alloc)
-}
-
-#[inline]
-fn spush<T: Copy>(arena: Arena<'_>, column: &mut CompactVec<T>, value: T) -> Result<(), CondError> {
-    { let alloc = arena.alloc(); append(column, &[value], alloc)? };
-    Ok(())
-}
+extern crate alloc;

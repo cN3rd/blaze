@@ -14,13 +14,11 @@
 
 use core::cmp::Ordering;
 use core::fmt;
-use core::marker::PhantomData;
 
 use blaze_int::{Int, idx};
-use blaze_own::cap::CompactVec;
-use blaze_own::{Alloc, Arena, DropWith, LinearGuard, planted::Planted, replace_linear};
+use alloc::vec::Vec;
+use blaze_own::{Arena, planted::Planted};
 
-use crate::append;
 use crate::bdd::{Cond, PlantedBdd, Var};
 use crate::error::{CondError, SpaceError};
 use crate::plant::CondPlant;
@@ -141,46 +139,31 @@ struct Entry {
 }
 
 /// Builds a [`Space`]: declare the targets, features, implications and switches, then
-/// [`build`](SpaceBuilder::build). It stores no allocator: every declaration that may grow a
-/// table takes the arena first, the one the space will live in.
-pub struct SpaceBuilder<'a> {
-    arena: PhantomData<Arena<'a>>,
-    pool: CompactVec<u8>,
-    entries: CompactVec<Entry>,
+/// [`build`](SpaceBuilder::build). The finished borrowed tables live in the build arena.
+pub struct SpaceBuilder {
+    pool: Vec<u8>,
+    entries: Vec<Entry>,
     /// Each target: its name and its atoms' entries (a range of `target_atoms`).
-    targets: CompactVec<(Span, Span)>,
-    target_atoms: CompactVec<u32>,
-    implications: CompactVec<(u32, u32)>,
+    targets: Vec<(Span, Span)>,
+    target_atoms: Vec<u32>,
+    implications: Vec<(u32, u32)>,
 }
 
-// The builder may be abandoned after any declaration. Its Copy rows belong to
-// the supplying arenas, which reclaim all blocks together on reset.
-impl Drop for SpaceBuilder<'_> {
-    fn drop(&mut self) {
-        replace_linear(&mut self.pool, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.entries, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.targets, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.target_atoms, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.implications, CompactVec::new()).drop_in_bump();
-    }
-}
-
-impl<'a> SpaceBuilder<'a> {
-    pub const fn new() -> SpaceBuilder<'a> {
+impl SpaceBuilder {
+    pub const fn new() -> SpaceBuilder {
         SpaceBuilder {
-            arena: PhantomData,
-            pool: CompactVec::new(),
-            entries: CompactVec::new(),
-            targets: CompactVec::new(),
-            target_atoms: CompactVec::new(),
-            implications: CompactVec::new(),
+            pool: Vec::new(),
+            entries: Vec::new(),
+            targets: Vec::new(),
+            target_atoms: Vec::new(),
+            implications: Vec::new(),
         }
     }
 
-    fn text(&mut self, parts: &[&[u8]], alloc: Alloc<'_>) -> Result<Span, SpaceError> {
+    fn text(&mut self, parts: &[&[u8]]) -> Result<Span, SpaceError> {
         let start = self.pool.len();
         for p in parts {
-            append(&mut self.pool, p, alloc)?;
+            self.pool.extend_from_slice(p);
         }
         let end = self.pool.len();
         let (Ok(start), Ok(end)) = (u32::try_from(start), u32::try_from(end)) else {
@@ -189,53 +172,52 @@ impl<'a> SpaceBuilder<'a> {
         Ok(Span { start, end })
     }
 
-    fn entry(&mut self, parts: NameParts<'_>, kind: VarKind, alloc: Alloc<'_>) -> Result<u32, SpaceError> {
-        let name = self.text(&parts.parts, alloc)?;
+    fn entry(&mut self, parts: NameParts<'_>, kind: VarKind) -> Result<u32, SpaceError> {
+        let name = self.text(&parts.parts)?;
         let at = self.entries.len();
         let Ok(original) = u32::try_from(at) else { return Err(SpaceError::TooManyVars { vars: at }) };
-        append(&mut self.entries, &[Entry { name, kind, original }], alloc)?;
+        self.entries.push(Entry { name, kind, original });
         Ok(original)
     }
 
     /// A target and the atoms it sets (every other target atom is unset under it).
-    pub fn target(&mut self, arena: Arena<'a>, name: &str, atoms: &[Atom<'_>]) -> Result<(), SpaceError> {
-        { let alloc = arena.alloc();
-            let name = self.text(&[name.as_bytes()], alloc)?;
+    pub fn target(&mut self, name: &str, atoms: &[Atom<'_>]) -> Result<(), SpaceError> {
+        {
+            let name = self.text(&[name.as_bytes()])?;
             let start = self.target_atoms.len();
             for &atom in atoms {
-                let e = self.entry(NameParts::atom(atom), VarKind::TargetAtom, alloc)?;
-                append(&mut self.target_atoms, &[e], alloc)?;
+                let e = self.entry(NameParts::atom(atom), VarKind::TargetAtom)?;
+                self.target_atoms.push(e);
             }
             let end = self.target_atoms.len();
             let range = Span { start: start.narrow_or_stop::<u32>(), end: end.narrow_or_stop::<u32>() };
-            append(&mut self.targets, &[(name, range)], alloc)?;
+            self.targets.push((name, range));
         }
         Ok(())
     }
 
     /// A package's feature.
-    pub fn feature(&mut self, arena: Arena<'a>, package: &str, feature: &str) -> Result<(), SpaceError> {
-        { let alloc = arena.alloc(); self.entry(NameParts::feature(package, feature), VarKind::Feature, alloc).map(|_| ()) }
+    pub fn feature(&mut self, package: &str, feature: &str) -> Result<(), SpaceError> {
+        self.entry(NameParts::feature(package, feature), VarKind::Feature).map(|_| ())
     }
 
     /// `a` implies `b` (`[features] a = ["b"]`, or `a = ["dep/b"]` across packages); both are
     /// declared as features.
-    pub fn implies(&mut self, arena: Arena<'a>, a: (&str, &str), b: (&str, &str)) -> Result<(), SpaceError> {
-        { let alloc = arena.alloc();
-            let ea = self.entry(NameParts::feature(a.0, a.1), VarKind::Feature, alloc)?;
-            let eb = self.entry(NameParts::feature(b.0, b.1), VarKind::Feature, alloc)?;
-            append(&mut self.implications, &[(ea, eb)], alloc).map_err(SpaceError::Alloc)
-        }
+    pub fn implies(&mut self, a: (&str, &str), b: (&str, &str)) -> Result<(), SpaceError> {
+        let ea = self.entry(NameParts::feature(a.0, a.1), VarKind::Feature)?;
+        let eb = self.entry(NameParts::feature(b.0, b.1), VarKind::Feature)?;
+        self.implications.push((ea, eb));
+        Ok(())
     }
 
     /// A switch of the build: `test`, `debug_assertions`, a `--cfg name` or `--cfg name="v"`.
-    pub fn switch(&mut self, arena: Arena<'a>, atom: Atom<'_>) -> Result<(), SpaceError> {
-        { let alloc = arena.alloc(); self.entry(NameParts::atom(atom), VarKind::Switch, alloc).map(|_| ()) }
+    pub fn switch(&mut self, atom: Atom<'_>) -> Result<(), SpaceError> {
+        self.entry(NameParts::atom(atom), VarKind::Switch).map(|_| ())
     }
 
     /// The space: the variables sorted by name, one per distinct name, each keyed. Its tables
     /// are finished slices in `arena`; the builder's own scratch stays there unread.
-    pub fn build(self, arena: Arena<'a>) -> Result<Space<'a>, SpaceError> {
+    pub fn build<'a>(self, arena: Arena<'a>) -> Result<Space<'a>, SpaceError> {
         let mut builder = self;
         let pool = builder.pool.as_slice();
         let entries = builder.entries.as_mut_slice();
@@ -327,7 +309,7 @@ impl<'a> SpaceBuilder<'a> {
     }
 }
 
-impl Default for SpaceBuilder<'_> {
+impl Default for SpaceBuilder {
     fn default() -> Self {
         SpaceBuilder::new()
     }
@@ -411,12 +393,11 @@ impl Space<'_> {
     /// The configurations the request allows, in `bdd`: one of its targets (each a full cube
     /// over the target atoms), every implication between features. `TRUE` with no targets and
     /// no implications.
-    pub fn valid_in<'b>(&self, arena: Arena<'b>, bdd: &mut PlantedBdd<'b, impl Planted<CondPlant>>) -> Result<Cond, CondError> {
-        let alloc = arena.alloc();
-        let mut atoms = LinearGuard::new(CompactVec::<u16>::new(), move |v: CompactVec<u16>| v.drop_with(alloc));
+    pub fn valid_in(&self, bdd: &mut PlantedBdd<impl Planted<CondPlant>>) -> Result<Cond, CondError> {
+        let mut atoms = Vec::<u16>::new();
         for (i, v) in self.vars.iter().enumerate() {
             if v.kind == VarKind::TargetAtom {
-                atoms.try_push(i.narrow_or_stop::<u16>(), alloc).map_err(|r| CondError::Alloc(r.why))?;
+                atoms.push(i.narrow_or_stop::<u16>());
             }
         }
         let mut targets = if self.targets.is_empty() { Cond::TRUE } else { Cond::FALSE };
@@ -427,23 +408,23 @@ impl Space<'_> {
             let mut cube = Cond::TRUE;
             for &v in atoms.iter().rev() {
                 cube = if set.binary_search(&v).is_ok() {
-                    bdd.mk(arena, v, Cond::FALSE, cube)?
+                    bdd.mk(v, Cond::FALSE, cube)?
                 } else {
-                    bdd.mk(arena, v, cube, Cond::FALSE)?
+                    bdd.mk(v, cube, Cond::FALSE)?
                 };
             }
-            targets = bdd.or(arena, targets, cube)?;
+            targets = bdd.or(targets, cube)?;
         }
         // Construct suffixes first, sharing their nodes. Joining the target
         // diagram for each implication would rebuild its entire prefix.
         let mut valid = Cond::TRUE;
         for &(a, b) in self.implications.iter().rev() {
-            let a = bdd.var(arena, Var::new(a))?;
-            let b = bdd.var(arena, Var::new(b))?;
-            let imp = bdd.or(arena, a.not(), b)?;
-            valid = bdd.and(arena, valid, imp)?;
+            let a = bdd.var(Var::new(a))?;
+            let b = bdd.var(Var::new(b))?;
+            let imp = bdd.or(a.not(), b)?;
+            valid = bdd.and(valid, imp)?;
         }
-        bdd.and(arena, targets, valid)
+        bdd.and(targets, valid)
     }
 
     /// The target a full witness names: the one whose set atoms are exactly the witness's set
