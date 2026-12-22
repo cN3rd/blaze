@@ -28,6 +28,7 @@
 //! `harness = false` target is given the same words as its own arguments ([`TestArgs::passed`]),
 //! which are in its result's key.
 
+use blaze_own::cap::VecCompat;
 use blaze_cli_core::env::format_usage_text;
 use blaze_own::Alloc;
 use blaze_own::fixed::FixedString;
@@ -379,7 +380,7 @@ pub fn parse<'w, 'a>(words: &'w [&'w str], alloc: Alloc<'a>) -> Result<TestArgs<
                         return Err(TestWordError::MissingValue { flag: "--skip" });
                     }
                     {
-                        skip.push(text, alloc);
+                        skip.push(text);
                     }
                 } else if let Some(text) = value(&mut rest, word, "--format")? {
                     let chosen = match text {

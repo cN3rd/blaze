@@ -9,6 +9,7 @@
 //!   under that checkout-path-free key and hands it to `export_lto::optimize_export_all_par_with_calls`
 //!   (as `ExportLtoOpts::pgo_bytes`).
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_bpg2::{Bpg2Error, Bpg2Profile, BranchEntropyEntry, ValueProfileEntry};
@@ -629,7 +630,7 @@ pub fn merge_jit_call_counts<'a>(
     let bodies = {
         let mut bodies = Scratch::with_capacity(weights.0.len(), alloc);
         for (&sym, &weight) in weights.0.iter() {
-            bodies.push(BodyWeight { body: BodyId(sym), weight }, alloc);
+            bodies.push(BodyWeight { body: BodyId(sym), weight });
         }
         bodies
     };
@@ -819,23 +820,23 @@ fn encode_pgo_record<'a>(
         }
         let mut rows = [(CallContextKey::EMPTY, 0); CONTEXT_SKETCH_CAP];
         let n = sketch.write_bpg3_context_rows(&mut rows);
-        contexts.extend_from_slice(&rows[..n], alloc);
+        contexts.extend_from_slice(&rows[..n]);
     } else {
-        contexts.extend_from_slice(fresh, alloc);
+        contexts.extend_from_slice(fresh);
     }
     if let Some(prior) = prior {
         for (key, weight) in prior.contexts() {
             let decay = weight / PGO_DECAY_DEN + u64::from(weight % PGO_DECAY_DEN != 0);
-            contexts.push((key, weight - decay), alloc);
+            contexts.push((key, weight - decay));
         }
     }
     contexts.sort_unstable_by_key(|&(key, _)| key);
     let mut encoded = Scratch::new(alloc);
-    encoded.extend_from_slice(b"BPG3", alloc);
+    encoded.extend_from_slice(b"BPG3");
     let flat_len = u32::try_from(flat.len()).map_err(|_| PgoRecordError::LimitExceeded)?;
-    encoded.extend_from_slice(&flat_len.to_le_bytes(), alloc);
-    encoded.extend_from_slice(&0u32.to_le_bytes(), alloc);
-    encoded.extend_from_slice(flat, alloc);
+    encoded.extend_from_slice(&flat_len.to_le_bytes());
+    encoded.extend_from_slice(&0u32.to_le_bytes());
+    encoded.extend_from_slice(flat);
     let mut count = 0u32;
     for rows in adjacent_runs(contexts.as_slice(), |a, b| a.0 == b.0) {
         let weight = rows.iter().fold(0u64, |sum, &(_, weight)| sum.saturating_add(weight));
@@ -847,10 +848,10 @@ fn encode_pgo_record<'a>(
             return Err(PgoRecordError::LimitExceeded);
         }
         let key = rows.first().ok_or(PgoRecordError::MalformedEntry)?.0;
-        encoded.extend_from_slice(&key.caller_body_digest.0, alloc);
-        encoded.extend_from_slice(&key.callee_body_digest.0, alloc);
-        encoded.extend_from_slice(&key.type_arg_shape_digest.0, alloc);
-        encoded.extend_from_slice(&weight.to_le_bytes(), alloc);
+        encoded.extend_from_slice(&key.caller_body_digest.0);
+        encoded.extend_from_slice(&key.callee_body_digest.0);
+        encoded.extend_from_slice(&key.type_arg_shape_digest.0);
+        encoded.extend_from_slice(&weight.to_le_bytes());
     }
     encoded[8..12].copy_from_slice(&count.to_le_bytes());
     Ok(encoded)
@@ -1078,7 +1079,7 @@ pub fn merge_bpg1_with_blzpgo<'a>(
         }
         let mut bodies = Scratch::with_capacity(weights.0.len(), alloc);
         for (&sym, &weight) in weights.0.iter() {
-            bodies.push(BodyWeight { body: BodyId(sym), weight }, alloc);
+            bodies.push(BodyWeight { body: BodyId(sym), weight });
         }
         bodies
     };

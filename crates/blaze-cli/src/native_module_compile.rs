@@ -10,6 +10,7 @@
 //! the current command's wave 1 `Script`/`CrateScope` tasks and every subsequent command reuse
 //! them directly.
 
+use blaze_own::cap::VecCompat;
 use core::cell::RefCell;
 use core::fmt::Write as _;
 use std::collections::HashMap;
@@ -2010,9 +2011,9 @@ pub(crate) fn unit_has_dep_build_scripts(
     let alloc = erased.handle();
     {
         let mut visited = crate::guarded::Scratch::with_capacity(graph.units.len(), alloc);
-        visited.resize(graph.units.len(), false, alloc);
+        visited.resize(graph.units.len(), false);
         let mut stack = crate::guarded::Scratch::new(alloc);
-        stack.push(root_unit, alloc);
+        stack.push(root_unit);
         while let Some(uid) = stack.pop() {
             let Some(slot) = visited.get_mut(uid.index()) else {
                 continue;
@@ -2033,7 +2034,7 @@ pub(crate) fn unit_has_dep_build_scripts(
                     .get(dep.unit.index())
                     .map_or(false, |du| matches!(du.kind, UnitKind::Lib | UnitKind::ProcMacro))
                 {
-                    stack.push(dep.unit, alloc);
+                    stack.push(dep.unit);
                 }
             }
         }
@@ -4078,7 +4079,7 @@ impl MacroCatalog {
         let mut budget = Budget(MAX_PROC_MACRO_MACROS_BYTES);
         Self::write(entries, &mut budget)?;
         let bytes = MAX_PROC_MACRO_MACROS_BYTES - budget.0;
-        let text = { blaze_own::cap::String::try_with_capacity(bytes, alloc) }
+        let text = { Ok::<_, blaze_own::AllocFailure>(blaze_own::cap::String::with_capacity(bytes)) }
             .map_err(|why| SelfCompileError::StoreError(std::format!("allocating proc-macro catalog: {why:?}")))?;
         let mut text = crate::guarded::guard(text, alloc);
         Self::write(entries, &mut text)?;
@@ -4166,7 +4167,7 @@ fn scan_host_feature_rows<'a, 'tc>(
     let texts = TcPackTexts { crates: tc_crates, packs: tc_packs, arena };
     let mut features = LibFeatures::new(LibFeaturesOpts { alloc });
     let mut seen = crate::guarded::Scratch::with_capacity(tc_crates.len(), alloc);
-    seen.resize(tc_crates.len(), false, alloc);
+    seen.resize(tc_crates.len(), false);
     let mut rows = crate::guarded::Scratch::new(alloc);
 
     for (needs, role_root) in [(Needs::Core, tc.core()), (Needs::Std, tc.std())] {
@@ -4177,7 +4178,7 @@ fn scan_host_feature_rows<'a, 'tc>(
         };
         let mut stack = crate::guarded::Scratch::new(alloc);
         let mut phase_crates = crate::guarded::Scratch::new(alloc);
-        stack.push(root_idx, alloc);
+        stack.push(root_idx);
         while let Some(at) = stack.pop() {
             let Some(slot) = seen.get_mut(at) else {
                 continue;
@@ -4185,10 +4186,10 @@ fn scan_host_feature_rows<'a, 'tc>(
             if core::mem::replace(slot, true) {
                 continue;
             }
-            phase_crates.push(at, alloc);
+            phase_crates.push(at);
             if let Some(unit) = tc_crates.get(at) {
                 for &(_, dep_idx) in unit.deps {
-                    stack.push(dep_idx, alloc);
+                    stack.push(dep_idx);
                 }
             }
         }
@@ -4203,9 +4204,9 @@ fn scan_host_feature_rows<'a, 'tc>(
                 continue;
             }
             let mut atoms = crate::guarded::Scratch::with_capacity(tc_cfg.len() + unit.features.len(), alloc);
-            atoms.extend_from_slice(tc_cfg, alloc);
+            atoms.extend_from_slice(tc_cfg);
             for &feat in unit.features {
-                atoms.push(("feature", Some(feat)), alloc);
+                atoms.push(("feature", Some(feat)));
             }
             let cfg = blaze_scope::task::Cfg::from_atoms(atoms.as_slice(), alloc);
             if let Err(why) = features.scan(&texts, at, unit.root, &cfg) {
@@ -4221,8 +4222,7 @@ fn scan_host_feature_rows<'a, 'tc>(
             listed.declared.as_slice(),
             listed.mentioned.as_slice(),
             alloc,
-        ),
-        alloc);
+        ));
     }
     Ok(rows)
 }
@@ -4360,8 +4360,7 @@ fn run_dep_build_script<'rows>(
             cfg.push(match v {
                 Some(val) => CfgAtom::pair(k.as_str(), val.as_str(), alloc),
                 None => CfgAtom::flag(k.as_str(), alloc),
-            },
-            alloc);
+            });
         }
         cfg.sort_unstable();
         let mut kept = 0;
@@ -4572,14 +4571,14 @@ fn compile_unit_to_native(
         let mut unit_order = crate::guarded::Scratch::new(alloc);
         let mut unit_to_pos = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), resolve_alloc);
         let mut stack = crate::guarded::Scratch::new(alloc);
-        stack.push(root_unit, alloc);
+        stack.push(root_unit);
         while let Some(uid) = stack.pop() {
             if unit_to_pos.0.contains_key(&uid) {
                 continue;
             }
             let pos = unit_order.len();
             unit_to_pos.0.insert(uid, pos, alloc);
-            unit_order.push(uid, alloc);
+            unit_order.push(uid);
             let Some(u) = graph.units.get(uid.index()) else {
                 continue;
             };
@@ -4597,13 +4596,12 @@ fn compile_unit_to_native(
                         du.crate_name.as_str(),
                         kind_ord,
                         dep.unit,
-                    ),
-                    alloc);
+                    ));
                 }
             }
             child_deps.sort_unstable_by(|a, b| (a.0, a.1, a.2, a.3, a.4).cmp(&(b.0, b.1, b.2, b.3, b.4)));
             for &(_, _, _, _, _, dep_unit) in child_deps.iter().rev() {
-                stack.push(dep_unit, alloc);
+                stack.push(dep_unit);
             }
         }
         (unit_order, unit_to_pos)
@@ -4617,7 +4615,7 @@ fn compile_unit_to_native(
         }
         if graph.units.get(uid.index()).map_or(false, |u| u.kind == UnitKind::ProcMacro) {
             let (pm_key, record, pkg, ver) = ensure_proc_macro_unit(native, dep_probes, uid, depth + 1)?;
-            { let alloc = resolve_alloc; dep_pm_records.push((uid, pm_key, record, pkg, ver), alloc); }
+            { let alloc = resolve_alloc; dep_pm_records.push((uid, pm_key, record, pkg, ver)); }
         }
     }
 
@@ -4796,11 +4794,11 @@ fn compute_native_unit_keys<'a>(
     {
         let n = unit_order.len();
         let mut keys = crate::guarded::Scratch::<Option<CrateItemKey>>::with_capacity(n, alloc);
-        keys.resize(n, None, alloc);
+        keys.resize(n, None);
         let mut shareable = crate::guarded::Scratch::with_capacity(n, alloc);
-        shareable.resize(n, false, alloc);
+        shareable.resize(n, false);
         let mut visited = crate::guarded::Scratch::with_capacity(n, alloc);
-        visited.resize(n, 0u8, alloc);
+        visited.resize(n, 0u8);
         let mut stack = crate::guarded::Scratch::new(alloc);
 
         let tc_cfg_digest = {
@@ -4825,7 +4823,7 @@ fn compute_native_unit_keys<'a>(
             if visited.get(root_pos) == Some(&2) {
                 continue;
             }
-            stack.push((root_pos, false), alloc);
+            stack.push((root_pos, false));
             while let Some((pos, expanded)) = stack.pop() {
                 let uid = *unit_order.get(pos).ok_or_else(|| std::format!("missing native unit at position {pos}"))?;
                 let u = graph.units.get(uid.index()).ok_or_else(|| std::format!("missing native unit {}", uid.0))?;
@@ -4833,15 +4831,15 @@ fn compute_native_unit_keys<'a>(
                     let pkg = lock.packages.get(u.package.index());
                     let is_member = members.iter().any(|(id, _, _)| *id == u.package);
                     let mut key_buf = crate::guarded::Scratch::new(alloc);
-                    key_buf.extend_from_slice(host_triple.as_bytes(), alloc);
-                    key_buf.push(0, alloc);
-                    key_buf.extend_from_slice(&tc_cfg_digest.0, alloc);
-                    key_buf.extend_from_slice(u.name.as_str().as_bytes(), alloc);
-                    key_buf.push(0, alloc);
-                    key_buf.extend_from_slice(u.version.as_str().as_bytes(), alloc);
-                    key_buf.push(0, alloc);
-                    key_buf.extend_from_slice(u.crate_name.as_str().as_bytes(), alloc);
-                    key_buf.push(0, alloc);
+                    key_buf.extend_from_slice(host_triple.as_bytes());
+                    key_buf.push(0);
+                    key_buf.extend_from_slice(&tc_cfg_digest.0);
+                    key_buf.extend_from_slice(u.name.as_str().as_bytes());
+                    key_buf.push(0);
+                    key_buf.extend_from_slice(u.version.as_str().as_bytes());
+                    key_buf.push(0);
+                    key_buf.extend_from_slice(u.crate_name.as_str().as_bytes());
+                    key_buf.push(0);
                     let kind_byte: u8 = match u.kind {
                         UnitKind::Lib => 1,
                         UnitKind::ProcMacro => 2,
@@ -4852,21 +4850,21 @@ fn compute_native_unit_keys<'a>(
                         UnitKind::Bench(_) => 7,
                         UnitKind::IntegrationTest(_) => 8,
                     };
-                    key_buf.push(kind_byte, alloc);
-                    key_buf.extend_from_slice(&FileEdition::of_package(u.edition).native_bytes(), alloc);
-                    key_buf.push(u8::from(u.build_script.is_some()), alloc);
-                    key_buf.extend_from_slice(u.root.as_str().as_bytes(), alloc);
-                    key_buf.push(0, alloc);
+                    key_buf.push(kind_byte);
+                    key_buf.extend_from_slice(&FileEdition::of_package(u.edition).native_bytes());
+                    key_buf.push(u8::from(u.build_script.is_some()));
+                    key_buf.extend_from_slice(u.root.as_str().as_bytes());
+                    key_buf.push(0);
                     if let Some(meta) = graph.meta_of(u.package) {
-                        key_buf.push(1, alloc);
+                        key_buf.push(1);
                         for (mk, mv) in meta.vars().pairs() {
-                            key_buf.extend_from_slice(mk.as_bytes(), alloc);
-                            key_buf.push(0, alloc);
-                            key_buf.extend_from_slice(mv.as_bytes(), alloc);
-                            key_buf.push(0, alloc);
+                            key_buf.extend_from_slice(mk.as_bytes());
+                            key_buf.push(0);
+                            key_buf.extend_from_slice(mv.as_bytes());
+                            key_buf.push(0);
                         }
                     } else {
-                        key_buf.push(0, alloc);
+                        key_buf.push(0);
                     }
                     let registry_sha256 = pkg.and_then(|p| {
                         if p.source.is_crates_io() {
@@ -4879,27 +4877,27 @@ fn compute_native_unit_keys<'a>(
                         }
                     });
                     if let Some(hex) = registry_sha256 {
-                        key_buf.push(1, alloc);
-                        key_buf.extend_from_slice(hex.as_bytes(), alloc);
-                        key_buf.push(0, alloc);
+                        key_buf.push(1);
+                        key_buf.extend_from_slice(hex.as_bytes());
+                        key_buf.push(0);
                     } else {
-                        key_buf.push(0, alloc);
+                        key_buf.push(0);
                     }
                     let mut sorted_feats = crate::guarded::Scratch::with_capacity(u.features.len(), alloc);
                     for f in u.features.iter() {
-                        sorted_feats.push(f.as_str(), alloc);
+                        sorted_feats.push(f.as_str());
                     }
                     sorted_feats.sort_unstable();
                     crate::guarded::dedup_sorted(&mut sorted_feats);
                     for &f in sorted_feats.iter() {
-                        key_buf.push(0, alloc);
-                        key_buf.extend_from_slice(f.as_bytes(), alloc);
+                        key_buf.push(0);
+                        key_buf.extend_from_slice(f.as_bytes());
                     }
                     if let Some(&script_bytes) = dep_script_bytes.get(&uid) {
-                        key_buf.push(1, alloc);
-                        key_buf.extend_from_slice(&blaze_blake3::hash(script_bytes), alloc);
+                        key_buf.push(1);
+                        key_buf.extend_from_slice(&blaze_blake3::hash(script_bytes));
                     } else {
-                        key_buf.push(0, alloc);
+                        key_buf.push(0);
                     }
                     let mut dep_entries = crate::guarded::Scratch::<(&str, [u8; 32])>::with_capacity(u.deps.len(), alloc);
                     let mut all_deps_shareable = true;
@@ -4910,15 +4908,15 @@ fn compute_native_unit_keys<'a>(
                             })?;
                             all_deps_shareable &= *shareable.get(dep_pos)
                                 .ok_or_else(|| static_compile_err("missing native dependency sharing flag"))?;
-                            dep_entries.push((dep.name.as_str(), dep_key.0.0), alloc);
+                            dep_entries.push((dep.name.as_str(), dep_key.0.0));
                         }
                     }
                     dep_entries.sort_unstable();
                     for &(dep_name, dep_id) in dep_entries.iter() {
-                        key_buf.push(0xfe, alloc);
-                        key_buf.extend_from_slice(dep_name.as_bytes(), alloc);
-                        key_buf.push(0, alloc);
-                        key_buf.extend_from_slice(&dep_id, alloc);
+                        key_buf.push(0xfe);
+                        key_buf.extend_from_slice(dep_name.as_bytes());
+                        key_buf.push(0);
+                        key_buf.extend_from_slice(&dep_id);
                     }
                     let is_shareable_dep = pos > 0
                         && u.kind == UnitKind::Lib
@@ -4936,11 +4934,11 @@ fn compute_native_unit_keys<'a>(
                     continue;
                 }
                 *visit = 1;
-                stack.push((pos, true), alloc);
+                stack.push((pos, true));
                 for dep in u.deps.iter() {
                     let Some(&dep_pos) = unit_to_pos.get(&dep.unit) else { continue };
                     if visited.get(dep_pos) == Some(&0) {
-                        stack.push((dep_pos, false), alloc);
+                        stack.push((dep_pos, false));
                     }
                 }
             }
@@ -4948,7 +4946,7 @@ fn compute_native_unit_keys<'a>(
 
         let mut out = crate::guarded::Scratch::with_capacity(n, alloc);
         for (pos, &key) in keys.iter().enumerate() {
-            out.push(key.ok_or_else(|| std::format!("missing native crate key at position {pos}"))?, alloc);
+            out.push(key.ok_or_else(|| std::format!("missing native crate key at position {pos}"))?);
         }
         Ok((out, shareable))
     }
@@ -5120,9 +5118,9 @@ fn compile_unit_in<'a, 'tc: 'a>(
     let base_cfg = {
         let mut cfg = crate::guarded::Scratch::with_capacity(tc_cfg_owned.len() + 2, alloc);
         for (n, v) in &tc_cfg_owned {
-            cfg.push((&*bump.alloc_str(n), v.as_deref().map(|s| &*bump.alloc_str(s))), alloc);
+            cfg.push((&*bump.alloc_str(n), v.as_deref().map(|s| &*bump.alloc_str(s))));
         }
-        cfg.push(("debug_assertions", None), alloc);
+        cfg.push(("debug_assertions", None));
         cfg
     };
 
@@ -5262,7 +5260,7 @@ fn compile_unit_in<'a, 'tc: 'a>(
             cfg: cfg.into_bump_slice(),
             script: script_ref,
         };
-        crates.push(input, alloc);
+        crates.push(input);
         origins.push(origin);
         env_facts.push(Some(facts));
         editions.push(unit_edition);
@@ -5300,7 +5298,7 @@ fn compile_unit_in<'a, 'tc: 'a>(
             cfg: shim_cfg.into_bump_slice(),
             script: None,
         };
-        crates.push(input, alloc);
+        crates.push(input);
         origins.push(CrateOrigin::Virtual { root: shim_root, text: NATIVE_PROC_MACRO_SHIM });
         env_facts.push(Some(toolchain_env_facts("blaze_native_pm_shim", "/virtual/shim/")));
         editions.push(Edition::E2024);
@@ -5325,7 +5323,7 @@ fn compile_unit_in<'a, 'tc: 'a>(
             cfg: u.cfg,
             script: None,
         };
-        crates.push(input, alloc);
+        crates.push(input);
         let view = *tc_packs.get(tc_idx).ok_or_else(|| static_compile_err("missing native toolchain pack"))?;
         origins.push(CrateOrigin::Toolchain { view, prefix: u.shown_from });
         env_facts.push(Some(toolchain_env_facts(u.name, u.shown_from)));
@@ -5400,7 +5398,7 @@ fn compile_unit_in<'a, 'tc: 'a>(
         let tc_keys = { let alloc = scope_alloc;
             let mut ks = crate::guarded::Scratch::with_capacity(tc_crates.len(), alloc);
             for c in tc_crates {
-                ks.push(c.key, alloc);
+                ks.push(c.key);
             }
             ks
         };
@@ -5807,7 +5805,7 @@ fn compile_unit_in<'a, 'tc: 'a>(
             for dep in u.deps.iter() {
                 let Some(&dep_pos) = unit_to_pos.get(&dep.unit) else { continue };
                 if shareable_deps.get(dep_pos) == Some(&true) {
-                    shareable_dep_edges.push((pos, dep_pos), alloc);
+                    shareable_dep_edges.push((pos, dep_pos));
                 }
             }
         }
@@ -5857,15 +5855,15 @@ fn native_module_link_order<'a>(
     {
         let n = unit_order.len();
         let mut seen = crate::guarded::Scratch::with_capacity(n, alloc);
-        seen.resize(n, false, alloc);
+        seen.resize(n, false);
         let mut order = crate::guarded::Scratch::with_capacity(n, alloc);
         let mut stack = crate::guarded::Scratch::with_capacity(n.saturating_mul(2), alloc);
         if n > 0 {
-            stack.push((0, false), alloc);
+            stack.push((0, false));
         }
         while let Some((pos, finished)) = stack.pop() {
             if finished {
-                order.push(pos, alloc);
+                order.push(pos);
                 continue;
             }
             if seen.get(pos).copied().unwrap_or(true) {
@@ -5874,12 +5872,12 @@ fn native_module_link_order<'a>(
             if let Some(slot) = seen.get_mut(pos) {
                 *slot = true;
             }
-            stack.push((pos, true), alloc);
+            stack.push((pos, true));
             if let Some(u) = unit_order.get(pos).and_then(|uid| graph.units.get(uid.index())) {
                 for dep in u.deps.iter() {
                     let Some(&dep_pos) = unit_to_pos.get(&dep.unit) else { continue };
                     if seen.get(dep_pos) == Some(&false) {
-                        stack.push((dep_pos, false), alloc);
+                        stack.push((dep_pos, false));
                     }
                 }
             }
@@ -5982,20 +5980,20 @@ impl<'a> NativeToolchainBodyIds<'a> {
                 let slot = if is_dep {
                     let s = u16::try_from(shareable_keys.len()).unwrap_or(NO_SHAREABLE_SLOT);
                     if s != NO_SHAREABLE_SLOT {
-                        shareable_keys.push(key, alloc);
+                        shareable_keys.push(key);
                     }
                     s
                 } else {
                     NO_SHAREABLE_SLOT
                 };
-                idx_to_slot.push(slot, alloc);
-                crates.push((key.prefix(), key, is_tc || is_dep, is_tc, slot), alloc);
+                idx_to_slot.push(slot);
+                crates.push((key.prefix(), key, is_tc || is_dep, is_tc, slot));
             }
             let num_shareable = shareable_keys.len();
             let reach_words = num_shareable / 64 + usize::from(num_shareable % 64 != 0);
             let mut shareable_reach =
                 crate::guarded::Scratch::with_capacity(num_shareable.saturating_mul(reach_words), alloc);
-            shareable_reach.resize(num_shareable.saturating_mul(reach_words), 0u64, alloc);
+            shareable_reach.resize(num_shareable.saturating_mul(reach_words), 0u64);
             for s in 0..num_shareable {
                 if let Some(word) = shareable_reach.get_mut(s * reach_words + (s / 64)) {
                     *word |= 1u64 << (s % 64);
@@ -6444,7 +6442,7 @@ impl<'s, 'a> WaveCodeStore<'s, 'a> {
         self.publication = if poly.is_some() { Publication::Poly(owner) } else { Publication::Ordinary(owner) };
         { let alloc = self.owner_name.1;
             self.owner_name.0.clear();
-            self.owner_name.0.extend_from_slice(name, alloc);
+            self.owner_name.0.extend_from_slice(name);
         }
     }
 
@@ -7707,7 +7705,7 @@ fn emit_native_from_records<'a, 'p>(
             let init_item = checker_of(init_lib_item);
             walk.root_static::<RunError>(init_item, WALK_MOST)
                 .map_err(|e| SelfCompileError::Failed(std::format!("native module init static root: {e}")))?;
-            rust_inits.push(blaze_export::InitStatic { symbol: static_symbol(init_item), priority }, alloc);
+            rust_inits.push(blaze_export::InitStatic { symbol: static_symbol(init_item), priority });
         }
     }
 
@@ -7773,7 +7771,7 @@ fn emit_native_from_records<'a, 'p>(
     for &dep_key in ids.shareable_keys.iter() {
         let path = native_dep_code_cache_path(store, &ids.producers_digest, mode, keys, toolchain_crates, dep_key);
         overlay.load_shard_from_disk_once(CodeShard::Dep(dep_key), &path)?;
-        dep_shard_paths.push((dep_key, path), alloc);
+        dep_shard_paths.push((dep_key, path));
     }
 
     let total_workers = usize::try_from(cx.workers())
@@ -7841,7 +7839,7 @@ fn emit_native_from_records<'a, 'p>(
     };
     if is_verified_safe {
         for (idx, key) in keys.iter().take(untrusted_count).enumerate() {
-            untrusted_prefixes.push((key.prefix(), idx), alloc);
+            untrusted_prefixes.push((key.prefix(), idx));
         }
         untrusted_prefixes.sort_unstable_by_key(|&(prefix, _)| prefix);
     }
@@ -7916,7 +7914,7 @@ fn emit_native_from_records<'a, 'p>(
 
     let mut functions = { crate::guarded::Scratch::new(alloc) };
     let mut data = { crate::guarded::Scratch::new(alloc) };
-    ({ functions.try_reserve(results.len().saturating_add(2), alloc) })
+    ({ functions.try_reserve(results.len().saturating_add(2)) })
         .map_err(|why| SelfCompileError::StoreError(std::format!("reserving native functions: {why:?}")))?;
     let mut seen_data: Set<Target, FixedState, Alloc<'a>> =
         Set::new(SetOpts { hasher: FixedState, alloc, capacity: Some(results.len() / 4 + 8) });
@@ -7931,7 +7929,7 @@ fn emit_native_from_records<'a, 'p>(
                 NativeAssembledRecord::Materialized(bytes) => read_record(bytes.as_slice())
                     .map_err(|why| compile_err_display(shared_alloc, "materialize code record read back: ", &why))?,
             };
-            functions.push(RecordFunction { symbol: *symbol, record: view, tier: Tier::Fast }, alloc);
+            functions.push(RecordFunction { symbol: *symbol, record: view, tier: Tier::Fast });
         }
         for d in &assembled.datums {
             if seen_data.insert(d.target) {
@@ -7958,7 +7956,7 @@ fn emit_native_from_records<'a, 'p>(
             let copy: &'a [u8] = bump.alloc_slice_copy(bytes.as_slice());
             let rec = statics::entry_record(copy).map_err(|why| std::format!("decode TLS {name} entry: {why}"))?;
             let record = read_record(rec).map_err(|why| std::format!("decode TLS {name} record: {why}"))?;
-            functions.push(RecordFunction { symbol, record, tier: Tier::Fast }, alloc);
+            functions.push(RecordFunction { symbol, record, tier: Tier::Fast });
         }
         Some(TlsRuntime { descriptor: tls_desc_sym, ender: tls_ender_sym })
     } else {
@@ -8460,21 +8458,21 @@ mod tests {
         use blaze_ladder::code_records::statics;
         let mut datum = blaze_code::datum::Datum::new_in(super::DatumPlace::ReadOnly, 3, alloc);
         {
-            datum.bytes.extend_from_slice(&[byte; 8], alloc);
+            datum.bytes.extend_from_slice(&[byte; 8]);
             if let Some(name) = outside {
                 let target = datum.weak_outside(name);
-                datum.words.push(blaze_code::record::Word { at: 0, target, addend: 0 }, alloc);
+                datum.words.push(blaze_code::record::Word { at: 0, target, addend: 0 });
             }
         }
         let mut bytes = OwnVec::new_in(alloc);
         datum.seal().must("seal static datum").encode(&mut bytes);
         {
             let mut out = Scratch::with_capacity(bytes.len() + 28, alloc);
-            out.extend_from_slice(&statics::STATIC_ENTRY_MAGIC, alloc);
-            out.extend_from_slice(&ENTRY_FORM.to_le_bytes(), alloc);
-            out.extend_from_slice(&u32::try_from(bytes.len()).must("datum length").to_le_bytes(), alloc);
-            out.extend_from_slice(bytes.as_slice(), alloc);
-            out.extend_from_slice(&[0; 12], alloc); // no declared instances, statics or vtables
+            out.extend_from_slice(&statics::STATIC_ENTRY_MAGIC);
+            out.extend_from_slice(&ENTRY_FORM.to_le_bytes());
+            out.extend_from_slice(&u32::try_from(bytes.len()).must("datum length").to_le_bytes());
+            out.extend_from_slice(bytes.as_slice());
+            out.extend_from_slice(&[0; 12]); // no declared instances, statics or vtables
             statics::StaticEntryView::read(out.as_slice()).must("static entry");
             out
         }
@@ -8503,8 +8501,8 @@ mod tests {
                 rec.code.extend_from_slice(&inst.to_le_bytes());
             }
             let target = rec.outside(sym);
-            rec.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 }, alloc);
-            rec.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 }, alloc);
+            rec.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
+            rec.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
         }
         let sealed = seal(rec).must("valid outside call record");
         let mut out = OwnVec::new_in(alloc);
@@ -8537,30 +8535,30 @@ mod tests {
         };
         {
             let mut out = Scratch::with_capacity(record_bytes.len() + 40, alloc);
-            out.extend_from_slice(&ENTRY_MAGIC, alloc);
-            out.extend_from_slice(&ENTRY_FORM.to_le_bytes(), alloc);
-            out.extend_from_slice(&16u32.to_le_bytes(), alloc); // insts
+            out.extend_from_slice(&ENTRY_MAGIC);
+            out.extend_from_slice(&ENTRY_FORM.to_le_bytes());
+            out.extend_from_slice(&16u32.to_le_bytes()); // insts
             let rec_len = u32::try_from(record_bytes.len()).must("record fits u32");
-            out.extend_from_slice(&rec_len.to_le_bytes(), alloc);
-            out.extend_from_slice(record_bytes, alloc);
-            out.extend_from_slice(&0u32.to_le_bytes(), alloc); // declared
-            out.extend_from_slice(&0u32.to_le_bytes(), alloc); // statics
-            out.extend_from_slice(&0u32.to_le_bytes(), alloc); // thread_locals
-            out.extend_from_slice(&0u32.to_le_bytes(), alloc); // vtables
+            out.extend_from_slice(&rec_len.to_le_bytes());
+            out.extend_from_slice(record_bytes);
+            out.extend_from_slice(&0u32.to_le_bytes()); // declared
+            out.extend_from_slice(&0u32.to_le_bytes()); // statics
+            out.extend_from_slice(&0u32.to_le_bytes()); // thread_locals
+            out.extend_from_slice(&0u32.to_le_bytes()); // vtables
             let reads_count = u32::try_from(read_items.len()).must("reads fit u32");
-            out.extend_from_slice(&reads_count.to_le_bytes(), alloc);
+            out.extend_from_slice(&reads_count.to_le_bytes());
             // EntryView requires strict byte order, including the little-endian instance item.
             let mut ordered = Scratch::with_capacity(read_items.len(), alloc);
-            ordered.extend_from_slice(read_items, alloc);
+            ordered.extend_from_slice(read_items);
             ordered.sort_unstable_by_key(|item| item.0.to_le_bytes());
             for &item in ordered.iter() {
                 let (_, encoded_name) = encode_bare_instance(item, alloc).must("encode item name");
                 let q_len = u32::try_from(9 + encoded_name.len()).must("question fits u32");
-                out.extend_from_slice(&q_len.to_le_bytes(), alloc);
-                out.push(kind_byte, alloc);
-                out.extend_from_slice(&[0u8; 8], alloc);
-                out.extend_from_slice(encoded_name.as_slice(), alloc);
-                out.extend_from_slice(&[0x55u8; 32], alloc); // answer digest
+                out.extend_from_slice(&q_len.to_le_bytes());
+                out.push(kind_byte);
+                out.extend_from_slice(&[0u8; 8]);
+                out.extend_from_slice(encoded_name.as_slice());
+                out.extend_from_slice(&[0x55u8; 32]); // answer digest
             }
             EntryView::read(out.as_slice()).must("wrapped entry decodes cleanly");
             out
@@ -9551,23 +9549,21 @@ mod tests {
             for inst in [0xD503_201Fu32, 0xD503_201F, 0xD503_201F, 0xD65F_03C0] {
                 rec.code.extend_from_slice(&inst.to_le_bytes());
             }
-            rec.relro.extend_from_slice(&[0u8; 8], alloc);
+            rec.relro.extend_from_slice(&[0u8; 8]);
             rec.position_slots.push(PositionRow {
                 part: PositionPart::Relro,
                 at: 0,
                 field: PositionField::Line,
                 item: item.0,
                 site,
-            },
-            alloc);
+            });
             rec.position_slots.push(PositionRow {
                 part: PositionPart::Relro,
                 at: 4,
                 field: PositionField::Col,
                 item: item.0,
                 site,
-            },
-            alloc);
+            });
             let sealed = seal(rec).must("seal position-bearing record");
             let mut rec_bytes = OwnVec::new_in(alloc);
             encode_record(&sealed, &mut rec_bytes);
@@ -9606,8 +9602,8 @@ mod tests {
                 let site = u32::try_from((row % unique_keys) * 3 + 5).must("site fits u32");
                 (make_pos_entry(item, site), RowKind::Instance, true)
             };
-            backing.push(entry, alloc);
-            metas.push((sym, item, kind, has_positions), alloc);
+            backing.push(entry);
+            metas.push((sym, item, kind, has_positions));
         }
 
         let mut inputs: OwnVec<NativeAssembleInput<'_, '_>, Alloc<'_>> =

@@ -163,7 +163,7 @@ impl Groups {
         let slot = self.by.entry(name, alloc).or_insert_with(|| (0, Covariant::new(Vec::new(), alloc)));
         slot.0 += 1;
         if slot.1.len() < EXAMPLES {
-            slot.1.push(example(), alloc);
+            slot.1.push(example());
         }
     }
 
@@ -175,7 +175,7 @@ impl Groups {
     fn print(&self, title: &str, out: &mut Text, alloc: Alloc<'_>) {
         let mut sorted = Covariant::new(Vec::new(), alloc);
         for (name, (n, ex)) in self.by.iter() {
-            sorted.push((name.as_str(), *n, ex.as_slice()), alloc);
+            sorted.push((name.as_str(), *n, ex.as_slice()));
         }
         sorted.sort_unstable_by(|x, y| y.1.cmp(&x.1).then_with(|| x.0.cmp(y.0)));
         format_into!(out, "{title} ({}), largest first:\n", sorted.len());
@@ -192,11 +192,11 @@ impl Groups {
 /// line; `?` when the range is not in the text.
 fn snippet(text: &str, lo: u32, hi: u32, out: &mut Text, alloc: Alloc<'_>) {
     let Some(s) = text.get(must_ok(usize::try_from(lo), "source offset")..must_ok(usize::try_from(hi), "source offset").min(text.len())) else {
-        out.push('?', alloc);
+        out.push('?');
         return;
     };
     for c in s.chars().take(SNIPPET) {
-        out.push(if c == '\n' { ' ' } else { c }, alloc);
+        out.push(if c == '\n' { ' ' } else { c });
     }
 }
 
@@ -204,10 +204,10 @@ fn snippet(text: &str, lo: u32, hi: u32, out: &mut Text, alloc: Alloc<'_>) {
 fn clipped(words: &str, most: usize, out: &mut Text, alloc: Alloc<'_>) {
     for (i, c) in words.chars().enumerate() {
         if i == most {
-            out.push_str(" ..", alloc);
+            out.push_str(" ..");
             return;
         }
-        out.push(if c == '\n' { ' ' } else { c }, alloc);
+        out.push(if c == '\n' { ' ' } else { c });
     }
 }
 
@@ -277,7 +277,7 @@ fn list<'n>(names: &'n Names<'n>, world: &ProjectWorld<'n>, krate: usize, alloc:
     let mut items = Covariant::new(Vec::new(), alloc);
     for (k, _, _) in names.items(krate) {
         if let Some(d) = resolver.detail(k) {
-            items.push((k, d), alloc);
+            items.push((k, d));
         }
     }
     items.sort_unstable_by(|x, y| x.0.cmp(&y.0));
@@ -285,7 +285,7 @@ fn list<'n>(names: &'n Names<'n>, world: &ProjectWorld<'n>, krate: usize, alloc:
     for (k, d) in items.iter() {
         if matches!(d, ItemDetail::Impl | ItemDetail::Trait) {
             for m in names.members(*k).unwrap_or(&[]) {
-                members.push(m.key, alloc);
+                members.push(m.key);
             }
         }
     }
@@ -297,7 +297,7 @@ fn list<'n>(names: &'n Names<'n>, world: &ProjectWorld<'n>, krate: usize, alloc:
             ItemDetail::Fn { .. } if members.binary_search(&k).is_err() => {
                 if !it.text.trim_end().ends_with(';') {
                     let module = names.krate(krate).path_of(it.module).unwrap_or("?");
-                    entries.push(Entry { body: BodyRef::Free(k), path: format_covariant(alloc, format_args!("{module}::{}", it.name.unwrap_or("?"))), text: it.text }, alloc);
+                    entries.push(Entry { body: BodyRef::Free(k), path: format_covariant(alloc, format_args!("{module}::{}", it.name.unwrap_or("?"))), text: it.text });
                 }
             }
             ItemDetail::Impl | ItemDetail::Trait => {
@@ -310,7 +310,7 @@ fn list<'n>(names: &'n Names<'n>, world: &ProjectWorld<'n>, krate: usize, alloc:
                 for m in names.members(k).unwrap_or(&[]) {
                     let (ItemDetail::Fn { .. }, Some(name)) = (m.detail, m.name) else { continue };
                     let body = BodyRef::Member { container: k, is_trait, kind: MemberKind::Fn, name };
-                    entries.push(Entry { body, path: format_covariant(alloc, format_args!("<{head}>::{name}")), text: m.text }, alloc);
+                    entries.push(Entry { body, path: format_covariant(alloc, format_args!("<{head}>::{name}")), text: m.text });
                 }
             }
             ItemDetail::Fn { .. }
@@ -371,16 +371,16 @@ impl Tally {
                 let mut x = e.path.clone();
                 match (&types.refused, types.diagnostics.first(), types.gaps.first()) {
                     (Some(r), _, _) => {
-                        x.push_str(": ", alloc);
+                        x.push_str(": ");
                         clipped(format_covariant(alloc, format_args!("{r:?}")).as_str(), DETAIL, &mut x, alloc);
                     }
                     (None, Some(d), _) => {
                         format_into!(&mut x, " at {}..{}: {} `", d.start, d.end, d.code);
                         snippet(e.text, d.start, d.end, &mut x, alloc);
-                        x.push('`', alloc);
+                        x.push('`');
                     }
                     (None, None, Some(g)) => {
-                        x.push_str(": ", alloc);
+                        x.push_str(": ");
                         clipped(format_covariant(alloc, format_args!("{g:?}")).as_str(), DETAIL, &mut x, alloc);
                     }
                     (None, None, None) => {}
@@ -392,7 +392,7 @@ impl Tally {
         }
         let borrows_part = spent.ns[blaze_ladder::front2::tables::cost::Part::Borrows.index()];
         self.borrows_ns += borrows_part;
-        self.slowest.push((took, borrows_part, at), alloc);
+        self.slowest.push((took, borrows_part, at));
         match &borrows.refused {
             Some(r) => self.refused.file(form_name(r, alloc), || {
                 let mut x = e.path.clone();
@@ -400,14 +400,14 @@ impl Tally {
                     Some((s, end)) => {
                         format_into!(&mut x, " at {s}..{end}: `");
                         snippet(e.text, s, end, &mut x, alloc);
-                        x.push('`', alloc);
+                        x.push('`');
                     }
-                    None => x.push_str(" at -", alloc),
+                    None => x.push_str(" at -"),
                 }
                 if let Some((s, end)) = borrows.within {
                     format_into!(&mut x, " in the closure or async block at {s}..{end}");
                 }
-                x.push_str("; ", alloc);
+                x.push_str("; ");
                 clipped(format_covariant(alloc, format_args!("{r:?}")).as_str(), DETAIL, &mut x, alloc);
                 x
             },
@@ -427,7 +427,7 @@ impl Tally {
             let mut x = format_covariant(alloc, format_args!("{}: {} {}..{} `", e.path, d.code, d.start, d.end));
             snippet(e.text, d.start, d.end, &mut x, alloc);
             format_into!(&mut x, "`: {}", d.text);
-            self.findings.push(x, alloc);
+            self.findings.push(x);
         }
     }
 }
@@ -480,7 +480,7 @@ pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, kra
                     // A panic is no verdict: the body counts as refused (never as whole), named.
                     t.checked += 1;
                     t.spent.add(&spent);
-                    t.panics.push(at, alloc);
+                    t.panics.push(at);
                     t.refused.file(format_covariant(alloc, format_args!("Panic (the engine's check panicked)")), || e.path.clone(), alloc);
                 }
             }
@@ -512,7 +512,7 @@ pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, kra
         t.panics.len(),
         start.elapsed()
     );
-    out.push_str("path: the engine's own, `ProjectWorld::check_borrows` (front2/borrows.rs): types, facts from the heads, the body's flow and each closure's and async block's flow; no body sources set (a body's `env!`, include and proc macro calls are refused by name)\n", alloc);
+    out.push_str("path: the engine's own, `ProjectWorld::check_borrows` (front2/borrows.rs): types, facts from the heads, the body's flow and each closure's and async block's flow; no body sources set (a body's `env!`, include and proc macro calls are refused by name)\n");
     let per = |ns: u64, n: usize| Duration::from_nanos(if n == 0 { 0 } else { ns / must_ok(u64::try_from(n), "body count") });
     format_into!(&mut out, "time per body checked ({} bodies, the cost meter's parts):", t.checked);
     let mut parts_ns = 0u64;
@@ -534,12 +534,12 @@ pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, kra
         format_into!(&mut out, "  {f}\n");
     }
     t.slowest.sort_unstable_by(|x, y| y.0.cmp(&x.0).then_with(|| x.2.cmp(&y.2)));
-    out.push_str("slowest clean bodies (types + borrows; the borrows part beside):\n", alloc);
+    out.push_str("slowest clean bodies (types + borrows; the borrows part beside):\n");
     for &(took, borrows_ns, at) in t.slowest.iter().take(SLOWEST) {
         format_into!(&mut out, "  {took:?} (borrows {:?}) {}\n", Duration::from_nanos(borrows_ns), entries[at].path);
     }
     if !t.panics.is_empty() {
-        out.push_str("panicked bodies:\n", alloc);
+        out.push_str("panicked bodies:\n");
         for &at in t.panics.iter() {
             format_into!(&mut out, "  {}\n", entries[at].path);
         }

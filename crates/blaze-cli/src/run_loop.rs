@@ -803,7 +803,7 @@ mod tests {
                 match peer.end().read_some(&mut buf, Deadline::PASSED, &self.clock) {
                     Ok(channel::Read::Bytes(n)) if n > 0 => {
                         let alloc = self.alloc;
-                        self.peer_got.extend_from_slice(&buf[..n], alloc);
+                        self.peer_got.extend_from_slice(&buf[..n]);
                         if !drain_all {
                             break;
                         }
@@ -919,7 +919,7 @@ mod tests {
                 let id = batch * 64 + j + 100;
                 let mut sym = [0u8; 32];
                 sym[..4].copy_from_slice(&id.to_le_bytes());
-                pairs.push(Declared { symbol: Symbol(sym), slot: Slot(id) }, alloc);
+                pairs.push(Declared { symbol: Symbol(sym), slot: Slot(id) });
             }
             Down::Declare { pairs: List::of(&pairs) }.encode(u64::from(batch) + 1, &mut ahead).expect("encode ahead");
         }

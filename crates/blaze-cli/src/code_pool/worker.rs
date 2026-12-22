@@ -20,6 +20,7 @@
 //!   [`SuiteFront`] sharing, refusal enrichment, adaptive frame resets, and warm-frame panic
 //!   retry.
 
+use blaze_own::cap::VecCompat;
 #[path = "tile_worker.rs"]
 mod tile_worker;
 
@@ -839,7 +840,7 @@ impl HitProgramAirLane {
             };
             match self.drained.compare_exchange(cur, cur + 1, Ordering::AcqRel, Ordering::Acquire) {
                 Ok(_) => {
-                    out.push(key, alloc);
+                    out.push(key);
                     cur += 1;
                 }
                 Err(actual) => {
@@ -1523,7 +1524,7 @@ fn run_walk_worker_epoch<'w, S: WorkerSource>(
                     })?;
                     if let Some(handoff) = handed_off {
                         { let alloc = scratch.get().1;
-                            scratch.extend_from_slice(&handoff.entry, alloc);
+                            scratch.extend_from_slice(&handoff.entry);
                         }
                         lir_bytes = handoff.lir.map(|lir| {
                             let mut bytes = Vec::with_capacity_in(lir.len(), shared);
@@ -2324,7 +2325,7 @@ impl<M> SuiteMakersCache<M> {
                     self.evicted = true;
                 }
                 { let alloc = self.kept.1;
-                    self.kept.0.push((suite, kind, maker), alloc);
+                    self.kept.0.push((suite, kind, maker));
                 }
                 self.kept.0.len() - 1
             }
@@ -2412,7 +2413,7 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
 
     let mut names_by_suite = { let alloc = tables;
         let mut names = crate::guarded::Scratch::with_capacity(suites.len(), alloc);
-        names.resize(suites.len(), None, alloc);
+        names.resize(suites.len(), None);
         names
     };
     let mut makers: SuiteMakersCache<SuiteWorkerMaker<'w>> =
@@ -2904,7 +2905,7 @@ mod tests {
             let count = (40 << 20) / core::mem::size_of::<u32>();
             { let alloc = erased.handle();
                 let mut words = crate::guarded::Scratch::with_capacity(count, alloc);
-                words.resize(count, 0xA5A5_5A5A_u32, alloc);
+                words.resize(count, 0xA5A5_5A5A_u32);
                 assert_eq!(words[count - 1], 0xA5A5_5A5A);
             }
             assert!(frame.used() >= (40 << 20));
@@ -2972,7 +2973,7 @@ mod tests {
         }
         { log.drain(&mut empty, alloc); }
         assert_eq!(empty.len(), 200);
-        drained.extend_from_slice(&empty, alloc);
+        drained.extend_from_slice(&empty);
         drained.sort_unstable_by_key(|k| k.0.0);
         for i in 0..500u32 {
             assert!(drained.binary_search_by_key(&key_of(i).0.0, |k| k.0.0).is_ok());

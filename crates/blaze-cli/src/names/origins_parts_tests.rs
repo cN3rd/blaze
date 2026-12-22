@@ -41,11 +41,11 @@ fn a_store_loads_origins_are_two_parts_and_no_copy() {
             Ok(records) => records,
             Err(e) => panic!("crate '{}': {e}", c.name),
         };
-        read.push(records, alloc);
+        read.push(records);
     }
     let packages = {
         let mut packages = Scratch::with_capacity(read.len(), alloc);
-        packages.resize(read.len(), "/", alloc);
+        packages.resize(read.len(), "/");
         packages
     };
     let counting = Erased::new(Counting::new(&frame));

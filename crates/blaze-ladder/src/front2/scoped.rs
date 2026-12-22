@@ -476,9 +476,9 @@ mod tests {
 
     fn expansion_text<'a>(parts: &[&str], alloc: Alloc<'a>) -> Guarded<'a, String> {
         {
-            let mut text = guard(String::with_capacity(parts.iter().map(|part| part.len()).sum(), alloc), alloc);
+            let mut text = guard(String::with_capacity(parts.iter().map(|part| part.len()).sum()), alloc);
             for part in parts {
-                text.0.push_str(part, alloc);
+                text.0.push_str(part);
             }
             text
         }

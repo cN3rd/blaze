@@ -9,6 +9,7 @@
 //! A crate's record is a function of its job: the same bytes whichever worker or order made it
 //! (rule 25).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::{AllocError, Allocator, Layout};
 use core::cell::RefCell;
 use core::ptr::NonNull;
@@ -645,7 +646,7 @@ impl Par for FilePar<'_> {
                     let scope = self.cx.scope();
                     scope.narrow_workers(self.workers, bstd::task::Class::Foreground);
                     let helpers = par_workers.saturating_sub(1).min(miss_count.saturating_sub(1));
-                    let mut jobs = { blaze_own::cap::Vec::with_capacity(helpers, alloc) };
+                    let mut jobs = { blaze_own::cap::Vec::with_capacity(helpers) };
                     for _ in 0..helpers {
                         let job = scope.may_overlap("names: outline module file", 64 << 10, move |_| {
                             let mut local: std::vec::Vec<(usize, blaze_scope::resolve::SharedOutline<'static>), blaze_own::SharedAlloc<'static>> =
@@ -660,7 +661,7 @@ impl Par for FilePar<'_> {
                             }
                             Ok::<_, core::convert::Infallible>(local)
                         });
-                        jobs.push(job, alloc);
+                        jobs.push(job);
                     }
                     let mut miss_slots = blaze_scope::GuardedVec::from_iter_in(
                         (0..miss_count).map(|_| None), heap.local(),
@@ -736,7 +737,7 @@ impl Par for FilePar<'_> {
         let scope = self.cx.scope();
         scope.narrow_workers(self.workers, bstd::task::Class::Foreground);
         let helpers = par_workers.saturating_sub(1).min(n.saturating_sub(1));
-        let mut jobs = { blaze_own::cap::Vec::with_capacity(helpers, alloc) };
+        let mut jobs = { blaze_own::cap::Vec::with_capacity(helpers) };
         for _ in 0..helpers {
             let job = scope.may_overlap("names: outline module file", 64 << 10, move |_| {
                 let mut local: std::vec::Vec<(usize, blaze_scope::resolve::SharedOutline<'static>), blaze_own::SharedAlloc<'static>> =
@@ -752,7 +753,7 @@ impl Par for FilePar<'_> {
                 }
                 Ok::<_, core::convert::Infallible>(local)
             });
-            jobs.push(job, alloc);
+            jobs.push(job);
         }
         // Caller participates immediately via atomic index stealing (zero per-file spawn wait).
         let mut slots = blaze_scope::GuardedVec::from_iter_in((0..n).map(|_| None), heap.local());

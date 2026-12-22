@@ -1796,7 +1796,7 @@ pub extern \"C\" fn main() -> i32 {
         let mut fn_items = Covariant::new(CapVec::new(), alloc);
         (&names).each_item(0, &mut |item, _| {
             if (&names).kind_of_item(item) == Some(blaze_surface::ItemKind::Function) {
-                fn_items.push(item, alloc);
+                fn_items.push(item);
             }
         });
         for &item in &fn_items {
@@ -2280,9 +2280,9 @@ pub extern \"C\" fn main() -> i32 {
     let heap = blaze_own::testing::heap();
     let alloc = heap.alloc();
     let text = {
-        let mut text = Covariant::new(CapString::with_capacity(RECORDS_HEAD.len() + body.len(), alloc), alloc);
-        text.push_str(RECORDS_HEAD, alloc);
-        text.push_str(body, alloc);
+        let mut text = Covariant::new(CapString::with_capacity(RECORDS_HEAD.len() + body.len()), alloc);
+        text.push_str(RECORDS_HEAD);
+        text.push_str(body);
         text
     };
     let files = [SourceFile { path: "src/main.rs", text: text.as_str() }];
@@ -2480,9 +2480,9 @@ fn for_fields_rejects_bad_call_site_and_unbounded_body_at_definition_time() {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let src = {
-            let mut src = Covariant::new(CapString::with_capacity(RECORDS_HEAD.len() + body_src.len(), alloc), alloc);
-            src.push_str(RECORDS_HEAD, alloc);
-            src.push_str(body_src, alloc);
+            let mut src = Covariant::new(CapString::with_capacity(RECORDS_HEAD.len() + body_src.len()), alloc);
+            src.push_str(RECORDS_HEAD);
+            src.push_str(body_src);
             src
         };
         let files = [SourceFile { path: "src/main.rs", text: src.as_str() }];
@@ -2746,7 +2746,7 @@ pub extern \"C\" fn main() -> i32 {
         let mut fn_items = Covariant::new(CapVec::new(), alloc);
         (&names).each_item(0, &mut |item, _| {
             if (&names).kind_of_item(item) == Some(blaze_surface::ItemKind::Function) {
-                fn_items.push(item, alloc);
+                fn_items.push(item);
             }
         });
         for &item in &fn_items {
@@ -3303,9 +3303,9 @@ pub extern "C" fn main() -> i32 {
         (&names).each_item(0, &mut |item, _| {
             let kind = (&names).kind_of_item(item);
             if kind == Some(blaze_surface::ItemKind::Function) {
-                fn_items.push(item, alloc);
+                fn_items.push(item);
             } else if kind == Some(blaze_surface::ItemKind::Impl) {
-                impl_items.push(item, alloc);
+                impl_items.push(item);
             }
         });
         for &item in &fn_items {
@@ -3324,7 +3324,7 @@ pub extern "C" fn main() -> i32 {
             let mut member_names = Covariant::new(CapVec::new(), alloc);
             (&names).each_member(imp, &mut |m| {
                 if let (blaze_surface::ItemKind::Function, Some(n)) = (m.kind, m.name) {
-                    member_names.push(n, alloc);
+                    member_names.push(n);
                 }
             });
             for &mname in &member_names {

@@ -1042,7 +1042,7 @@ fn collect_bzth_and_bztr(store_root: &Path) -> (Scratch<'static, u8>, usize) {
                     let total = 24 + rows * 88 + asks * 40 + reads * 64;
                     if i + total <= bytes.len() {
                         let mut rec = { Scratch::with_capacity(total, alloc) };
-                        rec.extend_from_slice(&bytes[i..i + total], alloc);
+                        rec.extend_from_slice(&bytes[i..i + total]);
                         for r in 0..rows {
                             // Each 88-byte row stores `micros: u64` at offset 72..80.
                             let off = 24 + r * 88 + 72;
@@ -1067,7 +1067,7 @@ fn collect_bzth_and_bztr(store_root: &Path) -> (Scratch<'static, u8>, usize) {
     let mut passes = { Scratch::new(alloc) };
     for row in blaze_run::head::Head::open(head.as_slice()).expect("valid suite head").rows() {
         if let blaze_run::plan::Last::Passed { address } = row.kept.last {
-            passes.push(address, alloc);
+            passes.push(address);
         }
     }
     passes.sort_unstable();

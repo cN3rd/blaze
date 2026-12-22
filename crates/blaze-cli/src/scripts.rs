@@ -42,6 +42,7 @@
 //! facts (`Ask::facts`, DRIVER runner 17); a checkout file read becomes a read when
 //! `key::content_of` exists; `cargo:warning` lines are not printed yet.
 
+use blaze_own::cap::VecCompat;
 use std::alloc::Global;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -415,8 +416,7 @@ pub(crate) fn side_atoms<'a>(cfg: &[(&str, Option<&str>)], alloc: Alloc<'a>) -> 
             atoms.push(match value {
                 Some(value) => CfgAtom::pair(name, value, alloc),
                 None => CfgAtom::flag(name, alloc),
-            },
-            alloc);
+            });
         }
         atoms
     }
@@ -2944,25 +2944,25 @@ fn rebase_read_subject<'a>(prefix: &str, subject: &str, alloc: Alloc<'a>) -> Opt
     if let Some((tag, rel)) = subject.split_once(':') {
         match tag {
             "file" | "stat" | "dir" => {
-                out.0.push_str(tag, alloc);
-                out.0.push(':', alloc);
-                out.0.push_str(prefix, alloc);
+                out.0.push_str(tag);
+                out.0.push(':');
+                out.0.push_str(prefix);
                 if !rel.is_empty() {
-                    out.0.push('/', alloc);
-                    out.0.push_str(rel, alloc);
+                    out.0.push('/');
+                    out.0.push_str(rel);
                 }
                 return Some(out);
             }
             "git" => {
                 if let Some((folder, rest)) = rel.split_once('\n') {
-                    out.0.push_str("git:", alloc);
-                    out.0.push_str(prefix, alloc);
+                    out.0.push_str("git:");
+                    out.0.push_str(prefix);
                     if !folder.is_empty() {
-                        out.0.push('/', alloc);
-                        out.0.push_str(folder, alloc);
+                        out.0.push('/');
+                        out.0.push_str(folder);
                     }
-                    out.0.push('\n', alloc);
-                    out.0.push_str(rest, alloc);
+                    out.0.push('\n');
+                    out.0.push_str(rest);
                     return Some(out);
                 }
             }
@@ -3085,9 +3085,9 @@ pub(crate) fn admit_reads_with_probes<'a>(
             let mut rebased = crate::guarded::Scratch::new(alloc);
             for (subject, digest) in tree_reads {
                 let text = rebase_read_subject(prefix, subject, alloc).unwrap_or_else(|| {
-                    crate::guarded::guard(blaze_own::cap::String::from_str(subject, alloc), alloc)
+                    crate::guarded::guard(str::to_owned(subject), alloc)
                 });
-                rebased.push((text, digest), alloc);
+                rebased.push((text, digest));
             }
             reads::collect_reads(rebased.iter().map(|(s, d)| (s.0.as_str(), *d)), plant, status, cells).map_err(AdmitError::Unkept)
         },
@@ -3213,7 +3213,7 @@ mod shared_command_probes_dst {
 
         let test_alloc = env.heap.alloc();
         let snapshot = |text: &str| { let alloc = test_alloc;
-            crate::guarded::guard(blaze_own::cap::String::from_str(text, alloc), test_alloc)
+            crate::guarded::guard(str::to_owned(text), test_alloc)
         };
         let test_shared = env.heap.shared();
         let open_c = |_cx: &Cx| -> Option<CProbeSetting> {

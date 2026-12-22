@@ -901,7 +901,7 @@ mod tests {
         assert_eq!(name_a.0.as_slice(), name_b.0.as_slice(), "canonical: the bytes are the structure's, not the table's ids");
         assert_eq!(fn_symbol_of_name(&name_a.0), fn_symbol_of_name(&name_b.0));
         // Control: the tree form of the same type.
-        let mut memo = { guard(CapVec::from_elem(None, b.view().len(), alloc), alloc) };
+        let mut memo = { guard(CapVec::from_iter(core::iter::repeat_n(None, b.view().len())), alloc) };
         let tree = tree_nodes(b.view(), t, &mut memo.0, alloc);
         assert_eq!(tree, (1u128 << 41) - 1);
         assert!(tree > u128::from(NAME_MOST_NODES), "control: the tree form is past the cap");
@@ -932,7 +932,7 @@ mod tests {
             name.0.clear();
             let mut items = guard(CapVec::new(), alloc);
             crate::must_ok(encode_instance_into(F, args, g.view(), &mut name.0, alloc), "a name");
-            crate::must_ok(crate::body_ids::each_item(&name.0, |k| items.0.push(k, alloc)), "it lists");
+            crate::must_ok(crate::body_ids::each_item(&name.0, |k| items.0.push(k)), "it lists");
             assert_eq!(nodes_of(&name.0), distinct, "T once, the closure once");
             assert_eq!(items.0.as_slice(), [F, OWNER], "the fn, then the closure's owner, once");
             *symbol = fn_symbol_of_name(&name.0);
@@ -994,10 +994,10 @@ mod tests {
         assert_eq!(decode_instance(&bare.0, &mut fresh, alloc).map(|(k, _)| k), Ok(F));
         // Controls: the last argument's reference past the nodes; a node count past the bytes.
         let last = name.len() - 4;
-        let mut bad = { guard(CapVec::from_slice(&name, alloc), alloc) };
+        let mut bad = { guard(<[_]>::to_vec(&name), alloc) };
         bad.0[last..].copy_from_slice(&u32::MAX.to_le_bytes());
         assert_eq!(decode_instance(&bad.0, &mut fresh, alloc).map(|(k, _)| k), Err(SymbolError::Ref { at: last }));
-        let mut short = { guard(CapVec::from_slice(&name, alloc), alloc) };
+        let mut short = { guard(<[_]>::to_vec(&name), alloc) };
         short.0[20..24].copy_from_slice(&u32::MAX.to_le_bytes());
         assert_eq!(decode_instance(&short.0, &mut fresh, alloc).map(|(k, _)| k), Err(SymbolError::Truncated { at: 20 }));
     }

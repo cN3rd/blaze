@@ -162,16 +162,16 @@ pub(super) fn flush_worker_typed_batches<'a, D: blaze_core::Driver>(
         crate::guarded::guard(Set::with_capacity(batches.len().saturating_mul(8), alloc), alloc)
     };
     for batch in batches.drain(..) {
-        { let alloc = heap.alloc(); dep_typed_program.extend_from_slice(batch.hit_program.as_slice(), alloc); }
-        { let alloc = heap.alloc(); dep_typed_toolchain.extend_from_slice(batch.hit_toolchain.as_slice(), alloc); }
+        { let alloc = heap.alloc(); dep_typed_program.extend_from_slice(batch.hit_program.as_slice()); }
+        { let alloc = heap.alloc(); dep_typed_toolchain.extend_from_slice(batch.hit_toolchain.as_slice()); }
         for put in batch.puts {
             let cas_key = blaze_cas::Key(put.key.0);
             let first_put = { seen_puts.0.insert(put.key.0.0, alloc) };
             if !first_put {
                 match put.class {
-                    blaze_ladder::code_records::CodeClass::Program => { let alloc = heap.alloc(); dep_typed_program.push(cas_key, alloc) },
+                    blaze_ladder::code_records::CodeClass::Program => { let alloc = heap.alloc(); dep_typed_program.push(cas_key) },
                     blaze_ladder::code_records::CodeClass::Toolchain if crate::store::TRUSTED_BUILDER => {
-                        { let alloc = heap.alloc(); dep_typed_toolchain.push(cas_key, alloc); }
+                        { let alloc = heap.alloc(); dep_typed_toolchain.push(cas_key); }
                     }
                     blaze_ladder::code_records::CodeClass::Toolchain => {}
                 }
@@ -180,9 +180,9 @@ pub(super) fn flush_worker_typed_batches<'a, D: blaze_core::Driver>(
             let wrote = crate::engine_body_record::put_dep_typed_if_absent(lent, put.key, put.class, &put.bytes)
                 .map_err(|why| box_err(ExportCliError::KeepStore { class: "dep/toolchain typed body", why }, heap))?;
             match put.class {
-                blaze_ladder::code_records::CodeClass::Program => { let alloc = heap.alloc(); dep_typed_program.push(cas_key, alloc) },
+                blaze_ladder::code_records::CodeClass::Program => { let alloc = heap.alloc(); dep_typed_program.push(cas_key) },
                 blaze_ladder::code_records::CodeClass::Toolchain if wrote || crate::store::TRUSTED_BUILDER => {
-                    { let alloc = heap.alloc(); dep_typed_toolchain.push(cas_key, alloc); }
+                    { let alloc = heap.alloc(); dep_typed_toolchain.push(cas_key); }
                 }
                 blaze_ladder::code_records::CodeClass::Toolchain => {}
             }
@@ -241,9 +241,9 @@ pub(super) fn flush_dep_body_ir_puts<'a, D: blaze_core::Driver>(
             true
         };
         match put.class {
-            blaze_ladder::code_records::CodeClass::Program => { let alloc = heap.alloc(); dep_typed_program.push(put.key, alloc) },
+            blaze_ladder::code_records::CodeClass::Program => { let alloc = heap.alloc(); dep_typed_program.push(put.key) },
             blaze_ladder::code_records::CodeClass::Toolchain if wrote || crate::store::TRUSTED_BUILDER => {
-                { let alloc = heap.alloc(); dep_typed_toolchain.push(put.key, alloc); }
+                { let alloc = heap.alloc(); dep_typed_toolchain.push(put.key); }
             }
             blaze_ladder::code_records::CodeClass::Toolchain => {}
         }
@@ -835,8 +835,8 @@ fn load_one_walk_edge_cache<'a, D: blaze_core::Driver>(
             heap,
         )
     })?;
-    { let alloc = heap.alloc(); dep_typed_program.push(ptr_key, alloc); }
-    { let alloc = heap.alloc(); dep_typed_program.push(rec_key, alloc); }
+    { let alloc = heap.alloc(); dep_typed_program.push(ptr_key); }
+    { let alloc = heap.alloc(); dep_typed_program.push(rec_key); }
     Ok(Some(decoded))
 }
 
@@ -880,8 +880,8 @@ fn save_one_walk_edge_cache<D: blaze_core::Driver>(
         lent.point(tag, &ptr_key, &rec_key)
             .map_err(|why| box_err(ExportCliError::KeepStore { class: "walk edge cache point", why }, heap))?;
     }
-    { let alloc = heap.alloc(); dep_typed_program.push(ptr_key, alloc); }
-    { let alloc = heap.alloc(); dep_typed_program.push(rec_key, alloc); }
+    { let alloc = heap.alloc(); dep_typed_program.push(ptr_key); }
+    { let alloc = heap.alloc(); dep_typed_program.push(rec_key); }
     Ok(())
 }
 
@@ -1271,7 +1271,7 @@ impl blaze_ladder::code_records::CodeStore for VerifiedHitNoopStore {
 #[inline]
 pub(super) fn set_row_lir_key(row_lir_keys: &mut crate::guarded::Scratch<'static, Option<[u8; 32]>>, row: usize, key: [u8; 32], alloc: Alloc<'_>) {
     if row >= row_lir_keys.len() {
-        row_lir_keys.resize(row.saturating_add(1), None, alloc);
+        row_lir_keys.resize(row.saturating_add(1), None);
     }
     if let Some(slot) = row_lir_keys.get_mut(row) {
         *slot = Some(key);
@@ -1365,7 +1365,7 @@ pub(super) fn step_row_serial_with_edges<'a, D: blaze_core::Driver>(
         match verified {
             Ok(Some(handoff)) => {
                 { let alloc = made_buf.get().1;
-                    made_buf.extend_from_slice(&handoff.entry, alloc);
+                    made_buf.extend_from_slice(&handoff.entry);
                 }
                 captured_lir = handoff.lir.map(|lir| {
                     let mut bytes = Vec::with_capacity_in(lir.len(), shared_alloc);

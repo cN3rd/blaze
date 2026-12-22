@@ -105,7 +105,7 @@ fn item_cells_in<'a, A: core::alloc::Allocator + Copy>(
                 }
             };
             let group = member_entry(owner, item.kind(), blaze_scope::task::unraw(entry.name));
-            { let alloc = erased.handle(); groups.push((group, at.0, item.hash, signature), alloc); }
+            { let alloc = erased.handle(); groups.push((group, at.0, item.hash, signature)); }
         }
     }
     if !groups.is_empty() {

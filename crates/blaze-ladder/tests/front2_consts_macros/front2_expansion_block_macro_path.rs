@@ -482,7 +482,7 @@ fn a_path_in_a_block_an_expansion_wrote_reads_that_blocks_extern_crate() {
         for one in reached.iter() {
             let (verdict, borrows) = &one.got;
             let bytes = verdict_bytes(verdict, borrows, Facts::Digest, alloc).must("today's bytes");
-            want.extend_from_slice(&bytes, alloc);
+            want.extend_from_slice(&bytes);
         }
         let got = run(records, *key);
         for said in got.said.iter() {
@@ -539,7 +539,7 @@ fn a_const_an_expansion_declares_in_its_block_names_a_const_argument() {
         for one in reached.iter() {
             let (verdict, borrows) = &one.got;
             let bytes = verdict_bytes(verdict, borrows, Facts::Digest, alloc).must("today's bytes");
-            want.extend_from_slice(&bytes, alloc);
+            want.extend_from_slice(&bytes);
         }
         let got = run(records, *key);
         let said: Vec<String> = got
@@ -589,7 +589,7 @@ fn an_attributed_macro_call_in_an_expansion_files_its_block_modules() {
         for one in reached.iter() {
             let (verdict, borrows) = &one.got;
             let bytes = verdict_bytes(verdict, borrows, Facts::Digest, alloc).must("today's bytes");
-            want.extend_from_slice(&bytes, alloc);
+            want.extend_from_slice(&bytes);
         }
         let got = run(records, *key);
         assert!(got.said.is_empty(), "body {key:x} {body:?} under attributed macro calls was not clean: {:#?}", got.said);

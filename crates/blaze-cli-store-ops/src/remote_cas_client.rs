@@ -11,6 +11,7 @@
 //! - `BLZIBL01` reconciliation hydrates an explicitly supplied catalog delta.
 //! - Keyless GitHub Actions OIDC authenticates organization delta pushes.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cell::RefCell;
 #[cfg(feature = "fetch")]
@@ -666,7 +667,7 @@ fn sync_peer_seed_pack<'id, A: Allocator>(
     };
     let mut peer_keys = { let alloc = erased.handle();
         guard(
-            Vec::try_with_capacity(decoded.items().len(), alloc)
+            Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(decoded.items().len()))
                 .map_err(|_| RemoteCasClientError::AllocFailure)?,
             erased.handle(),
         )
@@ -1490,7 +1491,7 @@ impl RemoteCasClient {
             let mut flat_payloads = { let alloc = erased.handle(); Scratch::new(alloc) };
             let scratch = erased.handle();
             let mut spans = { let alloc = scratch;
-                guard(Vec::try_with_capacity(recs.len(), alloc).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
+                guard(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(recs.len())).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
             };
             for rec in recs {
                 let start = flat_payloads.len();
@@ -1507,7 +1508,7 @@ impl RemoteCasClient {
             let req_wire = {
                 let flat_slice = flat_payloads.as_slice();
                 let mut items = { let alloc = scratch;
-                    guard(Vec::try_with_capacity(spans.0.len(), alloc).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
+                    guard(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(spans.0.len())).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
                 };
                 for &(key, start, end) in spans.0.as_slice() {
                     let payload = flat_slice
@@ -1586,7 +1587,7 @@ fn encode_branch_seed_pack<'id, S: LocalCasRecordSink, A: Allocator, R>(
     let mut flat_payloads = { let alloc = erased.handle(); Scratch::new(alloc) };
     let scratch = erased.handle();
     let mut spans = { let alloc = scratch;
-        guard(Vec::try_with_capacity(cap, alloc).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
+        guard(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(cap)).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
     };
 
     for &key in keys.iter() {
@@ -1616,7 +1617,7 @@ fn encode_branch_seed_pack<'id, S: LocalCasRecordSink, A: Allocator, R>(
 
     let flat_slice = flat_payloads.as_slice();
     let mut items = { let alloc = scratch;
-        guard(Vec::try_with_capacity(spans.0.len(), alloc).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
+        guard(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(spans.0.len())).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
     };
     for &(key, start, end) in spans.0.as_slice() {
         let payload = flat_slice
@@ -1901,10 +1902,10 @@ impl RemoteCasSession {
                     let erased = Erased::new(alloc.alloc());
                     let local_keys = { let alloc = erased.handle();
                         let mut local_keys = Scratch::new(alloc);
-                        local_keys.try_reserve(self.branch_seed_keys.len(), alloc)
+                        local_keys.try_reserve(self.branch_seed_keys.len())
                             .map_err(|_| RemoteCasError::Client(RemoteCasClientError::AllocFailure))?;
                         for &key in self.branch_seed_keys.iter() {
-                            local_keys.push(key, alloc);
+                            local_keys.push(key);
                         }
                         local_keys
                     };
@@ -2377,7 +2378,8 @@ pub fn with_remote_cas_session<R>(
 
 #[cfg(test)]
 mod tests {
-    use super::{
+    use blaze_own::cap::VecCompat;
+use super::{
         BatchItemStatus, BatchRespItem, BootRibbonPrefetch, BootSeedPrefetch, BrandedAlloc,
         CasMode, DEFAULT_OIDC_AUDIENCE, DeltaKeyResolution, DeltaSyncLimits, DropWith, Erased,
         FixedString, FixedVec, LinearGuard, LocalCasRecordSink, MAX_AUTH_HEADER_BYTES,
@@ -3008,7 +3010,7 @@ mod tests {
             // 3. Tampered BLZRIB01 trailer refusal.
             let mut bad_ribbon = { let alloc = erased.handle();
                 LinearGuard::new(
-                    must_ok(Vec::try_from_slice(ribbon_wire.as_slice(), alloc), "copy ribbon"),
+                    must_ok(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(ribbon_wire.as_slice())), "copy ribbon"),
                     |v| v.drop_with(erased.handle()),
                 )
             };

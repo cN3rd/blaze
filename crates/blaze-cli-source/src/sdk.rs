@@ -735,11 +735,11 @@ fn build_record_bytes<'f, M: Machine, P: Planted<SdkPlant>>(
     }
     { let alloc = blaze_own::Alloc::of(frame);
         let mut record = guarded::Scratch::with_capacity(4 + 32 + 2 + answer.len() + after.len(), alloc);
-        record.extend_from_slice(MAGIC, alloc);
-        record.extend_from_slice(&key.0, alloc);
-        record.extend_from_slice(&u16::try_from(answer.len()).unwrap_or(u16::MAX).to_le_bytes(), alloc);
-        record.extend_from_slice(answer.as_bytes(), alloc);
-        record.extend_from_slice(&after, alloc);
+        record.extend_from_slice(MAGIC);
+        record.extend_from_slice(&key.0);
+        record.extend_from_slice(&u16::try_from(answer.len()).unwrap_or(u16::MAX).to_le_bytes());
+        record.extend_from_slice(answer.as_bytes());
+        record.extend_from_slice(&after);
         Ok(record)
     }
 }

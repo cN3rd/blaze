@@ -306,14 +306,14 @@ pub(crate) fn plan_hot_closure<'a>(
 ) -> (Scratch<'a, usize>, HotBundleSummary) {
     let mut visited = {
         let mut visited = Scratch::with_capacity(nodes.len(), alloc);
-        visited.resize(nodes.len(), false, alloc);
+        visited.resize(nodes.len(), false);
         visited
     };
     let mut queue = { Scratch::with_capacity(nodes.len(), alloc) };
     for &root in root_indices {
         if root < nodes.len() && !visited[root] {
             visited[root] = true;
-            queue.push((root, 0u32), alloc);
+            queue.push((root, 0u32));
         }
     }
 
@@ -339,7 +339,7 @@ pub(crate) fn plan_hot_closure<'a>(
             hot_selected,
         );
         match decision {
-            HotRowDecision::AdmitData => { compiled.push(idx, alloc) },
+            HotRowDecision::AdmitData => { compiled.push(idx) },
             HotRowDecision::CompileHot { reason, opt_tier } => {
                 hot_selected += 1;
                 if reason == HotReason::PgoHot {
@@ -349,7 +349,7 @@ pub(crate) fn plan_hot_closure<'a>(
                     OptTier::FastDev => fast_dev_bodies += 1,
                     OptTier::Balanced | OptTier::Release => balanced_bodies += 1,
                 }
-                { compiled.push(idx, alloc); }
+                { compiled.push(idx); }
             }
             HotRowDecision::SkipColdLazy => {
                 cold_skipped += 1;
@@ -359,7 +359,7 @@ pub(crate) fn plan_hot_closure<'a>(
         for &callee in node.callees {
             if callee < nodes.len() && !visited[callee] {
                 visited[callee] = true;
-                queue.push((callee, depth.saturating_add(1)), alloc);
+                queue.push((callee, depth.saturating_add(1)));
             }
         }
     }
@@ -383,7 +383,8 @@ pub(crate) fn plan_hot_closure<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{
+    use blaze_own::cap::VecCompat;
+use super::{
         BodyWeight, BundleScope, FALLBACK_NO_BPG1_NOTICE, HotBundleConfig, HotBundlePolicy,
         HotReason, HotRowDecision, OptTier, PgoSiteTable, PgoStoreError, ReachNode, RowKind,
         Scratch, SiteEntry, effective_weights, plan_hot_closure,

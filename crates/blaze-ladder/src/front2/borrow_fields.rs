@@ -6570,7 +6570,7 @@ mod field_row_tests {
         let mut out = Covariant::new(Vec::new(), alloc);
         field_row(t.view(), ty, &Toy, col, lifetimes, |region| {
             {
-                out.push(region, alloc);
+                out.push(region);
             }
         },
         alloc)?;

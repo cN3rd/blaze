@@ -3917,7 +3917,7 @@ mod read_id_tests {
         let built = crate::must_ok(surface::build_impl_index(krate, &rows, alloc), "build_impl_index");
         let mut row_idx = Covariant::new(CapVec::new(), alloc);
         for (id, r) in (50u8..).zip(&rows) {
-            row_idx.push((r.impl_, r.header, surface::BucketKey::of(r).hash(), item(id)), alloc);
+            row_idx.push((r.impl_, r.header, surface::BucketKey::of(r).hash(), item(id)));
         }
         let raw = framed_with_rows(&built, &row_idx, Global);
 
@@ -4210,9 +4210,9 @@ mod read_id_tests {
         let rows_of = |names: &'static blaze_scope::resolve::Names<'static>| {
             let encoded = crate::must_ok(encode_for(names.crates()[0], false, alloc), "encode impl rows");
             let items = crate::must_ok(ItemsRecord::open(aligned(&encoded, bump), alloc), "open impl rows");
-            let mut rows = { Covariant::new(CapVec::with_capacity(items.impls(), alloc), alloc) };
+            let mut rows = { Covariant::new(CapVec::with_capacity(items.impls()), alloc) };
             for i in 0..items.impls() {
-                rows.push(crate::must_some(crate::must_ok(items.impl_at(i), "read impl"), "impl row"), alloc);
+                rows.push(crate::must_some(crate::must_ok(items.impl_at(i), "read impl"), "impl row"));
             }
             rows
         };
@@ -4253,7 +4253,7 @@ mod read_id_tests {
         let mut changed_mods = Covariant::new(CapVec::new(), alloc);
         for r in rows_v2.iter() {
             if idx_v1.binary_search_by_key(&r.key, |entry| entry.0).is_err() {
-                changed_mods.push(r.module, alloc);
+                changed_mods.push(r.module);
             }
         }
         changed_mods.sort_unstable();

@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use std::path::{Path, PathBuf};
 
 pub(crate) use blaze_cli_store_ops::bin_shelf::{

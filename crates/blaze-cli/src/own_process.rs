@@ -37,6 +37,7 @@
 //! step of the parent's own work keeps its bound (the start, a write of answers, the grace
 //! after a forwarded SIGTERM). The span it runs in says so: [`PROGRAM_SPAN`].
 
+use blaze_own::cap::VecCompat;
 pub(crate) mod cache;
 pub(crate) mod compile;
 
@@ -369,7 +370,7 @@ fn hydrate_fleet_pgo<D: Driver>(
                 return Err("fleet Tier-1 record failed verification");
             }
             previous = Some(ptr.0);
-            records.push((binding, code), alloc);
+            records.push((binding, code));
             rest = tail;
         }
         if !rest.is_empty() {
@@ -1914,7 +1915,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             let symbol_digest = row.symbol.0;
                             let code_key = row.key.0.0;
                             if base_keys.insert(symbol_digest, row).is_none() {
-                                probes.push(CurrentSlotSpec { symbol_digest, code_key, desired_tier: PlacedTier::Sota }, alloc);
+                                probes.push(CurrentSlotSpec { symbol_digest, code_key, desired_tier: PlacedTier::Sota });
                                 if checkpoint.is_some() {
                                     previous.push(PlacedSlotRecord { symbol_digest, code_key, tier: PlacedTier::Fast, sota_scanned: false });
                                 }
@@ -2090,7 +2091,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             }
                         };
                         if let Some((keys, view)) = mapped_image(extent.as_ref(), fresh_head.line.symbol.0, geom, true, None)? {
-                            placed.extend_from_slice(closed_groups.as_slice(), alloc);
+                            placed.extend_from_slice(closed_groups.as_slice());
                             boot_image = attach_image(
                                 &view, &mut boot_build, &mut placed, &mut needs, &mut tier_table, brand_alloc, alloc,
                             )?;
@@ -2149,7 +2150,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                                 named.extend_from_iter(v.named(), alloc);
                                 let mut values = Covariant::new(CapVec::new(), alloc);
                                 for chunk in v.values() {
-                                    values.extend_from_slice(chunk, alloc);
+                                    values.extend_from_slice(chunk);
                                 }
                                 let code = g.code();
                                 combined_owned.push(crate::run_parent::OwnedGroup { data, named, values, code });
@@ -2198,8 +2199,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                                     symbol_digest: symbol.0,
                                     code_key,
                                     desired_tier: if hot { PlacedTier::Sota } else { PlacedTier::Fast },
-                                },
-                                alloc);
+                                });
                                 if let Some(row) = index.and_then(|idx| idx.baseline(symbol.0)) {
                                     previous.push(row);
                                 }
@@ -3206,7 +3206,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         } else {
             let mut call_counts = { Scratch::new(alloc) };
             tier_table.for_each_heat(|sym, calls| {
-                call_counts.push((sym, calls), alloc);
+                call_counts.push((sym, calls));
             });
             match crate::pgo_store::record_jit_pgo_observations(
                 lent,
@@ -3637,7 +3637,7 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'a, 'l, F, D> {
             baseline, selected_deps, roots, alloc,
         ).map_err(ParentError::OptStore)? {
             OptLookup::Hit((ptr, rec, bytes)) => {
-                roots.push((ptr, rec), alloc);
+                roots.push((ptr, rec));
                 Ok(Some(bytes))
             }
             OptLookup::Miss => Ok(None),
@@ -3679,13 +3679,13 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'a, 'l, F, D> {
             if !tiers.opt_bindings.contains_key(&ptr.0) {
                 tiers.bind_opt(alloc, ptr, rec);
             }
-            { let alloc = out.get().1; out.push((ptr, rec), alloc); }
+            { let alloc = out.get().1; out.push((ptr, rec)); }
         }
     }
 
     fn collect_captured_blzlir_keys(&self, out: &mut Covariant<'_, CapVec<CasKey>>) {
         for &key in self.captured_blzlir_keys.borrow().iter() {
-            { let alloc = out.get().1; out.push(key, alloc); }
+            { let alloc = out.get().1; out.push(key); }
         }
     }
 
@@ -3706,10 +3706,10 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'a, 'l, F, D> {
         match self.lent.put(&cas_key, Namespace::LOCAL, tag, lir_bytes) {
             Ok(_) => {
                 let mut keys = self.captured_blzlir_keys.borrow_mut();
-                { let alloc = keys.get().1; keys.push(cas_key, alloc); }
+                { let alloc = keys.get().1; keys.push(cas_key); }
                 let base_ptr = blzlir_base_ptr_key(symbol.0, base_key, self.producer, self.isa, self.machine.features);
                 match self.lent.point(tag, &base_ptr, &cas_key) {
-                    Ok(_) => { let alloc = keys.get().1; keys.push(base_ptr, alloc); },
+                    Ok(_) => { let alloc = keys.get().1; keys.push(base_ptr); },
                     Err(why) => self.defer_error(ParentError::OptStore(why)),
                 }
             }
@@ -4185,7 +4185,7 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
         if (*flags & (SymbolTierFlags::LOADED_NO_TIERUP | SymbolTierFlags::NEWLY_NO_TIERUP)).is_empty() {
             *flags |= SymbolTierFlags::NEWLY_NO_TIERUP;
             if !flags.contains(SymbolTierFlags::HAS_PROMOTED) {
-                { let alloc = *alloc.alloc(); self.changed_rows.push(row, alloc); }
+                { let alloc = *alloc.alloc(); self.changed_rows.push(row); }
             }
         }
     }
@@ -4210,7 +4210,7 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
             inlined_start: self.promoted_inlined.len(),
             inlined_len: inlined_callees.len(),
         };
-        { let alloc = *alloc.alloc(); self.promoted_inlined.extend_from_slice(inlined_callees, alloc); }
+        { let alloc = *alloc.alloc(); self.promoted_inlined.extend_from_slice(inlined_callees); }
         let row = self.ensure_row(alloc, sym);
         if let Some(overlay) = self.overlay.as_mut() {
             overlay.insert(sym);
@@ -4218,11 +4218,11 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
         let pidx = self.cols.column::<TIER_PROMOTED>()[row];
         if pidx == PROMOTED_NONE {
             let new_idx = self.promoted.len();
-            { let alloc = *alloc.alloc(); self.promoted.push(prom, alloc); }
+            { let alloc = *alloc.alloc(); self.promoted.push(prom); }
             self.cols.column_mut::<TIER_PROMOTED>()[row] = new_idx;
             let flags = &mut self.cols.column_mut::<TIER_FLAGS>()[row];
             if !flags.contains(SymbolTierFlags::NEWLY_NO_TIERUP) {
-                { let alloc = *alloc.alloc(); self.changed_rows.push(row, alloc); }
+                { let alloc = *alloc.alloc(); self.changed_rows.push(row); }
             }
             *flags |= SymbolTierFlags::HAS_PROMOTED;
         } else {
@@ -4263,7 +4263,7 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
         let row = self.ensure_row(alloc, sym);
         let slot = &mut self.cols.column_mut::<TIER_HEAT>()[row];
         if *slot == 0 {
-            { let alloc = *alloc.alloc(); self.heated_rows.push(row, alloc); }
+            { let alloc = *alloc.alloc(); self.heated_rows.push(row); }
         }
         if calls > *slot {
             *slot = calls;
@@ -5107,7 +5107,7 @@ impl<'a, 'b> VerifiedPromotion<'a, 'b> {
                 return Ok(None);
             };
             if !inlined_out.as_slice().contains(&slot) {
-                { let alloc = inlined_out.get().1; inlined_out.push(slot, alloc); }
+                { let alloc = inlined_out.get().1; inlined_out.push(slot); }
             }
         }
         match resolve_opt_values_in(lazy, sym, code_bytes, values_out) {
@@ -6578,7 +6578,7 @@ where
                 let depth = if let Some(job) = state.replay.as_mut().and_then(|prior| {
                     prior.next(lazy, needs, limit, shared, &mut state.new_cached_ready)
                 }) {
-                    state.new_spec_jobs.push((job, 0), alloc);
+                    state.new_spec_jobs.push((job, 0));
                     1
                 } else if state.new_cached_ready.len() != cached_start {
                     1
@@ -7077,7 +7077,7 @@ where
     } else if promote && tier_table.has_pgo_weights() {
         let mut raw = Covariant::new(CapVec::new(), alloc);
         tier_table.for_each(&mut |sym, weight| {
-            raw.push((sym, weight), alloc);
+            raw.push((sym, weight));
         });
         let budget = blaze_run::pgo_warmup::WarmupBudget {
             max_jobs: raw.len().min(run_parent::MAX_WARMUP_FRONTIER_STEPS),
@@ -7726,7 +7726,8 @@ impl<#[blaze::linear] T> TestValue<T> for Option<T> {
 
 #[cfg(test)]
 mod tests {
-    use core::num::NonZeroUsize;
+    use blaze_own::cap::VecCompat;
+use core::num::NonZeroUsize;
 
     use blaze_cas::plain::{Liveness, Settings as StoreSettings};
     use blaze_core::FileName;
@@ -8650,7 +8651,7 @@ mod tests {
             let mut front = SimFront::new(&[M_MAIN], &DST_FORM, FACT, DIGEST);
             front.statics = |entry, out| {
                 if matches!(sim_item(entry)?, M_A | M_B) {
-                    { let alloc = out.get().1; out.push(WireSymbol(sym_of(M_S)), alloc); }
+                    { let alloc = out.get().1; out.push(WireSymbol(sym_of(M_S))); }
                 }
                 Ok(())
             };
@@ -8920,8 +8921,7 @@ mod tests {
             kind: RelocKind::Branch26,
             target: blaze_code::record::OWN_CODE,
             addend: 4,
-        },
-        alloc);
+        });
         let mut code = Vec::new_in(alloc);
         encode(&seal(emitted).must("seal relocatable code"), &mut code);
         code
@@ -9321,7 +9321,7 @@ mod tests {
             ) -> Result<(), LoopError> {
                 *self.compile_counts.entry(job.symbol).or_insert(0) += 1;
                 let delay = u8::try_from(((self.seed.wrapping_mul(13) ^ u64::from(job.symbol[0]) ^ u64::from(worker.0)) % 3) + 2).must("delay is 2..=4");
-                { let alloc = self.in_flight.get().1; self.in_flight.push((worker, job, delay), alloc); }
+                { let alloc = self.in_flight.get().1; self.in_flight.push((worker, job, delay)); }
                 if self.in_flight.len() > self.peak_in_flight {
                     self.peak_in_flight = self.in_flight.len();
                 }
@@ -9691,7 +9691,7 @@ mod tests {
         let ready = VerifiedPromotion::resolve(caller, prom, &mut lazy, &needs, &mut values, &mut inlined)
             .must("resolve").must("declared callee");
         assert_eq!(ready.inlined, &[Slot(1)]);
-        values.push(42, alloc);
+        values.push(42);
         let missing = PromotedOpt { record_id, code_bytes, inlined_callees: &[callee, sym_of(3)] };
         assert!(VerifiedPromotion::resolve(caller, missing, &mut lazy, &needs, &mut values, &mut inlined)
             .must("resolve").is_none());
@@ -10026,7 +10026,7 @@ mod tests {
                     TierUpDispatch::FromCachedLir { .. } => self.cached_dispatches += 1,
                     TierUpDispatch::LowerAndOptimize { .. } => self.lower_dispatches += 1,
                 }
-                { let alloc = self.in_flight_tier_ups.get().1; self.in_flight_tier_ups.push((worker, job), alloc); }
+                { let alloc = self.in_flight_tier_ups.get().1; self.in_flight_tier_ups.push((worker, job)); }
                 Ok(true)
             }
             fn try_recv_tier_up(&mut self) -> Option<TierUpOutcome<'t>> {
@@ -10669,14 +10669,12 @@ mod tests {
                     symbol_digest: row.symbol_digest,
                     code_key: row.code_key,
                     desired_tier: super::PlacedTier::Fast,
-                },
-                alloc);
+                });
             }
             probes[1].code_key = [4; 32];
             probes.push(super::CurrentSlotSpec {
                 symbol_digest: [3; 32], code_key: [5; 32], desired_tier: super::PlacedTier::Sota,
-            },
-            alloc);
+            });
             assert!(super::plan_opt_probes(prev, super::CertMatch::Other, &mut probes, id1, branded).must("patch"));
             assert_eq!(probes.len(), 2);
             assert_eq!(probes[0].symbol_digest, [2; 32]);

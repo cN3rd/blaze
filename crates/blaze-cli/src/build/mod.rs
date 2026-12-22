@@ -707,8 +707,8 @@ fn load_export_pgo<'m, D: blaze_core::Driver>(
     let pgo_ptr_key = crate::pgo_store::pgo_ptr_key(build_shape);
     let existing = match crate::pgo_store::load_pgo(lent, &pgo_ptr_key) {
         Ok(Some((pgo_rec_key, pgo_bytes))) => {
-            { let alloc = heap.alloc(); dep_typed_program.push(pgo_ptr_key, alloc); }
-            { let alloc = heap.alloc(); dep_typed_program.push(pgo_rec_key, alloc); }
+            { let alloc = heap.alloc(); dep_typed_program.push(pgo_ptr_key); }
+            { let alloc = heap.alloc(); dep_typed_program.push(pgo_rec_key); }
             Some(pgo_bytes)
         }
         Ok(None) => None,
@@ -1589,8 +1589,8 @@ fn export_program_core<'f>(
     drop(walk);
     let has_late_tls = !assembled.late_tls_program_roots.is_empty() || !assembled.late_tls_toolchain_roots.is_empty();
     if has_late_tls {
-        { let alloc = heap.alloc(); dep_typed_program.extend_from_slice(assembled.late_tls_program_roots.as_slice(), alloc); }
-        { let alloc = heap.alloc(); dep_typed_toolchain.extend_from_slice(assembled.late_tls_toolchain_roots.as_slice(), alloc); }
+        { let alloc = heap.alloc(); dep_typed_program.extend_from_slice(assembled.late_tls_program_roots.as_slice()); }
+        { let alloc = heap.alloc(); dep_typed_toolchain.extend_from_slice(assembled.late_tls_toolchain_roots.as_slice()); }
     }
 
     let lto_hot = lto_phase.lto_hot_symbols.len();

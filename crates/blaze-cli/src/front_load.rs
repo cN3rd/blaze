@@ -1131,7 +1131,7 @@ impl SharedPackOutlines {
             match prepare() {
                 Ok(None) if at == 0 => return Ok(()),
                 Ok(None) => {}
-                Ok(Some(job)) => { let alloc = self.heap.alloc(); cold.push(job, alloc) },
+                Ok(Some(job)) => { let alloc = self.heap.alloc(); cold.push(job) },
                 Err(error) => {
                     prepared = Err(error);
                     break;
@@ -1565,7 +1565,7 @@ impl<'r> ScopeRecords<'r> {
                 }
             }
             {
-                batch.push((*key, tag, bytes, blaze_cas::plain::record_crc(&key.0, tag, bytes)), alloc);
+                batch.push((*key, tag, bytes, blaze_cas::plain::record_crc(&key.0, tag, bytes)));
             }
         }
         if !batch.is_empty() {
@@ -1577,9 +1577,9 @@ impl<'r> ScopeRecords<'r> {
         };
         for &(world_at, key) in log.pins.iter() {
             if world_at.map_or(false, &is_toolchain) {
-                tools.push(key, alloc);
+                tools.push(key);
             } else {
-                deps.push(key, alloc);
+                deps.push(key);
             }
         }
         let cache = |why| CliError::Start(StartError::Cache { what: "retaining run pack FileItems", why });
@@ -1646,11 +1646,11 @@ impl<'r> ScopeRecords<'r> {
             let mut indexes = { crate::guarded::Scratch::new(alloc) };
             if let Some(key) = expected_base {
                 for &raw in read_keys(key, ReservedTag::IndexedRoot)? {
-                    indexes.push(blaze_cas::Key(ContentId(raw)), alloc);
+                    indexes.push(blaze_cas::Key(ContentId(raw)));
                 }
             }
             let added = [lent.index(&deps).map_err(cache)?];
-            indexes.extend_from_slice(&added, alloc);
+            indexes.extend_from_slice(&added);
             let union = blaze_cas::plain::IndexedRootUnion { indexes: &indexes, added: &added, expected_base };
             lent.root_through_union(root.as_str(), union, ROOT_LIFE_NS).map_err(cache)?;
         }
@@ -1854,7 +1854,7 @@ impl<'r> CrateRecordsCache<'r> {
     pub(crate) fn new(len: usize, alloc: Alloc<'static>) -> CrateRecordsCache<'r> {
         {
             let mut slots = crate::guarded::Scratch::new(alloc);
-            slots.resize(len, None, alloc);
+            slots.resize(len, None);
             CrateRecordsCache { slots, present: crate::guarded::guard(blaze_own::cap::Vec::new(), alloc) }
         }
     }
@@ -1901,7 +1901,7 @@ impl<'r> CrateRecordsCache<'r> {
         unreadable: Option<&'static str>,
     ) -> Result<Result<Unopened, crate::engine_bodies::CutWhy>, CliError> {
         if self.present.0.is_empty() && !self.slots.is_empty() {
-            { let alloc = self.present.1; self.present.0.resize(self.slots.len(), None, alloc); }
+            { let alloc = self.present.1; self.present.0.resize(self.slots.len(), None); }
         }
         if let Some(cached) = self.present.0.get(at).copied().flatten() {
             return Ok(Ok(cached));
@@ -2561,7 +2561,7 @@ impl<'n> StoreLoad<'n> {
             Ok(None) => None,
             Err(error) => Some(error),
         };
-        self.unserved.borrow_mut().push(Unserved { krate, call, why }, self.alloc);
+        self.unserved.borrow_mut().push(Unserved { krate, call, why });
         None
     }
 
@@ -2801,7 +2801,8 @@ pub(crate) mod tests {
     //!
     //! Prints `front load: N items equal over the store`.
 
-    use super::{
+    use blaze_own::cap::VecCompat;
+use super::{
         Alloc, Bump, CachedPackFileItems, CliError, CrateItemKey, CrateRecords, CratesFrom, Cx,
         Deadline, ExpansionEntry, ExpansionReadError, ExpansionRecord, ExpansionRecordsError,
         FileEdition, HeadsSnaps, InFlightGuard, Input, ItemKey, ItemsRecordError, Key, Load,
@@ -4235,7 +4236,7 @@ pub(crate) mod tests {
             core::num::NonZeroU32::new(u32::try_from(THREADS + 1).expect("worker count fits u32")).expect("nonzero"),
             |pool_cx| {
                 let scope = pool_cx.scope();
-                let mut handles = { blaze_own::cap::Vec::with_capacity(THREADS, alloc) };
+                let mut handles = { blaze_own::cap::Vec::with_capacity(THREADS) };
                 let mut spawned = Ok(());
                 for _ in 0..THREADS {
                     match scope.must_overlap(
@@ -4280,7 +4281,7 @@ pub(crate) mod tests {
                             Ok((hit.current.surface, hit.current.view.file(), hit.current.view.len(), copied))
                         },
                     ) {
-                        Ok(handle) => { handles.push(handle, alloc); },
+                        Ok(handle) => { handles.push(handle); },
                         Err(why) => {
                             // Release peers even if a late worker has yet to increment the counter.
                             arrived_ref.store(THREADS, Ordering::Release);

@@ -230,7 +230,8 @@ pub(crate) use pages::PagesAnswer;
 
 #[cfg(test)]
 mod pages {
-    use core::sync::atomic::{AtomicU64, Ordering};
+    use blaze_own::cap::VecCompat;
+use core::sync::atomic::{AtomicU64, Ordering};
 
     use blaze_answer::{CellDigest, Flags, Serial, TreeDigest};
     use blaze_drive::cells::Cell;

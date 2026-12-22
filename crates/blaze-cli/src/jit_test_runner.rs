@@ -21,6 +21,7 @@
 //!    `test_drive.rs::run_dirty` so every real `blaze test` invocation uses this exact path and
 //!    reports exact telemetry ([`TestExecutionStats`]).
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 #[cfg(test)]
 use core::panic::AssertUnwindSafe;
@@ -314,7 +315,7 @@ pub(crate) fn verify_sfi_test_record<'a>(
     let mut words = { Scratch::with_capacity(raw.len() / 4, alloc) };
     for chunk in raw.chunks_exact(4) {
         let word = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-        words.push(word, alloc);
+        words.push(word);
     }
     verify_aarch64_blob(words.as_slice(), SfiVerifyPolicy::Basic).map_err(classify_sfi_error)?;
     Ok(VerifiedSfiWords { words })
@@ -342,7 +343,7 @@ impl<'a> TestExecOutcome<'a> {
             TestCompletion::Panicked(None) => Self::Panicked { payload: None, truncated: false },
             TestCompletion::Panicked(Some(payload)) => Self::Panicked {
                 payload: Some({
-                    Covariant::new(String::from_str(payload.message(), alloc), alloc)
+                    Covariant::new(str::to_owned(payload.message()), alloc)
                 }),
                 truncated: payload.truncated(),
             },
@@ -532,7 +533,7 @@ impl<'a, 's> JitPoolCore<'a, 's> {
             return false;
         }
         let deadline = Nanos(now.0.saturating_add(spec.budget.0));
-        self.active.push(ActiveSlot { spec, started_at: now, deadline }, self.alloc);
+        self.active.push(ActiveSlot { spec, started_at: now, deadline });
         true
     }
 
@@ -599,8 +600,7 @@ impl<'a, 's> JitPoolCore<'a, 's> {
                 passed,
                 elapsed,
                 outcome,
-            },
-            self.alloc);
+            });
         }
     }
 
@@ -693,7 +693,7 @@ impl<'a, 'p, Z: Zygotes, P: RowSfiProbe> HybridJitZygotes<'a, 'p, Z, P> {
         for done in self.pool.drain_completed().into_items() {
             let micros = done.elapsed.0 / 1_000;
             let (how, text) = done.outcome.into_report(self.alloc);
-            self.local_batch.push(LocalEnded { row: done.row, test: done.test, micros, how, text }, self.alloc);
+            self.local_batch.push(LocalEnded { row: done.row, test: done.test, micros, how, text });
         }
     }
 }
@@ -1087,7 +1087,7 @@ mod tests {
                         Nanos(start.0 + 500),
                         TestExecOutcome::SfiTrap {
                             kind: err.0,
-                            detail: { Covariant::new(String::from_str(err.1, alloc), alloc) },
+                            detail: { Covariant::new(str::to_owned(err.1), alloc) },
                         },
                     );
                     expected_failed += 1;

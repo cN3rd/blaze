@@ -9001,7 +9001,7 @@ mod opaque_output_free_regions_tests {
     impl core::fmt::Write for ShowBuffer<'_, '_> {
         fn write_str(&mut self, text: &str) -> core::fmt::Result {
             { let alloc = self.1;
-                self.0.push_str(text, alloc);
+                self.0.push_str(text);
             }
             Ok(())
         }

@@ -135,7 +135,7 @@ fn every_x_rung_runs_right() {
         append_out(&line);
         if word == "WRONG" {
             { let alloc = a;
-                wrong.push(line, alloc);
+                wrong.push(line);
             }
         }
         counts.add(&word);

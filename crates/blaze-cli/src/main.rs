@@ -24,6 +24,7 @@
 #![deny(unsafe_code)]
 #![cfg_attr(all(target_os = "macos", not(test)), no_main)]
 
+use blaze_own::cap::VecCompat;
 mod bin_shelf;
 mod body_types;
 mod boot_image;
@@ -2515,8 +2516,8 @@ fn check_coverage(names_held: bool, types_whole: bool, borrows_whole: bool, fram
                 && (types_whole || stage != work::TYPES_STAGE)
                 && ((types_whole && borrows_whole) || stage != work::BORROWS_STAGE)
             {
-                true => ran.push(stage, alloc),
-                false => not.push(stage, alloc),
+                true => ran.push(stage),
+                false => not.push(stage),
             }
         }
         (ran, not)

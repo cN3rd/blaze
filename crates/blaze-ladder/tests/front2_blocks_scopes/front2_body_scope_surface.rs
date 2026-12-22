@@ -170,7 +170,7 @@ fn oracle(modules: &'static Names<'static>, bodies: &'static Names<'static>, cra
             record.is_surface(crate::must_ok(u32::try_from(i), "two bodies")) && span.contains(held.src.text)
         });
         if surface {
-            scopes.push(body_scope(c_bod, &deps, &crates[0], 0, *held, texts, prepares, bump).unwrap_or_else(|e| panic!("body_scope: {e}")), alloc);
+            scopes.push(body_scope(c_bod, &deps, &crates[0], 0, *held, texts, prepares, bump).unwrap_or_else(|e| panic!("body_scope: {e}")));
         }
     }
     let rows_mod = modules_impl_table(c_mod, alloc).unwrap_or_else(|e| panic!("the Modules impl table: {e:?}"));

@@ -251,7 +251,7 @@ impl BatchWalkDriver {
         let inboxes = { let alloc = shared.local();
             let mut inboxes: Scratch<'_, PoolQueue<CompileRequest<S::Grant>>> = Scratch::with_capacity(max_workers, alloc);
             for _ in 0..max_workers {
-                inboxes.push(pool_queue("blaze code_pool: walk worker inbox", inbox_cap, shared), alloc);
+                inboxes.push(pool_queue("blaze code_pool: walk worker inbox", inbox_cap, shared));
             }
             inboxes
         };
@@ -295,7 +295,7 @@ impl BatchWalkDriver {
                     heap,
                 )
             }) {
-                Ok(task) => { let alloc = heap.alloc(); tasks.push(task, alloc) },
+                Ok(task) => { let alloc = heap.alloc(); tasks.push(task) },
                 Err(_) => break,
             }
         }
@@ -1030,7 +1030,7 @@ impl TieredJitDriver {
                 ).map_err(|never| match never {})
             }) {
                 Ok(task) => {
-                    { let alloc = heap.alloc(); tasks.push(task, alloc) };
+                    { let alloc = heap.alloc(); tasks.push(task) };
                     check_jit_start(scope, clock, &mut tasks, || channels.close())?;
                     compile_spawned += 1;
                 }
@@ -1080,7 +1080,7 @@ impl TieredJitDriver {
                 },
             ) {
                 Ok(task) => {
-                    { let alloc = heap.alloc(); tasks.push(task, alloc) };
+                    { let alloc = heap.alloc(); tasks.push(task) };
                     check_jit_start(scope, clock, &mut tasks, || channels.close())?;
                     tier_up_spawned += 1;
                 }
@@ -1301,7 +1301,7 @@ impl CachedLirTierDriver {
                 },
             ) {
                 Ok(task) => {
-                    { let alloc = heap.alloc(); tasks.push(task, alloc) };
+                    { let alloc = heap.alloc(); tasks.push(task) };
                     check_jit_start(scope, clock, &mut tasks, || channels.close())?;
                     spawned += 1;
                 }
@@ -1731,7 +1731,7 @@ impl MultiSuiteDriver {
                     ).map_err(|never| match never {})
                 },
             ) {
-                Ok(task) => { let alloc = heap.alloc(); tasks.push(task, alloc) },
+                Ok(task) => { let alloc = heap.alloc(); tasks.push(task) },
                 Err(_) => break,
             }
         }
@@ -1769,7 +1769,7 @@ impl MultiSuiteDriver {
         };
         let children = { let alloc = heap.alloc();
             let mut slots = Scratch::with_capacity(config.children, alloc);
-            slots.resize(config.children, SuiteSlot::Fresh, alloc);
+            slots.resize(config.children, SuiteSlot::Fresh);
             slots
         };
 

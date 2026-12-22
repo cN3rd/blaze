@@ -88,7 +88,7 @@ pub fn expand_json_spec_args(
             if word.as_str().contains('\0') {
                 return Err(JsonSpecError::Usage("inline JSON arguments cannot contain NUL bytes"));
             }
-            slices.push(word.as_str(), alloc);
+            slices.push(word.as_str());
         }
         slices
     };

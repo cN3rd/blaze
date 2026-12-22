@@ -28,6 +28,7 @@
 //! whose inputs are fixed by those trees, and its successful impl tables, read the graph
 //! cell. A checkout keeps its published cells. Other dependencies keep their own records.
 
+use blaze_own::cap::VecCompat;
 use blaze_drive::Name;
 use blaze_drive::cells::Cell;
 use blaze_engine::CellId;
@@ -387,15 +388,15 @@ impl<'a> ReadGrains<'a> {
         let mut line = GrainsLine { crates: u32::try_from(n).unwrap_or(u32::MAX), whole: stored.err(), ..GrainsLine::default() };
         let mut record = { let alloc = alloc.local();
             let mut record = crate::guarded::Scratch::with_capacity(GRAINS_HEAD + n, alloc);
-            record.extend_from_slice(GRAINS_MAGIC, alloc);
-            record.extend_from_slice(&from.graph_out.0, alloc);
+            record.extend_from_slice(GRAINS_MAGIC);
+            record.extend_from_slice(&from.graph_out.0);
             // `made_at` must advance with every saved answer serial so the next request's
             // `stored_facts` (`made == from.last_serial`) still rejects a BRG2 record left stale by an
             // intervening request that modified `CrateScope`/`ImplBucket` and saved without running `Bodies`.
-            record.extend_from_slice(&from.last_serial.saturating_add(1).to_le_bytes(), alloc);
-            record.extend_from_slice(&line.crates.to_le_bytes(), alloc);
+            record.extend_from_slice(&from.last_serial.saturating_add(1).to_le_bytes());
+            record.extend_from_slice(&line.crates.to_le_bytes());
             // The crate cells byte, set below once it is known.
-            record.push(0, alloc);
+            record.push(0);
             record
         };
         use crate::guarded::Scratch;
@@ -405,7 +406,7 @@ impl<'a> ReadGrains<'a> {
         let no_entered = from.entered.is_empty();
         let copy_held = no_entered && stored.is_ok();
         if let (true, Ok((_, held))) = (copy_held, stored) {
-            { let alloc = alloc.local(); record.extend_from_slice(held, alloc); }
+            { let alloc = alloc.local(); record.extend_from_slice(held); }
         }
         // Of the graph's record alone: whether the graph could settle crate `at`. Short-circuits
         // members, refused crates, build-script crates and proc macros before parsing the root
@@ -469,15 +470,15 @@ impl<'a> ReadGrains<'a> {
                 }
             };
             if !copy_held {
-                { let alloc = alloc.local(); record.push(facts, alloc); }
+                { let alloc = alloc.local(); record.push(facts); }
             }
             let cells = facts & CELL_TABLE != 0;
             let is_settled = !cells && facts & NAMES_STAND != 0 && candidate_opt.unwrap_or_else(|| is_candidate(at, is_member));
             any_settled |= is_settled;
             { let alloc = alloc.local();
-                crates.push((key, cached_names, is_member, cells, facts & TABLES_STAND != 0), alloc);
-                settled.push(is_settled, alloc);
-                prefixes.push((u64::from_ne_bytes(key.prefix()), at), alloc);
+                crates.push((key, cached_names, is_member, cells, facts & TABLES_STAND != 0));
+                settled.push(is_settled);
+                prefixes.push((u64::from_ne_bytes(key.prefix()), at));
             }
         }
         // An immutable archive can resolve a path through a patched dependency or import
@@ -545,8 +546,8 @@ impl<'a> ReadGrains<'a> {
             let tables_grain = if is_settled && !tables_stand { ReadGrain::Record } else { grain };
             if grain == ReadGrain::Cell && tables_grain == ReadGrain::Cell {
                 { let alloc = alloc.local();
-                    sig_targets.push(None, alloc);
-                    frozen_targets.push(None, alloc);
+                    sig_targets.push(None);
+                    frozen_targets.push(None);
                 }
                 continue;
             }
@@ -577,8 +578,8 @@ impl<'a> ReadGrains<'a> {
                 (key16, CellId { of: graph.of, cell }, tables_stand)
             });
             { let alloc = alloc.local();
-                sig_targets.push(sig_target, alloc);
-                frozen_targets.push(frozen_target, alloc);
+                sig_targets.push(sig_target);
+                frozen_targets.push(frozen_target);
             }
         }
         prefixes.sort_unstable_by_key(|&(prefix, _)| prefix);
@@ -1006,7 +1007,7 @@ mod tests {
         let mut put_str = |s: &str| -> [u8; 8] {
             let off = u32::try_from(str_heap.len()).unwrap_or(u32::MAX);
             let len = u32::try_from(s.len()).unwrap_or(u32::MAX);
-            str_heap.extend_from_slice(s.as_bytes(), alloc);
+            str_heap.extend_from_slice(s.as_bytes());
             let mut out = [0u8; 8];
             out[..4].copy_from_slice(&off.to_le_bytes());
             out[4..].copy_from_slice(&len.to_le_bytes());
@@ -1021,46 +1022,46 @@ mod tests {
             let deps_start = dep_count;
             let deps_len = u32::try_from(spec.deps.len()).unwrap_or(u32::MAX);
             for &dep_row in spec.deps {
-                deps.extend_from_slice(&put_str("dep"), alloc);
-                deps.extend_from_slice(&dep_row.to_le_bytes(), alloc);
+                deps.extend_from_slice(&put_str("dep"));
+                deps.extend_from_slice(&dep_row.to_le_bytes());
                 dep_count = dep_count.saturating_add(1);
             }
-            rows.extend_from_slice(&spec.key, alloc);
-            rows.extend_from_slice(&put_str(spec.name), alloc);
-            rows.extend_from_slice(&put_str(spec.root), alloc);
-            rows.extend_from_slice(&put_str(spec.shown_from), alloc);
-            rows.extend_from_slice(&deps_start.to_le_bytes(), alloc);
-            rows.extend_from_slice(&deps_len.to_le_bytes(), alloc);
-            rows.push(0, alloc); // Side::Target
-            rows.push(spec.flags, alloc);
-            rows.push(spec.script_kind, alloc);
-            rows.push(0, alloc); // pad
-            rows.extend_from_slice(&[if spec.script_kind == 0 { 0u8 } else { 0x55u8 }; 32], alloc);
-            rows.extend_from_slice(&put_str(spec.name), alloc);
-            rows.extend_from_slice(&put_str(spec.name), alloc);
-            rows.extend_from_slice(&put_str("1.0.0"), alloc);
-            rows.extend_from_slice(&put_str(""), alloc);
-            rows.extend_from_slice(&put_str(""), alloc);
-            rows.extend_from_slice(&[1u8, 0, 0, 0], alloc); // ENV_PACKAGE
+            rows.extend_from_slice(&spec.key);
+            rows.extend_from_slice(&put_str(spec.name));
+            rows.extend_from_slice(&put_str(spec.root));
+            rows.extend_from_slice(&put_str(spec.shown_from));
+            rows.extend_from_slice(&deps_start.to_le_bytes());
+            rows.extend_from_slice(&deps_len.to_le_bytes());
+            rows.push(0); // Side::Target
+            rows.push(spec.flags);
+            rows.push(spec.script_kind);
+            rows.push(0); // pad
+            rows.extend_from_slice(&[if spec.script_kind == 0 { 0u8 } else { 0x55u8 }; 32]);
+            rows.extend_from_slice(&put_str(spec.name));
+            rows.extend_from_slice(&put_str(spec.name));
+            rows.extend_from_slice(&put_str("1.0.0"));
+            rows.extend_from_slice(&put_str(""));
+            rows.extend_from_slice(&put_str(""));
+            rows.extend_from_slice(&[1u8, 0, 0, 0]); // ENV_PACKAGE
             for _ in 0..8 {
-                rows.extend_from_slice(&put_str(""), alloc);
+                rows.extend_from_slice(&put_str(""));
             }
-            rows.extend_from_slice(&put_str(""), alloc);
+            rows.extend_from_slice(&put_str(""));
             assert_eq!(rows.len().saturating_sub(start), ROW);
         }
 
         let mut tree_bytes = crate::guarded::Scratch::with_capacity(trees.len().saturating_mul(TREE), alloc);
         for tree in trees {
-            tree_bytes.push(tree.origin, alloc);
-            tree_bytes.push(tree.pack_kind, alloc);
-            tree_bytes.extend_from_slice(&[0u8; 2], alloc);
-            tree_bytes.extend_from_slice(&tree.name, alloc);
-            tree_bytes.extend_from_slice(&tree.files, alloc);
+            tree_bytes.push(tree.origin);
+            tree_bytes.push(tree.pack_kind);
+            tree_bytes.extend_from_slice(&[0u8; 2]);
+            tree_bytes.extend_from_slice(&tree.name);
+            tree_bytes.extend_from_slice(&tree.files);
         }
 
         let mut by_key = crate::guarded::Scratch::with_capacity(specs.len(), alloc);
         for idx in 0..specs.len() {
-            by_key.push(idx, alloc);
+            by_key.push(idx);
         }
         by_key.sort_unstable_by(|&a, &b| specs[a].key.cmp(&specs[b].key));
 
@@ -1071,27 +1072,27 @@ mod tests {
             .saturating_add(specs.len().saturating_mul(4))
             .saturating_add(str_heap.len());
         let mut out = crate::guarded::Scratch::with_capacity(total, alloc);
-        out.extend_from_slice(b"BZCL", alloc);
-        out.extend_from_slice(&VERSION.to_le_bytes(), alloc);
-        out.extend_from_slice(&[0u8; 2], alloc);
-        out.extend_from_slice(&u32::try_from(specs.len()).unwrap_or(u32::MAX).to_le_bytes(), alloc);
-        out.extend_from_slice(&dep_count.to_le_bytes(), alloc);
-        out.extend_from_slice(&u32::try_from(str_heap.len()).unwrap_or(u32::MAX).to_le_bytes(), alloc);
+        out.extend_from_slice(b"BZCL");
+        out.extend_from_slice(&VERSION.to_le_bytes());
+        out.extend_from_slice(&[0u8; 2]);
+        out.extend_from_slice(&u32::try_from(specs.len()).unwrap_or(u32::MAX).to_le_bytes());
+        out.extend_from_slice(&dep_count.to_le_bytes());
+        out.extend_from_slice(&u32::try_from(str_heap.len()).unwrap_or(u32::MAX).to_le_bytes());
         for row in sysroot {
-            out.extend_from_slice(&row.to_le_bytes(), alloc);
+            out.extend_from_slice(&row.to_le_bytes());
         }
-        out.extend_from_slice(&u32::try_from(trees.len()).unwrap_or(u32::MAX).to_le_bytes(), alloc);
+        out.extend_from_slice(&u32::try_from(trees.len()).unwrap_or(u32::MAX).to_le_bytes());
         for _ in 0..5 {
-            out.extend_from_slice(&0u32.to_le_bytes(), alloc);
+            out.extend_from_slice(&0u32.to_le_bytes());
         }
-        out.extend_from_slice(&rows, alloc);
+        out.extend_from_slice(&rows);
         assert_eq!(deps.len(), usize::try_from(dep_count).unwrap_or(0).saturating_mul(DEP));
-        out.extend_from_slice(&deps, alloc);
-        out.extend_from_slice(&tree_bytes, alloc);
+        out.extend_from_slice(&deps);
+        out.extend_from_slice(&tree_bytes);
         for &row in by_key.iter() {
-            out.extend_from_slice(&u32::try_from(row).unwrap_or(u32::MAX).to_le_bytes(), alloc);
+            out.extend_from_slice(&u32::try_from(row).unwrap_or(u32::MAX).to_le_bytes());
         }
-        out.extend_from_slice(&str_heap, alloc);
+        out.extend_from_slice(&str_heap);
         out
     }
 
@@ -1207,15 +1208,15 @@ mod tests {
         let graph = CellId { of: graph_name, cell: WHOLE };
         let view = {
             let mut cells = crate::guarded::Scratch::with_capacity(3, alloc);
-            cells.push((CellId { of: graph_name, cell: crate::engine_units::CRATE_CELLS }, ContentId([0xEE; 32])), alloc);
+            cells.push((CellId { of: graph_name, cell: crate::engine_units::CRATE_CELLS }, ContentId([0xEE; 32])));
             // Members and local path deps have `CELLS`.
-            cells.push((CellId { of: crate_scope_name(&keys[3]), cell: CELLS }, ContentId([0x33; 32])), alloc);
-            cells.push((CellId { of: crate_scope_name(&keys[4]), cell: CELLS }, ContentId([0x44; 32])), alloc);
+            cells.push((CellId { of: crate_scope_name(&keys[3]), cell: CELLS }, ContentId([0x33; 32])));
+            cells.push((CellId { of: crate_scope_name(&keys[4]), cell: CELLS }, ContentId([0x44; 32])));
             // All crates' names rows stand unfailed; `no_tables` has a failed impl-tables row.
             let mut failed = crate::guarded::Scratch::with_capacity(keys.len() * 2, alloc);
             for (idx, &k) in keys.iter().enumerate() {
-                failed.push((crate_scope_name(&k), false), alloc);
-                failed.push((blaze_ladder::front2::buckets::impl_tables_name(k), idx == 2), alloc);
+                failed.push((crate_scope_name(&k), false));
+                failed.push((blaze_ladder::front2::buckets::impl_tables_name(k), idx == 2));
             }
             MapDigests { cells, failed }
         };
@@ -1262,7 +1263,7 @@ mod tests {
         let recorded_read = (locked_f.graph_cell, old_digest);
         let after_view = {
             let mut cells = crate::guarded::Scratch::with_capacity(1, alloc);
-            cells.push((locked_f.graph_cell, new_digest), alloc);
+            cells.push((locked_f.graph_cell, new_digest));
             MapDigests { cells, failed: crate::guarded::Scratch::new(alloc) }
         };
         assert_ne!(

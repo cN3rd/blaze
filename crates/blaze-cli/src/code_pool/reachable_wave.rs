@@ -345,7 +345,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
         if !self.admits(symbol, spec_depth) {
             return false;
         }
-        { let alloc = self.items.1; self.staged.push((spec_depth, locality, symbol), alloc); }
+        { let alloc = self.items.1; self.staged.push((spec_depth, locality, symbol)); }
         self.replace(symbol, Some(Item { phase: Phase::Queued, spec_depth }));
         true
     }
@@ -487,8 +487,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
                 local: guard(VecDeque::new(), alloc),
                 active: Cluster::default(),
                 busy: false,
-            },
-            alloc);
+            });
         }
         self.staged.as_mut_slice().sort_unstable();
         let mut rows = self.staged.as_slice();

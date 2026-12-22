@@ -1,6 +1,7 @@
 //! Commit one complete Names/Heads partition. The answer must retain clean frames too,
 //! including empty slots, so the next edit can reopen the same partition.
 
+use blaze_own::cap::VecCompat;
 use blaze_build::compiled_world::{
     EnqueueError, ShardId, ShardItem, ShardSet, ShardSetBuilder,
 };
@@ -43,7 +44,7 @@ pub(super) fn build<'a>(
         let mut upserts = Scratch::with_capacity(plan.added_items.len() + plan.changed_items.len(), alloc);
         for &(key, content_hash, payload) in updated {
             if plan.changed_items.binary_search(&key).is_ok() || plan.added_items.binary_search(&key).is_ok() {
-                upserts.push(ShardItem { key, content_hash, payload }, alloc);
+                upserts.push(ShardItem { key, content_hash, payload });
             }
         }
         upserts

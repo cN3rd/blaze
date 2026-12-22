@@ -514,7 +514,8 @@ fn by_chain_of<'n>(mut rows: Covariant<'n, Vec<(u32, ContentId, u32, BodyRef<'n>
 
 #[cfg(test)]
 mod tests {
-    use super::{BodyRef, ChainError, ContentId, Covariant, LibKey, Vec, by_chain_of};
+    use blaze_own::cap::VecCompat;
+use super::{BodyRef, ChainError, ContentId, Covariant, LibKey, Vec, by_chain_of};
 
     fn key(byte: u8) -> LibKey {
         LibKey(ContentId([byte; 32]))
@@ -532,8 +533,8 @@ mod tests {
         // one physical file via `#[path = "..."]` — are both preserved.
         let multi = {
             let mut rows = Covariant::new(Vec::new(), alloc);
-            rows.push((0, chain, 5, body_b), alloc);
-            rows.push((0, chain, 5, body_a), alloc);
+            rows.push((0, chain, 5, body_b));
+            rows.push((0, chain, 5, body_a));
             rows
         };
         let by = crate::must_ok(by_chain_of(multi, 0, alloc), "multi-mounted same entry must succeed");
@@ -550,7 +551,7 @@ mod tests {
         let unique_chain = ContentId([8u8; 32]);
         let single = {
             let mut rows = Covariant::new(Vec::new(), alloc);
-            rows.push((0, unique_chain, 2, body_a), alloc);
+            rows.push((0, unique_chain, 2, body_a));
             rows
         };
         let by_single = crate::must_ok(by_chain_of(single, 0, alloc), "unique entry must succeed");
@@ -560,8 +561,8 @@ mod tests {
         // Negative 1: two DIFFERENT outline entries sharing one (file, chain) must collide.
         let diff_entry = {
             let mut rows = Covariant::new(Vec::new(), alloc);
-            rows.push((0, chain, 4, body_a), alloc);
-            rows.push((0, chain, 6, body_b), alloc);
+            rows.push((0, chain, 4, body_a));
+            rows.push((0, chain, 6, body_b));
             rows
         };
         assert!(matches!(by_chain_of(diff_entry, 0, alloc), Err(ChainError::Collision { file: 0, .. })));
@@ -569,8 +570,8 @@ mod tests {
         // Negative 2: duplicate identical (file, chain, entry, body) must collide.
         let dup_body = {
             let mut rows = Covariant::new(Vec::new(), alloc);
-            rows.push((0, chain, 5, body_a), alloc);
-            rows.push((0, chain, 5, body_a), alloc);
+            rows.push((0, chain, 5, body_a));
+            rows.push((0, chain, 5, body_a));
             rows
         };
         assert!(matches!(by_chain_of(dup_body, 0, alloc), Err(ChainError::Collision { file: 0, .. })));

@@ -10783,7 +10783,7 @@ fn main() -> i32 { id(2i32) }
         let mut declared = Covariant::new(CapVec::new(), alloc);
         view.each_declared(
             |d| {
-                declared.push(d, alloc);
+                declared.push(d);
                 Ok(())
             },
             |e| e,
@@ -11265,7 +11265,7 @@ fn main() -> i32 {
         let mut sig_adts = guard(CapVec::new(), alloc);
         walk_ty_roots(view, &[mut_ref_option, option_t], &[], alloc, |node| {
             if let PNode::Adt(k, _) = node {
-                sig_adts.0.push(k, alloc);
+                sig_adts.0.push(k);
             }
         });
         assert_eq!(sig_adts.0.as_slice(), &[option_adt], "sig walk must ignore unrelated ADTs in Store.tys");
@@ -11274,7 +11274,7 @@ fn main() -> i32 {
         let mut field_adts = guard(CapVec::new(), alloc);
         walk_ty_roots(view, &[ptr_inner], &[], alloc, |node| {
             if let PNode::Adt(k, _) = node {
-                field_adts.0.push(k, alloc);
+                field_adts.0.push(k);
             }
         });
         assert_eq!(field_adts.0.as_slice(), &[inner_field_adt], "field walk must ignore unrelated ADTs in Store.tys");
@@ -11285,9 +11285,9 @@ fn main() -> i32 {
         let body_roots: [PTy; 2] = [replace_fn_ty, mut_ref_option];
         walk_ty_roots(view, &body_roots, &[], alloc, |node| {
             if let PNode::FnDef(k, _) = node {
-                body_fns.0.push(k, alloc);
+                body_fns.0.push(k);
             } else if let PNode::Adt(k, _) = node {
-                body_adts.0.push(k, alloc);
+                body_adts.0.push(k);
             }
         });
         assert_eq!(body_fns.0.as_slice(), &[replace_fn], "body walk must ignore unrelated FnDefs in Store.tys");
@@ -11328,7 +11328,7 @@ fn main() -> i32 {
         assert_eq!(decoded.len(), 2);
 
         let mut merged_stub = {
-            Covariant::new(CapVec::from_slice(&stub_bytes[..prefix_len], alloc), alloc)
+            Covariant::new(<[_]>::to_vec(&stub_bytes[..prefix_len]), alloc)
         };
         crate::must_ok({
             write_merged_read_trailer(super::poly_read_rows(decoded.as_slice()), &extra_list, &mut merged_stub, alloc)
@@ -11465,7 +11465,7 @@ pub extern "C" fn main() -> i32 {
                         decl.tabled, call_once_key,
                         "fn-pointer FnOnce::call_once shim declared by {tabled:?} must table at FnOnce::call_once"
                     );
-                    shim_declarers.0.push(tabled, alloc);
+                    shim_declarers.0.push(tabled);
                     if let Some(prev) = shim_row {
                         assert_eq!(target_row, prev, "both callers must converge on one Walk row");
                     } else {
@@ -13270,7 +13270,7 @@ pub extern "C" fn main() -> i32 {
                 make_instance(&mut lazy, &mut typing, &mut state, &mut checks, tabled, walk.name(row), &mut entry)
                     .unwrap_or_else(|e| panic!("make_instance row {row}: {e}"));
                 if row == 0 {
-                    main_entry_bytes.extend_from_slice(entry.as_slice(), alloc);
+                    main_entry_bytes.extend_from_slice(entry.as_slice());
                 }
                 if let Some(fi) = crate::seam::FrontEnd::fn_index(&lazy, tabled) {
                     let path = std::string::String::from(crate::must_some(crate::seam::FrontEnd::function(&lazy, fi), "the function's facts").path);
@@ -13489,7 +13489,7 @@ pub extern "C" fn main() -> i32 {
             let view = EntryView::read(entry.as_slice()).unwrap_or_else(|e| panic!("EntryView row {row}: {e:?}"));
             if tabled == arith_key {
                 assert_air_streamed(before, after);
-                streamed_arith.extend_from_slice(view.record.bytes(), alloc);
+                streamed_arith.extend_from_slice(view.record.bytes());
             }
             let declared = declared_instances(&view, alloc).unwrap_or_else(|e| panic!("each_declared row {row}: {e:?}"));
             for decl in declared.iter() {

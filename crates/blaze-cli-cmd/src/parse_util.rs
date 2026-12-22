@@ -1,5 +1,6 @@
 //! Command routing and workspace selection before command-specific flag parsing.
 
+use blaze_own::cap::VecCompat;
 use blaze_tool_rt::guarded;
 use bstd::args::Args;
 use bstd::mem::Frame;
@@ -22,8 +23,8 @@ pub fn transport_args(args: Args, alloc: blaze_own::SharedAlloc<'static>) -> (Ar
     if args.get(1) == Some("status") {
         let words = { let alloc = alloc.local();
             let mut words = guarded::Scratch::new(alloc);
-            words.push("blaze", alloc);
-            words.push("daemon", alloc);
+            words.push("blaze");
+            words.push("daemon");
             words.extend_from_iter(args.each().skip(1), alloc);
             words
         };
@@ -40,7 +41,7 @@ pub fn transport_args(args: Args, alloc: blaze_own::SharedAlloc<'static>) -> (Ar
                 continue;
             }
             guest |= index != 0 && word == "--";
-            words.push(word, alloc);
+            words.push(word);
         }
         words
     };
@@ -77,11 +78,11 @@ pub fn extract_packages<'a, 'f>(args: &'a Args, frame: &'f Frame) -> guarded::Sc
             }
             if matches!(arg, "-p" | "--package") {
                 if let Some(val) = iter.next().filter(|val| !val.is_empty()).filter(|val| !val.starts_with('-')) {
-                    out.push(val, alloc);
+                    out.push(val);
                 }
             } else if let Some(val) = arg.strip_prefix("--package=").or_else(|| arg.strip_prefix("-p=")) {
                 if !val.is_empty() {
-                    out.push(val, alloc);
+                    out.push(val);
                 }
             }
         }

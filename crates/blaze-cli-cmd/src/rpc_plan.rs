@@ -120,18 +120,18 @@ pub struct RpcPlanError {
 
 fn rpc_push_safety<'r, 'a>(argv: &mut guarded::Scratch<'a, &'r str>, safety: &'r blaze_api::ASafetyPolicy<'a>, alloc: blaze_own::Alloc<'a>) {
     if safety.allow_all_unsafe {
-        argv.push("--allow-unsafe", alloc);
+        argv.push("--allow-unsafe");
     }
 }
 
 fn rpc_push_debug<'r, 'a>(argv: &mut guarded::Scratch<'a, &'r str>, debug: blaze_api::DebugOpts, alloc: blaze_own::Alloc<'a>) {
     if debug.stats {
-        argv.push("--stats", alloc);
+        argv.push("--stats");
     }
-    argv.push("--color", alloc);
-    argv.push("never", alloc);
-    argv.push("--view", alloc);
-    argv.push(if debug.plain { "agent" } else { "json" }, alloc);
+    argv.push("--color");
+    argv.push("never");
+    argv.push("--view");
+    argv.push(if debug.plain { "agent" } else { "json" });
 }
 
 /// Sans-IO planner translating a canonical [`blaze_api::Request`] into an internal command
@@ -141,15 +141,15 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
 
     {
         let mut argv = guarded::Scratch::new(alloc);
-        argv.push("blaze", alloc);
+        argv.push("blaze");
         match req {
             Request::Check { target, safety, debug } => {
-                argv.push("check", alloc);
+                argv.push("check");
                 match target {
                     Target::Workspace => {}
                     Target::Package(pkg) => {
-                        argv.push("-p", alloc);
-                        argv.push(pkg.as_str(), alloc);
+                        argv.push("-p");
+                        argv.push(pkg.as_str());
                     }
                     Target::Packages(pkgs) => {
                         if pkgs.is_empty() {
@@ -160,8 +160,8 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                             });
                         }
                         for pkg in pkgs.iter() {
-                            argv.push("-p", alloc);
-                            argv.push(pkg.as_str(), alloc);
+                            argv.push("-p");
+                            argv.push(pkg.as_str());
                         }
                     }
                     Target::Bin { .. } => {
@@ -180,8 +180,8 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                             });
                         }
                         if let Some(pkg) = package {
-                            argv.push("-p", alloc);
-                            argv.push(pkg.as_str(), alloc);
+                            argv.push("-p");
+                            argv.push(pkg.as_str());
                         }
                     }
                 }
@@ -196,12 +196,12 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                 })
             }
             Request::Build { target, mode, out, safety, debug } => {
-                argv.push("build", alloc);
+                argv.push("build");
                 match target {
                     Target::Workspace => {}
                     Target::Package(pkg) => {
-                        argv.push("-p", alloc);
-                        argv.push(pkg.as_str(), alloc);
+                        argv.push("-p");
+                        argv.push(pkg.as_str());
                     }
                     Target::Packages(pkgs) => {
                         if pkgs.is_empty() {
@@ -212,17 +212,17 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                             });
                         }
                         for pkg in pkgs.iter() {
-                            argv.push("-p", alloc);
-                            argv.push(pkg.as_str(), alloc);
+                            argv.push("-p");
+                            argv.push(pkg.as_str());
                         }
                     }
                     Target::Bin { package, name } => {
                         if let Some(pkg) = package {
-                            argv.push("-p", alloc);
-                            argv.push(pkg.as_str(), alloc);
+                            argv.push("-p");
+                            argv.push(pkg.as_str());
                         }
-                        argv.push("--bin", alloc);
-                        argv.push(name.as_str(), alloc);
+                        argv.push("--bin");
+                        argv.push(name.as_str());
                     }
                     Target::Test { .. } => {
                         return Err(RpcPlanError {
@@ -234,23 +234,23 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                 }
                 match *mode {
                     CompileMode::Jit { eager: false } => {
-                        argv.push("--jit", alloc);
+                        argv.push("--jit");
                     }
                     CompileMode::Jit { eager: true } => {
-                        argv.push("--jit", alloc);
-                        argv.push("--compile-all", alloc);
+                        argv.push("--jit");
+                        argv.push("--compile-all");
                     }
                     CompileMode::ExperimentalAot { opt_all: false } => {
-                        argv.push("--aot-experimental", alloc);
+                        argv.push("--aot-experimental");
                     }
                     CompileMode::ExperimentalAot { opt_all: true } => {
-                        argv.push("--aot-experimental", alloc);
-                        argv.push("--opt-all", alloc);
+                        argv.push("--aot-experimental");
+                        argv.push("--opt-all");
                     }
                 }
                 if let Some(out_path) = out {
-                    argv.push("--output", alloc);
-                    argv.push(out_path.as_str(), alloc);
+                    argv.push("--output");
+                    argv.push(out_path.as_str());
                 }
                 rpc_push_safety(&mut argv, safety, alloc);
                 rpc_push_debug(&mut argv, *debug, alloc);
@@ -263,13 +263,13 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                 })
             }
             Request::Run { target, args, safety, debug } => {
-                argv.push("run", alloc);
-                argv.push("--quiet", alloc);
+                argv.push("run");
+                argv.push("--quiet");
                 match target {
                     Target::Workspace => {}
                     Target::Package(pkg) => {
-                        argv.push("-p", alloc);
-                        argv.push(pkg.as_str(), alloc);
+                        argv.push("-p");
+                        argv.push(pkg.as_str());
                     }
                     Target::Packages(pkgs) => {
                         if pkgs.is_empty() {
@@ -280,17 +280,17 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                             });
                         }
                         for pkg in pkgs.iter() {
-                            argv.push("-p", alloc);
-                            argv.push(pkg.as_str(), alloc);
+                            argv.push("-p");
+                            argv.push(pkg.as_str());
                         }
                     }
                     Target::Bin { package, name } => {
                         if let Some(pkg) = package {
-                            argv.push("-p", alloc);
-                            argv.push(pkg.as_str(), alloc);
+                            argv.push("-p");
+                            argv.push(pkg.as_str());
                         }
-                        argv.push("--bin", alloc);
-                        argv.push(name.as_str(), alloc);
+                        argv.push("--bin");
+                        argv.push(name.as_str());
                     }
                     Target::Test { .. } => {
                         return Err(RpcPlanError {
@@ -303,9 +303,9 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                 rpc_push_safety(&mut argv, safety, alloc);
                 rpc_push_debug(&mut argv, *debug, alloc);
                 if !args.is_empty() {
-                    argv.push("--", alloc);
+                    argv.push("--");
                     for arg in args.iter() {
-                        argv.push(arg.as_str(), alloc);
+                        argv.push(arg.as_str());
                     }
                 }
                 Ok(RpcDispatch {
@@ -317,13 +317,13 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                 })
             }
             Request::Test { target, safety, debug } => {
-                argv.push("test", alloc);
+                argv.push("test");
                 let mut test_filter: Option<&'r str> = None;
                 match target {
                     Target::Workspace => {}
                     Target::Package(pkg) => {
-                        argv.push("-p", alloc);
-                        argv.push(pkg.as_str(), alloc);
+                        argv.push("-p");
+                        argv.push(pkg.as_str());
                     }
                     Target::Packages(pkgs) => {
                         if pkgs.is_empty() {
@@ -334,22 +334,22 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                             });
                         }
                         for pkg in pkgs.iter() {
-                            argv.push("-p", alloc);
-                            argv.push(pkg.as_str(), alloc);
+                            argv.push("-p");
+                            argv.push(pkg.as_str());
                         }
                     }
                     Target::Bin { package, name } => {
                         if let Some(pkg) = package {
-                            argv.push("-p", alloc);
-                            argv.push(pkg.as_str(), alloc);
+                            argv.push("-p");
+                            argv.push(pkg.as_str());
                         }
-                        argv.push("--bin", alloc);
-                        argv.push(name.as_str(), alloc);
+                        argv.push("--bin");
+                        argv.push(name.as_str());
                     }
                     Target::Test { package, filter } => {
                         if let Some(pkg) = package {
-                            argv.push("-p", alloc);
-                            argv.push(pkg.as_str(), alloc);
+                            argv.push("-p");
+                            argv.push(pkg.as_str());
                         }
                         test_filter = filter.as_ref().map(|f| f.as_str());
                     }
@@ -357,8 +357,8 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                 rpc_push_safety(&mut argv, safety, alloc);
                 rpc_push_debug(&mut argv, *debug, alloc);
                 if let Some(flt) = test_filter {
-                    argv.push("--", alloc);
-                    argv.push(flt, alloc);
+                    argv.push("--");
+                    argv.push(flt);
                 }
                 Ok(RpcDispatch {
                     kind: RpcDispatchKind::Test,
@@ -369,7 +369,7 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                 })
             }
             Request::Why { query } => {
-                argv.push("why", alloc);
+                argv.push("why");
                 let kind = match query {
                     WhyQuery::Summary { limit } => RpcDispatchKind::WhyDirect(DirectWhyQuery::Summary {
                         limit: usize::try_from(*limit).unwrap_or(usize::MAX),
@@ -381,7 +381,7 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                         limit: usize::try_from(*limit).unwrap_or(usize::MAX),
                     }),
                     WhyQuery::Target { target } => {
-                        argv.push(target.as_str(), alloc);
+                        argv.push(target.as_str());
                         RpcDispatchKind::WhyTarget
                     }
                 };

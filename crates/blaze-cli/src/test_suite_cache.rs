@@ -112,7 +112,7 @@ fn audited_module_is<'a>(
 
 fn copy_bytes<'a>(bytes: &[u8], alloc: Alloc<'a>) -> CapScratch<'a, u8> {
     let mut copy = CapScratch::with_capacity(bytes.len(), alloc);
-    copy.extend_from_slice(bytes, alloc);
+    copy.extend_from_slice(bytes);
     copy
 }
 
@@ -659,7 +659,7 @@ impl<'h> SuiteCache<'h> {
                 return Err(ParentError::SpecialStatic { symbol: symbol.0 });
             }
             let mut named = { let alloc = self.tables; CapScratch::new(alloc) };
-            each_static_named(entry, |s| { let alloc = self.tables; named.push(Symbol(s.0), alloc) })
+            each_static_named(entry, |s| { let alloc = self.tables; named.push(Symbol(s.0)) })
                 .map_err(|why| ParentError::Entry { symbol: symbol.0, why })?;
             named.sort_unstable();
             dedup_sorted(&mut named);
@@ -669,7 +669,7 @@ impl<'h> SuiteCache<'h> {
                     .walk
                     .root::<LadderRunError>(self.list.row(i), MOST_WALKED)
                     .map_err(|why| ParentError::Walk { symbol: symbol.0, why })?;
-                { let alloc = self.tables; declares.push(Symbol(self.walk.symbol(callee).0), alloc); }
+                { let alloc = self.tables; declares.push(Symbol(self.walk.symbol(callee).0)); }
             }
             let record_id = RecordId(blaze_blake3::hash(record));
             let bytes = { let alloc = self.tables; copy_bytes(record, alloc) };
@@ -697,7 +697,7 @@ impl<'h> SuiteCache<'h> {
             // Do not add per-test C entry shims to `warm_order`.
             let is_entry_shim = symbol.0 == head.line.symbol.0;
             if !is_entry_shim && symbol.0 != test_entry && self.warm_order.len() < WARM_CAP {
-                { let alloc = self.tables; self.warm_order.push(symbol, alloc); }
+                { let alloc = self.tables; self.warm_order.push(symbol); }
             }
             return Ok(EnsureCached::Ready(StepCounts { made: usize::from(!made.found), found: usize::from(made.found), unkeyed: 0 }));
         };
@@ -735,12 +735,12 @@ impl<'h> SuiteCache<'h> {
         for &callee in self.walk.declared(row) {
             let callee = usize::try_from(callee).unwrap_or(0);
             match self.walk.kind(callee) {
-                RowKind::Instance => { let alloc = self.tables; declares.push(Symbol(self.walk.symbol(callee).0), alloc) },
-                RowKind::Static | RowKind::ThreadLocal => { static_work.push(callee, alloc) },
+                RowKind::Instance => { let alloc = self.tables; declares.push(Symbol(self.walk.symbol(callee).0)) },
+                RowKind::Static | RowKind::ThreadLocal => { static_work.push(callee) },
             }
         }
         let mut named = { let alloc = self.tables; CapScratch::new(alloc) };
-        each_static_named(entry, |s| { let alloc = self.tables; named.push(Symbol(s.0), alloc) })
+        each_static_named(entry, |s| { let alloc = self.tables; named.push(Symbol(s.0)) })
             .map_err(|why| ParentError::Entry { symbol: symbol.0, why })?;
         named.sort_unstable();
         dedup_sorted(&mut named);
@@ -773,12 +773,12 @@ impl<'h> SuiteCache<'h> {
                 if matches!(self.walk.kind(callee), RowKind::Static | RowKind::ThreadLocal) {
                     let csym = self.walk.symbol(callee).0;
                     if !self.datums.contains_key(&csym) {
-                        static_work.push(callee, alloc);
+                        static_work.push(callee);
                     }
                 }
             }
             {
-                staged.push(Some(StagedDatum { at, sym: static_sym, stepped: s_stepped, entry: s_entry_copy }), alloc);
+                staged.push(Some(StagedDatum { at, sym: static_sym, stepped: s_stepped, entry: s_entry_copy }));
             }
         }
 
@@ -797,11 +797,11 @@ impl<'h> SuiteCache<'h> {
             for &callee in self.walk.declared(at) {
                 let callee = usize::try_from(callee).unwrap_or(0);
                 if matches!(self.walk.kind(callee), RowKind::Instance) {
-                    { let alloc = self.tables; s_declares.push(Symbol(self.walk.symbol(callee).0), alloc); }
+                    { let alloc = self.tables; s_declares.push(Symbol(self.walk.symbol(callee).0)); }
                 }
             }
             let mut s_named = { let alloc = self.tables; CapScratch::new(alloc) };
-            each_static_named(s_entry, |s| { let alloc = self.tables; s_named.push(Symbol(s.0), alloc) })
+            each_static_named(s_entry, |s| { let alloc = self.tables; s_named.push(Symbol(s.0)) })
                 .map_err(|why| ParentError::Entry { symbol: static_sym, why })?;
             s_named.sort_unstable();
             dedup_sorted(&mut s_named);
@@ -826,7 +826,7 @@ impl<'h> SuiteCache<'h> {
             };
             let s_unkeyed = s_unkeyed_step || s_entered.is_none();
             let (s_purity, s_purity_detail) = if s_unkeyed {
-                let detail = { let alloc = self.tables; Covariant::new(String::from_str("unkeyed static datum", alloc), self.tables) };
+                let detail = { let alloc = self.tables; Covariant::new(str::to_owned("unkeyed static datum"), self.tables) };
                 (Err(NotKept::Untraced), Some(detail))
             } else {
                 match check_datum_purity_detail(s_datum) {
@@ -872,7 +872,7 @@ impl<'h> SuiteCache<'h> {
         };
         let unkeyed = unkeyed_step || entered.is_none();
         let (purity, purity_detail) = if unkeyed {
-            let detail = { let alloc = self.tables; Covariant::new(String::from_str("unkeyed code entry", alloc), self.tables) };
+            let detail = { let alloc = self.tables; Covariant::new(str::to_owned("unkeyed code entry"), self.tables) };
             (Err(NotKept::Untraced), Some(detail))
         } else {
             let grant = self.std_purity_grant(tabled, ids)?;
@@ -902,7 +902,7 @@ impl<'h> SuiteCache<'h> {
             },
         );
         if symbol.0 != test_entry && self.warm_order.len() < WARM_CAP {
-            { let alloc = self.tables; self.warm_order.push(symbol, alloc); }
+            { let alloc = self.tables; self.warm_order.push(symbol); }
         }
         Ok(EnsureCached::Ready(counts))
     }
@@ -925,8 +925,8 @@ impl<'h> SuiteCache<'h> {
                     for i in 0..view.targets() {
                         let t = view.target(i);
                         match t.space {
-                            Space::Func => { let alloc = tables; declares.push(Symbol(t.symbol.0), alloc) },
-                            Space::Static | Space::Vtable | Space::Tls => { let alloc = tables; named.push(Symbol(t.symbol.0), alloc) },
+                            Space::Func => { let alloc = tables; declares.push(Symbol(t.symbol.0)) },
+                            Space::Static | Space::Vtable | Space::Tls => { let alloc = tables; named.push(Symbol(t.symbol.0)) },
                             Space::Outside | Space::WeakOutside => {}
                         }
                     }
@@ -975,7 +975,7 @@ impl<'h> SuiteCache<'h> {
             let sym = self.walk.symbol(child).0;
             let tabled = self.walk.tabled(child);
             if !crate::code_pool::Locality::cold(tabled, self.shared_front.as_ref(), || self.name_of(sym)) {
-                callees.push((child, sym, tabled), alloc);
+                callees.push((child, sym, tabled));
             }
         }
         callees
@@ -1466,13 +1466,13 @@ impl<'h> SuiteCache<'h> {
         *datums_purity = Ok(());
         *datums_purity_detail = None;
 
-        out_declares.extend_from_slice(entry.declares.as_slice(), alloc);
-        out_named.extend_from_slice(entry.named.as_slice(), alloc);
+        out_declares.extend_from_slice(entry.declares.as_slice());
+        out_named.extend_from_slice(entry.named.as_slice());
         if let Some(entered) = entry.entered.as_ref() {
-            out_entered.push(entered, alloc);
+            out_entered.push(entered);
         }
         if child.sent_records.insert(entry.record.0) {
-            out_inline.push((entry.record, entry.bytes.as_slice()), alloc);
+            out_inline.push((entry.record, entry.bytes.as_slice()));
         }
 
         let descriptor = blaze_ladder::symbols::tls_desc_symbol().0;
@@ -1498,14 +1498,14 @@ impl<'h> SuiteCache<'h> {
                     *datums_purity_detail = datum.purity_detail.as_ref().map(|detail| detail.as_str());
                 }
             }
-            out_data.push(Datum { symbol: static_sym, record: datum.record }, alloc);
+            out_data.push(Datum { symbol: static_sym, record: datum.record });
             if child.sent_records.insert(datum.record.0) {
-                out_inline.push((datum.record, datum.bytes.as_slice()), alloc);
+                out_inline.push((datum.record, datum.bytes.as_slice()));
             }
-            out_declares.extend_from_slice(datum.declares.as_slice(), alloc);
-            out_named.extend_from_slice(datum.named.as_slice(), alloc);
+            out_declares.extend_from_slice(datum.declares.as_slice());
+            out_named.extend_from_slice(datum.named.as_slice());
             if let Some(entered) = datum.entered.as_ref() {
-                out_entered.push(entered, alloc);
+                out_entered.push(entered);
             }
         }
         out_named.sort_unstable();
@@ -1744,7 +1744,7 @@ impl<'h> SuiteCache<'h> {
         for &sym in warm {
             if self.pubs.contains_key(&sym.0) {
                 { let alloc = scratch;
-                    syms.push(sym.0, alloc);
+                    syms.push(sym.0);
                 }
             }
         }
@@ -1777,7 +1777,7 @@ impl<'h> SuiteCache<'h> {
                     names_tls_desc = true;
                 } else {
                     { let alloc = scratch;
-                        queue.push(s.0, alloc);
+                        queue.push(s.0);
                     }
                 }
             }
@@ -1787,7 +1787,7 @@ impl<'h> SuiteCache<'h> {
                     Space::Tls => {
                         names_tls_desc = true;
                         { let alloc = scratch;
-                            queue.push(target.symbol.0, alloc);
+                            queue.push(target.symbol.0);
                         }
                     }
                     Space::Static | Space::Vtable => {
@@ -1795,7 +1795,7 @@ impl<'h> SuiteCache<'h> {
                             names_tls_desc = true;
                         } else {
                             { let alloc = scratch;
-                                queue.push(target.symbol.0, alloc);
+                                queue.push(target.symbol.0);
                             }
                         }
                     }
@@ -1822,14 +1822,14 @@ impl<'h> SuiteCache<'h> {
                 let dview = DatumView::read(datum.bytes.as_slice())
                     .map_err(|why| crate::boot_image::BootImageError::DecodeDatum { symbol: static_sym, why })?;
                 { let alloc = scratch;
-                    flat_datums.push(DatumInput { symbol: static_sym, bytes: datum.bytes.as_slice() }, alloc);
+                    flat_datums.push(DatumInput { symbol: static_sym, bytes: datum.bytes.as_slice() });
                 }
                 for &s in datum.named.iter() {
                     if s.0 == tls_desc_sym {
                         names_tls_desc = true;
                     } else {
                         { let alloc = scratch;
-                            queue.push(s.0, alloc);
+                            queue.push(s.0);
                         }
                     }
                 }
@@ -1840,7 +1840,7 @@ impl<'h> SuiteCache<'h> {
                             names_tls_desc = true;
                         } else {
                             { let alloc = scratch;
-                                queue.push(target.symbol.0, alloc);
+                                queue.push(target.symbol.0);
                             }
                         }
                     }
@@ -1851,7 +1851,7 @@ impl<'h> SuiteCache<'h> {
                 continue;
             }
             { let alloc = scratch;
-                group_meta.push((sym, entry, datum_from, flat_datums.len(), names_tls_desc, code_view.verified_bytes()), alloc);
+                group_meta.push((sym, entry, datum_from, flat_datums.len(), names_tls_desc, code_view.verified_bytes()));
             }
         }
 
@@ -1871,8 +1871,7 @@ impl<'h> SuiteCache<'h> {
                     datums: flat_datums.get(from..to).ok_or_else(|| crate::boot_image::BootImageError::BadSection { what: "warm group datums" })?,
                     names_tls_desc,
                     slot_flags: 0,
-                },
-                alloc);
+                });
             }
         }
         let start = out_image.len();
@@ -1914,7 +1913,7 @@ impl<'h> SuiteCache<'h> {
                 }
             };
             { let alloc = scratch;
-                walk_rows.push(walk_row, alloc);
+                walk_rows.push(walk_row);
             }
         }
         Ok(true)
@@ -1961,7 +1960,7 @@ fn encode_boot_frontier(
             if row_to_idx.0.contains_key(&r) {
                 break;
             }
-            chain.push(r, alloc);
+            chain.push(r);
             cur = walk.declarer(r);
         }
         for &r in chain.iter().rev() {
@@ -1973,25 +1972,25 @@ fn encode_boot_frontier(
                 break;
             };
             row_to_idx.0.insert(r, idx, alloc);
-            ordered.push((r, parent_idx), alloc);
+            ordered.push((r, parent_idx));
         }
     }
 
     let start = out.len();
-    out.extend_from_slice(&BOOT_FRONTIER_MAGIC, alloc);
+    out.extend_from_slice(&BOOT_FRONTIER_MAGIC);
     let count_u32 = u32::try_from(ordered.len()).unwrap_or(u32::MAX);
-    out.extend_from_slice(&count_u32.to_le_bytes(), alloc);
-    out.extend_from_slice(&[0u8; 32], alloc); // digest placeholder
+    out.extend_from_slice(&count_u32.to_le_bytes());
+    out.extend_from_slice(&[0u8; 32]); // digest placeholder
 
     for &(walk_row, parent_idx) in ordered.iter() {
         let tabled = walk.tabled(walk_row).0;
         let name = walk.name(walk_row);
         let decl = parent_idx.unwrap_or(u32::MAX);
         let name_len = u32::try_from(name.len()).unwrap_or(u32::MAX);
-        out.extend_from_slice(&tabled.to_le_bytes(), alloc);
-        out.extend_from_slice(&decl.to_le_bytes(), alloc);
-        out.extend_from_slice(&name_len.to_le_bytes(), alloc);
-        out.extend_from_slice(name, alloc);
+        out.extend_from_slice(&tabled.to_le_bytes());
+        out.extend_from_slice(&decl.to_le_bytes());
+        out.extend_from_slice(&name_len.to_le_bytes());
+        out.extend_from_slice(name);
     }
 
     let payload = out.get(start + BOOT_FRONTIER_HEADER_LEN..).unwrap_or(&[]);
@@ -2046,7 +2045,7 @@ fn decode_boot_frontier<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Option<Cap
         let end = at.checked_add(name_len)?;
         let name = bytes.get(at..end)?;
         at = end;
-        rows.push(FrontierRow { tabled, declarer, name }, alloc);
+        rows.push(FrontierRow { tabled, declarer, name });
     }
     if at != bytes.len() {
         return None;
@@ -2222,14 +2221,14 @@ impl Resolve for ChildResolver<'_, '_, '_, '_> {
         };
         let owner = values.get().1;
         { let alloc = owner;
-            values.extend_from_slice(entry.values.as_slice(), alloc);
+            values.extend_from_slice(entry.values.as_slice());
         }
         self.sent_records.clear();
         self.sent_bytes.clear();
         { let alloc = self.alloc;
             for &(rec, bytes) in inline.iter() {
-                self.sent_bytes.extend_from_slice(bytes, alloc);
-                self.sent_records.push((rec.0, self.sent_bytes.len()), alloc);
+                self.sent_bytes.extend_from_slice(bytes);
+                self.sent_records.push((rec.0, self.sent_bytes.len()));
             }
         }
         let rows = 1 + self.data.len();
@@ -2249,7 +2248,7 @@ impl Resolve for ChildResolver<'_, '_, '_, '_> {
                     .as_ref().map(|detail| detail.as_str())
                     .or(datums_purity_detail)
                     .unwrap_or("unkeyed code entry");
-                *self.keep_detail = Some({ let alloc = cache.tables; Covariant::new(String::from_str(detail, alloc), cache.tables) });
+                *self.keep_detail = Some({ let alloc = cache.tables; Covariant::new(str::to_owned(detail), cache.tables) });
             } else if let Err(why) = combined_purity {
                 *self.keep = Err(why);
                 let detail = if entry.purity.is_err() {
@@ -2258,7 +2257,7 @@ impl Resolve for ChildResolver<'_, '_, '_, '_> {
                     datums_purity_detail
                 };
                 if let Some(detail) = detail {
-                    *self.keep_detail = Some({ let alloc = cache.tables; Covariant::new(String::from_str(detail, alloc), cache.tables) });
+                    *self.keep_detail = Some({ let alloc = cache.tables; Covariant::new(str::to_owned(detail), cache.tables) });
                 }
             } else {
                 { let alloc = self.cache_alloc;
@@ -2269,8 +2268,7 @@ impl Resolve for ChildResolver<'_, '_, '_, '_> {
                             code_key: e.code_key,
                             tabled: e.tabled,
                             name,
-                        },
-                        alloc);
+                        });
                     }
                 }
             }
@@ -2324,7 +2322,7 @@ fn preflight_entry_wire_bytes(
     let mut seen_records: Set<[u8; 32], BuildKeyHasher, Alloc<'_>> =
         Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc: scratch_alloc, capacity: None });
     let mut work_named: CapScratch<'_, Symbol> = { let alloc = scratch_alloc; CapScratch::with_capacity(entry.named.len(), alloc) };
-    { let alloc = scratch_alloc; work_named.extend_from_slice(entry.named.as_slice(), alloc); }
+    { let alloc = scratch_alloc; work_named.extend_from_slice(entry.named.as_slice()); }
 
     let mut total = 0usize;
     if !child.sent_records.contains(&entry.record.0) && seen_records.insert(entry.record.0) {
@@ -2353,7 +2351,7 @@ fn preflight_entry_wire_bytes(
         if !child.sent_records.contains(&datum.record.0) && seen_records.insert(datum.record.0) {
             total = total.saturating_add(inline_bytes_cost(datum.bytes.len()));
         }
-        { let alloc = scratch_alloc; work_named.extend_from_slice(datum.named.as_slice(), alloc); }
+        { let alloc = scratch_alloc; work_named.extend_from_slice(datum.named.as_slice()); }
     }
 
     total = total.saturating_add(FRAME_OVERHEAD.saturating_add(declares_count.saturating_mul(DECLARE_PAIR_BYTES)));
@@ -2445,15 +2443,15 @@ mod preflight_tests {
         let d2_rec = RecordId([0x31; 32]);
 
         let mut fn_bytes = { CapScratch::with_capacity(512, alloc) };
-        fn_bytes.resize(512, 0xAA, alloc);
+        fn_bytes.resize(512, 0xAA);
         let mut d1_bytes = { CapScratch::with_capacity(256 * 1024, alloc) };
-        d1_bytes.resize(256 * 1024, 0xBB, alloc);
+        d1_bytes.resize(256 * 1024, 0xBB);
         // Second transitive datum spans two `BYTES_PART_MOST` (4 MiB) wire chunks.
         let mut d2_bytes = { CapScratch::with_capacity((4 << 20) + 128 * 1024, alloc) };
-        d2_bytes.resize((4 << 20) + 128 * 1024, 0xCC, alloc);
+        d2_bytes.resize((4 << 20) + 128 * 1024, 0xCC);
 
         let mut d1_named = { CapScratch::new(alloc) };
-        d1_named.push(d2_sym, alloc);
+        d1_named.push(d2_sym);
         let mut datums: Map<[u8; 32], CachedDatum, BuildKeyHasher, Alloc<'static>> =
             Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None });
         datums.insert(
@@ -2484,9 +2482,9 @@ mod preflight_tests {
         );
 
         let mut fn_named = { CapScratch::new(alloc) };
-        fn_named.push(d1_sym, alloc);
+        fn_named.push(d1_sym);
         let mut fn_declares = { CapScratch::new(alloc) };
-        fn_declares.push(Symbol([0x40; 32]), alloc);
+        fn_declares.push(Symbol([0x40; 32]));
         let entry = CachedPub {
             key: CodeKey(blaze_ids::ContentId([0x01; 32])),
             record: fn_rec,

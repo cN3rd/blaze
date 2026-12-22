@@ -8070,12 +8070,12 @@ mod tests {
         alloc: Alloc<'a>,
     ) -> FnAnalysis<'a> {
         let mut local_use = Covariant::new(CapVec::new(), alloc);
-        local_use.push(usage, alloc);
+        local_use.push(usage);
         let mut call_edges = Covariant::new(CapVec::new(), alloc);
         let mut edge_args = Covariant::new(CapVec::new(), alloc);
         if let Some((callee, ty, is_drop_edge)) = edge {
-            call_edges.push(CallEdge { callee, args_start: 0, args_len: 1, is_drop_edge }, alloc);
-            edge_args.push(ty, alloc)
+            call_edges.push(CallEdge { callee, args_start: 0, args_len: 1, is_drop_edge });
+            edge_args.push(ty)
         }
         FnAnalysis { item, param_count: 1, local_use, call_edges, edge_args }
     }
@@ -9978,7 +9978,7 @@ mod tests {
                 if seen.contains(&ci.symbol) {
                     canonical_hits += 1;
                 } else {
-                    seen.push(ci.symbol, alloc)
+                    seen.push(ci.symbol)
                 }
             }
             (seen.len(), canonical_hits)

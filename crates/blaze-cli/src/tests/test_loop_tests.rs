@@ -27,6 +27,7 @@
 //! `test test_loop::tests::control_a_kept_failure_is_caught ... ok`,
 //! `test test_loop::tests::control_a_pass_for_a_test_not_run_is_caught ... ok`.
 
+use blaze_own::cap::VecCompat;
 use bstd::int::Int as _;
 use blaze_own::Alloc;
 
@@ -84,7 +85,7 @@ fn address(i: usize, versions: &[u64; FNS]) -> Address {
 }
 
 fn put32(out: &mut blaze_own::cap::Vec<u8>, n: u32, alloc: Alloc<'_>) {
-    out.extend_from_slice(&n.to_le_bytes(), alloc);
+    out.extend_from_slice(&n.to_le_bytes());
 }
 
 /// The suite's tests record, written in blaze-scope tests_record.rs's form: a 64-byte header
@@ -98,23 +99,23 @@ fn tests_record() -> &'static [u8] {
         for (i, span) in spans.iter_mut().enumerate() {
             let path = format!("m::t{i}");
             *span = (u32::try_from(strings.len()).expect("fixture size fits u32"), u32::try_from(path.len()).expect("fixture size fits u32"));
-            strings.extend_from_slice(path.as_bytes(), alloc);
+            strings.extend_from_slice(path.as_bytes());
         }
         let mut out = crate::guarded::Scratch::new(alloc);
-        out.extend_from_slice(b"BZTS", alloc);
+        out.extend_from_slice(b"BZTS");
         put32(&mut out, 1, alloc);
         put32(&mut out, u32::try_from(TESTS).expect("fixture size fits u32"), alloc);
         put32(&mut out, u32::try_from(64 + 64 * TESTS).expect("fixture size fits u32"), alloc);
         put32(&mut out, u32::try_from(strings.len()).expect("fixture size fits u32"), alloc);
-        out.resize(32, 0, alloc);
-        out.extend_from_slice(&[0x7e; 32], alloc);
+        out.resize(32, 0);
+        out.extend_from_slice(&[0x7e; 32]);
         for (i, (start, len)) in spans.iter().enumerate() {
-            out.extend_from_slice(&[0x50 + u8::try_from(i).expect("fixture id fits u8"); 32], alloc);
+            out.extend_from_slice(&[0x50 + u8::try_from(i).expect("fixture id fits u8"); 32]);
             for word in [*start, *len, 0, 0, 0, 0, 0, 0] {
                 put32(&mut out, word, alloc);
             }
         }
-        out.extend_from_slice(&strings, alloc);
+        out.extend_from_slice(&strings);
         blaze_scope::resolve::aligned(&out, blaze_own::testing::bump())
     }
 }
@@ -205,7 +206,7 @@ fn harness(error: LoopError) -> Broke {
 fn sorted(values: &[usize]) -> Scratch<'static, usize> {
     { let alloc = Alloc::global();
         let mut out = Scratch::with_capacity(values.len(), alloc);
-        out.extend_from_slice(values, alloc);
+        out.extend_from_slice(values);
         out.sort_unstable();
         out
     }
@@ -247,7 +248,7 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
         let mut out: Scratch<'_, Effect<'_>> = { let alloc = g; Scratch::new(alloc) };
         machine.begin(&mut out).map_err(harness)?;
         let mut inbox = { let alloc = g; Scratch::new(alloc) };
-        { let alloc = g; inbox.push(Pending::Checked, alloc) };
+        { let alloc = g; inbox.push(Pending::Checked) };
         // (test, started, ends; `None`: it never ends by itself)
         let mut running = { let alloc = g; Scratch::new(alloc) };
         let mut now = Nanos(0);
@@ -261,21 +262,21 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
             effects.reverse();
             while let Some(effect) = effects.pop() {
                 match effect {
-                    Effect::Open { .. } => { let alloc = g; inbox.push(Pending::Opened, alloc) },
-                    Effect::Moved { .. } => { let alloc = g; inbox.push(Pending::Moved, alloc) },
-                    Effect::Look { test, .. } => { let alloc = g; inbox.push(Pending::Looked(index_of(test)), alloc) },
+                    Effect::Open { .. } => { let alloc = g; inbox.push(Pending::Opened) },
+                    Effect::Moved { .. } => { let alloc = g; inbox.push(Pending::Moved) },
+                    Effect::Look { test, .. } => { let alloc = g; inbox.push(Pending::Looked(index_of(test))) },
                     Effect::Run { test, .. } => {
                         let i = index_of(test);
-                        { let alloc = g; seen.runs.push(i, alloc) };
+                        { let alloc = g; seen.runs.push(i) };
                         if !world.runnable {
-                            { let alloc = g; inbox.push(Pending::CannotRun(i), alloc) };
+                            { let alloc = g; inbox.push(Pending::CannotRun(i)) };
                         } else if world.unbuilt == Some(i) {
-                            { let alloc = g; inbox.push(Pending::CannotBuild(i), alloc) };
+                            { let alloc = g; inbox.push(Pending::CannotBuild(i)) };
                         } else if world.hang == Some(i) {
-                            { let alloc = g; running.push((i, now, None), alloc) };
+                            { let alloc = g; running.push((i, now, None)) };
                         } else {
                             let micros = 1_000 * (1 + tape.index(5, "duration").widen_to::<u64>());
-                            { let alloc = g; running.push((i, now, Some(now.after(Nanos(micros * 1_000)))), alloc) };
+                            { let alloc = g; running.push((i, now, Some(now.after(Nanos(micros * 1_000))))) };
                         }
                     }
                     Effect::Kill { test, .. } => {
@@ -285,12 +286,12 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
                         };
                         running[at] = running[running.len() - 1];
                         running.pop();
-                        { let alloc = g; seen.killed.push(i, alloc) };
-                        { let alloc = g; inbox.push(Pending::Killed(i), alloc) };
+                        { let alloc = g; seen.killed.push(i) };
+                        { let alloc = g; inbox.push(Pending::Killed(i)) };
                     }
-                    Effect::File { address, slot, bytes, .. } => { let alloc = g; world.store.push((address, slot, bytes), alloc) },
-                    Effect::Flaky { finding, .. } => { let alloc = g; seen.flaky.push(finding.flaky.test, alloc) },
-                    Effect::Print { text } => { let alloc = g; seen.text.extend_from_slice(&text, alloc) },
+                    Effect::File { address, slot, bytes, .. } => { let alloc = g; world.store.push((address, slot, bytes)) },
+                    Effect::Flaky { finding, .. } => { let alloc = g; seen.flaky.push(finding.flaky.test) },
+                    Effect::Print { text } => { let alloc = g; seen.text.extend_from_slice(&text) },
                     Effect::WriteHead { bytes, .. } => new_head = Some(bytes),
                     Effect::WritePostings { bytes, .. } => new_postings = Some(bytes),
                     Effect::Done { status: done } => status = Some(done),
@@ -321,7 +322,7 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
                         let mut moved = { let alloc = g; Scratch::new(alloc) };
                         for f in 0..FNS {
                             if world.versions[f] != world.seen[f] {
-                                { let alloc = g; moved.push(Ask::Fn(function(f)), alloc) };
+                                { let alloc = g; moved.push(Ask::Fn(function(f))) };
                             }
                         }
                         machine.step(Event::Moved { suite: SuiteId(0), moved: &moved }, now, &mut out).map_err(harness)?;
@@ -331,11 +332,11 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
                         machine.step(Event::Looked { test: id(i), found }, now, &mut out).map_err(harness)?;
                     }
                     Pending::CannotRun(i) => {
-                        { let alloc = g; seen.not_run.push(i, alloc) };
+                        { let alloc = g; seen.not_run.push(i) };
                         machine.step(Event::CannotRun { test: id(i), why: CannotRun::BodiesNotBuilt }, now, &mut out).map_err(harness)?;
                     }
                     Pending::CannotBuild(i) => {
-                        { let alloc = g; seen.not_run.push(i, alloc) };
+                        { let alloc = g; seen.not_run.push(i) };
                         let why = crate::test_drive::refusal_tests::missing_code();
                         let why = crate::test_drive::NotRunCause::Code(&why);
                         machine.step(Event::NotRun { suite: SuiteId(0), test: id(i), why }, now, &mut out).map_err(harness)?;
@@ -367,7 +368,7 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
                         let mut at = Scratch::new(alloc);
                         for (k, run) in running.iter().enumerate() {
                             if run.2 == Some(end) {
-                                at.push(k, alloc);
+                                at.push(k);
                             }
                         }
                         at
@@ -377,7 +378,7 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
                     running[k] = running[running.len() - 1];
                     running.pop();
                     now = end;
-                    { let alloc = g; seen.ended.push(i, alloc) };
+                    { let alloc = g; seen.ended.push(i) };
                     let [a, b] = asks_of(i);
                     let asks = [Ask::Fn(function(a)), Ask::Fn(function(b))];
                     let exit = match world.fail == Some(i) {
@@ -487,7 +488,7 @@ fn scenario(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let mut others = { let alloc = Alloc::global(); Scratch::new(alloc) };
     for i in moved.iter() {
         if *i != hung {
-            { let alloc = Alloc::global(); others.push(*i, alloc) };
+            { let alloc = Alloc::global(); others.push(*i) };
         }
     }
     if sorted(&fifth.ended).as_slice() != others.as_slice() {
@@ -506,7 +507,7 @@ fn scenario(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     world.versions[k] += 1;
     let mut wanted = holders(k);
     if !wanted.contains(&hung) {
-        { let alloc = Alloc::global(); wanted.push(hung, alloc); }
+        { let alloc = Alloc::global(); wanted.push(hung); }
     }
     let sixth = request(tape, &mut world, plant)?;
     asked_exactly(&sixth, &wanted, "the tests asked while nothing builds")?;

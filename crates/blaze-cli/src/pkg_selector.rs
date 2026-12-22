@@ -7,6 +7,7 @@
 //! the virtual source tree or `bstd::fs::Dir` and git status is inspected via `blaze_build_script::git::answer` only when
 //! the selector includes `changed()`.
 
+use blaze_own::cap::VecCompat;
 use core::hash::BuildHasherDefault;
 
 use blaze_build_script::git::{self, FileKind, FileStat, GitFiles, LinkUnread, Question, Vcs};
@@ -88,7 +89,7 @@ fn workspace_patterns(
         }
         for entry in list.children() {
             let value = entry.as_str().ok_or_else(invalid)?;
-            patterns.push(Covariant::new(String::from_str(value, alloc), alloc), alloc);
+            patterns.push(Covariant::new(str::to_owned(value), alloc));
         }
     }
     Ok(patterns)
@@ -105,10 +106,9 @@ fn workspace_paths(
         for dep in deps.children() {
             if let Some(path) = dep.get("path").and_then(|item| item.as_str()) {
                 paths.push((
-                    Covariant::new(String::from_str(dep.key(), alloc), alloc),
-                    Covariant::new(String::from_str(path, alloc), alloc),
-                ),
-                alloc);
+                    Covariant::new(str::to_owned(dep.key()), alloc),
+                    Covariant::new(str::to_owned(path), alloc),
+                ));
             }
         }
     }
@@ -121,7 +121,7 @@ fn resolve_dir(base: &str, path: &str, alloc: Alloc<'static>) -> Option<Text> {
     if path.starts_with('/') || path.as_bytes().get(1) == Some(&b':') || path.contains(['\\', '\0']) {
         return None;
     }
-    let mut dir = Covariant::new(String::from_str(base, alloc), alloc);
+    let mut dir = Covariant::new(str::to_owned(base), alloc);
     for part in path.split('/') {
         match part {
             "" | "." => {}
@@ -132,9 +132,9 @@ fn resolve_dir(base: &str, path: &str, alloc: Alloc<'static>) -> Option<Text> {
             }
             _ => {
                 if !dir.is_empty() {
-                    dir.push('/', alloc);
+                    dir.push('/');
                 }
-                dir.push_str(part, alloc);
+                dir.push_str(part);
             }
         }
     }
@@ -191,7 +191,7 @@ impl WorkspaceGraph {
                         if let Some((base, path)) = source
                             && let Some(resolved) = resolve_dir(base, path, alloc)
                         {
-                            deps.push(resolved, alloc);
+                            deps.push(resolved);
                         }
                     }
                 }
@@ -213,11 +213,10 @@ impl WorkspaceGraph {
         }
         deps.truncate(kept);
         self.packages.push(WorkspacePackage {
-            name: Covariant::new(String::from_str(name, alloc), alloc),
-            dir: Covariant::new(String::from_str(dir, alloc), alloc),
+            name: Covariant::new(str::to_owned(name), alloc),
+            dir: Covariant::new(str::to_owned(dir), alloc),
             deps,
-        },
-        alloc);
+        });
         Ok(())
     }
 
@@ -240,14 +239,14 @@ impl WorkspaceGraph {
     }
 
     fn empty_set(&self, alloc: Alloc<'static>) -> PackageSet {
-        Covariant::new(Vec::from_elem(false, self.packages.len(), alloc), alloc)
+        Covariant::new(Vec::from_iter(core::iter::repeat_n(false, self.packages.len())), alloc)
     }
 
     fn traverse(&self, seeds: &[bool], reverse: bool, alloc: Alloc<'static>) -> PackageSet {
         let mut pending = Scratch::new(alloc);
         for (i, &selected) in seeds.iter().enumerate() {
             if selected {
-                pending.push(i, alloc);
+                pending.push(i);
             }
         }
         let mut reached = self.empty_set(alloc);
@@ -256,7 +255,7 @@ impl WorkspaceGraph {
             cursor += 1;
             let mut visit = |i: usize| {
                 if !core::mem::replace(&mut reached[i], true) && !seeds[i] {
-                    pending.push(i, alloc);
+                    pending.push(i);
                 }
             };
             if reverse {
@@ -342,7 +341,7 @@ impl Expr<'_> {
                 }
                 selected
             }
-            Self::Changed => Covariant::new(Vec::from_slice(changed, alloc), alloc),
+            Self::Changed => Covariant::new(<[_]>::to_vec(changed), alloc),
             Self::Dependencies { reverse, input } => {
                 let seeds = input.evaluate(graph, changed, alloc);
                 graph.traverse(seeds.as_slice(), *reverse, alloc)
@@ -598,7 +597,7 @@ fn load_workspace_graph(
     if has_workspace {
         let mut excludes = Scratch::with_capacity(raw_excludes.len(), alloc);
         for raw in raw_excludes.iter() {
-            excludes.push(member_pattern(raw.as_str(), alloc)?, alloc);
+            excludes.push(member_pattern(raw.as_str(), alloc)?);
         }
         let is_excluded = |dir: &str| excludes.iter().any(|pattern| pattern.excludes(dir));
         let mut indices = guard(Map::new(), alloc);
@@ -628,12 +627,12 @@ fn load_workspace_graph(
             let mut manifest_paths = Scratch::with_capacity(pending.len(), alloc);
             for member in pending.iter() {
                 let mut path = member.dir.clone();
-                path.push_str("/Cargo.toml", alloc);
-                manifest_paths.push(path, alloc);
+                path.push_str("/Cargo.toml");
+                manifest_paths.push(path);
             }
             let mut path_refs = Scratch::with_capacity(pending.len(), alloc);
             path_refs.extend_from_iter(manifest_paths.iter().map(|path| path.as_str()), alloc);
-            let mut read = Covariant::new(Vec::from_elem(false, pending.len(), alloc), alloc);
+            let mut read = Covariant::new(Vec::from_iter(core::iter::repeat_n(false, pending.len())), alloc);
             let mut on_file = |idx: usize, toml: &str| {
                 read[idx] = true;
                 match Document::with_parsed(toml, Limits::CARGO, alloc, |doc| {
@@ -705,14 +704,14 @@ fn load_workspace_graph(
                 "package selector: duplicate workspace package name {}", pkg.name.as_str()
             ))));
         }
-        let previous = graph.by_dir.0.insert(Covariant::new(Vec::from_slice(pkg.dir.as_bytes(), alloc), alloc), i, alloc);
+        let previous = graph.by_dir.0.insert(Covariant::new(<[_]>::to_vec(pkg.dir.as_bytes()), alloc), i, alloc);
         debug_assert!(previous.is_none());
-        graph.dependents.push(Scratch::new(alloc), alloc);
+        graph.dependents.push(Scratch::new(alloc));
     }
     for (i, pkg) in graph.packages.iter().enumerate() {
         for dep in pkg.deps.iter() {
             if let Some(&owner) = graph.by_dir.0.get(dep.as_bytes()) {
-                graph.dependents[owner].push(i, alloc);
+                graph.dependents[owner].push(i);
             }
         }
     }
@@ -754,7 +753,7 @@ fn add_member_dir(
     }
     let previous = indices.insert(dir.clone(), members.len(), alloc);
     debug_assert!(previous.is_none());
-    members.push(MemberDir { dir, required, missing_manifest: false }, alloc);
+    members.push(MemberDir { dir, required, missing_manifest: false });
     Ok(())
 }
 
@@ -775,8 +774,7 @@ fn member_pattern<'a>(raw: &'a str, alloc: Alloc<'static>) -> Result<MemberPatte
             CliError::UsageText(crate::format_usage_text(&format_args!(
                 "package selector: invalid workspace member pattern {raw:?}: {error}"
             )))
-        })?,
-        alloc);
+        })?);
     }
     Ok(MemberPattern { parts })
 }
@@ -796,12 +794,12 @@ impl MemberPattern<'_> {
         alloc: Alloc<'static>,
     ) -> Result<Covariant<'static, Vec<Text>>, CliError> {
         let mut dirs = Covariant::new(Vec::new(), alloc);
-        dirs.push(Covariant::new(String::new(), alloc), alloc);
+        dirs.push(Covariant::new(String::new(), alloc));
         for part in self.parts.iter() {
             let mut next = Covariant::new(Vec::new(), alloc);
             for dir in dirs.into_items() {
                 if !part.has_metachars() {
-                    next.push(join_dir(dir, part.as_str(), alloc), alloc);
+                    next.push(join_dir(dir, part.as_str(), alloc));
                     continue;
                 }
                 let mut add_dir = |name: &str| -> Result<(), CliError> {
@@ -809,7 +807,7 @@ impl MemberPattern<'_> {
                         if next.len() >= MAX_WORKSPACE_MEMBERS {
                             return Err(member_limit());
                         }
-                        next.push(join_dir(dir.clone(), name, alloc), alloc);
+                        next.push(join_dir(dir.clone(), name, alloc));
                     }
                     Ok(())
                 };
@@ -846,9 +844,9 @@ impl MemberPattern<'_> {
 
 fn join_dir(mut base: Text, name: &str, alloc: Alloc<'static>) -> Text {
     if !base.is_empty() {
-        base.push('/', alloc);
+        base.push('/');
     }
-    base.push_str(name, alloc);
+    base.push_str(name);
     base
 }
 
@@ -903,7 +901,7 @@ impl GitFiles for CheckoutGitFiles<'_> {
         self.bytes.clear();
         match self.root.read_all_confined(self.cx, &path, &mut self.bytes) {
             Ok(_) => {
-                into.extend_from_slice(self.bytes.as_slice(), alloc);
+                into.extend_from_slice(self.bytes.as_slice());
                 true
             }
             Err(err) if err.kind == FsKind::NotFound => false,
@@ -936,7 +934,7 @@ impl GitFiles for CheckoutGitFiles<'_> {
         self.bytes.clear();
         match self.root.read_range_confined(self.cx, &path, at, count, &mut self.bytes) {
             Ok(read) if read == count => {
-                into.extend_from_slice(self.bytes.as_slice(), alloc);
+                into.extend_from_slice(self.bytes.as_slice());
                 true
             }
             Ok(_) => false,
@@ -955,7 +953,7 @@ impl GitFiles for CheckoutGitFiles<'_> {
         self.bytes.clear();
         match self.root.read_link(self.cx, &path, &mut self.bytes) {
             Ok(_) => {
-                into.extend_from_slice(self.bytes.as_slice(), alloc);
+                into.extend_from_slice(self.bytes.as_slice());
                 Ok(())
             }
             Err(err) if err.kind == FsKind::NotFound => Err(LinkUnread::NotALink),
@@ -1039,7 +1037,7 @@ impl GitFiles for CheckoutGitFiles<'_> {
         };
         let start = into.len();
         for i in 0..listed.len() {
-            into.push(GuardedString::from_str(listed.name(i), alloc), alloc);
+            into.push(GuardedString::from_str(listed.name(i), alloc));
         }
         into[start..].sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
     }
@@ -1087,7 +1085,7 @@ pub(crate) fn detect_changed_files<'a>(
         dedup_sorted(&mut paths);
         let mut out = Scratch::with_capacity(paths.len(), alloc);
         for &path in paths.iter() {
-            out.push(Covariant::new(String::from_str(path, alloc), alloc), alloc);
+            out.push(Covariant::new(str::to_owned(path), alloc));
         }
         Ok(out)
     }
@@ -1115,7 +1113,7 @@ pub(crate) fn expand_package_specs<'f>(
         let mut uses_changed = false;
         for &spec in specs {
             let (expr, needs_changed) = SelectorParser::parse(spec, alloc)?;
-            expressions.push(expr, alloc);
+            expressions.push(expr);
             uses_changed |= needs_changed;
         }
 
@@ -1138,7 +1136,7 @@ pub(crate) fn expand_package_specs<'f>(
         let mut names: Scratch<'static, &'f str> = Scratch::new(alloc);
         for (pkg, &keep) in graph.packages.iter().zip(selected.iter()) {
             if keep {
-                names.push(frame.alloc_str(pkg.name.as_str()), alloc);
+                names.push(frame.alloc_str(pkg.name.as_str()));
             }
         }
 

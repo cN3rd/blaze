@@ -65,6 +65,7 @@
 
 #![cfg_attr(not(test), allow(dead_code, reason = "wired by the driver's lane: main.rs `command`'s test arm hands the loop's runs to a `Runner` over `Unbuilt`"))]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::Alloc;
@@ -650,7 +651,7 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
             self.begin_suite(suite)?;
         }
         if let Phase::Cannot(why) = self.phase {
-            self.owed.push((test, why), alloc);
+            self.owed.push((test, why));
             return Ok(());
         }
         if self.closed {
@@ -666,12 +667,12 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
             // held out so the death, decided at the channel's end ([`Runner::take`]) or past
             // [`CHANNEL_GRACE`] ([`Runner::watch`]), counts it as not answered.
             let asked = self.zygotes.now();
-            self.flights.push(Flight { test, row, deadline, asked, killed: false, expired: false }, alloc);
+            self.flights.push(Flight { test, row, deadline, asked, killed: false, expired: false });
             return Ok(());
         }
         self.zygotes.ask(row, test, self.budget)?;
         let asked = self.zygotes.now();
-        self.flights.push(Flight { test, row, deadline, asked, killed: false, expired: false }, alloc);
+        self.flights.push(Flight { test, row, deadline, asked, killed: false, expired: false });
         Ok(())
     }
 
@@ -812,7 +813,7 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
                 Heard::Exited(_) => (4, 0, 0),
             };
             { let alloc = self.alloc;
-                self.order.push((rank, deadline, row, at), alloc);
+                self.order.push((rank, deadline, row, at));
             }
         }
         let drain_first = self.plant != RunPlant::ExitBeforeDrain;
@@ -839,9 +840,8 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
                     self.timeouts.push(Timeout {
                         row: end.row, test: end.test, deadline: flight.deadline, after, keep: end.keep,
                         micros: end.micros, digest: end.output.digest, total: end.output.total,
-                        tail: guard(CapVec::from_slice(end.output.tail, alloc), alloc),
-                    },
-                    alloc);
+                        tail: guard(<[_]>::to_vec(end.output.tail), alloc),
+                    });
                 }
                 Heard::Ended(end) => {
                     ended(&end, &mut self.flights, &mut self.asks, &mut self.digests, suite, machine, answers, out, now, self.alloc)?;
@@ -1017,7 +1017,7 @@ fn ended<'a, 'r>(
                     Some(other) => other.killed = true,
                     None => return Err(RunError::KillUnasked { suite, test }),
                 },
-                other => { let alloc = machine.alloc(); out.push(other, alloc); },
+                other => { let alloc = machine.alloc(); out.push(other); },
             }
         }
         if !killed {

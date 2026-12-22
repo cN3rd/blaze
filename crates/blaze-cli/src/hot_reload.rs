@@ -205,11 +205,10 @@ pub(crate) fn inspect_source_functions(
         let body_hash = *view.item_body_hash.get(i).ok_or_else(missing_column)?;
         out.push(ParsedFnSnapshot {
             key: view.item_identity_key(i).0,
-            name: Covariant::new(String::from_str(name, alloc), alloc),
+            name: Covariant::new(str::to_owned(name), alloc),
             sig_hash,
             body_hash,
-        },
-        alloc);
+        });
     }
     Ok(out)
 }
@@ -710,11 +709,11 @@ impl LiveReloadSession {
                 },
                 None => true,
             };
-            changed_fns.push((path.to_path_buf(), cur.name.clone(), signature_changed), alloc);
+            changed_fns.push((path.to_path_buf(), cur.name.clone(), signature_changed));
         }
         for old in prev.into_iter().flatten().filter(|old| previous.contains_key(&old.key)) {
             // Removing a published function cannot be applied as a body-only patch.
-            changed_fns.push((path.to_path_buf(), old.name.clone(), true), alloc);
+            changed_fns.push((path.to_path_buf(), old.name.clone(), true));
         }
         Ok(current)
     }
@@ -762,8 +761,7 @@ impl LiveReloadSession {
                     slot: live.slot,
                     record: cand.record_id,
                     sig_hash: cand.sig_hash,
-                },
-                alloc);
+                });
             }
             let label = if cand.label.is_empty() {
                 live.label.clone()

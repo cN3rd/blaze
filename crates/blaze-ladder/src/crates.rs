@@ -686,7 +686,8 @@ impl Par for ScratchSerial {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::Vec;
+    use blaze_own::cap::VecCompat;
+use blaze_own::cap::Vec;
     use blaze_scope::resolve::{Found, SourceTexts};
     use blaze_toolchain::{ImplicitSysroot, Role, ToolchainView, UnitKind};
     use blaze_toolchain::record::{TargetIn, write};

@@ -10,6 +10,7 @@
 //! and each dependency not built yet is a finding on its key. A manifest the layout refuses is a finding
 //! on the line it names, never a refusal of the whole workspace.
 
+use blaze_own::cap::VecCompat;
 use blaze_drive::{Locate, Name, Part, Task, WireError, WireWhy};
 use blaze_ids::ContentId;
 use blaze_manifest::layout::{self, Entry, Layout, LayoutError, Need, Pass, Source, Span};
@@ -191,7 +192,7 @@ pub(crate) fn manifest_start_dir<'f>(manifest_path: &str, frame: &'f Frame) -> R
         if part == ".." {
             return Err(CliError::Usage("--manifest-path cannot contain `..` (must stay beneath the checkout root)"));
         }
-        { parts.push(part, alloc); }
+        { parts.push(part); }
     }
     if parts.last().copied() != Some("Cargo.toml") {
         return Err(CliError::Usage("--manifest-path must name a `Cargo.toml` file"));
@@ -282,19 +283,19 @@ impl<'a> WorkspaceUnits<'a> {
             return Err(CliError::Text { what: "the packed workspace units list a member manifest twice" });
         }
         let mut bytes = Scratch::with_capacity(directory_end, alloc);
-        bytes.extend_from_slice(&Self::MAGIC, alloc);
-        bytes.extend_from_slice(&count.to_le_bytes(), alloc);
-        bytes.resize(directory_end, 0, alloc);
+        bytes.extend_from_slice(&Self::MAGIC);
+        bytes.extend_from_slice(&count.to_le_bytes());
+        bytes.resize(directory_end, 0);
         let mut findings = Scratch::new(alloc);
         for (i, (name, made)) in order.iter().copied().enumerate() {
             findings.clear();
             for &(rule, start, end, at, to) in made.findings.iter() {
                 let message = made.messages.get(at..to).ok_or_else(|| CliError::Text { what: "invalid member finding span" })?;
-                findings.push(blaze_drive::Finding { rule, start, end, message }, alloc);
+                findings.push(blaze_drive::Finding { rule, start, end, message });
             }
             let listed = blaze_drive::record::Listed { parts: &made.parts, paths: &[], findings: &findings };
             let record = blaze_drive::record::write_listed(*name, source, made.out, &made.reads, &listed, made.payload_bytes()?, alloc);
-            bytes.extend_from_slice(record.try_as_slice().map_err(CliError::RecordEncode)?, alloc);
+            bytes.extend_from_slice(record.try_as_slice().map_err(CliError::RecordEncode)?);
             let end = u32::try_from(bytes.len() - directory_end).map_err(|_| overflow())?;
             let row = bytes.get_mut(8 + i * Self::ROW..8 + (i + 1) * Self::ROW).ok_or_else(overflow)?;
             row[..32].copy_from_slice(&name.subject.0);
@@ -519,7 +520,7 @@ pub fn lay_with_manifest<'f, 'l>(
                         if !paths.iter().any(|known| known == path) {
                             paths.try_push(&arena, path).map_err(|_| CliError::Text { what: "cannot store workspace manifest paths in the 32-bit text slab" })?;
                             texts.try_push(&arena, text.unwrap_or("")).map_err(|_| CliError::Text { what: "cannot store workspace manifests in the 32-bit text slab" })?;
-                            present.push(found, alloc);
+                            present.push(found);
                         }
                         if let Err(error) = layout.manifest(path, text) {
                             return Ok(Err(error));
@@ -787,7 +788,7 @@ fn reachable_for_selected_packages<'a, 'f>(
             if let Some(rslot) = root_members.get_mut(idx) {
                 *rslot = true;
             }
-            { stack.push((false, idx, true), alloc); }
+            { stack.push((false, idx, true)); }
             root_count += 1;
         }
     }
@@ -800,20 +801,20 @@ fn reachable_for_selected_packages<'a, 'f>(
     let mut lock_stack: Scratch<'_, blaze_manifest::lock::LockId> = { Scratch::new(alloc) };
     if let (Some(lockfile), Some(parts)) = (lock, parts) {
         let pkg_count = lockfile.lock.packages.len();
-        dir_of_lock.resize(pkg_count, None, alloc);
+        dir_of_lock.resize(pkg_count, None);
         for entry in parts.member_dirs().iter() {
             if let Some(slot) = dir_of_lock.get_mut(entry.id.index()) {
                 *slot = Some(entry.dir.as_str());
             }
         }
-        { seen_lock.resize(pkg_count, false, alloc); }
+        { seen_lock.resize(pkg_count, false); }
     }
 
     let push_checkout = |is_path: bool, idx: usize, reach_m: &mut [bool], reach_p: &mut [bool], stk: &mut Scratch<'_, (bool, usize, bool)>| {
         let slot = if is_path { reach_p.get_mut(idx) } else { reach_m.get_mut(idx) };
         if let Some(slot) = slot.filter(|slot| !**slot) {
             *slot = true;
-            stk.push((is_path, idx, false), alloc);
+            stk.push((is_path, idx, false));
         }
     };
 
@@ -850,7 +851,7 @@ fn reachable_for_selected_packages<'a, 'f>(
                                         continue;
                                     }
                                     *slot = true;
-                                    lock_stack.push(child, alloc);
+                                    lock_stack.push(child);
                                 }
                             }
                         }
@@ -874,7 +875,7 @@ fn reachable_for_selected_packages<'a, 'f>(
                 for &dep in pkg.deps.iter() {
                     if let Some(slot) = seen_lock.get_mut(dep.index()).filter(|slot| !**slot) {
                         *slot = true;
-                        lock_stack.push(dep, alloc);
+                        lock_stack.push(dep);
                     }
                 }
             }
@@ -920,7 +921,7 @@ fn emit_macro_files<'a>(
     let mut seen_pkgs: blaze_own::BTreeSet<(bool, usize), &Frame> = blaze_own::BTreeSet::new_in(frame);
     let push_pkg = |is_path: bool, idx: usize, seen: &mut blaze_own::BTreeSet<(bool, usize), &Frame>, stack: &mut Scratch<'_, (bool, usize)>| {
         if seen.insert((is_path, idx)) {
-            stack.push((is_path, idx), alloc);
+            stack.push((is_path, idx));
         }
     };
     let push_dep_target = |dep: &blaze_manifest::layout::Dependency<'_>, units: &layout::Units<'_>, seen: &mut blaze_own::BTreeSet<(bool, usize), &Frame>, stack: &mut Scratch<'_, (bool, usize)>| {
@@ -986,19 +987,19 @@ fn emit_macro_files<'a>(
         let checkout_dirs = parts.member_dirs();
         let pkg_count = lock.packages.len();
         let mut dir_of_lock: Scratch<'_, Option<&'a str>> = { Scratch::with_capacity(pkg_count, alloc) };
-        dir_of_lock.resize(pkg_count, None, alloc);
+        dir_of_lock.resize(pkg_count, None);
         for entry in checkout_dirs.iter() {
             if let Some(slot) = dir_of_lock.get_mut(entry.id.index()) {
                 *slot = Some(entry.dir.as_str());
             }
         }
         let mut seen_lock: Scratch<'_, bool> = { Scratch::with_capacity(pkg_count, alloc) };
-        seen_lock.resize(pkg_count, false, alloc);
+        seen_lock.resize(pkg_count, false);
         let mut lock_stack: Scratch<'_, blaze_manifest::lock::LockId> = { Scratch::new(alloc) };
         let push_lock = |id: blaze_manifest::lock::LockId, seen: &mut [bool], stack: &mut Scratch<'_, blaze_manifest::lock::LockId>| {
             if let Some(slot) = seen.get_mut(id.index()).filter(|slot| !**slot) {
                 *slot = true;
-                stack.push(id, alloc);
+                stack.push(id);
             }
         };
         // Seed every in-scope checkout proc-macro crate (member or external path package) so its
@@ -1039,7 +1040,7 @@ fn emit_macro_files<'a>(
         // (`dep_stack`) so member `[dev-dependencies]` in `Cargo.lock` never enter `units_source`
         // (rule 60).
         let mut build_seen: Scratch<'_, bool> = { Scratch::with_capacity(pkg_count, alloc) };
-        build_seen.resize(pkg_count, false, alloc);
+        build_seen.resize(pkg_count, false);
         let mut build_lock_stack: Scratch<'_, blaze_manifest::lock::LockId> = { Scratch::new(alloc) };
         let scoped_pkgs = units
             .members
@@ -1313,7 +1314,7 @@ fn build_dep_package_names<'f>(
                 let Some(deps) = table.get(spelling) else { continue };
                 for dep in deps.children() {
                     if dep.get("workspace").and_then(|w| w.as_bool()) == Some(true) {
-                        workspace_keys.push(&*frame.alloc_str(dep.key()), alloc);
+                        workspace_keys.push(&*frame.alloc_str(dep.key()));
                     } else {
                         let package = dep.get("package").and_then(|p| p.as_str()).unwrap_or(dep.key());
                         names.insert(&*frame.alloc_str(package));
@@ -1384,14 +1385,14 @@ fn closure_digests<'a, 'f>(
     let pkg_count = lock.packages.len();
     let alloc = frame.arena().alloc();
     let mut dir_of_lock: Scratch<'_, Option<&crate::graph::CheckoutDir>> = { Scratch::with_capacity(pkg_count, alloc) };
-    dir_of_lock.resize(pkg_count, None, alloc);
+    dir_of_lock.resize(pkg_count, None);
     for entry in checkout_dirs.iter() {
         if let Some(slot) = dir_of_lock.get_mut(entry.id.index()) {
             *slot = Some(entry);
         }
     }
     let mut seen_gen: Scratch<'_, u32> = { Scratch::with_capacity(pkg_count, alloc) };
-    seen_gen.resize(pkg_count, 0, alloc);
+    seen_gen.resize(pkg_count, 0);
     let mut epoch = 0u32;
     // The generation stamp admits each package at most once per root. Reuse
     // the workspace and retain only each root's actual directory slice.
@@ -1443,19 +1444,19 @@ fn closure_digests<'a, 'f>(
                         let slot = seen_gen.get_mut(dep.index()).ok_or_else(|| CliError::Text { what: "invalid build dependency index" })?;
                         if *slot != epoch && filter.contains(dep_pkg.name.as_str()) {
                             *slot = epoch;
-                            lock_stack.push(dep, alloc);
+                            lock_stack.push(dep);
                         }
                     }
                 }
             } else {
-                lock_stack.push(root_id, alloc);
+                lock_stack.push(root_id);
             }
             while let Some(id) = lock_stack.pop() {
                 let kept = own == OwnDir::In || id != root_id;
                 let dir = dir_of_lock.get(id.index()).copied().ok_or_else(|| CliError::Text { what: "invalid lock package index" })?;
                 if let Some(entry) = dir.filter(|_| kept) {
                     let dir = entry.dir.as_str();
-                    closure_dirs.push(dir, alloc);
+                    closure_dirs.push(dir);
                     needed_dirs.insert(dir);
                 }
                 if let Some(pkg) = lock.packages.get(id.index()) {
@@ -1463,7 +1464,7 @@ fn closure_digests<'a, 'f>(
                         let Some(slot) = seen_gen.get_mut(dep.index()) else { continue };
                         if *slot != epoch {
                             *slot = epoch;
-                            lock_stack.push(dep, alloc);
+                            lock_stack.push(dep);
                         }
                     }
                 }
@@ -1471,7 +1472,7 @@ fn closure_digests<'a, 'f>(
             closure_dirs.sort_unstable();
             crate::guarded::dedup_sorted(&mut closure_dirs);
         }
-        { per_macro.push((one, found.is_some(), frame.alloc_slice_copy(closure_dirs.as_slice())), alloc); }
+        { per_macro.push((one, found.is_some(), frame.alloc_slice_copy(closure_dirs.as_slice()))); }
     }
     for leaf in rows.of(sweep::LeafKind::MacroFiles) {
         if !leaf.absent() {
@@ -1577,7 +1578,7 @@ fn deps_first<'f>(members: &[layout::Member<'_>], alloc: Alloc<'f>) -> Result<Sc
             continue;
         }
         *slot = 1;
-        stack.push((start, 0), alloc);
+        stack.push((start, 0));
         while let Some((at, next)) = stack.last().copied() {
             match member_deps(members.get(at).ok_or_else(invalid)?).nth(next) {
                 Some((to, _)) => {
@@ -1586,13 +1587,13 @@ fn deps_first<'f>(members: &[layout::Member<'_>], alloc: Alloc<'f>) -> Result<Sc
                     }
                     if let Some(slot) = state.get_mut(to).filter(|slot| **slot == 0) {
                         *slot = 1;
-                        stack.push((to, 0), alloc);
+                        stack.push((to, 0));
                     }
                 }
                 None => {
                     stack.pop();
                     *state.get_mut(at).ok_or_else(invalid)? = 2;
-                    order.push(at, alloc);
+                    order.push(at);
                 }
             }
         }
@@ -1825,7 +1826,7 @@ fn below_bstd<'f>(members: &[layout::Member<'_>], alloc: Alloc<'f>) -> Result<Sc
         for (to, _) in member_deps(member) {
             if let Some(slot) = below.get_mut(to).filter(|slot| !**slot) {
                 *slot = true;
-                stack.push(to, alloc);
+                stack.push(to);
             }
         }
     }
@@ -2256,7 +2257,7 @@ mod tests {
         {
             let mut dirs = Scratch::new(alloc);
             for leaf in rows.of(sweep::LeafKind::MacroFiles).filter(|leaf| !leaf.absent()) {
-                dirs.push(crate::guarded::guard(blaze_own::cap::String::from_str(rows.path(leaf), alloc), alloc), alloc);
+                dirs.push(crate::guarded::guard(str::to_owned(rows.path(leaf)), alloc));
             }
             dirs
         }

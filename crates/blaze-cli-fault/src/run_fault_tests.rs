@@ -57,8 +57,8 @@ fn a_trap_is_said_by_its_reason_and_the_call_it_ends() {
             record.code.extend_from_slice(&word.to_le_bytes());
         }
         let target = record.target(Target { space: Space::Func, symbol: CodeSymbol(CALLEE) });
-        record.relocs.push(Reloc { at: 0x3f0, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 }, alloc);
-        record.relocs.push(Reloc { at: 0x3f4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 }, alloc);
+        record.relocs.push(Reloc { at: 0x3f0, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
+        record.relocs.push(Reloc { at: 0x3f4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
     }
     declare(&mut record, &BasicDeclares).unwrap_or_else(|e| panic!("the record declares: {e:?}"));
     let sealed = seal(record).unwrap_or_else(|e| panic!("the record seals: {e:?}"));

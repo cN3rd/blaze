@@ -788,29 +788,29 @@ fn supertrait_self_static_walk_inspects_all_64_queued_and_refuses_overflow() {
     use core::fmt::Write as _;
     let alloc = blaze_own::testing::heap().alloc();
     let mut src = blaze_ladder::Covariant::new(blaze_own::cap::String::new(), alloc);
-    src.push_str("#![feature(no_core, lang_items)]\n#![no_core]\n#[lang = \"sized\"] trait Sized {}\n", alloc);
+    src.push_str("#![feature(no_core, lang_items)]\n#![no_core]\n#[lang = \"sized\"] trait Sized {}\n");
     for i in 0..64 {
         crate::must_ok(writeln!(src, "trait S{i} {{}}"), "writing source to a string");
     }
-    src.push_str("trait StaticTail: 'static {}\n", alloc);
+    src.push_str("trait StaticTail: 'static {}\n");
     // Wide64 has 62 non-static supertraits + StaticTail = 64 distinct traits total (Wide64 + 63).
     // `work.len()` hits 64 before `StaticTail` is popped, so inspecting all queued items must find `'static`.
-    src.push_str("trait Wide64: ", alloc);
+    src.push_str("trait Wide64: ");
     for i in 0..62 {
         crate::must_ok(write!(src, "S{i} + "), "writing source to a string");
     }
-    src.push_str("StaticTail {}\n", alloc);
+    src.push_str("StaticTail {}\n");
     // Wide65 has 64 non-static supertraits = 65 distinct traits total (exceeds cap 64 -> must refuse).
-    src.push_str("trait Wide65: ", alloc);
+    src.push_str("trait Wide65: ");
     for i in 0..64 {
         if i > 0 {
-            src.push_str(" + ", alloc);
+            src.push_str(" + ");
         }
         crate::must_ok(write!(src, "S{i}"), "writing source to a string");
     }
-    src.push_str(" {}\n", alloc);
-    src.push_str("fn takes_wide64<'a>(_x: &'a Wide64) {}\n", alloc);
-    src.push_str("fn takes_wide65<'a>(_x: &'a Wide65) {}\n", alloc);
+    src.push_str(" {}\n");
+    src.push_str("fn takes_wide64<'a>(_x: &'a Wide64) {}\n");
+    src.push_str("fn takes_wide65<'a>(_x: &'a Wide65) {}\n");
 
     let files = [SourceFile { path: "src/main.rs", text: src.as_str() }];
     let tc = Toolchain::none(blaze_own::testing::heap().alloc());

@@ -2899,7 +2899,8 @@ mod tests {
     //! `plain`, `leaf`); `main` calls `helper`, `twice::<App>` and `plain`; `twice` and `plain`
     //! call `leaf`. Five instances. An entry here is its declared rows alone ([`Toy`]).
 
-    use super::{
+    use blaze_own::cap::VecCompat;
+use super::{
         Alloc, Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuilder, CodeClass,
         CodeKey, CodeStore, ContentId, Counts, Covariant, DeclaredList, EntryBuffer, EntryError,
         EntryForm, Fixture, Form, Grant, How, ItemKey, LIR_STUB_MAGIC, LirStubView, Make, NO_ROW,
@@ -2931,17 +2932,17 @@ mod tests {
 
     fn name_of<'a>(item: u128, arg: Option<u128>, alloc: Alloc<'a>) -> Covariant<'a, CapVec<u8>> {
         let mut out = Covariant::new(CapVec::new(), alloc);
-        out.extend_from_slice(&item.to_le_bytes(), alloc);
+        out.extend_from_slice(&item.to_le_bytes());
         match arg {
-            None => out.extend_from_slice(&0u32.to_le_bytes(), alloc),
+            None => out.extend_from_slice(&0u32.to_le_bytes()),
             // One argument, one node (the ADT, no children), the argument's reference to it.
             Some(adt) => {
-                out.extend_from_slice(&1u32.to_le_bytes(), alloc);
-                out.extend_from_slice(&1u32.to_le_bytes(), alloc);
-                out.push(12, alloc);
-                out.extend_from_slice(&adt.to_le_bytes(), alloc);
-                out.extend_from_slice(&0u32.to_le_bytes(), alloc);
-                out.extend_from_slice(&0u32.to_le_bytes(), alloc);
+                out.extend_from_slice(&1u32.to_le_bytes());
+                out.extend_from_slice(&1u32.to_le_bytes());
+                out.push(12);
+                out.extend_from_slice(&adt.to_le_bytes());
+                out.extend_from_slice(&0u32.to_le_bytes());
+                out.extend_from_slice(&0u32.to_le_bytes());
             }
         }
         out
@@ -2990,9 +2991,9 @@ mod tests {
             for &(callee, arg) in callees.iter() {
                 let name = name_of(callee, arg, self.alloc);
                 { let alloc = entry.get().1;
-                    entry.extend_from_slice(&callee.to_le_bytes(), alloc);
-                    entry.extend_from_slice(&crate::must_ok(u32::try_from(name.len()), "instance name length fits u32").to_le_bytes(), alloc);
-                    entry.extend_from_slice(&name, alloc);
+                    entry.extend_from_slice(&callee.to_le_bytes());
+                    entry.extend_from_slice(&crate::must_ok(u32::try_from(name.len()), "instance name length fits u32").to_le_bytes());
+                    entry.extend_from_slice(&name);
                 }
             }
             Ok(())
@@ -3024,20 +3025,20 @@ mod tests {
             assert_eq!(tabled.0, MAIN, "the statics model has one fn");
             self.fns += 1;
             { let alloc = entry.get().1;
-                entry.extend_from_slice(&S.to_le_bytes(), alloc);
-                entry.extend_from_slice(&u32::MAX.to_le_bytes(), alloc);
+                entry.extend_from_slice(&S.to_le_bytes());
+                entry.extend_from_slice(&u32::MAX.to_le_bytes());
             }
             Ok(())
         }
 
         fn make_static(&mut self, _grant: &Fixture, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), NameError> {
             { let alloc = self.statics.get().1;
-                self.statics.push(item, alloc);
+                self.statics.push(item);
             }
             if item.0 == S {
                 { let alloc = entry.get().1;
-                    entry.extend_from_slice(&T.to_le_bytes(), alloc);
-                    entry.extend_from_slice(&u32::MAX.to_le_bytes(), alloc);
+                    entry.extend_from_slice(&T.to_le_bytes());
+                    entry.extend_from_slice(&u32::MAX.to_le_bytes());
                 }
             }
             Ok(())
@@ -3303,7 +3304,7 @@ mod tests {
         let alloc = erased.handle();
         let mut name = name_of(TWICE, Some(APP), alloc);
         let mut items = Covariant::new(CapVec::new(), alloc);
-        crate::must_ok(each_item(&name, |item| items.push(item, alloc)), "a well-formed name");
+        crate::must_ok(each_item(&name, |item| items.push(item)), "a well-formed name");
         assert_eq!(items.as_slice(), &[ItemKey(TWICE), ItemKey(APP)]);
         // The node's tag is at byte 24 (key 16, argument count 4, node count 4).
         name[24] = 99;
@@ -3343,7 +3344,7 @@ mod tests {
             let mut synthetic_name = name_of(LEAF, Some(synthetic.0), alloc);
             synthetic_name[24] = tag;
             items.clear();
-            crate::must_ok(each_item(&synthetic_name, |item| items.push(item, alloc)), "synthetic argument name");
+            crate::must_ok(each_item(&synthetic_name, |item| items.push(item)), "synthetic argument name");
             assert_eq!(items.as_slice(), &[ItemKey(LEAF)], "synthetic marker {synthetic:?} must not emit a crate fact");
             assert!(key(synthetic_name.as_slice()).is_some(), "could not key argument {synthetic:?}");
 
@@ -3382,19 +3383,19 @@ mod tests {
 
     /// The name of `r` at depth `depth` (symbols.rs' form, written by hand).
     fn r_name(depth: u32, out: &mut CapVec<u8>, alloc: Alloc<'_>) {
-        out.extend_from_slice(&R.to_le_bytes(), alloc);
-        out.extend_from_slice(&1u32.to_le_bytes(), alloc);
-        out.extend_from_slice(&(depth + 1).to_le_bytes(), alloc);
+        out.extend_from_slice(&R.to_le_bytes());
+        out.extend_from_slice(&1u32.to_le_bytes());
+        out.extend_from_slice(&(depth + 1).to_le_bytes());
         // `bool`, no children.
-        out.push(0, alloc);
-        out.extend_from_slice(&0u32.to_le_bytes(), alloc);
+        out.push(0);
+        out.extend_from_slice(&0u32.to_le_bytes());
         // Each one-tuple of the node before it.
         for k in 1..=depth {
-            out.push(7, alloc);
-            out.extend_from_slice(&1u32.to_le_bytes(), alloc);
-            out.extend_from_slice(&(k - 1).to_le_bytes(), alloc);
+            out.push(7);
+            out.extend_from_slice(&1u32.to_le_bytes());
+            out.extend_from_slice(&(k - 1).to_le_bytes());
         }
-        out.extend_from_slice(&depth.to_le_bytes(), alloc);
+        out.extend_from_slice(&depth.to_le_bytes());
     }
 
     #[test]
@@ -3446,9 +3447,9 @@ mod tests {
                 let mut callee = Covariant::new(CapVec::new(), self.alloc);
                 r_name(depth + 1, &mut callee, self.alloc);
                 { let alloc = entry.get().1;
-                    entry.extend_from_slice(&R.to_le_bytes(), alloc);
-                    entry.extend_from_slice(&crate::must_ok(u32::try_from(callee.len()), "recursive callee name length fits u32").to_le_bytes(), alloc);
-                    entry.extend_from_slice(&callee, alloc);
+                    entry.extend_from_slice(&R.to_le_bytes());
+                    entry.extend_from_slice(&crate::must_ok(u32::try_from(callee.len()), "recursive callee name length fits u32").to_le_bytes());
+                    entry.extend_from_slice(&callee);
                 }
             }
             Ok(())
@@ -3596,7 +3597,7 @@ mod tests {
                     assert_eq!(split.how(row), How::Making);
                     let mut made = EntryBuffer::new(CapVec::new(), alloc);
                     crate::must_ok(pending.order().make(&mut split_model, &GRANT, split.name(row), &mut made), "made apart from the walk");
-                    wave.push((pending, made), alloc);
+                    wave.push((pending, made));
                 }
                 let Some((first, _)) = wave.first() else { break };
                 let again = split.begin(first.row(), &ids, &mut split_store, &builder, &producer, &mut split_model, &Toy, 64, &mut scratch);
@@ -3860,7 +3861,7 @@ mod tests {
             }
             fn put(&mut self, class: CodeClass, key: CodeKey, entry: &[u8]) -> Result<(), StoreError> {
                 { let alloc = self.put_classes.get().1;
-                    self.put_classes.push((key, class), alloc);
+                    self.put_classes.push((key, class));
                 }
                 self.inner.put(class, key, entry)
             }
@@ -3869,7 +3870,7 @@ mod tests {
             }
             fn point(&mut self, class: CodeClass, key: CodeKey, content: CodeKey) -> Result<(), StoreError> {
                 { let alloc = self.point_classes.get().1;
-                    self.point_classes.push((key, class), alloc);
+                    self.point_classes.push((key, class));
                 }
                 self.inner.point(class, key, content)
             }
@@ -3968,12 +3969,12 @@ mod tests {
 
         // 2. Populated stub with unsorted/duplicate inputs canonicalizes and round-trips losslessly.
         let mut vt_datum_a = Datum::new_in(Place::ReadOnly, 8, alloc);
-        vt_datum_a.bytes.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8], alloc);
+        vt_datum_a.bytes.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
         let mut vt_bytes_a = crate::guarded::OwnedVec::new_in(alloc);
         crate::must_ok(vt_datum_a.seal(), "seal vt_a").encode(&mut (&mut *vt_bytes_a, alloc));
 
         let mut vt_datum_b = Datum::new_in(Place::ReadOnly, 8, alloc);
-        vt_datum_b.bytes.extend_from_slice(&[9, 8, 7, 6, 5, 4, 3, 2], alloc);
+        vt_datum_b.bytes.extend_from_slice(&[9, 8, 7, 6, 5, 4, 3, 2]);
         let mut vt_bytes_b = crate::guarded::OwnedVec::new_in(alloc);
         crate::must_ok(vt_datum_b.seal(), "seal vt_b").encode(&mut (&mut *vt_bytes_b, alloc));
 
@@ -4026,23 +4027,23 @@ mod tests {
 
         {
             let mut got_decl = Covariant::new(CapVec::new(), alloc);
-            crate::must_ok(view.each_declared(|d| { got_decl.push((d.tabled, d.name), alloc); Ok(()) }, |e| e), "each_declared");
+            crate::must_ok(view.each_declared(|d| { got_decl.push((d.tabled, d.name)); Ok(()) }, |e| e), "each_declared");
             assert_eq!(got_decl.as_slice(), &[(ItemKey(0x10), &b"alpha"[..]), (ItemKey(0x20), &b"beta"[..])]);
 
             let mut got_statics = Covariant::new(CapVec::new(), alloc);
-            view.each_static(|k| got_statics.push(k, alloc));
+            view.each_static(|k| got_statics.push(k));
             assert_eq!(got_statics.as_slice(), &[ItemKey(0x100), ItemKey(0x300)]);
 
             let mut got_tls = Covariant::new(CapVec::new(), alloc);
-            view.each_thread_local(|k| got_tls.push(k, alloc));
+            view.each_thread_local(|k| got_tls.push(k));
             assert_eq!(got_tls.as_slice(), &[ItemKey(0x200), ItemKey(0x400)]);
 
             let mut got_calls = Covariant::new(CapVec::new(), alloc);
-            view.each_direct_call(|s| got_calls.push(s, alloc));
+            view.each_direct_call(|s| got_calls.push(s));
             assert_eq!(got_calls.as_slice(), &[sym_a, sym_b]);
 
             let mut got_vts = Covariant::new(CapVec::new(), alloc);
-            crate::must_ok(view.each_vtable_bytes(|s, b| { got_vts.push((s, b), alloc); Ok(()) }, |e| e), "each_vtable_bytes");
+            crate::must_ok(view.each_vtable_bytes(|s, b| { got_vts.push((s, b)); Ok(()) }, |e| e), "each_vtable_bytes");
             assert_eq!(got_vts.as_slice(), &[(vt_sym_a, vt_bytes_a.as_slice()), (vt_sym_b, vt_bytes_b.as_slice())]);
 
             assert!(view.reads().map(|row| crate::must_ok(row, "read row")).eq(read_list.rows()));
@@ -4061,13 +4062,13 @@ mod tests {
         // 3. Corruption, truncation, trailing bytes, and bad magic/form are refused (Rule 3).
         assert_eq!(LirStubView::read(&stub[..stub.len() - 1]).err(), Some(EntryError::Truncated { what: "LIR stub read-list answer" }));
         {
-            let mut with_trailing = Covariant::new(CapVec::from_slice(stub.as_slice(), alloc), alloc);
-            with_trailing.push(0, alloc);
+            let mut with_trailing = Covariant::new(<[_]>::to_vec(stub.as_slice()), alloc);
+            with_trailing.push(0);
             assert_eq!(LirStubView::read(with_trailing.as_slice()).err(), Some(EntryError::Trailing));
-            let mut bad_magic = Covariant::new(CapVec::from_slice(stub.as_slice(), alloc), alloc);
+            let mut bad_magic = Covariant::new(<[_]>::to_vec(stub.as_slice()), alloc);
             bad_magic[0] ^= 0xFF;
             assert_eq!(LirStubView::read(bad_magic.as_slice()).err(), Some(EntryError::Magic));
-            let mut bad_form = Covariant::new(CapVec::from_slice(stub.as_slice(), alloc), alloc);
+            let mut bad_form = Covariant::new(<[_]>::to_vec(stub.as_slice()), alloc);
             bad_form[8] = bad_form[8].wrapping_add(1);
             assert!(matches!(LirStubView::read(bad_form.as_slice()).err(), Some(EntryError::Form { .. })));
         }
@@ -4180,10 +4181,10 @@ mod tests {
         // Corruption / truncation / trailing refusal (Rule 3).
         assert_eq!(WalkEdgeCache::decode(&encoded[..encoded.len() - 1], alloc).err(), Some(EntryError::Truncated { what: "BLZCEG01 thread-locals" }));
         {
-            let mut trailing = Covariant::new(CapVec::from_slice(encoded.as_slice(), alloc), alloc);
-            trailing.push(0, alloc);
+            let mut trailing = Covariant::new(<[_]>::to_vec(encoded.as_slice()), alloc);
+            trailing.push(0);
             assert_eq!(WalkEdgeCache::decode(trailing.as_slice(), alloc).err(), Some(EntryError::Trailing));
-            let mut bad_magic = Covariant::new(CapVec::from_slice(encoded.as_slice(), alloc), alloc);
+            let mut bad_magic = Covariant::new(<[_]>::to_vec(encoded.as_slice()), alloc);
             bad_magic[0] ^= 0xFF;
             assert_eq!(WalkEdgeCache::decode(bad_magic.as_slice(), alloc).err(), Some(EntryError::Magic));
         }

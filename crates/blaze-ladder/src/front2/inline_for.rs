@@ -4839,7 +4839,8 @@ pub fn specialize_generic_inline_fors<'n>(
 
 #[cfg(test)]
 mod tests {
-    use super::{
+    use blaze_own::cap::VecCompat;
+use super::{
         AggShape, Alloc, Covariant, FieldLayouts, FieldSpec, InlineForKind, InlineForSpellings,
         ItemKey, Mutbl, PNode, PTy, PortableTys, ReflectionFacts, String, Vec, fields_meta_site,
         format_into, parse_tag_attr_str, render_fields_unrolled, render_zip_unrolled,
@@ -4903,9 +4904,9 @@ mod tests {
 
     fn make_field<'a>(name: &str, alloc: Alloc<'a>) -> FieldSpec<'a> {
         FieldSpec {
-            name: Covariant::new(String::from_str(name, alloc), alloc),
-            access: Covariant::new(String::from_str(name, alloc), alloc),
-            ty_name: Covariant::new(String::from_str("u32", alloc), alloc),
+            name: Covariant::new(str::to_owned(name), alloc),
+            access: Covariant::new(str::to_owned(name), alloc),
+            ty_name: Covariant::new(str::to_owned("u32"), alloc),
             size: 4,
             align: 4,
             type_tag: "u32",
@@ -4946,9 +4947,9 @@ impl Copy for bool {}
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let src = {
-            let mut out = Covariant::new(String::with_capacity(ZIP_HEAD.len() + body.len(), alloc), alloc);
-            out.push_str(ZIP_HEAD, alloc);
-            out.push_str(body, alloc);
+            let mut out = Covariant::new(String::with_capacity(ZIP_HEAD.len() + body.len()), alloc);
+            out.push_str(ZIP_HEAD);
+            out.push_str(body);
             out
         };
         let files = [SourceFile { path: "src/main.rs", text: src.as_str() }];
@@ -5981,9 +5982,9 @@ pub extern \"C\" fn main() -> i32 {
                 _ => (0, 1, "opaque"),
             };
             FieldSpec {
-                name: Covariant::new(String::from_str(name, alloc), alloc),
-                access: Covariant::new(String::from_str(access, alloc), alloc),
-                ty_name: Covariant::new(String::from_str(ty_name, alloc), alloc),
+                name: Covariant::new(str::to_owned(name), alloc),
+                access: Covariant::new(str::to_owned(access), alloc),
+                ty_name: Covariant::new(str::to_owned(ty_name), alloc),
                 size,
                 align,
                 type_tag,

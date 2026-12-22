@@ -21,6 +21,7 @@
 //! What it does not do yet: build scripts and macro modules as a stage, the heads and bodies
 //! stages, the last answer, the profile, a member's scope.
 
+use blaze_own::cap::VecCompat;
 pub(crate) mod global;
 pub(crate) mod global_names;
 mod groups;
@@ -2241,7 +2242,7 @@ impl ScopedUnits {
             return None;
         }
         let n = list.len();
-        let mut allowed = { guard(CapVec::from_elem(false, n, alloc), alloc) };
+        let mut allowed = { guard(CapVec::from_iter(core::iter::repeat_n(false, n)), alloc) };
         let mut stack = { Scratch::new(alloc) };
         match scope {
             CheckScope::Whole => return None,
@@ -2254,7 +2255,7 @@ impl ScopedUnits {
                         && !allowed.0[at]
                     {
                         allowed.0[at] = true;
-                        stack.push(at, alloc);
+                        stack.push(at);
                     }
                 }
             }
@@ -2276,7 +2277,7 @@ impl ScopedUnits {
                     }
                     if !allowed.0[at] {
                         allowed.0[at] = true;
-                        stack.push(at, alloc);
+                        stack.push(at);
                     }
                 }
                 // Selected integration/bench tests expose `CARGO_BIN_EXE_<bin>` for their own
@@ -2292,7 +2293,7 @@ impl ScopedUnits {
                             && !allowed.0[at]
                         {
                             allowed.0[at] = true;
-                            stack.push(at, alloc);
+                            stack.push(at);
                         }
                     }
                 }
@@ -2304,7 +2305,7 @@ impl ScopedUnits {
             for dep in list.deps(at).chain(sysroot) {
                 if let Some(slot) = allowed.0.get_mut(dep).filter(|slot| !**slot) {
                     *slot = true;
-                    stack.push(dep, alloc);
+                    stack.push(dep);
                 }
             }
         }
@@ -2330,7 +2331,7 @@ impl ScopedUnits {
         };
         let scoped = scoped?;
         let n = list.len();
-        let mut allowed = { guard(CapVec::from_elem(false, n, alloc), alloc) };
+        let mut allowed = { guard(CapVec::from_iter(core::iter::repeat_n(false, n)), alloc) };
         for at in 0..n {
             if list.member(at)
                 && scoped.allows(at)
@@ -2353,7 +2354,7 @@ impl ScopedUnits {
     }
 
     pub(crate) fn from_allowed(allowed: &[bool], alloc: blaze_own::Alloc<'static>) -> ScopedUnits {
-        let allowed = { guard(CapVec::from_slice(allowed, alloc), alloc) };
+        let allowed = { guard(<[_]>::to_vec(allowed), alloc) };
         ScopedUnits { allowed }
     }
 }
@@ -9254,14 +9255,14 @@ fn checking<'f, 's: 'f>(
         // pins its own fact references, including typed records and body semantic dependencies.
         let mut merged_beside = heads.listing_keys(heap.alloc());
         { let alloc = heap.alloc();
-            merged_beside.extend_from_slice(&frames, alloc);
+            merged_beside.extend_from_slice(&frames);
             merged_beside.extend_from_iter(upstream.globals.keys(), alloc);
             if let Some(names_stage) = names.as_ref() {
                 merged_beside.extend_from_iter(names_stage.global_keys(), alloc);
-                merged_beside.extend_from_slice(names_stage.semantic_deps_keys(), alloc);
+                merged_beside.extend_from_slice(names_stage.semantic_deps_keys());
             }
-            merged_beside.extend_from_slice(bodies.member_row_keys(), alloc);
-            merged_beside.extend_from_slice(unused_dep_keys.as_slice(), alloc);
+            merged_beside.extend_from_slice(bodies.member_row_keys());
+            merged_beside.extend_from_slice(unused_dep_keys.as_slice());
         }
         drop(unused_dep_keys);
         if merged_beside.len() > 1 {
@@ -11135,7 +11136,7 @@ impl ReadersByCrate {
         alloc: blaze_own::Alloc<'static>,
     ) -> Result<Self, CliError> {
         let mut offsets = { Scratch::new(alloc) };
-        offsets.resize(crates.checked_add(1).ok_or_else(scope_overflow)?, 0usize, alloc);
+        offsets.resize(crates.checked_add(1).ok_or_else(scope_overflow)?, 0usize);
         for &producer in rows.clone().flatten() {
             let at = idx(producer);
             if at >= crates {
@@ -11149,7 +11150,7 @@ impl ReadersByCrate {
             *offset = total;
         }
         let mut readers = { Scratch::new(alloc) };
-        readers.resize(total, 0usize, alloc);
+        readers.resize(total, 0usize);
         // Fill backwards from the exclusive ends, leaving the row starts in place.
         for (reader, row) in rows.enumerate() {
             for &producer in row {
@@ -11294,7 +11295,7 @@ impl ScopeIndex {
                 let scope = scopes.get(c, false);
                 if let Ok(checked) = &scope {
                     for dep in checked.crates() {
-                        deps.push(u32::try_from(dep).map_err(|_| scope_overflow())?, alloc);
+                        deps.push(u32::try_from(dep).map_err(|_| scope_overflow())?);
                     }
                 }
                 Ok(ScopeRow {
@@ -11321,14 +11322,14 @@ impl ScopeIndex {
         {
             let group = self.alias_groups.len();
             let start = self.alias_slots.len();
-            self.slot_aliases.push((physical, group), alloc);
+            self.slot_aliases.push((physical, group));
             for slot in slots {
-                self.alias_slots.push(slot, alloc);
+                self.alias_slots.push(slot);
                 if slot != physical {
-                    self.slot_aliases.push((slot, group), alloc);
+                    self.slot_aliases.push((slot, group));
                 }
             }
-            self.alias_groups.push(Some(start..self.alias_slots.len()), alloc);
+            self.alias_groups.push(Some(start..self.alias_slots.len()));
         }
     }
 
@@ -11353,18 +11354,18 @@ impl ScopeIndex {
 
             let index = |n| u32::try_from(n).map_err(|_| scope_overflow());
             for c in 0..crate_count {
-                closure_off.push(index(closure_crates.len())?, alloc);
+                closure_off.push(index(closure_crates.len())?);
                 let one = row(c, &mut closure_crates)?;
-                scope_names.push(one.scope, alloc);
-                impl_names.push(one.tables, alloc);
-                checkout_roots.push(one.checkout, alloc);
-                is_member.push(one.member, alloc);
-                is_scoped_member.push(one.scoped, alloc);
-                scope_by_name.push((one.scope, index(c)?), alloc);
-                impl_by_name.push((one.tables, index(c)?), alloc);
-                closure_valid.push(one.valid, alloc);
+                scope_names.push(one.scope);
+                impl_names.push(one.tables);
+                checkout_roots.push(one.checkout);
+                is_member.push(one.member);
+                is_scoped_member.push(one.scoped);
+                scope_by_name.push((one.scope, index(c)?));
+                impl_by_name.push((one.tables, index(c)?));
+                closure_valid.push(one.valid);
             }
-            closure_off.push(index(closure_crates.len())?, alloc);
+            closure_off.push(index(closure_crates.len())?);
             scope_by_name.sort_unstable_by_key(|row| row.0);
             impl_by_name.sort_unstable_by_key(|row| row.0);
 
@@ -11375,7 +11376,7 @@ impl ScopeIndex {
             let mut file_members_flat = Scratch::with_capacity(pairs.len(), alloc);
             for group in crate::adjacent_runs(pairs.as_slice(), |a, b| a.0 == b.0) {
                 let Some(first) = group.first() else { continue };
-                file_members_index.push((first.0, index(file_members_flat.len())?, index(group.len())?), alloc);
+                file_members_index.push((first.0, index(file_members_flat.len())?, index(group.len())?));
                 file_members_flat.extend_from_iter(group.iter().map(|row| row.1), alloc);
             }
             let mut sig_to_file = Scratch::new(alloc);
@@ -11392,7 +11393,7 @@ impl ScopeIndex {
                     Ok(at) => index(at)?,
                     Err(_) => u32::MAX,
                 };
-                into.push((name, slot), alloc);
+                into.push((name, slot));
             }
             for table in [&mut sig_to_file, &mut body_to_file] {
                 table.sort_unstable_by_key(|row| row.0);
@@ -11401,7 +11402,7 @@ impl ScopeIndex {
             }
 
             let mut member_held_scanned = Scratch::new(alloc);
-            member_held_scanned.resize(crate_count, false, alloc);
+            member_held_scanned.resize(crate_count, false);
             Ok(Self {
                 consumers: ReadersByCrate::new(crate_count, closure_off.windows(2).map(|pair| {
                     &closure_crates[idx(pair[0])..idx(pair[1])]
@@ -11803,7 +11804,7 @@ impl ScopeIndex {
         }
         Self::from_rows(crates.len(), |c, deps| {
             let (scope, tables, member, checkout, closure) = crates[c];
-            deps.extend_from_slice(closure, alloc);
+            deps.extend_from_slice(closure);
             Ok(ScopeRow { scope, tables, checkout: checkout.then_some(scope), member, scoped: member, valid: true })
         }, sigs.iter().chain(bodies).copied(), &mut pairs, alloc).expect("scope index")
     }
@@ -14627,7 +14628,7 @@ fn ready_pre_heads<'f: 'm, 'r, 'm>(
                     let mut files = Scratch::new(alloc);
                     for task in wave_tasks.iter() {
                         if task.planned.name.kind == Kind::Signature && task.planned.file.kind == Kind::FileItems {
-                            files.push(task.planned.file, alloc);
+                            files.push(task.planned.file);
                         }
                     }
                     files.sort_unstable();
@@ -15576,7 +15577,7 @@ fn audit_answer(
             } else {
                 undefined.1 = undefined.1.saturating_add(1);
                 if undefined.0.len() < 8 {
-                    undefined.0.push((name, id), alloc);
+                    undefined.0.push((name, id));
                 }
             }
         }
@@ -15791,14 +15792,14 @@ fn resolve_causal_label<'a, 'r>(
     match name.kind {
         Kind::FileItems => {
             if let Some(path) = outline_path(name) {
-                label.0.push_str(path, alloc);
-                krate.0.push_str(crate_from_path(path), alloc);
+                label.0.push_str(path);
+                krate.0.push_str(crate_from_path(path));
             }
         }
         Kind::BodyCheck | Kind::Signature => {
             let path = file_path();
             if let Some(p) = path {
-                krate.0.push_str(crate_from_path(p), alloc);
+                krate.0.push_str(crate_from_path(p));
             }
             let head = name.kind == Kind::Signature;
             let mut item = blaze_ladder::Covariant::new(blaze_own::cap::String::new(), alloc);
@@ -15809,65 +15810,65 @@ fn resolve_causal_label<'a, 'r>(
                         crate::guarded::format_into(&mut label.0, format_args!("{p}::"), alloc);
                     }
                 }
-                label.0.push_str(item.as_str(), alloc);
-                if head { label.0.push_str(" (head)", alloc); }
+                label.0.push_str(item.as_str());
+                if head { label.0.push_str(" (head)"); }
             } else if let Some(p) = path {
-                label.0.push_str(p, alloc);
-                label.0.push_str(if head { " (head " } else { "::body " }, alloc);
+                label.0.push_str(p);
+                label.0.push_str(if head { " (head " } else { "::body " });
                 for byte in &name.subject.0[..4] {
                     crate::guarded::format_into(&mut label.0, format_args!("{byte:02x}"), alloc);
                 }
-                if head { label.0.push(')', alloc); }
+                if head { label.0.push(')'); }
             }
         }
         Kind::CrateScope | Kind::ImplBucket => {
             if let Some((w, at)) = world.and_then(|w| w.crate_at(name.subject).map(|at| (w, at))) {
                 let name_str = w.crate_label(at).0;
-                label.0.push_str(name_str, alloc);
-                label.0.push_str(if name.kind == Kind::CrateScope { " (names)" } else { " (impls)" }, alloc);
-                krate.0.push_str(name_str, alloc);
+                label.0.push_str(name_str);
+                label.0.push_str(if name.kind == Kind::CrateScope { " (names)" } else { " (impls)" });
+                krate.0.push_str(name_str);
             }
         }
         Kind::MacroModule => {
             if let Some((w, m)) = world.and_then(|w| w.script_module(name.subject).map(|m| (w, m))) {
                 let name_str = w.crate_label(m.crate_at).0;
                 crate::guarded::format_into(&mut label.0, format_args!("{name_str} (build script module)"), alloc);
-                krate.0.push_str(name_str, alloc);
+                krate.0.push_str(name_str);
             }
         }
         Kind::Script => {
             if let Some((w, at)) = world.and_then(|w| w.script_readers(name).next().map(|at| (w, at))) {
                 let name_str = w.crate_label(at).0;
                 crate::guarded::format_into(&mut label.0, format_args!("{name_str} (build script)"), alloc);
-                krate.0.push_str(name_str, alloc);
+                krate.0.push_str(name_str);
             }
         }
         Kind::Units => {
             if let Some(path) = manifest_path(name) {
                 crate::guarded::format_into(&mut label.0, format_args!("{path} (units)"), alloc);
                 if let Some((prefix, _)) = path.rsplit_once('/') {
-                    krate.0.push_str(prefix.rsplit('/').next().unwrap_or(prefix), alloc);
+                    krate.0.push_str(prefix.rsplit('/').next().unwrap_or(prefix));
                 }
             }
         }
         Kind::UnitGraph => {
-            label.0.push_str("unit-graph", alloc);
+            label.0.push_str("unit-graph");
         }
         Kind::Lint => {
             if let Some(p) = file_path() {
                 crate::guarded::format_into(&mut label.0, format_args!("{p} (lint)"), alloc);
-                krate.0.push_str(crate_from_path(p), alloc);
+                krate.0.push_str(crate_from_path(p));
             }
         }
         Kind::Fetch | Kind::ModuleScope | Kind::Group | Kind::Expansion | Kind::Code
         | Kind::Test | Kind::Surface | Kind::Owners | Kind::Links | Kind::Native | Kind::Given => {
             if let Some(p) = outline_path(name) {
-                label.0.push_str(p, alloc);
-                krate.0.push_str(crate_from_path(p), alloc);
+                label.0.push_str(p);
+                krate.0.push_str(crate_from_path(p));
             } else if let Some((w, at)) = world.and_then(|w| w.script_readers(name).next().map(|at| (w, at))) {
                 let name_str = w.crate_label(at).0;
                 crate::guarded::format_into(&mut label.0, format_args!("{name_str} (build script)"), alloc);
-                krate.0.push_str(name_str, alloc);
+                krate.0.push_str(name_str);
             }
         }
     }
@@ -15911,13 +15912,13 @@ fn write_causal_provenance(
         let mut name_to_idx = crate::guarded::Scratch::with_capacity(n, alloc);
         for (i, one) in causes.iter().enumerate() {
             let idx = i32::try_from(i).unwrap_or(-1);
-            name_to_idx.push((one.name, idx), alloc);
+            name_to_idx.push((one.name, idx));
         }
         name_to_idx.sort_unstable_by_key(|(name, _)| *name);
 
         let mut planned_files = crate::guarded::Scratch::with_capacity(planned.len(), alloc);
         for one in planned.iter() {
-            planned_files.push((one.name, one.file), alloc);
+            planned_files.push((one.name, one.file));
         }
         planned_files.sort_unstable_by_key(|(name, _)| *name);
 
@@ -15927,7 +15928,7 @@ fn write_causal_provenance(
             let mut slowest_sum = 0u64;
             let mut slowest_cnt = 0u32;
             for &(name, dur) in pt.slowest.iter().flatten() {
-                slowest_durs.push((name, dur), alloc);
+                slowest_durs.push((name, dur));
                 slowest_sum = slowest_sum.saturating_add(dur);
                 slowest_cnt = slowest_cnt.saturating_add(1);
             }
@@ -15937,7 +15938,7 @@ fn write_causal_provenance(
             } else {
                 0
             };
-            phase_avg_durs.push((pt.phase, avg), alloc);
+            phase_avg_durs.push((pt.phase, avg));
         }
         slowest_durs.sort_unstable_by_key(|(name, _)| *name);
         phase_avg_durs.sort_unstable_by_key(|(phase, _)| *phase);
@@ -15961,8 +15962,8 @@ fn write_causal_provenance(
                 heads,
                 alloc,
             );
-            labels.push(label, alloc);
-            crate_names.push(krate, alloc);
+            labels.push(label);
+            crate_names.push(krate);
 
             match one.cause {
                 blaze_engine::Cause::ReadMoved { read, was, now } => {
@@ -15970,7 +15971,7 @@ fn write_causal_provenance(
                         .binary_search_by_key(&read.of, |(name, _)| *name)
                         .ok()
                         .map_or(-1, |at| name_to_idx[at].1);
-                    parent_idxs.push(parent_idx, alloc);
+                    parent_idxs.push(parent_idx);
                     let (def_label, _) = resolve_causal_label(
                         read.of,
                         planned_files.as_slice(),
@@ -15981,15 +15982,15 @@ fn write_causal_provenance(
                         heads,
                         alloc,
                     );
-                    definer_labels.push(def_label, alloc);
-                    cell_kinds.push(crate::engine_scope_reads::CellKind::of(&read).words(), alloc);
-                    digests.push((causal_digest_prefix(&was), causal_digest_prefix(&now)), alloc);
+                    definer_labels.push(def_label);
+                    cell_kinds.push(crate::engine_scope_reads::CellKind::of(&read).words());
+                    digests.push((causal_digest_prefix(&was), causal_digest_prefix(&now)));
                 }
                 blaze_engine::Cause::New | blaze_engine::Cause::KeyMoved | blaze_engine::Cause::Owed | blaze_engine::Cause::Inline => {
-                    parent_idxs.push(-1, alloc);
-                    definer_labels.push(crate::guarded::guard(blaze_own::cap::String::new(), alloc), alloc);
-                    cell_kinds.push("", alloc);
-                    digests.push((0, 0), alloc);
+                    parent_idxs.push(-1);
+                    definer_labels.push(crate::guarded::guard(blaze_own::cap::String::new(), alloc));
+                    cell_kinds.push("");
+                    digests.push((0, 0));
                 }
             }
 
@@ -16002,7 +16003,7 @@ fn write_causal_provenance(
             } else {
                 0
             };
-            durs.push(dur_ns, alloc);
+            durs.push(dur_ns);
         }
 
         let mut inputs = crate::guarded::Scratch::with_capacity(n, alloc);
@@ -16027,8 +16028,7 @@ fn write_causal_provenance(
                 dur_ns: *durs.get(i).ok_or_else(missing)?,
                 worker_id: 0,
                 failed: one.failed,
-            },
-            alloc);
+            });
         }
 
         let graph = blaze_causal::attribute_causal_forest(inputs.as_slice(), alloc);
@@ -16441,7 +16441,7 @@ fn publish_standing_units<'f>(
     record.reads.extend(graph.reads.iter().map(|(id, out)| (id.of, *out)));
     record.parts.extend(macro_parts.iter().map(|(name, source)| blaze_drive::Part { name: *name, locate: Locate::Source(*source), place: 0 }));
     record.payload.extend_from_slice(view.payload);
-    { let alloc = frame.arena().alloc(); records.push(crate::engine_units::Published { name, source: graph.source, wave: 1, made: Ok(record) }, alloc); }
+    { let alloc = frame.arena().alloc(); records.push(crate::engine_units::Published { name, source: graph.source, wave: 1, made: Ok(record) }); }
     records.sort_unstable_by_key(|one| one.name);
     let units_read = u32::try_from(records.len()).unwrap_or(u32::MAX);
     Some(crate::engine_units::Discovered {
@@ -16577,7 +16577,7 @@ fn try_read_back_units_without_layout<'f, 's, 'r, 'q>(
                 }
                 let mut rec = crate::work::Made::new_in(name, frame);
                 rec.out = row.out;
-                { let alloc = frame.arena().alloc(); records.push(crate::engine_units::Published { name, source: units, wave: 0, made: Ok(rec) }, alloc); }
+                { let alloc = frame.arena().alloc(); records.push(crate::engine_units::Published { name, source: units, wave: 0, made: Ok(rec) }); }
             }
             Kind::UnitGraph => {
                 if name != Name::unit_graph() || row.key != tools.key(name, &row.source) {
@@ -16587,7 +16587,7 @@ fn try_read_back_units_without_layout<'f, 's, 'r, 'q>(
             }
             Kind::Fetch => {
                 let Some(fetch) = standing_fetch(name, &row, &tools, frame) else { return Ok(None) };
-                { let alloc = frame.arena().alloc(); records.push(fetch, alloc); }
+                { let alloc = frame.arena().alloc(); records.push(fetch); }
             }
             Kind::FileItems | Kind::ModuleScope | Kind::Group | Kind::Expansion | Kind::Signature
             | Kind::ImplBucket | Kind::BodyCheck | Kind::Code | Kind::Test | Kind::CrateScope
@@ -16801,7 +16801,7 @@ fn try_read_back_units_without_graph<'f, 's, 'r, 'q>(
         if row.failed || row.phase.stage != Stage::Units || row.key != tools.key(name, &units) || row.out != done.out {
             return Ok(None);
         }
-        { let alloc = frame.arena().alloc(); records.push(crate::engine_units::Published { name, source: units, wave: 0, made }, alloc); }
+        { let alloc = frame.arena().alloc(); records.push(crate::engine_units::Published { name, source: units, wave: 0, made }); }
     }
     let graph_name = Name::unit_graph();
     let graph_row = stored.row(graph_name, request).map_err(crate::engine_answer::page_error)?;
@@ -16825,7 +16825,7 @@ fn try_read_back_units_without_graph<'f, 's, 'r, 'q>(
             return Err(EngineCheckError::MissingIndexedRow { name }.into());
         };
         let Some(fetch) = standing_fetch(name, &row, &tools, frame) else { return Ok(None) };
-        { let alloc = frame.arena().alloc(); records.push(fetch, alloc); }
+        { let alloc = frame.arena().alloc(); records.push(fetch); }
     }
 
     let (view, sections) = match crate::engine_units::stored_graph_at(&cx, store, graph_record)? {
@@ -19043,7 +19043,7 @@ mod ready_notes_tests {
         let erased = blaze_own::Erased::new(&frame);
         let mut blocks: crate::guarded::Scratch<'_, blaze_zir::nested::Block> = { let alloc = erased.handle();
             let mut blocks = crate::guarded::Scratch::new(alloc);
-            blocks.try_reserve(count, alloc).expect("outline frame must accept > 64 MiB of nested::Block");
+            blocks.try_reserve(count).expect("outline frame must accept > 64 MiB of nested::Block");
             blocks
         };
         let zero = blaze_zir::nested::Block {
@@ -19054,7 +19054,7 @@ mod ready_notes_tests {
             close: 1,
         };
         for _ in 0..count {
-            { let alloc = erased.handle(); blocks.push(zero, alloc); }
+            { let alloc = erased.handle(); blocks.push(zero); }
         }
         assert_eq!(blocks.len(), count);
         assert!(frame.peak() > TASK_FRAME, "peak {} must exceed 64 MiB TASK_FRAME {}", frame.peak(), TASK_FRAME);

@@ -227,7 +227,8 @@ pub fn check_landlock_abi(abi: u32, frame: &Frame) -> Result<(), SandboxError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
+    use blaze_own::cap::VecCompat;
+use super::{
         Frame, LEAST_TEST_ABI, LinuxSandboxInputs, LinuxSandboxPlan, MAX_PATH_BYTES, SandboxError,
         UNWOUND_FD_ENV, VAR_BINS_DIR, VAR_BINS_EXTENT_DIR, VAR_BINS_SOCK_DIR, VAR_SANDBOX_TEMP,
         VAR_UNWOUND_FILE, check_landlock_abi,
@@ -284,9 +285,9 @@ mod tests {
 
         let env = { let alloc = frame.arena().alloc();
             let mut vars = blaze_tool_rt::guarded::Scratch::new(alloc);
-            vars.push(("BLAZE_LAUNCH_FD", "3"), alloc);
-            vars.push(("BLAZE_LAUNCH_STORE", MOCK_STORE), alloc);
-            vars.push(("BLAZE_LAUNCH_WORKSPACE", "/workspace"), alloc);
+            vars.push(("BLAZE_LAUNCH_FD", "3"));
+            vars.push(("BLAZE_LAUNCH_STORE", MOCK_STORE));
+            vars.push(("BLAZE_LAUNCH_WORKSPACE", "/workspace"));
             vars.extend_from_iter(plan.env(), alloc);
             vars
         };

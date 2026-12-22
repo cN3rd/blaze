@@ -91,12 +91,12 @@ fn encode_arm64<'a>(message: &str, alloc: Alloc<'a>) -> Result<Sealed<'a>, StubE
     }
     let write_idx = rec.outside("write");
     let exit_idx = rec.outside("_exit");
-    rec.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::Page21, target: OWN_RELRO, addend: 0 }, alloc);
-    rec.relocs.push(Reloc { at: 16, in_relro: false, kind: RelocKind::PageOff12 { scale: 0 }, target: OWN_RELRO, addend: 0 }, alloc);
-    rec.relocs.push(Reloc { at: 24, in_relro: false, kind: RelocKind::GotPage21, target: write_idx, addend: 0 }, alloc);
-    rec.relocs.push(Reloc { at: 28, in_relro: false, kind: RelocKind::GotPageOff12, target: write_idx, addend: 0 }, alloc);
-    rec.relocs.push(Reloc { at: 40, in_relro: false, kind: RelocKind::GotPage21, target: exit_idx, addend: 0 }, alloc);
-    rec.relocs.push(Reloc { at: 44, in_relro: false, kind: RelocKind::GotPageOff12, target: exit_idx, addend: 0 }, alloc);
+    rec.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::Page21, target: OWN_RELRO, addend: 0 });
+    rec.relocs.push(Reloc { at: 16, in_relro: false, kind: RelocKind::PageOff12 { scale: 0 }, target: OWN_RELRO, addend: 0 });
+    rec.relocs.push(Reloc { at: 24, in_relro: false, kind: RelocKind::GotPage21, target: write_idx, addend: 0 });
+    rec.relocs.push(Reloc { at: 28, in_relro: false, kind: RelocKind::GotPageOff12, target: write_idx, addend: 0 });
+    rec.relocs.push(Reloc { at: 40, in_relro: false, kind: RelocKind::GotPage21, target: exit_idx, addend: 0 });
+    rec.relocs.push(Reloc { at: 44, in_relro: false, kind: RelocKind::GotPageOff12, target: exit_idx, addend: 0 });
     seal(rec).map_err(StubError::Form)
 }
 
@@ -127,9 +127,9 @@ fn encode_x86_64<'a>(message: &str, alloc: Alloc<'a>) -> Result<Sealed<'a>, Stub
     let exit_disp_at = u32::try_from(e.code.len()).unwrap_or(0);
     e.code.extend_from_slice(&0u32.to_le_bytes());
     e.code.extend_from_slice(&[0x0F, 0x0B]);
-    e.relocs.push(Reloc { at: relro_disp_at, in_relro: false, kind: RelocKind::Pc32, target: OWN_RELRO, addend: -4 }, alloc);
-    e.relocs.push(Reloc { at: write_disp_at, in_relro: false, kind: RelocKind::GotPc32, target: write_idx, addend: -4 }, alloc);
-    e.relocs.push(Reloc { at: exit_disp_at, in_relro: false, kind: RelocKind::GotPc32, target: exit_idx, addend: -4 }, alloc);
+    e.relocs.push(Reloc { at: relro_disp_at, in_relro: false, kind: RelocKind::Pc32, target: OWN_RELRO, addend: -4 });
+    e.relocs.push(Reloc { at: write_disp_at, in_relro: false, kind: RelocKind::GotPc32, target: write_idx, addend: -4 });
+    e.relocs.push(Reloc { at: exit_disp_at, in_relro: false, kind: RelocKind::GotPc32, target: exit_idx, addend: -4 });
     seal_x86_64(e).map_err(StubError::Form)
 }
 
@@ -161,15 +161,15 @@ fn push_message(record: &mut Emitted<'_>, message: &str, alloc: Alloc<'_>) -> Re
     let relro = &mut record.relro;
     let head = bstd::safety::truncate_utf8(message, MOST_MESSAGE);
     let kept = head.len();
-    relro.extend_from_slice(head.as_bytes(), alloc);
+    relro.extend_from_slice(head.as_bytes());
     if kept < message.len() {
         let mut note: FixedString<CUT_NOTE_ROOM> = FixedString::new();
         // Fits: the note is at most 48 bytes (see `CUT_NOTE_ROOM`).
         write!(note, " … (cut at {kept} of {} bytes)", message.len()).map_err(StubError::CutNote)?;
-        relro.extend_from_slice(note.as_bytes(), alloc);
+        relro.extend_from_slice(note.as_bytes());
     }
     if relro.last() != Some(&b'\n') {
-        relro.push(b'\n', alloc);
+        relro.push(b'\n');
     }
     Ok(())
 }

@@ -30,6 +30,7 @@
 #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 #[cfg(test)]
 extern crate alloc;
 #[cfg(test)]
@@ -174,7 +175,7 @@ pub struct TestReachabilityMap<'a> {
 impl<'a> TestReachabilityMap<'a> {
     pub fn empty(config_digest: ConfigDigest, alloc: Alloc<'a>) -> Self {
         let mut offsets = { Scratch::with_capacity(1, alloc) };
-        offsets.push(0, alloc);
+        offsets.push(0);
         Self {
             config_digest,
             node_items: { Scratch::new(alloc) },
@@ -205,44 +206,44 @@ impl<'a> TestReachabilityMap<'a> {
         let test_count = u32::try_from(self.tests.len()).unwrap_or(u32::MAX);
         let payload = cone_payload_len(self.node_items.len(), self.reverse_csr.callers.len(), self.tests.len());
         let mut out = Scratch::with_capacity(52usize.saturating_add(payload), alloc);
-        out.extend_from_slice(&CONE_MAGIC, alloc);
-        out.extend_from_slice(&CONE_VERSION.to_le_bytes(), alloc);
-        out.extend_from_slice(&self.config_digest.0, alloc);
-        out.extend_from_slice(&node_count.to_le_bytes(), alloc);
-        out.extend_from_slice(&edge_count.to_le_bytes(), alloc);
-        out.extend_from_slice(&test_count.to_le_bytes(), alloc);
+        out.extend_from_slice(&CONE_MAGIC);
+        out.extend_from_slice(&CONE_VERSION.to_le_bytes());
+        out.extend_from_slice(&self.config_digest.0);
+        out.extend_from_slice(&node_count.to_le_bytes());
+        out.extend_from_slice(&edge_count.to_le_bytes());
+        out.extend_from_slice(&test_count.to_le_bytes());
 
         for (&item, &digest) in self.node_items.iter().zip(self.node_digests.iter()) {
-            out.extend_from_slice(&item.0.to_le_bytes(), alloc);
-            out.extend_from_slice(&digest.0, alloc);
+            out.extend_from_slice(&item.0.to_le_bytes());
+            out.extend_from_slice(&digest.0);
         }
         for &off in self.reverse_csr.offsets.iter() {
-            out.extend_from_slice(&off.to_le_bytes(), alloc);
+            out.extend_from_slice(&off.to_le_bytes());
         }
         for &caller in self.reverse_csr.callers.iter() {
-            out.extend_from_slice(&caller.to_le_bytes(), alloc);
+            out.extend_from_slice(&caller.to_le_bytes());
         }
         for entry in self.tests.iter() {
-            out.extend_from_slice(&entry.test_item.0.to_le_bytes(), alloc);
-            out.extend_from_slice(&entry.test_id.0, alloc);
-            out.extend_from_slice(&entry.suite_idx.to_le_bytes(), alloc);
-            out.extend_from_slice(&entry.row_idx.to_le_bytes(), alloc);
+            out.extend_from_slice(&entry.test_item.0.to_le_bytes());
+            out.extend_from_slice(&entry.test_id.0);
+            out.extend_from_slice(&entry.suite_idx.to_le_bytes());
+            out.extend_from_slice(&entry.row_idx.to_le_bytes());
             match entry.last_state {
                 TestPassState::Unverified => {
-                    out.push(0, alloc);
-                    out.extend_from_slice(&[0u8; 32], alloc);
+                    out.push(0);
+                    out.extend_from_slice(&[0u8; 32]);
                 }
                 TestPassState::Passed { pass_digest } => {
-                    out.push(1, alloc);
-                    out.extend_from_slice(&pass_digest.0, alloc);
+                    out.push(1);
+                    out.extend_from_slice(&pass_digest.0);
                 }
                 TestPassState::Failed => {
-                    out.push(2, alloc);
-                    out.extend_from_slice(&[0u8; 32], alloc);
+                    out.push(2);
+                    out.extend_from_slice(&[0u8; 32]);
                 }
                 TestPassState::NotKept => {
-                    out.push(3, alloc);
-                    out.extend_from_slice(&[0u8; 32], alloc);
+                    out.push(3);
+                    out.extend_from_slice(&[0u8; 32]);
                 }
             }
         }
@@ -287,8 +288,8 @@ impl<'a> TestReachabilityMap<'a> {
             }
             prev_item = Some(raw);
             let digest = ItemDigest(cursor.take_array::<32>()?);
-            node_items.push(ItemKey(raw), alloc);
-            node_digests.push(digest, alloc);
+            node_items.push(ItemKey(raw));
+            node_digests.push(digest);
         }
 
         let mut offsets = Scratch::with_capacity(node_count + 1, alloc);
@@ -302,7 +303,7 @@ impl<'a> TestReachabilityMap<'a> {
                 return Err(ConeCodecError::CorruptCsr);
             }
             prev_off = off;
-            offsets.push(off, alloc);
+            offsets.push(off);
         }
         if usize::try_from(prev_off).ok() != Some(edge_count) {
             return Err(ConeCodecError::CorruptCsr);
@@ -318,7 +319,7 @@ impl<'a> TestReachabilityMap<'a> {
                 if caller >= node_count_u32 || previous.is_some_and(|prev| caller <= prev) {
                     return Err(ConeCodecError::CorruptCsr);
                 }
-                callers.push(caller, alloc);
+                callers.push(caller);
                 previous = Some(caller);
             }
             start = end;
@@ -349,7 +350,7 @@ impl<'a> TestReachabilityMap<'a> {
             if tests.last().is_some_and(|prev: &TestConeEntry| prev.identity() >= entry.identity()) {
                 return Err(ConeCodecError::UnsortedTests);
             }
-            tests.push(entry, alloc);
+            tests.push(entry);
         }
 
         if cursor.remaining() != 0 {
@@ -461,18 +462,18 @@ impl<'a> TestConeBuilder<'a> {
     }
 
     pub fn add_item(&mut self, item: ItemKey, digest: ItemDigest) {
-        { let alloc = self.alloc; self.items.push((item, digest), alloc); }
+        { let alloc = self.alloc; self.items.push((item, digest)); }
     }
 
     /// Records a directed dependency edge `caller -> callee`.
     pub fn add_edge(&mut self, caller: ItemKey, callee: ItemKey) {
         if caller != callee {
-            { let alloc = self.alloc; self.edges.push((caller, callee), alloc); }
+            { let alloc = self.alloc; self.edges.push((caller, callee)); }
         }
     }
 
     pub fn add_test(&mut self, entry: TestConeEntry) {
-        { let alloc = self.alloc; self.tests.push(entry, alloc); }
+        { let alloc = self.alloc; self.tests.push(entry); }
     }
 
     /// Builds a canonically sorted, deduplicated [`TestReachabilityMap`] with dense reverse CSR.
@@ -482,14 +483,14 @@ impl<'a> TestConeBuilder<'a> {
         let mut all_items: Scratch<'a, (ItemKey, ItemDigest, bool)> =
             { Scratch::with_capacity(self.items.len().saturating_add(extra_len), alloc) };
         for &(item, digest) in self.items.iter() {
-            all_items.push((item, digest, true), alloc);
+            all_items.push((item, digest, true));
         }
         for &(caller, callee) in self.edges.iter() {
-            all_items.push((caller, ItemDigest::default(), false), alloc);
-            all_items.push((callee, ItemDigest::default(), false), alloc);
+            all_items.push((caller, ItemDigest::default(), false));
+            all_items.push((callee, ItemDigest::default(), false));
         }
         for entry in self.tests.iter() {
-            all_items.push((entry.test_item, ItemDigest::default(), false), alloc);
+            all_items.push((entry.test_item, ItemDigest::default(), false));
         }
         // Explicit digests sort before synthetic placeholders (`true > false` -> descending bool),
         // with digest tie-breaking for total-order determinism regardless of insertion order.
@@ -506,8 +507,8 @@ impl<'a> TestConeBuilder<'a> {
             if node_items.last().copied() == Some(item) {
                 continue;
             }
-            { node_items.push(item, alloc); }
-            { node_digests.push(digest, alloc); }
+            { node_items.push(item); }
+            { node_digests.push(digest); }
         }
 
         let node_count = node_items.len();
@@ -519,7 +520,7 @@ impl<'a> TestConeBuilder<'a> {
                 node_items.binary_search_by_key(&callee.0, |k| k.0),
             ) {
                 if let (Ok(c_u32), Ok(t_u32)) = (u32::try_from(c_idx), u32::try_from(t_idx)) {
-                    rev_pairs.push((t_u32, c_u32), alloc);
+                    rev_pairs.push((t_u32, c_u32));
                 }
             }
         }
@@ -528,7 +529,7 @@ impl<'a> TestConeBuilder<'a> {
 
         let mut offsets = { Scratch::with_capacity(node_count + 1, alloc) };
         let mut callers = { Scratch::with_capacity(rev_pairs.len(), alloc) };
-        offsets.push(0u32, alloc);
+        offsets.push(0u32);
         let mut cursor = 0usize;
         for callee in 0..node_count {
             let callee_u32 = u32::try_from(callee).unwrap_or(u32::MAX);
@@ -536,10 +537,10 @@ impl<'a> TestConeBuilder<'a> {
                 if t != callee_u32 {
                     break;
                 }
-                { callers.push(c, alloc); }
+                { callers.push(c); }
                 cursor += 1;
             }
-            { offsets.push(u32::try_from(callers.len()).unwrap_or(u32::MAX), alloc); }
+            { offsets.push(u32::try_from(callers.len()).unwrap_or(u32::MAX)); }
         }
 
         self.tests.sort_unstable_by_key(|entry| (entry.identity(), entry.test_item, entry.test_id.0));
@@ -668,7 +669,7 @@ impl<'a> ForwardCone<'a> {
             return None;
         }
         let mut offsets = Scratch::new(alloc);
-        offsets.resize(count, 0usize, alloc);
+        offsets.resize(count, 0usize);
         for &caller in reverse.callers.iter() {
             let Ok(idx) = usize::try_from(caller) else { return None };
             *offsets.get_mut(idx)? += 1;
@@ -678,9 +679,9 @@ impl<'a> ForwardCone<'a> {
             end += *offset;
             *offset = end;
         }
-        offsets.push(end, alloc);
+        offsets.push(end);
         let mut callees = Scratch::new(alloc);
-        callees.resize(end, 0usize, alloc);
+        callees.resize(end, 0usize);
         let mut start = 0;
         for (callee, &limit) in reverse.offsets.iter().skip(1).enumerate() {
             let Ok(limit) = usize::try_from(limit) else { return None };
@@ -696,7 +697,7 @@ impl<'a> ForwardCone<'a> {
             return None;
         }
         let mut seen = Scratch::new(alloc);
-        seen.resize(count, usize::MAX, alloc);
+        seen.resize(count, usize::MAX);
         Some(Self { offsets, callees, seen, queue: Scratch::new(alloc), items: Scratch::new(alloc) })
     }
 
@@ -709,7 +710,7 @@ impl<'a> ForwardCone<'a> {
     ) -> Option<PassDigest> {
         self.queue.clear();
         self.items.clear();
-        self.queue.push(root, alloc);
+        self.queue.push(root);
         *self.seen.get_mut(root)? = generation;
         let mut head = 0;
         while let Some(&node) = self.queue.get(head) {
@@ -718,14 +719,14 @@ impl<'a> ForwardCone<'a> {
             if digest == ItemDigest::default() {
                 return None;
             }
-            self.items.push((*map.node_items.get(node)?, digest), alloc);
+            self.items.push((*map.node_items.get(node)?, digest));
             let start = *self.offsets.get(node)?;
             let end = *self.offsets.get(node + 1)?;
             for &callee in self.callees.get(start..end)? {
                 let stamp = self.seen.get_mut(callee)?;
                 if *stamp != generation {
                     *stamp = generation;
-                    self.queue.push(callee, alloc);
+                    self.queue.push(callee);
                 }
             }
         }
@@ -791,8 +792,7 @@ fn compute_affected_tests_inner<'a>(
                 row_idx: entry.row_idx,
                 run: true,
                 reason: AffectReason::ForceAll,
-            },
-            alloc);
+            });
             executed = executed.saturating_add(1);
         }
         return AffectedPlan {
@@ -818,8 +818,7 @@ fn compute_affected_tests_inner<'a>(
                 row_idx: entry.row_idx,
                 run: true,
                 reason: AffectReason::ConfigChanged,
-            },
-            alloc);
+            });
             executed = executed.saturating_add(1);
         }
         return AffectedPlan {
@@ -834,9 +833,9 @@ fn compute_affected_tests_inner<'a>(
     let node_count = map.node_items.len();
     let word_count = (node_count / 64 + usize::from(node_count % 64 != 0)).max(1);
     let mut direct_bits: Scratch<'a, u64> = { Scratch::with_capacity(word_count, alloc) };
-    direct_bits.resize(word_count, 0, alloc);
+    direct_bits.resize(word_count, 0);
     let mut visited_bits: Scratch<'a, u64> = { Scratch::with_capacity(word_count, alloc) };
-    visited_bits.resize(word_count, 0, alloc);
+    visited_bits.resize(word_count, 0);
 
     // Queue entries: (dense_node_idx, hop_depth).
     let mut queue: Scratch<'a, (u32, u32)> = { Scratch::new(alloc) };
@@ -847,7 +846,7 @@ fn compute_affected_tests_inner<'a>(
             let idx = usize::try_from(node).unwrap_or(usize::MAX);
             bit_set(direct_bits.as_mut_slice(), idx);
             if bit_set(visited_bits.as_mut_slice(), idx) {
-                queue.push((node, 0), alloc);
+                queue.push((node, 0));
             }
         } else {
             unknown_changed = true;
@@ -858,7 +857,7 @@ fn compute_affected_tests_inner<'a>(
             let idx = usize::try_from(node).unwrap_or(usize::MAX);
             bit_set(direct_bits.as_mut_slice(), idx);
             if bit_set(visited_bits.as_mut_slice(), idx) {
-                queue.push((node, 0), alloc);
+                queue.push((node, 0));
             }
         }
     }
@@ -878,7 +877,7 @@ fn compute_affected_tests_inner<'a>(
             let idx = usize::try_from(caller).unwrap_or(usize::MAX);
             if bit_set(visited_bits.as_mut_slice(), idx) {
                 visited_nodes = visited_nodes.saturating_add(1);
-                queue.push((caller, next_depth), alloc);
+                queue.push((caller, next_depth));
             }
         }
     }
@@ -934,8 +933,7 @@ fn compute_affected_tests_inner<'a>(
                 row_idx: entry.row_idx,
                 run,
                 reason,
-            },
-            alloc);
+            });
         }
     }
 
@@ -1234,7 +1232,7 @@ mod tests {
             row_idx: 1,
             last_state: TestPassState::Failed,
         };
-        map.tests.push(failed, alloc);
+        map.tests.push(failed);
         let mut padded = { map.encode(alloc) };
         if let Some(byte) = padded.last_mut() {
             *byte = 1;

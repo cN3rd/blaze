@@ -139,11 +139,11 @@ pub(crate) fn encode<'f>(answer: Key, places: Stored<'_>, frame: &'f Frame) -> R
     let capacity = HEADER.checked_add(places.len()).ok_or("journal checkpoint length overflow")?;
     { let alloc = frame.arena().alloc();
         let mut bytes = crate::guarded::Scratch::new(alloc);
-        bytes.try_reserve_exact(capacity, alloc).map_err(|_| "cannot allocate journal checkpoint bytes")?;
-        bytes.extend_from_slice(MAGIC, alloc);
-        bytes.extend_from_slice(&answer.0.0, alloc);
-        bytes.extend_from_slice(&len.to_le_bytes(), alloc);
-        bytes.extend_from_slice(places, alloc);
+        bytes.try_reserve_exact(capacity).map_err(|_| "cannot allocate journal checkpoint bytes")?;
+        bytes.extend_from_slice(MAGIC);
+        bytes.extend_from_slice(&answer.0.0);
+        bytes.extend_from_slice(&len.to_le_bytes());
+        bytes.extend_from_slice(places);
         Ok((Key(ContentId::of(DOMAIN, &bytes)), bytes))
     }
 }

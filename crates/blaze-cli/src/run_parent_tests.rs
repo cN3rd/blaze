@@ -9,6 +9,7 @@
 //! The lazy parent's model program: `main` calls `a` and `b`, `a` calls `leaf`. An entry is its
 //! declared rows ([`ToyForm`]), its record the entry's bytes; the maker counts its calls.
 
+use blaze_own::cap::VecCompat;
 use core::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 
@@ -165,7 +166,7 @@ impl Resolve for Counting<'_> {
         let sym = symbol.0[0];
         match self.asks.iter_mut().find(|(k, _)| *k == sym) {
             Some((_, n)) => *n += 1,
-            None => { let alloc = self.asks.get().1; self.asks.push((sym, 1), alloc) },
+            None => { let alloc = self.asks.get().1; self.asks.push((sym, 1)) },
         }
         let key = CodeKey(blaze_ids::ContentId([symbol.0[0]; 32]));
         Ok(match symbol.0[0] {
@@ -472,13 +473,13 @@ impl Make for ToyMaker<'_> {
             let (_, callees) = CALLS.iter().find(|(f, _)| *f == tabled.0).ok_or(RunError::OneBody { key: tabled, why: "no such fn in the model" })?;
             for &callee in callees.iter() {
                 let name = name_of(callee);
-                entry.extend_from_slice(&callee.to_le_bytes(), alloc);
-                entry.extend_from_slice(&u32::try_from(name.len()).expect("fixture length").to_le_bytes(), alloc);
-                entry.extend_from_slice(&name, alloc);
+                entry.extend_from_slice(&callee.to_le_bytes());
+                entry.extend_from_slice(&u32::try_from(name.len()).expect("fixture length").to_le_bytes());
+                entry.extend_from_slice(&name);
             }
-            static_rows(tabled.0, |bytes| entry.extend_from_slice(bytes, alloc));
+            static_rows(tabled.0, |bytes| entry.extend_from_slice(bytes));
             // The entry's own mark, so two leaves' records differ.
-            entry.extend_from_slice(&tabled.0.to_le_bytes(), alloc);
+            entry.extend_from_slice(&tabled.0.to_le_bytes());
         }
         Ok(())
     }
@@ -487,8 +488,8 @@ impl Make for ToyMaker<'_> {
     fn make_static(&mut self, _grant: &Self::Grant, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
         self.calls.set(self.calls.get() + 1);
         { let alloc = entry.get().1;
-            static_rows(item.0, |bytes| entry.extend_from_slice(bytes, alloc));
-            entry.extend_from_slice(&item.0.to_le_bytes(), alloc);
+            static_rows(item.0, |bytes| entry.extend_from_slice(bytes));
+            entry.extend_from_slice(&item.0.to_le_bytes());
         }
         Ok(())
     }
@@ -497,7 +498,7 @@ impl Make for ToyMaker<'_> {
     fn make_thread_local(&mut self, _grant: &Self::Grant, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
         self.calls.set(self.calls.get() + 1);
         { let alloc = entry.get().1;
-            entry.extend_from_slice(&item.0.to_le_bytes(), alloc);
+            entry.extend_from_slice(&item.0.to_le_bytes());
         }
         Ok(())
     }
@@ -587,7 +588,7 @@ impl<'t> Front for ToyFront<'t> {
     }
 
     fn statics_named(&self, entry: &[u8], out: &mut Covariant<'_, CapVec<Symbol>>) -> Result<(), EntryError> {
-        for_each_toy_named(entry, |sym| { let alloc = out.get().1; out.push(sym, alloc) });
+        for_each_toy_named(entry, |sym| { let alloc = out.get().1; out.push(sym) });
         Ok(())
     }
 
@@ -1118,8 +1119,8 @@ fn the_wire_checker_catches_a_publish_before_its_data() {
     let alloc = erased.handle();
     let mut folder = ToyFolder::default();
     let mut entry: Covariant<'_, CapVec<u8>> = Covariant::new(CapVec::new(), alloc);
-    static_rows(SHOUT, |bytes| entry.extend_from_slice(bytes, alloc));
-    entry.extend_from_slice(&SHOUT.to_le_bytes(), alloc);
+    static_rows(SHOUT, |bytes| entry.extend_from_slice(bytes));
+    entry.extend_from_slice(&SHOUT.to_le_bytes());
     let record = (&mut folder).file(&entry).expect("filed");
     let data = [Datum { symbol: static_of(S), record: RecordId([1; 32]) }, Datum { symbol: static_of(T), record: RecordId([2; 32]) }];
     let publish = |out: &mut WireOut<Alloc<'_>>| Down::Publish { slot: Slot(0), tier: Tier::Zero, record }.encode(0, out).expect("Publish encodes");
@@ -1218,7 +1219,7 @@ fn every_publish_stands_on_its_statics_on_the_wire() {
     let mut at = 0;
     while let Some((item, len)) = split(&thready[at..]).expect("run 3's frames") {
         if !matches!(Down::decode(item), Ok((_, Down::ThreadLocals { .. }))) {
-            untold.extend_from_slice(&thready[at..at + len], alloc);
+            untold.extend_from_slice(&thready[at..at + len]);
         }
         at += len;
     }
@@ -1296,7 +1297,7 @@ fn a_record_naming_a_vtable_stands_on_its_datum() {
     let mut at = 0;
     while let Some((item, len)) = split(&out[at..]).expect("the frames") {
         if !matches!(Down::decode(item), Ok((_, Down::Data { .. }))) {
-            cut.extend_from_slice(&out[at..at + len], alloc);
+            cut.extend_from_slice(&out[at..at + len]);
         }
         at += len;
     }
@@ -1445,7 +1446,7 @@ impl blaze_screen::Watch for Recorder<'_> {
         let mut seen = self.seen.borrow_mut();
         let owner = seen.get().1;
         { let alloc = owner;
-            seen.push(format_covariant(owner, format_args!("{step:?}")), alloc);
+            seen.push(format_covariant(owner, format_args!("{step:?}")));
         }
     }
 
@@ -1670,7 +1671,7 @@ fn lazy_native_sends_before_first_foreign_record_and_reuses_declared_slots() {
     let pairs: Covariant<'_, CapVec<(Symbol, u32)>> = {
         let mut p = Covariant::new(CapVec::new(), alloc);
         for it in told.iter() {
-            p.push((it.symbol, it.slot.0), alloc);
+            p.push((it.symbol, it.slot.0));
         }
         p
     };
@@ -1748,7 +1749,7 @@ fn publish_precomputed_emits_bytes_declare_data_publish_and_answers_later_needs_
             | Down::PatchSlot { .. }
             | Down::UpdateBlob { .. } => "Other",
         };
-        seen.push(kind, alloc);
+        seen.push(kind);
         rest = &rest[len..];
     }
     assert_eq!(seen.as_slice(), ["Bytes", "Bytes", "Declare", "Data", "Publish"]);
@@ -2313,12 +2314,12 @@ fn prewarm_pgo_frontier_and_prefetch_scale_past_16_with_spec_limit() {
                     for i in 0..FAN_COUNT {
                         let callee = FAN_BASE + bstd::int::Cast::<usize, u128>::widen(i);
                         let n = fan_name(callee);
-                        entry.extend_from_slice(&callee.to_le_bytes(), alloc);
-                        entry.extend_from_slice(&u32::try_from(n.len()).expect("fixture length").to_le_bytes(), alloc);
-                        entry.extend_from_slice(&n, alloc);
+                        entry.extend_from_slice(&callee.to_le_bytes());
+                        entry.extend_from_slice(&u32::try_from(n.len()).expect("fixture length").to_le_bytes());
+                        entry.extend_from_slice(&n);
                     }
                 }
-                entry.extend_from_slice(&tabled.0.to_le_bytes(), alloc);
+                entry.extend_from_slice(&tabled.0.to_le_bytes());
             }
             Ok(())
         }
@@ -2537,9 +2538,9 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
                 { let alloc = entry.get().1;
                     let push_callee = |c: u128, buf: &mut CapVec<u8>| {
                         let n = name_of(c);
-                        buf.extend_from_slice(&c.to_le_bytes(), alloc);
-                        buf.extend_from_slice(&u32::try_from(n.len()).expect("fixture length").to_le_bytes(), alloc);
-                        buf.extend_from_slice(&n, alloc);
+                        buf.extend_from_slice(&c.to_le_bytes());
+                        buf.extend_from_slice(&u32::try_from(n.len()).expect("fixture length").to_le_bytes());
+                        buf.extend_from_slice(&n);
                     };
                     match tabled.0 {
                         D0 => push_callee(D1, entry),
@@ -2552,7 +2553,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
                         D4 => push_callee(D5, entry),
                         _ => {}
                     }
-                    entry.extend_from_slice(&tabled.0.to_le_bytes(), alloc);
+                    entry.extend_from_slice(&tabled.0.to_le_bytes());
                 }
                 Ok(())
             }
@@ -2807,20 +2808,20 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items_while_pgo_bypasses_size_gate(
                     for i in 0..TOTAL_CALLEES {
                         let callee = BASE + bstd::int::Cast::<usize, u128>::widen(i);
                         let n = name_of(callee);
-                        entry.extend_from_slice(&callee.to_le_bytes(), alloc);
-                        entry.extend_from_slice(&u32::try_from(n.len()).expect("fixture length").to_le_bytes(), alloc);
-                        entry.extend_from_slice(&n, alloc);
+                        entry.extend_from_slice(&callee.to_le_bytes());
+                        entry.extend_from_slice(&u32::try_from(n.len()).expect("fixture length").to_le_bytes());
+                        entry.extend_from_slice(&n);
                     }
                 } else if tabled.0 == SECOND_ROOT {
                     for i in 0..4usize {
                         let callee = SECOND_BASE + bstd::int::Cast::<usize, u128>::widen(i);
                         let n = name_of(callee);
-                        entry.extend_from_slice(&callee.to_le_bytes(), alloc);
-                        entry.extend_from_slice(&u32::try_from(n.len()).expect("fixture length").to_le_bytes(), alloc);
-                        entry.extend_from_slice(&n, alloc);
+                        entry.extend_from_slice(&callee.to_le_bytes());
+                        entry.extend_from_slice(&u32::try_from(n.len()).expect("fixture length").to_le_bytes());
+                        entry.extend_from_slice(&n);
                     }
                 }
-                entry.extend_from_slice(&tabled.0.to_le_bytes(), alloc);
+                entry.extend_from_slice(&tabled.0.to_le_bytes());
             }
             Ok(())
         }
@@ -3022,7 +3023,7 @@ impl Publication for OptFront<'_> {
         if let Some(vals) = self.opt_values.get(&symbol)
             && blaze_tier::record::read(record).is_ok_and(|v| v.position_slots() != 0)
         {
-            { let alloc = values.get().1; values.extend_from_slice(vals.as_slice(), alloc); }
+            { let alloc = values.get().1; values.extend_from_slice(vals.as_slice()); }
             return Ok(false);
         }
         self.inner.for_publication(symbol, record, no_personality, values)
@@ -3068,7 +3069,7 @@ impl<'t> Front for OptFront<'t> {
         self.probed.borrow_mut().push(symbol);
         if let Some(bytes) = self.opt_map.get(&symbol.0) {
             self.hits.set(self.hits.get() + 1);
-            { let alloc = out.get().1; out.extend_from_slice(bytes.as_slice(), alloc); }
+            { let alloc = out.get().1; out.extend_from_slice(bytes.as_slice()); }
             let view = blaze_tier::record::read(out.as_slice())
                 .map_err(|why| ParentError::Decode { symbol: symbol.0, why })?;
             Ok(Some(view.verified_bytes()))
@@ -3088,8 +3089,8 @@ fn a_vtable_pointer_can_supply_identical_bytes_under_a_different_symbol() {
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let front = ToyFront { calls: &calls, starts: &starts, clean: true, root: DYN };
     let mut entry = Covariant::new(CapVec::new(), alloc);
-    static_rows(DYN, |bytes| entry.extend_from_slice(bytes, alloc));
-    entry.extend_from_slice(&DYN.to_le_bytes(), alloc);
+    static_rows(DYN, |bytes| entry.extend_from_slice(bytes));
+    entry.extend_from_slice(&DYN.to_le_bytes());
     let under = content_key(&entry);
     store.put(CodeClass::Program, under, &entry).expect("carrier");
     let bytes = W.to_le_bytes();
@@ -3125,12 +3126,12 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     let front = |id| TierUpFront::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: A }, &lent, isa, machine, id, alloc);
     let mut store = MemoryStore::new_in(alloc);
     let declare_call = |code: &mut Emitted<'_>, target| {
-        code.relro.resize(8, 0, alloc);
+        code.relro.resize(8, 0);
         let symbol = CodeSymbol(symbol_of(target).0);
-        code.targets.push(Target { space: Space::Func, symbol }, alloc);
-        code.words.push(Word { at: 0, target: 0, addend: 0 }, alloc);
-        code.declared.push(DeclaredRow { symbol, kind: DeclaredKind::Instance, item: target, at: 0, len: 20 }, alloc);
-        code.text.extend_from_slice(&name_of(target), alloc);
+        code.targets.push(Target { space: Space::Func, symbol });
+        code.words.push(Word { at: 0, target: 0, addend: 0 });
+        code.declared.push(DeclaredRow { symbol, kind: DeclaredKind::Instance, item: target, at: 0, len: 20 });
+        code.text.extend_from_slice(&name_of(target));
     };
     let mut baseline = |item, instruction: u32| {
         let mut code = Emitted::new_in(alloc);
@@ -3307,9 +3308,9 @@ fn cached_opt_records_wait_for_static_data_on_demand_and_replay() {
     let mut opt = Emitted::new_in(alloc);
     {
         opt.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
-        opt.relro.extend_from_slice(&[0; 8], alloc);
+        opt.relro.extend_from_slice(&[0; 8]);
         let target = opt.target(Target { space: Space::Static, symbol: blaze_ladder::symbols::static_symbol(ItemKey(T)) });
-        opt.relocs.push(Reloc { at: 0, in_relro: true, kind: RelocKind::Abs64, target, addend: 0 }, alloc);
+        opt.relocs.push(Reloc { at: 0, in_relro: true, kind: RelocKind::Abs64, target, addend: 0 });
     }
     record::declare(&mut opt, &BasicDeclares).expect("declare opt static");
     let opt_bytes = record::encoded(&record::seal(opt).expect("seal opt static"), alloc);
@@ -3420,15 +3421,14 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
         let mut rec = blaze_tier::record::Emitted::new_in(alloc);
         rec.code.extend_from_slice(&0xd280_0100u32.to_le_bytes()); // mov x0, #8
         rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
-        rec.relro.extend_from_slice(&0u32.to_le_bytes(), alloc);
+        rec.relro.extend_from_slice(&0u32.to_le_bytes());
         rec.position_slots.push(blaze_code::record::PositionRow {
             part: blaze_code::record::PositionPart::Relro,
             at: 0,
             item: 7,
             site: 1,
             field: blaze_code::record::PositionField::Line,
-        },
-        alloc);
+        });
         let out = blaze_tier::record::encoded(&blaze_tier::record::seal(rec).expect("seal positioned b opt"), alloc);
         out.as_slice().to_vec()
     };
@@ -3514,7 +3514,7 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
     // then serve both roles, even if the override supplies different coordinates.
     let same_record = OptOverride {
         record: b_row.record,
-        values: { Covariant::new(CapVec::from_slice(&[0; 8], alloc), alloc) },
+        values: { Covariant::new(<[_]>::to_vec(&[0; 8]), alloc) },
         named: Covariant::new(CapVec::new(), alloc),
     };
     let mut same = Needs::new(alloc);
@@ -3608,13 +3608,13 @@ impl Make for SnowMaker {
     type Grant = crate::code_pool::PoolGrant<Runnable>;
     fn make(&mut self, _: &Self::Grant, tabled: ItemKey, _: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
         { let alloc = entry.get().1;
-            entry.extend_from_slice(&tabled.0.to_le_bytes(), alloc);
+            entry.extend_from_slice(&tabled.0.to_le_bytes());
         }
         Ok(())
     }
     fn make_static(&mut self, _: &Self::Grant, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
         { let alloc = entry.get().1;
-            entry.extend_from_slice(&item.0.to_le_bytes(), alloc);
+            entry.extend_from_slice(&item.0.to_le_bytes());
         }
         Ok(())
     }
@@ -3654,7 +3654,7 @@ impl Front for SnowFront {
     fn statics_named(&self, entry: &[u8], out: &mut Covariant<'_, CapVec<Symbol>>) -> Result<(), EntryError> {
         let item = u128::from_le_bytes(entry[..16].try_into().expect("item"));
         if item == S_A || item == S_B {
-            { let alloc = out.get().1; out.push(snow_static_symbol(), alloc); }
+            { let alloc = out.get().1; out.push(snow_static_symbol()); }
         }
         Ok(())
     }

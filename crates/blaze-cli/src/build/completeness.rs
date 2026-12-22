@@ -1,5 +1,6 @@
 //! Coverage independent of call prediction, for JIT programs and export targets.
 
+use blaze_own::cap::VecCompat;
 use blaze_ladder::front2::program::lazy::SharedLazyFront;
 use blaze_ladder::front2::program::lazy::shared::{SingleflightClaim, TYPED_SINGLEFLIGHT_WAIT};
 use blaze_ladder::front2::program::lazy::typed::is_local;

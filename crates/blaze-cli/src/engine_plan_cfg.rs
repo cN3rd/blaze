@@ -1,5 +1,6 @@
 //! Decode CLI outline records and memoize the driver's cfg decisions for one plan.
 
+use blaze_own::cap::VecCompat;
 use blaze_drive::{Kind, Locate, Name};
 use blaze_ids::ContentId;
 use blaze_own::Alloc;

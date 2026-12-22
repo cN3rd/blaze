@@ -117,17 +117,16 @@ pub(crate) fn test_air_body(bits: u128, alloc: blaze_own::Alloc<'_>) -> std::vec
         let mut types = PortableTys::new();
         let ty = types.push(PortableTy::U8, alloc);
         let mut body = AirBodyBuilder::new(types);
-        body.locals.push(LocalDecl { ty, kind: LocalKind::Return, mutable: false, drop_context: None, region_alloc: false }, alloc);
-        body.places.push(Place { local: Local(0), parent: None, projection: None, ty }, alloc);
-        body.consts.push(ConstDecl { ty, kind: ConstKind::Scalar { bits } }, alloc);
+        body.locals.push(LocalDecl { ty, kind: LocalKind::Return, mutable: false, drop_context: None, region_alloc: false });
+        body.places.push(Place { local: Local(0), parent: None, projection: None, ty });
+        body.consts.push(ConstDecl { ty, kind: ConstKind::Scalar { bits } });
         let span = Span { lo: 0, hi: 0 };
         body.statements.push(Statement {
             kind: StmtKind::Assign { dest: PlaceId(0), value: Value::Use(Operand::Const(ConstId(0))) },
             span,
-        },
-        alloc);
-        body.statements.push(Statement { kind: StmtKind::Return, span }, alloc);
-        body.blocks.push(BlockDecl { stmts: Range { start: 0, end: 2 }, kind: BlockKind::Normal }, alloc);
+        });
+        body.statements.push(Statement { kind: StmtKind::Return, span });
+        body.blocks.push(BlockDecl { stmts: Range { start: 0, end: 2 }, kind: BlockKind::Normal });
         let body = LinearGuard::new(body.finish(), |body: AirBody| body.drop_with(alloc));
         let proof = body.verify().expect("AIR body");
         typed_body::encode_air_record(&proof, alloc)
@@ -592,10 +591,10 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for StoreTyped<'_> {
             },
             |dep_key, class| match class {
                 blaze_ladder::code_records::CodeClass::Program => {
-                    { let alloc = self.from.alloc; kept_program.push(blaze_cas::Key(dep_key.0), alloc); }
+                    { let alloc = self.from.alloc; kept_program.push(blaze_cas::Key(dep_key.0)); }
                 }
                 blaze_ladder::code_records::CodeClass::Toolchain if crate::store::TRUSTED_BUILDER => {
-                    { let alloc = self.from.alloc; kept_toolchain.push(blaze_cas::Key(dep_key.0), alloc); }
+                    { let alloc = self.from.alloc; kept_toolchain.push(blaze_cas::Key(dep_key.0)); }
                 }
                 blaze_ladder::code_records::CodeClass::Toolchain => {}
             },
@@ -620,8 +619,8 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for StoreTyped<'_> {
         match self.from.lent.tag_of(&cas_key) {
             Ok(Some(_)) => {
                 match class {
-                    CodeClass::Program => { let alloc = self.from.alloc; self.kept_program.push(cas_key, alloc) },
-                    CodeClass::Toolchain if crate::store::TRUSTED_BUILDER => { let alloc = self.from.alloc; self.kept_toolchain.push(cas_key, alloc) },
+                    CodeClass::Program => { let alloc = self.from.alloc; self.kept_program.push(cas_key) },
+                    CodeClass::Toolchain if crate::store::TRUSTED_BUILDER => { let alloc = self.from.alloc; self.kept_toolchain.push(cas_key) },
                     CodeClass::Toolchain => {}
                 }
                 return;
@@ -645,8 +644,8 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for StoreTyped<'_> {
         };
         match put_dep_typed_if_absent(self.from.lent, dep_key, class, encoded.as_slice()) {
             Ok(wrote) => match class {
-                CodeClass::Program => { let alloc = self.from.alloc; self.kept_program.push(cas_key, alloc) },
-                CodeClass::Toolchain if wrote || crate::store::TRUSTED_BUILDER => { let alloc = self.from.alloc; self.kept_toolchain.push(cas_key, alloc) },
+                CodeClass::Program => { let alloc = self.from.alloc; self.kept_program.push(cas_key) },
+                CodeClass::Toolchain if wrote || crate::store::TRUSTED_BUILDER => { let alloc = self.from.alloc; self.kept_toolchain.push(cas_key) },
                 CodeClass::Toolchain => {}
             },
             Err(why) => self.keep_persist_error(why),

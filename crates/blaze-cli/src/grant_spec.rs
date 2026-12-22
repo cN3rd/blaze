@@ -1,5 +1,6 @@
 //! Host input for the CLI's bounded grants parser.
 
+use blaze_own::cap::VecCompat;
 #[cfg(test)]
 pub(crate) use blaze_cli_sandbox::grant_spec::TimeGrant;
 pub(crate) use blaze_cli_sandbox::grant_spec::{

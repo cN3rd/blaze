@@ -770,7 +770,7 @@ fn read_back<'f>(
     for (fetch, out) in standing.fetches.iter() {
         let mut record = Made::new_in(*fetch, frame);
         record.out = *out;
-        { let alloc = frame.arena().alloc(); records.push(Published { name: *fetch, source: fetch.subject, wave: 0, made: Ok(record) }, alloc); }
+        { let alloc = frame.arena().alloc(); records.push(Published { name: *fetch, source: fetch.subject, wave: 0, made: Ok(record) }); }
     }
     let mut record = Made::new_in(name, frame);
     record.out = view.out;
@@ -779,7 +779,7 @@ fn read_back<'f>(
     record.reads.extend(standing.graph_reads.iter().copied());
     record.parts.extend(parts.iter().map(|(name, source)| Part { name: *name, locate: Locate::Source(*source), place: 0 }));
     record.payload.extend_from_slice(view.payload);
-    { let alloc = frame.arena().alloc(); records.push(Published { name, source: graph.source, wave: 1, made: Ok(record) }, alloc); }
+    { let alloc = frame.arena().alloc(); records.push(Published { name, source: graph.source, wave: 1, made: Ok(record) }); }
     Ok(Ok(Some(made)))
 }
 
@@ -852,7 +852,7 @@ fn pre_adopt_crates_parallel<'f>(
             if let Ok(Some(entries)) = reg.entries(&span, &cache_path) {
                 for (name, _) in entries.iter().filter(|(name, _)| blaze_fetch::local::crates_io_folder(name)) {
                     if let Ok(sub) = Path::new(name) {
-                        cache_folders.push(cache_path.join(&sub), alloc);
+                        cache_folders.push(cache_path.join(&sub));
                     }
                 }
             }
@@ -890,7 +890,7 @@ fn pre_adopt_crates_parallel<'f>(
                 }),
                 blaze_fetch::plan::Unit::Git { .. } => None,
             });
-        jobs.push(Job { target, result: PreAdopt::Fallback }, alloc);
+        jobs.push(Job { target, result: PreAdopt::Fallback });
     }
     let cargo_ref = cargo_registry.as_ref();
     let folders_slice = cache_folders.as_slice();
@@ -999,10 +999,10 @@ pub(crate) fn discover<'f>(
         let name = unit.name;
         let did = crate::units::copy_units(laid, unit, units, frame)?;
         if owes(name, &did) {
-            { let alloc = frame.arena().alloc(); owed.push(name, alloc); }
+            { let alloc = frame.arena().alloc(); owed.push(name); }
         }
         let made = published(name, did)?;
-        { let alloc = frame.arena().alloc(); records.push(Published { name, source: units, wave: 0, made }, alloc); }
+        { let alloc = frame.arena().alloc(); records.push(Published { name, source: units, wave: 0, made }); }
     }
     let mut names = None;
     let mut cause = UnitsCause::NoGraph;
@@ -1076,7 +1076,7 @@ pub(crate) fn discover<'f>(
                         crate::work::held_str(words.as_str(), frame),
                     );
                     if owes(name, &did) {
-                        { let alloc = frame.arena().alloc(); owed.push(name, alloc); }
+                        { let alloc = frame.arena().alloc(); owed.push(name); }
                     }
                     published(name, did)?
                 }
@@ -1093,7 +1093,7 @@ pub(crate) fn discover<'f>(
                             did => {
                                 // The graph whose sources were not fetched is owed with them.
                                 if owes(name, &did) {
-                                    { let alloc = frame.arena().alloc(); owed.push(name, alloc); }
+                                    { let alloc = frame.arena().alloc(); owed.push(name); }
                                 }
                                 break published(name, did)?;
                             }
@@ -1124,10 +1124,10 @@ pub(crate) fn discover<'f>(
                                 None => Err(UnitsCause::NoAnswer),
                             };
                             match stands {
-                                Ok(out) => { let alloc = frame_alloc; states.push((fetch, fetch_key, WantState::Standing(out)), alloc); },
+                                Ok(out) => { let alloc = frame_alloc; states.push((fetch, fetch_key, WantState::Standing(out))); },
                                 Err(why) => { let alloc = frame_alloc;
-                                    pending_fetches.push(fetch, alloc);
-                                    states.push((fetch, fetch_key, WantState::NeedFetch(why)), alloc);
+                                    pending_fetches.push(fetch);
+                                    states.push((fetch, fetch_key, WantState::NeedFetch(why)));
                                 },
                             }
                         }
@@ -1142,8 +1142,8 @@ pub(crate) fn discover<'f>(
                         });
                         lockfile.want_ahead(pending, env);
                         let mut pending_at = 0usize;
-                        { let alloc = frame.arena().alloc(); records.reserve(states.len() + 1, alloc); }
-                        { let alloc = frame.arena().alloc(); owed.reserve(states.len() + 1, alloc); }
+                        { let alloc = frame.arena().alloc(); records.reserve(states.len() + 1); }
+                        { let alloc = frame.arena().alloc(); owed.reserve(states.len() + 1); }
                         for (fetch, fetch_key, state) in states.into_iter() {
                             let made = match state {
                                 WantState::Standing(out) => {
@@ -1179,7 +1179,7 @@ pub(crate) fn discover<'f>(
                                             shown.end(board.now(&env.clock));
                                             let did = did?;
                                             if owes(fetch, &did) {
-                                                { let alloc = frame.arena().alloc(); owed.push(fetch, alloc); }
+                                                { let alloc = frame.arena().alloc(); owed.push(fetch); }
                                                 plan.owed_still = plan.owed_still.saturating_add(u32::from(again));
                                             }
                                             published(fetch, did)?
@@ -1191,12 +1191,12 @@ pub(crate) fn discover<'f>(
                                 Ok(record) => inputs.push(Input { name: fetch, at: fetch_key, out: record.out }),
                                 Err(_) => failed.push(fetch),
                             }
-                            { let alloc = frame.arena().alloc(); records.push(Published { name: fetch, source: fetch.subject, wave: 0, made }, alloc); }
+                            { let alloc = frame.arena().alloc(); records.push(Published { name: fetch, source: fetch.subject, wave: 0, made }); }
                         }
                         board.phase_ended(fetch_mark, u64::try_from(wants.len()).unwrap_or(u64::MAX), board.now(&env.clock));
                     };
                     for (id, dir) in session.located_git_dirs() {
-                        { let alloc = frame_alloc; git_dirs.push((id, frame.alloc_str(dir)), alloc); }
+                        { let alloc = frame_alloc; git_dirs.push((id, frame.alloc_str(dir))); }
                     }
                     made
                 }
@@ -1227,7 +1227,7 @@ pub(crate) fn discover<'f>(
             }
             Err(failure) => Err(failure),
         };
-        { let alloc = frame.arena().alloc(); records.push(Published { name, source: graph.source, wave: 1, made }, alloc); }
+        { let alloc = frame.arena().alloc(); records.push(Published { name, source: graph.source, wave: 1, made }); }
     }
     records.sort_unstable_by(|a, b| a.name.cmp(&b.name));
     plan.units_read = back.read.get();
@@ -1260,7 +1260,7 @@ fn seal_world<'f>(
                 // World also carries script and dependency file I/O errors as text. Without
                 // a typed distinction, no such failure can certify the next command.
                 NamesError::NoHome | NamesError::Frame | NamesError::Shelf(_) | NamesError::Toolchain(_)
-                | NamesError::Sources(_) | NamesError::SourcesDir(_) | NamesError::World(_) => { let alloc = frame.arena().alloc(); owed.push(name, alloc) },
+                | NamesError::Sources(_) | NamesError::SourcesDir(_) | NamesError::World(_) => { let alloc = frame.arena().alloc(); owed.push(name) },
                 NamesError::Graph(_) | NamesError::NoLock | NamesError::NoMembers
                 | NamesError::SharedDirectory { .. } | NamesError::PathNotMember { .. } => {}
             }

@@ -1,5 +1,6 @@
 //! Optimized code and lowered IR cache.
 
+use blaze_own::cap::VecCompat;
 use super::{
     Alloc, BUILT_LIR_CACHE_MAGIC, ByHash, CapVec, CasKey, Chosen, ContentId, Covariant, Driver, ExportLtoMachine,
     Frame, Front, Hasher, Isa, Lazy, Lent, LentError, LtoProducerId, Namespace, Needs, OptOverride, Os,
@@ -142,9 +143,9 @@ impl<'m> CachedLir<'m> {
 
     pub(super) fn retain(self, roots: &mut Covariant<'_, CapVec<CasKey>>) -> &'m [u8] {
         if let Some(pointer) = self.pointer {
-            { let alloc = roots.get().1; roots.push(pointer, alloc); }
+            { let alloc = roots.get().1; roots.push(pointer); }
         }
-        { let alloc = roots.get().1; roots.push(self.record, alloc); }
+        { let alloc = roots.get().1; roots.push(self.record); }
         self.bytes
     }
 }
@@ -299,12 +300,12 @@ pub(super) fn encode_opt_inlined_deps_in<'a>(deps: &[OptInlinedDep], alloc: Allo
     let total = 8usize.checked_add(deps.len().checked_mul(96)?)?;
     {
         let mut out = Scratch::with_capacity(total, alloc);
-        out.extend_from_slice(&OPT_INLINED_DEPS_MAGIC, alloc);
-        out.extend_from_slice(&count.to_le_bytes(), alloc);
+        out.extend_from_slice(&OPT_INLINED_DEPS_MAGIC);
+        out.extend_from_slice(&count.to_le_bytes());
         for d in deps {
-            out.extend_from_slice(&d.callee_sym, alloc);
-            out.extend_from_slice(&d.callee_base_key, alloc);
-            out.extend_from_slice(&d.callee_lir_digest, alloc);
+            out.extend_from_slice(&d.callee_sym);
+            out.extend_from_slice(&d.callee_base_key);
+            out.extend_from_slice(&d.callee_lir_digest);
         }
         Some(out)
     }
@@ -329,8 +330,7 @@ pub(super) fn decode_opt_inlined_deps_in<'a>(bytes: &[u8], alloc: Alloc<'a>) -> 
                 callee_sym: row[..32].try_into().ok()?,
                 callee_base_key: row[32..64].try_into().ok()?,
                 callee_lir_digest: row[64..].try_into().ok()?,
-            },
-            alloc);
+            });
         }
         Some(out)
     }
@@ -360,7 +360,7 @@ pub(crate) fn save_opt_cas_with_inlined<D: Driver>(
     for &(callee_sym, callee_lir_digest) in inlined_callees {
         // Never publish inlined code unless every dependency can be checked.
         let Some(callee_base_key) = base_key_of(&callee_sym) else { return Ok(false) };
-        deps.push(OptInlinedDep { callee_sym, callee_base_key, callee_lir_digest }, alloc);
+        deps.push(OptInlinedDep { callee_sym, callee_base_key, callee_lir_digest });
     }
     let manifest = encode_opt_inlined_deps_in(&deps, alloc);
     if !deps.is_empty() && manifest.is_none() {
@@ -368,11 +368,11 @@ pub(crate) fn save_opt_cas_with_inlined<D: Driver>(
     }
     let ptr = opt_ptr_key_with_inlined(symbol, base_key, isa, features, producer, inlined_callees);
     let (rec, code_changed) = save_opt_cas(lent, ptr, code_bytes)?;
-    { let alloc = opt_cas_keys.get().1; opt_cas_keys.push((ptr, rec), alloc); }
+    { let alloc = opt_cas_keys.get().1; opt_cas_keys.push((ptr, rec)); }
     let Some(manifest) = manifest else { return Ok(code_changed) };
     let ptr = opt_deps_ptr_key(symbol, base_key, isa, features, producer);
     let (rec, manifest_changed) = save_local_opt_record(lent, ptr, OptPointer::Dependencies, &manifest)?;
-    { let alloc = opt_cas_keys.get().1; opt_cas_keys.push((ptr, rec), alloc); }
+    { let alloc = opt_cas_keys.get().1; opt_cas_keys.push((ptr, rec)); }
     Ok(code_changed || manifest_changed)
 }
 
@@ -421,7 +421,7 @@ pub(super) fn load_opt_cas_for_machine_with_deps<'m, D: Driver>(
             if deps.iter().all(|d| base_key_of(&d.callee_sym) == Some(d.callee_base_key)) {
                 let mut pairs = { Scratch::with_capacity(deps.len(), alloc) };
                 for d in deps.iter() {
-                    pairs.push((d.callee_sym, d.callee_lir_digest), alloc);
+                    pairs.push((d.callee_sym, d.callee_lir_digest));
                 }
                 let ptr = opt_ptr_key_with_inlined(symbol, base_code_key, isa, features, producer, pairs.as_slice());
                 match load_opt_cas(lent, ptr, isa)? {
@@ -431,7 +431,7 @@ pub(super) fn load_opt_cas_for_machine_with_deps<'m, D: Driver>(
                                 selected.extend_from_iter(deps.iter().map(|d| (d.callee_sym, d.callee_base_key)), alloc);
                             }
                         }
-                        { let alloc = opt_cas_keys.get().1; opt_cas_keys.push((deps_ptr, deps_rec), alloc); }
+                        { let alloc = opt_cas_keys.get().1; opt_cas_keys.push((deps_ptr, deps_rec)); }
                         return Ok(hit);
                     }
                     OptLookup::Miss => {}
@@ -683,7 +683,7 @@ pub(crate) fn scan_exit_image<'f, 'r, 'a, 'm: 'f, 's, F: Front, D: Driver>(
     let mut rows = ByHash::new_in(alloc);
     let mut probes = { Scratch::new(alloc) };
     for group in needs.first().groups() {
-        probes.push(group.code.symbol.0, alloc);
+        probes.push(group.code.symbol.0);
         rows.insert(group.code.symbol.0, group.code);
     }
     resolve_image_opt_override(
@@ -749,12 +749,12 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
                     && !rows.contains_key(&target.symbol.0)
                     && !cold.as_ref().map_or(false, |set| set.contains(&target.symbol.0))
                 {
-                    required.push(target.symbol.0, alloc);
+                    required.push(target.symbol.0);
                 }
             }
             blaze_ladder::code_records::statics::each_code_static_named(&view, |datum| {
                 if let Some(owner) = needs.image_datum_owner(&datum.0) {
-                    required.push(owner, alloc);
+                    required.push(owner);
                 }
             });
             // Manifest and target order are canonical. Each newly retained
@@ -765,7 +765,7 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
                 }
                 if let Some(dep) = needs.image_dependency(target)? {
                     rows.insert(*target, dep);
-                    pending.push(*target, alloc);
+                    pending.push(*target);
                 }
             }
             // A full list cannot certify a dependency beyond its row cap.
@@ -778,7 +778,7 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
             rows.contains_key(&target.0) || cold.as_ref().map_or(false, |set| set.contains(&target.0))
         }) && resolve_opt_values_in(lazy, symbol, code_bytes, scratch)? {
             let values: &'f [u8] = if scratch.is_empty() { &[] } else { frame.alloc_slice_copy(scratch.as_slice()) };
-            { let alloc = roots.get().1; roots.push((ptr, rec), alloc); }
+            { let alloc = roots.get().1; roots.push((ptr, rec)); }
             let inlined: &'f [([u8; 32], [u8; 32])] = if selected.is_empty() {
                 &[]
             } else {

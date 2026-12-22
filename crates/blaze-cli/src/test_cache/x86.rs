@@ -207,7 +207,7 @@ mod tests {
             let Ok(at) = u32::try_from(before_disp.len()) else {
                 panic!("call fixture offset exceeds u32: {}", before_disp.len());
             };
-            rec.relocs.push(Reloc { at, kind, in_relro: false, target, addend: -4 }, alloc);
+            rec.relocs.push(Reloc { at, kind, in_relro: false, target, addend: -4 });
             let sealed = match seal(rec) {
                 Ok(sealed) => sealed,
                 Err(error) => panic!("invalid x86 call record for {name}: {error}"),

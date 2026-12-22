@@ -18,6 +18,7 @@
 //! reported by name ([`old_home`]), never read, migrated or deleted; their records are made
 //! again (rule 26).
 
+use blaze_own::cap::VecCompat;
 use blaze_drive::profile::Profile;
 use blaze_drive::record::Stored;
 use blaze_drive::{Key, Kind, Name};
@@ -485,7 +486,7 @@ impl blaze_cas::plain::Par for CxPar<'_> {
         {
             let scope = self.cx.scope();
             scope.narrow_workers(self.workers, bstd::task::Class::Foreground);
-            let mut handles = { let alloc = STORE_BUFFERS.handle(); blaze_own::cap::Vec::with_capacity(workers - 1, alloc) };
+            let mut handles = { let alloc = STORE_BUFFERS.handle(); blaze_own::cap::Vec::with_capacity(workers - 1) };
             let mut stripes = stripes.as_mut_slice().iter_mut();
             let first = stripes.next();
             let run_ref = &run;
@@ -495,7 +496,7 @@ impl blaze_cas::plain::Par for CxPar<'_> {
                     *result = Some(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_ref(*at, mine))));
                     Ok(())
                 });
-                { let alloc = STORE_BUFFERS.handle(); handles.push(handle, alloc); }
+                { let alloc = STORE_BUFFERS.handle(); handles.push(handle); }
             }
             if let Some((at, mine, result)) = first {
                 *result = Some(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(*at, mine))));
@@ -1612,7 +1613,7 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
                 let alloc = *self.place.lent().alloc();
                 let mut bytes = { Scratch::new(alloc) };
                 for part in parts {
-                    bytes.extend_from_slice(part, alloc);
+                    bytes.extend_from_slice(part);
                 }
                 let clash = Clash::of(held.map(|held| held.bytes), bytes.as_slice());
                 Err(CliError::Store(StoreFailure::TwoValues { key, lent, clash }))
@@ -1776,7 +1777,7 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
         let mut missing = { Scratch::with_capacity(keys.len(), alloc) };
         for &key in keys {
             if !self.place.contains(key)? {
-                missing.push(key.0, alloc);
+                missing.push(key.0);
             }
         }
         if missing.is_empty() {
@@ -1832,7 +1833,7 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
             let mut cas_keys = { Scratch::with_capacity(missing.len(), alloc) };
             for &id in missing.as_slice().iter() {
                 if !self.place.contains(Key(id))? {
-                    cas_keys.push(id.0, alloc);
+                    cas_keys.push(id.0);
                 }
             }
             if !cas_keys.is_empty() {
@@ -1884,11 +1885,11 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
         alone.extend_from_iter(self.toolchain_records.as_slice().iter().map(|key| blaze_cas::Key(key.0)), alloc);
         alone.as_mut_slice().sort_unstable();
         alone.dedup();
-        made.extend_from_slice(alone.as_slice(), alloc);
+        made.extend_from_slice(alone.as_slice());
         let mut beside = { Scratch::new(alloc) };
         for record in records {
             if let Some(index) = self.place.beside(*record)? {
-                beside.push(index, alloc);
+                beside.push(index);
             }
         }
         roots::keep_toolchain(self.place.lent(), toolchain, made.as_slice(), beside.as_slice()).map_err(|why| CliError::Store(StoreFailure::Root(why)))?;
@@ -1973,7 +1974,7 @@ impl<'m, D: Driver, S: Sharing> Store<'m> for CommandStore<'m, '_, D, S> {
 
     fn toolchain_crates(&mut self, subjects: &[ContentId]) {
         let alloc = *self.place.lent().alloc();
-        self.toolchain.extend_from_slice(subjects, alloc);
+        self.toolchain.extend_from_slice(subjects);
         self.toolchain.as_mut_slice().sort_unstable();
         self.toolchain.dedup();
     }
@@ -1982,8 +1983,8 @@ impl<'m, D: Driver, S: Sharing> Store<'m> for CommandStore<'m, '_, D, S> {
         // keep_toolchain sorts and deduplicates the batch once at publication.
         let had = self.toolchain_records.len();
         let alloc = *self.place.lent().alloc();
-        ({ self.toolchain_records.try_reserve(1, alloc) }).map_err(|_| CliError::EngineCheck(crate::engine_check::EngineCheckError::Grow { what: "the store's records of the toolchain alone", had }))?;
-        self.toolchain_records.push(key, alloc);
+        ({ self.toolchain_records.try_reserve(1) }).map_err(|_| CliError::EngineCheck(crate::engine_check::EngineCheckError::Grow { what: "the store's records of the toolchain alone", had }))?;
+        self.toolchain_records.push(key);
         Ok(())
     }
 
@@ -2067,7 +2068,7 @@ impl<'m, D: Driver, S: Sharing> Store<'m> for CommandStore<'m, '_, D, S> {
         let alloc = *self.place.lent().alloc();
         let mut batch = { Scratch::with_capacity(items.len(), alloc) };
         for &(key, tag, bytes, crc) in items {
-            batch.push((blaze_cas::Key(key.0), tag, bytes, crc), alloc);
+            batch.push((blaze_cas::Key(key.0), tag, bytes, crc));
         }
         match PlainPlace::put_local_batch_with_crc_par(self.place.lent(), batch.as_slice(), &par) {
             Ok(_) => {

@@ -1,4 +1,5 @@
 //! Simulated front, worker completions and loop state shared by the tiered driver tests.
+use blaze_own::cap::VecCompat;
 use blaze_ladder::body_ids::{BodyId, Make, Read, RowKind};
 use blaze_ladder::run::RunError as LadderRunError;
 use blaze_ladder::run::special::{EntryLine, SpecialMade, StartHead};
@@ -149,7 +150,7 @@ impl Front for SimFront {
         let alloc = blaze_own::testing::heap().alloc();
         let mut roots = Covariant::new(CapVec::new(), alloc);
         for &item in self.roots {
-            roots.push((ItemKey(item), name_of(item)), alloc);
+            roots.push((ItemKey(item), name_of(item)));
         }
         Ok(SimStart { symbol: self.symbol, roots })
     }
@@ -260,7 +261,7 @@ impl<'r, 'a, 'm, 't, StoreD: Driver> TieredPool<'r, 'a, 'm, 't, SimFront, StoreD
         // Seeded per-symbol delay so worker 1 can finish before worker 0 across seeds.
         let delay = (self.seed ^ u64::from(job.symbol[0]) ^ u64::from(worker.0)) % 3 + 1;
         let delay = u8::try_from(delay).expect("simulated delay is one to three ticks");
-        { let alloc = self.in_flight_compiles.get().1; self.in_flight_compiles.push((worker, job, delay), alloc); }
+        { let alloc = self.in_flight_compiles.get().1; self.in_flight_compiles.push((worker, job, delay)); }
         if self.in_flight_compiles.len() > self.max_concurrent_compiles {
             self.max_concurrent_compiles = self.in_flight_compiles.len();
         }
@@ -302,7 +303,7 @@ impl<'r, 'a, 'm, 't, StoreD: Driver> TieredPool<'r, 'a, 'm, 't, SimFront, StoreD
         _lazy: &mut Lazy<'r, 'a, TierUpFront<'a, 'm, SimFront, StoreD>, Chosen<'r, 'a>>,
     ) -> Result<bool, LoopError> {
         self.tier_up_dispatches += 1;
-        { let alloc = self.in_flight_tier_ups.get().1; self.in_flight_tier_ups.push((worker, job), alloc); }
+        { let alloc = self.in_flight_tier_ups.get().1; self.in_flight_tier_ups.push((worker, job)); }
         Ok(true)
     }
 

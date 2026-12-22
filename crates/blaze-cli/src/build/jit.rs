@@ -3,6 +3,7 @@
 //! linear [`JitRootBudget`] token, pins the cert's `.answer`/`.reach*` roots, renews the launch descriptor
 //! without reading its held keys, and emits a directly-executable self-describing `blaze-launcher` binary.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::{FixedState, Set, SetOpts};
 use blaze_ladder::body_ids::{EntryBuffer, RowKind, Scratch, Stepped};
 use blaze_ladder::front2::program::WorldImage;
@@ -105,7 +106,7 @@ impl crate::engine_check::EarlyCalls {
                 self.orders.insert(item, crate::engine_check::EarlyCall {
                     name, claimed: false, code: None, children: None,
                 });
-                probe.push(item, alloc);
+                probe.push(item);
             }
         }
     }
@@ -155,7 +156,7 @@ impl crate::engine_check::EarlyJit {
         }
         let mut pending = { let alloc = heap.alloc();
             let mut pending = crate::guarded::Scratch::new(alloc);
-            pending.push(item, alloc);
+            pending.push(item);
             pending
         };
         let mut at = 0;
@@ -495,7 +496,7 @@ fn prewarm_checkpoint_requires_the_same_live_generation() {
     let generation = |today, producer, profile, symbol, launcher, merged, deferred| {
         let extra = {
             let mut keys = crate::guarded::Scratch::with_capacity(2, alloc);
-            keys.extend_from_slice(&[key(5), key(profile)], alloc);
+            keys.extend_from_slice(&[key(5), key(profile)]);
             keys
         };
         let mut budget = JitRootBudget::new(today, extra);
@@ -719,7 +720,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
         }, heap))?;
     let outcomes = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
     let mut dep_typed_program = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
-    { let alloc = heap.alloc(); dep_typed_program.extend_from_slice(budget.extra_keys.as_slice(), alloc); }
+    { let alloc = heap.alloc(); dep_typed_program.extend_from_slice(budget.extra_keys.as_slice()); }
     let dep_typed_toolchain = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
 
     let closed_crates_digest =
@@ -1015,7 +1016,7 @@ fn run_bounded_pgo_prewarm<'f, 'm, 'i>(
             shown: owned_fmt(format_args!("cannot reserve walk scratch frame: {why}"), cx.frame(), heap.alloc()),
         }, heap))?;
     let mut dep_typed_program = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
-    { let alloc = heap.alloc(); dep_typed_program.extend_from_slice(budget.extra_keys.as_slice(), alloc); }
+    { let alloc = heap.alloc(); dep_typed_program.extend_from_slice(budget.extra_keys.as_slice()); }
     let mut dep_typed_toolchain = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
 
     let closed_crates_digest =
@@ -1125,7 +1126,7 @@ fn run_bounded_pgo_prewarm<'f, 'm, 'i>(
                             maker.encode_air_in(tabled, heap.shared())
                         }) {
                             Some(DepBodyIrWriteback::Root(key)) => {
-                                { let alloc = heap.alloc(); dep_typed_program.push(key, alloc); }
+                                { let alloc = heap.alloc(); dep_typed_program.push(key); }
                             }
                             Some(DepBodyIrWriteback::Put(record)) => pending_body_ir_puts.push(record),
                             None => {}
@@ -1589,7 +1590,7 @@ pub(super) fn build_jit_program<'f>(
         let mut extra_keys = { crate::guarded::Scratch::new(alloc) };
         let pgo_record = match crate::pgo_store::load_pgo_record(lent, &pgo_key) {
             Ok(Some((pgo_rec_key, record))) => {
-                extra_keys.extend_from_slice(&[pgo_key, pgo_rec_key], alloc);
+                extra_keys.extend_from_slice(&[pgo_key, pgo_rec_key]);
                 Some(record)
             }
             Ok(None) => None,

@@ -51,6 +51,7 @@
 //! while serving it, and is a [`ParentError`], which `blaze run` ends with `program::NOT_RUN`
 //! (125), never a status the program could have returned.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -861,7 +862,7 @@ pub(crate) trait Front: Publication {
     /// code_records.rs `statics::each_static_named`), onto `out`: what [`Needs::publish`] checks
     /// is on the child before the record.
     fn statics_named(&self, entry: &[u8], out: &mut Covariant<'_, CapVec<Symbol>>) -> Result<(), EntryError> {
-        blaze_ladder::code_records::statics::each_static_named(entry, |symbol| { let alloc = out.get().1; out.push(Symbol(symbol.0), alloc) })
+        blaze_ladder::code_records::statics::each_static_named(entry, |symbol| { let alloc = out.get().1; out.push(Symbol(symbol.0)) })
     }
     /// Each vtable the entry carries, its symbol and its datum's bytes, to `each`: what
     /// [`Lazy::resolve`] files and sends in the record's `Data` (code_records.rs form 6). A
@@ -1633,7 +1634,7 @@ fn position_values(
                 answer
             }
         };
-        values.extend_from_slice(&row.field.value(answer).to_le_bytes(), alloc);
+        values.extend_from_slice(&row.field.value(answer).to_le_bytes());
     }
     Ok(())
 }
@@ -2213,8 +2214,7 @@ fn pick_unknown_in_flight(
                 max_seq: current_max_seq(),
                 walk_len,
                 waits: 0,
-            },
-            alloc);
+            });
         }
         unknown_probes.len() - 1
     };
@@ -2685,7 +2685,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                                     return Err(ParentError::NotReady { symbol: sym });
                                 }
                             };
-                            { let alloc = ahead.get().1; ahead.push(Ahead::Found { row: WalkRow(at), key }, alloc) };
+                            { let alloc = ahead.get().1; ahead.push(Ahead::Found { row: WalkRow(at), key }) };
                         }
                         body_ids::Begun::Make(pending) => {
                             started.walk.abandon::<RunError>(pending)
@@ -2708,7 +2708,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                 return Ok(PooledLookup::AlreadyInFlight { waiting_on });
             }
             if !settled_unknown.contains(&symbol.0) {
-                { let alloc = settled_unknown.get().1; settled_unknown.push(symbol.0, alloc) };
+                { let alloc = settled_unknown.get().1; settled_unknown.push(symbol.0) };
             }
             return Ok(PooledLookup::Unknown);
         };
@@ -2719,7 +2719,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
 
         // 4. Multi-demand ready pass: ensure `row` and every transitive un-`told` static/TLS are `Done`.
         readying.clear();
-        { let alloc = readying.get().1; readying.push(row, alloc) };
+        { let alloc = readying.get().1; readying.push(row) };
         let mut next = 0usize;
         while next < readying.len() {
             let at = readying[next];
@@ -2769,7 +2769,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                     && !told.contains(&started.walk.symbol(callee).0)
                     && !readying.contains(&callee)
                 {
-                    { let alloc = readying.get().1; readying.push(callee, alloc) };
+                    { let alloc = readying.get().1; readying.push(callee) };
                 }
             }
         }
@@ -2869,7 +2869,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         let cleared = match clear(&mut self.front, started, row) {
             Ok(cleared) => cleared,
             Err(err) => {
-                { let alloc = self.held_errors.get().1; self.held_errors.push((symbol, err), alloc) };
+                { let alloc = self.held_errors.get().1; self.held_errors.push((symbol, err)) };
                 return SpeculativeBegin::Skipped;
             }
         };
@@ -2879,7 +2879,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         let heavy = match heavy(&mut self.front, &mut started.heavy, &started.start) {
             Ok(heavy) => heavy,
             Err(err) => {
-                { let alloc = self.held_errors.get().1; self.held_errors.push((symbol, err), alloc) };
+                { let alloc = self.held_errors.get().1; self.held_errors.push((symbol, err)) };
                 return SpeculativeBegin::Skipped;
             }
         };
@@ -2913,7 +2913,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                     }
                     body_ids::Stepped::Unkeyed(unkeyed) => Stepped::Made(Made::Unkeyed(unkeyed)),
                 };
-                { let alloc = self.ahead.get().1; self.ahead.push(ahead_of_step(row, stepped, &started.scratch, self.alloc), alloc) };
+                { let alloc = self.ahead.get().1; self.ahead.push(ahead_of_step(row, stepped, &started.scratch, self.alloc)) };
                 SpeculativeBegin::CachedReady
             }
             Ok((body_ids::Begun::Make(pending), verify)) => {
@@ -2928,14 +2928,13 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                         kind: FlightKind::Speculative,
                         spec_depth,
                         seq,
-                    },
-                    alloc);
+                    });
                 }
                 self.speculative_begun = self.speculative_begun.saturating_add(1);
                 SpeculativeBegin::Begun(job)
             }
             Err(why) => {
-                { let alloc = self.held_errors.get().1; self.held_errors.push((symbol, ParentError::Walk { symbol, why }), alloc) };
+                { let alloc = self.held_errors.get().1; self.held_errors.push((symbol, ParentError::Walk { symbol, why })) };
                 SpeculativeBegin::Skipped
             }
         }
@@ -2983,7 +2982,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
 
         let mut expand_queue = { let alloc = self.alloc; CapScratch::new(alloc) };
         { let alloc = self.alloc;
-            expand_queue.push(row, alloc);
+            expand_queue.push(row);
         }
         let mut eq_idx = 0usize;
         let mut cached_steps = 0usize;
@@ -3018,7 +3017,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                         }
                         let tabled = started.walk.tabled(idx);
                         { let alloc = self.alloc;
-                            callees.push((idx, sym, tabled, weight), alloc);
+                            callees.push((idx, sym, tabled, weight));
                         }
                     }
                 }
@@ -3061,15 +3060,15 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                     SpeculativeBegin::Begun(job) => {
                         self.tally.wave_resumed_jobs += usize::from(resumed);
                         cold_begun += usize::from(unweighted);
-                        { let alloc = out_callees.get().1; out_callees.push((job, weight), alloc) };
+                        { let alloc = out_callees.get().1; out_callees.push((job, weight)) };
                     }
                     SpeculativeBegin::CachedReady => {
-                        { let alloc = out_cached_ready.get().1; out_cached_ready.push(sym, alloc) };
+                        { let alloc = out_cached_ready.get().1; out_cached_ready.push(sym) };
                         if wave {
                             cold_begun += usize::from(unweighted);
                         } else if cached_steps < MAX_CACHED_PASSTHROUGH_STEPS {
                             cached_steps += 1;
-                            { let alloc = self.alloc; expand_queue.push(callee, alloc); }
+                            { let alloc = self.alloc; expand_queue.push(callee); }
                         }
                     }
                     SpeculativeBegin::Skipped => {}
@@ -3131,7 +3130,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         if let Some(weights) = pgo_weights {
             let mut raw = { CapScratch::new(alloc) };
             weights.for_each(&mut |sym, weight| {
-                raw.push((sym, weight), alloc);
+                raw.push((sym, weight));
             });
             let budget = blaze_run::pgo_warmup::WarmupBudget {
                 max_jobs: MAX_WARMUP_FRONTIER_STEPS,
@@ -3221,7 +3220,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                     let sym = started.walk.symbol(row).0;
                     if let Some(weight) = eligible_weight(sym) {
                         if seen_rows.insert(row, ()).is_none() {
-                            frontier.push((row, sym, weight), alloc);
+                            frontier.push((row, sym, weight));
                         }
                     }
                 }
@@ -3247,9 +3246,9 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
             steps += 1;
             match self.try_begin_speculative(row, 1, spec_limit, spec_limit, shared) {
                 SpeculativeBegin::CachedReady => {
-                    { let alloc = out_cached_ready.get().1; out_cached_ready.push((sym, weight), alloc) };
+                    { let alloc = out_cached_ready.get().1; out_cached_ready.push((sym, weight)) };
                     let mut expand_queue = { CapScratch::new(alloc) };
-                    expand_queue.push(row, alloc);
+                    expand_queue.push(row);
                     let mut eq_idx = 0usize;
                     while eq_idx < expand_queue.len() && steps < MAX_WARMUP_FRONTIER_STEPS {
                         let parent_row = expand_queue[eq_idx];
@@ -3258,7 +3257,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                         if let Some(started) = self.started.as_ref() {
                             for &callee in started.walk.declared(parent_row) {
                                 if let Ok(cidx) = usize::try_from(callee) {
-                                    newly_exposed.push(cidx, alloc);
+                                    newly_exposed.push(cidx);
                                 }
                             }
                         }
@@ -3287,7 +3286,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                                     &mut started.scratch,
                                 ) {
                                     Ok(body_ids::PlacedStep::Stepped(_)) => {
-                                        expand_queue.push(r, alloc);
+                                        expand_queue.push(r);
                                     }
                                     Ok(body_ids::PlacedStep::Evicted { .. }) => {
                                         remove_placed(&mut self.placed, rsym);
@@ -3303,13 +3302,13 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                             if let Some(cweight) = eligible_weight(csym)
                                 && seen_rows.insert(cidx, ()).is_none()
                             {
-                                frontier.push((cidx, csym, cweight), alloc);
+                                frontier.push((cidx, csym, cweight));
                             }
                         }
                     }
                 }
                 SpeculativeBegin::Begun(job) => {
-                    { let alloc = out_jobs.get().1; out_jobs.push((job, weight), alloc) };
+                    { let alloc = out_jobs.get().1; out_jobs.push((job, weight)) };
                 }
                 SpeculativeBegin::Skipped => {}
             }
@@ -3364,7 +3363,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                 match kind {
                     FlightKind::Demand => return Err(err),
                     FlightKind::Speculative => {
-                        { let alloc = self.held_errors.get().1; self.held_errors.push((symbol, err), alloc) };
+                        { let alloc = self.held_errors.get().1; self.held_errors.push((symbol, err)) };
                         return Ok(true);
                     }
                 }
@@ -3396,11 +3395,11 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         let kept = match stepped {
             Stepped::Found(key) => Ahead::Found { row: WalkRow(row), key },
             Stepped::Made(made) => {
-                let kept = { let alloc = self.alloc; Covariant::new(CapVec::from_slice(entry, alloc), self.alloc) };
+                let kept = { let alloc = self.alloc; Covariant::new(<[_]>::to_vec(entry), self.alloc) };
                 Ahead::Made { row: WalkRow(row), made, entry: kept }
             }
         };
-        { let alloc = self.ahead.get().1; self.ahead.push(kept, alloc) };
+        { let alloc = self.ahead.get().1; self.ahead.push(kept) };
         let parent_depth = if kind == FlightKind::Demand { 0 } else { spec_depth };
         self.prefetch_direct_callees(
             row,
@@ -3488,7 +3487,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
             match kind {
                 FlightKind::Demand => return Err(err),
                 FlightKind::Speculative => {
-                    { let alloc = self.held_errors.get().1; self.held_errors.push((symbol, err), alloc) };
+                    { let alloc = self.held_errors.get().1; self.held_errors.push((symbol, err)) };
                     return Ok(true);
                 }
             }
@@ -3496,7 +3495,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         if kind == FlightKind::Demand {
             say_how(&self.cx.span(FIRST_CALL_SPAN), &self.front, Stepped::Found(under));
         }
-        { let alloc = self.ahead.get().1; self.ahead.push(Ahead::Found { row: WalkRow(row), key: under }, alloc) };
+        { let alloc = self.ahead.get().1; self.ahead.push(Ahead::Found { row: WalkRow(row), key: under }) };
         let parent_depth = if kind == FlightKind::Demand { 0 } else { spec_depth };
         self.prefetch_direct_callees(
             row,
@@ -3530,7 +3529,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         match kind {
             FlightKind::Demand => Ok(Some(refusal)),
             FlightKind::Speculative => {
-                { let alloc = self.held_errors.get().1; self.held_errors.push((symbol, refusal), alloc) };
+                { let alloc = self.held_errors.get().1; self.held_errors.push((symbol, refusal)) };
                 Ok(None)
             }
         }
@@ -3605,11 +3604,11 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         let kept = match stepped {
             Stepped::Found(key) => Ahead::Found { row: WalkRow(row), key },
             Stepped::Made(made) => {
-                let kept = { let alloc = self.alloc; Covariant::new(CapVec::from_slice(entry, alloc), self.alloc) };
+                let kept = { let alloc = self.alloc; Covariant::new(<[_]>::to_vec(entry), self.alloc) };
                 Ahead::Made { row: WalkRow(row), made, entry: kept }
             }
         };
-        { let alloc = self.ahead.get().1; self.ahead.push(kept, alloc) };
+        { let alloc = self.ahead.get().1; self.ahead.push(kept) };
         Ok(())
     }
 
@@ -3768,10 +3767,10 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
 
         let mut placed_set: Set<[u8; 32], BuildKeyHasher, Alloc<'g>> =
             Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc, capacity: Some(already_placed.len()) });
-        let mut placed_sorted: Covariant<'g, CapVec<([u8; 32], Runnable, CodeKey)>> = { Covariant::new(CapVec::with_capacity(already_placed.len(), alloc), alloc) };
+        let mut placed_sorted: Covariant<'g, CapVec<([u8; 32], Runnable, CodeKey)>> = { Covariant::new(CapVec::with_capacity(already_placed.len()), alloc) };
         for &(sym, proof, key) in already_placed {
             placed_set.insert(sym);
-            { let alloc = placed_sorted.get().1; placed_sorted.push((sym, proof, key), alloc) };
+            { let alloc = placed_sorted.get().1; placed_sorted.push((sym, proof, key)) };
         }
         placed_sorted.sort_unstable_by_key(|p| p.0);
 
@@ -3837,7 +3836,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                     Ok(cleared) => cleared,
                     Err(why) => {
                         // Never fail speculatively before the child calls `sym`.
-                        { let alloc = held_errors.get().1; held_errors.push((sym.0, why), alloc) };
+                        { let alloc = held_errors.get().1; held_errors.push((sym.0, why)) };
                         continue;
                     }
                 };
@@ -3858,16 +3857,16 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                 ) {
                     Ok(body_ids::Begun::Stepped(one)) => match one.stepped {
                         body_ids::Stepped::Found(under) => {
-                            { let alloc = ahead.get().1; ahead.push(Ahead::Found { row: WalkRow(row), key: under }, alloc) };
+                            { let alloc = ahead.get().1; ahead.push(Ahead::Found { row: WalkRow(row), key: under }) };
                             under
                         }
                         body_ids::Stepped::Made(key) => {
                             front.record_made(&mut heavy_ref.maker, &heavy_ref.ids, CodeSymbol(sym.0), tabled, started.walk.name(row), started.scratch.made(), key, &builder);
-                            { let alloc = ahead.get().1; ahead.push(ahead_of_step(row, Stepped::Made(Made::Put(key)), &started.scratch, *lazy_alloc), alloc) };
+                            { let alloc = ahead.get().1; ahead.push(ahead_of_step(row, Stepped::Made(Made::Put(key)), &started.scratch, *lazy_alloc)) };
                             continue;
                         }
                         body_ids::Stepped::Unkeyed(u) => {
-                            { let alloc = ahead.get().1; ahead.push(ahead_of_step(row, Stepped::Made(Made::Unkeyed(u)), &started.scratch, *lazy_alloc), alloc) };
+                            { let alloc = ahead.get().1; ahead.push(ahead_of_step(row, Stepped::Made(Made::Unkeyed(u)), &started.scratch, *lazy_alloc)) };
                             continue;
                         }
                     },
@@ -3879,7 +3878,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                         return Err(ParentError::Walk { symbol: sym.0, why });
                     }
                     Err(why) => {
-                        { let alloc = held_errors.get().1; held_errors.push((sym.0, ParentError::Walk { symbol: sym.0, why }), alloc) };
+                        { let alloc = held_errors.get().1; held_errors.push((sym.0, ParentError::Walk { symbol: sym.0, why })) };
                         continue;
                     }
                 };
@@ -3894,7 +3893,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                 let rec_id = RecordId(blaze_blake3::hash(record));
                 let mut values: Covariant<'g, CapVec<u8>> = Covariant::new(CapVec::new(), alloc);
                 if let Err(why) = prepare_publication(front, personality, Some(tabled), sym.0, record, decoded.proof(), &mut values) {
-                    { let alloc = held_errors.get().1; held_errors.push((sym.0, why), alloc) };
+                    { let alloc = held_errors.get().1; held_errors.push((sym.0, why)) };
                     continue;
                 }
                 let mut named: Covariant<'g, CapVec<Symbol>> = Covariant::new(CapVec::new(), alloc);
@@ -3904,7 +3903,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                 decoded.each_vtable(front, sym.0, &mut |vtable, vbytes| {
                     if !avail_statics.contains(&vtable.0) {
                         let vrec = RecordId(blaze_blake3::hash(vbytes));
-                        { let alloc = data.get().1; data.push(Datum { symbol: vtable, record: vrec }, alloc) };
+                        { let alloc = data.get().1; data.push(Datum { symbol: vtable, record: vrec }) };
                         { let alloc = new_statics.get().1; new_statics.insert(vtable.0, alloc); }
                     }
                     Ok(())
@@ -3919,7 +3918,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                     if matches!(started.walk.kind(idx), RowKind::Static | RowKind::ThreadLocal)
                         && !avail_statics.contains(&started.walk.symbol(idx).0)
                     {
-                        { let alloc = static_work.get().1; static_work.push(idx, alloc) };
+                        { let alloc = static_work.get().1; static_work.push(idx) };
                     }
                 }
                 let mut statics_ok = true;
@@ -3939,7 +3938,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                     let scleared = match Cleared::gated(front, &started.walk, &heavy_ref.ids, sat) {
                         Ok(scleared) => scleared,
                         Err(why) => {
-                            { let alloc = held_errors.get().1; held_errors.push((sym.0, why), alloc) };
+                            { let alloc = held_errors.get().1; held_errors.push((sym.0, why)) };
                             statics_ok = false;
                             break;
                         }
@@ -3958,16 +3957,16 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                     ) {
                         Ok(body_ids::Begun::Stepped(one)) => match one.stepped {
                             body_ids::Stepped::Found(sunder) => {
-                                { let alloc = ahead.get().1; ahead.push(Ahead::Found { row: WalkRow(srow), key: sunder }, alloc) };
+                                { let alloc = ahead.get().1; ahead.push(Ahead::Found { row: WalkRow(srow), key: sunder }) };
                                 sunder
                             }
                             body_ids::Stepped::Made(key) => {
-                                { let alloc = ahead.get().1; ahead.push(ahead_of_step(srow, Stepped::Made(Made::Put(key)), &started.scratch, *lazy_alloc), alloc) };
+                                { let alloc = ahead.get().1; ahead.push(ahead_of_step(srow, Stepped::Made(Made::Put(key)), &started.scratch, *lazy_alloc)) };
                                 statics_ok = false;
                                 break;
                             }
                             body_ids::Stepped::Unkeyed(u) => {
-                                { let alloc = ahead.get().1; ahead.push(ahead_of_step(srow, Stepped::Made(Made::Unkeyed(u)), &started.scratch, *lazy_alloc), alloc) };
+                                { let alloc = ahead.get().1; ahead.push(ahead_of_step(srow, Stepped::Made(Made::Unkeyed(u)), &started.scratch, *lazy_alloc)) };
                                 statics_ok = false;
                                 break;
                             }
@@ -3981,7 +3980,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                             return Err(ParentError::Walk { symbol: ssym, why });
                         }
                         Err(why) => {
-                            { let alloc = held_errors.get().1; held_errors.push((sym.0, ParentError::Walk { symbol: ssym, why }), alloc) };
+                            { let alloc = held_errors.get().1; held_errors.push((sym.0, ParentError::Walk { symbol: ssym, why })) };
                             statics_ok = false;
                             break;
                         }
@@ -3991,14 +3990,14 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                     let unread = |why| ParentError::Entry { symbol: ssym, why };
                     let sdatum = front.record_of(sentry).map_err(unread)?;
                     let srec = RecordId(blaze_blake3::hash(sdatum));
-                    { let alloc = data.get().1; data.push(Datum { symbol: Symbol(ssym), record: srec }, alloc) };
+                    { let alloc = data.get().1; data.push(Datum { symbol: Symbol(ssym), record: srec }) };
                     { let alloc = new_statics.get().1; new_statics.insert(ssym, alloc); }
                     front.statics_named(sentry, &mut named).map_err(unread)?;
                     let first_vtable = data.len();
                     front.each_vtable(ssym, sentry, &mut |vtable, vbytes| {
                         if !avail_statics.contains(&vtable.0) && !new_statics.contains(&vtable.0) {
                             let vrec = RecordId(blaze_blake3::hash(vbytes));
-                            { let alloc = data.get().1; data.push(Datum { symbol: vtable, record: vrec }, alloc) };
+                            { let alloc = data.get().1; data.push(Datum { symbol: vtable, record: vrec }) };
                             { let alloc = new_statics.get().1; new_statics.insert(vtable.0, alloc); }
                         }
                         Ok(())
@@ -4010,7 +4009,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                     for &d in started.walk.declared(srow) {
                         let Ok(idx) = usize::try_from(d) else { continue };
                         if matches!(started.walk.kind(idx), RowKind::Static | RowKind::ThreadLocal) {
-                            { let alloc = static_work.get().1; static_work.push(idx, alloc) };
+                            { let alloc = static_work.get().1; static_work.push(idx) };
                         }
                     }
                 }
@@ -4037,8 +4036,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                             code: Row { symbol: sym, key: under, record: rec_id },
                         },
                         proof,
-                    ),
-                    alloc);
+                    ));
                 }
             }
             if !progressed {
@@ -4055,7 +4053,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         for (group, proof) in groups {
             let code = group.code;
             self.folder.note_preloaded(code.record, Some(code.key));
-            { let alloc = self.placed.get().1; self.placed.push((code.symbol.0, *proof, code.key), alloc) };
+            { let alloc = self.placed.get().1; self.placed.push((code.symbol.0, *proof, code.key)) };
             rows += 1;
             for datum in group.data.iter() {
                 self.told.insert(datum.symbol.0);
@@ -4276,7 +4274,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
     fn placed(&mut self, groups: &[TodayGroup<'_>]) {
         let mut rows = 0usize;
         for group in groups {
-            { let alloc = self.placed.get().1; self.placed.push((group.code().symbol.0, Runnable::listed(group), group.code().key), alloc) };
+            { let alloc = self.placed.get().1; self.placed.push((group.code().symbol.0, Runnable::listed(group), group.code().key)) };
             rows += 1;
             for datum in group.view().data() {
                 self.told.insert(datum.symbol.0);
@@ -4504,7 +4502,7 @@ fn begin_row_pooled<'a, F: Front>(
             };
             say_how(&span, front, stepped);
             if keep_ahead {
-                { let alloc = ahead.get().1; ahead.push(ahead_of_step(row, stepped, &started.scratch, alloc), alloc) };
+                { let alloc = ahead.get().1; ahead.push(ahead_of_step(row, stepped, &started.scratch, alloc)) };
             }
             Ok(None)
         }
@@ -4519,8 +4517,7 @@ fn begin_row_pooled<'a, F: Front>(
                     kind,
                     spec_depth: 0,
                     seq: *next_flight_seq,
-                },
-                alloc);
+                });
             }
             Ok(Some(job))
         }
@@ -4591,8 +4588,7 @@ fn step<'a, F: Front>(
                             kind: FlightKind::Demand,
                             spec_depth: 0,
                             seq: *next_flight_seq,
-                        },
-                        alloc);
+                        });
                     }
                     *last_asked = Some(symbol);
                     return Ok(Took::Begun);
@@ -4644,7 +4640,7 @@ fn ahead_of_step<'a>(row: usize, stepped: Stepped, scratch: &Scratch<'_>, alloc:
     match stepped {
         Stepped::Found(key) => Ahead::Found { row: WalkRow(row), key },
         Stepped::Made(made) => {
-            let entry = { Covariant::new(CapVec::from_slice(scratch.made(), alloc), alloc) };
+            let entry = { Covariant::new(<[_]>::to_vec(scratch.made()), alloc) };
             Ahead::Made { row: WalkRow(row), made, entry }
         }
     }
@@ -4709,7 +4705,7 @@ fn ready<'a, F: Front>(
     alloc: Alloc<'a>,
 ) -> Result<bool, ParentError> {
     readying.clear();
-    { let alloc = readying.get().1; readying.push(row, alloc) };
+    { let alloc = readying.get().1; readying.push(row) };
     let mut next = 0;
     while next < readying.len() {
         let at = readying[next];
@@ -4719,7 +4715,7 @@ fn ready<'a, F: Front>(
             How::Waiting => {
                 let cleared = clear(front, started, at)?;
                 match step(cx, front, started, store, builder, Codes::Pooled, Some((in_flight, last_asked, next_flight_seq)), top_compile, cleared)? {
-                    Took::Stepped(stepped) => { let alloc = ahead.get().1; ahead.push(ahead_of_step(at, stepped, &started.scratch, alloc), alloc) },
+                    Took::Stepped(stepped) => { let alloc = ahead.get().1; ahead.push(ahead_of_step(at, stepped, &started.scratch, alloc)) },
                     Took::Begun => return Ok(false),
                 }
             }
@@ -4732,7 +4728,7 @@ fn ready<'a, F: Front>(
                 && !told.contains(&started.walk.symbol(callee).0)
                 && !readying.contains(&callee)
             {
-                { let alloc = readying.get().1; readying.push(callee, alloc) };
+                { let alloc = readying.get().1; readying.push(callee) };
             }
         }
     }
@@ -4758,11 +4754,11 @@ fn callees(walk: &Walk<'_>, row: usize, declares: &mut Covariant<'_, CapVec<Symb
         let callee = bstd::int::idx(callee);
         let symbol = walk.symbol(callee).0;
         match walk.kind(callee) {
-            RowKind::Instance => { let alloc = declares.get().1; declares.push(Symbol(symbol), alloc) },
+            RowKind::Instance => { let alloc = declares.get().1; declares.push(Symbol(symbol)) },
             // A thread-local's row is its template's datum, sent as a static's is.
             RowKind::Static | RowKind::ThreadLocal => {
                 if told.insert(symbol) {
-                    { let alloc = statics.get().1; statics.push(callee, alloc) };
+                    { let alloc = statics.get().1; statics.push(callee) };
                 }
             }
         }
@@ -4926,7 +4922,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
                 crate::guarded::dedup_sorted(named);
                 for i in 0..started.list.len() {
                     let callee = started.walk.root::<RunError>(started.list.row(i), MOST_WALKED).map_err(|why| ParentError::Walk { symbol: symbol.0, why })?;
-                    { let alloc = declares.get().1; declares.push(Symbol(started.walk.symbol(callee).0), alloc) };
+                    { let alloc = declares.get().1; declares.push(Symbol(started.walk.symbol(callee).0)) };
                 }
                 tally.reached += 1;
                 match made.found {
@@ -4954,7 +4950,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
                 match step(cx, front, started, &mut **store, &builder, codes, pooled, top_compile, cleared)? {
                     Took::Stepped(stepped) => {
                         let kept = ahead_of_step(at, stepped, &started.scratch, *alloc);
-                        { let alloc = ahead.get().1; ahead.push(kept, alloc) };
+                        { let alloc = ahead.get().1; ahead.push(kept) };
                     }
                     // Its code comes later ([`Lazy::made`] keeps it ahead); the walk goes on then.
                     Took::Begun => return Ok(Resolved::Waiting),
@@ -5008,11 +5004,11 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
         callees(&started.walk, row, declares, told, statics);
         decoded.each_vtable(front, symbol.0, &mut |vtable, datum| {
             if told.insert(vtable.0) {
-                { let alloc = data.get().1; data.push(Datum { symbol: vtable, record: folder.file(datum)? }, alloc) };
+                { let alloc = data.get().1; data.push(Datum { symbol: vtable, record: folder.file(datum)? }) };
                 if opt_candidate.is_some() {
                     let view = blaze_code::datum::DatumView::read(datum)
                         .map_err(|why| ParentError::Entry { symbol: symbol.0, why: EntryError::VtableDatum(why) })?;
-                    blaze_ladder::code_records::statics::each_datum_static_named(&view, |target| { let alloc = last_start_named.get().1; last_start_named.push(Symbol(target.0), alloc) });
+                    blaze_ladder::code_records::statics::each_datum_static_named(&view, |target| { let alloc = last_start_named.get().1; last_start_named.push(Symbol(target.0)) });
                 }
             }
             Ok(())
@@ -5021,7 +5017,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
         // unkeyed entry made into scratch must be saved.
         let served = match served {
             Served::MadeNow(Made::Put(key)) if !statics.is_empty() => Served::Found(key),
-            Served::MadeNow(made) if !statics.is_empty() => Served::MadeAhead(made, Covariant::new({ let alloc = *alloc; CapVec::from_slice(entry, alloc) }, *alloc)),
+            Served::MadeNow(made) if !statics.is_empty() => Served::MadeAhead(made, Covariant::new({ let alloc = *alloc; <[_]>::to_vec(entry) }, *alloc)),
             served => served,
         };
         for datum in data.iter() {
@@ -5041,13 +5037,13 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
             let datum = front.record_of(entry).map_err(|why| ParentError::Entry { symbol: static_, why })?;
             let sunder = stored(&served);
             let filed = folder.file_keyed(sunder, datum)?;
-            { let alloc = data.get().1; data.push(Datum { symbol: Symbol(static_), record: filed }, alloc) };
+            { let alloc = data.get().1; data.push(Datum { symbol: Symbol(static_), record: filed }) };
             front.statics_named(entry, named).map_err(|why| ParentError::Entry { symbol: static_, why })?;
             callees(&started.walk, at, declares, told, statics);
             let svtables = data.len();
             front.each_vtable(static_, entry, &mut |vtable, vdatum| {
                 if told.insert(vtable.0) {
-                    { let alloc = data.get().1; data.push(Datum { symbol: vtable, record: folder.file(vdatum)? }, alloc) };
+                    { let alloc = data.get().1; data.push(Datum { symbol: vtable, record: folder.file(vdatum)? }) };
                 }
                 Ok(())
             })?;
@@ -5068,7 +5064,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
                 proof,
                 |target| started.walk.row_of(&target).is_some() || placed.binary_search_by_key(&target.0, |p| p.0).is_ok(),
                 |target| told.contains(&target.0),
-                |target| { let alloc = last_start_named.get().1; last_start_named.push(target, alloc) },
+                |target| { let alloc = last_start_named.get().1; last_start_named.push(target) },
             ).map_err(|why| ParentError::Decode { symbol: symbol.0, why })?
         } else {
             None
@@ -5085,7 +5081,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
             front.opt_rejected_target();
         }
         let record_to_send = if let Some(proof) = opt_proof {
-            { let alloc = last_start_named.get().1; last_start_named.extend_from_slice(&named[datum_names..], alloc) };
+            { let alloc = last_start_named.get().1; last_start_named.extend_from_slice(&named[datum_names..]) };
             core::mem::swap(named, last_start_named);
             last_start_named.sort_unstable();
             crate::guarded::dedup_sorted(last_start_named);
@@ -5155,7 +5151,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
                 return Ok(Resolved::Waiting);
             };
             readying.clear();
-            { let alloc = readying.get().1; readying.push(row, alloc) };
+            { let alloc = readying.get().1; readying.push(row) };
             let mut next = 0usize;
             while next < readying.len() {
                 let at = readying[next];
@@ -5220,7 +5216,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
                                         body_ids::Stepped::Unkeyed(unkeyed) => Stepped::Made(Made::Unkeyed(unkeyed)),
                                     };
                                     let kept = ahead_of_step(r, stepped, &started.scratch, *alloc);
-                                    { let alloc = ahead.get().1; ahead.push(kept, alloc) };
+                                    { let alloc = ahead.get().1; ahead.push(kept) };
                                 }
                                 Ok(body_ids::Begun::Make(pending)) => {
                                     if let Err(why) = started.walk.abandon::<RunError>(pending) {
@@ -5242,7 +5238,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
                         && !told.contains(&started.walk.symbol(callee).0)
                         && !readying.contains(&callee)
                     {
-                        { let alloc = readying.get().1; readying.push(callee, alloc) };
+                        { let alloc = readying.get().1; readying.push(callee) };
                     }
                 }
             }
@@ -5393,8 +5389,8 @@ fn place_groups<'b, F: Front, D: Folder, A: Allocator>(
         if admitted.insert(code.symbol.0, code.key).is_some() || needs.is_settled(&code.symbol) {
             return Err(ParentError::ResolvedTwice { symbol: code.symbol.0 });
         }
-        { let alloc = baselines.get().1; baselines.push(baseline, alloc) };
-        kept.push(group, alloc);
+        { let alloc = baselines.get().1; baselines.push(baseline) };
+        kept.push(group);
     }
 
     // Unlike statics, function slots are all declared before the first publication.
@@ -5416,7 +5412,7 @@ fn place_groups<'b, F: Front, D: Folder, A: Allocator>(
                 proof,
                 |target| admitted.contains_key(&target.0) || needs.published_record(&target.0).is_some(),
                 |target| needs.has_static(target) || data_at.get(&target.0).map_or(false, |&at| at <= index),
-                |target| { let alloc = named.get().1; named.push(target, alloc) },
+                |target| { let alloc = named.get().1; named.push(target) },
             ).map_err(|why| ParentError::Decode { symbol: code.symbol.0, why })?;
             let usable = match candidate {
                 Some(view) if head.personality.is_none()
@@ -5427,7 +5423,7 @@ fn place_groups<'b, F: Front, D: Folder, A: Allocator>(
                 // A canonical datum can require the descriptor even if the replacement
                 // code does not name it. Keep that setup on the wire.
                 if view.named().any(|target| target.0 == descriptor) {
-                    { let alloc = named.get().1; named.push(Symbol(descriptor), alloc) };
+                    { let alloc = named.get().1; named.push(Symbol(descriptor)) };
                 }
                 let mut values = Covariant::new(CapVec::new(), alloc);
                 if opt_view.position_slots() != 0 {
@@ -5453,7 +5449,7 @@ fn place_groups<'b, F: Front, D: Folder, A: Allocator>(
             }
         }
         needs.send(folder.take(), out)?;
-        record_overrides.push(opt_override, alloc);
+        record_overrides.push(opt_override);
     }
     needs.place_ahead_with_records(batch, record_overrides.as_slice(), out)?;
     for (group, selected) in batch.iter().zip(record_overrides.iter()) {
@@ -5562,7 +5558,7 @@ impl<'a> DemandReplay<'a> {
             match lazy.try_begin_speculative(row, 1, limit, limit, shared) {
                 SpeculativeBegin::Begun(job) => return Some(job),
                 SpeculativeBegin::CachedReady => {
-                    { let alloc = cached.get().1; cached.push(symbol, alloc) };
+                    { let alloc = cached.get().1; cached.push(symbol) };
                     return None;
                 }
                 SpeculativeBegin::Skipped => {}
@@ -5652,7 +5648,7 @@ enum Stands<'n> {
 impl<'a> Needs<'a> {
     pub(crate) fn observe_demand(&mut self, symbol: Symbol) {
         if self.demand_order.len() < DEMAND_LIMIT && self.demand_seen.insert(symbol.0, ()).is_none() {
-            { let alloc = self.alloc; self.demand_order.push(symbol.0, alloc); }
+            { let alloc = self.alloc; self.demand_order.push(symbol.0); }
         }
     }
 
@@ -5739,7 +5735,7 @@ impl<'a> Needs<'a> {
                 self.batch.clear();
                 for datum in data {
                     if self.sent.insert(datum.symbol.0) {
-                        { let alloc = self.batch.get().1; self.batch.push(*datum, alloc) };
+                        { let alloc = self.batch.get().1; self.batch.push(*datum) };
                     }
                 }
                 if !self.batch.is_empty() {
@@ -5959,7 +5955,7 @@ impl<'a> Needs<'a> {
             self.send_one(rec, bytes, out)?;
         }
         if !values.is_empty() {
-            self.positioned.insert(record.0, { let alloc = self.alloc; Covariant::new(CapVec::from_slice(values, alloc), self.alloc) });
+            self.positioned.insert(record.0, { let alloc = self.alloc; Covariant::new(<[_]>::to_vec(values), self.alloc) });
         }
         let slot = self.slot_of(symbol)?;
         for &each in declares {
@@ -6033,8 +6029,8 @@ impl<'a> Needs<'a> {
             Some(Met::Declared(_) | Met::Published { .. }) | None => Met::Declared(slot),
         };
         self.enter(symbol, entered)?;
-        { let alloc = self.slots.get().1; self.slots.push(symbol, alloc) };
-        { let alloc = self.pairs.get().1; self.pairs.push(Declared { symbol, slot }, alloc) };
+        { let alloc = self.slots.get().1; self.slots.push(symbol) };
+        { let alloc = self.pairs.get().1; self.pairs.push(Declared { symbol, slot }) };
         Ok(slot)
     }
 
@@ -6071,8 +6067,8 @@ impl<'a> Needs<'a> {
         let mut pull_batches: Covariant<'_, CapVec<usize>> = Covariant::new(CapVec::new(), self.alloc);
         if !self.spec_datum_batch.is_empty() {
             let mut visited = Set::new(SetOpts { hasher: blaze_hash::FixedState, alloc: self.alloc, capacity: None });
-            let mut work: Covariant<'_, CapVec<Symbol>> = { let alloc = self.alloc; Covariant::new(CapVec::with_capacity(direct_named.len(), alloc), self.alloc) };
-            { let alloc = work.get().1; work.extend_from_slice(direct_named, alloc) };
+            let mut work: Covariant<'_, CapVec<Symbol>> = { let alloc = self.alloc; Covariant::new(CapVec::with_capacity(direct_named.len()), self.alloc) };
+            { let alloc = work.get().1; work.extend_from_slice(direct_named) };
             let mut wi = 0usize;
             while wi < work.len() {
                 let sym = work[wi];
@@ -6082,11 +6078,11 @@ impl<'a> Needs<'a> {
                 }
                 if let Some(&batch_idx) = self.spec_datum_batch.get(&sym.0) {
                     if visited.insert(batch_idx) {
-                        { let alloc = pull_batches.get().1; pull_batches.push(batch_idx, alloc) };
+                        { let alloc = pull_batches.get().1; pull_batches.push(batch_idx) };
                         let batch = self.spec_batches.as_slice().get(batch_idx)
                             .ok_or_else(|| ParentError::NotReady { symbol: sym.0 })?;
                         for &dep in batch.named.iter() {
-                            { let alloc = work.get().1; work.push(dep, alloc) };
+                            { let alloc = work.get().1; work.push(dep) };
                         }
                     }
                 }
@@ -6094,10 +6090,10 @@ impl<'a> Needs<'a> {
         }
         let values: &[u8] = self.positioned.get(&row.record.0).map_or(&[], |values| values.as_slice());
         if pull_batches.is_empty() {
-            let mut filtered_data: Covariant<'_, CapVec<Datum>> = { let alloc = self.alloc; Covariant::new(CapVec::with_capacity(direct_data.len(), alloc), self.alloc) };
+            let mut filtered_data: Covariant<'_, CapVec<Datum>> = { let alloc = self.alloc; Covariant::new(CapVec::with_capacity(direct_data.len()), self.alloc) };
             for &datum in direct_data {
                 if !self.first_sent.contains(&datum.symbol.0) {
-                    { let alloc = filtered_data.get().1; filtered_data.push(datum, alloc) };
+                    { let alloc = filtered_data.get().1; filtered_data.push(datum) };
                 }
             }
             if !self.first.fits(start_list::Rows::group_rows(filtered_data.len(), direct_named.len(), values.len())) {
@@ -6119,21 +6115,21 @@ impl<'a> Needs<'a> {
         let mut combined_data: Covariant<'_, CapVec<Datum>> = Covariant::new(CapVec::new(), self.alloc);
         let mut seen_in_batch: Set<[u8; 32], BuildKeyHasher, Alloc<'_>> =
             Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc: self.alloc, capacity: None });
-        let mut combined_named: Covariant<'_, CapVec<Symbol>> = { let alloc = self.alloc; Covariant::new(CapVec::with_capacity(direct_named.len(), alloc), self.alloc) };
-        { let alloc = combined_named.get().1; combined_named.extend_from_slice(direct_named, alloc) };
+        let mut combined_named: Covariant<'_, CapVec<Symbol>> = { let alloc = self.alloc; Covariant::new(CapVec::with_capacity(direct_named.len()), self.alloc) };
+        { let alloc = combined_named.get().1; combined_named.extend_from_slice(direct_named) };
         for &batch_idx in pull_batches.iter() {
             let batch = self.spec_batches.as_slice().get(batch_idx)
                 .ok_or_else(|| ParentError::NotReady { symbol: row.symbol.0 })?;
             for &datum in batch.data.iter() {
                 if !self.first_sent.contains(&datum.symbol.0) && seen_in_batch.insert(datum.symbol.0) {
-                    { let alloc = combined_data.get().1; combined_data.push(datum, alloc) };
+                    { let alloc = combined_data.get().1; combined_data.push(datum) };
                 }
             }
-            { let alloc = combined_named.get().1; combined_named.extend_from_slice(batch.named.as_slice(), alloc) };
+            { let alloc = combined_named.get().1; combined_named.extend_from_slice(batch.named.as_slice()) };
         }
         for &datum in direct_data {
             if !self.first_sent.contains(&datum.symbol.0) && seen_in_batch.insert(datum.symbol.0) {
-                { let alloc = combined_data.get().1; combined_data.push(datum, alloc) };
+                { let alloc = combined_data.get().1; combined_data.push(datum) };
             }
         }
         // Worker completion order determines batch indices, never persisted order.
@@ -6209,7 +6205,7 @@ impl<'a> Needs<'a> {
         for &symbol in words {
             let slot = self.slot_of(symbol)?;
             { let alloc = self.alloc;
-                all.push(Declared { symbol, slot }, alloc);
+                all.push(Declared { symbol, slot });
             }
         }
         let id = self.id();
@@ -6269,7 +6265,7 @@ impl<'a> Needs<'a> {
             let publish_record = record_overrides.get(i).and_then(Option::as_ref).map_or(row.record, |opt| opt.record);
             let slot = self.slot_of(row.symbol)?;
             self.enter(row.symbol, Met::Published { slot, record: publish_record, key: Some(row.key) })?;
-            { let alloc = self.group_slots.get().1; self.group_slots.push(slot, alloc) };
+            { let alloc = self.group_slots.get().1; self.group_slots.push(slot) };
         }
         self.declare(out)?;
         let slots = core::mem::replace(&mut self.group_slots, Covariant::new(CapVec::new(), self.alloc));
@@ -6286,7 +6282,7 @@ impl<'a> Needs<'a> {
             if view.values().next().is_some() {
                 let mut values: Covariant<'a, CapVec<u8>> = Covariant::new(CapVec::new(), self.alloc);
                 for chunk in view.values() {
-                    { let alloc = values.get().1; values.extend_from_slice(chunk, alloc) };
+                    { let alloc = values.get().1; values.extend_from_slice(chunk) };
                 }
                 self.positioned.insert(row.record.0, values);
                 if record == row.record {
@@ -6295,7 +6291,7 @@ impl<'a> Needs<'a> {
             }
             if let Some(opt) = override_entry {
                 if opt.record != row.record && !opt.values.is_empty() {
-                    self.positioned.insert(opt.record.0, { let alloc = self.alloc; Covariant::new(CapVec::from_slice(opt.values.as_slice(), alloc), self.alloc) });
+                    self.positioned.insert(opt.record.0, { let alloc = self.alloc; Covariant::new(<[_]>::to_vec(opt.values.as_slice()), self.alloc) });
                     self.placed_positioned += 1;
                 }
             }
@@ -6383,7 +6379,7 @@ impl<'a> Needs<'a> {
             }
             let mut values = Covariant::new(CapVec::new(), self.alloc);
             for chunk in chunks {
-                { let alloc = values.get().1; values.extend_from_slice(chunk, alloc) };
+                { let alloc = values.get().1; values.extend_from_slice(chunk) };
             }
             if !values.is_empty() {
                 self.positioned.insert(row.record.0, values);
@@ -6412,7 +6408,7 @@ impl<'a> Needs<'a> {
             if slot.0 >= MOST_SLOTS {
                 return Err(ParentError::Full);
             }
-            { let alloc = self.slots.get().1; self.slots.push(sym, alloc) };
+            { let alloc = self.slots.get().1; self.slots.push(sym) };
             let met = if entry.code_off != crate::boot_image::NONE_U32 {
                 bound += 1;
                 let record = RecordId(entry.record_id);
@@ -6504,7 +6500,7 @@ impl<'a> Needs<'a> {
                         if list_record != record && !resolve.last_start_list_values().is_empty() {
                             self.positioned.insert(
                                 list_record.0,
-                                { let alloc = self.alloc; Covariant::new(CapVec::from_slice(resolve.last_start_list_values(), alloc), self.alloc) },
+                                { let alloc = self.alloc; Covariant::new(<[_]>::to_vec(resolve.last_start_list_values()), self.alloc) },
                             );
                         }
                         let row = Row { symbol, key, record: list_record };
@@ -6557,25 +6553,25 @@ impl<'a> Needs<'a> {
                         if list_record != record && !resolve.last_start_list_values().is_empty() {
                             self.positioned.insert(
                                 list_record.0,
-                                { let alloc = self.alloc; Covariant::new(CapVec::from_slice(resolve.last_start_list_values(), alloc), self.alloc) },
+                                { let alloc = self.alloc; Covariant::new(<[_]>::to_vec(resolve.last_start_list_values()), self.alloc) },
                             );
                         }
                         let list_named = resolve.last_start_list_named().unwrap_or(self.group_named.as_slice());
-                        let mut spec_named = { let alloc = self.alloc; Covariant::new(CapVec::from_slice(list_named, alloc), self.alloc) };
+                        let mut spec_named = { let alloc = self.alloc; Covariant::new(<[_]>::to_vec(list_named), self.alloc) };
                         if !self.batch.is_empty() {
                             let batch_idx = self.spec_batches.len();
-                            let batch_data = { let alloc = self.alloc; Covariant::new(CapVec::from_slice(self.batch.as_slice(), alloc), self.alloc) };
+                            let batch_data = { let alloc = self.alloc; Covariant::new(<[_]>::to_vec(self.batch.as_slice()), self.alloc) };
                             // An optimized publication may carry a datum absent from
                             // the baseline's names. Retaining its owner must pull the
                             // batch even when that datum is its only dependency.
                             { let alloc = spec_named.get().1; spec_named.extend_from_iter(batch_data.iter().map(|datum| datum.symbol), alloc) };
                             spec_named.sort_unstable();
                             crate::guarded::dedup_sorted(&mut spec_named);
-                            let batch_named = { let alloc = self.alloc; Covariant::new(CapVec::from_slice(spec_named.as_slice(), alloc), self.alloc) };
+                            let batch_named = { let alloc = self.alloc; Covariant::new(<[_]>::to_vec(spec_named.as_slice()), self.alloc) };
                             for &datum in batch_data.iter() {
                                 self.spec_datum_batch.insert(datum.symbol.0, batch_idx);
                             }
-                            { let alloc = self.spec_batches.get().1; self.spec_batches.push(SpecBatch { owner: symbol.0, data: batch_data, named: batch_named }, alloc) };
+                            { let alloc = self.spec_batches.get().1; self.spec_batches.push(SpecBatch { owner: symbol.0, data: batch_data, named: batch_named }) };
                         }
                         self.speculated.insert(
                             symbol.0,
@@ -6624,7 +6620,7 @@ impl<'a> Needs<'a> {
         // `self.group_named` so the mutable borrow on `resolve` ends before `last_start_list_record`.
         self.publish(slot, record, Stands::Answered { named, data }, out)?;
         self.group_named.clear();
-        { let alloc = self.group_named.get().1; self.group_named.extend_from_slice(named, alloc) };
+        { let alloc = self.group_named.get().1; self.group_named.extend_from_slice(named) };
         Ok(())
     }
 
@@ -6695,9 +6691,9 @@ pub(crate) fn compile_osr_variant_in<'a>(
     }
     let loop_hdr = fast_view.loop_header(hdr_idx);
     let live_range = fast_view.live_of(loop_hdr);
-    let mut live_keys: Covariant<'a, CapVec<LiveKey>> = { Covariant::new(CapVec::with_capacity(live_range.len(), alloc), alloc) };
+    let mut live_keys: Covariant<'a, CapVec<LiveKey>> = { Covariant::new(CapVec::with_capacity(live_range.len()), alloc) };
     for row in live_range {
-        { let alloc = live_keys.get().1; live_keys.push(LiveKey(fast_view.live(row).value), alloc) };
+        { let alloc = live_keys.get().1; live_keys.push(LiveKey(fast_view.live(row).value)) };
     }
 
     let mut built = crate::code_pool::decode_built_lir_in(blzlir_bytes, alloc)?;
@@ -6709,24 +6705,24 @@ pub(crate) fn compile_osr_variant_in<'a>(
     let variant_func = entry_variant(verified_base.view(), hdr_block, live_keys.as_slice(), alloc).ok()?;
     let verified_variant = blaze_lir::verify::verify_in(variant_func.view(), alloc).ok()?;
 
-    let mut funcs: Covariant<'a, CapVec<Callee<'_>>> = { Covariant::new(CapVec::with_capacity(built.funcs.len(), alloc), alloc) };
+    let mut funcs: Covariant<'a, CapVec<Callee<'_>>> = { Covariant::new(CapVec::with_capacity(built.funcs.len()), alloc) };
     for callee in built.funcs.iter() {
         match *callee {
-            BuiltCallee::Symbol(sym) => { let alloc = funcs.get().1; funcs.push(Callee::Symbol(sym), alloc) },
+            BuiltCallee::Symbol(sym) => { let alloc = funcs.get().1; funcs.push(Callee::Symbol(sym)) },
             BuiltCallee::C { start, len } => {
                 let st = usize::try_from(start).ok()?;
                 let end = st.checked_add(usize::try_from(len).ok()?)?;
                 let cname = core::str::from_utf8(built.c_text.get(st..end)?).ok()?;
-                { let alloc = funcs.get().1; funcs.push(Callee::C(cname), alloc) };
+                { let alloc = funcs.get().1; funcs.push(Callee::C(cname)) };
             }
         }
     }
-    let mut c_statics: Covariant<'a, CapVec<ForeignStatic<'_>>> = { Covariant::new(CapVec::with_capacity(built.c_statics.len(), alloc), alloc) };
+    let mut c_statics: Covariant<'a, CapVec<ForeignStatic<'_>>> = { Covariant::new(CapVec::with_capacity(built.c_statics.len()), alloc) };
     for cs in built.c_statics.iter() {
         let st = usize::try_from(cs.start).ok()?;
         let end = st.checked_add(usize::try_from(cs.len).ok()?)?;
         let cname = core::str::from_utf8(built.c_text.get(st..end)?).ok()?;
-        { let alloc = c_statics.get().1; c_statics.push(ForeignStatic { item: cs.item, name: cname, weak: cs.weak }, alloc) };
+        { let alloc = c_statics.get().1; c_statics.push(ForeignStatic { item: cs.item, name: cname, weak: cs.weak }) };
     }
     let names = InstanceNames {
         funcs: funcs.as_slice(),
@@ -6794,19 +6790,18 @@ fn opt_publication_requires_walk_rows_for_every_function_target() {
     let targets = names.each_ref().map(|name| fn_symbol_of_name(name));
     let mut record = Emitted::new_in(alloc);
     record.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
-    record.relro.resize(16, 0, alloc);
+    record.relro.resize(16, 0);
     for ((name, symbol), (index, item)) in names.iter().zip(targets).zip([(0u32, 1u128), (1, 2)]) {
-        record.targets.push(Target { space: Space::Func, symbol }, alloc);
-        record.words.push(Word { at: index * 8, target: index, addend: 0 }, alloc);
+        record.targets.push(Target { space: Space::Func, symbol });
+        record.words.push(Word { at: index * 8, target: index, addend: 0 });
         record.declared.push(DeclaredRow {
             symbol,
             kind: DeclaredKind::Instance,
             item,
             at: index * 20,
             len: 20,
-        },
-        alloc);
-        record.text.extend_from_slice(name, alloc);
+        });
+        record.text.extend_from_slice(name);
     }
     let bytes = encoded(&seal(record).expect("both function targets have declared instance metadata"), alloc);
 
@@ -6936,9 +6931,9 @@ fn positioned_groups_are_listed_with_their_values_and_replayed_under_todays_cert
     let alloc = erased.handle();
     let mut record = Emitted::new_in(alloc);
     let line = PositionRow { part: PositionPart::Relro, at: 0, item: 91, site: 17, field: PositionField::Line };
-    record.relro.resize(8, 0, alloc);
-    record.position_slots.push(line, alloc);
-    record.position_slots.push(PositionRow { at: 4, field: PositionField::Col, ..line }, alloc);
+    record.relro.resize(8, 0);
+    record.position_slots.push(line);
+    record.position_slots.push(PositionRow { at: 4, field: PositionField::Col, ..line });
     let bytes = encoded(&seal(record).expect("two four-byte slots"), alloc);
     let view = read_record(bytes.as_slice()).expect("sealed record");
 

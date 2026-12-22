@@ -16,6 +16,7 @@
 //! unresolved paths); the crate's names record still carries every one (blaze-scope
 //! names_record.rs, the failed-calls section) for a reader that looks a name up behind it.
 
+use blaze_own::cap::VecCompat;
 use blaze_scope::resolve::CrateNames;
 
 use super::{Unresolved, find_word};

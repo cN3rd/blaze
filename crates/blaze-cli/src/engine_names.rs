@@ -11,6 +11,7 @@
 //! build script is handed its run's record after that producer settles (engine_scripts.rs); a
 //! failed run fails the crate `Waited` on it, as the old path's do.
 
+use blaze_own::cap::VecCompat;
 use core::convert::Infallible;
 use std::sync::OnceLock;
 
@@ -212,7 +213,7 @@ where
         for g in edges_of_crate(at) {
             if g < count {
                 if let Ok(g_u32) = u32::try_from(g) {
-                    { let alloc = local; row_buf.push(g_u32, alloc); }
+                    { let alloc = local; row_buf.push(g_u32); }
                 }
             }
         }
@@ -2516,7 +2517,7 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
         let run = self.running.remove(&name).ok_or(EngineCheckError::MissingEntry { task: name, table: Table::NamesRunning, key: name })?;
         // A bstd join may run unrelated jobs while the signalled closure is
         // returning. Take its published result now, join after both stages end.
-        { let alloc = self.bump.alloc(); self.ended.push(run.handle, alloc); }
+        { let alloc = self.bump.alloc(); self.ended.push(run.handle); }
         self.slots.release()?;
         let timed = run.output.lock().take().ok_or_else(|| CliError::Text { what: "a Names worker ended before publishing its output (engine_names.rs)" })?;
         self.answered.insert(name, (run.task, timed));
@@ -2603,13 +2604,13 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
         // each direct dependency's Names task and its crate's Scripts task.
         for g in edges_of(current, all, at) {
             let producer = *stage.crate_names.get(g).ok_or_else(invalid)?;
-            { let alloc = self.bump.alloc(); self.edges.push((name, producer), alloc); }
+            { let alloc = self.bump.alloc(); self.edges.push((name, producer)); }
         }
         if let Some((input, _)) = script {
-            { let alloc = self.bump.alloc(); self.edges.push((name, input.name), alloc); }
+            { let alloc = self.bump.alloc(); self.edges.push((name, input.name)); }
         }
         if let Some((input, _)) = macro_module {
-            { let alloc = self.bump.alloc(); self.edges.push((name, input.name), alloc); }
+            { let alloc = self.bump.alloc(); self.edges.push((name, input.name)); }
         }
         let commits = store.commits();
         if self.uncommitted_snap.as_ref().map_or(false, |(was, _)| *was != commits) {
@@ -2617,9 +2618,9 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
             self.uncommitted_mapped.clear();
         }
         { let alloc = self.bump.alloc();
-            self.mapped.resize(columns.crates.len(), None, alloc);
-            self.uncommitted_mapped.resize(columns.crates.len(), None, alloc);
-            self.early_digests.resize(columns.crates.len(), None, alloc);
+            self.mapped.resize(columns.crates.len(), None);
+            self.uncommitted_mapped.resize(columns.crates.len(), None);
+            self.early_digests.resize(columns.crates.len(), None);
         }
         self.walk.start(at, columns.crates.len());
         let mut deps = Vec::new_in(self.frame);
@@ -2898,7 +2899,7 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
         if let Ok(finished) = &answer.result {
             if let Some(at) = stage.names.as_ref().and_then(|names| names.crate_at(name.subject)) {
                 if self.early_digests.len() <= at {
-                    { let alloc = self.bump.alloc(); self.early_digests.resize(at.saturating_add(1), None, alloc); }
+                    { let alloc = self.bump.alloc(); self.early_digests.resize(at.saturating_add(1), None); }
                 }
                 if let Some(slot) = self.early_digests.get_mut(at) {
                     *slot = Some((finished.key, finished.exports_id));
@@ -3984,7 +3985,7 @@ impl<'a> ShadowedItemsMap<'a> {
                 .or_else(|| in_pkg.strip_prefix('/'))
                 .unwrap_or(in_pkg.as_str());
             { let alloc = bump.alloc();
-                files.push((&*bump.alloc_str(rel), file_idx), alloc);
+                files.push((&*bump.alloc_str(rel), file_idx));
             }
         }
         files.sort_unstable();
@@ -4024,7 +4025,7 @@ impl<'a> ShadowedItemsMap<'a> {
                 if shadowed.module_expr_shadowed(id.module)
                     || (id.kind == blaze_surface::ItemKind::Module && shadowed.module_expr_shadowed(id.key))
                 {
-                    out.push(id.outline, alloc);
+                    out.push(id.outline);
                 }
             }
             hi += 1;
@@ -4452,7 +4453,7 @@ fn shadowed_in_names<'b>(pool: NamesPool<'_>, names_bytes: &[u8], dep_exports: &
         |(test, all, local)| {
             shadowed_test |= test;
             expr_all |= all;
-            direct_expr.extend_from_slice(&local, alloc);
+            direct_expr.extend_from_slice(&local);
         },
     )?;
 
@@ -4467,7 +4468,7 @@ fn shadowed_in_names<'b>(pool: NamesPool<'_>, names_bytes: &[u8], dep_exports: &
             if direct_expr.binary_search(&module).is_ok()
                 || names.chain(module).map_or(false, |chain| chain.iter().any(|anc| direct_expr.binary_search(anc).is_ok()))
             {
-                expr_modules.push(module, alloc);
+                expr_modules.push(module);
             }
         }
         expr_modules.sort_unstable();
@@ -5382,7 +5383,7 @@ mod proc_macro_reads_tests {
         let mut put_str = |s: &str| -> [u8; 8] {
             let off = u32::try_from(str_heap.len()).unwrap();
             let len = u32::try_from(s.len()).unwrap();
-            str_heap.extend_from_slice(s.as_bytes(), alloc);
+            str_heap.extend_from_slice(s.as_bytes());
             let mut out = [0u8; 8];
             out[..4].copy_from_slice(&off.to_le_bytes());
             out[4..].copy_from_slice(&len.to_le_bytes());
@@ -5395,44 +5396,44 @@ mod proc_macro_reads_tests {
         let mut rows = crate::guarded::Scratch::with_capacity(specs.len() * ROW, alloc);
         for &(key_byte, name, pkg, version, flags) in &specs {
             let start = rows.len();
-            rows.extend_from_slice(&[key_byte; 32], alloc); // key
-            rows.extend_from_slice(&put_str(name), alloc); // name
-            rows.extend_from_slice(&put_str("/1/src/lib.rs"), alloc); // root
-            rows.extend_from_slice(&put_str("/1/"), alloc); // shown_from
-            rows.extend_from_slice(&0u32.to_le_bytes(), alloc); // deps start
-            rows.extend_from_slice(&0u32.to_le_bytes(), alloc); // deps count
-            rows.push(0, alloc); // Side::Target
-            rows.push(flags, alloc);
-            rows.extend_from_slice(&[0u8; 34], alloc); // no script
-            rows.extend_from_slice(&put_str(name), alloc); // crate_name
-            rows.extend_from_slice(&put_str(pkg), alloc); // package
-            rows.extend_from_slice(&put_str(version), alloc); // version
-            rows.extend_from_slice(&put_str(""), alloc); // bin
-            rows.extend_from_slice(&put_str(""), alloc); // member dir
-            rows.extend_from_slice(&[1u8, 0, 0, 0], alloc); // ENV_PACKAGE
+            rows.extend_from_slice(&[key_byte; 32]); // key
+            rows.extend_from_slice(&put_str(name)); // name
+            rows.extend_from_slice(&put_str("/1/src/lib.rs")); // root
+            rows.extend_from_slice(&put_str("/1/")); // shown_from
+            rows.extend_from_slice(&0u32.to_le_bytes()); // deps start
+            rows.extend_from_slice(&0u32.to_le_bytes()); // deps count
+            rows.push(0); // Side::Target
+            rows.push(flags);
+            rows.extend_from_slice(&[0u8; 34]); // no script
+            rows.extend_from_slice(&put_str(name)); // crate_name
+            rows.extend_from_slice(&put_str(pkg)); // package
+            rows.extend_from_slice(&put_str(version)); // version
+            rows.extend_from_slice(&put_str("")); // bin
+            rows.extend_from_slice(&put_str("")); // member dir
+            rows.extend_from_slice(&[1u8, 0, 0, 0]); // ENV_PACKAGE
             for _ in 0..8 {
-                rows.extend_from_slice(&put_str(""), alloc); // meta
+                rows.extend_from_slice(&put_str("")); // meta
             }
-            rows.extend_from_slice(&put_str(""), alloc); // bin_exes
+            rows.extend_from_slice(&put_str("")); // bin_exes
             assert_eq!(rows.len() - start, ROW);
         }
         let mut out = crate::guarded::Scratch::with_capacity(HEADER_LEN + rows.len() + specs.len() * 4 + str_heap.len(), alloc);
-        out.extend_from_slice(b"BZCL", alloc);
-        out.extend_from_slice(&VERSION.to_le_bytes(), alloc);
-        out.extend_from_slice(&[0, 0], alloc);
-        out.extend_from_slice(&u32::try_from(specs.len()).unwrap().to_le_bytes(), alloc);
-        out.extend_from_slice(&0u32.to_le_bytes(), alloc);
-        out.extend_from_slice(&u32::try_from(str_heap.len()).unwrap().to_le_bytes(), alloc);
+        out.extend_from_slice(b"BZCL");
+        out.extend_from_slice(&VERSION.to_le_bytes());
+        out.extend_from_slice(&[0, 0]);
+        out.extend_from_slice(&u32::try_from(specs.len()).unwrap().to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&u32::try_from(str_heap.len()).unwrap().to_le_bytes());
         for _ in 0..5 {
-            out.extend_from_slice(&NONE.to_le_bytes(), alloc);
+            out.extend_from_slice(&NONE.to_le_bytes());
         }
         for _ in 0..6 {
-            out.extend_from_slice(&0u32.to_le_bytes(), alloc);
+            out.extend_from_slice(&0u32.to_le_bytes());
         }
-        out.extend_from_slice(&rows, alloc);
-        out.extend_from_slice(&0u32.to_le_bytes(), alloc);
-        out.extend_from_slice(&1u32.to_le_bytes(), alloc);
-        out.extend_from_slice(&str_heap, alloc);
+        out.extend_from_slice(&rows);
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&1u32.to_le_bytes());
+        out.extend_from_slice(&str_heap);
         out
     }
 

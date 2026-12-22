@@ -1537,7 +1537,7 @@ pub(super) fn persist_public_toolchain_opt_record<D: blaze_core::Driver>(
     let (saved, _) = crate::own_process::save_opt_cas_public(lent, opt_key, record).map_err(|why| {
         box_err(ExportCliError::KeepStore { class: "public toolchain opt code", why }, heap)
     })?;
-    { let alloc = heap.alloc(); dep_typed_toolchain.push(saved, alloc); }
+    { let alloc = heap.alloc(); dep_typed_toolchain.push(saved); }
     Ok(true)
 }
 
@@ -1585,8 +1585,8 @@ pub(super) fn prepare_export_pgo<'pgo, 'a, D: blaze_core::Driver>(
     let bpg2_ptr = crate::pgo_store::bpg2_ptr_key(build_shape);
     let bpg2_loaded = match crate::pgo_store::load_bpg2(lent, &bpg2_ptr, alloc) {
         Ok(Some((bpg2_rec_key, _bpg2_bytes))) => {
-            { let alloc = heap.alloc(); dep_typed_program.push(bpg2_ptr, alloc); }
-            { let alloc = heap.alloc(); dep_typed_program.push(bpg2_rec_key, alloc); }
+            { let alloc = heap.alloc(); dep_typed_program.push(bpg2_ptr); }
+            { let alloc = heap.alloc(); dep_typed_program.push(bpg2_rec_key); }
             true
         }
         Ok(None) => false,
@@ -1802,9 +1802,9 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
             None
         };
         if call_src.is_some() {
-            eligible_rows.push(row, alloc);
+            eligible_rows.push(row);
         }
-        { row_call_sources.push(call_src, alloc); }
+        { row_call_sources.push(call_src); }
     }
     let mut current_pgo_identities = {
         crate::guarded::Scratch::with_capacity(if persisted_pgo.is_some() { eligible_rows.len() } else { 0 }, alloc)
@@ -1816,8 +1816,7 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
                 body: blaze_lir::body::BodyId(sym),
                 item_path_hash: sym,
                 cfg_shape_digest: [0u8; 32],
-            },
-            alloc);
+            });
         }
     }
     let prepared_pgo = prepare_export_pgo(
@@ -1896,7 +1895,7 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
                     view.each_direct_call(|sym| {
                         if let Some(&node_idx) = node_by_sym.get(&sym) {
                             if let Ok(node_u32) = u32::try_from(node_idx) {
-                                { let alloc = scratch; out.push(node_u32, alloc); }
+                                { let alloc = scratch; out.push(node_u32); }
                             }
                         }
                     });
@@ -1940,7 +1939,7 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     drop(lto_progress);
     drop(row_lir_keys);
     let lto_touched_toolchain_any = !lto_touched_toolchain.is_empty();
-    { let alloc = heap.alloc(); dep_typed_toolchain.extend_from_slice(lto_touched_toolchain.as_slice(), alloc); }
+    { let alloc = heap.alloc(); dep_typed_toolchain.extend_from_slice(lto_touched_toolchain.as_slice()); }
     let lto_times = lto_out.times;
     let lto_bodies = lto_out.optimized_bodies;
     let lto_inlined = lto_out.total_inlined;
@@ -2423,7 +2422,7 @@ mod tests {
             let erased = Erased::new(&scratch);
             { let alloc = erased.handle();
                 let mut buf = crate::guarded::Scratch::with_capacity(warm_bytes, alloc);
-                buf.resize(warm_bytes, 0x5Au8, alloc);
+                buf.resize(warm_bytes, 0x5Au8);
                 core::hint::black_box(buf.as_slice());
             }
         }
@@ -2440,7 +2439,7 @@ mod tests {
             let outlier = EXPORT_LTO_WORKER_TRIM.saturating_add(8 << 20);
             { let alloc = erased.handle();
                 let mut buf = crate::guarded::Scratch::with_capacity(outlier, alloc);
-                buf.resize(outlier, 0xA5u8, alloc);
+                buf.resize(outlier, 0xA5u8);
                 core::hint::black_box(buf.as_slice());
             }
         }

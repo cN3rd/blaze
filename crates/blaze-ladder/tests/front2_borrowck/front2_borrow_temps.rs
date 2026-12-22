@@ -33,6 +33,7 @@
 //! NOT YET RUN (written 2026-11-21 by a write-only lane). UNSURE: that a `const` item's body is
 //! found by name and checked as `BodyRef::Free` as a fn's is.
 
+use blaze_own::cap::VecCompat;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::borrows::BorrowRefused;
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
@@ -371,9 +372,9 @@ fn verdicts(names_wanted: impl Iterator<Item = &'static str>) -> Covariant<'stat
         let (types, borrows) = world.check_borrows(BodyRef::Free(key), alloc);
         assert!(types.is_clean(), "{name}'s types: {types:?}");
         {
-            let mut codes = Covariant::new(Vec::with_capacity(borrows.findings.len(), alloc), alloc);
+            let mut codes = Covariant::new(Vec::with_capacity(borrows.findings.len()), alloc);
             codes.extend_from_iter(borrows.findings.iter().map(|d| d.code), alloc);
-            out.push((name, (codes, borrows.refused)), alloc);
+            out.push((name, (codes, borrows.refused)));
         }
     }
     out

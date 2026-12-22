@@ -1967,8 +1967,8 @@ mod tests {
             bytes[30..32].copy_from_slice(&i.to_be_bytes());
             bytes[3] = i.wrapping_mul(37).to_le_bytes()[0];
             let read = TableRead::Names(NameCell::Module { module: ItemKey(ContentId(bytes)) });
-            pool.push(read, alloc);
-            oracle.push(read, alloc);
+            pool.push(read);
+            oracle.push(read);
         }
         for _ in 0..4 {
             for &rd in pool.iter() {

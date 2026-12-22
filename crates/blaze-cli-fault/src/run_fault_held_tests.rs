@@ -80,9 +80,9 @@ fn trap_record(alloc: blaze_own::Alloc<'_>) -> Sealed<'_> {
             record.code.extend_from_slice(&word.to_le_bytes());
         }
         let two = Subject { item: TWO, count: 2, discriminants: [1, 2, 0, 0, 0, 0, 0, 0] };
-        record.traps.push(TrapRow { at: 4, kind: TrapKind::Discriminant, site: Some((OWNER, 40)), held: Held::Reg(9), subject: Some(alignment_enum()) }, alloc);
-        record.traps.push(TrapRow { at: 8, kind: TrapKind::Discriminant, site: None, held: Held::Reg(9), subject: Some(two) }, alloc);
-        record.traps.push(TrapRow { at: 12, kind: TrapKind::MatchNoArm, site: None, held: Held::Unknown, subject: None }, alloc);
+        record.traps.push(TrapRow { at: 4, kind: TrapKind::Discriminant, site: Some((OWNER, 40)), held: Held::Reg(9), subject: Some(alignment_enum()) });
+        record.traps.push(TrapRow { at: 8, kind: TrapKind::Discriminant, site: None, held: Held::Reg(9), subject: Some(two) });
+        record.traps.push(TrapRow { at: 12, kind: TrapKind::MatchNoArm, site: None, held: Held::Unknown, subject: None });
     }
     seal(record).unwrap_or_else(|e| panic!("the record seals: {e:?}"))
 }

@@ -18,6 +18,7 @@
 //!    `blaze_core::Mapping` records (`exports`, `read`, `names`, `items`, `links`, `expansions`)
 //!    in both directions during a command, and drops to zero memory when the command ends.
 
+use blaze_own::cap::VecCompat;
 use core::cell::{Cell, RefCell};
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
@@ -189,8 +190,8 @@ pub(crate) fn encode_expansions_v2<'a>(
     u32::try_from(end).ok()?;
     isize::try_from(end).ok()?;
     let mut out = crate::guarded::Scratch::with_capacity(end, alloc);
-    out.extend_from_slice(&EXPANSIONS_V2_MAGIC, alloc);
-    out.extend_from_slice(&count.to_le_bytes(), alloc);
+    out.extend_from_slice(&EXPANSIONS_V2_MAGIC);
+    out.extend_from_slice(&count.to_le_bytes());
     for (call, text) in expansions.iter() {
         let orig = origins.get(call).copied().unwrap_or(&[]);
         let text_off = cursor;
@@ -199,16 +200,16 @@ pub(crate) fn encode_expansions_v2<'a>(
         let orig_off = cursor;
         let orig_len = u32::try_from(orig.len()).ok()?;
         cursor = cursor.checked_add(orig_len)?;
-        out.extend_from_slice(&call.0.0, alloc);
-        out.extend_from_slice(&text_off.to_le_bytes(), alloc);
-        out.extend_from_slice(&text_len.to_le_bytes(), alloc);
-        out.extend_from_slice(&orig_off.to_le_bytes(), alloc);
-        out.extend_from_slice(&orig_len.to_le_bytes(), alloc);
+        out.extend_from_slice(&call.0.0);
+        out.extend_from_slice(&text_off.to_le_bytes());
+        out.extend_from_slice(&text_len.to_le_bytes());
+        out.extend_from_slice(&orig_off.to_le_bytes());
+        out.extend_from_slice(&orig_len.to_le_bytes());
     }
     for (call, text) in expansions.iter() {
         let orig = origins.get(call).copied().unwrap_or(&[]);
-        out.extend_from_slice(text.as_bytes(), alloc);
-        out.extend_from_slice(orig, alloc);
+        out.extend_from_slice(text.as_bytes());
+        out.extend_from_slice(orig);
     }
     Some(out)
 }
@@ -314,7 +315,7 @@ fn parse_expansions_v2_rows<'a, 'b>(
                 blaze_scope::expansion_origins::split(orig_bytes).ok()?
             };
             let dedup_key = key_of(text, column).ok()?;
-            rows.push(V2CallRow { call, text, call_part, column, dedup_key }, alloc);
+            rows.push(V2CallRow { call, text, call_part, column, dedup_key });
         }
         rows.sort_unstable_by_key(|r| r.call);
         Some(rows)
@@ -341,7 +342,7 @@ fn encode_expansions_v2_to_stage_names(
 
     let mut unique = { crate::guarded::Scratch::new(alloc) };
     let mut call_to_unique = { crate::guarded::Scratch::new(alloc) };
-    call_to_unique.resize(calls.len(), 0, alloc);
+    call_to_unique.resize(calls.len(), 0);
     let mut last: Option<(ContentId, usize, u32)> = None;
     for &(dedup_key, i) in by_key.iter() {
         let ci = calls.get(i)?;
@@ -356,7 +357,7 @@ fn encode_expansions_v2_to_stage_names(
             continue;
         }
         let uid = u32::try_from(unique.len()).ok()?;
-        unique.push((ci.text, ci.column), alloc);
+        unique.push((ci.text, ci.column));
         if let Some(slot) = call_to_unique.get_mut(i) {
             *slot = uid;
         }
@@ -398,8 +399,7 @@ fn encode_expansions_v2_to_stage_names(
                     "native sysroot: compress expansion chunk",
                     256 << 10,
                     move |_| Ok::<_, core::convert::Infallible>(compress_one_chunk(chunk)),
-                ),
-                alloc);
+                ));
             }
             jobs
         };
@@ -431,7 +431,7 @@ fn encode_expansions_v2_to_stage_names(
     order.sort_unstable_by_key(|&u| stored_keys.get(u).copied().unwrap_or_default());
     let mut rank = {
         let mut rank = crate::guarded::Scratch::with_capacity(n_rec, alloc);
-        rank.resize(n_rec, 0u32, alloc);
+        rank.resize(n_rec, 0u32);
         rank
     };
     for (sorted_idx, &u) in order.iter().enumerate() {
@@ -672,12 +672,12 @@ fn encode_sysroot_meta<'a>(
         let len = handed_deps.len().checked_mul(SYSROOT_META_ROW).and_then(|n| n.checked_add(SYSROOT_META_HEADER))
             .filter(|&n| isize::try_from(n).is_ok()).ok_or("sysroot metadata exceeds address space")?;
         let mut out = crate::guarded::Scratch::with_capacity(len, alloc);
-        out.extend_from_slice(&SYSROOT_META_MAGIC, alloc);
-        out.extend_from_slice(&unresolved.to_le_bytes(), alloc);
-        out.extend_from_slice(&count.to_le_bytes(), alloc);
+        out.extend_from_slice(&SYSROOT_META_MAGIC);
+        out.extend_from_slice(&unresolved.to_le_bytes());
+        out.extend_from_slice(&count.to_le_bytes());
         for &(dep_key, dep_digest) in handed_deps {
-            out.extend_from_slice(&dep_key.0.0, alloc);
-            out.extend_from_slice(&dep_digest.0, alloc);
+            out.extend_from_slice(&dep_key.0.0);
+            out.extend_from_slice(&dep_digest.0);
         }
         Ok(out)
     }
@@ -1931,8 +1931,7 @@ impl Par for SysrootPar<'_> {
                     }
                     Ok::<_, core::convert::Infallible>(local)
                 },
-            ),
-            alloc); }
+            )); }
         }
         let mut slots = blaze_build_script::guarded::GuardedVec::with_capacity_in(n, heap.local());
         slots.extend_from_iter((0..n).map(|_| None));
@@ -2095,7 +2094,7 @@ fn resolve_one_sysroot_crate<'tc>(
         }
         let p = local_globals.len();
         let _previous = positions.insert(g, p);
-        local_globals.push(g, alloc);
+        local_globals.push(g);
         p
     };
     let mut own_deps: OwnVec<(&str, usize), Bump<'_>> = OwnVec::with_capacity_in(tc.deps.len(), bump);
@@ -2183,7 +2182,7 @@ fn resolve_one_sysroot_crate<'tc>(
                     dependency.name
                 )
             })?;
-            verified_deps.push(proof, alloc);
+            verified_deps.push(proof);
             handed_vec.push((*dep_key, ContentId::of(EXPORTS_DOMAIN, dep_exports.bytes())));
         }
         let local_input = CrateInput {
@@ -2233,7 +2232,7 @@ fn resolve_one_sysroot_crate<'tc>(
                     };
                     if !positions.contains_key(&g) {
                         let _previous = positions.insert(g, local_globals.len());
-                        local_globals.push(g, alloc);
+                        local_globals.push(g);
                     }
                 }
             }
@@ -2547,8 +2546,7 @@ fn resolve_missing_sysroot_crates<'tc>(
                     run_worker(worker_cx);
                     Ok(())
                 },
-            ),
-            alloc); }
+            )); }
         }
         run_worker(cx);
         let mut failed = None;

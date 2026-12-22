@@ -1056,7 +1056,7 @@ mod tests {
         // Distinct substitution edit lists at identical (text, owner, offset, site) get distinct keys.
         let site = Some(HeadSite { line: 3, col: 5, file: Some("src/a.rs") });
         let sub_edits = [TextEdit { sub_start: 0, sub_end: 7, orig_start: 0, orig_end: 15 }];
-        let edits = { Covariant::new(CapVec::from_slice(&sub_edits, alloc), alloc) };
+        let edits = { Covariant::new(<[_]>::to_vec(&sub_edits), alloc) };
         let with_edits = base.clone().in_head_item(owner(item_a, 10), None, site, edits, alloc);
         assert_ne!(with_edits.need, a_line_3.need, "changing substitution edits must change the head anon const key");
     }

@@ -39,6 +39,7 @@
 //! when printed; no level is stored (rule 81): the printer gives each the level `shown.lints`
 //! says. What the jobs read is counted in the profile (lints.rs `LintCounts`).
 
+use blaze_own::cap::VecCompat;
 use core::num::NonZeroU32;
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -1227,10 +1228,10 @@ fn lint_text_in(
                 }
                 if let Some(kept) = prior.found.get(pf).filter(|entry| entry.name == unit.name) {
                     let body = prior.found_body(kept).ok_or_else(|| refused(UNREAD))?;
-                    found.push(MergedFound::Kept { name: kept.name, chain: kept.chain, body }, alloc);
+                    found.push(MergedFound::Kept { name: kept.name, chain: kept.chain, body });
                 }
             } else {
-                asked.push((unit.name, unit.place), alloc);
+                asked.push((unit.name, unit.place));
             }
         }
     } else {
@@ -1247,7 +1248,7 @@ fn lint_text_in(
         let marks = crate::lints::marks_for_file(text);
         let rules = rules.ok_or_else(|| refused("lint rules missing for a planned file"))?;
         let mut did = {
-            blaze_ladder::Covariant::new(blaze_own::cap::Vec::with_capacity(asked.len(), alloc), alloc)
+            blaze_ladder::Covariant::new(blaze_own::cap::Vec::with_capacity(asked.len()), alloc)
         };
         crate::lints::lint_units_sparse::<crate::lints::Splitting, _>(cx, entries.as_slice(), &chain_of, text, path, subject, asked.as_slice(), rules, marks, alloc, Global, counts, &mut did)
             .map_err(|err| refused(err.as_str()))?;
@@ -1268,7 +1269,7 @@ fn lint_text_in(
                 words: unit_found.words,
                 fixes: unit_found.fixes,
             });
-            found.push(fresh, alloc);
+            found.push(fresh);
         }
     }
     // 4. The file's record, its found units in name order (kept zero-copy or linted, identical bytes).

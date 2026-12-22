@@ -622,7 +622,7 @@ pub extern "C" fn main() -> i32 {
         let main_key = program.function(entry).must("indexed function row").key;
         assert!(tn.item_path(main_key, &mut |s| {
             {
-                main_path.push_str(s, alloc);
+                main_path.push_str(s);
             }
         }));
         assert_eq!(main_path.as_str(), "antithesis_trie_shapes::main");

@@ -307,17 +307,17 @@ const COUNT_AT: usize = 8 + 32 + 32 + 8;
 fn index_member(offsets: &mut Vec<MemberOffset>, m: &Member<'_>, span: (u32, u32), alloc: Alloc<'_>) {
     let (offset, len) = span;
     let unit = MemberOffset { key: m.unit.name, at: m.at, offset, len };
-    offsets.push(unit, alloc);
+    offsets.push(unit);
     let files: &[Held<'_>] = match &m.state {
         MemberState::Held(held) => &held.held,
         MemberState::CutScope(cut) => &cut.held,
         MemberState::Refused(RefusedWhy::ScopeFailed | RefusedWhy::NoNamesTask | RefusedWhy::Unstood) => &[],
     };
     for file in files {
-        offsets.push(MemberOffset { key: file.slot, ..unit }, alloc);
+        offsets.push(MemberOffset { key: file.slot, ..unit });
     }
     for &key in m.not_held.iter() {
-        offsets.push(MemberOffset { key, ..unit }, alloc);
+        offsets.push(MemberOffset { key, ..unit });
     }
 }
 
@@ -349,58 +349,58 @@ impl<'w> Writer<'w> {
         self.last = Some(m.at);
         let rel_start = self.payloads.len();
         fn count(into: &mut Vec<u8>, n: usize, alloc: Alloc<'_>) {
-            into.extend_from_slice(&u32::try_from(n).unwrap_or(u32::MAX).to_le_bytes(), alloc);
+            into.extend_from_slice(&u32::try_from(n).unwrap_or(u32::MAX).to_le_bytes());
         }
         fn bytes(into: &mut Vec<u8>, b: &[u8], alloc: Alloc<'_>) {
             count(into, b.len(), alloc);
-            into.extend_from_slice(b, alloc);
+            into.extend_from_slice(b);
         }
         fn name(into: &mut Vec<u8>, name: Name, alloc: Alloc<'_>) {
-            into.push(name.kind.wire_byte(), alloc);
-            into.extend_from_slice(&name.subject.0, alloc);
+            into.push(name.kind.wire_byte());
+            into.extend_from_slice(&name.subject.0);
         }
         {
             let into = &mut *self.payloads;
-            into.extend_from_slice(&m.at.to_le_bytes(), alloc);
+            into.extend_from_slice(&m.at.to_le_bytes());
             name(into, m.unit.name, alloc);
-            into.extend_from_slice(&m.unit.prefix, alloc);
-            into.push(u8::from(m.unit.test), alloc);
+            into.extend_from_slice(&m.unit.prefix);
+            into.push(u8::from(m.unit.test));
             match &m.state {
                 MemberState::Held(held) => {
-                    into.push(0u8, alloc);
+                    into.push(0u8);
                     name(into, held.names, alloc);
-                    into.extend_from_slice(&held.names_out.0, alloc);
-                    into.extend_from_slice(&held.row.0.0, alloc);
-                    into.extend_from_slice(&held.uncovered.to_le_bytes(), alloc);
+                    into.extend_from_slice(&held.names_out.0);
+                    into.extend_from_slice(&held.row.0.0);
+                    into.extend_from_slice(&held.uncovered.to_le_bytes());
                     count(into, held.named.len(), alloc);
                     for label in held.named.iter() {
                         bytes(into, label.as_bytes(), alloc);
                     }
                     count(into, held.held.len(), alloc);
                     for h in held.held.iter() {
-                        into.extend_from_slice(&h.file.to_le_bytes(), alloc);
+                        into.extend_from_slice(&h.file.to_le_bytes());
                         name(into, h.slot, alloc);
                         bytes(into, h.path, alloc);
-                        into.extend_from_slice(&h.entries.0, alloc);
+                        into.extend_from_slice(&h.entries.0);
                     }
                 }
                 MemberState::CutScope(cut) => {
-                    into.push(4u8, alloc);
+                    into.push(4u8);
                     name(into, cut.names, alloc);
-                    into.extend_from_slice(&cut.names_out.0, alloc);
+                    into.extend_from_slice(&cut.names_out.0);
                     name(into, cut.missing, alloc);
-                    into.push(u8::from(cut.missing_failed), alloc);
+                    into.push(u8::from(cut.missing_failed));
                     count(into, cut.held.len(), alloc);
                     for h in cut.held.iter() {
-                        into.extend_from_slice(&h.file.to_le_bytes(), alloc);
+                        into.extend_from_slice(&h.file.to_le_bytes());
                         name(into, h.slot, alloc);
                         bytes(into, h.path, alloc);
-                        into.extend_from_slice(&h.entries.0, alloc);
+                        into.extend_from_slice(&h.entries.0);
                     }
                 }
-                MemberState::Refused(RefusedWhy::ScopeFailed) => into.push(1u8, alloc),
-                MemberState::Refused(RefusedWhy::NoNamesTask) => into.push(2u8, alloc),
-                MemberState::Refused(RefusedWhy::Unstood) => into.push(3u8, alloc),
+                MemberState::Refused(RefusedWhy::ScopeFailed) => into.push(1u8),
+                MemberState::Refused(RefusedWhy::NoNamesTask) => into.push(2u8),
+                MemberState::Refused(RefusedWhy::Unstood) => into.push(3u8),
             }
             count(into, m.not_held.len(), alloc);
             for n in m.not_held.iter() {
@@ -410,7 +410,7 @@ impl<'w> Writer<'w> {
             let rel_len = self.payloads.len().saturating_sub(rel_start);
             let rel_offset = u32::try_from(rel_start).unwrap_or(u32::MAX);
             let len = u32::try_from(rel_len).unwrap_or(u32::MAX);
-            self.dir.push(DirEntry { at: m.at, rel_offset, len }, alloc);
+            self.dir.push(DirEntry { at: m.at, rel_offset, len });
 
             index_member(&mut self.offsets, m, (rel_offset, len), alloc);
         }
@@ -429,29 +429,29 @@ impl<'w> Writer<'w> {
 
         { let alloc = self.alloc;
             let mut out = Scratch::with_capacity(payload_start.saturating_add(self.payloads.len()), alloc);
-            out.extend_from_slice(&MAGIC, alloc);
-            out.extend_from_slice(&self.header.graph_out.0, alloc);
-            out.extend_from_slice(&self.header.tool.0.0, alloc);
-            out.extend_from_slice(&self.header.made_at.to_le_bytes(), alloc);
-            out.extend_from_slice(&member_count.to_le_bytes(), alloc);
-            out.extend_from_slice(&index_count.to_le_bytes(), alloc);
-            out.extend_from_slice(&payload_start_u32.to_le_bytes(), alloc);
+            out.extend_from_slice(&MAGIC);
+            out.extend_from_slice(&self.header.graph_out.0);
+            out.extend_from_slice(&self.header.tool.0.0);
+            out.extend_from_slice(&self.header.made_at.to_le_bytes());
+            out.extend_from_slice(&member_count.to_le_bytes());
+            out.extend_from_slice(&index_count.to_le_bytes());
+            out.extend_from_slice(&payload_start_u32.to_le_bytes());
 
             for entry in self.dir.iter() {
                 let abs_off = payload_start_u32.saturating_add(entry.rel_offset);
-                out.extend_from_slice(&entry.at.to_le_bytes(), alloc);
-                out.extend_from_slice(&abs_off.to_le_bytes(), alloc);
-                out.extend_from_slice(&entry.len.to_le_bytes(), alloc);
+                out.extend_from_slice(&entry.at.to_le_bytes());
+                out.extend_from_slice(&abs_off.to_le_bytes());
+                out.extend_from_slice(&entry.len.to_le_bytes());
             }
             for entry in self.offsets.iter() {
                 let abs_off = payload_start_u32.saturating_add(entry.offset);
-                out.push(entry.key.kind.wire_byte(), alloc);
-                out.extend_from_slice(&entry.key.subject.0, alloc);
-                out.extend_from_slice(&entry.at.to_le_bytes(), alloc);
-                out.extend_from_slice(&abs_off.to_le_bytes(), alloc);
-                out.extend_from_slice(&entry.len.to_le_bytes(), alloc);
+                out.push(entry.key.kind.wire_byte());
+                out.extend_from_slice(&entry.key.subject.0);
+                out.extend_from_slice(&entry.at.to_le_bytes());
+                out.extend_from_slice(&abs_off.to_le_bytes());
+                out.extend_from_slice(&entry.len.to_le_bytes());
             }
-            out.extend_from_slice(self.payloads.as_slice(), alloc);
+            out.extend_from_slice(self.payloads.as_slice());
             out
         }
     }
@@ -614,20 +614,20 @@ fn decode_one_member<'r>(c: &mut Cursor<'r>, alloc: Alloc<'r>) -> Result<Member<
             let row = Key(c.id("a member's row key")?);
             let uncovered = c.read_u32("a member's uncovered count")?;
             let labels = c.count(4, "a member's named labels")?;
-            let mut named = Covariant::new(Vec::with_capacity(labels, alloc), alloc);
+            let mut named = Covariant::new(Vec::with_capacity(labels), alloc);
             for _ in 0..labels {
                 let starts = c.pos();
                 let b = c.bytes("a label")?;
-                named.push(core::str::from_utf8(b).map_err(|_| MembersRefused::Utf8 { at: starts })?, alloc);
+                named.push(core::str::from_utf8(b).map_err(|_| MembersRefused::Utf8 { at: starts })?);
             }
             let held_n = c.count(HELD_LEAST, "a member's held files")?;
-            let mut held = Covariant::new(Vec::with_capacity(held_n, alloc), alloc);
+            let mut held = Covariant::new(Vec::with_capacity(held_n), alloc);
             for _ in 0..held_n {
                 let file = c.read_u32("a held file's index")?;
                 let slot = c.name("a held file's outline")?;
                 let path = c.bytes("a held file's path")?;
                 let entries = c.id("a held file's entries")?;
-                held.push(Held { file, slot, path, entries }, alloc);
+                held.push(Held { file, slot, path, entries });
             }
             MemberState::Held(HeldMember { names, names_out, row, uncovered, named, held })
         }
@@ -640,13 +640,13 @@ fn decode_one_member<'r>(c: &mut Cursor<'r>, alloc: Alloc<'r>) -> Result<Member<
             let missing = c.name("a cut-scope member's missing dependency")?;
             let missing_failed = c.read_u8("a cut-scope member's missing-failed flag")? != 0;
             let held_n = c.count(HELD_LEAST, "a cut-scope member's held files")?;
-            let mut held = Covariant::new(Vec::with_capacity(held_n, alloc), alloc);
+            let mut held = Covariant::new(Vec::with_capacity(held_n), alloc);
             for _ in 0..held_n {
                 let file = c.read_u32("a held file's index")?;
                 let slot = c.name("a held file's outline")?;
                 let path = c.bytes("a held file's path")?;
                 let entries = c.id("a held file's entries")?;
-                held.push(Held { file, slot, path, entries }, alloc);
+                held.push(Held { file, slot, path, entries });
             }
             MemberState::CutScope(CutScopeMember { names, names_out, missing, missing_failed, held })
         }
@@ -655,7 +655,7 @@ fn decode_one_member<'r>(c: &mut Cursor<'r>, alloc: Alloc<'r>) -> Result<Member<
     let not_n = c.count(NAME_LEN, "a member's reached files it does not hold")?;
     let mut not_held = Scratch::with_capacity(not_n, alloc);
     for _ in 0..not_n {
-        not_held.push(c.name("a reached file it does not hold")?, alloc);
+        not_held.push(c.name("a reached file it does not hold")?);
     }
     Ok(Member { at, unit: Unit { name: unit_name, prefix, test }, state, not_held })
 }
@@ -768,7 +768,7 @@ impl<'r> IndexedView<'r> {
             if raw_key != &needle[..] {
                 break;
             }
-            { out.push(decode_member_offset_entry(index_bytes, idx, self.index_start)?, alloc); }
+            { out.push(decode_member_offset_entry(index_bytes, idx, self.index_start)?); }
             idx += 1;
         }
         Ok(out)
@@ -816,7 +816,7 @@ impl<'r> IndexedView<'r> {
         let offsets = self.lookup_offsets_by_key(key, alloc)?;
         let mut out = { Scratch::with_capacity(offsets.len(), alloc) };
         for entry in offsets.iter() {
-            out.push(self.decode_slice(entry.offset, entry.len, entry.at, alloc)?, alloc);
+            out.push(self.decode_slice(entry.offset, entry.len, entry.at, alloc)?);
         }
         Ok(out)
     }
@@ -835,7 +835,7 @@ impl<'r> IndexedView<'r> {
                     break;
                 }
                 let entry = decode_member_offset_entry(index_bytes, idx, self.index_start)?;
-                spans.push((entry.at, entry.offset, entry.len), alloc);
+                spans.push((entry.at, entry.offset, entry.len));
                 idx += 1;
             }
         }
@@ -844,7 +844,7 @@ impl<'r> IndexedView<'r> {
         {
             let mut out = Scratch::with_capacity(spans.len(), alloc);
             for &(at, offset, len) in spans.iter() {
-                out.push(self.decode_slice(offset, len, at, alloc)?, alloc);
+                out.push(self.decode_slice(offset, len, at, alloc)?);
             }
             Ok(out)
         }
@@ -902,7 +902,7 @@ impl<'r> View<'r> {
         let index_bytes = indexed.index_bytes();
 
         let mut members = {
-            Covariant::new(Vec::with_capacity(indexed.member_count, alloc), alloc)
+            Covariant::new(Vec::with_capacity(indexed.member_count), alloc)
         };
         let mut expected = { Scratch::new(alloc) };
 
@@ -930,7 +930,7 @@ impl<'r> View<'r> {
             }
             let member = indexed.decode_slice(offset, len, at, alloc)?;
             index_member(&mut expected, &member, (offset, len), alloc);
-            members.push(member, alloc);
+            members.push(member);
         }
         if expected_off < bytes.len() {
             return Err(MembersRefused::Trailing { at: expected_off });
@@ -994,7 +994,7 @@ impl<'r> View<'r> {
             }
             if let Ok(entry) = decode_member_offset_entry(self.index_bytes, idx, self.index_start) {
                 if let Some(m) = self.member(entry.at) {
-                    out.push(m, alloc);
+                    out.push(m);
                 }
             }
             idx += 1;
@@ -1013,7 +1013,7 @@ impl<'r> View<'r> {
                 break;
             }
             if let Ok(entry) = decode_member_offset_entry(self.index_bytes, idx, self.index_start) {
-                out.push(entry, alloc);
+                out.push(entry);
             }
             idx += 1;
         }
@@ -1135,11 +1135,11 @@ mod tests {
         let kind = blaze_drive::Kind::FileItems;
         let (held_slot, reached, other) = (name(kind, 10), name(kind, 11), name(kind, 12));
         let mut named = Covariant::new(Vec::new(), alloc);
-        named.push("a body a macro wrote", alloc);
+        named.push("a body a macro wrote");
         let mut held = Covariant::new(Vec::new(), alloc);
-        held.push(Held { file: 0, slot: held_slot, path: b"c5/src/lib.rs", entries: ContentId([4; 32]) }, alloc);
+        held.push(Held { file: 0, slot: held_slot, path: b"c5/src/lib.rs", entries: ContentId([4; 32]) });
         let mut not_held = { Scratch::new(alloc) };
-        not_held.push(reached, alloc);
+        not_held.push(reached);
         let unit = Unit { name: name(blaze_drive::Kind::CrateScope, 5), prefix: [6; 8], test: false };
         let names = name(blaze_drive::Kind::CrateScope, 7);
         let names_out = ContentId([9; 32]);
@@ -1171,7 +1171,7 @@ mod tests {
         // A cut in the header is short of its field.
         assert!(matches!(View::open(&bytes[..COUNT_AT + 2], alloc), Err(MembersRefused::Short { what: "members", need: 2, .. })), "CONTROL: a cut header");
         let mut old = { Scratch::new(alloc) };
-        old.extend_from_slice(&bytes, alloc);
+        old.extend_from_slice(&bytes);
         old[7] = 3;
         assert!(matches!(View::open(&old, alloc), Err(MembersRefused::Magic)), "CONTROL: v3 version refused");
     }
@@ -1185,9 +1185,9 @@ mod tests {
         let kind = blaze_drive::Kind::FileItems;
         let (held_slot, reached, other) = (name(kind, 30), name(kind, 31), name(kind, 32));
         let mut held = Covariant::new(Vec::new(), alloc);
-        held.push(Held { file: 0, slot: held_slot, path: b"b/src/lib.rs", entries: ContentId([7; 32]) }, alloc);
+        held.push(Held { file: 0, slot: held_slot, path: b"b/src/lib.rs", entries: ContentId([7; 32]) });
         let mut not_held = { Scratch::new(alloc) };
-        not_held.push(reached, alloc);
+        not_held.push(reached);
         let unit = Unit { name: name(blaze_drive::Kind::CrateScope, 11), prefix: [12; 8], test: false };
         let own_names = name(blaze_drive::Kind::CrateScope, 11);
         let own_out = ContentId([13; 32]);
@@ -1233,11 +1233,11 @@ mod tests {
         let (f0, f1, f2, other) = (name(kind, 20), name(kind, 21), name(kind, 22), name(kind, 23));
         let unit = |b: u8| Unit { name: name(blaze_drive::Kind::CrateScope, b), prefix: [b; 8], test: false };
         let mut r0 = { Scratch::new(alloc) };
-        r0.push(f0, alloc);
+        r0.push(f0);
         let mut r1 = { Scratch::new(alloc) };
-        r1.push(f1, alloc);
+        r1.push(f1);
         let mut r2 = { Scratch::new(alloc) };
-        r2.push(f2, alloc);
+        r2.push(f2);
         let m0 = Member { at: 0, unit: unit(1), state: MemberState::Refused(RefusedWhy::ScopeFailed), not_held: r0 };
         let m1 = Member { at: 1, unit: unit(2), state: MemberState::Refused(RefusedWhy::NoNamesTask), not_held: r1 };
         let m2 = Member { at: 2, unit: unit(3), state: MemberState::Refused(RefusedWhy::Unstood), not_held: r2 };
@@ -1269,7 +1269,7 @@ mod tests {
         assert_eq!(&again.finish()[..], &bytes[..], "refused members round-trip byte-for-byte");
         // Corrupt state tag byte is refused with `MembersRefused::State`.
         let mut bad = { Scratch::new(alloc) };
-        bad.extend_from_slice(&bytes, alloc);
+        bad.extend_from_slice(&bytes);
         let indexed = IndexedView::open(&bytes).unwrap_or_else(|e| panic!("v4 header opens: {e}"));
         let first_state_tag = indexed.payload_start + 4 + 33 + 8 + 1;
         bad[first_state_tag] = 99;
@@ -1287,9 +1287,9 @@ mod tests {
         let (held_slot, reached, other) = (name(kind, 10), name(kind, 11), name(kind, 12));
         let entries = ContentId([4; 32]);
         let mut held = Covariant::new(Vec::new(), alloc);
-        held.push(Held { file: 0, slot: held_slot, path: b"c5/src/lib.rs", entries }, alloc);
+        held.push(Held { file: 0, slot: held_slot, path: b"c5/src/lib.rs", entries });
         let mut not_held = { Scratch::new(alloc) };
-        not_held.push(reached, alloc);
+        not_held.push(reached);
         let unit = Unit { name: name(blaze_drive::Kind::CrateScope, 5), prefix: [6; 8], test: true };
         let member = Member {
             at: 3,
@@ -1329,7 +1329,7 @@ mod tests {
         let (held_slot, other) = (name(kind, 40), name(kind, 41));
         let entries = ContentId([11; 32]);
         let mut held = Covariant::new(Vec::new(), alloc);
-        held.push(Held { file: 0, slot: held_slot, path: b"c/src/lib.rs", entries }, alloc);
+        held.push(Held { file: 0, slot: held_slot, path: b"c/src/lib.rs", entries });
         let member = Member {
             at: 0,
             unit: Unit { name: name(blaze_drive::Kind::CrateScope, 1), prefix: [1; 8], test: false },
@@ -1382,8 +1382,8 @@ mod tests {
         for m in 0..total_members {
             let file_name = Name::new(file_kind, ContentId::of("test member file", &m.to_le_bytes()));
             let unit_name = Name::new(scope_kind, ContentId::of("test member unit", &m.to_le_bytes()));
-            unique_files.push(file_name, alloc);
-            unit_names.push(unit_name, alloc);
+            unique_files.push(file_name);
+            unit_names.push(unit_name);
 
             let mut held = Covariant::new(Vec::new(), alloc);
             held.push(Held {
@@ -1391,8 +1391,7 @@ mod tests {
                 slot: file_name,
                 path: b"crate/src/lib.rs",
                 entries: ContentId::of("test entries", &m.to_le_bytes()),
-            },
-            alloc);
+            });
             // Members 17 and 211 both hold `shared_file` (multi-holder file).
             if m == 17 || m == 211 {
                 held.push(Held {
@@ -1400,12 +1399,11 @@ mod tests {
                     slot: shared_file,
                     path: b"shared/common.rs",
                     entries: ContentId::of("test shared entries", b"shared"),
-                },
-                alloc);
+                });
             }
             let mut not_held = { Scratch::new(alloc) };
             if m == 99 {
-                not_held.push(reached_file, alloc);
+                not_held.push(reached_file);
             }
             let mut prefix = [0u8; 8];
             prefix[..4].copy_from_slice(&m.to_le_bytes());
@@ -1479,7 +1477,7 @@ mod tests {
         // CONTROL (rule 23): corrupt member 5's state tag byte. Full `View::open` catches it,
         // while `IndexedView::lookup_member_by_key` for member 193's file NEVER decodes member 5.
         let mut damaged = { Scratch::new(alloc) };
-        damaged.extend_from_slice(&bytes, alloc);
+        damaged.extend_from_slice(&bytes);
         let m5_offsets = indexed.lookup_offsets_by_key(unit_names[5], alloc).unwrap_or_else(|e| panic!("m5 offset: {e}"));
         assert_eq!(m5_offsets.len(), 1);
         let m5_state_tag = usize::try_from(m5_offsets[0].offset).unwrap_or(0) + 4 + 33 + 8 + 1;
@@ -1512,8 +1510,7 @@ mod tests {
                 slot: name(file_kind, u8::try_from(10 + m).unwrap_or(0)),
                 path: b"src/lib.rs",
                 entries: ContentId([u8::try_from(20 + m).unwrap_or(0); 32]),
-            },
-            alloc);
+            });
             writer.member(&Member {
                 at: m,
                 unit: Unit { name: name(scope_kind, u8::try_from(1 + m).unwrap_or(0)), prefix: [u8::try_from(m).unwrap_or(0); 8], test: false },
@@ -1534,14 +1531,14 @@ mod tests {
 
         // 1. Corrupt `payload_start` -> refused with `IndexBounds`.
         let mut bad_start = { Scratch::new(alloc) };
-        bad_start.extend_from_slice(&bytes, alloc);
+        bad_start.extend_from_slice(&bytes);
         let wrong_start = u32::try_from(indexed.payload_start + 1).unwrap_or(u32::MAX);
         bad_start[88..92].copy_from_slice(&wrong_start.to_le_bytes());
         assert!(matches!(IndexedView::open(&bad_start), Err(MembersRefused::IndexBounds { .. })));
 
         // 2. Swap first two sorted `MemberOffset` entries -> refused with `Order` by `View::open`.
         let mut bad_order = { Scratch::new(alloc) };
-        bad_order.extend_from_slice(&bytes, alloc);
+        bad_order.extend_from_slice(&bytes);
         let a0 = indexed.index_start;
         let a1 = a0 + MEMBER_OFFSET_ENTRY;
         let a2 = a1 + MEMBER_OFFSET_ENTRY;
@@ -1553,14 +1550,14 @@ mod tests {
 
         // 3. Corrupt an index entry's offset -> refused with `IndexBounds`.
         let mut bad_off = { Scratch::new(alloc) };
-        bad_off.extend_from_slice(&bytes, alloc);
+        bad_off.extend_from_slice(&bytes);
         let off_field = a0 + NAME_LEN + 4;
         bad_off[off_field..off_field + 4].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(matches!(View::open(&bad_off, alloc), Err(MembersRefused::IndexBounds { .. })));
 
         // An invented first key still sorts before its peers and points to a real member.
         let mut invented = { Scratch::new(alloc) };
-        invented.extend_from_slice(&bytes, alloc);
+        invented.extend_from_slice(&bytes);
         if let Some(subject) = invented.get_mut(a0 + 1..a0 + NAME_LEN) {
             subject.fill(0);
         }
@@ -1578,7 +1575,7 @@ mod tests {
         assert!(View::open(&bytes, alloc).is_ok(), "control: current BLZMEMB v4 record opens");
 
         let mut old = { Scratch::new(alloc) };
-        old.extend_from_slice(&bytes, alloc);
+        old.extend_from_slice(&bytes);
         assert_eq!(&old[..8], b"BLZMEMB\x04".as_slice());
         old[..8].copy_from_slice(b"BLZMEMB\x03");
         assert_eq!(IndexedView::open(&old).err(), Some(MembersRefused::Magic));

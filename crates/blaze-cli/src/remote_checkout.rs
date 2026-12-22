@@ -7,6 +7,7 @@
 //! Every failure returns a typed [`RemoteCheckoutError`] naming the exact specifier, URL, SHA, or
 //! path (rule 19, zero silent fallbacks).
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
 #[cfg(feature = "fetch")]
@@ -162,7 +163,7 @@ fn stage_leaf_name<'a>(sha_hex: &str, pid: u32, seq: u64, alloc: Alloc<'a>) -> G
 
 
 fn owned_str(text: &str, alloc: Alloc<'static>) -> Covariant<'static, CapString> {
-    Covariant::new(CapString::from_str(text, alloc), alloc)
+    Covariant::new(str::to_owned(text), alloc)
 }
 
 fn format_owned(args: fmt::Arguments<'_>, alloc: Alloc<'static>) -> Covariant<'static, CapString> {
@@ -1176,7 +1177,7 @@ impl<'a> StageUnpacker<'a> {
         self.flush_pending_file()?;
         self.buf.clear();
         if let Ok(cap) = usize::try_from(size) {
-            let reserved = { let alloc = self.alloc; self.buf.try_reserve(cap, alloc) };
+            let reserved = { let alloc = self.alloc; self.buf.try_reserve(cap) };
             reserved.map_err(|alloc_err| RemoteCheckoutError::Unpack {
                 sha: owned_str(self.sha_hex, self.alloc),
                 url: owned_str(self.url, self.alloc),
@@ -1184,7 +1185,7 @@ impl<'a> StageUnpacker<'a> {
             })?;
         }
         self.pending_path = Some({ let alloc = self.alloc;
-            guard(CapString::from_str(rel_path, alloc), self.alloc)
+            guard(str::to_owned(rel_path), self.alloc)
         });
         self.pending_exec = (mode & 0o111) != 0;
         Ok(())

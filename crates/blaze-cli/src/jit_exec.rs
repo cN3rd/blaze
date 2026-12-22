@@ -8,6 +8,7 @@
 //! only called functions on demand via the shared `HomeCodeStore`, persists the updated start
 //! list and `BPG1` PGO profile on exit, and exits with the program's exact exit code.
 
+use blaze_own::cap::VecCompat;
 use crate::guarded::Scratch;
 use bstd::Cx;
 use bstd::args::Args;

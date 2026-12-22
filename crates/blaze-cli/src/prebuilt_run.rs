@@ -1,5 +1,6 @@
 //! CLI error conversion, BZEX01 store integration and verified executable launch.
 
+use blaze_own::cap::VecCompat;
 use blaze_cas::plain::Lent;
 pub(crate) use blaze_cli_prebuilt::{
     BLAZE_IX_REGISTRY_URL_VAR, BLAZE_PEERS_VAR, BLAZE_PREBUILT_ORIGIN_VAR, HttpStreamTransport,
@@ -269,7 +270,7 @@ impl<D: Driver> Bzex01StreamingSession<'_, '_, D> {
                         }
                         if let Some(raw) = profile_cmd::profile_segment(profile, candidate) {
                             let mut bytes = { let alloc = heap; Scratch::with_capacity(raw.len(), alloc) };
-                            { let alloc = heap; bytes.extend_from_slice(raw, alloc); }
+                            { let alloc = heap; bytes.extend_from_slice(raw); }
                             hits.push((candidate.index, bytes));
                         }
                     }
@@ -1196,7 +1197,7 @@ mod tests {
         assert_eq!(split.header.executable_len, 3);
         let mut partial = BundlePages::new_in(heap.alloc());
         let mut first = { let alloc = heap.alloc(); Scratch::new(alloc) };
-        { let alloc = heap.alloc(); first.push(b'a', alloc); }
+        { let alloc = heap.alloc(); first.push(b'a'); }
         partial.push((0, first));
         bstd::test::assert_err(assemble_bundle_image(partial, split.header.executable_len, heap.alloc()));
         pack_startup_store_bundle(

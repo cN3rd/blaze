@@ -370,7 +370,8 @@ pub fn stable_tys(alloc: blaze_own::Alloc<'_>) -> Result<blaze_typeck::PortableT
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::Vec;
+    use blaze_own::cap::VecCompat;
+use blaze_own::cap::Vec;
     use blaze_typeck::{CheckError, List, Malformed, OwnTys, PNode, PTy, PTys, PortableTys};
     use crate::guarded::{Covariant, guard};
 
@@ -455,7 +456,7 @@ mod tests {
             let t = crate::must_ok(stable.intern_shared(PNode::Tuple(list)), "interned");
             assert_eq!(crate::must_ok(owned.intern_list(&[last, first]), "a list"), list);
             assert_eq!(crate::must_ok(owned.intern(PNode::Tuple(list)), "interned"), t);
-            { let alloc = g; made.0.push((t, list), alloc) };
+            { let alloc = g; made.0.push((t, list)) };
             last = t;
         }
         // (b) Dense and unique: the k-th type made is `PTy(k + 1)`, after `()`.
@@ -513,18 +514,18 @@ mod tests {
         let g = blaze_own::testing::heap().alloc();
         let rows = Rows::new_in(g);
         { let alloc = g;
-            crate::must_ok(rows.insert(1u64, Covariant::new(Vec::from_slice(&[7u64, 8, 9], alloc), alloc)), "file row");
+            crate::must_ok(rows.insert(1u64, Covariant::new(<[_]>::to_vec(&[7u64, 8, 9]), alloc)), "file row");
         }
         let held = crate::must_some(rows.get(&1), "filed");
         let at = core::ptr::from_ref(held);
         let data = held.as_ptr();
         for k in 2..100_000u64 {
             { let alloc = g;
-                crate::must_ok(rows.insert(k, Covariant::new(Vec::from_slice(&[k], alloc), alloc)), "file row");
+                crate::must_ok(rows.insert(k, Covariant::new(<[_]>::to_vec(&[k]), alloc)), "file row");
             }
         }
         let replaced = { let alloc = g;
-            rows.insert(1, Covariant::new(Vec::from_slice(&[1u64], alloc), alloc))
+            rows.insert(1, Covariant::new(<[_]>::to_vec(&[1u64]), alloc))
         };
         let replaced = crate::must_some(crate::must_ok(replaced, "replace row"), "the old row");
         assert_eq!(core::ptr::from_ref(replaced), at);
@@ -543,8 +544,8 @@ mod tests {
         assert_eq!(rows.iter().count(), 99_998);
         // Control: a `Vec` grows, but the allocator may extend it in place.
         { let alloc = g;
-            let mut v = guard(Vec::with_capacity(1, alloc), alloc);
-            v.0.push(0u64, alloc);
+            let mut v = guard(Vec::with_capacity(1), alloc);
+            v.0.push(0u64);
             let before = v.0.capacity();
             v.0.extend_from_iter(1..100_000u64, alloc);
             assert!(v.0.capacity() > before);

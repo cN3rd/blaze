@@ -76,6 +76,7 @@
 //! the task their chain of waits ends at and prints, a cause, one line naming it and its reason
 //! (its own failure note's words) with what hangs from it.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::cell::RefCell;
 
@@ -1195,7 +1196,7 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
                             tally.waited += 1;
                             let (on, label) = crate::not_checked::waited::read(words.as_bytes())?;
                             { let alloc = frame.arena().alloc();
-                                waits.push(crate::not_checked::waited::Wait { name, on, label: work::held_str(label, frame), file: None }, alloc);
+                                waits.push(crate::not_checked::waited::Wait { name, on, label: work::held_str(label, frame), file: None });
                             }
                         }
                         // Printed grouped by reason (engine_head_notes.rs `print_grouped`).
@@ -1303,7 +1304,7 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
         let erased = blaze_own::Erased::new(frame);
         let mut held = { let alloc = erased.handle();
             let mut held = crate::guarded::Scratch::new(alloc);
-            held.resize(unit_count, false, alloc);
+            held.resize(unit_count, false);
             held
         };
         for row in one.iter() {
@@ -1363,7 +1364,7 @@ fn by_file<'f>(prints: &mut [Print<'_>], wanted: &mut [print::Wanted<'f>], runs:
     // Position `k` takes the finding at `order[k]`: each cycle of the permutation by swaps.
     let mut moved = { let alloc = erased.handle();
         let mut moved = crate::guarded::Scratch::new(alloc);
-        moved.resize(n, false, alloc);
+        moved.resize(n, false);
         moved
     };
     for start in 0..n {

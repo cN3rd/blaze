@@ -17,6 +17,7 @@
 //! [`probe_slot`], [`opened`]); each read or probe becomes a row ([`Rows`]). Stamps come from a [`Stamps`]
 //! strategy (rule 78): [`FromMeta`] in the binary, the simulation's own in the test.
 
+use blaze_own::cap::VecCompat;
 use blaze_build_script::guarded::GuardedVec;
 use blaze_drive::{WireError, WireWhy};
 pub use blaze_driver::edition::source_slot::{AT_BL, AT_MOD_RS, BOTH, MODULE, module_slot_stem};
@@ -128,7 +129,7 @@ fn read_c_probe_reply_with(
     };
     let mut raw = {
         let mut raw = crate::guarded::Scratch::with_capacity(len, alloc);
-        raw.resize(len, 0u8, alloc);
+        raw.resize(len, 0u8);
         raw
     };
     // Accumulate until `len` bytes or a zero-length read proves EOF so short positional reads on
@@ -664,7 +665,7 @@ impl<'f> CapTexts<'f> {
             what: "sweep text index", len: self.len(), additional: 1,
         })?;
         { let alloc = arena.alloc();
-            self.ends.try_reserve(1, alloc)?;
+            self.ends.try_reserve(1)?;
             self.bytes.try_extend_from_slice(text.as_bytes(), alloc)?;
             if let Err(refused) = self.ends.try_push(end, alloc) {
                 self.bytes.truncate(len);
@@ -1295,9 +1296,9 @@ impl<'f> Listing<'f> {
 
     pub(crate) fn try_push(&mut self, arena: &Arena<'f>, name: &str, is_dir: bool) -> Result<(), CliError> {
         { let alloc = arena.alloc();
-            self.dirs.try_reserve(1, alloc).map_err(|_| CliError::Text { what: "cannot reserve directory entry flags" })?;
+            self.dirs.try_reserve(1).map_err(|_| CliError::Text { what: "cannot reserve directory entry flags" })?;
             self.names.try_push(arena, name).map_err(|_| CliError::Text { what: "cannot store directory entry names in the 32-bit text slab" })?;
-            self.dirs.push(is_dir, alloc);
+            self.dirs.push(is_dir);
         }
         Ok(())
     }

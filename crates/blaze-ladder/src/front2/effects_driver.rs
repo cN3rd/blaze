@@ -1946,11 +1946,10 @@ mod unmarked_tests {
             let mut builder = AirBodyBuilder::new(types);
             builder.locals.push(LocalDecl {
                 ty: unit, kind: LocalKind::Return, mutable: false, drop_context: None, region_alloc: false,
-            },
-            alloc);
-            builder.places.push(Place { local: Local(0), ty: unit, parent: None, projection: None }, alloc);
-            builder.statements.push(Statement { kind: StmtKind::Return, span: SITE }, alloc);
-            builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal }, alloc);
+            });
+            builder.places.push(Place { local: Local(0), ty: unit, parent: None, projection: None });
+            builder.statements.push(Statement { kind: StmtKind::Return, span: SITE });
+            builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal });
             let body = Covariant::new(builder.finish(), alloc);
             let mut ground = blaze_typeck::PortableTys::new_in(alloc);
             let ground_types = [
@@ -1985,11 +1984,10 @@ mod unmarked_tests {
             let mut builder = AirBodyBuilder::new(types);
             builder.locals.push(LocalDecl {
                 ty: unit, kind: LocalKind::Return, mutable: false, drop_context: None, region_alloc: false,
-            },
-            alloc);
-            builder.places.push(Place { local: Local(0), ty: unit, parent: None, projection: None }, alloc);
-            builder.statements.push(Statement { kind, span: SITE }, alloc);
-            builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal }, alloc);
+            });
+            builder.places.push(Place { local: Local(0), ty: unit, parent: None, projection: None });
+            builder.statements.push(Statement { kind, span: SITE });
+            builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal });
             let body = Covariant::new(builder.finish(), alloc);
             let view = EffectAirView {
                 layout: blaze_ty::TargetLayout::new(blaze_ty::PtrBytes::B8),

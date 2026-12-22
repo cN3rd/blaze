@@ -18,6 +18,7 @@
 //! `Checked::runs`: types whole and no error; run_parent.rs
 //! `ParentError::NotChecked`, with the body's finding); a body nothing calls is never looked at.
 
+use blaze_own::cap::VecCompat;
 use blaze_drive::Key;
 use blaze_drive::key::KINDS;
 use blaze_drive::{Command, Kind, Tool};
@@ -988,7 +989,7 @@ pub(crate) fn workspace_anchor_id(list: &blaze_world::crate_list::CrateList<'_>,
     let mut members = { crate::guarded::Scratch::new(alloc) };
     for at in 0..list.len() {
         if list.member(at) {
-            members.push((list.name(at), list.root(at)), alloc);
+            members.push((list.name(at), list.root(at)));
         }
     }
     if members.is_empty() {
@@ -1159,12 +1160,12 @@ impl PageReuseOracle<'_> {
         let mut diff = { crate::guarded::Scratch::new(alloc) };
         for (&file, place) in curr.places.iter() {
             if skipped(Some(place)) != skipped(prev.places.get(&file)) {
-                diff.push(file, alloc);
+                diff.push(file);
             }
         }
         for (&file, place) in prev.places.iter() {
             if skipped(Some(place)) && !curr.places.contains_key(&file) {
-                diff.push(file, alloc);
+                diff.push(file);
             }
         }
         diff.sort_unstable();
@@ -1194,7 +1195,7 @@ impl PageReuseOracle<'_> {
         let words = (page_count / 64 + usize::from(page_count % 64 != 0)).max(1);
         let mut changed_pages = {
             let mut changed_pages = crate::guarded::Scratch::with_capacity(words, alloc);
-            changed_pages.resize(words, 0u64, alloc);
+            changed_pages.resize(words, 0u64);
             changed_pages
         };
         for (idx, (pk, ck)) in prev_pages.iter().zip(curr_pages.iter()).enumerate() {
@@ -1447,7 +1448,7 @@ fn build_page_reuse_oracle<'a, 'm>(
     let words = (page_count / 64 + usize::from(page_count % 64 != 0)).max(1);
     let mut changed_pages = {
         let mut changed_pages = crate::guarded::Scratch::with_capacity(words, alloc);
-        changed_pages.resize(words, 0u64, alloc);
+        changed_pages.resize(words, 0u64);
         changed_pages
     };
     let ug_shard = ug_page / blaze_engine::pages::RADIX_LEAF_PAGES;
@@ -1531,7 +1532,7 @@ pub(crate) fn validate_crate_graph_invariants<'n, C: crate::run_ids::CrateTable<
         if let crate::run_ids::Place::Unplaced { why } = crates.place(at) {
             return Err(RunIdsError::Unplaced { krate: crates.name(at), why });
         }
-        { prefixes.push((crates.key(at).prefix(), at), alloc); }
+        { prefixes.push((crates.key(at).prefix(), at)); }
     }
     prefixes.sort_unstable_by_key(|&(prefix, _)| prefix);
     if let Some(pair) = prefixes.windows(2).find(|pair| pair[0].0 == pair[1].0) {
@@ -1547,7 +1548,7 @@ pub(crate) fn validate_crate_graph_invariants<'n, C: crate::run_ids::CrateTable<
     // 2. Bounds check on every dependency edge + iterative 3-color cycle detection (O(V + E)).
     let (mut state, mut deps, mut stack) = {
         let mut state = Scratch::new(alloc);
-        state.resize(n, UNSEEN, alloc);
+        state.resize(n, UNSEEN);
         (state, Scratch::new(alloc), Scratch::new(alloc))
     };
 
@@ -1555,7 +1556,7 @@ pub(crate) fn validate_crate_graph_invariants<'n, C: crate::run_ids::CrateTable<
         if state.get(root).copied() == Some(DONE) {
             continue;
         }
-        { stack.push((root, false), alloc); }
+        { stack.push((root, false)); }
         while let Some((at, expanded)) = stack.pop() {
             let Some(&at_state) = state.get(at) else {
                 continue;
@@ -1570,9 +1571,9 @@ pub(crate) fn validate_crate_graph_invariants<'n, C: crate::run_ids::CrateTable<
                 if let Some(slot) = state.get_mut(at) {
                     *slot = OPEN;
                 }
-                { stack.push((at, true), alloc); }
+                { stack.push((at, true)); }
                 deps.clear();
-                crates.each_dep(at, &mut |dep| { deps.push(dep, alloc); });
+                crates.each_dep(at, &mut |dep| { deps.push(dep); });
                 for &dep in deps.iter() {
                     let Some(&dep_state) = state.get(dep) else {
                         return Err(RunIdsError::NoRow { krate: crates.name(at), dep });
@@ -1581,7 +1582,7 @@ pub(crate) fn validate_crate_graph_invariants<'n, C: crate::run_ids::CrateTable<
                         return Err(RunIdsError::Cycle { krate: crates.name(dep) });
                     }
                     if dep_state == UNSEEN {
-                        { stack.push((dep, false), alloc); }
+                        { stack.push((dep, false)); }
                     }
                 }
             } else if let Some(slot) = state.get_mut(at) {
@@ -2422,7 +2423,7 @@ pub(crate) fn native_image_for_cached<'r>(
                 }
                 crate::run_ids::Place::Unplaced { .. } => return Ok(None),
             };
-            { let alloc = scratch; inputs.push(MemoCrateInput { key, name: list.name(r), scope_at: scope_in.at, script, pkg }, alloc); }
+            { let alloc = scratch; inputs.push(MemoCrateInput { key, name: list.name(r), scope_at: scope_in.at, script, pkg }); }
         }
         let sdk = if any_deferred_c {
             if !standing.target.is_host() {
@@ -3117,7 +3118,7 @@ fn suite_closure<'a>(list: &blaze_world::crate_list::CrateList<'_>, test: usize,
     };
     {
         let mut closure = crate::guarded::Scratch::with_capacity(list.len(), alloc);
-        closure.push(at_of(test), alloc);
+        closure.push(at_of(test));
         closure.extend_from_iter((0..list.len()).filter(|at| *at != test).map(at_of), alloc);
         closure
     }
@@ -3597,7 +3598,7 @@ pub(crate) fn run_tests_status(
         let bin_panic = blaze_ladder::panic_strategy::of_profile(profile);
         let mut bin_digests = { crate::guarded::Scratch::new(alloc) };
         if let Some(ctx) = digest_ctx.as_ref().filter(|_| expose_bins) {
-            bin_digests.reserve(inventory.bins.len(), alloc);
+            bin_digests.reserve(inventory.bins.len());
             for (_, bin_unit) in inventory.bins.iter() {
                 let bin_builder = crate::run_parent::builder_for(bin_unit.edition.name(), overflow, bin_panic, producer, isa).map_err(parent)?;
                 let bin_digest = crate::test_cache::compute_unit_closure_digest(
@@ -3612,7 +3613,7 @@ pub(crate) fn run_tests_status(
                     ctx,
                     alloc,
                 );
-                bin_digests.push((bin_unit.bin_name, bin_digest.suite_cert), alloc);
+                bin_digests.push((bin_unit.bin_name, bin_digest.suite_cert));
             }
         }
         drop(digest_ctx);
@@ -3953,7 +3954,7 @@ mod tests {
         }
 
         let mut skipped = { crate::guarded::Scratch::new(alloc) };
-        skipped.push(skipped_file, alloc);
+        skipped.push(skipped_file);
         let oracle = super::PageReuseOracle::from_flat_pages(bits, &prev, &curr, skipped, alloc);
         assert!(oracle.is_some(), "oracle must construct when UnitGraph page is unchanged");
         if let Some(oracle) = oracle {

@@ -14,6 +14,7 @@
 //! - Writes `.blaze/ci/github-review.json` with one-click PR `suggestion` comments for fixable findings
 //! - Appends a concise Markdown summary table to `$GITHUB_STEP_SUMMARY` when set.
 
+use blaze_own::cap::VecCompat;
 use core::fmt::Write as _;
 use core::num::NonZeroU32;
 
@@ -495,7 +496,7 @@ fn collect_check_items<'f>(
                 None
             };
             { let alloc = frame.arena().alloc();
-                items.push(TodoItem { kind, file, line, col, code, message, suggestion, command }, alloc);
+                items.push(TodoItem { kind, file, line, col, code, message, suggestion, command });
             }
         }
     }
@@ -517,8 +518,7 @@ fn collect_check_items<'f>(
                     message: frame.alloc_str(msg.as_str()),
                     suggestion: None,
                     command: Some("blaze check --each"),
-                },
-                alloc);
+                });
             }
         }
     } else if (checked.status == crate::UNCHECKED_ITEMS || checked.status == crate::INCOMPLETE)
@@ -536,8 +536,7 @@ fn collect_check_items<'f>(
                     message: "blaze check left items unchecked",
                     suggestion: None,
                     command: Some("blaze check --each"),
-                },
-                alloc);
+                });
             }
         }
     }
@@ -555,8 +554,7 @@ fn collect_check_items<'f>(
                 message: "blaze check exited with failure status",
                 suggestion: None,
                 command: Some("blaze check"),
-            },
-            alloc);
+            });
         }
     }
 
@@ -1153,7 +1151,7 @@ pub(crate) fn run(
                                 let ann = format_github_annotation(&item, frame).map_err(report_error)?;
                                 out.line(cx, ann.as_str())?;
                             }
-                            { let alloc = frame.arena().alloc(); items.push(item, alloc); }
+                            { let alloc = frame.arena().alloc(); items.push(item); }
                         }
                         if ts.check_errors > 0 && tf == 0 {
                             let msg = blaze_own::text::format(frame, core::format_args!("the test build's check found {} error(s)", ts.check_errors));
@@ -1171,7 +1169,7 @@ pub(crate) fn run(
                                 let ann = format_github_annotation(&item, frame).map_err(report_error)?;
                                 out.line(cx, ann.as_str())?;
                             }
-                            { let alloc = frame.arena().alloc(); items.push(item, alloc); }
+                            { let alloc = frame.arena().alloc(); items.push(item); }
                         }
                         if ts.failed > 0 {
                             let msg = blaze_own::text::format(frame, core::format_args!("{} test(s) failed", ts.failed));
@@ -1189,7 +1187,7 @@ pub(crate) fn run(
                                 let ann = format_github_annotation(&item, frame).map_err(report_error)?;
                                 out.line(cx, ann.as_str())?;
                             }
-                            { let alloc = frame.arena().alloc(); items.push(item, alloc); }
+                            { let alloc = frame.arena().alloc(); items.push(item); }
                         }
                         if ts.not_run > 0 {
                             let msg = blaze_own::text::format(frame, core::format_args!("{} test(s) could not be run", ts.not_run));
@@ -1207,7 +1205,7 @@ pub(crate) fn run(
                                 let ann = format_github_annotation(&item, frame).map_err(report_error)?;
                                 out.line(cx, ann.as_str())?;
                             }
-                            { let alloc = frame.arena().alloc(); items.push(item, alloc); }
+                            { let alloc = frame.arena().alloc(); items.push(item); }
                         }
                     }
                     Err(error) => {
@@ -1231,7 +1229,7 @@ pub(crate) fn run(
                         } else {
                             out.line(cx, format_args!("test_failure [test-runner-error] {}", item.message))?;
                         }
-                        { let alloc = frame.arena().alloc(); items.push(item, alloc); }
+                        { let alloc = frame.arena().alloc(); items.push(item); }
                     }
                 }
             }

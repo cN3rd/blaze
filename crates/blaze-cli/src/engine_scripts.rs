@@ -19,6 +19,7 @@
 //! - **Read**: a run's record is marked in the names stage, whose crate task hands it to
 //!   names/scope.rs `prepare` by its key (the store holds it after the phase's put).
 
+use blaze_own::cap::VecCompat;
 use blaze_build_script::guarded::GuardedVec;
 use blaze_drive::{Input, Key, Kind, Locate, Name, TaskFailure, Why};
 use blaze_engine::{Buffer, CellId, Done, Phase, Planned, SVec, Stage, StoredPages as _, Task as EngineTask, Tools};
@@ -249,7 +250,7 @@ fn try_patched_build_script<'a>(
                 // The lightweight script world sorts and deduplicates the standing list's cfgs.
                 {
                     let mut sorted = crate::guarded::Scratch::with_capacity(cfg.len(), alloc);
-                    sorted.extend_from_slice(cfg, alloc);
+                    sorted.extend_from_slice(cfg);
                     sorted.sort_unstable();
                     crate::guarded::dedup_sorted(&mut sorted);
                     Some(crate::scripts::side_atoms(sorted.as_slice(), alloc))
@@ -3102,7 +3103,7 @@ impl<'s> NamesReadiness<'s> {
     }
 
     fn note_crate_finished(&mut self, at: usize) {
-        { let alloc = self.frame.arena().alloc(); self.just_finished.push(at, alloc); }
+        { let alloc = self.frame.arena().alloc(); self.just_finished.push(at); }
     }
 
     fn note_script_finished(&mut self) {
@@ -3133,7 +3134,7 @@ impl<'s> NamesReadiness<'s> {
                 *flags &= !(NR_IN_FLIGHT | NR_SELF_UNSETTLED);
                 if (*flags & NR_UNSETTLED) != 0 && *left == 0 {
                     *flags &= !NR_UNSETTLED;
-                    self.cascade.push(u, alloc);
+                    self.cascade.push(u);
                 }
             }
         }
@@ -3149,7 +3150,7 @@ impl<'s> NamesReadiness<'s> {
                                 self.ready_pending = self.ready_pending.saturating_add(1);
                             }
                         } else {
-                            self.need_check.push(v, alloc);
+                            self.need_check.push(v);
                         }
                     }
                 }
@@ -3194,7 +3195,7 @@ impl<'s> NamesReadiness<'s> {
                         if let Some((left, _)) = self.states.get_mut(u) {
                             *left = left.saturating_add(1);
                         }
-                        { self.script_blocked.push((u, producer), alloc); }
+                        { self.script_blocked.push((u, producer)); }
                     }
                 }
             }
@@ -3259,7 +3260,7 @@ impl<'s> NamesReadiness<'s> {
                                     self.ready_pending = self.ready_pending.saturating_add(1);
                                 }
                             } else {
-                                self.need_check.push(w, alloc);
+                                self.need_check.push(w);
                             }
                         }
                     }
@@ -3296,7 +3297,7 @@ impl<'s> NamesReadiness<'s> {
                             self.ready_pending = self.ready_pending.saturating_add(1);
                         }
                     } else {
-                        { let alloc = self.frame.arena().alloc(); self.need_check.push(u, alloc); }
+                        { let alloc = self.frame.arena().alloc(); self.need_check.push(u); }
                     }
                 }
             }
@@ -3323,7 +3324,7 @@ impl<'s> NamesReadiness<'s> {
         for &at in self.asked_ready.as_slice() {
             if !self.states.get(at).map_or(false, |(_, &f)| (f & NR_IN_FLIGHT) != 0) {
                 self.ready_pending = self.ready_pending.saturating_sub(1);
-                { let alloc = self.frame.arena().alloc(); self.just_finished.push(at, alloc); }
+                { let alloc = self.frame.arena().alloc(); self.just_finished.push(at); }
                 stood_any = true;
             }
         }
@@ -3492,7 +3493,7 @@ impl<'s, 'a: 's> Pipeline<'s, 'a> {
                     };
                     let ready = self.names_readiness.is_ready(at);
                     if ready {
-                        { let alloc = self.names_readiness.frame.arena().alloc(); self.names_readiness.asked_ready.push(at, alloc); }
+                        { let alloc = self.names_readiness.frame.arena().alloc(); self.names_readiness.asked_ready.push(at); }
                     }
                     ready
                 } else {
@@ -4059,10 +4060,10 @@ mod readiness_tests {
         { let alloc = frame.arena().alloc();
             r.states.resize(5, (0, NR_SELF_UNSETTLED), alloc);
             r.states.column_mut::<0>()[1] = 1;
-            r.script_blocked.push((1, mm_pm), alloc);
+            r.script_blocked.push((1, mm_pm));
             r.states.column_mut::<0>()[3] = 2;
-            r.script_blocked.push((3, script_both), alloc);
-            r.script_blocked.push((3, mm_both), alloc);
+            r.script_blocked.push((3, script_both));
+            r.script_blocked.push((3, mm_both));
         }
         for &u_u32 in dag.topo() {
             let u = usize::try_from(u_u32).expect("small");
@@ -4161,22 +4162,22 @@ mod readiness_tests {
             alloc: blaze_own::Alloc<'a>,
         ) -> crate::guarded::Scratch<'a, u8> {
             let mut out = crate::guarded::Scratch::new(alloc);
-            out.extend_from_slice(b"BZCL", alloc);
-            out.extend_from_slice(&blaze_world::crate_list::VERSION.to_le_bytes(), alloc);
-            out.extend_from_slice(&[0, 0], alloc);
-            out.extend_from_slice(&0u32.to_le_bytes(), alloc); // n (crate rows)
-            out.extend_from_slice(&0u32.to_le_bytes(), alloc); // d (deps)
-            out.extend_from_slice(&0u32.to_le_bytes(), alloc); // h (string heap)
+            out.extend_from_slice(b"BZCL");
+            out.extend_from_slice(&blaze_world::crate_list::VERSION.to_le_bytes());
+            out.extend_from_slice(&[0, 0]);
+            out.extend_from_slice(&0u32.to_le_bytes()); // n (crate rows)
+            out.extend_from_slice(&0u32.to_le_bytes()); // d (deps)
+            out.extend_from_slice(&0u32.to_le_bytes()); // h (string heap)
             for _ in 0..5 {
-                out.extend_from_slice(&blaze_world::crate_list::NONE.to_le_bytes(), alloc);
+                out.extend_from_slice(&blaze_world::crate_list::NONE.to_le_bytes());
             }
             for _ in 0..5 {
-                out.extend_from_slice(&0u32.to_le_bytes(), alloc); // t, c, m, u, q
+                out.extend_from_slice(&0u32.to_le_bytes()); // t, c, m, u, q
             }
             let p = u32::try_from(macros.len()).expect("macro count fits u32");
-            out.extend_from_slice(&p.to_le_bytes(), alloc); // p (macros)
+            out.extend_from_slice(&p.to_le_bytes()); // p (macros)
             for subject in macros {
-                out.extend_from_slice(subject, alloc);
+                out.extend_from_slice(subject);
             }
             out
         }

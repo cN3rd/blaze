@@ -55,6 +55,7 @@
 //! request's `Given` task defines the cell, equal to what the body saw unless the file moved
 //! (then the body is entered). A leaf stays while a row reads its cell ([`keep_rows`]).
 
+use blaze_own::cap::VecCompat;
 use blaze_build_script::git::{self, GitFiles};
 use blaze_build_script::guarded::GuardedString;
 use blaze_drive::key::Kind;
@@ -674,7 +675,7 @@ fn listing(cx: &Cx, root: &Dir<ReadWrite>, path: &str, frame: &Frame) -> Result<
                 root.stat(cx, &Path::new(joined.as_str())?)?.map_or(false, |meta| meta.dir)
             }
         };
-        { let alloc = erased.handle(); entries.push((name, is_dir), alloc); }
+        { let alloc = erased.handle(); entries.push((name, is_dir)); }
     }
     Ok(script_sandbox::listing_answer(entries.iter().map(|(name, is_dir)| (name.as_bytes(), *is_dir))))
 }
@@ -1068,7 +1069,7 @@ fn read_coverage<'t, D: Driver, S: Sharing>(cx: &Cx, store: &mut CommandStore<'_
             tree,
             place,
         };
-        { let alloc = scratch; kept.push((question, answer), alloc); }
+        { let alloc = scratch; kept.push((question, answer)); }
     }
     Ok(Ok(kept))
 }
@@ -1123,9 +1124,9 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             let mut ignored = None;
             let covered = journal.checkout_changes(frame).filter(|changes| changes.now == now).map(|changes| {
                 let changed = { let alloc = scratch;
-                    let mut changed = guard(ChangedPaths { paths: Vec::with_capacity(changes.changed.len(), alloc) }, scratch);
+                    let mut changed = guard(ChangedPaths { paths: Vec::with_capacity(changes.changed.len()) }, scratch);
                     for path in changes.changed.iter() {
-                        changed.0.paths.push(String::from_str(path, alloc), alloc);
+                        changed.0.paths.push(str::to_owned(path));
                     }
                     changed
                 };
@@ -1177,7 +1178,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             }
             let work = script_sandbox::status_scope(&self.tree, folder, self.scratch);
             let key = self.status(work, untracked, all)?;
-            asked.push(key, alloc);
+            asked.push(key);
         }
         asked.sort_unstable();
         asked.dedup();
@@ -1190,7 +1191,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
         for key in asked.iter() {
             if let Some((digest, StatusCell::Placed(answer))) = self.status.get(key) {
                 if answer.place == now {
-                    placed.push((*key, *digest, answer), alloc);
+                    placed.push((*key, *digest, answer));
                 }
             }
         }
@@ -1205,26 +1206,26 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
         }
         let (mut coverage, mut keys) = {
             let mut coverage = Scratch::with_capacity(COVERAGE_HEADER + placed.len() * COVERAGE_ENTRY, alloc);
-            coverage.extend_from_slice(COVERAGE_MAGIC, alloc);
-            coverage.extend_from_slice(&now.journal, alloc);
-            coverage.extend_from_slice(&now.at.to_le_bytes(), alloc);
-            coverage.extend_from_slice(&u32::try_from(placed.len()).unwrap_or(u32::MAX).to_le_bytes(), alloc);
+            coverage.extend_from_slice(COVERAGE_MAGIC);
+            coverage.extend_from_slice(&now.journal);
+            coverage.extend_from_slice(&now.at.to_le_bytes());
+            coverage.extend_from_slice(&u32::try_from(placed.len()).unwrap_or(u32::MAX).to_le_bytes());
             (coverage, Scratch::with_capacity(placed.len(), alloc))
         };
         let mut bytes = { let alloc = self.scratch; Scratch::new(alloc) };
         for (key, digest, answer) in placed.iter() {
             let flags = (if answer.untracked { UNTRACKED } else { 0 }) | (if answer.all { ALL } else { 0 }) | (if answer.text_auto { TEXT_AUTO } else { 0 });
-            coverage.extend_from_slice(&key.0, alloc);
-            coverage.extend_from_slice(&digest.0, alloc);
-            coverage.extend_from_slice(&answer.tree.0, alloc);
-            coverage.push(flags, alloc);
+            coverage.extend_from_slice(&key.0);
+            coverage.extend_from_slice(&digest.0);
+            coverage.extend_from_slice(&answer.tree.0);
+            coverage.push(flags);
             { let alloc = self.scratch;
                 bytes.clear();
                 status_answer(GuardedString::from_str(answer.text.as_str(), alloc)).digest_bytes(&mut bytes, alloc);
             }
             let record = status_answer_key(*digest);
             store.put(cx, record, &bytes)?;
-            keys.push(record, alloc);
+            keys.push(record);
         }
         let key = Key(ContentId::of(COVERAGE_DOMAIN, &coverage));
         store.put(cx, key, &coverage)?;
@@ -1560,7 +1561,7 @@ impl GitFiles for DirGit<'_> {
         let mut bytes = Bytes::new_in(self.frame, "a `.git` file a build script's git fact reads");
         match self.root.read_all(self.cx, &path, &mut bytes) {
             Ok(_) => {
-                into.extend_from_slice(bytes.as_slice(), alloc);
+                into.extend_from_slice(bytes.as_slice());
                 true
             }
             Err(error) if error.kind == bstd::fs::FsKind::NotFound => false,
@@ -1588,7 +1589,7 @@ impl GitFiles for DirGit<'_> {
         let mut bytes = Bytes::new_in(self.frame, "a range of a `.git` pack a build script's git fact reads");
         match file.read_at(self.cx, at, count, &mut bytes) {
             Ok(read) if read == count => {
-                into.extend_from_slice(bytes.as_slice(), alloc);
+                into.extend_from_slice(bytes.as_slice());
                 true
             }
             // Shorter than its stat said: it changed while read, which this answer cannot use.
@@ -1613,7 +1614,7 @@ impl GitFiles for DirGit<'_> {
             Ok(Some(listed)) => {
                 for i in 0..listed.len() {
                     if !matches!(listed.kind(i), EntryKind::Gone) {
-                        into.push(GuardedString::from_str(listed.name(i), alloc), alloc);
+                        into.push(GuardedString::from_str(listed.name(i), alloc));
                     }
                 }
             }

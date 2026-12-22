@@ -40,6 +40,7 @@
 //! A missing input is a typed error naming the crate ([`NativeError`]); a record at the key that
 //! is not this program's image is refused by its key, never made again over (rule 3).
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_drive::record::Stored;
@@ -989,7 +990,7 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
         let Some(name) = native_image::script_name(bytes) else { return Err(NativeError::ScriptKind { package: held(package, ask) }) };
         let Some(run) = names(name) else { return Err(NativeError::NoScript { package: held(package, ask), script: name }) };
         let payload = native_image::payload_in_place(cx, store, &run).map_err(NativeError::Store)?;
-        ran.push((r, ScriptIn { name, out: run.out, payload }), alloc);
+        ran.push((r, ScriptIn { name, out: run.out, payload }));
     }
     let mut done: crate::guarded::Scratch<'_, (usize, ScriptIn<'s>)> = {
         crate::guarded::Scratch::with_capacity(ran.len(), alloc)
@@ -1056,7 +1057,7 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
                 }
             }
         };
-        done.push((r, script), alloc);
+        done.push((r, script));
     }
     // done was filled in reverse order, skipping crates without scripts.
     let mut scripts = done.iter().rev().copied().peekable();
@@ -1192,7 +1193,7 @@ pub(crate) fn export_native_for<'r, 'm: 's, 's>(
                 }
             };
             if matches_platform {
-                inits.push((init.item, init.priority), alloc);
+                inits.push((init.item, init.priority));
             }
         }
     }
@@ -1257,9 +1258,9 @@ fn referenced_exports<'s>(
                 let checker = blaze_ladder::front2::keys::checker_of(export.item);
                 let symbol = blaze_ladder::symbols::fn_symbol(checker, blaze_typeck::List::EMPTY, blaze_typeck::PTys::EMPTY, alloc)
                     .map_err(|why| (export.name, why))?;
-                exports.push(blaze_export::CExport { name: raw_name, symbol }, alloc);
+                exports.push(blaze_export::CExport { name: raw_name, symbol });
                 if seen.0.insert(export.item, alloc) {
-                    items.push(export.item, alloc);
+                    items.push(export.item);
                 }
             }
         }
@@ -1336,7 +1337,7 @@ pub(crate) fn layout_native_module_crates<'s>(
                 }
             };
             if matches_platform {
-                inits.push((init.item, init.priority), alloc);
+                inits.push((init.item, init.priority));
             }
         }
     }
@@ -1512,17 +1513,17 @@ fn image_in_with_payload<'s, 'w>(
     };
     for c in crates.iter() {
         match native_links::open_table(c.table, alloc) {
-            Ok(Table::Links(links)) => { tables.push(links, alloc); },
+            Ok(Table::Links(links)) => { tables.push(links); },
             Ok(Table::Refused(words)) => return Err(NativeError::TableRefused { package: held(c.package, ask), words: held(words, ask) }),
             Err(why) => return Err(NativeError::TableForm { package: held(c.package, ask), why }),
         }
         match c.script {
-            None => { outputs.push(None, alloc); },
+            None => { outputs.push(None); },
             Some(script) => match native_image::script_outputs(script.payload, ask.home_root) {
                 Ok((opened, area)) => {
                     // Held in the scratch frame for as long as the link reads the outputs.
                     let area: &blaze_world::StoredFiles = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(area, scratch));
-                    outputs.push(Some((script.out, opened.with_area(area))), alloc);
+                    outputs.push(Some((script.out, opened.with_area(area))));
                 }
                 Err(why) => return Err(NativeError::Script { package: held(c.package, ask), script: script.name, why }),
             },
@@ -1531,7 +1532,7 @@ fn image_in_with_payload<'s, 'w>(
     let linked = {
         let mut linked = crate::guarded::Scratch::with_capacity(crates.len(), alloc);
         for ((c, &output), links) in crates.iter().zip(outputs.iter()).zip(tables.iter()) {
-            linked.push(ProgramCrate { package: c.package, outputs: output, links }, alloc);
+            linked.push(ProgramCrate { package: c.package, outputs: output, links });
         }
         linked
     };
@@ -1567,9 +1568,9 @@ fn image_in_with_payload<'s, 'w>(
     let reads = {
         let mut reads = crate::guarded::Scratch::with_capacity(crates.len() * 2, alloc);
         for c in crates.iter().filter(|c| contributes_native(c)) {
-            reads.push((c.links, native_links::table_digest(c.table)), alloc);
+            reads.push((c.links, native_links::table_digest(c.table)));
             if let Some(script) = c.script {
-                reads.push((script.name, script.out), alloc);
+                reads.push((script.name, script.out));
             }
         }
         reads
@@ -1668,7 +1669,7 @@ fn stubs_read<'s, 'w>(cx: &Cx, asked: &[Asked<'s>], sdk: Option<blaze_apple_sdk:
         installs.push(at.linked(bytes.as_slice()).map_err(|why| refused(StubWhy::Form(why)))?);
         let mut entry = blaze_ids::Hasher::new("blaze-cli Darwin SDK relative stub and content 1");
         entry.part(at.folder().as_bytes()).part(file_name.as_str().as_bytes()).part(bytes.as_slice());
-        { let alloc = erased.handle(); entries.push(entry.finish(), alloc); }
+        { let alloc = erased.handle(); entries.push(entry.finish()); }
     }
     // program_libraries deduplicates by kind and name. Sort only the fixed-width hashes,
     // preserving the link order of the borrowed install names.

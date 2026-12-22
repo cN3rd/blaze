@@ -24,6 +24,7 @@
 //! THE CONTROL (rule 23), `a_planted_abi_is_caught`: the lazy side's `fn_abi` answer for one
 //! key is flipped; the comparison must see that very question differ.
 
+use blaze_own::cap::VecCompat;
 use crate::test_assert::Must;
 #[path = "../front_equal/asked.rs"]
 mod asked;
@@ -213,7 +214,7 @@ fn last_answers(log: &[Entry<'_>], a: Alloc<'static>) -> (Covariant<'static, Cap
             changed += 1;
         }
         { let alloc = a;
-            last.push(kept, alloc);
+            last.push(kept);
         }
         n = end;
     }
@@ -425,7 +426,7 @@ fn each_twin(w: &World, mut each: impl FnMut(&str, &[SourceFile<'_>], &str, Over
         let mut views = Covariant::new(CapVec::new(), w.a);
         for (path, text) in files.iter() {
             { let alloc = w.a;
-                views.push(SourceFile { path: path.as_str(), text: text.as_str() }, alloc);
+                views.push(SourceFile { path: path.as_str(), text: text.as_str() });
             }
         }
         if !each(&rung, views.as_slice(), &rungs::x::edition_of(&dir), rungs::x::overflow_of(&dir)) {

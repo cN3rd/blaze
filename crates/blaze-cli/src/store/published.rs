@@ -132,13 +132,13 @@ pub fn workspace_base_name<'a>(
     let ws_hex = Hex64::from_id(&workspace_id);
     let tools_hex = Hex64::from_id(&tools);
     {
-        let mut name = guard(String::with_capacity(3 + 64 + 1 + triple.len() + 1 + 64, alloc), alloc);
-        name.0.push_str("ws.", alloc);
-        name.0.push_str(ws_hex.as_str(), alloc);
-        name.0.push('.', alloc);
-        name.0.push_str(triple, alloc);
-        name.0.push('.', alloc);
-        name.0.push_str(tools_hex.as_str(), alloc);
+        let mut name = guard(String::with_capacity(3 + 64 + 1 + triple.len() + 1 + 64), alloc);
+        name.0.push_str("ws.");
+        name.0.push_str(ws_hex.as_str());
+        name.0.push('.');
+        name.0.push_str(triple);
+        name.0.push('.');
+        name.0.push_str(tools_hex.as_str());
         Ok(name)
     }
 }
@@ -183,13 +183,13 @@ pub fn test_receipt_name<'a>(
     let suite_hex = Hex64::from_id(&suite_id);
     let cert_hex = Hex64::from_bytes(&suite_cert);
     {
-        let mut name = guard(String::with_capacity(9 + 64 + 1 + 64 + 1 + 64, alloc), alloc);
-        name.0.push_str("ws-tests.", alloc);
-        name.0.push_str(ws_hex.as_str(), alloc);
-        name.0.push('.', alloc);
-        name.0.push_str(suite_hex.as_str(), alloc);
-        name.0.push('.', alloc);
-        name.0.push_str(cert_hex.as_str(), alloc);
+        let mut name = guard(String::with_capacity(9 + 64 + 1 + 64 + 1 + 64), alloc);
+        name.0.push_str("ws-tests.");
+        name.0.push_str(ws_hex.as_str());
+        name.0.push('.');
+        name.0.push_str(suite_hex.as_str());
+        name.0.push('.');
+        name.0.push_str(cert_hex.as_str());
         name
     }
 }
@@ -384,7 +384,7 @@ pub fn walk_workspace_base<'l, D: Driver>(
     let mut collected = { Scratch::new(alloc) };
 
     let (sealed_root, root_tag, root_ns) = fetch_checked("workspace base BER7 root", root_key)?;
-    collected.push(Walked { key: root_key.0, tag: root_tag, namespace: root_ns, bytes: sealed_root.bytes() }, alloc);
+    collected.push(Walked { key: root_key.0, tag: root_tag, namespace: root_ns, bytes: sealed_root.bytes() });
 
     // Decode the BER7 root while recording every radix directory sub-record (`BEF1`/`BEPL`/`BES1`).
     let mut dir_err: Option<PublishedError> = None;
@@ -401,8 +401,7 @@ pub fn walk_workspace_base<'l, D: Driver>(
                             tag: rec.tag,
                             namespace: rec.namespace,
                             bytes: rec.bytes,
-                        },
-                        alloc);
+                        });
                         Some(Ok(sealed))
                     }
                     Err(torn) => Some(Err(torn)),
@@ -437,14 +436,14 @@ pub fn walk_workspace_base<'l, D: Driver>(
         return Err(err);
     }
     for rec in dir_records.iter() {
-        collected.push(*rec, alloc);
+        collected.push(*rec);
         summary.tree_records = summary.tree_records.saturating_add(1);
     }
 
     // Walk every BEXT TaskTable chunk.
     for &chunk_key in root.task_chunks.iter() {
         let (sealed, tag, namespace) = fetch_checked("workspace base BEXT task chunk", chunk_key)?;
-        collected.push(Walked { key: chunk_key.0, tag, namespace, bytes: sealed.bytes() }, alloc);
+        collected.push(Walked { key: chunk_key.0, tag, namespace, bytes: sealed.bytes() });
         summary.task_chunks = summary.task_chunks.saturating_add(1);
     }
     let tasks: Option<TaskTable<'_>> = if root.is_compact() && !root.task_chunks.is_empty() {
@@ -496,7 +495,7 @@ pub fn walk_workspace_base<'l, D: Driver>(
             if key != DriveKey::default()
                 && let Ok(page_idx) = u32::try_from(idx)
             {
-                page_keys.push((page_idx, key), alloc);
+                page_keys.push((page_idx, key));
             }
         }
     } else {
@@ -505,7 +504,7 @@ pub fn walk_workspace_base<'l, D: Driver>(
                 continue;
             }
             let (sealed_shard, tag, namespace) = fetch_checked("workspace base BEX1 radix shard", shard_key)?;
-            collected.push(Walked { key: shard_key.0, tag, namespace, bytes: sealed_shard.bytes() }, alloc);
+            collected.push(Walked { key: shard_key.0, tag, namespace, bytes: sealed_shard.bytes() });
             summary.tree_records = summary.tree_records.saturating_add(1);
             let shard_u32 = u32::try_from(shard_idx).unwrap_or(u32::MAX);
             let decoded_shard = engine_pages::decode_radix_shard(sealed_shard, shard_u32, root.bits, shared)
@@ -515,7 +514,7 @@ pub fn walk_workspace_base<'l, D: Driver>(
                 if key != DriveKey::default()
                     && let Ok(page_idx) = u32::try_from(base.saturating_add(slot))
                 {
-                    page_keys.push((page_idx, key), alloc);
+                    page_keys.push((page_idx, key));
                 }
             }
         }
@@ -526,7 +525,7 @@ pub fn walk_workspace_base<'l, D: Driver>(
     let mut task_keys = { Scratch::new(alloc) };
     for &(page_idx, page_key) in page_keys.iter() {
         let (sealed_page, tag, namespace) = fetch_checked("workspace base BEP7 page", page_key)?;
-        collected.push(Walked { key: page_key.0, tag, namespace, bytes: sealed_page.bytes() }, alloc);
+        collected.push(Walked { key: page_key.0, tag, namespace, bytes: sealed_page.bytes() });
         summary.pages = summary.pages.saturating_add(1);
         if page_idx >= half {
             continue;
@@ -543,14 +542,14 @@ pub fn walk_workspace_base<'l, D: Driver>(
                     if let Some(rec_key) = page.record_with_tasks(name, table)
                         && rec_key != DriveKey::default()
                     {
-                        task_keys.push((name.kind, CasKey(rec_key.0)), alloc);
+                        task_keys.push((name.kind, CasKey(rec_key.0)));
                     }
                 }
             }
         } else {
             for (name, rec_key) in page.records() {
                 if is_workspace_base_task_kind(name.kind) && rec_key != DriveKey::default() {
-                    task_keys.push((name.kind, CasKey(rec_key.0)), alloc);
+                    task_keys.push((name.kind, CasKey(rec_key.0)));
                 }
             }
         }
@@ -581,9 +580,9 @@ pub fn walk_workspace_base<'l, D: Driver>(
             return Err(invalid(index, "malformed shard index"));
         }
         {
-            collected.push(Walked { key: index.0, tag: rec.tag, namespace: rec.namespace, bytes: rec.bytes }, alloc);
+            collected.push(Walked { key: index.0, tag: rec.tag, namespace: rec.namespace, bytes: rec.bytes });
             for bytes in rec.bytes.chunks_exact(32) {
-                frames.push(key_of(bytes), alloc);
+                frames.push(key_of(bytes));
             }
         }
         summary.tree_records = summary.tree_records.saturating_add(1);
@@ -596,7 +595,7 @@ pub fn walk_workspace_base<'l, D: Driver>(
         else {
             return Err(PublishedError::MissingRecord { what: "workspace base task record", key });
         };
-        collected.push(Walked { key: key.0, tag: rec.tag, namespace: rec.namespace, bytes: rec.bytes }, alloc);
+        collected.push(Walked { key: key.0, tag: rec.tag, namespace: rec.namespace, bytes: rec.bytes });
         summary.task_records = summary.task_records.saturating_add(1);
         // A group names its backing frame even in answers predating the index.
         // Ordinary Signature sources are input digests, not CAS references.
@@ -608,7 +607,7 @@ pub fn walk_workspace_base<'l, D: Driver>(
                 return Err(invalid(key, "Signature group names another shard"));
             }
             {
-                frames.push(CasKey(group.source), alloc);
+                frames.push(CasKey(group.source));
             }
         }
         if kind == DriveKind::CrateScope {
@@ -618,10 +617,10 @@ pub fn walk_workspace_base<'l, D: Driver>(
                 .map_err(|why| PublishedError::RecordStore { what: "CrateScope beside index", key: bkey, why })?
                 && ReservedTag::Index.is(b_rec.tag)
             {
-                collected.push(Walked { key: bkey.0, tag: b_rec.tag, namespace: b_rec.namespace, bytes: b_rec.bytes }, alloc);
+                collected.push(Walked { key: bkey.0, tag: b_rec.tag, namespace: b_rec.namespace, bytes: b_rec.bytes });
                 summary.expansion_records = summary.expansion_records.saturating_add(1);
                 for exp_key in b_rec.bytes.chunks_exact(32).map(key_of) {
-                    beside_expansion_keys.push(exp_key, alloc);
+                    beside_expansion_keys.push(exp_key);
                 }
             }
         }
@@ -642,7 +641,7 @@ pub fn walk_workspace_base<'l, D: Driver>(
             return Err(invalid(key, "invalid or mismatched BZEX01 shard"));
         }
         {
-            collected.push(Walked { key: key.0, tag: rec.tag, namespace: rec.namespace, bytes: rec.bytes }, alloc);
+            collected.push(Walked { key: key.0, tag: rec.tag, namespace: rec.namespace, bytes: rec.bytes });
         }
         summary.tree_records = summary.tree_records.saturating_add(1);
     }
@@ -656,7 +655,7 @@ pub fn walk_workspace_base<'l, D: Driver>(
         else {
             return Err(PublishedError::MissingRecord { what: "CrateScope expansion record", key: exp_key });
         };
-        collected.push(Walked { key: exp_key.0, tag: rec.tag, namespace: rec.namespace, bytes: rec.bytes }, alloc);
+        collected.push(Walked { key: exp_key.0, tag: rec.tag, namespace: rec.namespace, bytes: rec.bytes });
         summary.expansion_records = summary.expansion_records.saturating_add(1);
     }
 
@@ -787,7 +786,7 @@ pub fn walk_test_receipts_from_state<'l, D: Driver>(
         match row.kept.last {
             TestLast::Passed { address } => {
                 // Only ever query `Slot::Pass` — NEVER `Slot::Failure`.
-                pass_keys.push(crate::test_cache::result_slot_key(address, TestSlot::Pass), alloc);
+                pass_keys.push(crate::test_cache::result_slot_key(address, TestSlot::Pass));
             }
             TestLast::Unsettled { .. } | TestLast::Failed | TestLast::NotKept(_) => {
                 skipped_non_pass = skipped_non_pass.saturating_add(1);
@@ -798,10 +797,10 @@ pub fn walk_test_receipts_from_state<'l, D: Driver>(
     dedup_sorted(&mut pass_keys);
 
     let mut collected = { Scratch::with_capacity(3usize.saturating_add(pass_keys.len()), alloc) };
-    collected.push(Walked { key: state_key.0, tag: state_rec.tag, namespace: state_rec.namespace, bytes: state_rec.bytes }, alloc);
-    collected.push(Walked { key: head_key.0, tag: head_rec.tag, namespace: head_rec.namespace, bytes: head_rec.bytes }, alloc);
+    collected.push(Walked { key: state_key.0, tag: state_rec.tag, namespace: state_rec.namespace, bytes: state_rec.bytes });
+    collected.push(Walked { key: head_key.0, tag: head_rec.tag, namespace: head_rec.namespace, bytes: head_rec.bytes });
     {
-        collected.push(Walked { key: postings_key.0, tag: postings_rec.tag, namespace: postings_rec.namespace, bytes: postings_rec.bytes }, alloc);
+        collected.push(Walked { key: postings_key.0, tag: postings_rec.tag, namespace: postings_rec.namespace, bytes: postings_rec.bytes });
     }
 
     let mut passes = 0u32;
@@ -820,7 +819,7 @@ pub fn walk_test_receipts_from_state<'l, D: Driver>(
         }
         match test_result::open(rec.bytes) {
             Ok(TestVerdict::Pass(passed)) if passed.kept.is_ok() => {
-                collected.push(Walked { key: pass_key.0, tag: rec.tag, namespace: rec.namespace, bytes: rec.bytes }, alloc);
+                collected.push(Walked { key: pass_key.0, tag: rec.tag, namespace: rec.namespace, bytes: rec.bytes });
                 passes = passes.saturating_add(1);
             }
             _ => {
@@ -1165,7 +1164,7 @@ pub(crate) mod folder {
         let candidates = {
             let mut candidates = super::Scratch::with_capacity(records.len(), alloc);
             for record in records {
-                candidates.push(Candidate { key: record.key, tag: record.tag, namespace: record.namespace, class: Class::Toolchain, bytes: record.bytes }, alloc);
+                candidates.push(Candidate { key: record.key, tag: record.tag, namespace: record.namespace, class: Class::Toolchain, bytes: record.bytes });
             }
             candidates
         };
@@ -1322,15 +1321,15 @@ mod tests {
     ) -> Scratch<'a, u8> {
         {
             let mut out = Scratch::with_capacity(super::SUITE_STATE_HEADER_LEN, alloc);
-            out.extend_from_slice(&super::SUITE_STATE_MAGIC, alloc);
-            out.extend_from_slice(&super::SUITE_STATE_VERSION.to_le_bytes(), alloc);
-            out.extend_from_slice(&[0x11; 32], alloc); // cert
-            out.extend_from_slice(&suite_cert, alloc);
-            out.extend_from_slice(&[0x22; 32], alloc); // tools_digest
-            out.extend_from_slice(&head_key.0.0, alloc);
-            out.extend_from_slice(&postings_key.0.0, alloc);
+            out.extend_from_slice(&super::SUITE_STATE_MAGIC);
+            out.extend_from_slice(&super::SUITE_STATE_VERSION.to_le_bytes());
+            out.extend_from_slice(&[0x11; 32]); // cert
+            out.extend_from_slice(&suite_cert);
+            out.extend_from_slice(&[0x22; 32]); // tools_digest
+            out.extend_from_slice(&head_key.0.0);
+            out.extend_from_slice(&postings_key.0.0);
             // 7 u32 counts (all zero)
-            out.extend_from_slice(&[0u8; 4 * 7], alloc);
+            out.extend_from_slice(&[0u8; 4 * 7]);
             out
         }
     }

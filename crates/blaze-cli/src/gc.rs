@@ -2597,9 +2597,9 @@ fn sweep_toolchain_packs_ctx(cx: &Cx, blaze_dir: &Dir<ReadWrite>, pinned: blaze_
     let keep = { let alloc = blaze_own::Alloc::of(frame);
         let mut keep = crate::guarded::Scratch::new(alloc);
         if !ignore_active {
-            keep.push(pinned.0, alloc);
+            keep.push(pinned.0);
             for krate in view.crates() {
-                keep.push(krate.pack, alloc);
+                keep.push(krate.pack);
             }
             keep.sort_unstable();
             crate::guarded::dedup_sorted(&mut keep);

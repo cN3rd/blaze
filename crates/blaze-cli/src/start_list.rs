@@ -470,16 +470,15 @@ impl<'a> Rows<'a> {
         }
         let at = (self.data.len(), self.named.len(), self.values.len());
         let alloc = self.groups.1;
-        self.data.extend_from_slice(data, alloc);
-        self.named.extend_from_slice(named, alloc);
-        self.values.extend_from_slice(values, alloc);
+        self.data.extend_from_slice(data);
+        self.named.extend_from_slice(named);
+        self.values.extend_from_slice(values);
         self.groups.0.push(Spans {
             data: span(at.0, self.data.len()),
             named: span(at.1, self.named.len()),
             values: span(at.2, self.values.len()),
             code: row,
-        },
-        alloc);
+        });
         self.rows += Rows::group_rows(data.len(), named.len(), values.len());
         Ok(())
     }
@@ -535,7 +534,7 @@ pub(crate) fn encode(certificate: &Certificate, head: StartHead, groups: &[Group
 
 fn encode_groups<'g>(certificate: &Certificate, head: StartHead, groups: impl Iterator<Item = Group<'g>> + Clone, buffer: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), CapError> {
     let mut out = |bytes: &[u8]| {
-        buffer.extend_from_slice(bytes, alloc);
+        buffer.extend_from_slice(bytes);
     };
     let mut count = 0usize;
     for group in groups.clone() {
@@ -567,7 +566,7 @@ fn encode_groups<'g>(certificate: &Certificate, head: StartHead, groups: impl It
 #[cfg(test)]
 pub(crate) fn encode_lines<L: Copy + Into<Line>>(certificate: &Certificate, head: StartHead, rows: &[L], buffer: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), CapError> {
     let mut out = |bytes: &[u8]| {
-        buffer.extend_from_slice(bytes, alloc);
+        buffer.extend_from_slice(bytes);
     };
     if rows.len() > MOST_ROWS {
         let past = rows[MOST_ROWS..].iter().find_map(|past| Into::<Line>::into(*past).symbol());

@@ -41,6 +41,7 @@
 //! so its unit's losing the body moves those reads. Which units reach a file is the plan's (each
 //! row's NAME): a `mod` that moves a reach moves the reached file's plan.
 
+use blaze_own::cap::VecCompat;
 use bstd::int::idx;
 use core::fmt;
 
@@ -431,7 +432,7 @@ fn walk_files(
         let mut reached = Scratch::new(alloc);
         let mut next: Scratch<'static, Name> = Scratch::new(alloc);
         let mut cut_next: Scratch<'static, Name> = Scratch::new(alloc);
-        next.push(root, alloc);
+        next.push(root);
         next.extend_from_iter(found.iter().map(|edge| edge.file), alloc);
         while let Some(name) = next.pop() {
             if !seen.insert(name) { continue; }
@@ -440,12 +441,12 @@ fn walk_files(
             if let Some(f) = file {
                 if f.own.cuts(test) {
                     if test_cut.is_some() && f.own.cuts_by_test(test) {
-                        cut_next.push(name, alloc);
+                        cut_next.push(name);
                     }
                     continue;
                 }
             }
-            reached.push(name, alloc);
+            reached.push(name);
             if let Ok(record) = &outlined[at].made {
                 for part in record.parts.iter() {
                     if !matches!(part.locate, Locate::File { edition } if !crate::data_include::is_data(edition)) {
@@ -454,10 +455,10 @@ fn walk_files(
                     let cut = part_cut(file, part);
                     if cut.cuts(test) {
                         if test_cut.is_some() && cut.cuts_by_test(test) {
-                            cut_next.push(part.name, alloc);
+                            cut_next.push(part.name);
                         }
                     } else {
-                        next.push(part.name, alloc);
+                        next.push(part.name);
                     }
                 }
             }
@@ -472,7 +473,7 @@ fn walk_files(
             if let Ok(record) = &outlined[at].made {
                 for part in record.parts.iter() {
                     if matches!(part.locate, Locate::File { edition } if !crate::data_include::is_data(edition)) {
-                        cut_next.push(part.name, alloc);
+                        cut_next.push(part.name);
                     }
                 }
             }
@@ -614,7 +615,7 @@ pub(crate) fn found_units(list: &CrateList<'_>, scoped: Option<&crate::engine_ch
     { let alloc = g;
         let mut units = Scratch::new(alloc);
         for at in (0..CrateGraph::len(list)).filter(|at| list.member(*at) && scoped.map_or(true, |s| s.allows(*at))) {
-            units.push((root_file(list, at), list.test(at), blaze_drive::key::crate_scope_name(&list.key(at))), alloc);
+            units.push((root_file(list, at), list.test(at), blaze_drive::key::crate_scope_name(&list.key(at))));
         }
         units.sort_unstable();
         dedup_sorted(&mut units);
@@ -645,7 +646,7 @@ pub(crate) fn found_edges(units: &[(Name, bool, Name)], places: &[(Name, blaze_e
                 }
                 let from = units.partition_point(|one| (one.0, one.1) < (place.unit, test));
                 for &(_, _, unit) in units.iter().skip(from).take_while(|one| (one.0, one.1) == (place.unit, test)) {
-                    edges.push(FoundEdge { unit, file: *file }, alloc);
+                    edges.push(FoundEdge { unit, file: *file });
                 }
             }
         }
@@ -757,7 +758,7 @@ impl<'r> LazyReach<'r> {
             let mut matched: Scratch<'static, (Name, u32)> = Scratch::new(alloc);
             for (rank_idx, &at) in self.member_at.iter().enumerate() {
                 if self.members.member(at).is_some_and(|kept| member_files(kept).any(|slot| slot == file)) {
-                    matched.push((file, u32::try_from(rank_idx).unwrap_or(u32::MAX)), alloc);
+                    matched.push((file, u32::try_from(rank_idx).unwrap_or(u32::MAX)));
                 }
             }
             let slice = self.matches[slot].get_or_init(|| matched);
@@ -806,9 +807,9 @@ impl Reach {
             for at in (0..CrateGraph::len(list)).filter(|at| list.member(*at) && scoped.map_or(true, |s| s.allows(*at))) {
                 let key = list.key(at);
                 let from = names.len();
-                names.extend_from_slice(CrateGraph::name(list, at).as_bytes(), alloc);
+                names.extend_from_slice(CrateGraph::name(list, at).as_bytes());
                 let name = (from, names.len());
-                units.push((at, Reacher { unit: blaze_drive::key::crate_scope_name(&key), root: root_file(list, at), view: views.view(at), test: list.test(at), test_atom: crate::engine_plan_cfg::test_atom(list, at), name }), alloc);
+                units.push((at, Reacher { unit: blaze_drive::key::crate_scope_name(&key), root: root_file(list, at), view: views.view(at), test: list.test(at), test_atom: crate::engine_plan_cfg::test_atom(list, at), name }));
             }
             units.sort_by_key(|(at, _)| (list.test(*at), *at));
             units
@@ -829,7 +830,7 @@ impl Reach {
     fn sorted_found(found: &[FoundEdge], g: blaze_own::Alloc<'static>) -> Scratch<'static, FoundEdge> {
         { let alloc = g;
             let mut kept: Scratch<'static, FoundEdge> = Scratch::with_capacity(found.len(), alloc);
-            kept.extend_from_slice(found, alloc);
+            kept.extend_from_slice(found);
             kept.sort_unstable();
             dedup_sorted(&mut kept);
             kept
@@ -867,7 +868,7 @@ impl Reach {
             let sorted = Self::sorted_found(found, g);
             let mut by_root: Scratch<'static, (Name, u8, u32)> = Scratch::with_capacity(ranked.len(), alloc);
             for (rank, (_, one)) in ranked.iter().enumerate() {
-                by_root.push((one.root, match one.test_atom { Tri::No => 0, Tri::Yes => 1, Tri::Unknown => 2 }, u32::try_from(rank).map_err(|_| Unoutlined { file: one.root, root: one.root })?), alloc);
+                by_root.push((one.root, match one.test_atom { Tri::No => 0, Tri::Yes => 1, Tri::Unknown => 2 }, u32::try_from(rank).map_err(|_| Unoutlined { file: one.root, root: one.root })?));
             }
             by_root.sort_unstable();
             let mut files: Scratch<'static, (Name, u32)> = Scratch::new(alloc);
@@ -932,7 +933,7 @@ impl Reach {
             for (at, one) in ranked.iter() {
                 let at_u32 = u32::try_from(*at).map_err(|_| ReachUnknown { unit: one.unit })?;
                 members.member(at_u32).filter(|kept| kept.unit.name == one.unit).ok_or(ReachUnknown { unit: one.unit })?;
-                member_at.push(at_u32, alloc);
+                member_at.push(at_u32);
             }
             let files = ReachFiles::Lazy(LazyReach::new(members, member_at, g));
             Ok(Self::of(&ranked, files, names, Self::sorted_found(found, g), Scratch::new(alloc), g))
@@ -972,9 +973,9 @@ impl Reach {
             for &(_, rank) in self.ranks(file) {
                 if visited.insert(rank) {
                     if let Some(reacher) = self.unit(rank) {
-                        out.push(reacher.root, alloc);
+                        out.push(reacher.root);
                         for edge in self.found_of(reacher.unit) {
-                            out.push(edge.file, alloc);
+                            out.push(edge.file);
                         }
                     }
                 }
@@ -1085,22 +1086,22 @@ pub(crate) fn task_rows<P: ViewPlan>(tasks: &[Task], outlined: &[Outlined<'_>], 
                 ranks.clear();
                 views.clear();
                 for rank in reach.body_ranks(file, cut) {
-                    ranks.push(rank, alloc);
-                    views.push(reach.unit(rank).ok_or(file)?.view, alloc);
+                    ranks.push(rank);
+                    views.push(reach.unit(rank).ok_or(file)?.view);
                 }
                 let rows = u32::try_from(ranks.len()).unwrap_or(u32::MAX);
                 if !reached {
-                    all.push(TaskRow { name: part.name, base: part.name, file, rank: NO_UNIT, at: 0, cut, rows: 1 }, alloc);
+                    all.push(TaskRow { name: part.name, base: part.name, file, rank: NO_UNIT, at: 0, cut, rows: 1 });
                 }
                 for (i, rank) in ranks.iter().enumerate() {
-                    all.push(TaskRow { name: at_view(part.name, P::view_of(&views, i)), base: part.name, file, rank: *rank, at: u32::try_from(i).unwrap_or(u32::MAX), cut, rows }, alloc);
+                    all.push(TaskRow { name: at_view(part.name, P::view_of(&views, i)), base: part.name, file, rank: *rank, at: u32::try_from(i).unwrap_or(u32::MAX), cut, rows });
                 }
             }
         }
         all.sort_unstable_by_key(|row| row.name);
         let mut rows = Scratch::with_capacity(tasks.len(), alloc);
         for task in tasks.iter() {
-            rows.push(*row_named(&all, task.planned.name).ok_or(task.planned.name)?, alloc);
+            rows.push(*row_named(&all, task.planned.name).ok_or(task.planned.name)?);
         }
         rows.sort_unstable_by_key(|row| row.name);
         dedup_sorted(&mut rows);
@@ -1646,7 +1647,7 @@ mod tests {
         let raw = encode(&checked, alloc).unwrap_or_else(|e| panic!("encode body facts: {e:?}"));
         let reopened = decode(&raw, alloc).unwrap_or_else(|e| panic!("decode body facts: {e:?}"));
         let mut found = { Scratch::new(alloc) };
-        checked_references(&reopened, |key| { found.push(key, alloc) });
+        checked_references(&reopened, |key| { found.push(key) });
         assert_eq!(found.as_slice(), &[ItemKey(2), ItemKey(3), ItemKey(4), ItemKey(5)]);
     }
 
@@ -1712,16 +1713,16 @@ mod tests {
             for i in 0u32..24 {
                 let path = std::format!("crate/src/m{i:02}.rs");
                 let slot = Name::file(path.as_bytes());
-                all_files.push(slot, alloc);
+                all_files.push(slot);
                 if i % 2 == 0 {
-                    h0.push(rec::Held { file: i, slot, path: b"crate/src/lib.rs", entries: ContentId([u8::try_from(i).unwrap_or_else(|e| panic!("test file fits u8: {e:?}")); 32]) }, alloc);
+                    h0.push(rec::Held { file: i, slot, path: b"crate/src/lib.rs", entries: ContentId([u8::try_from(i).unwrap_or_else(|e| panic!("test file fits u8: {e:?}")); 32]) });
                 }
-                h1.push(rec::Held { file: i, slot, path: b"crate/src/lib.rs", entries: ContentId([u8::try_from(i).unwrap_or_else(|e| panic!("test file fits u8: {e:?}")); 32]) }, alloc);
+                h1.push(rec::Held { file: i, slot, path: b"crate/src/lib.rs", entries: ContentId([u8::try_from(i).unwrap_or_else(|e| panic!("test file fits u8: {e:?}")); 32]) });
             }
             let extra = Name::file(b"crate/src/only_u0_not_held.rs");
-            all_files.push(extra, alloc);
+            all_files.push(extra);
             let mut nh0 = Scratch::new(alloc);
-            nh0.push(extra, alloc);
+            nh0.push(extra);
             let mut writer = rec::Writer::new(&rec::Header { graph_out: ContentId([9; 32]), tool: blaze_drive::Tool(ContentId([8; 32])), made_at: 0 }, g);
             writer.member(&rec::Member {
                 at: 0,
@@ -1739,7 +1740,7 @@ mod tests {
             let view = rec::View::open(&bytes, g).unwrap_or_else(|e| panic!("open members: {e:?}"));
             let rc = blaze_own::Rc::new_in(view, g);
             let mut member_at = Scratch::with_capacity(2, alloc);
-            member_at.extend_from_slice(&[0, 1], alloc);
+            member_at.extend_from_slice(&[0, 1]);
             let lazy = LazyReach::new(rc, member_at, g);
             let flat = lazy.build_flat();
             // First query does NOT materialize `flat`.
@@ -1990,9 +1991,9 @@ mod tests {
         };
         let reach = { let alloc = g;
             let mut files: Scratch<'static, (Name, u32)> = Scratch::new(alloc);
-            files.push((swarm_root, 0), alloc);
-            files.push((swarm_ui, 0), alloc);
-            files.push((docs_root, 1), alloc);
+            files.push((swarm_root, 0));
+            files.push((swarm_ui, 0));
+            files.push((docs_root, 1));
             Reach::of(
                 &[(0, swarm_reacher), (1, docs_reacher)],
                 ReachFiles::flat(files, g),

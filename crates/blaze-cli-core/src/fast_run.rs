@@ -459,7 +459,7 @@ impl<'a> StageBProgram<'a> {
                         // Later references use indices, so only the first takes the name.
                         let Some((key, bytes)) = declared.get_mut(decl) else { return Ok(None) };
                         let name = core::mem::replace(bytes, blaze_own::Vec::new_in(shared));
-                        work.push((*key, name), alloc);
+                        work.push((*key, name));
                         indices.insert(symbol.0, index);
                         index
                     }
@@ -467,7 +467,7 @@ impl<'a> StageBProgram<'a> {
                 reference.place = u32::try_from(index)
                     .map_err(|_| FastRunError::FunctionIndexOverflow)?;
             }
-            { program.functions.push(body.func, alloc); }
+            { program.functions.push(body.func); }
         }
         facts.stage_b_air_complete = program.closed();
         Ok(facts.stage_b_air_complete.then_some(program))
@@ -803,7 +803,7 @@ pub fn patch_dirty_code_records<'a>(
     // Reject duplicate symbols BEFORE filtering unchanged records so duplicates cannot hide.
     let mut seen_symbols = { Scratch::with_capacity(records.len(), alloc) };
     for &(symbol, _) in records {
-        seen_symbols.push(symbol, alloc);
+        seen_symbols.push(symbol);
     }
     seen_symbols.sort_unstable();
     if let Some(dup) = seen_symbols.windows(2).find(|w| w[0] == w[1]) {
@@ -835,7 +835,7 @@ pub fn patch_dirty_code_records<'a>(
                 },
             });
         }
-        { edits.push(PatchEdit { symbol, record, abi_hash }, alloc); }
+        { edits.push(PatchEdit { symbol, record, abi_hash }); }
     }
 
     // Always validate baseline image length and Mach-O/ELF UUID even when `edits` is empty.

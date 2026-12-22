@@ -683,7 +683,7 @@ fn fixture(frame: &'static Frame, a: Alloc<'static>, text: &str) -> Fixture {
             Err(err) => panic!("the origins of expansion {call:x}: {err:?}"),
         };
         { let alloc = a;
-            made.push((*call, frame.alloc_str(m.text), origins), alloc);
+            made.push((*call, frame.alloc_str(m.text), origins));
         }
     }
     let expansions: &'static [Made] = frame.alloc_slice_copy(made.as_slice());
@@ -755,10 +755,10 @@ fn casts_to_inferred_targets_check_over_records() {
     for row in ROWS {
         let mut text = Covariant::new(CapString::new(), a);
         { let alloc = a;
-            text.push_str(row.head, alloc);
-            text.push_str(row.impls, alloc);
-            text.push_str(row.items, alloc);
-            text.push_str(MAIN, alloc);
+            text.push_str(row.head);
+            text.push_str(row.impls);
+            text.push_str(row.items);
+            text.push_str(MAIN);
         }
         let f = fixture(frame, a, text.as_str());
         let main = fn_named(reader(frame, a, &f).records, "main");
