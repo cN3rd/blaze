@@ -1017,7 +1017,6 @@ fn role_of(origin: Origin, name: &str, source: &LockSource<'_>) -> Role {
         (Origin::Library, "std", _) => Role::Std,
         (Origin::Library, "proc_macro", _) => Role::ProcMacro,
         (Origin::Library, _, _) => Role::Library,
-        (Origin::Workspace, "blaze-std", _) => Role::Bstd,
         (Origin::Workspace, _, LockSource::Registry { .. }) => Role::Registry,
         (Origin::Workspace, _, LockSource::Path | LockSource::Git { .. }) => Role::Blaze,
     }
@@ -1172,7 +1171,7 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
     let answers = AnswerDocs::load(req.tree, alloc)?;
     let mut http = CrateHttpClient::new();
     let mut library = load_side(Origin::Library, &req.tree.join("library"), frame_ref, alloc)?;
-    let mut workspace = load_side(Origin::Workspace, req.tree, frame_ref, alloc)?;
+    let workspace = load_side(Origin::Workspace, req.tree, frame_ref, alloc)?;
 
     let mut facts: BTreeMap<CrateKey, CrateFacts> = BTreeMap::new();
     let mut cut: Vec<(String, Vec<CutUnit>)> = Vec::new();
@@ -1191,13 +1190,11 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
         target_cfgs.push(atoms);
         let target: &TargetDesc<'_> = frame_ref.alloc(desc);
         let lib_graph = resolve_graph(&mut library, "sysroot", SYSROOT_FEATURES, target, req, &mut http, frame_ref, alloc)?;
-        let ws_graph = resolve_graph(&mut workspace, "blaze-std", &[], target, req, &mut http, frame_ref, alloc)?;
-        let units = cut_target(&[(Origin::Library, &lib_graph, &library), (Origin::Workspace, &ws_graph, &workspace)], &mut facts)?;
+        let units = cut_target(&[(Origin::Library, &lib_graph, &library)], &mut facts)?;
         cut.push((triple.to_owned(), units));
     }
 
-    // Deduplicate vendored registry crates in `library/` against identical SHA-256 registry packs
-    // from `workspace`, matching `toolchain_cut.rs` bit-for-bit.
+    // Registry source packs in library/ retain their pinned identities.
     let mut ws_registry_by_pin: BTreeMap<(String, String, String), &[u8]> = BTreeMap::new();
     for (&ws_id, &pack) in &workspace.packs {
         let p = workspace.lock.package(ws_id);

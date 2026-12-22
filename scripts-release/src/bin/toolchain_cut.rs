@@ -13,12 +13,9 @@
 //!
 //! - Resolves, per target, the sysroot's units with blaze-unit-graph: `sysroot` (its default
 //!   features and `SYSROOT_FEATURES`, as rustc's own build of std asks them) on
-//!   `library/Cargo.lock`, and `blaze-std` (its default features) on the tree's
-//!   `Cargo.lock`. A target's cfgs are those rustc printed for it, as `harness/answers.py`
+//!   `library/Cargo.lock`. A target's cfgs are those rustc printed for it, as `harness/answers.py`
 //!   recorded them in `pins/answers/rustc.json` (no compiler is asked).
-//! - Packs: one of `library/` (kind 3), one of the blaze crates beneath bstd (kind 3, each
-//!   crate's folder under its path in the tree), and one per registry crate beneath bstd, made
-//!   from the `.crate` the lock pins exactly as `Fetch` makes it (kind 1).
+//! - Packs library/ crates (kind 3) and their registry dependencies (kind 1).
 //! - Writes the manifest and every pack to the shelf (each file by its BLAKE3, written to a
 //!   temporary name and renamed; a file already there is read and its digest compared), and
 //!   with `write_pin` the id to `crates/blaze-toolchain/PINNED`.
@@ -994,7 +991,6 @@ fn role_of(origin: Origin, name: &str, source: &LockSource<'_>) -> Role {
             "proc_macro" => Role::ProcMacro,
             _ => Role::Library,
         },
-        Origin::Workspace if name == "blaze-std" => Role::Bstd,
         Origin::Workspace => match source {
             LockSource::Registry { .. } => Role::Registry,
             LockSource::Path => Role::Blaze,
@@ -1173,7 +1169,7 @@ fn main() {
         cache_downloads: !args.check,
     };
     let mut library = side(Origin::Library, &under(&tree, "library"), alloc);
-    let mut workspace = side(Origin::Workspace, &tree, alloc);
+    let workspace = side(Origin::Workspace, &tree, alloc);
 
     // Per target: the two graphs, cut into one list of units.
     let mut facts = BTreeMap::new();
@@ -1189,8 +1185,7 @@ fn main() {
         target_cfgs.push(atoms);
         let target: &'static TargetDesc<'static> = Box::leak(Box::new(desc));
         let lib_graph = resolve(&mut library, "sysroot", SYSROOT_FEATURES, target, &source, alloc);
-        let ws_graph = resolve(&mut workspace, "blaze-std", &[], target, &source, alloc);
-        let units = cut_target(&[(Origin::Library, &lib_graph, &library), (Origin::Workspace, &ws_graph, &workspace)], &mut facts);
+        let units = cut_target(&[(Origin::Library, &lib_graph, &library)], &mut facts);
         cut.push((triple.to_string(), units));
     }
     let resolved = started.elapsed();
