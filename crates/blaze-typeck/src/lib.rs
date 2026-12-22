@@ -161,7 +161,6 @@ pub use rules::drop_with;
 pub use rules::pure_inline;
 #[cfg(feature = "machine-check")]
 pub use rules::machine_check;
-pub use rules::pattern_domain;
 pub use rules::pod_check;
 pub use rules::verified_by;
 pub use rules::async_fn::{EXTERNAL_WITNESS_GAP, INTERIOR_GAP};

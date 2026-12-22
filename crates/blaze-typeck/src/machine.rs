@@ -1955,7 +1955,14 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             },
             self.alloc,
         );
-        let fits = |offset| crate::pattern_domain::target_layouts(self.target_ptr_bits).iter().all(|layout| {
+        const SMALL: blaze_ty::TargetLayout = blaze_ty::TargetLayout::new(blaze_ty::PtrBytes::B4);
+        const LARGE: blaze_ty::TargetLayout = blaze_ty::TargetLayout::new(blaze_ty::PtrBytes::B8);
+        let layouts: &[blaze_ty::TargetLayout] = match self.target_ptr_bits {
+            Some(blaze_air::checked_arith::TargetPtrBits::Bits32) => &[SMALL],
+            Some(blaze_air::checked_arith::TargetPtrBits::Bits64) => &[LARGE],
+            None => &[SMALL, LARGE],
+        };
+        let fits = |offset| layouts.iter().all(|layout| {
             layout.domain_fits_uint(offset, offset, blaze_ty::UintTy::Usize)
         });
         let mut root = count;

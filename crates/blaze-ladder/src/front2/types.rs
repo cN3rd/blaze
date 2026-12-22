@@ -1004,133 +1004,6 @@ fn int_literal(text: &str, r: Range) -> Result<Option<(u128, &str)>, Why> {
     Ok(has_digit.then_some((value, "")))
 }
 
-/// ZIR stores only the predicate range. An alias therefore needs `self` or
-/// an explicit closure binder. Never infer a declaration from an operand.
-fn refinement_interval(
-    text: &str, parameter: Option<&str>, r: Range,
-    base: blaze_ty::pat_ty::IdxIntTy, target: Option<blaze_ty::TargetLayout>,
-) -> Result<std::string::String, Why> {
-    use blaze_ty::pat_ty::IdxIntTy;
-    use parser::{Edition, LexedStr, SyntaxKind};
-    // Without a target, discard only halves empty on *both* supported layouts.
-    // PatternDomainCheck still checks that the clipped results agree.
-    let envelope = target.unwrap_or(blaze_ty::TargetLayout::new(blaze_ty::PtrBytes::B8));
-    let (min, max) = match base {
-        IdxIntTy::Int(i) => {
-            let (lo, hi) = envelope.int_ty_bounds(i);
-            (lo, hi.unsigned_abs())
-        }
-        IdxIntTy::Uint(u) => (0, envelope.uint_ty_max(u)),
-    };
-    let invalid = || program(format!("unsupported integer refinement predicate `{text}`"), r);
-    let (declared, body) = if let Some(rest) = text.trim().strip_prefix('|') {
-        let (name, body) = rest.split_once('|').ok_or_else(invalid)?;
-        (Some(name.trim()), body.trim())
-    } else {
-        (parameter, text.trim())
-    };
-    let binder = if let Some(name) = declared {
-        // The lexer rejects strict Rust keywords. Only these Blaze keywords
-        // are reserved here among tokens the lexer treats as identifiers.
-        if matches!(name, "is" | "using" | "comptime") || name.starts_with("r#")
-            || !matches!(LexedStr::single_token(Edition::LATEST, name), Some((SyntaxKind::IDENT, None)))
-        {
-            return Err(invalid());
-        }
-        name
-    } else {
-        "self"
-    };
-    let mut lo = None;
-    let mut hi = None;
-    for clause in body.split("&&") {
-        let (left, op, right) = [">=", "<=", "==", "!=", ">", "<"].into_iter()
-            .find_map(|op| clause.split_once(op).map(|(a, b)| (a.trim(), op, b.trim())))
-            .ok_or_else(invalid)?;
-        let (literal, reversed) = if left == binder {
-            (right, false)
-        } else if right == binder {
-            (left, true)
-        } else {
-            return Err(invalid());
-        };
-        let negative = literal.strip_prefix('-');
-        let Some((n, "")) = int_literal(negative.unwrap_or(literal).trim(), r)? else { return Err(invalid()) };
-        let neg = negative.is_some() && n != 0;
-        let at_min = if neg { n >= min.unsigned_abs() } else { min == 0 && n == 0 };
-        let at_max = !neg && n >= max;
-        let value = if neg { format!("-{n}") } else { format!("{n}") };
-        let successor = || {
-            if at_max {
-                Err(invalid())
-            } else if neg {
-                Ok(format!("-{}", n - 1))
-            } else {
-                n.checked_add(1).map(|m| format!("{m}")).ok_or_else(invalid)
-            }
-        };
-        match (op, reversed) {
-            (">=", false) | ("<=", true) if lo.is_none() => lo = Some(value),
-            (">", false) | ("<", true) if lo.is_none() => lo = Some(successor()?),
-            ("<=", false) | (">=", true) if hi.is_none() => hi = Some(format!("={value}")),
-            ("<", false) | (">", true) if hi.is_none() && !at_min => hi = Some(value),
-            ("==", _) if clause == body => return Ok(value),
-            ("!=", _) if clause == body && at_max => return Ok(format!("..{value}")),
-            ("!=", _) if clause == body && at_min => return Ok(format!("{}..", successor()?)),
-            ("!=", _) if clause == body => return Ok(format!("..{value} | {}..", successor()?)),
-            (operator, _) => return Err(program(format!("unsupported `{operator}` constraint in `{text}`"), r)),
-        }
-    }
-    Ok(format!("{}..{}", lo.unwrap_or_default(), hi.unwrap_or_default()))
-}
-
-fn refinement_alias<'n>(
-    tys: &mut PortableTys<'_>, names: impl NamesSource<'n>, module: LibKey,
-    base: PTy, v: &ZirBodyView<'_>, parameter: Option<&str>, at: BodyRange,
-) -> Result<PTy, Why> {
-    use blaze_ty::pat_ty::IdxIntTy;
-    use tc::pattern_domain::{BuiltinDomainKind, PatternDomainCheck, RefinedDomainTy};
-    let text = v.text_at(at)?;
-    let r = v.site(at)?;
-    let node = tys.view().node(base).map_err(|_| table_full())?;
-    let unsupported = || program(format!("unsupported refinement base {node:?}"), r);
-    let base = if let PNode::Int(i) = node {
-        match i {
-            tc::IntTy::I8 => IdxIntTy::I8,
-            tc::IntTy::I16 => IdxIntTy::I16,
-            tc::IntTy::I32 => IdxIntTy::I32,
-            tc::IntTy::I64 => IdxIntTy::I64,
-            tc::IntTy::I128 => IdxIntTy::I128,
-            tc::IntTy::Isize => IdxIntTy::ISIZE,
-            tc::IntTy::Bits(_) => return Err(unsupported()),
-        }
-    } else if let PNode::Uint(u) = node {
-        match u {
-            tc::UintTy::U8 => IdxIntTy::U8,
-            tc::UintTy::U16 => IdxIntTy::U16,
-            tc::UintTy::U32 => IdxIntTy::U32,
-            tc::UintTy::U64 => IdxIntTy::U64,
-            tc::UintTy::U128 => IdxIntTy::U128,
-            tc::UintTy::Usize => IdxIntTy::USIZE,
-            tc::UintTy::Bits(_) => return Err(unsupported()),
-        }
-    } else {
-        return Err(unsupported());
-    };
-    let krate = names.crate_of(module).ok_or(Why::Unsupported("missing refinement crate", r))?;
-    let syntax = names.edition_of(krate).ok_or(Why::Unsupported("missing refinement edition", r))?;
-    let edition = edition::PackageEdition {
-        syntax: super::const_words::parser_edition(syntax),
-    };
-    let target = super::optional_target_layout(names, module).map_err(|why| Why::Unsupported(why, r))?;
-    let pattern = refinement_interval(text, parameter, r, base, target)?;
-    let predicate = RefinedDomainTy::new(BuiltinDomainKind::IntInterval, &pattern);
-    let alias = PatternDomainCheck::check_refinement_alias_predicate(
-        base, predicate, target.map(super::target_ptr_bits), edition,
-    ).map_err(|why| program(format!("invalid refinement `{text}`: {why:?}"), r))?;
-    alias.lower(tys).map_err(|why| program(format!("cannot lower refinement `{text}`: {why:?}"), r))
-}
-
 fn union_literal(
     tys: &mut PortableTys<'_>, v: &ZirBodyView<'_>, literal: lf::UnionLiteral, bits: u32,
 ) -> Result<PTy, tc::zir::Refused> {
@@ -1356,7 +1229,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     }
     /// The portable type of `t`, by a work list (no recursion).
     pub fn ty(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>, t: lf::TypeId) -> Result<PTy, Why> {
-        self.walk_ty(tys, env, v, t, None, None)
+        self.walk_ty(tys, env, v, t, None)
     }
 
     /// [`Builder::ty`], with the type's region slots pushed into `sink` in the same walk
@@ -1365,12 +1238,12 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     /// refusal ([`RegionSink::refused`]), never the type's: the erased type is made as by
     /// [`Builder::ty`]. A program error of the lifetimes themselves (E0106) is the type's.
     pub fn ty_regions(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>, t: lf::TypeId, sink: &mut RegionSink<'_>) -> Result<PTy, Why> {
-        self.walk_ty(tys, env, v, t, None, Some(sink))
+        self.walk_ty(tys, env, v, t, Some(sink))
     }
 
     pub(super) fn walk_ty(
         &self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>, root: lf::TypeId,
-        parameter: Option<&str>, mut sink: Option<&mut RegionSink<'_>>,
+        mut sink: Option<&mut RegionSink<'_>>,
     ) -> Result<PTy, Why> {
         #[derive(Clone, Copy)]
         enum S {
@@ -1410,9 +1283,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                             return self.macro_ty(tys, env, v, t, r, regions);
                         }
                         let mut inputs = RegionInputs::Plain;
-                        // A parameter names its complete type, never a nested refinement.
-                        let binder = if t == root { parameter } else { None };
-                        let made = self.make(tys, env, v, (t, binder), children, &mut inputs)?;
+                        let made = self.make(tys, env, v, t, children, &mut inputs)?;
                         if let Some(s) = regions {
                             self.regions_made(tys, env, v, t, made, children, &inputs, s)?;
                         }
@@ -2092,7 +1963,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     /// Make `t` from its children, retaining provenance for [`Builder::regions_made`].
     fn make(
         &self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>,
-        (t, parameter): (lf::TypeId, Option<&str>), kids: &[PTy], inputs: &mut RegionInputs,
+        t: lf::TypeId, kids: &[PTy], inputs: &mut RegionInputs,
     ) -> Result<PTy, Why> {
         let r = place(v, v.type_range(t))?;
         let child = || kids.first().copied().ok_or(Why::Unsupported("a missing type child", r));
@@ -2358,10 +2229,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             // `for<'a> fn(&'a T)`: the binder's lifetimes are erased ([`super::preds::lifetimes_only`],
             // checked where `children` lists the inner type), so the type is its inner type.
             lf::TypeRef::For { .. } | lf::TypeRef::InRegion { .. } => Ok(child()?),
-            lf::TypeRef::Refined { pred, .. } => {
-                let at = v.refinement_pred(pred)?.pred;
-                refinement_alias(tys, self.resolver.names, env.module, child()?, v, parameter, at)
-            }
+            lf::TypeRef::Refined { .. } => Err(Why::Unsupported("refinement aliases require a retired edition", r)),
             lf::TypeRef::Impl(_) => match env.anon.iter().find(|(at, _)| *at == t) {
                 Some(&(_, ty)) => Ok(ty),
                 // Neither in a fn's parameter types nor in its return type nor in a type
@@ -8430,52 +8298,6 @@ mod const_tests {
         SelfTy, Why, literal_value, tc,
     };
     use blaze_ids::ContentId;
-
-    #[test]
-    fn integer_alias_omits_empty_halves_at_domain_edges() {
-        use blaze_ty::pat_ty::IdxIntTy;
-        let r = Range::new(0, 1);
-        let target = Some(blaze_ty::TargetLayout::new(blaze_ty::PtrBytes::B4));
-        for (base, text, expected) in [
-            (IdxIntTy::U8, "self != 0", "1.."),
-            (IdxIntTy::U8, "255 != self", "..255"),
-            (IdxIntTy::I8, "self != -128", "-127.."),
-            (IdxIntTy::USIZE, "self != 4294967295", "..4294967295"),
-        ] {
-            assert_eq!(crate::must_ok(super::refinement_interval(text, None, r, base, target), text), expected);
-        }
-        for text in ["self > 255", "255 < self", "self < 0", "0 > self"] {
-            assert!(super::refinement_interval(text, None, r, IdxIntTy::U8, target).is_err(), "{text}");
-        }
-        let text = "self > 340282366920938463463374607431768211455";
-        assert!(super::refinement_interval(text, None, r, IdxIntTy::U128, target).is_err());
-    }
-
-    #[test]
-    fn integer_alias_comparisons_keep_the_binder_and_direction() {
-        use blaze_ty::pat_ty::IdxIntTy;
-        let r = Range::new(0, 1);
-        let interval = |text: &str| super::refinement_interval(text, None, r, IdxIntTy::I32, None);
-        for (text, expected) in [
-            ("self > 0", "1.."), ("|p| 1 <= p", "1.."), ("|p| p >= 1", "1.."),
-            ("|p| p >= 1 && p <= 65535", "1..=65535"), ("|p| p < 1024", "..1024"),
-            ("|p| p != 0", "..0 | 1.."), ("|p| p > -2", "-1.."),
-        ] {
-            assert_eq!(crate::must_ok(interval(text), text), expected);
-        }
-        for text in ["p > 0", "|p| x > 0", "|p| p >= 1 && q < 10", "|p| p >= 1 || p < 10", "|p| p > n"] {
-            assert!(interval(text).is_err(), "{text}");
-        }
-        for name in ["cfg", "union", "default", "raw", "auto", "out", "inv"] {
-            let predicate = std::format!("|{name}| {name} > 0");
-            assert_eq!(crate::must_ok(interval(&predicate), &predicate), "1..");
-        }
-        for keyword in ["true", "false", "const", "let", "mut", "ref", "in", "using", "comptime", "as", "is",
-            "where", "if", "else", "match", "fn", "type", "struct", "enum"] {
-            let predicate = std::format!("|{keyword}| {keyword} == 1");
-            assert!(interval(&predicate).is_err(), "{predicate}");
-        }
-    }
 
     #[derive(Clone, Copy)]
     struct CfgOnlySource<'n> {

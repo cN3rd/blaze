@@ -4422,10 +4422,10 @@ fn type_param_marks(
 #[expect(clippy::too_many_arguments, reason = "one signature type: its builder, text, misses and region sink")]
 fn ty_or_miss<'n, S: NamesSource<'n>>(
     b: &Builder<'_, Maps, S>, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>,
-    t: lf::TypeId, parameter: Option<&str>, text: &str, misses: &mut OwnedVec<'static, TypeMiss>, sink: &mut RegionSink<'_>,
+    t: lf::TypeId, text: &str, misses: &mut OwnedVec<'static, TypeMiss>, sink: &mut RegionSink<'_>,
 ) -> Result<PTy, Why> {
     let mark = sink.mark();
-    match b.walk_ty(tys, env, v, t, parameter, Some(sink)) {
+    match b.walk_ty(tys, env, v, t, Some(sink)) {
         Err(Why::Resolve(crate::resolve::ResolveError::Path(e), r)) => match TypeMiss::of(b.resolver.names, text, e, r, tys.alloc()) {
             Some(miss) => {
                 misses.push_in(miss);
@@ -9554,15 +9554,7 @@ impl<'n> Store<'n> {
             let mut ty = match (prm.self_kind, self_ty) {
                 (lf::SelfKind::No | lf::SelfKind::Typed, _) => {
                     let t = prm.ty.ok_or(Why::Unsupported("a parameter with no type", r))?;
-                    let parameter = if matches!(v.ty(t)?, lf::TypeRef::Refined { .. })
-                        && let Some(pat) = prm.pat
-                        && let lf::Pat::Bind { name, ann: lf::BindAnn { by_ref: None, .. }, sub: None, .. } = v.pat(pat)?
-                    {
-                        Some(v.name_text(name)?)
-                    } else {
-                        None
-                    };
-                    ty_or_miss(&b, &mut self.tys, &env, v, t, parameter, text, &mut misses, &mut sink)?
+                    ty_or_miss(&b, &mut self.tys, &env, v, t, text, &mut misses, &mut sink)?
                 }
                 (lf::SelfKind::Value, Some(s)) => {
                     push_self_slots(&mut sink, &env, None, self_given, self_binders, alloc);
@@ -9851,7 +9843,7 @@ impl<'n> Store<'n> {
         let written = match ret {
             // An expanded return type's ranges are in its expansion's text, not the fn's: a
             // miss there stays the refusal it was.
-            Some(t) if expanded.is_none() => ty_or_miss(&rb, &mut self.tys, &ret_env, &rv, t, None, text, &mut misses, &mut sink)?,
+            Some(t) if expanded.is_none() => ty_or_miss(&rb, &mut self.tys, &ret_env, &rv, t, text, &mut misses, &mut sink)?,
             Some(t) => rb.ty_regions(&mut self.tys, &ret_env, &rv, t, &mut sink)?,
             None => {
                 sink.push(&[], 0);
