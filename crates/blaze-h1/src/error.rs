@@ -89,7 +89,9 @@ pub enum Why {
 
     /// A wire length or offset does not fit its destination type.
     Size(core::num::TryFromIntError),
-    /// A buffer could not be had.
+    /// A buffer could not grow by `bytes` more bytes.
+    Reserve { bytes: usize },
+    /// A caller's arena output buffer could not grow (until its callers hold std vectors).
     Alloc(AllocFailure),
 }
 
@@ -137,6 +139,7 @@ impl fmt::Display for Error {
             Why::RedirectScheme => f.write_str("a redirect to another scheme"),
             Why::RedirectOrigin => f.write_str("a redirect to another origin"),
             Why::Size(error) => write!(f, "HTTP message size or offset: {error}"),
+            Why::Reserve { bytes } => write!(f, "could not reserve {bytes} more bytes"),
             Why::Alloc(failure) => write!(f, "{failure}"),
         }
     }

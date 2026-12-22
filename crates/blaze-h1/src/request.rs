@@ -136,8 +136,8 @@ pub fn write_request<O: Out + ?Sized>(request: &Request<'_>, out: &mut O) -> Res
     if u32::try_from(len).map_or(true, |n| n > most) {
         return Err(fail(Why::HeadOver { most }));
     }
-    out.try_reserve_more(len).map_err(|e| fail(Why::Alloc(e)))?;
-    let mut put = |bytes: &[u8]| out.try_put(bytes).map_err(|e| fail(Why::Alloc(e)));
+    out.try_reserve_more(len).map_err(fail)?;
+    let mut put = |bytes: &[u8]| out.try_put(bytes).map_err(fail);
     put(request.method.as_bytes())?;
     put(b" ")?;
     put(t)?;
@@ -196,7 +196,7 @@ fn decimal(mut value: u64, buf: &mut [u8; 20]) -> &[u8] {
 
 #[test]
 fn invalid_request_uri_is_refused_before_output() {
-    let mut out = blaze_own::Vec::new_in(blaze_own::testing::heap().alloc());
+    let mut out = alloc::vec::Vec::new();
     let request = Request {
         method: "GET",
         target: "/",

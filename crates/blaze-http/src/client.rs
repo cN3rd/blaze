@@ -64,8 +64,8 @@ use crate::{
 /// and once decoded, [`Kind::TooBig`]).
 pub(crate) const ANSWER: Limits = Limits { most_head: 64 << 10, most_headers: 100, most_body: u64::MAX, ..Limits::SHIPPED };
 
-/// An answer read by blaze-h1, its buffers in the client's allocator.
-type Answer<'a> = blaze_h1::Response<SharedAlloc<'a>>;
+/// An answer read by blaze-h1.
+type Answer = blaze_h1::Response;
 
 /// How many redirects one request follows.
 pub const REDIRECTS: usize = 10;
@@ -640,7 +640,7 @@ struct Conn<'a> {
     plain: Scratch<'a, u8>,
     /// Whether the peer closed it (or said it is done sending).
     eof: bool,
-    work: Work<'a>,
+    work: Work,
     /// Whether the exchange on it now is not its first.
     reused: bool,
     /// Whether any byte of the answer to the exchange on it now came.
@@ -648,25 +648,25 @@ struct Conn<'a> {
 }
 
 /// What a connection is doing.
-enum Work<'a> {
+enum Work {
     /// In the pool.
     Idle,
     /// Asked by `request`, waiting for its answer's head, read into `answer`.
-    Head { request: RequestId, answer: Answer<'a> },
+    Head { request: RequestId, answer: Answer },
     /// Reading `request`'s answer's body.
-    Body { request: RequestId, answer: Answer<'a> },
+    Body { request: RequestId, answer: Answer },
     /// Reading a redirect's body to its end, for no one, to be kept if it can be; at most
     /// `left` bytes more, by `until`.
-    Draining { answer: Answer<'a>, left: u64, until: Duration },
+    Draining { answer: Answer, left: u64, until: Duration },
 }
 
 impl Out for Scratch<'_, u8> {
-    fn try_reserve_more(&mut self, more: usize) -> Result<(), AllocFailure> {
-        self.try_reserve(more)
+    fn try_reserve_more(&mut self, more: usize) -> Result<(), blaze_h1::Why> {
+        self.try_reserve(more).map_err(blaze_h1::Why::Alloc)
     }
 
-    fn try_put(&mut self, bytes: &[u8]) -> Result<(), AllocFailure> {
-        self.try_extend_from_slice(bytes)
+    fn try_put(&mut self, bytes: &[u8]) -> Result<(), blaze_h1::Why> {
+        self.try_extend_from_slice(bytes).map_err(blaze_h1::Why::Alloc)
     }
 }
 
@@ -674,16 +674,16 @@ impl Out for Scratch<'_, u8> {
 struct Dropped(u64);
 
 impl Out for Dropped {
-    fn try_reserve_more(&mut self, _more: usize) -> Result<(), AllocFailure> {
+    fn try_reserve_more(&mut self, _more: usize) -> Result<(), blaze_h1::Why> {
         Ok(())
     }
 
-    fn try_put(&mut self, bytes: &[u8]) -> Result<(), AllocFailure> {
+    fn try_put(&mut self, bytes: &[u8]) -> Result<(), blaze_h1::Why> {
         let overflow = AllocFailure::CapacityOverflow {
             what: "redirect body", len: usize::try_from(self.0).unwrap_or(usize::MAX), additional: bytes.len(),
         };
-        let Ok(count) = u64::try_from(bytes.len()) else { return Err(overflow) };
-        self.0 = self.0.checked_add(count).ok_or(overflow)?;
+        let Ok(count) = u64::try_from(bytes.len()) else { return Err(blaze_h1::Why::Alloc(overflow)) };
+        self.0 = self.0.checked_add(count).ok_or(blaze_h1::Why::Alloc(overflow))?;
         Ok(())
     }
 }
@@ -1230,7 +1230,8 @@ impl<'a> Client<'a> {
             exchange.deadline = Some(deadline);
         }
         let Some(it) = self.conns.get_mut(&conn) else { return };
-        let answer = Answer::new_in(ANSWER, method == Method::Head, alloc);
+        let h1_method = if method == Method::Head { blaze_h1::Method::Head } else { blaze_h1::Method::Other };
+        let answer = Answer::new(blaze_h1::ResponseOpts { limits: ANSWER, method: h1_method });
         it.work = Work::Head { request: id, answer };
         it.reused = reused;
         it.got = false;
@@ -1473,7 +1474,7 @@ impl<'a> Client<'a> {
 
     /// `head` answered `request` on `conn`: a redirect starts its next exchange, leaving
     /// `conn` to read the redirect's body; the final answer is told to the asker.
-    fn answer(&mut self, conn: ConnId, request: RequestId, answer: Answer<'a>) {
+    fn answer(&mut self, conn: ConnId, request: RequestId, answer: Answer) {
         let alloc = self.config.alloc;
         let status = answer.status();
         // Visible ASCII is UTF-8.

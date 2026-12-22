@@ -9,7 +9,7 @@
 
 use core::fmt;
 
-use blaze_own::{Alloc, Vec, format_in};
+use alloc::{format, vec::Vec};
 use blaze_sim::{Broken, Config, NoPlant, Planted, Point, Tape, check, controls};
 
 use crate::{
@@ -19,16 +19,11 @@ use crate::{
 
 const LIMITS: Limits = Limits { most_head: 16 << 10, most_headers: 64, most_body: 1 << 24, most_chunk_line: 4096 };
 
-type Bytes = Vec<u8, Alloc<'static>>;
-
-/// The test's allocator (D102): the process heap's handle, never `Global`.
-fn heap() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
+type Bytes = Vec<u8>;
 
 /// A parser held to `limits` for an answer to `method`, in the test's heap.
-fn parser(limits: Limits, method: Method) -> Response<Alloc<'static>> {
-    Response::new(ResponseOpts { limits, method, alloc: heap() })
+fn parser(limits: Limits, method: Method) -> Response {
+    Response::new(ResponseOpts { limits, method })
 }
 
 /// The method of a request, HEAD or not.
@@ -50,7 +45,7 @@ fn parse_planted(
     plant: impl Planted<H1Plant>,
 ) -> Result<(u16, Bytes), Error> {
     let mut r = parser(limits, method(head));
-    let mut out = Vec::new_in(heap());
+    let mut out = Vec::new();
     let mut from = 0;
     for &cut in cuts.iter().chain(core::iter::once(&response.len())) {
         let cut = cut.clamp(from, response.len());
@@ -68,11 +63,11 @@ fn parse_planted(
 /// A chunked response of `body`, cut into chunks of the drawn sizes, with extensions and a
 /// trailer now and then.
 fn chunked(tape: &Tape, body: &[u8]) -> Bytes {
-    let mut out = Vec::from_slice_in(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nX-A: b\r\n\r\n", heap());
+    let mut out = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nX-A: b\r\n\r\n".to_vec();
     let mut rest = body;
     while !rest.is_empty() {
         let size = tape.int_in(1usize..=300, "chunk").min(rest.len());
-        out.extend_from_slice(format_in!(heap(), "{size:x}").as_bytes());
+        out.extend_from_slice(format!("{size:x}").as_bytes());
         if tape.coin("extension") {
             out.extend_from_slice(b";name=value");
         }
@@ -233,12 +228,12 @@ fn caps(tape: &Tape) -> Result<(), Broken<CapBroken>> {
     let headers = tape.int_in(0usize..=3, "headers");
     let ext = tape.int_in(0usize..=6, "extension");
     let data = tape.bytes(1..=8, "data");
-    let mut head = Vec::from_slice_in(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n", heap());
+    let mut head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n".to_vec();
     for _ in 0..headers {
         head.extend_from_slice(b"X-N: v\r\n");
     }
     head.extend_from_slice(b"\r\n");
-    let mut size_line = format_in!(heap(), "{:x}", data.len()).into_bytes();
+    let mut size_line = format!("{:x}", data.len()).into_bytes();
     if ext > 0 {
         size_line.push(b';');
         size_line.resize(size_line.len() + ext, b'a');
@@ -259,7 +254,7 @@ fn caps(tape: &Tape) -> Result<(), Broken<CapBroken>> {
     } else if usize::try_from(limits.most_body).is_ok_and(|most| data.len() > most) {
         (Err(Why::BodyOver { most: limits.most_body }), CapPoint::BodyOver)
     } else {
-        (Ok(Vec::from_slice_in(&data, heap())), CapPoint::Read)
+        (Ok(data.to_vec()), CapPoint::Read)
     };
     let got = parse_planted(limits, &bytes, &[], false, NoPlant).map(|(_, body)| body);
     if got.as_ref().map_err(|e| &e.why) != expected.as_ref() {
@@ -338,18 +333,18 @@ fn ambiguous_framing_is_refused() {
     assert_eq!(refused(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nab\r\n"), Err(Why::ChunkEnd));
     let small = Limits { most_head: 32, ..LIMITS };
     let mut r = parser(small, Method::Other);
-    let got = r.feed(b"HTTP/1.1 200 OK\r\nX-Long: aaaaaaaaaaaaaaaaaaaaaaaa\r\n\r\n", &mut Vec::new_in(heap()));
+    let got = r.feed(b"HTTP/1.1 200 OK\r\nX-Long: aaaaaaaaaaaaaaaaaaaaaaaa\r\n\r\n", &mut Vec::new());
     assert_eq!(got.map_err(|e| e.why), Err(Why::HeadOver { most: 32 }));
     let small = Limits { most_body: 4, ..LIMITS };
     // The deprecated constructor still answers as `new` does.
-    let mut r = Response::new_in(small, false, heap());
-    let got = r.feed(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n", &mut Vec::new_in(heap()));
+    let mut r = Response::new(ResponseOpts { limits: small, method: Method::Other });
+    let got = r.feed(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n", &mut Vec::new());
     assert_eq!(got.map_err(|e| e.why), Err(Why::BodyOver { most: 4 }));
     // The head a bound refused still says what it answered: a ranged request's 404 is named
     // by its status (bstd tests requests_servers `Server::Missing`), never by a zero. Remove
     // the bound's move to after `self.state` in `parse_head` and this reads 0.
     let mut r = parser(small, Method::Other);
-    let got = r.feed(b"HTTP/1.1 404 Not Found\r\nContent-Length: 7\r\n\r\nmissing", &mut Vec::new_in(heap()));
+    let got = r.feed(b"HTTP/1.1 404 Not Found\r\nContent-Length: 7\r\n\r\nmissing", &mut Vec::new());
     assert_eq!(got.map_err(|e| e.why), Err(Why::BodyOver { most: 4 }));
     assert!(r.has_head(), "the refused head was read whole");
     assert_eq!(r.status(), 404);
@@ -357,7 +352,7 @@ fn ambiguous_framing_is_refused() {
     assert_eq!(r.ranged(Range { first: 0, last: Some(1) }).map_err(|e| e.why), Err(Why::RangeStatus { status: 404 }));
     let small = Limits { most_chunk_line: 8, ..LIMITS };
     let mut r = parser(small, Method::Other);
-    let got = r.feed(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1;abcdefgh\r\n", &mut Vec::new_in(heap()));
+    let got = r.feed(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1;abcdefgh\r\n", &mut Vec::new());
     assert_eq!(got.map_err(|e| e.why), Err(Why::ChunkLineOver { most: 8 }));
 }
 
@@ -368,19 +363,19 @@ fn singleton_fields_cannot_repeat_or_move_into_trailers() {
         ("Authorization", "authorization"), ("Proxy-Authorization", "proxy-authorization"),
     ];
     for (name, lower) in singletons {
-        let wire = format_in!(heap(), "HTTP/1.1 200 OK\r\n{name}: one\r\n{lower}: two\r\n\r\n");
+        let wire = format!("HTTP/1.1 200 OK\r\n{name}: one\r\n{lower}: two\r\n\r\n");
         assert_eq!(parse(wire.as_bytes(), &[], false).map_err(|e| e.why), Err(Why::HeaderLine), "{name}");
         let request = Request {
             method: "GET", target: "/", host: "example.org", range: None, body_len: None, close: true,
             headers: &[(name, "one"), (lower, "two")],
         };
-        let result = write_request(&request, &mut Vec::new_in(heap())).map_err(|e| e.why);
+        let result = write_request(&request, &mut Vec::new()).map_err(|e| e.why);
         assert_eq!(result, Err(Why::HeaderName { index: 1 }), "{lower}");
     }
     for name in singletons.into_iter().map(|(name, _)| name).chain([
         "TE", "Expect", "If-Match", "If-None-Match", "If-Modified-Since", "If-Unmodified-Since", "If-Range",
     ]) {
-        let wire = format_in!(heap(), "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n{name}: x\r\n\r\n");
+        let wire = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n{name}: x\r\n\r\n");
         assert_eq!(parse(wire.as_bytes(), &[], false).map_err(|e| e.why), Err(Why::HeaderLine), "{name}");
     }
 }
@@ -392,13 +387,13 @@ fn bodyless_transfer_codings_are_checked_in_order() {
             "chunked, gzip", "gzip, CHUNKED, chunked", "chunked;ext=x", ", ,", "chunked,,gzip",
             "bad/name", "foo;a=\"open", "foo;a=", "chunked\r\nTransfer-Encoding: chunked",
         ] {
-            let wire = format_in!(heap(), "HTTP/1.1 {status} OK\r\nTransfer-Encoding: {coding}\r\n\r\n");
+            let wire = format!("HTTP/1.1 {status} OK\r\nTransfer-Encoding: {coding}\r\n\r\n");
             assert_eq!(parse(wire.as_bytes(), &[], head).map_err(|e| e.why), Err(Why::TransferEncoding), "{coding}");
         }
-        let wire = format_in!(heap(), "HTTP/1.1 {status} OK\r\nTransfer-Encoding: foo;a=\"x,\\\"y\", CHUNKED\r\n\r\n");
+        let wire = format!("HTTP/1.1 {status} OK\r\nTransfer-Encoding: foo;a=\"x,\\\"y\", CHUNKED\r\n\r\n");
         assert!(parse(wire.as_bytes(), &[], head).expect("quoted parameter").1.is_empty());
         for coding in [",gzip,,chunked, ", "gzip\r\nTransfer-Encoding: chunked", "gzip"] {
-            let wire = format_in!(heap(), "HTTP/1.1 {status} OK\r\nTransfer-Encoding: {coding}\r\n\r\n");
+            let wire = format!("HTTP/1.1 {status} OK\r\nTransfer-Encoding: {coding}\r\n\r\n");
             assert!(parse(wire.as_bytes(), &[], head).expect("coding metadata").1.is_empty());
         }
     }
@@ -486,7 +481,7 @@ fn interim_heads_share_the_budget_and_failure_is_terminal() {
     r.feed_head(b"HTTP/1.1 100 Continue\r\n\r\n").expect("interim");
     let error = r.feed_head(b"HTTP/1.1 200 OK\r\n\r\n").expect_err("combined head budget");
     assert_eq!(error.why, Why::HeadOver { most: 32 });
-    let mut out = Vec::new_in(heap());
+    let mut out = Vec::new();
     assert_eq!(r.feed(b"x", &mut out), Err(error));
     assert_eq!(r.feed_head(b"\r\n"), Err(error));
     assert_eq!(r.closed(), Err(error));
@@ -495,7 +490,7 @@ fn interim_heads_share_the_budget_and_failure_is_terminal() {
 
 fn ranged(response: &[u8], asked: Range) -> Result<(u64, u64), Why> {
     let mut r = parser(LIMITS, Method::Other);
-    r.feed(response, &mut Vec::new_in(heap())).map_err(|e| e.why)?;
+    r.feed(response, &mut Vec::new()).map_err(|e| e.why)?;
     r.ranged(asked).map(|got| (got.first, got.last)).map_err(|e| e.why)
 }
 
@@ -587,7 +582,7 @@ fn at(location: &str) -> Option<&[u8]> {
 
 #[test]
 fn requests_are_written_in_one_order_and_checked() {
-    let mut out = Vec::new_in(heap());
+    let mut out = Vec::new();
     let request = Request {
         method: "GET",
         target: "/pack/abc",
@@ -602,7 +597,7 @@ fn requests_are_written_in_one_order_and_checked() {
         out.as_slice(),
         b"GET /pack/abc HTTP/1.1\r\nHost: cache.example:8443\r\nRange: bytes=10-19\r\nUser-Agent: blaze\tclient\r\nAccept: */*\r\nConnection: close\r\n\r\n"
     );
-    let refuse = |r: Request<'_>| write_request(&r, &mut Vec::new_in(heap())).map_err(|e| e.why);
+    let refuse = |r: Request<'_>| write_request(&r, &mut Vec::new()).map_err(|e| e.why);
     for value in ["a\0b", "a\x0bb", "a\x7fb"] {
         assert_eq!(refuse(Request { headers: &[("X", value)], ..request }), Err(Why::HeaderValue { index: 0 }));
     }
@@ -645,7 +640,7 @@ fn the_head_alone_is_taken_and_the_connection_kept_by_the_rules() {
         assert_eq!(first.consumed + second.consumed, bytes.len() - 3, "cut at {cut}");
         assert!(r.has_head() && !second.done && r.content_length() == Some(3), "cut at {cut}");
         assert_eq!(r.header("X"), Some(b"a\tb".as_slice()));
-        let mut out = Vec::new_in(heap());
+        let mut out = Vec::new();
         assert_eq!(r.feed(b"abc", &mut out).map(|it| it.done), Ok(true));
         assert_eq!(out.as_slice(), b"abc");
         assert!(r.reusable());

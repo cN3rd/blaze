@@ -973,7 +973,7 @@ impl<'a> Handshake<'a> {
                     }
                     // Validate framing fields as received. On 2xx the tunnel starts
                     // immediately after the head, regardless of any declared length.
-                    let mut head = blaze_h1::Response::new_in(crate::client::ANSWER, false, self.alloc);
+                    let mut head = blaze_h1::Response::new(blaze_h1::ResponseOpts { limits: crate::client::ANSWER, method: blaze_h1::Method::Other });
                     head.feed_head(self.input.as_slice()).map_err(TunnelWhy::ConnectAnswer)?;
                     self.input.clear();
                     if !head.has_head() {

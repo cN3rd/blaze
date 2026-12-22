@@ -358,7 +358,7 @@ struct Active<'a> {
     plant: HttpExchangePlant,
     await_eof: bool,
     range_unchecked: bool,
-    parser: blaze_h1::Response<Alloc<'a>>,
+    parser: blaze_h1::Response,
     body: Vec<u8, Alloc<'a>>,
 }
 
@@ -406,7 +406,6 @@ impl<'a> HttpExchangeMachine<'a> {
         let parser = blaze_h1::Response::new(blaze_h1::ResponseOpts {
             limits,
             method: h1_method,
-            alloc: opts.alloc,
         });
         let body = Vec::new_in(opts.alloc);
         Self::Init(Active {

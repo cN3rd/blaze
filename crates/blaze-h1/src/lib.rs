@@ -18,6 +18,8 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+extern crate alloc;
+
 mod error;
 mod out;
 mod plant;
