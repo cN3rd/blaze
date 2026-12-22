@@ -4558,7 +4558,7 @@ mod dst_tests {
         ];
         {
             for inst in insts {
-                rec.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+                rec.code.extend_from_slice(&inst.to_le_bytes());
             }
             let t_callee = rec.target(Target { space: Space::Func, symbol: CodeSymbol(callee) });
             rec.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::GotPage21, target: t_callee, addend: 0 }, alloc);

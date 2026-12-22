@@ -65,7 +65,7 @@ pub(super) fn every(alloc: Alloc<'static>) -> Emitted<'static> {
     {
         let mut e = Emitted::new_in(alloc);
         for inst in [STP_FRAME, MOV_FP, ADRP_X16, LDR_X16, BLR_X16, ADRP_X0, ADD_X0, BL, ADRP_X16, LDR_XZR_X16, LDP_FRAME, RET] {
-            e.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+            e.code.extend_from_slice(&inst.to_le_bytes());
         }
         e.relro.extend_from_slice(&[0; 24], alloc);
         e.frame = 16;
@@ -118,7 +118,7 @@ pub(super) fn every(alloc: Alloc<'static>) -> Emitted<'static> {
         },
         alloc);
         e.traps.push(TrapRow { at: 40, kind: TrapKind::BodyEnd, site: None, held: Held::Stack(24), subject: None }, alloc);
-        e.code.extend_from_slice(&[0; 4], alloc);
+        e.code.extend_from_slice(&[0; 4]);
         e.relro.extend_from_slice(&[0; 8], alloc);
         e.position_slots.push(PositionRow { part: PositionPart::Relro, at: 24, item: 0x77, site: 3, field: PositionField::Col }, alloc);
         e.position_slots.push(PositionRow { part: PositionPart::Code, at: 48, item: 0x77, site: 3, field: PositionField::Line }, alloc);
@@ -302,7 +302,7 @@ fn arm64_emitted(alloc: Alloc<'static>) -> Emitted<'static> {
     {
         let mut r = Emitted::new_in(alloc);
         for inst in [ADRP_X16, LDR_X16, BLR_X16, ADRP_X1, LDR_X1, ADRP_X0, ADD_X0, ADRP_X2, LDR_X2, RET] {
-            r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&inst.to_le_bytes());
         }
         r.relro.extend_from_slice(&[0; 24], alloc);
         let f = r.target(func("f"));
@@ -357,7 +357,7 @@ fn bzcode10_carries_alignments_traps_and_places_position_slots() {
         let at = At { code: CODE + 0x40, relro: CODE + 0x8000 };
         let symbol = Symbol::of_name("h");
         let mut emitted = arm64_emitted(alloc);
-        emitted.code.extend_from_slice(&[0; 4], alloc);
+        emitted.code.extend_from_slice(&[0; 4]);
         emitted.relro.extend_from_slice(&[0; 8], alloc);
         emitted.position_slots.push(PositionRow { part: PositionPart::Relro, at: 24, item: 0x21, site: 9, field: PositionField::Col }, alloc);
         emitted.position_slots.push(PositionRow { part: PositionPart::Code, at: 40, item: 0x21, site: 9, field: PositionField::Line }, alloc);
@@ -399,7 +399,7 @@ fn weak_outside_round_trips_through_bzcode10() {
     {
         let mut emitted = Emitted::new_in(alloc);
         for inst in [0x9000_0000u32, 0xF940_0000, 0xD65F_03C0] {
-            emitted.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+            emitted.code.extend_from_slice(&inst.to_le_bytes());
         }
         let w_idx = emitted.weak_outside("posix_spawn_file_actions_addchdir");
         emitted.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: w_idx, addend: 0 }, alloc);
@@ -435,7 +435,7 @@ fn x86_64_pc32_and_got_pc32_require_minus_four_addend_for_imports_and_outside() 
         let sym = Symbol::of_name("puts");
         let make = |kind: RelocKind, addend: i64| {
             let mut e = Emitted::new_in(alloc);
-            e.code.extend_from_slice(&[0xFF, 0x15, 0, 0, 0, 0, 0xC3], alloc);
+            e.code.extend_from_slice(&[0xFF, 0x15, 0, 0, 0, 0, 0xC3]);
             e.targets.push(Target { space: Space::Outside, symbol: sym }, alloc);
             e.text.extend_from_slice(b"puts", alloc);
             e.names.push((sym, 0, 4), alloc);
@@ -473,8 +473,7 @@ fn x86_64_variable_length_bzcode10_seals_and_keeps_arm64_strict() {
             e.code.extend_from_slice(&[
                 0x55, 0x48, 0x89, 0xE5, 0x90, 0xFF, 0x15, 0, 0, 0, 0, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
                 0x0F, 0x0B, 0x5D, 0xC3,
-            ],
-            alloc);
+            ]);
             e.frame = 16;
             e.unwind_frame = Some(Frame::PLAIN);
             e.targets.push(func("f"), alloc);
@@ -505,7 +504,7 @@ fn x86_64_variable_length_bzcode10_seals_and_keeps_arm64_strict() {
 
         // Zero-relocation x86-64 leaf sealed via `seal_x86_64` also allows unaligned 2-byte `ud2` traps.
         let mut leaf = Emitted::new_in(alloc);
-        leaf.code.extend_from_slice(&[0x48, 0x85, 0xF6, 0x75, 0x02, 0x0F, 0x0B, 0xC3], alloc);
+        leaf.code.extend_from_slice(&[0x48, 0x85, 0xF6, 0x75, 0x02, 0x0F, 0x0B, 0xC3]);
         leaf.traps.push(TrapRow { at: 5, kind: TrapKind::Intrinsic, site: None, held: Held::Unknown, subject: None }, alloc);
         let leaf_sealed = must_ok(seal_x86_64(leaf));
         let leaf_bytes = encoded(&leaf_sealed, alloc);
@@ -517,23 +516,23 @@ fn x86_64_variable_length_bzcode10_seals_and_keeps_arm64_strict() {
 
         // Planted-bug control 1: same unaligned trap/loop/poll/unwind WITHOUT x86-64 flag/relocs (ARM64) is refused!
         let mut arm_trap = Emitted::new_in(alloc);
-        arm_trap.code.extend_from_slice(&[0; 16], alloc);
+        arm_trap.code.extend_from_slice(&[0; 16]);
         arm_trap.traps.push(TrapRow { at: 5, kind: TrapKind::Intrinsic, site: None, held: Held::Unknown, subject: None }, alloc);
         assert_eq!(seal(arm_trap).err(), Some(FormError::TrapOutside { at: 5 }));
 
         let mut arm_loop = Emitted::new_in(alloc);
-        arm_loop.code.extend_from_slice(&[0; 16], alloc);
+        arm_loop.code.extend_from_slice(&[0; 16]);
         arm_loop.loops.push(LoopHeader { at: 6, first: 0, count: 0 }, alloc);
         assert_eq!(seal(arm_loop).err(), Some(FormError::LoopOutside { at: 6 }));
 
         let mut arm_poll = Emitted::new_in(alloc);
-        arm_poll.code.extend_from_slice(&[0; 16], alloc);
+        arm_poll.code.extend_from_slice(&[0; 16]);
         arm_poll.loops.push(LoopHeader { at: 0, first: 0, count: 0 }, alloc);
         arm_poll.polls.push(Poll { at: 2, header: 0 }, alloc);
         assert_eq!(seal(arm_poll).err(), Some(FormError::PollOutside { at: 2 }));
 
         let mut arm_unwind = Emitted::new_in(alloc);
-        arm_unwind.code.extend_from_slice(&[0; 24], alloc);
+        arm_unwind.code.extend_from_slice(&[0; 24]);
         arm_unwind.unwind_frame = Some(Frame::PLAIN);
         arm_unwind.unwind.push(Row { start: 10, len: 4, landing: 16, action: Action::Cleanup }, alloc);
         assert!(matches!(seal(arm_unwind).err(), Some(FormError::Unwind(blaze_code::unwind::UnwindError::PadShape { start: 10, len: 4 }))));
@@ -587,8 +586,7 @@ fn x86_64_place_patches_pc32_and_got_pc32_and_refuses_out_of_range() {
             0xFF, 0x15, 0, 0, 0, 0,
             0x4C, 0x8B, 0x25, 0, 0, 0, 0,
             0xFF, 0x25, 0, 0, 0, 0,
-        ],
-        alloc);
+        ]);
         e.relro.extend_from_slice(&[0; 16], alloc);
         e.targets.push(func("f"), alloc); // 0
         e.targets.push(func("g"), alloc); // 1
@@ -646,7 +644,7 @@ fn x86_64_place_patches_pc32_and_got_pc32_and_refuses_out_of_range() {
 
         // Planted-bug control 2: invalid opcode before GotPc32 is refused as NotInstruction!
         let mut bad_got = Emitted::new_in(alloc);
-        bad_got.code.extend_from_slice(&[0x90, 0x90, 0x90, 0, 0, 0, 0, 0xC3], alloc);
+        bad_got.code.extend_from_slice(&[0x90, 0x90, 0x90, 0, 0, 0, 0, 0xC3]);
         bad_got.targets.push(func("f"), alloc);
         bad_got.relocs.push(Reloc { at: 3, in_relro: false, kind: RelocKind::GotPc32, target: 0, addend: -4 }, alloc);
         must_ok(declare(&mut bad_got, &BySymbol));
@@ -672,7 +670,7 @@ fn trap_at_names_after_call_for_arm64_and_x86_64() {
         let callee = Symbol([0x5a; 32]);
         let mut a64 = Emitted::new_in(alloc);
         for word in [ADRP_X16, LDR_X16, BLR_X16, 0xd420_0000 | (UNREACHABLE << 5), 0xd503_201f, 0xd420_0000 | (ABORT << 5)] {
-            a64.code.extend_from_slice(&word.to_le_bytes(), alloc);
+            a64.code.extend_from_slice(&word.to_le_bytes());
         }
         let t = a64.target(Target { space: Space::Func, symbol: callee });
         a64.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 }, alloc);
@@ -688,7 +686,7 @@ fn trap_at_names_after_call_for_arm64_and_x86_64() {
         // x86-64: `call [rip+disp32]` (FF 15 ..) at 0..6 followed immediately by `ud2` (0F 0B) at 6..8.
         let mut x64 = Emitted::new_in(alloc);
         x64.is_x86_64 = true;
-        x64.code.extend_from_slice(&[0xFF, 0x15, 0, 0, 0, 0, 0x0F, 0x0B, 0x90], alloc);
+        x64.code.extend_from_slice(&[0xFF, 0x15, 0, 0, 0, 0, 0x0F, 0x0B, 0x90]);
         let t = x64.target(Target { space: Space::Func, symbol: callee });
         x64.relocs.push(Reloc { at: 2, in_relro: false, kind: RelocKind::GotPc32, target: t, addend: -4 }, alloc);
         must_ok(declare(&mut x64, &BySymbol));
@@ -727,7 +725,7 @@ fn placement_checks_absolute_and_rip_relative_effective_addresses() {
         let symbol = Symbol::of_name("underflow");
         for kind in [RelocKind::Abs64, RelocKind::Branch26, RelocKind::Pc32] {
             let mut e = Emitted::new_in(alloc);
-            e.code.extend_from_slice(&BL.to_le_bytes(), alloc);
+            e.code.extend_from_slice(&BL.to_le_bytes());
             e.relro.extend_from_slice(&[0; 8], alloc);
             let in_relro = kind == RelocKind::Abs64;
             let addend = if kind == RelocKind::Pc32 { -5 } else { -4 };
@@ -737,7 +735,7 @@ fn placement_checks_absolute_and_rip_relative_effective_addresses() {
             assert!(place(&view, symbol, at, &mut Table, &mut [0; 4], &mut [0; 8]).is_err());
         }
         let mut e = Emitted::new_in(alloc);
-        e.code.extend_from_slice(&RET.to_le_bytes(), alloc);
+        e.code.extend_from_slice(&RET.to_le_bytes());
         e.relro.extend_from_slice(&[0; 8], alloc);
         e.words.push(Word { at: 0, target: OWN_CODE, addend: -1 }, alloc);
         let bytes = encoded(&must_ok(seal(e)), alloc);
@@ -766,8 +764,8 @@ fn arm64_call_recognition_requires_two_whole_instructions_and_a_link() {
     let alloc = blaze_own::testing::heap().alloc();
     for (branch, callee) in [(BL, Some(symbol)), (0x1400_0000, None)] {
         let mut e = Emitted::new_in(alloc);
-        e.code.extend_from_slice(&branch.to_le_bytes(), alloc);
-        e.code.extend_from_slice(&0xd420_0000u32.to_le_bytes(), alloc);
+        e.code.extend_from_slice(&branch.to_le_bytes());
+        e.code.extend_from_slice(&0xd420_0000u32.to_le_bytes());
         let target = e.target(Target { space: Space::Func, symbol });
         e.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::Branch26, target, addend: 0 }, alloc);
         must_ok(declare(&mut e, &BySymbol));
@@ -792,7 +790,7 @@ fn arm64_got_tracks_each_page_once_and_refuses_invalid_register_pairs() {
             let mut e = Emitted::new_in(alloc);
             let target = e.target(Target { space, symbol: func("f").symbol });
             for inst in [page, load, BLR_X16] {
-                e.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+                e.code.extend_from_slice(&inst.to_le_bytes());
             }
             e.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 }, alloc);
             e.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 }, alloc);
@@ -814,10 +812,10 @@ fn arm64_got_tracks_each_page_once_and_refuses_invalid_register_pairs() {
             (12, LDR_X1 + 1, RelocKind::GotPageOff12, f),
             (16, LDR_X16, RelocKind::GotPageOff12, g),
         ] {
-            e.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+            e.code.extend_from_slice(&inst.to_le_bytes());
             e.relocs.push(Reloc { at, in_relro: false, kind, target, addend: 0 }, alloc);
         }
-        e.code.extend_from_slice(&BLR_X16.to_le_bytes(), alloc);
+        e.code.extend_from_slice(&BLR_X16.to_le_bytes());
         must_ok(declare(&mut e, &BySymbol));
         let bytes = encoded(&must_ok(seal(e)), alloc);
         let view = must_ok(read(bytes.as_slice()));
@@ -858,7 +856,7 @@ fn arm64_got_requires_the_page_register_to_survive_until_the_load() {
             let target = e.target(func("f"));
             let page = ADRP_X0 | base;
             let load = 0xF940_0002 | (base << 5); // ldr x2, [base]
-            e.code.extend_from_slice(&page.to_le_bytes(), alloc);
+            e.code.extend_from_slice(&page.to_le_bytes());
             e.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 }, alloc);
             if middle == Some(BL) {
                 let other = e.target(func("g"));
@@ -868,8 +866,8 @@ fn arm64_got_requires_the_page_register_to_survive_until_the_load() {
                 Some(inst) => (inst, load, 8),
                 None => (load, RET, 4),
             };
-            e.code.extend_from_slice(&second.to_le_bytes(), alloc);
-            e.code.extend_from_slice(&third.to_le_bytes(), alloc);
+            e.code.extend_from_slice(&second.to_le_bytes());
+            e.code.extend_from_slice(&third.to_le_bytes());
             e.relocs.push(Reloc { at: offset, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 }, alloc);
             must_ok(declare(&mut e, &BySymbol));
             let bytes = encoded(&must_ok(seal(e)), alloc);
@@ -904,7 +902,7 @@ fn got_cannot_use_a_redefined_page_or_a_patched_x86_opcode() {
                 (4, instruction, replacement),
                 (8, LDR_X1, RelocKind::GotPageOff12),
             ] {
-                e.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+                e.code.extend_from_slice(&inst.to_le_bytes());
                 e.relocs.push(Reloc { at, in_relro: false, kind, target, addend: 0 }, alloc);
             }
             must_ok(declare(&mut e, &BySymbol));
@@ -916,7 +914,7 @@ fn got_cannot_use_a_redefined_page_or_a_patched_x86_opcode() {
 
         let mut e = Emitted::new_in(alloc);
         let target = e.target(func("f"));
-        e.code.extend_from_slice(&[0; 8], alloc);
+        e.code.extend_from_slice(&[0; 8]);
         // The first displacement writes FF 15 immediately before the second.
         e.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::Pc32, target: OWN_CODE, addend: 0x15ff_0000 }, alloc);
         e.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPc32, target, addend: -4 }, alloc);
@@ -948,7 +946,7 @@ fn tls_words_allow_negative_offsets_but_reject_signed_overflow() {
         let symbol = Symbol::of_name("tls");
         for addend in [-2, i64::MAX] {
             let mut e = Emitted::new_in(alloc);
-            e.code.extend_from_slice(&RET.to_le_bytes(), alloc);
+            e.code.extend_from_slice(&RET.to_le_bytes());
             e.relro.extend_from_slice(&[0; 8], alloc);
             let target = e.target(Target { space: Space::Tls, symbol });
             e.words.push(Word { at: 0, target, addend }, alloc);
@@ -989,7 +987,7 @@ fn got_load_consumes_its_destination_page_even_when_it_is_the_base() {
                 (8, third, RelocKind::GotPageOff12),
                 (12, LDR_X16, RelocKind::GotPageOff12),
             ] {
-                e.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+                e.code.extend_from_slice(&inst.to_le_bytes());
                 e.relocs.push(Reloc { at, in_relro: false, kind, target, addend: 0 }, alloc);
             }
             must_ok(declare(&mut e, &BySymbol));

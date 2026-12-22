@@ -6844,7 +6844,7 @@ mod bolt_tests {
     ) -> TestResult<(&'static str, RecordBytes<'a>)> {
         let mut r = Emitted::new_in(alloc);
         let push_inst = |record: &mut Emitted<'_>, inst: u32| {
-            record.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+            record.code.extend_from_slice(&inst.to_le_bytes());
         };
         push_inst(&mut r, STP_FP_LR);
         push_inst(&mut r, MOV_FP_SP);

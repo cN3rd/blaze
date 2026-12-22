@@ -1684,7 +1684,7 @@ impl<'b> RecordView<'b> {
         {
             let mut e = Emitted::new_in(alloc);
             e.is_x86_64 = self.is_x86_64();
-            e.code.extend_from_slice(self.code(), alloc);
+            e.code.extend_from_slice(self.code());
             e.relro.extend_from_slice(self.relro(), alloc);
             e.frame = self.frame;
             e.unwind_frame = self.unwind_frame;
@@ -2087,7 +2087,7 @@ mod arch_reloc_tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut e = Emitted::new_in(alloc);
-            e.code.extend_from_slice(&[0; 4], alloc);
+            e.code.extend_from_slice(&[0; 4]);
             let symbol = Symbol::of_name("puts");
             e.targets.push(Target { space: Space::Outside, symbol }, alloc);
             e.text.extend_from_slice(b"puts", alloc);
@@ -2125,7 +2125,7 @@ mod arch_reloc_tests {
         {
             let make = |first, last| {
                 let mut e = Emitted::new_in(alloc);
-                e.code.extend_from_slice(&[0; 12], alloc);
+                e.code.extend_from_slice(&[0; 12]);
                 for value in [0, 1, 2, last] {
                     e.live.push(Live { value, place: Place::Reg(Reg(9)) }, alloc);
                 }
@@ -2139,7 +2139,7 @@ mod arch_reloc_tests {
             assert_eq!(make(0, 3).err(), Some(FormError::LiveRange { header: 2 }));
 
             let mut e = Emitted::new_in(alloc);
-            e.code.extend_from_slice(&[0; 5], alloc);
+            e.code.extend_from_slice(&[0; 5]);
             e.loops.push(LoopHeader { at: 4, first: 0, count: 0 }, alloc);
             assert_eq!(seal(e).err(), Some(FormError::LoopOutside { at: 4 }));
         }
@@ -2158,7 +2158,7 @@ mod arch_reloc_tests {
             }
             let mut e = Emitted::new_in(alloc);
             e.is_x86_64 = true;
-            e.code.extend_from_slice(&[0x0f, 0x0b], alloc);
+            e.code.extend_from_slice(&[0x0f, 0x0b]);
             e.traps.push(TrapRow { at: 0, kind: TrapKind::Intrinsic, site: None, held: Held::Reg(16), subject: None }, alloc);
             assert_eq!(seal(e).err(), Some(FormError::HeldReg { at: 0, reg: 16 }));
         }
@@ -2172,13 +2172,13 @@ mod arch_reloc_tests {
             for (x64, len) in [(false, 4), (true, 3)] {
                 let mut e = Emitted::new_in(alloc);
                 e.is_x86_64 = x64;
-                e.code.resize(len, 0, alloc);
+                e.code.resize(len, 0);
                 e.unwind_frame = Some(Frame::PLAIN);
                 assert!(matches!(seal(e).err(), Some(FormError::Unwind(UnwindError::CodeShape { .. }))));
             }
             let mut e = Emitted::new_in(alloc);
             e.is_x86_64 = false;
-            e.code.resize(9, 0, alloc);
+            e.code.resize(9, 0);
             e.unwind_frame = Some(Frame::PLAIN);
             let bytes = encoded(&must_ok(seal(e)), alloc);
             assert!(matches!(
@@ -2196,7 +2196,7 @@ mod arch_reloc_tests {
             let mut e = Emitted::new_in(alloc);
             e.is_x86_64 = true;
             e.frame = 16;
-            e.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xe5, 0x57, 0x56, 0x5e, 0x5f, 0x5d, 0xc3], alloc);
+            e.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xe5, 0x57, 0x56, 0x5e, 0x5f, 0x5d, 0xc3]);
             let frame = Frame { x_pairs: 0, d_pairs: 3 };
             e.unwind_frame = Some(frame);
             let bytes = encoded(&must_ok(seal(e)), alloc);
@@ -2213,7 +2213,7 @@ mod arch_reloc_tests {
         {
             let make = || {
                 let mut e = Emitted::new_in(alloc);
-                e.code.extend_from_slice(&[0; 17], alloc);
+                e.code.extend_from_slice(&[0; 17]);
                 e.unwind_frame = Some(Frame::PLAIN);
                 e
             };

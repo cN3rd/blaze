@@ -465,37 +465,37 @@ mod tests {
         alloc: Alloc<'a>,
     ) -> TestResult<RecordBytes<'a>> {
         let mut r = Emitted::new_in(alloc);
-        r.code.extend_from_slice(&STP.to_le_bytes(), alloc);
-        r.code.extend_from_slice(&MOV_FP.to_le_bytes(), alloc);
+        r.code.extend_from_slice(&STP.to_le_bytes());
+        r.code.extend_from_slice(&MOV_FP.to_le_bytes());
         if let Some(target_sym) = callee {
             let at = u32::try_from(r.code.len())?;
-            r.code.extend_from_slice(&ADRP_X16.to_le_bytes(), alloc);
-            r.code.extend_from_slice(&LDR_X16.to_le_bytes(), alloc);
-            r.code.extend_from_slice(&BLR_X16.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&ADRP_X16.to_le_bytes());
+            r.code.extend_from_slice(&LDR_X16.to_le_bytes());
+            r.code.extend_from_slice(&BLR_X16.to_le_bytes());
             let t = r.target(Target { space: Space::Func, symbol: target_sym });
             r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 }, alloc);
             r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 }, alloc);
         } else if let Some(cname) = outside {
             let at = u32::try_from(r.code.len())?;
-            r.code.extend_from_slice(&ADRP_X16.to_le_bytes(), alloc);
-            r.code.extend_from_slice(&LDR_X16.to_le_bytes(), alloc);
-            r.code.extend_from_slice(&BLR_X16.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&ADRP_X16.to_le_bytes());
+            r.code.extend_from_slice(&LDR_X16.to_le_bytes());
+            r.code.extend_from_slice(&BLR_X16.to_le_bytes());
             let t = r.outside(cname);
             r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 }, alloc);
             r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 }, alloc);
         } else if let Some(ro_sym) = rodata {
             let at = u32::try_from(r.code.len())?;
-            r.code.extend_from_slice(&ADRP_X0.to_le_bytes(), alloc);
-            r.code.extend_from_slice(&ADD_X0_X0.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&ADRP_X0.to_le_bytes());
+            r.code.extend_from_slice(&ADD_X0_X0.to_le_bytes());
             let t = r.target(Target { space: Space::Static, symbol: ro_sym });
             r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::Page21, target: t, addend: 0 }, alloc);
             r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::PageOff12 { scale: 0 }, target: t, addend: 0 }, alloc);
         } else {
             let mov_imm = 0x5280_0000u32 | (u32::from(imm) << 5);
-            r.code.extend_from_slice(&mov_imm.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&mov_imm.to_le_bytes());
         }
-        r.code.extend_from_slice(&LDP.to_le_bytes(), alloc);
-        r.code.extend_from_slice(&RET.to_le_bytes(), alloc);
+        r.code.extend_from_slice(&LDP.to_le_bytes());
+        r.code.extend_from_slice(&RET.to_le_bytes());
         declare(&mut r, &FlatTestDeclares)?;
         let sealed = seal(r)?;
         Ok(encoded(&sealed, alloc))
@@ -508,23 +508,23 @@ mod tests {
         alloc: Alloc<'a>,
     ) -> TestResult<RecordBytes<'a>> {
         let mut r = Emitted::new_in(alloc);
-        r.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xE5], alloc); // push rbp; mov rbp, rsp
+        r.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xE5]); // push rbp; mov rbp, rsp
         if let Some(target_sym) = callee {
             let call_at = u32::try_from(r.code.len())?;
-            r.code.extend_from_slice(&[0xE8, 0, 0, 0, 0], alloc); // call rel32
+            r.code.extend_from_slice(&[0xE8, 0, 0, 0, 0]); // call rel32
             let t = r.target(Target { space: Space::Func, symbol: target_sym });
             r.relocs.push(Reloc { at: call_at + 1, in_relro: false, kind: RelocKind::Pc32, target: t, addend: -4 }, alloc);
         }
         if let Some(ro_sym) = rodata {
             let lea_at = u32::try_from(r.code.len())?;
-            r.code.extend_from_slice(&[0x48, 0x8D, 0x05, 0, 0, 0, 0], alloc); // lea rax, [rip + disp32]
+            r.code.extend_from_slice(&[0x48, 0x8D, 0x05, 0, 0, 0, 0]); // lea rax, [rip + disp32]
             let t = r.target(Target { space: Space::Static, symbol: ro_sym });
             r.relocs.push(Reloc { at: lea_at + 3, in_relro: false, kind: RelocKind::Pc32, target: t, addend: -4 }, alloc);
         } else {
-            r.code.push(0xB8, alloc); // mov eax, imm32
-            r.code.extend_from_slice(&imm.to_le_bytes(), alloc);
+            r.code.push(0xB8); // mov eax, imm32
+            r.code.extend_from_slice(&imm.to_le_bytes());
         }
-        r.code.extend_from_slice(&[0x5D, 0xC3], alloc); // pop rbp; ret
+        r.code.extend_from_slice(&[0x5D, 0xC3]); // pop rbp; ret
         declare(&mut r, &FlatTestDeclares)?;
         let sealed = seal_x86_64(r)?;
         Ok(encoded(&sealed, alloc))

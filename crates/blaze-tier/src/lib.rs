@@ -22,6 +22,8 @@
 #![deny(blaze::sans_io_core)]
 #![deny(blaze::std_use)]
 
+extern crate alloc;
+
 pub mod features;
 pub mod key;
 pub mod names;

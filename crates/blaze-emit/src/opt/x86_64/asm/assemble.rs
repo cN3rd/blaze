@@ -841,18 +841,18 @@ mod tests {
 
     use super::{SymSite, assemble, scratch_vec};
 
-    fn bytes(text: &str) -> Result<ScratchVecGuard<'static, u8>, &'static str> {
+    fn bytes(text: &str) -> Result<alloc::vec::Vec<u8>, &'static str> {
         let (code, _syms) = bytes_with_syms(text, false)?;
         Ok(code)
     }
 
     fn bytes_with_syms(
         text: &str, got_mode: bool,
-    ) -> Result<(ScratchVecGuard<'static, u8>, ScratchVecGuard<'static, SymSite>), &'static str> {
+    ) -> Result<(alloc::vec::Vec<u8>, ScratchVecGuard<'static, SymSite>), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut code = { scratch_vec(cap::Vec::new(), alloc) };
+        let mut code = alloc::vec::Vec::new();
         let mut syms = { scratch_vec(cap::Vec::new(), alloc) };
-        ({ assemble(text.as_bytes(), got_mode, &mut (&mut code.0, alloc), &mut syms.0, alloc) })?;
+        ({ assemble(text.as_bytes(), got_mode, &mut code, &mut syms.0, alloc) })?;
         Ok((code, syms))
     }
 

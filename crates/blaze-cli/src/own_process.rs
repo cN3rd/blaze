@@ -8262,9 +8262,9 @@ mod tests {
         let other = opt_ptr_key([3; 32], [2; 32], isa, 1, producer);
         let mut rec = Emitted::new_in(alloc);
         for _ in 0..blaze_ids::extent::STORE_EXTENT_ALIGNMENT / 4 {
-            rec.code.extend_from_slice(&0xd503_201fu32.to_le_bytes(), alloc);
+            rec.code.extend_from_slice(&0xd503_201fu32.to_le_bytes());
         }
-        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes());
         let bytes = encoded(&seal(rec).must("seal"), alloc);
         let (target, wrote) = save_opt_cas(&lent, ptr, bytes.as_slice()).must("admit extent");
         assert!(wrote);
@@ -8300,8 +8300,8 @@ mod tests {
         assert!(matches!(load_opt_cas(&lent, ptr, mac_isa).must("miss"), OptLookup::Miss));
 
         let mut rec = Emitted::new_in(alloc);
-        rec.code.extend_from_slice(&0xd280_0540u32.to_le_bytes(), alloc); // mov x0, #42
-        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc); // ret
+        rec.code.extend_from_slice(&0xd280_0540u32.to_le_bytes()); // mov x0, #42
+        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
         let mut code_bytes = Vec::new_in(alloc);
         encode(&seal(rec).must("seal"), &mut code_bytes);
 
@@ -8912,8 +8912,8 @@ mod tests {
         use blaze_tier::record::{Emitted, Reloc, RelocKind, encode, seal};
 
         let mut emitted = Emitted::new_in(alloc);
-        emitted.code.extend_from_slice(&0x1400_0000u32.to_le_bytes(), alloc); // b
-        emitted.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc); // ret
+        emitted.code.extend_from_slice(&0x1400_0000u32.to_le_bytes()); // b
+        emitted.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
         emitted.relocs.push(Reloc {
             at: 0,
             in_relro: false,
@@ -9815,7 +9815,7 @@ mod tests {
         // Build two distinct valid minimal `CodeRecord` payloads representing v1 and v2.
         let make_rec = |ret_word: u32| -> blaze_ladder::code_records::EncodedRecord<'_> {
             let mut rec = Emitted::new_in(alloc);
-            rec.code.extend_from_slice(&ret_word.to_le_bytes(), alloc);
+            rec.code.extend_from_slice(&ret_word.to_le_bytes());
             let mut out = Vec::new_in(alloc);
             encode(&seal(rec).must("seal"), &mut out);
             out
@@ -10411,7 +10411,7 @@ mod tests {
                 assert_eq!(needs.first().groups().next().must("baseline").code, row);
                 assert_eq!(needs.start_tally(run_parent::Built::No, run_parent::ListHeld::Today).resolved, 0);
                 let mut body = blaze_tier::record::Emitted::new_in(alloc);
-                body.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc);
+                body.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes());
                 let mut replacement = Vec::new_in(alloc);
                 blaze_tier::record::encode(&blaze_tier::record::seal(body).must("replacement"), &mut replacement);
                 let proof = read_record(&replacement).must("replacement").verified_bytes();

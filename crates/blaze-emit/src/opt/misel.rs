@@ -14480,10 +14480,10 @@ pub(super) fn build_emitted<'a>(
     blaze_own::swap_linear(&mut out.words, &mut relro.words.0);
     blaze_own::swap_linear(&mut out.position_slots, &mut relro.position_slots.0);
 
-    out.code.reserve(encoded.words.len().saturating_mul(4), alloc);
+    out.code.reserve(encoded.words.len().saturating_mul(4));
     for &w in encoded.words.iter() {
         for b in w.to_le_bytes() {
-            out.code.push(b, alloc);
+            out.code.push(b);
         }
     }
 

@@ -6793,7 +6793,7 @@ fn opt_publication_requires_walk_rows_for_every_function_target() {
     });
     let targets = names.each_ref().map(|name| fn_symbol_of_name(name));
     let mut record = Emitted::new_in(alloc);
-    record.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
+    record.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
     record.relro.resize(16, 0, alloc);
     for ((name, symbol), (index, item)) in names.iter().zip(targets).zip([(0u32, 1u128), (1, 2)]) {
         record.targets.push(Target { space: Space::Func, symbol }, alloc);

@@ -749,9 +749,9 @@ mod split_cold_variant {
                 }
                 let emitted = must_ok_msg(result, "supported x86-64 return lanes");
                 for (reg, value) in [(enc_x64::RAX, tag), (enc_x64::RDX, lo)].into_iter().take(lanes) {
-                    { let alloc = test_alloc();
-                        let mut expected = crate::scratch_vec(cap::Vec::new(), alloc);
-                        enc_x64::mov_imm64(&mut (&mut expected.0, alloc), reg, value);
+                    { let _alloc = test_alloc();
+                        let mut expected = alloc::vec::Vec::new();
+                        enc_x64::mov_imm64(&mut expected, reg, value);
                         assert!(emitted.code.windows(expected.len()).any(|w| w == expected.as_slice()));
                     }
                 }

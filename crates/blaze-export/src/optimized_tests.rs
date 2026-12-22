@@ -95,9 +95,9 @@ fn sealed(e: Emitted<'static>) -> Result<RecordBytes<'static>, FormError> {
 }
 
 fn code_of(e: &mut Emitted<'_>, code: &[u32]) {
-    { let alloc = e.allocator();
+    {
         for &inst in code {
-            e.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+            e.code.extend_from_slice(&inst.to_le_bytes());
         }
     }
 }
@@ -427,8 +427,7 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
         0xE8, 0, 0, 0, 0, // 22: call exit (Pc32 disp at 23 -> PLT stub)
         0x5D, // 27: pop rbp
         0xC3, // 28: ret
-    ],
-    alloc);
+    ]);
     m.targets.push(func("helper"), alloc);
     m.targets.push(func("tail_fn"), alloc);
     m.targets.push(st, alloc);
@@ -443,11 +442,11 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
 
     let mut h = Emitted::new_in(alloc);
     h.is_x86_64 = true;
-    h.code.extend_from_slice(&[0xB8, 42, 0, 0, 0, 0xC3], alloc); // mov eax, 42; ret
+    h.code.extend_from_slice(&[0xB8, 42, 0, 0, 0, 0xC3]); // mov eax, 42; ret
     let helper_rec = sealed(h)?;
 
     let mut tf = Emitted::new_in(alloc);
-    tf.code.extend_from_slice(&[0xFF, 0x25, 0, 0, 0, 0], alloc); // jmp [rip + helper@GOTPCREL] -> relax 90 E9
+    tf.code.extend_from_slice(&[0xFF, 0x25, 0, 0, 0, 0]); // jmp [rip + helper@GOTPCREL] -> relax 90 E9
     tf.targets.push(func("helper"), alloc);
     tf.relocs.push(Reloc { at: 2, in_relro: false, kind: RelocKind::GotPc32, target: 0, addend: -4 }, alloc);
     let tail_rec = sealed(tf)?;
@@ -527,11 +526,11 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
     // Exercise RustMain, LangStart, and Variant II PT_TLS + tls_init on x86-64.
     let mut ls = Emitted::new_in(alloc);
     ls.is_x86_64 = true;
-    ls.code.extend_from_slice(&[0x31, 0xC0, 0xC3], alloc);
+    ls.code.extend_from_slice(&[0x31, 0xC0, 0xC3]);
     let ls_rec = sealed(ls)?;
     let mut ender = Emitted::new_in(alloc);
     ender.is_x86_64 = true;
-    ender.code.extend_from_slice(&[0xC3], alloc);
+    ender.code.extend_from_slice(&[0xC3]);
     let ender_rec = sealed(ender)?;
     let tls_fs = [
         RecordFunction { symbol: sym("main"), record: read(helper_rec.as_slice())?, tier: Tier::Optimized },
@@ -570,7 +569,7 @@ fn x86_64_planted_bugs_are_caught_by_elf_checker() -> crate::TestResult {
     let alloc = blaze_own::testing::heap().alloc();
     let mut m = Emitted::new_in(alloc);
     m.is_x86_64 = true;
-    m.code.extend_from_slice(&[0x31, 0xC0, 0xC3], alloc); // xor eax, eax; ret
+    m.code.extend_from_slice(&[0x31, 0xC0, 0xC3]); // xor eax, eax; ret
     let main_rec = sealed(m)?;
     let fs = [RecordFunction { symbol: sym("main"), record: read(main_rec.as_slice())?, tier: Tier::Optimized }];
     let prog = records_prog("plant_x64", &fs, &[], Entry::CMain { main: sym("main") }, Panic::Abort, None, None);

@@ -595,7 +595,7 @@ impl PreparedAirStageB<'_> {
         emitted.code_align = source.code_align;
         emitted.relro_align = source.relro_align;
         emitted.is_x86_64 = source.is_x86_64;
-        emitted.code.extend_from_slice(&source.code, alloc);
+        emitted.code.extend_from_slice(&source.code);
         emitted.relro.extend_from_slice(&source.relro, alloc);
         emitted.relocs.extend_from_slice(&source.relocs, alloc);
         emitted.words.extend_from_slice(&source.words, alloc);

@@ -1406,15 +1406,15 @@ impl<'a> DirectEncodeSink<'a> {
                     enc::sub_imm(VAL_TMP, VAL_TMP, 1, false),
                     enc::cbnz(VAL_TMP, -3),
                 ] {
-                    { let alloc = out.allocator(); out.code.extend_from_slice(&word.to_le_bytes(), alloc); }
+                    { out.code.extend_from_slice(&word.to_le_bytes()); }
                 }
                 if lo != 0 {
-                    { let alloc = out.allocator(); out.code.extend_from_slice(&enc::sub_imm(SP, SP, lo, false).to_le_bytes(), alloc); }
+                    { out.code.extend_from_slice(&enc::sub_imm(SP, SP, lo, false).to_le_bytes()); }
                     write_word(out.code.as_mut_slice(), self.frame_patch_at + 4, enc::str(Size::X, ZR, SP, 0))?;
                 }
                 let resume = i64::from(self.frame_patch_at) + 4 - i64::from(u32_of(out.code.len()).ok_or(TierError::TooLarge { tier: TierName::Fast, what: "TPDE code bytes" })?);
                 let back = Field::Imm26.patch(enc::b(0), resume).ok_or(error)?;
-                { let alloc = out.allocator(); out.code.extend_from_slice(&back.to_le_bytes(), alloc); }
+                { out.code.extend_from_slice(&back.to_le_bytes()); }
             } else if lo != 0 {
                 write_word(
                     out.code.as_mut_slice(),
@@ -1477,7 +1477,7 @@ impl<'a> DirectEncodeSink<'a> {
 
     #[inline]
     fn put(&mut self, word: u32) {
-        { let alloc = self.out.allocator(); self.out.code.extend_from_slice(&word.to_le_bytes(), alloc); }
+        { self.out.code.extend_from_slice(&word.to_le_bytes()); }
     }
 
     fn emit_prologue(&mut self) {
@@ -3723,7 +3723,7 @@ mod tests {
                     MOp::BCond { cond: MCond::Eq, target }
                 };
                 must_ok(sink.emit_inst(branch, MInstFlags::TERMINATOR, &[]));
-                sink.emitted_mut().code.resize(distance, 0, alloc);
+                sink.emitted_mut().code.resize(distance, 0);
                 must_ok(sink.begin_block(target, false));
                 must_ok(sink.emit_inst(MOp::Ret, MInstFlags::TERMINATOR, &[]));
                 let result = sink.finish_emitted();

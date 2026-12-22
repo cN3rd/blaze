@@ -1,7 +1,8 @@
 //! Conversion and vector lowering shared by streaming and SSA selection.
+use alloc::vec::Vec;
 use blaze_abi::plans::is_scalar_int_or_ptr;
 use blaze_lir::{ConversionOp, Flags, Op, Ty, ty::{Form, Scalar}};
-use blaze_own::{Alloc, cap};
+use blaze_own::Alloc;
 use blaze_tier::TierError;
 
 use crate::opt::enc_x64::{self as x64, Cc, R10, RAX, RDX};
@@ -623,9 +624,9 @@ pub(crate) fn fp_to_i128_name(signed: bool, double: bool) -> &'static str {
 /// SysV compiler-rt uses XMM0 for the input and RDX:RAX for the result.
 /// Guard exceptional inputs before calling helpers with undefined overflow behavior.
 pub(crate) fn emit_x64_fp_to_i128(
-    code: &mut cap::Vec<u8>, signed: bool, double: bool,
-    call: impl FnOnce(&mut cap::Vec<u8>, &'static str),
-    alloc: Alloc<'_>,
+    code: &mut Vec<u8>, signed: bool, double: bool,
+    call: impl FnOnce(&mut Vec<u8>, &'static str),
+    _alloc: Alloc<'_>,
 ) -> Result<(), TierError> {
     const XMM14: u8 = 14;
     const F64_2_128: u64 = (1023 + 128) << 52;
@@ -638,7 +639,7 @@ pub(crate) fn emit_x64_fp_to_i128(
     const F32_NEG_1: u64 = (1 << 31) | (127 << 23);
 
     let rname = fp_to_i128_name(signed, double);
-    let branch_at = |buf: &mut crate::opt::x86_64::CapSink<'_, '_>, bound: u64, cc: Cc| {
+    let branch_at = |buf: &mut Vec<u8>, bound: u64, cc: Cc| {
         x64::mov_imm64(buf, R10, bound);
         x64::mov_gpr_to_xmm(buf, double, XMM14, R10);
         x64::ucomis(buf, double, 0, XMM14);
@@ -646,31 +647,31 @@ pub(crate) fn emit_x64_fp_to_i128(
     };
     let (to_zero, to_max, to_min) = if signed {
         // NaN, x >= 2^127, x < -2^127.
-        x64::ucomis(&mut (&mut *code, alloc), double, 0, 0);
-        let zero = x64::jcc_rel32(&mut (&mut *code, alloc), Cc::P);
-        let max = branch_at(&mut (&mut *code, alloc), if double { F64_2_127 } else { F32_2_127 }, Cc::Ae);
-        let min = branch_at(&mut (&mut *code, alloc), if double { F64_NEG_2_127 } else { F32_NEG_2_127 }, Cc::B);
+        x64::ucomis(&mut *code, double, 0, 0);
+        let zero = x64::jcc_rel32(&mut *code, Cc::P);
+        let max = branch_at(&mut *code, if double { F64_2_127 } else { F32_2_127 }, Cc::Ae);
+        let min = branch_at(&mut *code, if double { F64_NEG_2_127 } else { F32_NEG_2_127 }, Cc::B);
         (zero, max, Some(min))
     } else {
         // BE includes unordered (NaN) and x <= -1.0. For f32 the upper bound is +inf.
-        let zero = branch_at(&mut (&mut *code, alloc), if double { F64_NEG_1 } else { F32_NEG_1 }, Cc::Be);
-        let max = branch_at(&mut (&mut *code, alloc), if double { F64_2_128 } else { F32_INF }, Cc::Ae);
+        let zero = branch_at(&mut *code, if double { F64_NEG_1 } else { F32_NEG_1 }, Cc::Be);
+        let max = branch_at(&mut *code, if double { F64_2_128 } else { F32_INF }, Cc::Ae);
         (zero, max, None)
     };
     call(code, rname);
-    let after_call = x64::jmp_rel32(&mut (&mut *code, alloc));
+    let after_call = x64::jmp_rel32(&mut *code);
     patch_here(code.as_mut_slice(), to_zero)?;
-    x64::mov_imm64(&mut (&mut *code, alloc), RAX, 0);
-    x64::mov_imm64(&mut (&mut *code, alloc), RDX, 0);
-    let after_zero = x64::jmp_rel32(&mut (&mut *code, alloc));
+    x64::mov_imm64(&mut *code, RAX, 0);
+    x64::mov_imm64(&mut *code, RDX, 0);
+    let after_zero = x64::jmp_rel32(&mut *code);
     patch_here(code.as_mut_slice(), to_max)?;
-    x64::mov_imm64(&mut (&mut *code, alloc), RAX, u64::MAX);
-    x64::mov_imm64(&mut (&mut *code, alloc), RDX, if signed { u64::MAX >> 1 } else { u64::MAX });
+    x64::mov_imm64(&mut *code, RAX, u64::MAX);
+    x64::mov_imm64(&mut *code, RDX, if signed { u64::MAX >> 1 } else { u64::MAX });
     if let Some(min) = to_min {
-        let after_max = x64::jmp_rel32(&mut (&mut *code, alloc));
+        let after_max = x64::jmp_rel32(&mut *code);
         patch_here(code.as_mut_slice(), min)?;
-        x64::mov_imm64(&mut (&mut *code, alloc), RAX, 0);
-        x64::mov_imm64(&mut (&mut *code, alloc), RDX, 1u64 << 63);
+        x64::mov_imm64(&mut *code, RAX, 0);
+        x64::mov_imm64(&mut *code, RDX, 1u64 << 63);
         patch_here(code.as_mut_slice(), after_max)?;
     }
     patch_here(code.as_mut_slice(), after_call)?;

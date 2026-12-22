@@ -102,41 +102,41 @@ fn make_delta_fn(
     alloc: Alloc<'_>,
 ) -> TestResult<CapVec<u8>> {
     let mut r = Emitted::new_in(alloc);
-    r.code.extend_from_slice(&STP.to_le_bytes(), alloc);
-    r.code.extend_from_slice(&MOV_FP.to_le_bytes(), alloc);
+    r.code.extend_from_slice(&STP.to_le_bytes());
+    r.code.extend_from_slice(&MOV_FP.to_le_bytes());
     let mov_imm = 0x5280_0000u32 | (u32::from(imm) << 5);
-    r.code.extend_from_slice(&mov_imm.to_le_bytes(), alloc);
+    r.code.extend_from_slice(&mov_imm.to_le_bytes());
     if let Some(target_sym) = call_fn {
         let at = u32::try_from(r.code.len())?;
-        r.code.extend_from_slice(&ADRP_X16.to_le_bytes(), alloc);
-        r.code.extend_from_slice(&LDR_X16.to_le_bytes(), alloc);
-        r.code.extend_from_slice(&BLR_X16.to_le_bytes(), alloc);
+        r.code.extend_from_slice(&ADRP_X16.to_le_bytes());
+        r.code.extend_from_slice(&LDR_X16.to_le_bytes());
+        r.code.extend_from_slice(&BLR_X16.to_le_bytes());
         let t = r.target(Target { space: Space::Func, symbol: target_sym });
         r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 }, alloc);
         r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 }, alloc);
     }
     if let Some(data_target) = load_data {
         let at = u32::try_from(r.code.len())?;
-        r.code.extend_from_slice(&ADRP_X0.to_le_bytes(), alloc);
-        r.code.extend_from_slice(&LDR_X0.to_le_bytes(), alloc);
+        r.code.extend_from_slice(&ADRP_X0.to_le_bytes());
+        r.code.extend_from_slice(&LDR_X0.to_le_bytes());
         let t = r.target(data_target);
         r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 }, alloc);
         r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 }, alloc);
     }
     if let Some(c_name) = outside_name {
         let at = u32::try_from(r.code.len())?;
-        r.code.extend_from_slice(&ADRP_X16.to_le_bytes(), alloc);
-        r.code.extend_from_slice(&LDR_X16.to_le_bytes(), alloc);
-        r.code.extend_from_slice(&BLR_X16.to_le_bytes(), alloc);
+        r.code.extend_from_slice(&ADRP_X16.to_le_bytes());
+        r.code.extend_from_slice(&LDR_X16.to_le_bytes());
+        r.code.extend_from_slice(&BLR_X16.to_le_bytes());
         let t = r.outside(c_name);
         r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 }, alloc);
         r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 }, alloc);
     }
     for _ in 0..extra_nops {
-        r.code.extend_from_slice(&NOP.to_le_bytes(), alloc);
+        r.code.extend_from_slice(&NOP.to_le_bytes());
     }
-    r.code.extend_from_slice(&LDP.to_le_bytes(), alloc);
-    r.code.extend_from_slice(&RET.to_le_bytes(), alloc);
+    r.code.extend_from_slice(&LDP.to_le_bytes());
+    r.code.extend_from_slice(&RET.to_le_bytes());
     r.unwind_frame = Some(frame);
     declare(&mut r, &TestDeclares)?;
     Ok(encoded(&seal(r)?, alloc).into_vec())
@@ -234,7 +234,7 @@ fn rec(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)]) -> Record
     let alloc = blaze_own::testing::heap().alloc();
     let mut r = Emitted::new_in(alloc);
     for &inst in code {
-        r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+        r.code.extend_from_slice(&inst.to_le_bytes());
     }
     for &(at, target) in sites {
         let index = r.target(target);
@@ -510,7 +510,7 @@ fn rust_tls_macho_and_elf_layout_and_determinism() -> TestResult {
                 MOV_W0_42, RET,  // 32, 36
             ];
             for inst in code {
-                r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+                r.code.extend_from_slice(&inst.to_le_bytes());
             }
             r.relro.resize(8, 0, alloc);
             r.targets.push(desc_target, alloc);
@@ -1496,7 +1496,7 @@ fn extern_weak_elf_macho_and_strong_overrides_weak() -> TestResult {
             let mut at = 0u32;
             for &name in strong {
                 for inst in [ADRP_X0, LDR_X0] {
-                    r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+                    r.code.extend_from_slice(&inst.to_le_bytes());
                 }
                 let idx = r.outside(name);
                 r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: idx, addend: 0 }, alloc);
@@ -1505,14 +1505,14 @@ fn extern_weak_elf_macho_and_strong_overrides_weak() -> TestResult {
             }
             for &name in weak {
                 for inst in [ADRP_X0, LDR_X0] {
-                    r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+                    r.code.extend_from_slice(&inst.to_le_bytes());
                 }
                 let idx = r.weak_outside(name);
                 r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: idx, addend: 0 }, alloc);
                 r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: idx, addend: 0 }, alloc);
                 at += 8;
             }
-            r.code.extend_from_slice(&RET.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&RET.to_le_bytes());
             assert_eq!(declare(&mut r, &TestDeclares), Ok(()));
             let Ok(sealed) = seal(r) else { panic!("record must seal") };
             encoded(&sealed, alloc)
@@ -1739,7 +1739,7 @@ fn unused_strong_outside_target_does_not_override_weak_import() -> TestResult {
                 &[STP, MOV_FP, ADRP_X0, LDR_X0, LDP, RET][..]
             };
             for &inst in code {
-                r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+                r.code.extend_from_slice(&inst.to_le_bytes());
             }
             let weak_idx = r.weak_outside("opt_sym");
             let strong_idx = r.outside("opt_sym");
@@ -1975,35 +1975,35 @@ fn make_synthetic_export_records(
     }
     for i in 0..num_fns {
         let mut r = Emitted::new_in(alloc);
-        r.code.extend_from_slice(&STP.to_le_bytes(), alloc);
-        r.code.extend_from_slice(&MOV_FP.to_le_bytes(), alloc);
+        r.code.extend_from_slice(&STP.to_le_bytes());
+        r.code.extend_from_slice(&MOV_FP.to_le_bytes());
         // Direct call to next function in ring (relocation + BL relaxation) and outside import on fn 0.
         let callee_sym = syms[(i + 1) % num_fns];
         let call_at = u32::try_from(r.code.len())?;
         let t_callee = r.target(Target { space: Space::Func, symbol: callee_sym });
-        r.code.extend_from_slice(&ADRP_X16.to_le_bytes(), alloc);
-        r.code.extend_from_slice(&LDR_X16.to_le_bytes(), alloc);
-        r.code.extend_from_slice(&BLR_X16.to_le_bytes(), alloc);
+        r.code.extend_from_slice(&ADRP_X16.to_le_bytes());
+        r.code.extend_from_slice(&LDR_X16.to_le_bytes());
+        r.code.extend_from_slice(&BLR_X16.to_le_bytes());
         r.relocs.push(Reloc { at: call_at, in_relro: false, kind: RelocKind::GotPage21, target: t_callee, addend: 0 }, alloc);
         r.relocs.push(Reloc { at: call_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t_callee, addend: 0 }, alloc);
         if i == 0 {
             let exit_at = u32::try_from(r.code.len())?;
             let t_exit = r.outside("exit");
-            r.code.extend_from_slice(&ADRP_X16.to_le_bytes(), alloc);
-            r.code.extend_from_slice(&LDR_X16.to_le_bytes(), alloc);
-            r.code.extend_from_slice(&BLR_X16.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&ADRP_X16.to_le_bytes());
+            r.code.extend_from_slice(&LDR_X16.to_le_bytes());
+            r.code.extend_from_slice(&BLR_X16.to_le_bytes());
             r.relocs.push(Reloc { at: exit_at, in_relro: false, kind: RelocKind::GotPage21, target: t_exit, addend: 0 }, alloc);
             r.relocs.push(Reloc { at: exit_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t_exit, addend: 0 }, alloc);
         }
         // Make every 8th pair share identical code to exercise parallel BLAKE3 folding too!
         let unique_imm = if i % 8 == 7 { i - 1 } else { i };
         let movz = 0x5280_0000u32 | (u32::try_from(unique_imm & 0xFFFF)? << 5);
-        r.code.extend_from_slice(&movz.to_le_bytes(), alloc);
+        r.code.extend_from_slice(&movz.to_le_bytes());
         for _ in 0..nops_per_fn {
-            r.code.extend_from_slice(&NOP.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&NOP.to_le_bytes());
         }
-        r.code.extend_from_slice(&LDP.to_le_bytes(), alloc);
-        r.code.extend_from_slice(&RET.to_le_bytes(), alloc);
+        r.code.extend_from_slice(&LDP.to_le_bytes());
+        r.code.extend_from_slice(&RET.to_le_bytes());
         declare(&mut r, &TestDeclares)?;
         let sealed = seal(r)?;
         records.push((syms[i], encoded(&sealed, alloc).into_vec()), alloc);
@@ -2335,24 +2335,23 @@ fn make_synthetic_x86_64_records(
             0x48, 0x89, 0xE5, // mov rbp, rsp
             0xE8, 0, 0, 0, 0, // call rel32 (Pc32 at 5)
             0xFF, 0x15, 0, 0, 0, 0, // call [rip+disp32] (GotPc32 at 11 -> GOTPCRELX relax 90 E8)
-        ],
-        alloc);
+        ]);
         let t_callee = r.target(Target { space: Space::Func, symbol: callee_sym });
         r.relocs.push(Reloc { at: 5, in_relro: false, kind: RelocKind::Pc32, target: t_callee, addend: -4 }, alloc);
         r.relocs.push(Reloc { at: 11, in_relro: false, kind: RelocKind::GotPc32, target: t_callee, addend: -4 }, alloc);
         if i == 0 {
             let exit_at = u32::try_from(r.code.len())?;
-            r.code.extend_from_slice(&[0xE8, 0, 0, 0, 0], alloc);
+            r.code.extend_from_slice(&[0xE8, 0, 0, 0, 0]);
             let t_exit = r.outside("exit");
             r.relocs.push(Reloc { at: exit_at + 1, in_relro: false, kind: RelocKind::Pc32, target: t_exit, addend: -4 }, alloc);
         }
         // mov eax, imm32
-        r.code.push(0xB8, alloc);
-        r.code.extend_from_slice(&u32::try_from(imm_id)?.to_le_bytes(), alloc);
+        r.code.push(0xB8);
+        r.code.extend_from_slice(&u32::try_from(imm_id)?.to_le_bytes());
         for _ in 0..nops_per_fn {
-            r.code.push(0x90, alloc);
+            r.code.push(0x90);
         }
-        r.code.extend_from_slice(&[0x5D, 0xC3], alloc); // pop rbp; ret
+        r.code.extend_from_slice(&[0x5D, 0xC3]); // pop rbp; ret
         declare(&mut r, &TestDeclares)?;
         let sealed = blaze_tier::record::seal_x86_64(r)?;
         records.push((syms[i], encoded(&sealed, alloc).into_vec()), alloc);
@@ -4640,26 +4639,26 @@ fn cdsort_beats_single_edge_c3_and_enforces_chain_len_bound() -> TestResult {
         // direct calls `(callee, multiplicity)` in order.
         let make_cdsort_fn = |tag: u16, calls: &[(Symbol, u32)], target_bytes: usize| -> TestResult<CapVec<u8>> {
             let mut r = Emitted::new_in(alloc);
-            r.code.extend_from_slice(&STP.to_le_bytes(), alloc);
-            r.code.extend_from_slice(&MOV_FP.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&STP.to_le_bytes());
+            r.code.extend_from_slice(&MOV_FP.to_le_bytes());
             let movz = 0x5280_0000u32 | (u32::from(tag) << 5);
-            r.code.extend_from_slice(&movz.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&movz.to_le_bytes());
             for &(callee, mult) in calls {
                 for _ in 0..mult {
                     let at = u32::try_from(r.code.len())?;
-                    r.code.extend_from_slice(&ADRP_X16.to_le_bytes(), alloc);
-                    r.code.extend_from_slice(&LDR_X16.to_le_bytes(), alloc);
-                    r.code.extend_from_slice(&BLR_X16.to_le_bytes(), alloc);
+                    r.code.extend_from_slice(&ADRP_X16.to_le_bytes());
+                    r.code.extend_from_slice(&LDR_X16.to_le_bytes());
+                    r.code.extend_from_slice(&BLR_X16.to_le_bytes());
                     let target = r.target(Target { space: Space::Func, symbol: callee });
                     r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 }, alloc);
                     r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 }, alloc);
                 }
             }
             while r.code.len() + 8 < target_bytes {
-                r.code.extend_from_slice(&NOP.to_le_bytes(), alloc);
+                r.code.extend_from_slice(&NOP.to_le_bytes());
             }
-            r.code.extend_from_slice(&LDP.to_le_bytes(), alloc);
-            r.code.extend_from_slice(&RET.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&LDP.to_le_bytes());
+            r.code.extend_from_slice(&RET.to_le_bytes());
             assert_eq!(r.code.len(), target_bytes, "synthetic function byte size must equal target_bytes");
             declare(&mut r, &TestDeclares)?;
             Ok(encoded(&seal(r)?, alloc).into_vec())
@@ -4994,7 +4993,7 @@ fn aarch64_branch26_over_128mib_synthesizes_deduplicated_range_extension_veneers
         let caller_bytes = {
             let mut r = Emitted::new_in(alloc);
             for inst in [STP, MOV_FP, BL_BASE, B_BASE, LDP, RET] {
-                r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+                r.code.extend_from_slice(&inst.to_le_bytes());
             }
             let target_idx = r.target(func("far_callee"));
             r.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::Branch26, target: target_idx, addend: 0 }, alloc);
@@ -5006,14 +5005,14 @@ fn aarch64_branch26_over_128mib_synthesizes_deduplicated_range_extension_veneers
         // 2. `spacer`: 132 MiB of `NOP`s ending in `RET`, forcing `> 128 MiB` separation.
         let spacer_bytes = {
             let mut r = Emitted::new_in(alloc);
-            r.code.reserve(SPACER_BYTES, alloc);
+            r.code.reserve(SPACER_BYTES);
             let nop_le = NOP.to_le_bytes();
             let mut page_nops = [0u8; 4096];
             for chunk in page_nops.chunks_exact_mut(4) {
                 chunk.copy_from_slice(&nop_le);
             }
             for _ in 0..(SPACER_BYTES / page_nops.len()) {
-                r.code.extend_from_slice(&page_nops, alloc);
+                r.code.extend_from_slice(&page_nops);
             }
             let ret_at = SPACER_BYTES - 4;
             r.code[ret_at..SPACER_BYTES].copy_from_slice(&RET.to_le_bytes());
@@ -5024,7 +5023,7 @@ fn aarch64_branch26_over_128mib_synthesizes_deduplicated_range_extension_veneers
         let far_bytes = {
             let mut r = Emitted::new_in(alloc);
             for inst in [MOV_W0_42, B_BASE, RET] {
-                r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+                r.code.extend_from_slice(&inst.to_le_bytes());
             }
             let target_idx = r.target(func("caller"));
             r.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::Branch26, target: target_idx, addend: 0 }, alloc);
@@ -5309,7 +5308,7 @@ fn elf_static_pie_x86_64_structural_and_encoding_verified() -> TestResult {
     let alloc = blaze_own::testing::heap().alloc();
     let make_x64_rec = |code: &[u8], relocs: &[(u32, RelocKind, Target, i64)]| -> RecordBytes<'static> {
         let mut r = Emitted::new_in(alloc);
-        r.code.extend_from_slice(code, alloc);
+        r.code.extend_from_slice(code);
         for &(at, kind, target, addend) in relocs {
             let idx = r.target(target);
             r.relocs.push(Reloc { at, in_relro: false, kind, target: idx, addend }, alloc);
@@ -5439,7 +5438,7 @@ fn elf_static_pie_refusals_and_checker_controls() -> TestResult {
     // 2. x86-64 StaticPie refuses external `exit` loudly by name.
     let x64_main = {
         let mut r = Emitted::new_in(alloc);
-        r.code.extend_from_slice(&[0xFF, 0x15, 0, 0, 0, 0, 0xC3], alloc); // call [rip + exit@GOTPCREL]; ret
+        r.code.extend_from_slice(&[0xFF, 0x15, 0, 0, 0, 0, 0xC3]); // call [rip + exit@GOTPCREL]; ret
         let idx = r.outside("exit");
         r.relocs.push(Reloc { at: 2, in_relro: false, kind: RelocKind::GotPc32, target: idx, addend: -4 }, alloc);
         if let Err(err) = declare(&mut r, &TestDeclares) {

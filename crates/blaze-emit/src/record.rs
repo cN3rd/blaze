@@ -156,7 +156,7 @@ pub(crate) fn emit_record_sourced<'a>(
     }
     {
         let mut record = Emitted::new_in(alloc);
-        record.code.extend_from_slice(&out.bytes, alloc);
+        record.code.extend_from_slice(&out.bytes);
         record.relro.extend_from_slice(&form.relro, alloc);
         record.position_slots.extend_from_slice(&form.positions, alloc);
         // What each part asks of its placement: the most its data rows' alignments (pass/sites.rs).

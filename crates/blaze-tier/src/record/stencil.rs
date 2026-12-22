@@ -428,7 +428,7 @@ mod tests {
         {
             let mut e = Emitted::new_in(alloc);
             for &w in insts {
-                e.code.extend_from_slice(&w.to_le_bytes(), alloc);
+                e.code.extend_from_slice(&w.to_le_bytes());
             }
             let t_out = e.outside(first_outside);
             let t_fn = e.target(Target { space: Space::Func, symbol: Symbol::of_name(second_func) });
@@ -487,7 +487,7 @@ mod tests {
                     },
                     alloc);
                 } else {
-                    e.code.extend_from_slice(&BL.to_le_bytes(), alloc);
+                    e.code.extend_from_slice(&BL.to_le_bytes());
                     e.relocs.push(Reloc { at: i * 4, in_relro: false, kind: RelocKind::Branch26, target, addend: 0 }, alloc);
                 }
             }
@@ -517,7 +517,7 @@ mod tests {
                 let mut symbol = [0u8; 32];
                 symbol[..4].copy_from_slice(&i.min(1024).to_le_bytes());
                 let target = e.target(Target { space: Space::Func, symbol: Symbol(symbol) });
-                e.code.extend_from_slice(&BL.to_le_bytes(), alloc);
+                e.code.extend_from_slice(&BL.to_le_bytes());
                 e.relocs.push(Reloc { at: i * 4, in_relro: false, kind: RelocKind::Branch26, target, addend: 0 }, alloc);
             }
             must_ok(declare(&mut e, &BasicDeclares));
@@ -601,8 +601,8 @@ mod tests {
 
         // Unresolved `PositionPart::Code` slot mutates `.text` bytes per instantiation -> rejected.
         let mut e = Emitted::new_in(alloc);
-        e.code.extend_from_slice(&RET.to_le_bytes(), alloc);
-        e.code.extend_from_slice(&[0u8; 4], alloc);
+        e.code.extend_from_slice(&RET.to_le_bytes());
+        e.code.extend_from_slice(&[0u8; 4]);
         e.position_slots.push(PositionRow {
             part: PositionPart::Code,
             at: 4,

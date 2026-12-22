@@ -72,7 +72,7 @@ fn sym(name: &str) -> Symbol {
 fn rec<'a>(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame: Option<Frame>, rows: &[Row], alloc: Alloc<'a>) -> Result<RecordBytes<'a>, FormError> {
     let mut r = Emitted::new_in(alloc);
     for &inst in code {
-        r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+        r.code.extend_from_slice(&inst.to_le_bytes());
     }
     for &(at, target) in sites {
         let index = r.target(target);

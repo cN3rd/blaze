@@ -1195,8 +1195,8 @@ mod tests {
             let mut emitted = TierEmitted::new_in(alloc);
             let mov_w0 = 0x5280_0000u32 | (u32::from(imm) << 5);
             let ret_ins = 0xD65F_03C0u32;
-            emitted.code.extend_from_slice(&mov_w0.to_le_bytes(), alloc);
-            emitted.code.extend_from_slice(&ret_ins.to_le_bytes(), alloc);
+            emitted.code.extend_from_slice(&mov_w0.to_le_bytes());
+            emitted.code.extend_from_slice(&ret_ins.to_le_bytes());
             let sealed = seal_record(emitted).unwrap_or_else(|err| panic!("seal AArch64 leaf record: {err:?}"));
             encode_record(&sealed, alloc)
         };

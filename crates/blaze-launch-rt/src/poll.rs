@@ -876,7 +876,7 @@ mod osr_registry_tests {
         ] {
             let mut e = Emitted::new_in(alloc);
             e.is_x86_64 = x64;
-            e.code.extend_from_slice(&[0u8; 32], alloc);
+            e.code.extend_from_slice(&[0u8; 32]);
             e.frame = 32;
             e.unwind_frame = Some(Frame { x_pairs: 1, d_pairs: 0 });
             e.live.push(Live { value: 1, place }, alloc);
@@ -905,7 +905,7 @@ mod osr_registry_tests {
             (0x1200, Reg(9), 0, false),
         ] {
             let mut e = Emitted::new_in(alloc);
-            e.code.extend_from_slice(&[0u8; 32], alloc);
+            e.code.extend_from_slice(&[0u8; 32]);
             e.frame = 32;
             e.unwind_frame = Some(Frame { x_pairs: 0, d_pairs });
             e.live.push(Live { value: 1, place: Place::Reg(live) }, alloc);
@@ -938,7 +938,7 @@ mod osr_registry_tests {
         const FRAME: u32 = 256;
         let alloc = blaze_own::testing::heap().alloc();
         let mut e = Emitted::new_in(alloc);
-        e.code.extend_from_slice(&[0u8; 32], alloc);
+        e.code.extend_from_slice(&[0u8; 32]);
         e.frame = FRAME;
         e.unwind_frame = Some(Frame { x_pairs: 1, d_pairs: 0 });
         e.live.push(Live { value: 1, place: Place::Reg(Reg(19)) }, alloc);

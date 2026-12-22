@@ -186,7 +186,7 @@ fn made_a64(
 ) -> Result<Vec<u8>, ExportError> {
     let mut e = Emitted::new_in(alloc);
     for &inst in insts {
-        e.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+        e.code.extend_from_slice(&inst.to_le_bytes());
     }
     for &(at, target) in sites {
         let idx = e.target(target);
@@ -210,7 +210,7 @@ fn made_x64(
     alloc: Alloc<'_>,
 ) -> Result<Vec<u8>, ExportError> {
     let mut e = Emitted::new_in(alloc);
-    e.code.extend_from_slice(code, alloc);
+    e.code.extend_from_slice(code);
     for &(at, kind, target, addend) in relocs {
         let idx = e.target(target);
         e.relocs.push(Reloc { at, in_relro: false, kind, target: idx, addend }, alloc);
@@ -639,10 +639,10 @@ fn static_pie_start_a64(symbol: Symbol, c_main: Symbol, alloc: Alloc<'_>) -> Res
     ];
     let mut e = Emitted::new_in(alloc);
     for inst in insts {
-        e.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+        e.code.extend_from_slice(&inst.to_le_bytes());
     }
     for word in STATIC_PIE_DESC_MAGIC {
-        e.code.extend_from_slice(&word.to_le_bytes(), alloc);
+        e.code.extend_from_slice(&word.to_le_bytes());
     }
     let idx = e.target(func(c_main));
     e.relocs.push(Reloc { at: 0xB0, in_relro: false, kind: RelocKind::GotPage21, target: idx, addend: 0 }, alloc);
@@ -710,9 +710,9 @@ fn static_pie_start_x64(symbol: Symbol, c_main: Symbol, alloc: Alloc<'_>) -> Res
         0x0F, 0x1F, 0x40, 0x00, // 0xA4: 4-byte NOP padding to 8-byte aligned 0xA8
     ];
     let mut e = Emitted::new_in(alloc);
-    e.code.extend_from_slice(&code, alloc);
+    e.code.extend_from_slice(&code);
     for word in STATIC_PIE_DESC_MAGIC {
-        e.code.extend_from_slice(&word.to_le_bytes(), alloc);
+        e.code.extend_from_slice(&word.to_le_bytes());
     }
     let idx = e.target(func(c_main));
     e.relocs.push(Reloc { at: 0x95, in_relro: false, kind: RelocKind::Pc32, target: idx, addend: -4 }, alloc);

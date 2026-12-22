@@ -64,22 +64,22 @@ fn make_tail_call(platform: Platform, target: Symbol, value: u8, nops: usize) ->
     { let alloc = rec.allocator();
         let (at, kind, addend) = if platform.is_x86_64() {
             for _ in 0..nops {
-                rec.code.push(0x90, alloc);
+                rec.code.push(0x90);
             }
-            rec.code.push(0xB8, alloc); // mov eax, imm32
-            rec.code.extend_from_slice(&u32::from(value).to_le_bytes(), alloc);
-            rec.code.push(0xE9, alloc); // jmp rel32
+            rec.code.push(0xB8); // mov eax, imm32
+            rec.code.extend_from_slice(&u32::from(value).to_le_bytes());
+            rec.code.push(0xE9); // jmp rel32
             let at = u32::try_from(rec.code.len())?;
-            rec.code.extend_from_slice(&[0; 4], alloc);
+            rec.code.extend_from_slice(&[0; 4]);
             (at, RelocKind::Pc32, -4)
         } else {
             for _ in 0..nops {
-                rec.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes(), alloc);
+                rec.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes());
             }
             let mov = 0x5280_0000u32 | (u32::from(value) << 5);
-            rec.code.extend_from_slice(&mov.to_le_bytes(), alloc);
+            rec.code.extend_from_slice(&mov.to_le_bytes());
             let at = u32::try_from(rec.code.len())?;
-            rec.code.extend_from_slice(&0x1400_0000u32.to_le_bytes(), alloc); // b target
+            rec.code.extend_from_slice(&0x1400_0000u32.to_le_bytes()); // b target
             (at, RelocKind::Branch26, 0)
         };
         let target_idx = rec.target(Target { space: Space::Func, symbol: target });
@@ -90,13 +90,13 @@ fn make_tail_call(platform: Platform, target: Symbol, value: u8, nops: usize) ->
 
 fn make_leaf(platform: Platform, add: u8) -> TestResult<RecordBytes<'static>> {
     let mut rec = Emitted::new_in(alloc());
-    { let alloc = rec.allocator();
+    {
         if platform.is_x86_64() {
-            rec.code.extend_from_slice(&[0x83, 0xC0, add, 0xC3], alloc); // add eax, imm8; ret
+            rec.code.extend_from_slice(&[0x83, 0xC0, add, 0xC3]); // add eax, imm8; ret
         } else {
             let inst = 0x1100_0000u32 | (u32::from(add) << 10); // add w0, w0, #imm12
-            rec.code.extend_from_slice(&inst.to_le_bytes(), alloc);
-            rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); // ret
+            rec.code.extend_from_slice(&inst.to_le_bytes());
+            rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes()); // ret
         }
         encode_rec(platform, rec)
     }

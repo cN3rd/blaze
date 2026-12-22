@@ -9563,17 +9563,17 @@ mod tests {
         let t_tail = rec.target(CodeTarget { space: Space::Func, symbol: walk.symbol(r_tail) });
         let t_addr = rec.target(CodeTarget { space: Space::Func, symbol: walk.symbol(r_addr) });
         // 0: direct call (adrp x16; ldr x16, [x16]; blr x16)
-        rec.code.extend_from_slice(&0x9000_0010u32.to_le_bytes(), alloc);
-        rec.code.extend_from_slice(&0xF940_0210u32.to_le_bytes(), alloc);
-        rec.code.extend_from_slice(&0xD63F_0200u32.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
+        rec.code.extend_from_slice(&0xF940_0210u32.to_le_bytes());
+        rec.code.extend_from_slice(&0xD63F_0200u32.to_le_bytes());
         // 12: tail call (adrp x16; ldr x16, [x16]; br x16)
-        rec.code.extend_from_slice(&0x9000_0010u32.to_le_bytes(), alloc);
-        rec.code.extend_from_slice(&0xF940_0210u32.to_le_bytes(), alloc);
-        rec.code.extend_from_slice(&0xD61F_0200u32.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
+        rec.code.extend_from_slice(&0xF940_0210u32.to_le_bytes());
+        rec.code.extend_from_slice(&0xD61F_0200u32.to_le_bytes());
         // 24: FuncAddr load into x0 followed by ret (NOT a direct call!)
-        rec.code.extend_from_slice(&0x9000_0000u32.to_le_bytes(), alloc);
-        rec.code.extend_from_slice(&0xF940_0000u32.to_le_bytes(), alloc);
-        rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&0x9000_0000u32.to_le_bytes());
+        rec.code.extend_from_slice(&0xF940_0000u32.to_le_bytes());
+        rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
         for (at, target) in [(0u32, t_call), (12, t_tail), (24, t_addr)] {
             rec.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 }, alloc);
             rec.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 }, alloc);
@@ -9869,13 +9869,13 @@ mod tests {
             let mut rec = Emitted::new_in(alloc);
             if let Some(c) = callee {
                 let t = rec.target(CodeTarget { space: Space::Func, symbol: c });
-                rec.code.extend_from_slice(&0x9000_0010u32.to_le_bytes(), alloc);
-                rec.code.extend_from_slice(&0xF940_0210u32.to_le_bytes(), alloc);
-                rec.code.extend_from_slice(&0xD63F_0200u32.to_le_bytes(), alloc);
+                rec.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
+                rec.code.extend_from_slice(&0xF940_0210u32.to_le_bytes());
+                rec.code.extend_from_slice(&0xD63F_0200u32.to_le_bytes());
                 rec.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 }, alloc);
                 rec.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 }, alloc);
             }
-            rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
+            rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
             crate::must_ok(declare(&mut rec, &BasicDeclares), "declare");
             let sealed = crate::must_ok(seal(rec), "seal");
             let mut tmp = crate::code_records::EncodedRecord::new_in(alloc);
@@ -11355,24 +11355,24 @@ mod tests {
         x64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_got_call }, alloc);
         x64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_func_addr }, alloc);
 
-        x64_e.code.push(0xe8, alloc);
+        x64_e.code.push(0xe8);
         let at_call = crate::must_ok(u32::try_from(x64_e.code.len()), "fixture value fits u32");
-        x64_e.code.extend_from_slice(&0i32.to_le_bytes(), alloc);
+        x64_e.code.extend_from_slice(&0i32.to_le_bytes());
         x64_e.relocs.push(Reloc { at: at_call, in_relro: false, kind: RelocKind::Pc32, target: 0, addend: -4 }, alloc);
 
-        x64_e.code.extend_from_slice(&[0xff, 0x15], alloc);
+        x64_e.code.extend_from_slice(&[0xff, 0x15]);
         let at_got = crate::must_ok(u32::try_from(x64_e.code.len()), "fixture value fits u32");
-        x64_e.code.extend_from_slice(&0i32.to_le_bytes(), alloc);
+        x64_e.code.extend_from_slice(&0i32.to_le_bytes());
         x64_e.relocs.push(Reloc { at: at_got, in_relro: false, kind: RelocKind::GotPc32, target: 2, addend: -4 }, alloc);
 
-        x64_e.code.extend_from_slice(&[0x48, 0x8b, 0x05], alloc);
+        x64_e.code.extend_from_slice(&[0x48, 0x8b, 0x05]);
         let at_addr = crate::must_ok(u32::try_from(x64_e.code.len()), "fixture value fits u32");
-        x64_e.code.extend_from_slice(&0i32.to_le_bytes(), alloc);
+        x64_e.code.extend_from_slice(&0i32.to_le_bytes());
         x64_e.relocs.push(Reloc { at: at_addr, in_relro: false, kind: RelocKind::GotPc32, target: 3, addend: -4 }, alloc);
 
-        x64_e.code.push(0xe9, alloc);
+        x64_e.code.push(0xe9);
         let at_jmp = crate::must_ok(u32::try_from(x64_e.code.len()), "fixture value fits u32");
-        x64_e.code.extend_from_slice(&0i32.to_le_bytes(), alloc);
+        x64_e.code.extend_from_slice(&0i32.to_le_bytes());
         x64_e.relocs.push(Reloc { at: at_jmp, in_relro: false, kind: RelocKind::Pc32, target: 1, addend: -4 }, alloc);
 
         crate::must_ok(declare_bzcode10(&mut x64_e, &AllInstanceDeclares), "declare x64");
@@ -11391,20 +11391,20 @@ mod tests {
         a64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_func_addr }, alloc);
 
         // `bl #0` (Branch26)
-        a64_e.code.extend_from_slice(&0x9400_0000u32.to_le_bytes(), alloc);
+        a64_e.code.extend_from_slice(&0x9400_0000u32.to_le_bytes());
         a64_e.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::Branch26, target: 0, addend: 0 }, alloc);
         // `adrp x16; ldr x16; nop` (FuncAddr - ignored)
         let addr_at = crate::must_ok(u32::try_from(a64_e.code.len()), "fixture value fits u32");
-        a64_e.code.extend_from_slice(&0x9000_0010u32.to_le_bytes(), alloc);
-        a64_e.code.extend_from_slice(&0xF940_0210u32.to_le_bytes(), alloc);
-        a64_e.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes(), alloc);
+        a64_e.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
+        a64_e.code.extend_from_slice(&0xF940_0210u32.to_le_bytes());
+        a64_e.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes());
         a64_e.relocs.push(Reloc { at: addr_at, in_relro: false, kind: RelocKind::GotPage21, target: 2, addend: 0 }, alloc);
         a64_e.relocs.push(Reloc { at: addr_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: 2, addend: 0 }, alloc);
         // `adrp x16; ldr x16; br x16` (tail call)
         let tail_at = crate::must_ok(u32::try_from(a64_e.code.len()), "fixture value fits u32");
-        a64_e.code.extend_from_slice(&0x9000_0010u32.to_le_bytes(), alloc);
-        a64_e.code.extend_from_slice(&0xF940_0210u32.to_le_bytes(), alloc);
-        a64_e.code.extend_from_slice(&blaze_code::a64::BR_X16.to_le_bytes(), alloc);
+        a64_e.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
+        a64_e.code.extend_from_slice(&0xF940_0210u32.to_le_bytes());
+        a64_e.code.extend_from_slice(&blaze_code::a64::BR_X16.to_le_bytes());
         a64_e.relocs.push(Reloc { at: tail_at, in_relro: false, kind: RelocKind::GotPage21, target: 1, addend: 0 }, alloc);
         a64_e.relocs.push(Reloc { at: tail_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: 1, addend: 0 }, alloc);
 

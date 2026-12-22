@@ -58,7 +58,7 @@ fn record(order: &[usize], alloc: Alloc<'static>) -> Emitted<'static> {
         let all = targets();
         let mut seen = all.map(|_| false);
         let mut e = Emitted::new_in(alloc);
-        e.code.extend_from_slice(&RET.to_le_bytes(), alloc);
+        e.code.extend_from_slice(&RET.to_le_bytes());
         e.relro.extend_from_slice(&[0; 48], alloc);
         for (k, &i) in order.iter().enumerate() {
             e.targets.push(all[i], alloc);
@@ -229,7 +229,7 @@ fn the_seal_refuses_a_section_that_disagrees_with_the_targets() {
             }
         }
         let mut e = Emitted::new_in(alloc);
-        e.code.extend_from_slice(&RET.to_le_bytes(), alloc);
+        e.code.extend_from_slice(&RET.to_le_bytes());
         e.targets.push(target(Space::Func, "callee"), alloc);
         assert_eq!(declare(&mut e, &Nobody).err(), Some(FormError::DeclaredMissing { symbol: Symbol::of_name("callee"), space: Space::Func }));
     }

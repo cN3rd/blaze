@@ -183,14 +183,14 @@ mod tests {
                 let mut emitted = Emitted::new_in(alloc);
                 for q in calls(p).into_iter().flatten() {
                     let at = u32::try_from(emitted.code.len())?;
-                    emitted.code.extend_from_slice(&0x9400_0000u32.to_le_bytes(), alloc);
+                    emitted.code.extend_from_slice(&0x9400_0000u32.to_le_bytes());
                     let target = emitted.target(Target { space: Space::Func, symbol: symbol(q)? });
                     emitted.relocs.push(Reloc {
                         at, in_relro: false, kind: RelocKind::Branch26, target, addend: 0,
                     },
                     alloc);
                 }
-                emitted.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
+                emitted.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
                 declare(&mut emitted, &Functions)?;
                 bytes.push(encoded(&seal(emitted)?, alloc), alloc);
             }

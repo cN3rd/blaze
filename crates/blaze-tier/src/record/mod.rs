@@ -28,6 +28,7 @@
 //! as byte ranges in the item's text, values by LIR index. Sorted at the boundary (rule 25), as
 //! each row's documentation says; the seal refuses an unsorted list by name.
 
+use alloc::vec::Vec as StdVec;
 use blaze_code::record::{InstanceKey, LEAST_CODE_ALIGN, LEAST_RELRO_ALIGN, Pad, PositionRow, Read, Space, Symbol, Target, TrapRow, Word};
 use blaze_code::unwind::{Frame, Row};
 use blaze_own::{Alloc, cap::{BTreeMap, Vec}};
@@ -202,14 +203,14 @@ pub struct Position {
 }
 
 /// One function as a tier emitted it: the new code record in memory.
-/// Grow the public buffers with the allocator passed to [`Self::new_in`], which also frees them.
+/// Grow the capability-backed rows with the allocator passed to [`Self::new_in`].
 pub struct Emitted<'a> {
     alloc: Alloc<'a>,
     // The append API returns a target index. Keep its first failure until seal.
     append_too_large: Option<&'static str>,
     // Construction only. Public rows may change, so validate a hit against the row.
     name_index: BTreeMap<Symbol, usize>,
-    pub code: Vec<u8>,
+    pub code: StdVec<u8>,
     pub relro: Vec<u8>,
     pub targets: Vec<Target>,
     pub relocs: Vec<Reloc>,
@@ -261,7 +262,6 @@ impl Drop for Emitted<'_> {
     fn drop(&mut self) {
         { let alloc = self.alloc;
             self.name_index.clear(alloc);
-            self.code.clear_and_free(alloc);
             self.relro.clear_and_free(alloc);
             self.targets.clear_and_free(alloc);
             self.relocs.clear_and_free(alloc);
@@ -290,7 +290,7 @@ impl<'a> Emitted<'a> {
             alloc,
             append_too_large: None,
             name_index: BTreeMap::new(),
-            code: Vec::new(),
+            code: StdVec::new(),
             relro: Vec::new(),
             targets: Vec::new(),
             relocs: Vec::new(),

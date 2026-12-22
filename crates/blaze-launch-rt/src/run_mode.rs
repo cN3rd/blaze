@@ -6280,7 +6280,7 @@ mod position_tests {
         let alloc = heap.alloc();
         let symbol = CodeSymbol::of_name("foo");
         let mut code = Emitted::new_in(alloc);
-        code.code.extend_from_slice(&0xd65f03c0u32.to_le_bytes(), alloc);
+        code.code.extend_from_slice(&0xd65f03c0u32.to_le_bytes());
         code.outside("foo");
         code.text[0] = b'b';
         let bytes = encoded(&seal(code).unwrap(), alloc);
@@ -6314,7 +6314,7 @@ mod position_tests {
     fn coalesced_positioned_publications_follow_their_placements() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut code = Emitted::new_in(alloc);
-        code.code.extend_from_slice(&0xd65f03c0u32.to_le_bytes(), alloc);
+        code.code.extend_from_slice(&0xd65f03c0u32.to_le_bytes());
         code.relro.extend_from_slice(&[0; 4], alloc);
         code.position_slots.push(PositionRow { part: PositionPart::Relro, at: 0, item: 91, site: 17, field: PositionField::Line }, alloc);
         declare(&mut code, &BasicDeclares).unwrap();
@@ -6714,7 +6714,7 @@ mod weak_outside_tests {
 
         // 5. Through `Binder` (Words::word and Words::value) over a sealed `RecordView`.
         let mut rec = Emitted::new_in(alloc);
-        rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
         rec.weak_outside("missing_weak_sym");
         rec.weak_outside("present_sym");
         rec.outside("missing_strong_sym");
@@ -8796,7 +8796,7 @@ mod tier_up_tests {
         let alloc = blaze_own::testing::heap().alloc();
         for len in [0, 3, 4, 5] {
             let mut rec = Emitted::new_in(alloc);
-            rec.code.extend_from_slice(&[0; 5][..len], alloc);
+            rec.code.extend_from_slice(&[0; 5][..len]);
             let bytes = encoded(&seal(rec).expect("valid container"), alloc);
             assert_eq!(read_executable_record(bytes.as_slice(), None).is_ok(), len >= 4);
         }
@@ -8809,7 +8809,7 @@ mod tier_up_tests {
         for arch in [Arch::Arm64, Arch::X86_64] {
             let mut rec = Emitted::new_in(alloc);
             rec.is_x86_64 = arch == Arch::X86_64;
-            rec.code.extend_from_slice(&[0; 4], alloc);
+            rec.code.extend_from_slice(&[0; 4]);
             let bytes = encoded(&seal(rec).expect("valid leaf"), alloc);
             for target in [Arch::Arm64, Arch::X86_64] {
                 let result = read_executable_record(bytes.as_slice(), Some(target));
@@ -9074,8 +9074,8 @@ mod tier_up_tests {
 
     fn ret_record(alloc: Alloc<'static>, tag_inst: u32) -> (RecordId, blaze_tier::record::RecordBytes<'static>) {
         let mut rec = Emitted::new_in(alloc);
-        rec.code.extend_from_slice(&tag_inst.to_le_bytes(), alloc);
-        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&tag_inst.to_le_bytes());
+        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes());
         let out = encoded(&seal(rec).expect("seal"), alloc);
         let id = RecordId(blaze_blake3::hash(out.as_slice()));
         (id, out)

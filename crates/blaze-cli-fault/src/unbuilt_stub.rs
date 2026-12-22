@@ -87,7 +87,7 @@ fn encode_arm64<'a>(message: &str, alloc: Alloc<'a>) -> Result<Sealed<'a>, StubE
         0xD420_0000, // 52: brk #0
     ];
     for inst in insts {
-        rec.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&inst.to_le_bytes());
     }
     let write_idx = rec.outside("write");
     let exit_idx = rec.outside("_exit");
@@ -111,22 +111,22 @@ fn encode_x86_64<'a>(message: &str, alloc: Alloc<'a>) -> Result<Sealed<'a>, Stub
     // SysV AMD64: push rbp; mov rbp, rsp (16-byte stack align before call);
     // mov edi, 2; lea rsi, [rip + relro]; mov edx, len;
     // call [rip + write@GOTPCREL]; mov edi, NOT_RUN; call [rip + _exit@GOTPCREL]; ud2
-    e.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xE5], alloc);
-    e.code.extend_from_slice(&[0xBF, 0x02, 0x00, 0x00, 0x00], alloc);
-    e.code.extend_from_slice(&[0x48, 0x8D, 0x35], alloc);
+    e.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xE5]);
+    e.code.extend_from_slice(&[0xBF, 0x02, 0x00, 0x00, 0x00]);
+    e.code.extend_from_slice(&[0x48, 0x8D, 0x35]);
     let relro_disp_at = u32::try_from(e.code.len()).unwrap_or(0);
-    e.code.extend_from_slice(&0u32.to_le_bytes(), alloc);
-    e.code.push(0xBA, alloc);
-    e.code.extend_from_slice(&len_u32.to_le_bytes(), alloc);
-    e.code.extend_from_slice(&[0xFF, 0x15], alloc);
+    e.code.extend_from_slice(&0u32.to_le_bytes());
+    e.code.push(0xBA);
+    e.code.extend_from_slice(&len_u32.to_le_bytes());
+    e.code.extend_from_slice(&[0xFF, 0x15]);
     let write_disp_at = u32::try_from(e.code.len()).unwrap_or(0);
-    e.code.extend_from_slice(&0u32.to_le_bytes(), alloc);
-    e.code.push(0xBF, alloc);
-    e.code.extend_from_slice(&u32::from(NOT_RUN).to_le_bytes(), alloc);
-    e.code.extend_from_slice(&[0xFF, 0x15], alloc);
+    e.code.extend_from_slice(&0u32.to_le_bytes());
+    e.code.push(0xBF);
+    e.code.extend_from_slice(&u32::from(NOT_RUN).to_le_bytes());
+    e.code.extend_from_slice(&[0xFF, 0x15]);
     let exit_disp_at = u32::try_from(e.code.len()).unwrap_or(0);
-    e.code.extend_from_slice(&0u32.to_le_bytes(), alloc);
-    e.code.extend_from_slice(&[0x0F, 0x0B], alloc);
+    e.code.extend_from_slice(&0u32.to_le_bytes());
+    e.code.extend_from_slice(&[0x0F, 0x0B]);
     e.relocs.push(Reloc { at: relro_disp_at, in_relro: false, kind: RelocKind::Pc32, target: OWN_RELRO, addend: -4 }, alloc);
     e.relocs.push(Reloc { at: write_disp_at, in_relro: false, kind: RelocKind::GotPc32, target: write_idx, addend: -4 }, alloc);
     e.relocs.push(Reloc { at: exit_disp_at, in_relro: false, kind: RelocKind::GotPc32, target: exit_idx, addend: -4 }, alloc);

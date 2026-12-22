@@ -59,7 +59,7 @@ fn record(alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
     let mut r = Emitted::new_in(alloc);
     {
         for inst in [ADRP_X16, LDR_X16, BLR_X16, RET] {
-            r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&inst.to_le_bytes());
         }
         let g = r.target(Target { space: Space::Func, symbol: G });
         r.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: g, addend: 0 }, alloc);

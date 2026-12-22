@@ -1628,7 +1628,7 @@ mod tests {
         lir_bytes.extend_from_slice(b"std-bstd-lir-payload");
 
         let mut opt_rec = blaze_tier::record::Emitted::new_in(alloc);
-        opt_rec.code.extend_from_slice(&[0xc0, 0x03, 0x5f, 0xd6], alloc); // ret
+        opt_rec.code.extend_from_slice(&[0xc0, 0x03, 0x5f, 0xd6]); // ret
         let mut opt_buf: OwnVec<u8, _> = OwnVec::new_in(alloc);
         blaze_tier::record::encode(&blaze_tier::record::seal(opt_rec).expect("seal opt code record"), &mut opt_buf);
 

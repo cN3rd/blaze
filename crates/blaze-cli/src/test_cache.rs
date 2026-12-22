@@ -4106,7 +4106,7 @@ mod tests {
             let mut rec = Emitted::new_in(alloc);
             let target = rec.outside(name);
             for inst in code {
-                rec.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+                rec.code.extend_from_slice(&inst.to_le_bytes());
             }
             rec.relro.extend_from_slice(&[0; 8], alloc);
             for &(at, kind) in sites {
@@ -4154,7 +4154,7 @@ mod tests {
         {
             let mut rec = Emitted::new_in(alloc);
             for inst in [0xb400_00a1, page, bl, 0x9000_0010, 0xf940_0210, arm::BLR_X16] {
-                rec.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+                rec.code.extend_from_slice(&inst.to_le_bytes());
             }
             let query = rec.outside("sysconf");
             let other = rec.outside("malloc");
@@ -4196,7 +4196,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let build_record = |code: &[u8], outside: Option<&str>| {
             let mut rec = blaze_tier::record::Emitted::new_in(alloc);
-            rec.code.extend_from_slice(code, alloc);
+            rec.code.extend_from_slice(code);
             if let Some(name) = outside {
                 let _ = rec.outside(name);
             }
@@ -4236,7 +4236,7 @@ mod tests {
             // Pure x86-64 code containing an aligned 4-byte immediate equal to AArch64 `svc #0x80`
             // (`0xd400_1001`) must never trigger AArch64 instruction scanning.
             let mut pure_x86 = Emitted::new_in(alloc);
-            pure_x86.code.extend_from_slice(&[0x90, 0x90, 0x90, 0xb8, 0x01, 0x10, 0x00, 0xd4, 0xc3], alloc);
+            pure_x86.code.extend_from_slice(&[0x90, 0x90, 0x90, 0xb8, 0x01, 0x10, 0x00, 0xd4, 0xc3]);
             let pure_bytes = encoded(&seal_x86_64(pure_x86).expect("seal pure x86 leaf"), alloc);
             assert!(read_record(pure_bytes.as_slice()).expect("read pure x86 leaf").is_x86_64());
             assert_eq!(check_record_purity_with_grant(pure_bytes.as_slice(), StdPurityGrant::None), Ok(()));
@@ -4251,7 +4251,7 @@ mod tests {
                 ("__blaze_x86_64_impure_asm", NotKept::Foreign),
             ] {
                 let mut rec = Emitted::new_in(alloc);
-                rec.code.push(0xc3, alloc); // ret
+                rec.code.push(0xc3); // ret
                 let _ = rec.outside("memcpy");
                 let _ = rec.weak_outside(name);
                 let bytes = encoded(&seal_x86_64(rec).expect("seal x86 leaf"), alloc);
@@ -4286,14 +4286,14 @@ mod tests {
         let ret = [0xc0, 0x03, 0x5f, 0xd6];
         let build_record = |outside: &str| {
             let mut rec = blaze_tier::record::Emitted::new_in(alloc);
-            rec.code.extend_from_slice(&ret, alloc);
+            rec.code.extend_from_slice(&ret);
             let _ = rec.outside(outside);
             let sealed = blaze_tier::record::seal(rec).expect("seal bzcode10 record");
             blaze_tier::record::encoded(&sealed, alloc)
         };
         let build_weak_record = |outside: &str| {
             let mut rec = blaze_tier::record::Emitted::new_in(alloc);
-            rec.code.extend_from_slice(&ret, alloc);
+            rec.code.extend_from_slice(&ret);
             let _ = rec.weak_outside(outside);
             let sealed = blaze_tier::record::seal(rec).expect("seal weak bzcode10 record");
             blaze_tier::record::encoded(&sealed, alloc)
@@ -4609,7 +4609,7 @@ mod tests {
         let pure_code = 0xD65F_03C0u32.to_le_bytes();
         let build_record = |name: &str, weak: bool| {
             let mut rec = blaze_tier::record::Emitted::new_in(alloc);
-            rec.code.extend_from_slice(&pure_code, alloc);
+            rec.code.extend_from_slice(&pure_code);
             if weak {
                 let _ = rec.weak_outside(name);
             } else {

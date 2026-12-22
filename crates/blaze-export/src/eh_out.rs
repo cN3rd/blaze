@@ -1995,7 +1995,7 @@ mod par_tests {
         {
             let mut r = Emitted::new_in(alloc);
             r.is_x86_64 = true;
-            r.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xe5, 0xc3], alloc);
+            r.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xe5, 0xc3]);
             r.unwind_frame = Some(Frame { x_pairs: 0, d_pairs: 1 });
             let bytes = encode_v2(r)?;
             let m = Member { symbol: Symbol::of_name("frame"), record: read_v2(bytes.as_slice())?, tier: Some(Tier::Fast) };
@@ -2023,9 +2023,9 @@ mod par_tests {
                     let mut r = Emitted::new_in(alloc);
                     if platform == Platform::LinuxX86_64 {
                         r.is_x86_64 = true;
-                        r.code.push(0xC3, alloc); // ret
+                        r.code.push(0xC3); // ret
                     } else {
-                        r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
+                        r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
                     }
                     records.push((personality_sym, encode_v2(r)?), alloc);
                 }
@@ -2040,15 +2040,15 @@ mod par_tests {
                     };
                     let mut r = Emitted::new_in(alloc);
                     // Unique instruction sequence so records do not fold identically.
-                    r.code.extend_from_slice(&0xA9BF_7BFDu32.to_le_bytes(), alloc); // stp x29, x30, [sp, #-16]!
-                    r.code.extend_from_slice(&0x9100_03FDu32.to_le_bytes(), alloc); // mov x29, sp
+                    r.code.extend_from_slice(&0xA9BF_7BFDu32.to_le_bytes()); // stp x29, x30, [sp, #-16]!
+                    r.code.extend_from_slice(&0x9100_03FDu32.to_le_bytes()); // mov x29, sp
                     name_buf.clear();
                     assert_eq!(write!(name_buf, "fn_{}", (idx + 1) % num_fns), Ok(()));
                     let next_sym = Symbol::of_name(name_buf.as_str());
                     let target = r.target(Target { space: Space::Func, symbol: if idx + 1 == num_fns { main_sym } else { next_sym } });
-                    r.code.extend_from_slice(&0x9000_0010u32.to_le_bytes(), alloc);
-                    r.code.extend_from_slice(&0xF940_0210u32.to_le_bytes(), alloc);
-                    r.code.extend_from_slice(&0xD63F_0200u32.to_le_bytes(), alloc);
+                    r.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
+                    r.code.extend_from_slice(&0xF940_0210u32.to_le_bytes());
+                    r.code.extend_from_slice(&0xD63F_0200u32.to_le_bytes());
                     if platform == Platform::LinuxX86_64 {
                         r.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::Pc32, target, addend: -4 }, alloc);
                     } else {
@@ -2056,12 +2056,12 @@ mod par_tests {
                         r.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 }, alloc);
                     }
                     let imm = u32::try_from(idx & 0xFFFF)?;
-                    r.code.extend_from_slice(&(0x5280_0000u32 | (imm << 5)).to_le_bytes(), alloc); // mov w0, #idx
+                    r.code.extend_from_slice(&(0x5280_0000u32 | (imm << 5)).to_le_bytes()); // mov w0, #idx
                     for _ in 0..10 {
-                        r.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes(), alloc); // nop
+                        r.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes()); // nop
                     }
-                    r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); // ret
-                    r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); // landing pad at offset 68
+                    r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes()); // ret
+                    r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes()); // landing pad at offset 68
 
                     match idx % 5 {
                         0 => {
@@ -2220,7 +2220,7 @@ mod par_tests {
             let mut records = LinearGuard::new(Vec::new(), |v: Vec<(Symbol, RecordBytes<'_>)>| v.free(alloc));
             {
                 let mut r = Emitted::new_in(alloc);
-                r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
+                r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
                 records.push((personality_sym, encode_v2(r)?), alloc);
             }
             let num_fns = 160usize;
@@ -2234,15 +2234,15 @@ mod par_tests {
                     Symbol::of_name(name_buf.as_str())
                 };
                 let mut r = Emitted::new_in(alloc);
-                r.code.extend_from_slice(&0xA9BF_7BFDu32.to_le_bytes(), alloc);
-                r.code.extend_from_slice(&0x9100_03FDu32.to_le_bytes(), alloc);
+                r.code.extend_from_slice(&0xA9BF_7BFDu32.to_le_bytes());
+                r.code.extend_from_slice(&0x9100_03FDu32.to_le_bytes());
                 let imm = u32::try_from(idx & 0xFFFF)?;
-                r.code.extend_from_slice(&(0x5280_0000u32 | (imm << 5)).to_le_bytes(), alloc);
+                r.code.extend_from_slice(&(0x5280_0000u32 | (imm << 5)).to_le_bytes());
                 for _ in 0..14 {
-                    r.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes(), alloc);
+                    r.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes());
                 }
-                r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
-                r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
+                r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
+                r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
                 match idx % 5 {
                     0 => {
                         r.unwind_frame = Some(Frame { x_pairs: 0b00101, d_pairs: 0 });

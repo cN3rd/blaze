@@ -2658,7 +2658,7 @@ mod tests {
         ];
         {
             for inst in insts {
-                rec.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+                rec.code.extend_from_slice(&inst.to_le_bytes());
             }
             // Relro: 40 bytes = 5 words:
             // [0..8]: OWN_CODE + 4
@@ -2713,9 +2713,9 @@ mod tests {
 
     fn inline_rodata_record(alloc: Alloc<'_>) -> RecordBytes<'_> {
         let mut rec = Emitted::new_in(alloc);
-        rec.code.extend_from_slice(&0x5280_0540u32.to_le_bytes(), alloc); // mov w0, #42
-        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc); // ret
-        rec.code.extend_from_slice(b"src/lib.rs\0", alloc);
+        rec.code.extend_from_slice(&0x5280_0540u32.to_le_bytes()); // mov w0, #42
+        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
+        rec.code.extend_from_slice(b"src/lib.rs\0");
         rec.unwind_frame = Some(UnwindFrame::PLAIN);
         declare(&mut rec, &BasicDeclares).expect("declare inline data record");
         encoded(&seal(rec).expect("seal inline data record"), alloc)
@@ -2940,7 +2940,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut rec = Emitted::new_in(alloc);
         {
-            rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc); // ret
+            rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
             rec.relro.resize(24, 0, alloc);
             let outside = rec.outside("write");
             rec.relocs.push(Reloc { at: 0, in_relro: true, kind: RelocKind::Abs64, target: OWN_RELRO, addend: 8 }, alloc);
@@ -3144,7 +3144,7 @@ mod tests {
         ];
         {
             for inst in insts {
-                rec.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+                rec.code.extend_from_slice(&inst.to_le_bytes());
             }
             let t_tls = rec.target(Target { space: Space::Tls, symbol: CodeSymbol(tls_sym) });
             rec.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::GotPage21, target: t_tls, addend: 0 }, alloc);
@@ -3244,8 +3244,8 @@ mod tests {
 
     fn return_constant(alloc: Alloc<'_>, value: u16) -> RecordBytes<'_> {
         let mut rec = Emitted::new_in(alloc);
-        rec.code.extend_from_slice(&(0xd280_0000 | (u32::from(value) << 5)).to_le_bytes(), alloc); // mov x0, #value
-        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc); // ret
+        rec.code.extend_from_slice(&(0xd280_0000 | (u32::from(value) << 5)).to_le_bytes()); // mov x0, #value
+        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
         declare(&mut rec, &BasicDeclares).expect("declare constant function");
         encoded(&seal(rec).expect("seal constant function"), alloc)
     }

@@ -3134,8 +3134,8 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     };
     let mut baseline = |item, instruction: u32| {
         let mut code = Emitted::new_in(alloc);
-        code.code.extend_from_slice(&instruction.to_le_bytes(), alloc);
-        code.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc);
+        code.code.extend_from_slice(&instruction.to_le_bytes());
+        code.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes());
         if item == A {
             declare_call(&mut code, B);
         } else if item == D {
@@ -3159,7 +3159,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     // D declares SHOUT in its baseline. C's opt-only LEAF edge must fail.
     for (row, target) in [(a, B), (b, A), (c, LEAF), (d, SHOUT), (changed_b, A)] {
         let mut code = Emitted::new_in(alloc);
-        code.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc);
+        code.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes());
         declare_call(&mut code, target);
         let bytes = record::encoded(&record::seal(code).expect("optimized function"), alloc);
         let deps = [(b.symbol.0, [0x55; 32])];
@@ -3306,7 +3306,7 @@ fn cached_opt_records_wait_for_static_data_on_demand_and_replay() {
 
     let mut opt = Emitted::new_in(alloc);
     {
-        opt.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc); // ret
+        opt.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
         opt.relro.extend_from_slice(&[0; 8], alloc);
         let target = opt.target(Target { space: Space::Static, symbol: blaze_ladder::symbols::static_symbol(ItemKey(T)) });
         opt.relocs.push(Reloc { at: 0, in_relro: true, kind: RelocKind::Abs64, target, addend: 0 }, alloc);
@@ -3407,8 +3407,8 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
     //    (with a `Position` row resolved via `for_publication`); leave `A` without opt.
     let opt_main_bytes = {
         let mut rec = blaze_tier::record::Emitted::new_in(alloc);
-        rec.code.extend_from_slice(&0xd280_0540u32.to_le_bytes(), alloc); // mov x0, #42
-        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc); // ret
+        rec.code.extend_from_slice(&0xd280_0540u32.to_le_bytes()); // mov x0, #42
+        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
         let out = blaze_tier::record::encoded(&blaze_tier::record::seal(rec).expect("seal main opt"), alloc);
         out.as_slice().to_vec()
     };
@@ -3418,8 +3418,8 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
     let opt_b_values = [99u32.to_le_bytes()].concat();
     let opt_b_bytes = {
         let mut rec = blaze_tier::record::Emitted::new_in(alloc);
-        rec.code.extend_from_slice(&0xd280_0100u32.to_le_bytes(), alloc); // mov x0, #8
-        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc); // ret
+        rec.code.extend_from_slice(&0xd280_0100u32.to_le_bytes()); // mov x0, #8
+        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
         rec.relro.extend_from_slice(&0u32.to_le_bytes(), alloc);
         rec.position_slots.push(blaze_code::record::PositionRow {
             part: blaze_code::record::PositionPart::Relro,

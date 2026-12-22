@@ -8483,7 +8483,7 @@ mod tests {
     fn make_plain_code_record<'a>(alloc: Alloc<'a>) -> OwnVec<u8, Alloc<'a>> {
         let mut rec = Emitted::new_in(alloc);
         for inst in [0xD503_201Fu32, 0xD503_201F, 0xD503_201F, 0xD65F_03C0] {
-            rec.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+            rec.code.extend_from_slice(&inst.to_le_bytes());
         }
         let mut bytes = OwnVec::new_in(alloc);
         encode_record(&seal(rec).must("valid plain record"), &mut bytes);
@@ -8500,7 +8500,7 @@ mod tests {
         ];
         {
             for inst in insts {
-                rec.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+                rec.code.extend_from_slice(&inst.to_le_bytes());
             }
             let target = rec.outside(sym);
             rec.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 }, alloc);
@@ -8756,7 +8756,7 @@ mod tests {
         let erased = blaze_own::Erased::new(&frame);
         let bump = erased.bump();
         let mut emitted = Emitted::new_in(alloc);
-        emitted.code.push(0xc3, alloc); // ret
+        emitted.code.push(0xc3); // ret
         let sealed = blaze_tier::record::seal_x86_64(emitted).must("seal x86-64 record");
         let mut bytes = OwnVec::new_in(alloc);
         encode_record(&sealed, &mut bytes);
@@ -9549,7 +9549,7 @@ mod tests {
         let make_pos_entry = |item: ItemKey, site: u32| {
             let mut rec = Emitted::new_in(alloc);
             for inst in [0xD503_201Fu32, 0xD503_201F, 0xD503_201F, 0xD65F_03C0] {
-                rec.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+                rec.code.extend_from_slice(&inst.to_le_bytes());
             }
             rec.relro.extend_from_slice(&[0u8; 8], alloc);
             rec.position_slots.push(PositionRow {

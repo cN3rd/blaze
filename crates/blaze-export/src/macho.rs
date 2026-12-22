@@ -2580,7 +2580,7 @@ mod par_tests {
         // Personality (no frame)
         {
             let mut r = Emitted::new_in(alloc);
-            r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
             records.push((pers_sym, encode_test_record(r, alloc)?), alloc);
             owned_names.push((pers_sym, test_name(format_args!("rust_eh_personality"))?), alloc);
         }
@@ -2595,21 +2595,21 @@ mod par_tests {
                 Symbol::of_name(test_name(format_args!("m_fn_{idx}"))?.as_str())
             };
             let mut r = Emitted::new_in(alloc);
-            r.code.extend_from_slice(&0xA9BF_7BFDu32.to_le_bytes(), alloc);
-            r.code.extend_from_slice(&0x9100_03FDu32.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&0xA9BF_7BFDu32.to_le_bytes());
+            r.code.extend_from_slice(&0x9100_03FDu32.to_le_bytes());
             let ext = r.outside(if idx % 2 == 0 { "puts" } else { "exit" });
-            r.code.extend_from_slice(&0x9000_0010u32.to_le_bytes(), alloc);
-            r.code.extend_from_slice(&0xF940_0210u32.to_le_bytes(), alloc);
-            r.code.extend_from_slice(&0xD63F_0200u32.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
+            r.code.extend_from_slice(&0xF940_0210u32.to_le_bytes());
+            r.code.extend_from_slice(&0xD63F_0200u32.to_le_bytes());
             r.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::GotPage21, target: ext, addend: 0 }, alloc);
             r.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::GotPageOff12, target: ext, addend: 0 }, alloc);
             let imm = u32::try_from(idx & 0xFFFF)?;
-            r.code.extend_from_slice(&(0x5280_0000u32 | (imm << 5)).to_le_bytes(), alloc);
+            r.code.extend_from_slice(&(0x5280_0000u32 | (imm << 5)).to_le_bytes());
             for _ in 0..6 {
-                r.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes(), alloc);
+                r.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes());
             }
-            r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
-            r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
+            r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
             if idx % 3 == 0 {
                 r.unwind_frame = Some(Frame { x_pairs: 0b00101, d_pairs: 0b0001 });
                 r.unwind.push(UnwindRow { start: 24, len: 12, landing: 52, action: Action::Cleanup }, alloc);
@@ -2726,24 +2726,24 @@ mod par_tests {
 
         fn make_fn_record<'a>(imm: u16, extra_nops: usize, call_target: Option<Symbol>, alloc: Alloc<'a>) -> crate::TestResult<RecordBytes<'a>> {
             let mut r = Emitted::new_in(alloc);
-            r.code.extend_from_slice(&0xA9BF_7BFDu32.to_le_bytes(), alloc); // stp fp, lr, [sp, #-16]!
-            r.code.extend_from_slice(&0x9100_03FDu32.to_le_bytes(), alloc); // mov fp, sp
-            r.code.extend_from_slice(&(0x5280_0000u32 | (u32::from(imm) << 5)).to_le_bytes(), alloc); // mov w0, #imm
+            r.code.extend_from_slice(&0xA9BF_7BFDu32.to_le_bytes()); // stp fp, lr, [sp, #-16]!
+            r.code.extend_from_slice(&0x9100_03FDu32.to_le_bytes()); // mov fp, sp
+            r.code.extend_from_slice(&(0x5280_0000u32 | (u32::from(imm) << 5)).to_le_bytes()); // mov w0, #imm
             if let Some(target_sym) = call_target {
                 let at = u32::try_from(r.code.len())?;
-                r.code.extend_from_slice(&0x9000_0010u32.to_le_bytes(), alloc); // adrp x16
-                r.code.extend_from_slice(&0xF940_0210u32.to_le_bytes(), alloc); // ldr x16
-                r.code.extend_from_slice(&0xD63F_0200u32.to_le_bytes(), alloc); // blr x16
+                r.code.extend_from_slice(&0x9000_0010u32.to_le_bytes()); // adrp x16
+                r.code.extend_from_slice(&0xF940_0210u32.to_le_bytes()); // ldr x16
+                r.code.extend_from_slice(&0xD63F_0200u32.to_le_bytes()); // blr x16
                 let t = u32::try_from(r.targets.len())?;
                 r.targets.push(Target { space: Space::Func, symbol: target_sym }, alloc);
                 r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 }, alloc);
                 r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 }, alloc);
             }
             for _ in 0..extra_nops {
-                r.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes(), alloc); // nop
+                r.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes()); // nop
             }
-            r.code.extend_from_slice(&0xA8C1_7BFDu32.to_le_bytes(), alloc); // ldp fp, lr, [sp], #16
-            r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); // ret
+            r.code.extend_from_slice(&0xA8C1_7BFDu32.to_le_bytes()); // ldp fp, lr, [sp], #16
+            r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes()); // ret
             r.unwind_frame = Some(Frame::PLAIN);
             declare(&mut r, &BasicDeclares)?;
             encode_test_record(r, alloc)

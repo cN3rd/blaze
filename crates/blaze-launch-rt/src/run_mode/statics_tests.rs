@@ -49,7 +49,7 @@ fn code(alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
     let mut r = Emitted::new_in(alloc);
     {
         for inst in [ADRP_X0, LDR_X0, RET] {
-            r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&inst.to_le_bytes());
         }
         let s = r.target(Target { space: Space::Static, symbol: S });
         r.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: s, addend: 0 }, alloc);
@@ -463,7 +463,7 @@ fn vtable_code(alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
     let mut r = Emitted::new_in(alloc);
     {
         for inst in [ADRP_X0, LDR_X0, RET] {
-            r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&inst.to_le_bytes());
         }
         let v = r.target(Target { space: Space::Vtable, symbol: V });
         r.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: v, addend: 0 }, alloc);
@@ -585,7 +585,7 @@ fn tls_code(alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
     let mut r = Emitted::new_in(alloc);
     {
         for inst in [ADRP_X0, LDR_X0, ADRP_X1, LDR_X1, RET] {
-            r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&inst.to_le_bytes());
         }
         let desc = r.target(Target { space: Space::Static, symbol: DESC });
         let n = r.target(Target { space: Space::Tls, symbol: N });

@@ -57,26 +57,26 @@ fn call(platform: Platform, target: Symbol, value: Option<u8>, nops: usize) -> T
     { let alloc = record.allocator();
         let (at, kind, addend) = if platform.is_x86_64() {
             for _ in 0..nops {
-                record.code.push(0x90, alloc);
+                record.code.push(0x90);
             }
             if let Some(value) = value {
-                record.code.push(0xB8, alloc); // mov eax, imm32
-                record.code.extend_from_slice(&u32::from(value).to_le_bytes(), alloc);
+                record.code.push(0xB8); // mov eax, imm32
+                record.code.extend_from_slice(&u32::from(value).to_le_bytes());
             }
-            record.code.push(0xE9, alloc); // jmp rel32
+            record.code.push(0xE9); // jmp rel32
             let at = u32::try_from(record.code.len())?;
-            record.code.extend_from_slice(&[0; 4], alloc);
+            record.code.extend_from_slice(&[0; 4]);
             (at, RelocKind::Pc32, -4)
         } else {
             for _ in 0..nops {
-                record.code.extend_from_slice(&ARM_NOP.to_le_bytes(), alloc);
+                record.code.extend_from_slice(&ARM_NOP.to_le_bytes());
             }
             if let Some(value) = value {
                 let mov = 0x5280_0000 | (u32::from(value) << 5); // mov w0, imm16
-                record.code.extend_from_slice(&mov.to_le_bytes(), alloc);
+                record.code.extend_from_slice(&mov.to_le_bytes());
             }
             let at = u32::try_from(record.code.len())?;
-            record.code.extend_from_slice(&ARM_BRANCH.to_le_bytes(), alloc);
+            record.code.extend_from_slice(&ARM_BRANCH.to_le_bytes());
             (at, RelocKind::Branch26, 0)
         };
         let target = record.target(Target { space: Space::Func, symbol: target });
@@ -87,12 +87,12 @@ fn call(platform: Platform, target: Symbol, value: Option<u8>, nops: usize) -> T
 
 fn leaf(platform: Platform) -> TestResult<RecordBytes<'static>> {
     let mut record = Emitted::new_in(alloc());
-    { let alloc = record.allocator();
+    {
         if platform.is_x86_64() {
-            record.code.extend_from_slice(&[0x83, 0xC0, 0x01, 0xC3], alloc); // add eax, 1; ret
+            record.code.extend_from_slice(&[0x83, 0xC0, 0x01, 0xC3]); // add eax, 1; ret
         } else {
-            record.code.extend_from_slice(&0x1100_0400u32.to_le_bytes(), alloc); // add w0, w0, #1
-            record.code.extend_from_slice(&ARM_RET.to_le_bytes(), alloc);
+            record.code.extend_from_slice(&0x1100_0400u32.to_le_bytes()); // add w0, w0, #1
+            record.code.extend_from_slice(&ARM_RET.to_le_bytes());
         }
         encode_record(platform, record)
     }

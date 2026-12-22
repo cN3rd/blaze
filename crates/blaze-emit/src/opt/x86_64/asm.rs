@@ -37,6 +37,7 @@
 
 mod assemble;
 
+use alloc::vec::Vec;
 use blaze_code::record::Space;
 use blaze_lir::{
     Op, Ty, View,
@@ -389,7 +390,7 @@ fn render_and_assemble<'a>(
     names: &dyn Names,
     call_mode: CallMode,
     out: &mut Emitted<'a>,
-    code: &mut cap::Vec<u8>,
+    code: &mut Vec<u8>,
     inst: usize,
     block: &Block,
     alloc: Alloc<'a>,
@@ -437,7 +438,7 @@ fn render_and_assemble<'a>(
     }
     let got_mode = call_mode == CallMode::GotSlot;
     let mut sym_sites = scratch_vec(cap::Vec::new(), alloc);
-    let mut effects = assemble::assemble(text.as_slice(), got_mode, &mut (code, alloc), &mut sym_sites.0, alloc)
+    let mut effects = assemble::assemble(text.as_slice(), got_mode, code, &mut sym_sites.0, alloc)
         .map_err(|why| refused(inst, why))?;
     // A specific reason takes precedence even when the author claimed purity.
     if !block.pure && effects.0 == 0 {
@@ -471,7 +472,7 @@ pub(super) fn emit_naked<'a>(
     names: &dyn Names,
     call_mode: CallMode,
     out: &mut Emitted<'a>,
-    code: &mut cap::Vec<u8>,
+    code: &mut Vec<u8>,
     inst: usize,
     alloc: Alloc<'a>,
 ) -> Result<AsmEffects, TierError> {
@@ -483,7 +484,7 @@ pub(super) fn emit_naked<'a>(
 pub(super) fn emit<'a>(
     ctx: &mut X64EmitCtx<'_, 'a>,
     out: &mut Emitted<'a>,
-    code: &mut cap::Vec<u8>,
+    code: &mut Vec<u8>,
     inst: usize,
     alloc: Alloc<'a>,
 ) -> Result<bool, TierError> {
@@ -506,16 +507,16 @@ pub(super) fn emit<'a>(
         }
     }
     let inputs = moves.get(..n).ok_or(refused(inst, "invalid x86-64 input move count"))?;
-    parallel_move(&mut (&mut *code, alloc), inputs).map_err(|why| refused(inst, why))?;
+    parallel_move(&mut *code, inputs).map_err(|why| refused(inst, why))?;
     for p in block.placed.iter().flatten() {
         let Some(v) = p.input else { continue };
         match at_loc(ctx.loc_of, to_idx(v)) {
             X64Loc::Gpr(_) => {}
             X64Loc::GprSpill(s) | X64Loc::XmmSpill(s) => {
-                x64::load_disp(&mut (&mut *code, alloc), 8, p.reg, RSP, spill_off(ctx.spill_base, s));
+                x64::load_disp(&mut *code, 8, p.reg, RSP, spill_off(ctx.spill_base, s));
             }
-            X64Loc::Xmm(x) => x64::mov_xmm_to_gpr(&mut (&mut *code, alloc), is_fp_ty(ty_at(view.tys, to_idx(v))) == Some(true), p.reg, x),
-            X64Loc::None => ctx.remat_gpr(&mut (&mut *code, alloc), v, p.reg, alloc)?,
+            X64Loc::Xmm(x) => x64::mov_xmm_to_gpr(&mut *code, is_fp_ty(ty_at(view.tys, to_idx(v))) == Some(true), p.reg, x),
+            X64Loc::None => ctx.remat_gpr(&mut *code, v, p.reg, alloc)?,
             X64Loc::VecSpill(_) | X64Loc::Vec256Spill(_) | X64Loc::Vec512Spill(_)
             | X64Loc::GprPair(..) | X64Loc::XmmPair(..) | X64Loc::PairSpill(..)
             | X64Loc::AsmSpill(_) | X64Loc::WideOvfSpill(_) => {
@@ -536,17 +537,17 @@ pub(super) fn emit<'a>(
         let ty = member_ty(view, inst, k, block.outputs).ok_or(refused(inst, "an `asm!` output past its result's members"))?;
         let fp = is_fp_ty(ty);
         if fp.is_none() && ty.bits(64) < 64 {
-            X64EmitCtx::narrow_x64(&mut (&mut *code, alloc), p.reg, ty.bits(64), alloc);
+            X64EmitCtx::narrow_x64(&mut *code, p.reg, ty.bits(64), alloc);
         }
         match (loc, fp) {
             (X64Loc::None, _) => {}
-            (X64Loc::AsmSpill(s), _) => x64::store_disp(&mut (&mut *code, alloc), 8, p.reg, RSP, spill_off(ctx.spill_base, s + u32::from(k))),
-            (X64Loc::Gpr(r), None) if r != p.reg => x64::mov_rr(&mut (&mut *code, alloc), true, r, p.reg),
+            (X64Loc::AsmSpill(s), _) => x64::store_disp(&mut *code, 8, p.reg, RSP, spill_off(ctx.spill_base, s + u32::from(k))),
+            (X64Loc::Gpr(r), None) if r != p.reg => x64::mov_rr(&mut *code, true, r, p.reg),
             (X64Loc::Gpr(_), None) => {}
             (X64Loc::GprSpill(s) | X64Loc::XmmSpill(s), _) => {
-                x64::store_disp(&mut (&mut *code, alloc), 8, p.reg, RSP, spill_off(ctx.spill_base, s));
+                x64::store_disp(&mut *code, 8, p.reg, RSP, spill_off(ctx.spill_base, s));
             }
-            (X64Loc::Xmm(x), Some(double)) => x64::mov_gpr_to_xmm(&mut (&mut *code, alloc), double, x, p.reg),
+            (X64Loc::Xmm(x), Some(double)) => x64::mov_gpr_to_xmm(&mut *code, double, x, p.reg),
             (X64Loc::Gpr(_), Some(_)) | (X64Loc::Xmm(_), None)
             | (X64Loc::VecSpill(_) | X64Loc::Vec256Spill(_) | X64Loc::Vec512Spill(_)
                 | X64Loc::GprPair(..) | X64Loc::XmmPair(..) | X64Loc::PairSpill(..) | X64Loc::WideOvfSpill(_), _) => {
@@ -558,7 +559,7 @@ pub(super) fn emit<'a>(
 }
 
 /// Member `k` of `asm` result `src` (its `AsmSpill` slots), into `project` `inst`'s location.
-fn project(ctx: &X64EmitCtx<'_, '_>, code: &mut cap::Vec<u8>, inst: usize, src: usize, k: u32, alloc: Alloc<'_>)
+fn project(ctx: &X64EmitCtx<'_, '_>, code: &mut Vec<u8>, inst: usize, src: usize, k: u32, _alloc: Alloc<'_>)
     -> Result<(), TierError> {
     let dst = at_loc(ctx.loc_of, inst);
     if dst == X64Loc::None {
@@ -571,14 +572,14 @@ fn project(ctx: &X64EmitCtx<'_, '_>, code: &mut cap::Vec<u8>, inst: usize, src: 
     match is_fp_ty(ty_at(ctx.view.tys, inst)) {
         Some(double) => {
             let (x, spill) = ctx.dst_xmm(inst)?;
-            x64::load_fp_disp(&mut (&mut *code, alloc), double, x, RSP, from);
+            x64::load_fp_disp(&mut *code, double, x, RSP, from);
             if let Some(sl) = spill {
-                x64::store_fp_disp(&mut (&mut *code, alloc), double, x, RSP, spill_off(ctx.spill_base, sl));
+                x64::store_fp_disp(&mut *code, double, x, RSP, spill_off(ctx.spill_base, sl));
             }
         }
         None => {
             let (r, spill) = ctx.dst_gpr(inst)?;
-            let sink = &mut (code, alloc);
+            let sink = code;
             x64::load_disp(sink, 8, r, RSP, from);
             if let Some(sl) = spill {
                 x64::store_disp(sink, 8, r, RSP, spill_off(ctx.spill_base, sl));

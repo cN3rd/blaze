@@ -151,7 +151,7 @@ fn record(alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
     let mut r = Emitted::new_in(alloc);
     {
         for inst in [ADRP_X16, LDR_X16, BLR_X16, RET] {
-            r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&inst.to_le_bytes());
         }
         let g = r.target(Target { space: Space::Func, symbol: G });
         r.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: g, addend: 0 }, alloc);
@@ -489,8 +489,7 @@ fn x86_64_bzcode10_run_mode_relocates_gotpc32_pc32_abs64_and_eh_and_refuses_over
             0x48, 0x8B, 0x05, 0, 0, 0, 0,
             0x48, 0x8D, 0x0D, 0, 0, 0, 0,
             0x5D, 0xC3,
-        ],
-        alloc);
+        ]);
         e.relro.resize(8, 0, alloc);
         let g = e.target(Target { space: Space::Func, symbol: G });
         e.relocs.push(Reloc { at: 6, in_relro: false, kind: RelocKind::GotPc32, target: g, addend: -4 }, alloc);

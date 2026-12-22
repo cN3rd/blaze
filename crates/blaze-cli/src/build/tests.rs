@@ -401,7 +401,7 @@ fn parse_output_target_handles_relative_and_absolute_paths() {
 
 fn position_record(alloc: Alloc<'_>, item: u128, site: u32) -> blaze_tier::record::RecordBytes<'_> {
     let mut rec = TierEmitted::new_in(alloc);
-    rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); // ret
+    rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes()); // ret
     rec.relro.extend_from_slice(&[0u8; 8], alloc);
     for (at, field) in [(0, PositionField::Line), (4, PositionField::Col)] {
         rec.position_slots.push(PositionRow { part: PositionPart::Relro, at, field, item, site }, alloc);
@@ -524,13 +524,13 @@ fn code_touches_tls_detects_space_tls_and_getter() {
     let desc = CodeSymbol::of_name("tls_desc");
 
     let mut plain = TierEmitted::new_in(alloc);
-    plain.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
+    plain.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
     let plain_bytes = encode_record(&must_ok(seal_record(plain), "seal"), alloc);
     let plain_view = must_ok(read_record(plain_bytes.as_slice()), "read");
     assert!(!code_touches_tls(&plain_view, getter, desc));
 
     let mut with_tls = TierEmitted::new_in(alloc);
-    with_tls.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
+    with_tls.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
     with_tls.targets.push(Target { space: Space::Tls, symbol: CodeSymbol::of_name("var") }, alloc);
     must_ok(declare_record(&mut with_tls, &TestBuildDeclares), "declare");
     let tls_bytes = encode_record(&must_ok(seal_record(with_tls), "seal"), alloc);
@@ -2050,14 +2050,14 @@ fn cli_export_runner_parallel_matches_sequential_macho_and_elf() {
     for i in 0..num_fns {
         let mut r = TierEmitted::new_in(alloc);
         {
-            r.code.extend_from_slice(&stp.to_le_bytes(), alloc);
-            r.code.extend_from_slice(&mov_fp.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&stp.to_le_bytes());
+            r.code.extend_from_slice(&mov_fp.to_le_bytes());
             let call_at = must_ok(u32::try_from(r.code.len()), "code offset fits u32");
             let t = must_ok(u32::try_from(r.targets.len()), "target index fits u32");
             r.targets.push(Target { space: Space::Func, symbol: syms[(i + 1) % num_fns] }, alloc);
-            r.code.extend_from_slice(&adrp_x16.to_le_bytes(), alloc);
-            r.code.extend_from_slice(&ldr_x16.to_le_bytes(), alloc);
-            r.code.extend_from_slice(&blr_x16.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&adrp_x16.to_le_bytes());
+            r.code.extend_from_slice(&ldr_x16.to_le_bytes());
+            r.code.extend_from_slice(&blr_x16.to_le_bytes());
             r.relocs.push(TierReloc { at: call_at, in_relro: false, kind: TierRelocKind::GotPage21, target: t, addend: 0 }, alloc);
             r.relocs.push(TierReloc { at: call_at + 4, in_relro: false, kind: TierRelocKind::GotPageOff12, target: t, addend: 0 }, alloc);
             if i == 0 {
@@ -2068,17 +2068,17 @@ fn cli_export_runner_parallel_matches_sequential_macho_and_elf() {
                 let name_at = must_ok(u32::try_from(r.text.len()), "name offset fits u32");
                 r.text.extend_from_slice(b"exit", alloc);
                 r.names.push((exit_sym, name_at, 4), alloc);
-                r.code.extend_from_slice(&adrp_x16.to_le_bytes(), alloc);
-                r.code.extend_from_slice(&ldr_x16.to_le_bytes(), alloc);
-                r.code.extend_from_slice(&blr_x16.to_le_bytes(), alloc);
+                r.code.extend_from_slice(&adrp_x16.to_le_bytes());
+                r.code.extend_from_slice(&ldr_x16.to_le_bytes());
+                r.code.extend_from_slice(&blr_x16.to_le_bytes());
                 r.relocs.push(TierReloc { at: exit_at, in_relro: false, kind: TierRelocKind::GotPage21, target: te, addend: 0 }, alloc);
                 r.relocs.push(TierReloc { at: exit_at + 4, in_relro: false, kind: TierRelocKind::GotPageOff12, target: te, addend: 0 }, alloc);
             }
             for _ in 0..1024 {
-                r.code.extend_from_slice(&nop.to_le_bytes(), alloc);
+                r.code.extend_from_slice(&nop.to_le_bytes());
             }
-            r.code.extend_from_slice(&ldp.to_le_bytes(), alloc);
-            r.code.extend_from_slice(&ret.to_le_bytes(), alloc);
+            r.code.extend_from_slice(&ldp.to_le_bytes());
+            r.code.extend_from_slice(&ret.to_le_bytes());
         }
         must_ok(declare_record(&mut r, &TestBuildDeclares), "declare");
         let buf = encode_record(&must_ok(seal_record(r), "seal"), alloc);
@@ -3191,7 +3191,7 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
 
     // 1. Positionless x86-64 `bzcode10` record (`ret` = 0xC3).
     let mut x64_clean = TierEmitted::new_in(alloc);
-    x64_clean.code.push(0xC3, alloc);
+    x64_clean.code.push(0xC3);
     let x64_clean_bytes = encode_record(&must_ok(seal_x86_64_record(x64_clean), "seal x86_64 clean"), alloc);
 
     assert!(
@@ -3201,7 +3201,7 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
 
     // 2. Position-bearing x86-64 `bzcode10` record must be rejected.
     let mut x64_pos = TierEmitted::new_in(alloc);
-    x64_pos.code.push(0xC3, alloc);
+    x64_pos.code.push(0xC3);
     x64_pos.relro.extend_from_slice(&[0u8; 4], alloc);
     x64_pos.position_slots.push(PositionRow {
         part: PositionPart::Relro,
@@ -3220,12 +3220,12 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
     // 3. Positionless AArch64 `bzcode10` records are accepted; position-bearing AArch64 and
     //    corrupt/legacy payloads are rejected.
     let mut arm_clean = TierEmitted::new_in(alloc);
-    arm_clean.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
+    arm_clean.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
     let arm_clean_bytes = encode_record(&must_ok(seal_record(arm_clean), "seal arm64 clean"), alloc);
     assert!(is_positionless_opt_record(arm_clean_bytes.as_slice()));
 
     let mut arm_pos = TierEmitted::new_in(alloc);
-    arm_pos.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
+    arm_pos.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
     arm_pos.relro.extend_from_slice(&[0u8; 4], alloc);
     arm_pos.position_slots.push(PositionRow {
         part: PositionPart::Relro,
@@ -3299,7 +3299,7 @@ fn write_export_outputs_overlapped_and_delta_stage1_early_bailout_skips_binary_r
     // Build a valid minimal Mach-O program + its `BLZSLT01` sidecar via `export_records_with_slots`.
     let sym = CodeSymbol::of_name("delta_stage1_main");
     let mut rec = TierEmitted::new_in(alloc);
-    rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); // ret
+    rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes()); // ret
     must_ok(declare_record(&mut rec, &TestBuildDeclares), "declare");
     let rec_bytes = encode_record(&must_ok(seal_record(rec), "seal"), alloc);
     let funcs = [RecordFunction {
@@ -3412,11 +3412,11 @@ fn aot_link_publishes_cold_images_and_patches_warm_function_slots() {
     let helper = CodeSymbol::of_name("aot_image_helper");
     let encode = |value: u32, nops: usize| {
         let mut record = TierEmitted::new_in(alloc);
-        record.code.extend_from_slice(&(0x5280_0000 | (value << 5)).to_le_bytes(), alloc); // mov w0, imm
+        record.code.extend_from_slice(&(0x5280_0000 | (value << 5)).to_le_bytes()); // mov w0, imm
         for _ in 0..nops {
-            record.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes(), alloc); // nop
+            record.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes()); // nop
         }
-        record.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); // ret
+        record.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes()); // ret
         must_ok(declare_record(&mut record, &TestBuildDeclares), "declare function");
         encode_record(&must_ok(seal_record(record), "seal function"), alloc)
     };
@@ -3603,19 +3603,19 @@ fn emit_tls_specials_if_row_present_skips_store_reads_and_x64_tls_is_detected() 
     let desc = blaze_ladder::symbols::tls_desc_symbol();
 
     let mut plain_x64 = TierEmitted::new_in(alloc);
-    plain_x64.code.push(0xC3, alloc);
+    plain_x64.code.push(0xC3);
     let plain_bytes = encode_record(&must_ok(seal_x86_64_record(plain_x64), "seal plain x64"), alloc);
     assert!(!code_touches_tls(&must_ok(read_record(plain_bytes.as_slice()), "view"), getter, desc));
 
     let mut getter_x64 = TierEmitted::new_in(alloc);
-    getter_x64.code.push(0xC3, alloc);
+    getter_x64.code.push(0xC3);
     getter_x64.targets.push(Target { space: Space::Func, symbol: getter }, alloc);
     must_ok(declare_record(&mut getter_x64, &TestBuildDeclares), "declare");
     let getter_bytes = encode_record(&must_ok(seal_x86_64_record(getter_x64), "seal getter x64"), alloc);
     assert!(code_touches_tls(&must_ok(read_record(getter_bytes.as_slice()), "view"), getter, desc));
 
     let mut desc_x64 = TierEmitted::new_in(alloc);
-    desc_x64.code.push(0xC3, alloc);
+    desc_x64.code.push(0xC3);
     desc_x64.targets.push(Target { space: Space::Static, symbol: desc }, alloc);
     must_ok(declare_record(&mut desc_x64, &TestBuildDeclares), "declare");
     let desc_bytes = encode_record(&must_ok(seal_x86_64_record(desc_x64), "seal desc x64"), alloc);

@@ -399,8 +399,8 @@ fn equal_code_requires_matching_frame_pads_traps_and_position_slots() {
         let make = |frame, kind, site, action: Action| {
             let mut record = Emitted::new_in(alloc);
             record.frame = frame;
-            record.code.extend_from_slice(&0x9400_0000u32.to_le_bytes(), alloc);
-            record.code.extend_from_slice(&0xd420_0000u32.to_le_bytes(), alloc);
+            record.code.extend_from_slice(&0x9400_0000u32.to_le_bytes());
+            record.code.extend_from_slice(&0xd420_0000u32.to_le_bytes());
             record.pads.push(Pad { start: 0, len: 4, landing: 4, action: action.code() }, alloc);
             record.relro.extend_from_slice(&[0; 8], alloc);
             record.traps.push(TrapRow { at: 4, kind, site: None, held: Held::Unknown, subject: None }, alloc);
@@ -444,7 +444,7 @@ fn record_admission_bounds_branch_fields_before_folding() {
         let kind = RelocKind::Branch26;
         let admit = |at| {
             let mut record = Emitted::new_in(alloc);
-            record.code.extend_from_slice(&0x9400_0000u32.to_le_bytes(), alloc);
+            record.code.extend_from_slice(&0x9400_0000u32.to_le_bytes());
             record.relocs.push(Reloc { at, in_relro: false, kind, target: OWN_CODE, addend: 0 }, alloc);
             seal(record)
         };
