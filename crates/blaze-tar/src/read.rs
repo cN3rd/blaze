@@ -21,11 +21,12 @@
 
 #![blaze::sans_io]
 
-use core::alloc::Allocator;
 use core::sync::atomic::{AtomicBool, Ordering};
 
+use alloc::vec::Vec;
+
 use blaze_own::{
-    Alloc, Erased, Int as _, cap::Vec,
+    Int as _,
     planted::{NoPlant, Planted},
 };
 
@@ -236,8 +237,7 @@ impl Overrides {
 
 /// The tar reader: see the module. `P` is the plant seam (D165): shipped code names
 /// [`Reader`], this with [`NoPlant`].
-pub struct PlantedReader<A: Allocator, P> {
-    alloc: A,
+pub struct PlantedReader<P> {
     inner: ReaderState<P>,
     // finish takes a shared borrow. Only step can advance the cursor, so
     // this one-way EOF latch publishes no other memory.
@@ -266,18 +266,18 @@ struct ReaderState<P> {
 }
 
 /// The reader as it ships: [`PlantedReader`] with no plant.
-pub type Reader<A> = PlantedReader<A, NoPlant>;
+pub type Reader = PlantedReader<NoPlant>;
 
-impl<A: Allocator + Clone> PlantedReader<A, NoPlant> {
-    /// A reader held to `limits`, its buffers in `alloc`.
-    pub fn new_in(limits: Limits, alloc: A) -> Reader<A> {
-        PlantedReader::new_planted(limits, alloc, NoPlant)
+impl PlantedReader<NoPlant> {
+    /// A reader held to `limits`.
+    pub fn new(limits: Limits) -> Reader {
+        PlantedReader::new_planted(limits, NoPlant)
     }
 }
 
-impl<A: Allocator + Clone, P: Planted<TarPlant>> PlantedReader<A, P> {
-    /// [`Reader::new_in`] with its plant seam: `plant` is a control's [`TarPlant`].
-    pub fn new_planted(limits: Limits, alloc: A, plant: P) -> PlantedReader<A, P> {
+impl<P: Planted<TarPlant>> PlantedReader<P> {
+    /// [`Reader::new`] with its plant seam: `plant` is a control's [`TarPlant`].
+    pub fn new_planted(limits: Limits, plant: P) -> PlantedReader<P> {
         let state = ReaderState {
             limits,
             state: State::Header,
@@ -297,7 +297,7 @@ impl<A: Allocator + Clone, P: Planted<TarPlant>> PlantedReader<A, P> {
             total: 0,
             plant,
         };
-        PlantedReader { alloc, inner: state, truncated: AtomicBool::new(false) }
+        PlantedReader { inner: state, truncated: AtomicBool::new(false) }
     }
 
     /// Takes what it can of `input`. After a refusal, every step and finish return that error.
@@ -305,29 +305,14 @@ impl<A: Allocator + Clone, P: Planted<TarPlant>> PlantedReader<A, P> {
         if self.truncated.load(Ordering::Relaxed) {
             return Err(self.truncation());
         }
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.inner.step(input, alloc) }
-    }
-}
-
-impl<A: Allocator, P> Drop for PlantedReader<A, P> {
-    fn drop(&mut self) {
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle();
-            self.inner.meta.clear_and_free(alloc);
-            self.inner.raw.clear_and_free(alloc);
-            self.inner.path.clear_and_free(alloc);
-            self.inner.target.clear_and_free(alloc);
-            self.inner.resolved.clear_and_free(alloc);
-            self.inner.paths.release(alloc);
-        }
+        self.inner.step(input)
     }
 }
 
 impl<P: Planted<TarPlant>> ReaderState<P> {
-    fn step<'a>(&'a mut self, input: &'a [u8], alloc: Alloc<'_>) -> Result<Step<'a>, Error> {
+    fn step<'a>(&'a mut self, input: &'a [u8]) -> Result<Step<'a>, Error> {
         let mut at = 0;
-        let out = self.advance(input, &mut at, alloc);
+        let out = self.advance(input, &mut at);
         let out = match self.offset.checked_add(at.widen_to::<u64>()) {
             Some(end) => {
                 self.offset = end;
@@ -366,7 +351,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
         }
     }
 
-    fn advance(&mut self, input: &[u8], at: &mut usize, alloc: Alloc<'_>) -> Result<Out, Why> {
+    fn advance(&mut self, input: &[u8], at: &mut usize) -> Result<Out, Why> {
         loop {
             let rest = input.get(*at..).ok_or(Why::Truncated)?;
             match self.state {
@@ -388,18 +373,18 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
                     self.entry_at = self.offset.checked_add((*at).widen_to::<u64>())
                         .and_then(|end| end.checked_sub(block))
                         .ok_or(Why::Number(Field::Size))?;
-                    if let Some(out) = self.header(alloc)? {
+                    if let Some(out) = self.header()? {
                         return Ok(out);
                     }
                 }
                 State::Meta { kind, left, pad } => {
                     let n = usize::try_from(left).unwrap_or(usize::MAX).min(rest.len());
-                    self.meta.try_extend_from_slice(rest.get(..n).ok_or(Why::Truncated)?, alloc).map_err(Why::Alloc)?;
+                    put(&mut self.meta, rest.get(..n).ok_or(Why::Truncated)?)?;
                     *at += n;
                     let consumed = n.widen_to::<u64>();
                     if consumed == left {
                         self.state = State::Skip { left: pad };
-                        self.extension(kind, alloc)?;
+                        self.extension(kind)?;
                     } else {
                         self.state = State::Meta { kind, left: left - consumed, pad };
                         return Ok(Out::Need);
@@ -436,7 +421,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
     }
 
     /// A whole header block: an end block, a metadata header, or an entry (`Some`).
-    fn header(&mut self, alloc: Alloc<'_>) -> Result<Option<Out>, Why> {
+    fn header(&mut self) -> Result<Option<Out>, Why> {
         let bytes = self.header;
         let h = &bytes;
         let second = self.state == State::SecondZero;
@@ -480,11 +465,11 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
                 self.state = State::Meta { kind, left: size, pad };
                 Ok(None)
             }
-            None => self.entry_header(header, alloc),
+            None => self.entry_header(header),
         }
     }
 
-    fn entry_header(&mut self, header: VerifiedHeader<'_>, alloc: Alloc<'_>) -> Result<Option<Out>, Why> {
+    fn entry_header(&mut self, header: VerifiedHeader<'_>) -> Result<Option<Out>, Why> {
         let VerifiedHeader { block, kind, size: header_size } = header;
         let h = block.0;
         let mode = number(h.get(100..108).ok_or(Why::Truncated)?, Field::Mode)?;
@@ -505,10 +490,10 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
                 if name.first() == Some(&b'/') {
                     return Err(Why::Path(PathWhy::Absolute));
                 }
-                self.raw.try_extend_from_slice(prefix, alloc).map_err(Why::Alloc)?;
-                self.raw.try_extend_from_slice(b"/", alloc).map_err(Why::Alloc)?;
+                put(&mut self.raw, prefix)?;
+                put(&mut self.raw, b"/")?;
             }
-            self.raw.try_extend_from_slice(name, alloc).map_err(Why::Alloc)?;
+            put(&mut self.raw, name)?;
         }
         // A pax `size` stands for the header's (which holds at most 8 GiB in octal).
         let size = overrides.size.unwrap_or(header_size);
@@ -529,7 +514,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
         }
         // The name first, so a refusal from here on names the entry.
         self.diagnostic = Name::of(&self.raw);
-        let path = normalize(&self.raw, self.limits.most_path, &mut self.path, self.plant, Why::Path, Why::Alloc, alloc)?;
+        let path = normalize(&self.raw, self.limits.most_path, &mut self.path, self.plant, Why::Path, |bytes| Why::Reserve { bytes })?;
         self.diagnostic = Name::of(path.bytes());
         let file = tag == Tag::File;
         if file {
@@ -560,7 +545,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
             let link = cstring(h.get(157..257).ok_or(Why::Truncated)?).map_err(Why::Target)?;
             if !overrides.link {
                 self.target.clear();
-                self.target.try_extend_from_slice(link, alloc).map_err(Why::Alloc)?;
+                put(&mut self.target, link)?;
             }
         }
         if path.bytes().is_empty() {
@@ -568,7 +553,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
             self.state = State::Header;
             return Ok(None);
         }
-        let indexed = self.paths.record(path, tag, &self.target, &mut self.resolved, self.limits.most_path, self.plant, alloc)?;
+        let indexed = self.paths.record(path, tag, &self.target, &mut self.resolved, self.limits.most_path, self.plant)?;
         self.state = match size {
             0 => State::Header,
             _ => State::Body { left: size, pad },
@@ -577,7 +562,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
     }
 
     /// A metadata header's bytes taken into the next entry's extensions.
-    fn extension(&mut self, kind: Extension, alloc: Alloc<'_>) -> Result<(), Why> {
+    fn extension(&mut self, kind: Extension) -> Result<(), Why> {
         let mut data = self.meta.as_slice();
         let global = kind == Extension::Global;
         if data.is_empty() || (global && self.pending.is_some()) {
@@ -607,7 +592,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
                         return Err(why(PathWhy::Nul));
                     }
                     name.clear();
-                    name.try_extend_from_slice(val, alloc).map_err(Why::Alloc)?;
+                    put(name, val)?;
                     *slot = true;
                 }
                 b"size" => {
@@ -644,7 +629,7 @@ impl<P> ReaderState<P> {
     }
 }
 
-impl<A: Allocator, P> PlantedReader<A, P> {
+impl<P> PlantedReader<P> {
     /// Declare EOF. A premature EOF permanently refuses subsequent input.
     pub fn finish(&self) -> Result<(), Error> {
         match self.inner.state {
@@ -759,4 +744,12 @@ fn pax_record(data: &[u8]) -> Result<VerifiedRecord<'_>, Why> {
         return Err(Why::PaxRecord);
     }
     Ok(VerifiedRecord { key, val: value, rest: data.get(len..).ok_or(Why::PaxRecord)? })
+}
+
+/// `bytes` appended to `buf`, the growth refused rather than aborting: tar sizes come from the
+/// archive.
+fn put(buf: &mut Vec<u8>, bytes: &[u8]) -> Result<(), Why> {
+    buf.try_reserve(bytes.len()).map_err(|_| Why::Reserve { bytes: bytes.len() })?;
+    buf.extend_from_slice(bytes);
+    Ok(())
 }

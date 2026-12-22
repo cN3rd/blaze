@@ -44,7 +44,7 @@ struct Drawn {
 
 /// A `.crate`: a gzip of a tar whose every entry is under `folder/`.
 fn archive_of(folder: &str, files: &[(std::string::String, std::vec::Vec<u8>)]) -> std::vec::Vec<u8> {
-    let mut tar = OwnVec::new_in(blaze_own::testing::heap().alloc());
+    let mut tar = std::vec::Vec::new();
     let mut w = Writer::new();
     w.entry(folder, Make::Dir, &[], &mut tar).expect("a folder entry");
     for (path, bytes) in files {

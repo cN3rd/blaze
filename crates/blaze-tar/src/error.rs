@@ -3,7 +3,6 @@
 
 use core::fmt;
 
-use blaze_own::AllocFailure;
 
 /// What is wrong with a path or a link's target.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -87,7 +86,8 @@ pub enum Why {
     /// More entries than the caller allows.
     EntriesOver { most: u32 },
     /// A buffer could not be had.
-    Alloc(AllocFailure),
+    /// A buffer could not grow by `bytes` more bytes.
+    Reserve { bytes: usize },
 }
 
 /// The start of an entry's name, kept in the error (at most 96 bytes, so the error is a value).
@@ -206,7 +206,7 @@ impl fmt::Display for Why {
             Why::EntryOver { size, most } => write!(f, "a file of {size} bytes, past the most allowed, {most}"),
             Why::TotalOver { most } => write!(f, "the files pass the most bytes allowed in all, {most}"),
             Why::EntriesOver { most } => write!(f, "more than the most entries allowed, {most}"),
-            Why::Alloc(failure) => write!(f, "{failure}"),
+            Why::Reserve { bytes } => write!(f, "could not reserve {bytes} more bytes"),
         }
     }
 }

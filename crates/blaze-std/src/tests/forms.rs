@@ -424,7 +424,7 @@ fn batteries_are_exposed_and_work_in_a_frame() {
     assert!(!gz.is_empty());
 
     assert_eq!(crate::search::memchr(b'z', b"blaze"), Some(3));
-    let mut tar_buf = crate::vec::Vec::new_in(alloc);
+    let mut tar_buf = std::vec::Vec::new();
     let mut writer = crate::tar::Writer::new();
     writer.finish(&mut tar_buf).expect("finish tar");
     assert!(!tar_buf.is_empty());

@@ -253,7 +253,7 @@ pub fn record_in<'a, S: Sink>(
     let tar_limits = unpack::tar_limits(pack, pack.most_bytes, most_unpacked);
     let builder = Builder::with_sink(pack::Kind::Tree, verified.sha256, pack, archive.size, out, alloc)
         .map_err(|e| NativeError::Unpack(UnpackError::Pack(e)))?;
-    let mut into = unpack::TarInto::new(Reader::new_in(tar_limits, alloc), builder, archive.top.as_ref().map(|top| top.as_str()));
+    let mut into = unpack::TarInto::new(Reader::new(tar_limits), builder, archive.top.as_ref().map(|top| top.as_str()));
     match format {
         Format::Tar if archive.size > most_unpacked => {
             return Err(NativeError::TooBig { pinned: archive.size, most: most_unpacked });

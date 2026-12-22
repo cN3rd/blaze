@@ -30,8 +30,8 @@ fn tar_bz2(entries: &[(&str, Option<&[u8]>)]) -> std::vec::Vec<u8> {
     blaze_bzip2::testing::encode_in(tar.as_slice(), opts, alloc()).expect("bzip2").as_slice().to_vec()
 }
 
-fn tar_of(entries: &[(&str, Option<&[u8]>)], link: Option<(&str, &str)>) -> Vec<u8, Alloc<'static>> {
-    let mut tar = Vec::new_in(alloc());
+fn tar_of(entries: &[(&str, Option<&[u8]>)], link: Option<(&str, &str)>) -> std::vec::Vec<u8> {
+    let mut tar = std::vec::Vec::new();
     let mut w = Writer::new();
     for (path, body) in entries {
         match body {

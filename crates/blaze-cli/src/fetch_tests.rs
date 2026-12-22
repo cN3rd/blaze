@@ -37,7 +37,7 @@ const ARCHIVE_AT: &str = "c/registry/cache/index.crates.io-1949cf8c6b5b557f/c-1.
 
 /// A `.crate`: a gzip of a tar whose every entry is under `c-1.0.0/` (the form crates.io serves).
 fn archive() -> OwnVec<u8, Alloc<'static>> {
-    let mut tar = OwnVec::new_in(Alloc::global());
+    let mut tar = std::vec::Vec::new();
     let mut w = Writer::new();
     w.entry("c-1.0.0", Make::Dir, &[], &mut tar).expect("a folder entry");
     w.entry("c-1.0.0/Cargo.toml", Make::File { exec: false }, b"[package]\nname = \"c\"\nversion = \"1.0.0\"\n", &mut tar)

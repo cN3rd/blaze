@@ -7,21 +7,16 @@
 //! - each bound refuses an archive past it, and only such an archive: the bounds are drawn down
 //!   to their least legal values (D165) and each refusal is reached.
 
-use alloc::{borrow::ToOwned, format, string::String, vec::Vec as StdVec};
+use alloc::{borrow::ToOwned, format, string::String, vec::Vec};
 use core::fmt;
 
-use blaze_own::{Alloc, AllocFailure, Int as _, cap::Vec};
+use blaze_own::Int as _;
 use blaze_sim::{Broken, Config, NoPlant, Planted, Point, Tape, check, controls, points};
 
 use crate::{
     Error, Event, Field, Kind, Limits, Links, Make, PathWhy, PlantedReader, PlantedWriter, TarPlant, Why,
     must_err, must_ok, must_some,
 };
-
-/// The test's allocator (D102): the process heap's handle, never `Global`.
-fn heap() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
 
 const LIMITS: Limits = Limits {
     most_path: 4096,
@@ -37,7 +32,7 @@ const LIMITS: Limits = Limits {
 struct Got {
     path: String,
     what: String,
-    bytes: StdVec<u8>,
+    bytes: Vec<u8>,
 }
 
 /// Every entry of `archive`, fed in pieces of the sizes `splits` gives.
@@ -46,9 +41,9 @@ fn read_all(
     limits: Limits,
     splits: &[usize],
     plant: impl Planted<TarPlant>,
-) -> Result<StdVec<Got>, Error> {
-    let mut reader = PlantedReader::new_planted(limits, heap(), plant);
-    let mut got: StdVec<Got> = StdVec::new();
+) -> Result<Vec<Got>, Error> {
+    let mut reader = PlantedReader::new_planted(limits, plant);
+    let mut got: Vec<Got> = Vec::new();
     let mut at = 0usize;
     let mut sizes = splits.iter().copied().chain(core::iter::repeat(usize::MAX));
     loop {
@@ -73,7 +68,7 @@ fn read_all(
                         Kind::Symlink { resolved, .. } => format!("symlink {resolved}"),
                         Kind::HardLink { target } => format!("hardlink {target}"),
                     },
-                    bytes: StdVec::new(),
+                    bytes: Vec::new(),
                 }),
                 Some(Event::Data { bytes, .. }) => {
                     must_some(got.last_mut(), "data after an entry").bytes.extend_from_slice(bytes);
@@ -88,7 +83,7 @@ fn read_all(
     Ok(got)
 }
 
-type Entries = StdVec<(String, Make<'static>, StdVec<u8>)>;
+type Entries = Vec<(String, Make<'static>, Vec<u8>)>;
 
 /// How many entries, how deep and how large the generator makes them.
 #[derive(Clone, Copy)]
@@ -104,7 +99,7 @@ const ROUND_TRIP: Shape = Shape { most_entries: 12, most_depth: 4, most_bytes: 3
 /// Entries to write: files at depths and lengths that need ustar's prefix and pax, and
 /// directories.
 fn entries(tape: &Tape, shape: Shape) -> Entries {
-    let mut out = StdVec::new();
+    let mut out = Vec::new();
     let count = tape.int_in(0usize..=shape.most_entries, "entries");
     for i in 0..count {
         let depth = tape.int_in(0usize..=shape.most_depth, "depth");
@@ -118,7 +113,7 @@ fn entries(tape: &Tape, shape: Shape) -> Entries {
         path.push_str(&"f".repeat(len));
         path.push_str(&format!("{i}"));
         match tape.below(4, "make") {
-            0 => out.push((path, Make::Dir, StdVec::new())),
+            0 => out.push((path, Make::Dir, Vec::new())),
             1 => out.push((path, Make::File { exec: true }, tape.bytes(0..=shape.most_bytes, "bytes"))),
             _ => out.push((path, Make::File { exec: false }, tape.bytes(0..=shape.most_bytes, "bytes"))),
         }
@@ -126,33 +121,17 @@ fn entries(tape: &Tape, shape: Shape) -> Entries {
     out
 }
 
-impl crate::write::Output for (&mut Vec<u8>, Alloc<'_>) {
-    fn room(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        { let alloc = self.1; self.0.try_reserve(additional, alloc) }
-    }
-
-    fn extend_reserved(&mut self, bytes: &[u8]) {
-        { let alloc = self.1; self.0.extend_from_slice(bytes, alloc) }
-    }
-
-    fn pad(&mut self, size: u64) {
-        let padded = self.0.len() + usize::from(crate::read::padding(size));
-        { let alloc = self.1; self.0.resize(padded, 0, alloc) }
-    }
-}
-
-fn write_all(entries: &[(String, Make<'_>, StdVec<u8>)], plant: impl Planted<TarPlant>, alloc: Alloc<'_>) -> Vec<u8> {
+fn write_all(entries: &[(String, Make<'_>, Vec<u8>)], plant: impl Planted<TarPlant>) -> Vec<u8> {
     let mut w = PlantedWriter::new_planted(plant);
     let mut out = Vec::new();
-    let mut sink = (&mut out, alloc);
     for (path, make, bytes) in entries {
-        must_ok(w.entry_into(path, *make, bytes, &mut sink, alloc), "written");
+        must_ok(w.entry(path, *make, bytes, &mut out), "written");
     }
-    must_ok(w.finish_into(&mut sink), "finished");
+    must_ok(w.finish(&mut out), "finished");
     out
 }
 
-fn expected(entries: &[(String, Make<'_>, StdVec<u8>)]) -> StdVec<Got> {
+fn expected(entries: &[(String, Make<'_>, Vec<u8>)]) -> Vec<Got> {
     entries
         .iter()
         .map(|(path, make, bytes)| Got {
@@ -222,11 +201,11 @@ impl TripPlant {
     }
 }
 
-fn round_trip(tape: &Tape, plant: impl Planted<TarPlant>, alloc: Alloc<'_>) -> Result<(), Broken<TripBroken>> {
+fn round_trip(tape: &Tape, plant: impl Planted<TarPlant>) -> Result<(), Broken<TripBroken>> {
     let entries = entries(tape, ROUND_TRIP);
-    let archive = write_all(&entries, plant, alloc);
+    let archive = write_all(&entries, plant);
     {
-        let repeated = write_all(&entries, plant, alloc);
+        let repeated = write_all(&entries, plant);
         if archive.as_slice() != repeated.as_slice() {
             return Err(Broken::Oracle(TripBroken::NotDeterministic));
         }
@@ -263,13 +242,13 @@ fn round_trip(tape: &Tape, plant: impl Planted<TarPlant>, alloc: Alloc<'_>) -> R
 
 #[test]
 fn read_of_write_is_the_entries() {
-    check(Config::cases(128), |tape| { let alloc = heap(); round_trip(tape, NoPlant, alloc) });
+    check(Config::cases(128), |tape| round_trip(tape, NoPlant));
 }
 
 #[test]
 fn every_round_trip_plant_is_caught_by_its_invariant() {
     controls(Config::cases(128), |tape, plant: TripPlant| {
-        { let alloc = heap(); round_trip(tape, plant.planted(), alloc) }
+        round_trip(tape, plant.planted())
     });
 }
 
@@ -277,7 +256,7 @@ fn every_round_trip_plant_is_caught_by_its_invariant() {
 fn reads_what_the_reference_writes() {
     // GNU long names (`L`), as cargo's `tar` writes a `.crate` with a long path.
     let long = format!("pkg-1.0.0/{}/lib.rs", "a".repeat(150));
-    let mut builder = tar::Builder::new(StdVec::new());
+    let mut builder = tar::Builder::new(Vec::new());
     for (path, data) in [("pkg-1.0.0/Cargo.toml", &b"[package]"[..]), (&long[..], &b"fn f() {}"[..])] {
         let mut header = tar::Header::new_gnu();
         header.set_size(data.len().widen_to::<u64>());
@@ -295,7 +274,7 @@ fn reads_what_the_reference_writes() {
 
 /// One raw header block of `kind`, `name` and `link` (old format unless `ustar`), with `data`
 /// after it padded: the shapes a hostile archive has, which no writer here makes.
-fn raw(kind: u8, name: &[u8], link: &[u8], data: &[u8]) -> StdVec<u8> {
+fn raw(kind: u8, name: &[u8], link: &[u8], data: &[u8]) -> Vec<u8> {
     let mut h = [0u8; 512];
     h[..name.len()].copy_from_slice(name);
     h[100..108].copy_from_slice(b"0000644\0");
@@ -313,13 +292,13 @@ fn raw(kind: u8, name: &[u8], link: &[u8], data: &[u8]) -> StdVec<u8> {
     out
 }
 
-fn archive(parts: &[StdVec<u8>]) -> StdVec<u8> {
-    let mut out: StdVec<u8> = parts.concat();
+fn archive(parts: &[Vec<u8>]) -> Vec<u8> {
+    let mut out: Vec<u8> = parts.concat();
     out.extend_from_slice(&[0; 1024]);
     out
 }
 
-fn refused(parts: &[StdVec<u8>], limits: Limits) -> Why {
+fn refused(parts: &[Vec<u8>], limits: Limits) -> Why {
     match read_all(&archive(parts), limits, &[], NoPlant) {
         Err(e) => e.why,
         Ok(got) => panic!("not refused: {got:?}"),
@@ -424,27 +403,25 @@ fn resolved_link_must_fit_and_stay_under_any_shared_top_folder() {
 
 #[test]
 fn writer_refuses_to_discard_data_and_keeps_pax_base_fields_valid() {
-    let arena = heap();
-    { let alloc = arena;
+    {
         let mut writer = crate::Writer::new();
         let mut out = Vec::new();
-        let mut sink = (&mut out, arena);
         for make in [Make::Dir, Make::Symlink { target: "x" }] {
-            let err = must_err(writer.entry_into("p", make, b"x", &mut sink, alloc), "non-file data");
+            let err = must_err(writer.entry("p", make, b"x", &mut out), "non-file data");
             assert_eq!(err.why, crate::WriteWhy::Size { declared: 0, written: 1 });
-            assert!(sink.0.is_empty());
+            assert!(out.is_empty());
         }
         let escape = Make::Symlink { target: "d/../outside" };
-        let err = must_err(writer.entry_into("p", escape, &[], &mut sink, alloc), "parent target");
+        let err = must_err(writer.entry("p", escape, &[], &mut out), "parent target");
         assert_eq!(err.why, crate::WriteWhy::Target(PathWhy::Parent));
         let file = Make::File { exec: false };
-        let err = must_err(writer.begin_into("p", file, u64::MAX, &mut sink, alloc), "archive cursor overflow");
+        let err = must_err(writer.begin("p", file, u64::MAX, &mut out), "archive cursor overflow");
         assert!(matches!(err.why, crate::WriteWhy::Size { .. }));
-        assert!(sink.0.is_empty());
+        assert!(out.is_empty());
         let path = format!("{}é", "p".repeat(99));
         let target = format!("{}é", "t".repeat(99));
-        must_ok(writer.entry_into(&path, Make::Symlink { target: &target }, &[], &mut sink, alloc), "long link");
-        must_ok(writer.finish_into(&mut sink), "end");
+        must_ok(writer.entry(&path, Make::Symlink { target: &target }, &[], &mut out), "long link");
+        must_ok(writer.finish(&mut out), "end");
         let base = &out[1024..1536];
         assert!(core::str::from_utf8(&base[..100]).is_ok());
         assert!(core::str::from_utf8(&base[157..257]).is_ok());
@@ -455,53 +432,12 @@ fn writer_refuses_to_discard_data_and_keeps_pax_base_fields_valid() {
 }
 
 #[test]
-fn failed_growth_releases_pax_buffers_and_component_keys() {
-    use blaze_own::testing::every_failure;
-
-    let path = format!("Pkg/{}", "A".repeat(160));
-    let target = "target".repeat(20);
-    let file_path = format!("data/{path}");
-    must_ok(
-        every_failure(&heap(), |alloc| {
-            // Exercise the public caller-owned output boundary under allocation refusal.
-            let mut out = blaze_own::Vec::new_in(alloc);
-            let mut writer = crate::Writer::new();
-            if let Err(error) = writer.entry(&file_path, Make::File { exec: false }, &[1; 4097], &mut out) {
-                assert!(out.is_empty());
-                return Err(error);
-            }
-            writer.entry(&path, Make::Symlink { target: &target }, &[], &mut out)?;
-            writer.begin("file", Make::File { exec: false }, 1, &mut out)?;
-            writer.data(b"x", &mut out)?;
-            writer.end(&mut out)?;
-            writer.finish(&mut out)
-        }),
-        "writer releases scratch on every refusal",
-    );
-
-    let archive = archive(&[
-        raw(b'L', b"long", b"", path.as_bytes()),
-        raw(b'K', b"link", b"", target.as_bytes()),
-        raw(b'2', b"base", b".", b""),
-    ]);
-    must_ok(
-        every_failure(&heap(), |alloc| {
-            let mut reader = crate::Reader::new_in(LIMITS, alloc);
-            let step = reader.step(&archive)?;
-            assert!(matches!(step.event, Some(Event::Entry(entry)) if entry.path == path.as_str()));
-            Ok::<(), Error>(())
-        }),
-        "reader releases pending names and trie keys on every refusal",
-    );
-}
-
-#[test]
 fn metadata_must_have_one_unambiguous_consumer() {
     let short = Limits { most_path: 2, ..LIMITS };
     let too_long = PathWhy::TooLong { len: 4, most: 2 };
     for (kind, why) in [(b'L', Why::Path(too_long)), (b'K', Why::Target(too_long))] {
         let header = raw(kind, b"n", b"", b"abcd");
-        let mut reader = crate::Reader::new_in(short, heap());
+        let mut reader = crate::Reader::new(short);
         assert_eq!(must_err(reader.step(&header[..512]), "length alone exceeds bound").why, why);
     }
     let pax = |data: &[u8]| raw(b'x', b"pax", b"", data);
@@ -579,20 +515,18 @@ fn directory_obligations_survive_header_order() {
 
 #[test]
 fn shared_link_prefixes_stay_distinct_across_index_growth() {
-    let arena = heap();
-    { let alloc = arena;
+    {
         let mut out = Vec::new();
-        let mut sink = (&mut out, arena);
         let mut writer = crate::Writer::new();
         for i in (0..1024).rev() {
             must_ok(
-                writer.entry_into(&format!("pkg/l{i}"), Make::Symlink { target: "lib/tool" }, &[], &mut sink, alloc),
+                writer.entry(&format!("pkg/l{i}"), Make::Symlink { target: "lib/tool" }, &[], &mut out),
                 "sibling link",
             );
         }
-        must_ok(writer.entry_into("pkg/l1024", Make::File { exec: false }, b"x", &mut sink, alloc), "distinct name");
-        must_ok(writer.entry_into("pkg/lib", Make::Symlink { target: "other" }, &[], &mut sink, alloc), "late link");
-        must_ok(writer.finish_into(&mut sink), "finish");
+        must_ok(writer.entry("pkg/l1024", Make::File { exec: false }, b"x", &mut out), "distinct name");
+        must_ok(writer.entry("pkg/lib", Make::Symlink { target: "other" }, &[], &mut out), "late link");
+        must_ok(writer.finish(&mut out), "finish");
         let error = must_err(read_all(&out, LIMITS, &[511, 1, 513], NoPlant), "shared target directory");
         assert_eq!(error.entry, 1025);
         assert_eq!(error.why, Why::UnderTarget);
@@ -617,7 +551,7 @@ fn hard_links_require_a_prior_file_and_unambiguous_names() {
 
 #[test]
 fn premature_eof_is_terminal() {
-    let mut reader = crate::Reader::new_in(LIMITS, heap());
+    let mut reader = crate::Reader::new(LIMITS);
     assert_eq!(must_ok(reader.step(&[0; 512]), "one zero block").consumed, 512);
     let error = must_err(reader.finish(), "missing second block");
     assert_eq!(error.why, Why::Truncated);
@@ -628,7 +562,7 @@ fn premature_eof_is_terminal() {
 
 #[test]
 fn a_refused_link_cannot_be_followed_by_a_successful_finish() {
-    let mut reader = crate::Reader::new_in(LIMITS, heap());
+    let mut reader = crate::Reader::new(LIMITS);
     let error = must_err(reader.step(&raw(b'2', b"l", b"../x", b"")), "escapes");
     assert_eq!(error.why, Why::TargetEscapes);
     assert_eq!(reader.step(&[0; 1024]), Err(error));
@@ -637,17 +571,15 @@ fn a_refused_link_cannot_be_followed_by_a_successful_finish() {
 
 #[test]
 fn a_short_entry_stays_open_until_all_its_bytes_arrive() {
-    let arena = heap();
-    { let alloc = arena;
+    {
         let mut writer = crate::Writer::new();
         let mut out = Vec::new();
-        let mut sink = (&mut out, arena);
-        must_ok(writer.begin_into("x", Make::File { exec: false }, 1, &mut sink, alloc), "header");
-        assert_eq!(must_err(writer.end_into(&mut sink), "short").why, crate::WriteWhy::Size { declared: 1, written: 0 });
-        assert_eq!(must_err(writer.finish_into(&mut sink), "still open").why, crate::WriteWhy::Order);
-        must_ok(writer.data_into(b"x", &mut sink), "complete the file");
-        must_ok(writer.end_into(&mut sink), "pad");
-        must_ok(writer.finish_into(&mut sink), "finish");
+        must_ok(writer.begin("x", Make::File { exec: false }, 1, &mut out), "header");
+        assert_eq!(must_err(writer.end(&mut out), "short").why, crate::WriteWhy::Size { declared: 1, written: 0 });
+        assert_eq!(must_err(writer.finish(&mut out), "still open").why, crate::WriteWhy::Order);
+        must_ok(writer.data(b"x", &mut out), "complete the file");
+        must_ok(writer.end(&mut out), "pad");
+        must_ok(writer.finish(&mut out), "finish");
         assert_eq!(must_ok(read_all(&out, LIMITS, &[], NoPlant), "valid")[0].bytes.as_slice(), b"x");
     }
 }
@@ -701,8 +633,8 @@ impl EscapePlant {
 /// One of two hostile archives, read: refused, or the escape it let through named.
 fn escape(tape: &Tape, plant: impl Planted<TarPlant>) -> Result<(), Broken<EscapeBroken>> {
     let all = [
-        StdVec::from([raw(b'0', b"../x", b"", b"x")]),
-        StdVec::from([raw(b'2', b"l", b"d", b""), raw(b'0', b"l/x", b"", b"x")]),
+        Vec::from([raw(b'0', b"../x", b"", b"x")]),
+        Vec::from([raw(b'2', b"l", b"d", b""), raw(b'0', b"l/x", b"", b"x")]),
     ];
     let parts = &all[tape.index(all.len(), "archive")];
     let Ok(got) = read_all(&archive(parts), LIMITS, &[], plant) else {
@@ -738,7 +670,7 @@ fn format_faults_are_refused() {
     let only = raw(b'0', b"f", b"", b"x");
     assert_eq!(read_all(&only, LIMITS, &[], NoPlant).map_err(|e| e.why), Err(Why::Truncated));
     // One zero block, then a header.
-    let mut half = StdVec::from([0u8; 512]);
+    let mut half = Vec::from([0u8; 512]);
     half.extend(raw(b'0', b"f", b"", b"x"));
     assert_eq!(read_all(&half, LIMITS, &[], NoPlant).map_err(|e| e.why), Err(Why::EndBlock));
     let small = Limits { most_entry: 2, most_meta: 8, ..LIMITS };
@@ -858,8 +790,8 @@ impl fmt::Display for BoundBroken {
 }
 
 /// Every header block of `archive` before its end: its type flag and its size field.
-fn headers(archive: &[u8]) -> StdVec<(u8, u64)> {
-    let mut out = StdVec::new();
+fn headers(archive: &[u8]) -> Vec<(u8, u64)> {
+    let mut out = Vec::new();
     let mut at = 0usize;
     while at + 512 <= archive.len() {
         let block = &archive[at..at + 512];
@@ -879,10 +811,10 @@ fn headers(archive: &[u8]) -> StdVec<(u8, u64)> {
 const BOUNDS: Shape = Shape { most_entries: 4, most_depth: 2, most_bytes: 1200 };
 
 /// An archive written here, read under drawn bounds: refused only at a bound it passes.
-fn bounds(tape: &Tape, alloc: Alloc<'_>) -> Result<(), Broken<BoundBroken>> {
+fn bounds(tape: &Tape) -> Result<(), Broken<BoundBroken>> {
     let limits: Limits = tape.limits();
     let entries = entries(tape, BOUNDS);
-    let archive = write_all(&entries, NoPlant, alloc);
+    let archive = write_all(&entries, NoPlant);
     let hs = headers(&archive);
     let files = |upto: usize| hs[..upto].iter().filter(|h| h.0 == b'0').map(|h| h.1);
     // A path as the reader sees it: a directory's with its trailing `/`.
@@ -954,7 +886,7 @@ fn bounds(tape: &Tape, alloc: Alloc<'_>) -> Result<(), Broken<BoundBroken>> {
                 | Why::Duplicate
                 | Why::PathConflict
                 | Why::HardLinkTarget
-                | Why::Alloc(_) => return Err(Broken::Oracle(BoundBroken::Refused { why: e.why })),
+                | Why::Reserve { .. } => return Err(Broken::Oracle(BoundBroken::Refused { why: e.why })),
             };
             match legal {
                 true => Ok(()),
@@ -967,6 +899,6 @@ fn bounds(tape: &Tape, alloc: Alloc<'_>) -> Result<(), Broken<BoundBroken>> {
 #[test]
 fn each_bound_refuses_at_itself_and_nowhere_else() {
     check(Config::cases(1024).must_reach_points(<BoundPoint as Point>::IDS), |tape| {
-        { let alloc = heap(); bounds(tape, alloc) }
+        bounds(tape)
     });
 }

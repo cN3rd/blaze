@@ -142,7 +142,7 @@ impl UnpackError {
             | UnpackError::Pack(PackRefused::Alloc(_))
             | UnpackError::GitAnswer(PktWhy::Alloc(_)) => true,
             UnpackError::Gzip(e) => matches!(e.why, blaze_deflate::Why::Alloc(_)),
-            UnpackError::Tar(e) => matches!(e.why, blaze_tar::Why::Alloc(_)),
+            UnpackError::Tar(e) => matches!(e.why, blaze_tar::Why::Reserve { .. }),
             UnpackError::GitPack(e) => is_pack_alloc(&e.why),
             UnpackError::GitStore(StoreWhy::Entry(why)) => is_pack_alloc(why),
             UnpackError::GitStore(StoreWhy::Loose(e)) => matches!(e.why, blaze_deflate::Why::Alloc(_)),
@@ -347,7 +347,7 @@ pub(crate) fn verified_record_in<'a, S: Sink>(
     let builder =
         Builder::with_sink_planted(pack::Kind::Crate, sha256, limits.pack, room, out, alloc, planted_size)
             .map_err(UnpackError::Pack)?;
-    let reader = Reader::new_in(tar_limits, alloc);
+    let reader = Reader::new(tar_limits);
     // The folder every entry is under: `name-version/`.
     let capacity = [name.len(), version.len()].into_iter().try_fold(1usize, |len, additional| {
         len.checked_add(additional).ok_or(UnpackError::Alloc(AllocFailure::CapacityOverflow {
@@ -417,7 +417,7 @@ pub(crate) fn gzip_member<E>(
 
 /// The tar of a crate or native input, read into a builder piece by piece.
 pub(crate) struct TarInto<'a, 't, S: Sink> {
-    reader: Reader<Alloc<'a>>,
+    reader: Reader,
     builder: Builder<'a, S>,
     top: Option<&'t str>,
     keeping: bool,
@@ -425,7 +425,7 @@ pub(crate) struct TarInto<'a, 't, S: Sink> {
 }
 
 impl<'a, 't, S: Sink> TarInto<'a, 't, S> {
-    pub(crate) fn new(reader: Reader<Alloc<'a>>, builder: Builder<'a, S>, top: Option<&'t str>) -> Self {
+    pub(crate) fn new(reader: Reader, builder: Builder<'a, S>, top: Option<&'t str>) -> Self {
         Self { reader, builder, top, keeping: false, ended: false }
     }
 
@@ -632,7 +632,7 @@ where
     let limits = &limits.bounded();
     let inflate = Inflate { most_out: limits.most_inflated, most_ratio: limits.most_ratio, most_header: 4096 };
     let tar_limits = tar_limits(limits.pack, limits.pack.most_bytes, limits.pack.most_bytes);
-    let mut reader = Reader::new_in(tar_limits, alloc);
+    let mut reader = Reader::new(tar_limits);
     let mut top_folder = LinearGuard::new(CapVec::new(), move |v: CapVec<u8>| v.drop_with(alloc));
     let mut meta = LinearGuard::new(CapVec::new(), move |v: CapVec<u8>| v.drop_with(alloc));
     let mut suffix = TarNameSuffix {

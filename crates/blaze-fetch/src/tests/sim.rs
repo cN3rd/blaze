@@ -344,7 +344,7 @@ fn draw_git(tape: &Tape, at: usize, limits: &Limits) -> Crate {
 const BOUND: usize = 4 << 20;
 
 fn tar_of(folder: &str, files: &[(std::string::String, std::vec::Vec<u8>, bool)], extra: Option<&str>) -> std::vec::Vec<u8> {
-    let mut out = OwnVec::new_in(Global);
+    let mut out = std::vec::Vec::new();
     let mut w = Writer::new();
     w.entry(folder, Make::Dir, &[], &mut out).unwrap();
     for (path, bytes, exec) in files {
@@ -393,10 +393,9 @@ fn draw_crate(tape: &Tape, at: usize, unpack: &unpack::Limits) -> Crate {
         Hostile::Outside => tar_of(&folder, &files, Some(&format!("{name}-evil/x.rs"))),
         Hostile::Escape | Hostile::BigBlob => unreachable!("a git commit's, never drawn for a crate"),
         Hostile::Huge => {
-            let mut out = OwnVec::new_in(Global);
+            let mut tar = std::vec::Vec::new();
             let mut w = Writer::new();
-            w.begin(&format!("{folder}/huge"), Make::File { exec: false }, 4 << 30, &mut out).unwrap();
-            let mut tar = out.as_slice().to_vec();
+            w.begin(&format!("{folder}/huge"), Make::File { exec: false }, 4 << 30, &mut tar).unwrap();
             tar.extend_from_slice(&[7u8; 4096]);
             tar
         }

@@ -59,7 +59,7 @@ mod tests {
     #[cfg(feature = "fetch")]
     fn make_crate_bytes(name: &str, version: &str, lib_rs: &[u8]) -> OwnVec<u8, Alloc<'static>> {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut tar = OwnVec::new_in(alloc);
+        let mut tar = std::vec::Vec::new();
         let mut w = Writer::new();
         let mut dir = OwnString::new_in(alloc);
         dir.str(name).str("-").str(version);
