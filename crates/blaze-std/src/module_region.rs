@@ -396,6 +396,8 @@ impl<T: ?Sized, A: Allocator> StableBacking for blaze_own::Rc<T, A> {}
 
 impl<T> StableBacking for blaze_own::cap::Box<T> {}
 impl<T, I: LenIdx> StableBacking for blaze_own::cap::VecIdx<T, I> {}
+impl<T> StableBacking for blaze_own::cap::Vec<T> {}
+impl StableBacking for blaze_own::cap::String {}
 impl<I: LenIdx> StableBacking for blaze_own::cap::StringIdx<I> {}
 impl<T> StableBacking for blaze_own::cap::Arc<T> {}
 impl<T> StableBacking for blaze_own::cap::Rc<T> {}

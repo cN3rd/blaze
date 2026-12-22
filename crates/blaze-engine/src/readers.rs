@@ -1755,7 +1755,7 @@ use super::{
                 ({ pairs.try_push((id, mk_name(Kind::BodyCheck, i)), alloc) }).map_err(|r| r.why)?;
             }
         }
-        let mut expected = guard_column({ pairs.try_clone_in(alloc) }?, alloc);
+        let mut expected = guard_column((*pairs).clone(), alloc);
         expected.sort_unstable();
         canonicalize(&mut pairs, alloc, |&(id, reader)| (name_order(id.of), id.cell.0, name_order(reader)))?;
         assert_eq!(pairs.as_slice(), expected.as_slice());

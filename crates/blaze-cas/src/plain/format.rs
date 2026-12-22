@@ -1126,11 +1126,8 @@ pub(super) fn check_index<P: Par, A: core::alloc::Allocator + Copy>(
         let owner = Erased::new(alloc);
         { let alloc = owner.handle();
             let mut occupied = CapVec::new();
-            occupied.try_reserve_exact(words).map_err(|failure| StoreError::Other {
-                what: match failure {
-                    AllocFailure::CapacityOverflow { .. } => "segment payload overlap bitmap capacity overflow",
-                    AllocFailure::Refused { .. } => "could not allocate the segment payload overlap bitmap",
-                },
+            occupied.try_reserve_exact(words).map_err(|_| StoreError::Other {
+                what: "the segment payload overlap bitmap could not be reserved",
             })?;
             occupied.resize(words, 0u64);
             for (i, row) in run.chunks_exact(ENTRY).enumerate() {
@@ -1861,10 +1858,8 @@ impl Manifest {
                 if !(MANIFEST_COMPRESS_MIN..=MANIFEST_COMPRESS_MAX).contains(&len) || len <= bytes.len() {
                     return Err(bad("the decoded manifest length is outside the compressed format's bounds", MANIFEST_PREFIX));
                 }
-                decoded.try_reserve_exact(len).map_err(|failure| match failure {
-                    AllocFailure::CapacityOverflow { .. } => bad("decoded manifest buffer capacity overflow", MANIFEST_PREFIX),
-                    AllocFailure::Refused { .. } => bad("could not allocate the decoded manifest buffer", MANIFEST_PREFIX),
-                })?;
+                decoded.try_reserve_exact(len)
+                    .map_err(|_| bad("could not reserve the decoded manifest buffer", MANIFEST_PREFIX))?;
                 decoded.extend_from_slice(bytes.get(..MANIFEST_PREFIX).ok_or_else(short)?);
                 decoded.resize(len, 0);
                 rans::decode(bytes.get(MANIFEST_COMPRESSED_HEADER..).ok_or_else(short)?, decoded.get_mut(MANIFEST_PREFIX..).ok_or_else(short)?)

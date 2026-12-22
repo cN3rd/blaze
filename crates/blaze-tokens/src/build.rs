@@ -403,7 +403,7 @@ impl Default for TokensBuilder<'_> {
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<TokensBuilder<'static>>() == 224);
+const _: () = assert!(size_of::<TokensBuilder<'static>>() == 312);
 
 /// Whether group `next` may follow group `last`: a later start, or the same start and an end
 /// no later (the outer group first).

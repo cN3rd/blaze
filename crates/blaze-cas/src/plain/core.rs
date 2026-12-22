@@ -6987,11 +6987,8 @@ impl<A: Allocator + Clone> Plain<A> {
         let handle = scratch.handle();
         { let alloc = handle;
             let mut keys = CapVec::<(Namespace, [u8; 32])>::new();
-            keys.try_reserve_exact(est).map_err(|failure| StoreError::Other {
-                what: match failure {
-                    blaze_own::AllocFailure::CapacityOverflow { .. } => "commit key list exceeds addressable capacity",
-                    blaze_own::AllocFailure::Refused { .. } => "allocator refused the commit key list",
-                },
+            keys.try_reserve_exact(est).map_err(|_| StoreError::Other {
+                what: "the commit key list could not be reserved",
             })?;
             for held in &self.held {
                 let ns = held.batch.namespace;
@@ -8152,11 +8149,8 @@ impl<A: Allocator + Clone> Plain<A> {
                 .saturating_add(records.iter().filter(|r| r.namespace == namespace).count());
             let mut all = CapVec::new();
             let reserved = all.try_reserve_exact(est);
-            reserved.map_err(|failure| StoreError::Other {
-                what: match failure {
-                    blaze_own::AllocFailure::CapacityOverflow { .. } => "commit entry list exceeds address space",
-                    blaze_own::AllocFailure::Refused { .. } => "allocator refused the commit entry list",
-                },
+            reserved.map_err(|_| StoreError::Other {
+                what: "the commit entry list could not be reserved",
             })?;
             for (s_idx, held) in self.sealed.iter().enumerate() {
                 if held.batch.namespace != namespace {

@@ -3422,7 +3422,7 @@ impl RecordSource for Folder<'_> {
         let (ptr, len, _) = bytes.into_raw_parts();
         // SAFETY: read_into initialized and verified the entire slice. The process
         // allocator and the leaked block outlive every borrower, with no writers.
-        Ok(unsafe { core::slice::from_raw_parts(ptr.as_ptr(), len) })
+        Ok(unsafe { core::slice::from_raw_parts(ptr, len) })
     }
 
     fn read_into<'a>(&'a self, id: RecordId, scratch: &'a mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<&'a [u8], RunModeError> {
@@ -5134,7 +5134,7 @@ pub(crate) fn process_args() -> (core::ffi::c_int, *const *const core::ffi::c_ch
     // C main may modify the array. Preserve write access through the const ABI view.
     let (args, _) = args.dismiss();
     let (argv, _, _) = args.into_raw_parts();
-    (argc, argv.as_ptr().cast_const())
+    (argc, argv.cast_const())
 }
 
 /// How the program's entry ended when called from the launcher's run thread.

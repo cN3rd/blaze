@@ -448,7 +448,7 @@ pub(super) fn build_guest_args(guest_args: &[&str]) -> Result<(c_int, *const *co
     { args.get_mut().0.push(core::ptr::null()); }
     let (args, _) = args.dismiss();
     let (argv, _, _) = args.into_raw_parts();
-    Ok((argc, argv.as_ptr().cast_const()))
+    Ok((argc, argv.cast_const()))
 }
 
 /// Native initializers may have armed guest TLS before hosted setup fails.

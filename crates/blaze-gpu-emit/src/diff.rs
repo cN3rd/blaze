@@ -221,7 +221,7 @@ impl ReverseDiffResult {
 
         let unit_cotangent = LinearGuard::new(unit, move |v: Vec<f32>| v.drop_with(alloc));
         let mut all_inputs = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(Vec::<&[f32]>::from_iter(core::iter::repeat_n(&[], total_slots))).map_err(EvalError::Allocation)?,
+            Ok::<_, blaze_own::AllocFailure>(Vec::<&[f32]>::from_iter(core::iter::repeat_n(&[][..], total_slots))).map_err(EvalError::Allocation)?,
             move |v: Vec<&[f32]>| v.drop_with(alloc),
         );
         for (dst, &slice) in all_inputs.iter_mut().zip(primal_inputs.iter()) {
@@ -323,7 +323,7 @@ impl ForwardDiffResult {
         }
 
         let mut all_inputs = LinearGuard::new(
-            Ok::<_, blaze_own::AllocFailure>(Vec::<&[f32]>::from_iter(core::iter::repeat_n(&[], total_slots))).map_err(EvalError::Allocation)?,
+            Ok::<_, blaze_own::AllocFailure>(Vec::<&[f32]>::from_iter(core::iter::repeat_n(&[][..], total_slots))).map_err(EvalError::Allocation)?,
             move |v: Vec<&[f32]>| v.drop_with(alloc),
         );
         for (dst, &slice) in all_inputs.iter_mut().zip(primal_inputs.iter()) {
