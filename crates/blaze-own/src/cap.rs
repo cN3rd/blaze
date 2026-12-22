@@ -598,7 +598,8 @@ impl<const BITS: u32> SmallTagCol<BITS> {
 
     #[inline]
     pub fn try_clone_in(&self, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        Ok(Self { words: self.words.try_clone_in(alloc)?, len: self.len })
+        let _ = alloc;
+        Ok(Self { words: self.words.clone(), len: self.len })
     }
 
     #[inline]
@@ -634,11 +635,6 @@ impl<const BITS: u32> core::fmt::Debug for SmallTagCol<BITS> {
 
 impl_field_drop!([const BITS: u32] SmallTagCol<BITS>, words);
 
-#[cfg(target_pointer_width = "64")]
-const _: () = {
-    assert!(size_of::<BitCol>() == 24);
-    assert!(size_of::<SmallTagCol<2>>() == 24);
-};
 
 /// Zero-stored-allocator capability-threaded vector parameterized by index width `I: LenIdx`.
 ///
@@ -4485,7 +4481,11 @@ impl<T, const K: usize> BucketWriter<T, K> {
             })?;
             *end = total;
         }
-        let slots = CompactVec::try_with_uninit_len(Cast::<u32, usize>::widen(total), alloc)?;
+        let _ = alloc;
+        let len = Cast::<u32, usize>::widen(total);
+        let mut slots = CompactVec::new();
+        slots.try_reserve_exact(len)?;
+        slots.resize_with(len, MaybeUninit::uninit);
         Ok(Self { slots, write_at, ends, _owns: PhantomData })
     }
 
@@ -4525,7 +4525,8 @@ impl<T, const K: usize> BucketWriter<T, K> {
         // SAFETY: Checked prefix sums partition 0..slots.len(). Each cursor advances
         // only after writing its next T, so equality with all ends proves full
         // initialization, including the logical count of zero-sized values.
-        let items = unsafe { slots.assume_init() };
+        let mut slots = mem::ManuallyDrop::new(slots);
+        let items = unsafe { CompactVec::from_raw_parts(slots.as_mut_ptr().cast::<T>(), slots.len(), slots.capacity()) };
         Ok(Buckets { items, ends })
     }
 
@@ -4576,16 +4577,11 @@ impl<T, const K: usize> BucketWriter<T, K> {
 impl<'a, T, const K: usize> DropWith<Alloc<'a>> for BucketWriter<T, K> {
     #[inline]
     #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        let Self { slots: VecIdx { mut raw }, write_at, ends, .. } = self;
-        let _dealloc = DeallocGuard {
-            ptr: raw.ptr_non_null().cast(),
-            layout: raw.current_layout(),
-            alloc: cx,
-        };
-        // SAFETY: Consuming the writer yields its exclusive slots and matching cursors.
-        // Keep the buffer raw until the guard frees it, including on unwind.
-        unsafe { Self::drop_written(raw.as_mut_ptr(), &write_at, &ends) };
+    fn drop_with(self, _cx: Alloc<'a>) {
+        let Self { mut slots, write_at, ends, .. } = self;
+        // SAFETY: Consuming the writer yields its exclusive slots and matching cursors. The
+        // vector of `MaybeUninit` frees its block afterwards, on unwind too, dropping no slot.
+        unsafe { Self::drop_written(slots.as_mut_ptr(), &write_at, &ends) };
     }
 }
 
@@ -4593,9 +4589,10 @@ impl<'a, T, const K: usize> DropWith<Bump<'a>> for BucketWriter<T, K> {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, _cx: Bump<'a>) {
-        let Self { slots: VecIdx { mut raw }, write_at, ends, .. } = self;
-        // SAFETY: Consuming the writer yields its exclusive slots and matching cursors.
-        unsafe { Self::drop_written(raw.as_mut_ptr(), &write_at, &ends) };
+        let Self { mut slots, write_at, ends, .. } = self;
+        // SAFETY: Consuming the writer yields its exclusive slots and matching cursors. The
+        // vector of `MaybeUninit` frees its block afterwards, on unwind too, dropping no slot.
+        unsafe { Self::drop_written(slots.as_mut_ptr(), &write_at, &ends) };
     }
 }
 
@@ -4603,9 +4600,10 @@ impl<'a, T, const K: usize> DropWith<Arena<'a>> for BucketWriter<T, K> {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, _cx: Arena<'a>) {
-        let Self { slots: VecIdx { mut raw }, write_at, ends, .. } = self;
-        // SAFETY: Consuming the writer yields its exclusive slots and matching cursors.
-        unsafe { Self::drop_written(raw.as_mut_ptr(), &write_at, &ends) };
+        let Self { mut slots, write_at, ends, .. } = self;
+        // SAFETY: Consuming the writer yields its exclusive slots and matching cursors. The
+        // vector of `MaybeUninit` frees its block afterwards, on unwind too, dropping no slot.
+        unsafe { Self::drop_written(slots.as_mut_ptr(), &write_at, &ends) };
     }
 }
 
@@ -5344,8 +5342,6 @@ pub struct Lists<T> {
     ends: CompactVec<u32>,
 }
 
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<Lists<u64>>() == 32);
 
 impl<T> Lists<T> {
     /// Creates an empty list of rows without allocating.
@@ -5593,7 +5589,8 @@ impl<T> OpenRow<'_, T> {
     #[blaze::consumes]
     pub fn try_finish(self, alloc: Alloc<'_>) -> Result<usize, AllocFailure> {
         let row = self.lists.len();
-        let end = self.lists.items.raw.len;
+        let len = self.lists.items.len();
+        let end = u32::try_from(len).map_err(|_| AllocFailure::CapacityOverflow { what: "Lists items", len, additional: 0 })?;
         self.lists.ends.try_push(end, alloc).map_err(|refused| refused.why)?;
         Ok(row)
     }

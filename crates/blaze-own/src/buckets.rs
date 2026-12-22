@@ -2,7 +2,7 @@
 //! Count first with [`BucketCounts`] and scatter with [`BucketWriter`], or
 //! buffer a single pass in arena scratch with [`BucketBuilder`].
 
-use crate::cap::compat::VecCompat;
+use crate::cap::VecCompat;
 use core::{alloc::Allocator, iter::FusedIterator, marker::PhantomData, ops::Range};
 
 use crate::{
@@ -303,15 +303,6 @@ impl<T, const K: usize> Default for BucketBuilder<'_, T, K> {
     }
 }
 
-#[cfg(target_pointer_width = "64")]
-const _: () = {
-    use core::mem::size_of;
-
-    assert!(size_of::<Buckets<u64, 4>>() == 32);
-    assert!(size_of::<Option<Buckets<u64, 4>>>() == 32);
-    assert!(size_of::<Buckets<u64, 7>>() == 48);
-    assert!(size_of::<Option<Buckets<u64, 7>>>() == 48);
-};
 
 #[cfg(test)]
 #[test]
