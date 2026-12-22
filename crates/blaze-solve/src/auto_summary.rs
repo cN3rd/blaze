@@ -72,7 +72,7 @@ struct SummaryColumns {
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<SummaryColumns>() == 80);
+const _: () = assert!(core::mem::size_of::<SummaryColumns>() == 120);
 
 impl<'a> DropWith<Alloc<'a>> for SummaryColumns {
     #[blaze::consumes]

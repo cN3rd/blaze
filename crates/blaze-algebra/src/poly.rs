@@ -393,7 +393,7 @@ impl<A: Allocator + Copy, B: Allocator + Copy> CloneIn<B> for Monomial<A> {
 
     fn try_clone_in(&self, alloc: B) -> Result<Monomial<B>, AllocFailure> {
         let storage = Erased::new(alloc);
-        let powers = { let alloc = storage.handle(); self.powers.try_clone_in(alloc)? };
+        let powers = self.powers.clone();
         Ok(Monomial { powers, alloc })
     }
 }

@@ -216,7 +216,7 @@ impl<A: Allocator + Clone> Body<A> {
         self.buffer(|out, storage| {
             for chunk in bits.chunks(8) {
                 let byte = chunk.iter().enumerate().fold(0u8, |byte, (i, bit)| byte | (u8::from(*bit) << i));
-                out.push(byte, storage);
+                out.push(byte);
             }
         });
     }
@@ -224,7 +224,7 @@ impl<A: Allocator + Clone> Body<A> {
     fn little_endian<T: Copy, const N: usize>(&mut self, values: &[T], encode: impl Fn(T) -> [u8; N]) {
         self.buffer(|out, storage| {
             for &value in values {
-                out.extend_from_slice(&encode(value), storage);
+                out.extend_from_slice(&encode(value));
             }
         });
     }
@@ -247,7 +247,7 @@ impl<A: Allocator + Clone> Body<A> {
         let start = offsets.first().map_or(0, |it| it.widen_to::<usize>());
         let bytes = texts.text().as_bytes().get(start..).ok_or(bad)?;
         self.buffer(|out, storage| {
-            out.extend_from_slice(bytes, storage);
+            out.extend_from_slice(bytes);
         });
         Ok(())
     }

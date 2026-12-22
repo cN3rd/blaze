@@ -575,31 +575,14 @@ fn chunk_of(raw: u32) -> (usize, usize) {
     (chunk, raw - FIRST * ((1 << chunk) - 1))
 }
 
-/// Initialize a fixed-size table with one allocation, reclaiming the initialized
-/// prefix if making an element unwinds.
-#[expect(unsafe_code, reason = "transfer an exact initialized allocation into its slice owner")]
+/// Initialize a fixed-size table with one allocation in `alloc`; if making an element unwinds,
+/// the vector drops the elements made so far and frees its block.
 fn boxed_table<T, A: Allocator>(len: usize, alloc: A, init: impl Fn() -> T) -> blaze_own::Box<[T], A> {
-    use blaze_own::{DropWith, Erased, LinearGuard, cap::Vec as CapVec};
-
-    let erased = Erased::new(&alloc);
-    let cx = erased.handle();
-    let mut table = LinearGuard::new(
-        { let alloc = cx; CapVec::<T>::with_capacity(len) },
-        |v| v.drop_with(cx),
-    );
-    { let alloc = cx;
-        for _ in 0..len {
-            table.push(init());
-        }
+    let mut table = blaze_own::Vec::with_capacity_in(len, alloc);
+    for _ in 0..len {
+        table.push(init());
     }
-    // Check the layout before relinquishing the unwind guard.
-    assert!(core::mem::size_of::<T>() == 0 || table.capacity() == table.len());
-    let (ptr, initialized, _) = LinearGuard::dismiss(table).into_raw_parts();
-    let slice = core::ptr::NonNull::slice_from_raw_parts(ptr, initialized);
-    // SAFETY: the exact reserve used this same allocator via Erased<&A>.
-    // All initialized elements and sole ownership transfer to the box.
-    // A zero-sized slice has an aligned dangling pointer and needs no free.
-    unsafe { blaze_own::Box::from_non_null_in(slice, alloc) }
+    table.into_boxed_slice()
 }
 
 impl<T: Send + Sync, A: Allocator + Clone> Sharded<T, A> {

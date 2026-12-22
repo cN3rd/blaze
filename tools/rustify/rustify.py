@@ -1821,6 +1821,8 @@ def surplus_allocator(msg, removed):
     text = removed.strip().strip(",").strip()
     if any(t and not ALLOC_TYPE.search(t) for t in typed):
         return False
+    if typed and all(typed):
+        return True
     return bool(PLACE_CHAIN.fullmatch(text)) and bool(ALLOC_WORD.search(text.split("::")[-1] if "::" in text and "." not in text else text))
 
 
@@ -1905,7 +1907,9 @@ def own_edits(diagnostics):
             label = span.get("label") or ""
             source = path.read_bytes()
             convert = f".map_err({own_failure(path)}::from)"
-            if re.match(r"expected `(?:[\w:]+::)?AllocFailure`, found `(?:[\w:]+::)?TryReserveError`", label):
+            if re.match(r"expected `(?:[\w:]+::)?AllocFailure`, found `(?:[\w:]+::)?TryReserveError`", label) and IDENT.fullmatch(source[span["byte_start"]:span["byte_end"]]):
+                add(path, (span["byte_end"], span["byte_end"], ".into()"))
+            elif re.match(r"expected `(?:[\w:]+::)?AllocFailure`, found `(?:[\w:]+::)?TryReserveError`", label):
                 call = innermost_call(source, span["byte_start"], span["byte_end"], args=True)
                 fn = call and call.child_by_field_name("function")
                 if fn is not None and fn.type == "field_expression" and fn.child_by_field_name("field").text == b"map_err":

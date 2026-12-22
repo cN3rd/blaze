@@ -377,7 +377,7 @@ impl<'a> Canon<'a> {
                 { let alloc = self.work.1;
                     if let Err(err) = self.work.0.try_reserve(batch) {
                         self.work.0.clear();
-                        return Err(SolveError::Allocation(err));
+                        return Err(SolveError::Allocation(err.into()));
                     }
                     self.work.0.push((t, true));
                     for i in (0..width).rev() {

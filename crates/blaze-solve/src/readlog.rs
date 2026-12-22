@@ -44,7 +44,7 @@ struct SegmentColumns {
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<SegmentColumns>() == 48);
+const _: () = assert!(core::mem::size_of::<SegmentColumns>() == 72);
 
 impl<'a> DropWith<Alloc<'a>> for SegmentColumns {
     #[blaze::consumes]

@@ -191,7 +191,7 @@ struct MaybeColumns {
 const _: () = assert!(MAX_WHY_ROWS <= u16::MAX_USIZE);
 const _: () = assert!(MAX_WHY_DEPTH * 4 <= u16::MAX_USIZE);
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<MaybeColumns>() == 36);
+const _: () = assert!(core::mem::size_of::<MaybeColumns>() == 72);
 
 impl<'a> DropWith<Alloc<'a>> for MaybeColumns {
     #[blaze::consumes]

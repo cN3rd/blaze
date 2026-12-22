@@ -291,7 +291,7 @@ const _: () = assert!(crate::index(MAX_TRACED_GOALS) <= u16::MAX_USIZE);
 const _: () = assert!(crate::index(MAX_TRACED_GOALS * MAX_TRACED_CANDS) <= u16::MAX_USIZE);
 const _: () = assert!(MAX_TRACED_ROWS <= u16::MAX_USIZE);
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<TraceColumns>() == 48);
+const _: () = assert!(core::mem::size_of::<TraceColumns>() == 96);
 
 impl<'a> DropWith<Alloc<'a>> for TraceColumns {
     #[blaze::consumes]

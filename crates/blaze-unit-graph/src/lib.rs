@@ -286,20 +286,15 @@ impl<'a, T> Scratch<'a, T> {
         replace_linear(&mut self.values, CapVec::new())
     }
 
-    /// Hand the column's allocation to a consumer that owns its allocator handle.
-    /// `blaze-cli/src/graph.rs::hand_graph` calls `bytes.into_vec().into_global()`
-    /// to verify heap provenance and transfer the record without copying it.
-    /// Returning a bare CapVec would lose the grant needed by that caller.
-    #[expect(unsafe_code, reason = "transfer the CapVec buffer to Vec with its original grant")]
+    /// The column's values, moved into a vector in the column's allocator for a consumer that
+    /// owns its handle (`blaze-cli/src/graph.rs::hand_graph`). The column holds a std vector on
+    /// the global heap, so its buffer cannot be handed over: the values are moved, not copied.
     pub fn into_vec(self) -> blaze_own::Vec<T, Alloc<'a>> {
         let alloc = self.alloc;
-        let (ptr, len, cap) = self.into_inner().into_raw_parts();
-        // SAFETY: Scratch allocates and grows only with self.alloc, using the same
-        // Layout::array::<T>(cap) as RawBuf. Both use aligned dangling pointers
-        // for zero capacity and ZSTs (RawBuf normalizes ZST capacity to usize::MAX).
-        // Replacement leaves Drop an empty vector. into_raw_parts transfers the sole
-        // buffer and its initialized 0..len prefix (len <= cap) without freeing either.
-        unsafe { blaze_own::Vec::from_raw_parts_in(ptr, len, cap, alloc) }
+        let values = self.into_inner();
+        let mut out = blaze_own::Vec::with_capacity_in(values.len(), alloc);
+        out.extend(values);
+        out
     }
 
     /// Append a value with the column's own grant.
