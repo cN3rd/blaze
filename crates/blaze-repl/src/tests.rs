@@ -85,7 +85,7 @@ fn zero_stored_allocator_hardware_floor_layouts() {
     assert_eq!(size_of::<ReplDefKey>(), 24);
     assert_eq!(size_of::<ReplStateTable>(), 16);
     assert_eq!(size_of::<Option<ReplStateTable>>(), 16);
-    assert_eq!(size_of::<ReplSession>(), 64);
+    assert_eq!(size_of::<ReplSession>(), 56);
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn multi_turn_variable_survival_and_zero_reexecution() {
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
     {
-        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Blaze2026_11), |s| {
+        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Rust2024), |s| {
             s.drop_with(alloc)
         });
 
@@ -175,7 +175,7 @@ fn infer_borrow_borrow_mut_and_move_precisely() {
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
     {
-        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Blaze2026_11), |s| {
+        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Rust2024), |s| {
             s.drop_with(alloc)
         });
 
@@ -297,7 +297,7 @@ fn struct_redefinition_evicts_direct_and_transitive_stale_vars() {
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
     {
-        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Blaze2026_11), |s| {
+        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Rust2024), |s| {
             s.drop_with(alloc)
         });
 
@@ -374,7 +374,7 @@ fn compile_error_and_panic_rollback_leaves_session_untouched() {
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
     {
-        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Blaze2026_11), |s| {
+        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Rust2024), |s| {
             s.drop_with(alloc)
         });
 
@@ -419,7 +419,7 @@ fn item_redefinition_replaces_same_key_and_preserves_distinct_impls() {
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
     {
-        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Blaze2026_11), |s| {
+        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Rust2024), |s| {
             s.drop_with(alloc)
         });
 
@@ -445,7 +445,7 @@ fn meta_commands_and_unknown_refusal() {
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
     {
-        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Blaze2026_11), |s| {
+        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Rust2024), |s| {
             s.drop_with(alloc)
         });
 
@@ -614,7 +614,7 @@ fn property_multi_turn_session_invariants_across_500_random_ops() {
     let alloc = erased.handle();
     {
         let mut rng = Rng64(0xB1A2_E5E5_5104_2026);
-        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Blaze2026_11), |s| {
+        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Rust2024), |s| {
             s.drop_with(alloc)
         });
 
@@ -836,8 +836,7 @@ fn split_snippet_units_and_session_main_helpers() {
             assert!(matches!(&staged.snippet, Snippet::Expr { src } if src.as_str() == raw));
             let cell = some(staged.rendered.as_ref(), "expression cell");
             assert!(cell.cargo_toml.as_str().contains("edition = \"2024\""));
-            assert!(cell.cargo_toml.as_str().contains("default = [\"blaze_entry\"]"));
-            assert!(cell.main_rs.as_str().contains("fn main(cx: &Cx, out: Out, host: Host)"));
+            assert!(cell.main_rs.as_str().contains("fn main() -> ::std::io::Result<()>"));
             assert!(cell.main_rs.as_str().contains("extern crate alloc;"));
             assert!(cell.state_rt_rs.as_str().contains("::alloc::boxed::Box::new(value)"));
             let body = some(cell.cell_rs.as_str().split_once("let __val = { "), "value").1;
@@ -936,7 +935,7 @@ fn user_prelude_names_do_not_shadow_generated_cell_results() {
         assert!(rendered.defs_rs.as_str().contains("struct Option;"));
         assert!(rendered.defs_rs.as_str().contains("struct String;"));
         assert!(rendered.cargo_toml.as_str().contains("edition = \"2024\""));
-        assert!(!rendered.cargo_toml.as_str().contains("default = [\"blaze_entry\"]"));
+        assert!(!rendered.cargo_toml.as_str().contains("[features]"));
         let cell = rendered.cell_rs.as_str();
         assert!(cell.contains("-> ::core::option::Option<::alloc::string::String>"));
         assert!(cell.contains("::core::option::Option::Some(::alloc::fmt::format(::core::format_args!("));
@@ -1222,8 +1221,8 @@ impl crate::PipelineHost for RecordingHost {
 
 fn sample_workspace(alloc: Alloc<'_>) -> crate::WorkspaceCatalog {
     // Dependency DAG:
-    //   blaze-anchor  (leaf, lib, blaze-2026.11)
-    //     <- blaze-lir       (lib, blaze-2026.11)
+    //   blaze-anchor  (leaf, lib, Rust 2024)
+    //     <- blaze-lir       (lib, Rust 2024)
     //     <- blaze-macros    (proc-macro, 2024)
     //          <- blaze-app  (bin+lib, 2024, depends ONLY on blaze-macros!)
     //     <- blaze-cli       (bin+lib, 2024, depends on blaze-lir + blaze-macros)
@@ -1512,9 +1511,10 @@ fn datalog_fixpoint_reachable_from_sccs_and_dual_tab_vs_tty_rendering() {
         assert!(!fp_text.contains("blaze-app"), "crate behind proc-macro barrier must NOT be reached: {fp_text}");
         fp.free(alloc);
 
-        // 2. Arbitrary edge predicate via `reachable_from`: follow deps ONLY into `blaze-2026.11` crates.
+        // 2. Arbitrary edge predicate via `reachable_from`: follow Rust 2024 deps,
+        // stopping at proc-macro crates.
         let reach = crate::eval_pipeline(
-            r#"reachable_from(crates.package("blaze-cli"), |a, b| a.depends_on(b) && b.edition == "2024").names()"#,
+            r#"reachable_from(crates.package("blaze-cli"), |a, b| a.depends_on(b) && b.edition == "2024" && !b.is_proc_macro).names()"#,
             &catalog,
             &mut env,
             &mut host,
@@ -1685,7 +1685,7 @@ fn blzrepl_orthogonal_persistence_round_trip_reloads_bindings_closures_and_skips
             let (snap, stats) = crate::encode_session_snapshot_json(
                 &env_a,
                 &catalog,
-                ReplEdition::Blaze2026_11,
+                ReplEdition::Rust2024,
                 4,
                 alloc,
             );
@@ -1702,7 +1702,7 @@ fn blzrepl_orthogonal_persistence_round_trip_reloads_bindings_closures_and_skips
                 .unwrap_or_else(|err| unexpected(err.message, "decode snapshot into fresh session", alloc));
         snapshot_text.free(alloc);
 
-        assert_eq!(restored.edition, ReplEdition::Blaze2026_11);
+        assert_eq!(restored.edition, ReplEdition::Rust2024);
         assert_eq!(restored.turn, 4);
         assert!(restored.fingerprint_matched);
         assert!(restored.env.get("live_job").is_none(), "ephemeral handle must not be persisted");
@@ -1778,7 +1778,7 @@ fn session_wire_validates_names_paths_and_round_trips_frames() {
         let req = crate::SessionRequest::Eval {
             code: CompactString::from_str("crates.count()", alloc),
             reset: false,
-            edition: Some(ReplEdition::Blaze2026_11),
+            edition: Some(ReplEdition::Rust2024),
             format: crate::OutputFormat::Tab,
         };
         let encoded = crate::encode_session_request(&req, alloc)
@@ -1791,7 +1791,7 @@ fn session_wire_validates_names_paths_and_round_trips_frames() {
             crate::SessionRequest::Eval { code, reset, edition, format } => {
                 assert_eq!(code.as_str(), "crates.count()");
                 assert!(!reset);
-                assert_eq!(edition, Some(ReplEdition::Blaze2026_11));
+                assert_eq!(edition, Some(ReplEdition::Rust2024));
                 assert_eq!(format, crate::OutputFormat::Tab);
                 code.free(alloc);
             }

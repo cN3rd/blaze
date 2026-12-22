@@ -879,19 +879,19 @@ fn corrupt_snapshot_does_not_replace_live_state() {
         let scratch = crate::guarded::format_scratch(alloc, format_args!("scratch"));
         let mut driver = LinearGuard::new(ReplDriver::new(scratch, alloc), |d| d.drop_with(alloc));
         driver.set_workspace_catalog(WorkspaceCatalog::empty(), alloc);
-        driver.set_edition(ReplEdition::Blaze2026_11);
+        driver.set_edition(ReplEdition::Rust2024);
         let Ok(lock) = Path::new("session.lock") else { panic!("lock path") };
         let Ok(owner) = root.lock_exclusive(&cx, &lock) else { panic!("lock") };
         assert!(save_snapshot_from_driver(&cx, &owner, rel, &driver, alloc).is_ok(), "save");
         assert!(owner.unlock(&cx).is_ok(), "unlock");
         driver.set_edition(ReplEdition::Rust2024);
         assert!(load_snapshot_into_driver(&cx, &root, rel, &mut driver, alloc).is_ok(), "reload");
-        assert_eq!(driver.edition(), ReplEdition::Blaze2026_11);
+        assert_eq!(driver.edition(), ReplEdition::Rust2024);
         for bad in [b"{".as_slice(), &[0xff]] {
             assert!(root.publish_unsynced(&cx, &path, bstd::fs::Content::bytes(bad), Unsynced::No).is_ok(),
                 "seed corruption");
             assert!(load_snapshot_into_driver(&cx, &root, rel, &mut driver, alloc).is_err());
-            assert_eq!(driver.edition(), ReplEdition::Blaze2026_11);
+            assert_eq!(driver.edition(), ReplEdition::Rust2024);
             assert!(driver.workspace_catalog().is_some());
         }
     }

@@ -566,7 +566,7 @@ fn decode_eval_tool_call<'a>(
             // After the first valid eval the driver owns the edition, including :edition changes.
             let first = *flags & EVAL_STARTED == 0;
             *flags |= EVAL_STARTED;
-            let edition = edition.or(first.then_some(ReplEdition::Blaze2026_11));
+            let edition = edition.or(first.then_some(ReplEdition::Rust2024));
             Step::CallEval { id, code: CompactString::from_str(code, alloc), reset, edition }
         }
         Err(err) => {
@@ -774,8 +774,7 @@ fn build_blaze_eval_tool<A: Allocator + Clone>(alloc: A) -> Value<A> {
         &alloc,
     );
 
-    let mut ed_enum = DataVec::with_capacity_in(2, alloc.clone());
-    ed_enum.push(Value::Text(DataString::from_str_in(ReplEdition::Blaze2026_11.as_str(), alloc.clone())));
+    let mut ed_enum = DataVec::with_capacity_in(1, alloc.clone());
     ed_enum.push(Value::Text(DataString::from_str_in(ReplEdition::Rust2024.as_str(), alloc.clone())));
     let mut edition_prop = Map::new_in(alloc.clone());
     insert_str(&mut edition_prop, "type", "string", &alloc);

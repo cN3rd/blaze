@@ -87,10 +87,8 @@ pub use syntax::{
 /// Edition used when compiling REPL session cells.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum ReplEdition {
-    /// Blaze 2026.11 edition: automatically injects `bstd` with zero `Cargo.toml` boilerplate.
-    #[default]
-    Blaze2026_11,
     /// Standard Rust 2024 edition.
+    #[default]
     Rust2024,
 }
 
@@ -98,7 +96,6 @@ impl ReplEdition {
     /// Canonical wire and `Cargo.toml` spelling.
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Blaze2026_11 => "2024",
             Self::Rust2024 => "2024",
         }
     }
@@ -106,7 +103,6 @@ impl ReplEdition {
     /// Strict parser accepting only canonical edition spellings.
     pub fn parse(s: &str) -> Option<Self> {
         match s {
-            "2024" => Some(Self::Blaze2026_11),
             "2024" => Some(Self::Rust2024),
             _ => None,
         }
@@ -121,9 +117,8 @@ impl fmt::Display for ReplEdition {
 
 impl<A: Allocator + Clone> FromValue<A> for ReplEdition {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
-        match c.one_of(&["2024", "2024"])? {
-            0 => Ok(Self::Blaze2026_11),
-            1 => Ok(Self::Rust2024),
+        match c.one_of(&["2024"])? {
+            0 => Ok(Self::Rust2024),
             _ => Err(c.invalid("edition", &"unknown REPL edition")),
         }
     }
