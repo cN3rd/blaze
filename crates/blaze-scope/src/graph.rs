@@ -759,8 +759,10 @@ mod tests {
             sys,
         )
         .expect("the implicit edges make no cycle");
-        let order = [0, 1, 3, 2, 5, 4, 6].map(CrateId);
-        assert!(g.waves().eq(order.chunks(1)));
+        // bstd is an ordinary crate now: `hello` does not wait for it, so it shares a wave with
+        // `blaze_core`, and bstd comes last.
+        let order: [&[CrateId]; 6] = [&[CrateId(0)], &[CrateId(1)], &[CrateId(3)], &[CrateId(2)], &[CrateId(5), CrateId(6)], &[CrateId(4)]];
+        assert!(g.waves().eq(order));
         let libc = fixture_externs(&g, CrateId(3), RootAttrs { no_std: true, ..RootAttrs::default() });
         assert_eq!(names(&libc.deps).as_slice(), [("alloc", 1), ("core", 0)]);
         let blaze_core = fixture_externs(&g, CrateId(5), RootAttrs::default());
