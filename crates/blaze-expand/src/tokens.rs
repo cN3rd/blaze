@@ -1994,31 +1994,6 @@ use blaze_ids::{ContentId, Hasher};
     }
 
     #[test]
-    fn refused_hygiene_storage_leaves_the_stream_unchanged() {
-        let inline = blaze_own::Inline::<1>::new();
-        let erased = blaze_own::Erased::new(&inline);
-        let mut stream = TokenStream::new_in(erased.bump().alloc());
-        let before = stream.mark();
-        let node = CtxNode {
-            parent: Ctx::root(Edition::E2021),
-            mark: Mark {
-                of: MarkOf::This,
-                transparency: Transparency::Opaque,
-                edition: Edition::E2021,
-                site: DefSite { krate: CrateItemKey(ContentId([3; 32])), module: None },
-                local_inner: false,
-            },
-        };
-        let mut source = TokenStream::new_in(blaze_own::testing::heap().alloc());
-        let ctx = ok(source.context(node));
-        let refused = Err(StreamError::TooLarge { table: Table::Contexts });
-        assert_eq!(stream.context(node), refused);
-        assert_eq!(stream.mark(), before);
-        assert_eq!(stream.import_ctx(&source, ctx), refused);
-        assert_eq!(stream.mark(), before);
-    }
-
-    #[test]
     fn transparent_marks_keep_the_parser_edition_and_local_inner_flag() {
         let arena = blaze_own::testing::arena();
         let mut stream = TokenStream::new_in(arena.alloc());

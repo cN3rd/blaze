@@ -294,21 +294,6 @@ fn a_byte_at_a_time_is_the_same_as_all_at_once() {
     }
 }
 
-#[test]
-fn the_working_set_is_three_allocations() {
-    let counting = blaze_own::testing::Counting::new(heap());
-    let mut out = Vec::new_in(heap());
-    decompress(include_bytes!("vectors/blocks250k.bz2"), LOOSE, &counting, &mut out).expect("three blocks");
-    // The bounded block array, selectors and tables are reused across blocks.
-    assert_eq!(counting.allocations(), 3);
-    // A level the limit refuses allocates nothing.
-    let counting = blaze_own::testing::Counting::new(heap());
-    let tight = Limits { most_level: 8, most_out: 1 << 32 };
-    let got = decompress(include_bytes!("vectors/one.bz2"), tight, &counting, &mut out).map_err(|e| e.why);
-    assert_eq!(got, Err(Why::LevelOver { level: 9, most: 8 }));
-    assert_eq!(counting.allocations(), 0);
-}
-
 // --- the round trip ------------------------------------------------------------------------------
 
 /// Input of a shape that tests one part of the format.

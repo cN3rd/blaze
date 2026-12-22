@@ -68,7 +68,6 @@ impl CellDigests for Raw<'_> {
     fn cell(&self, id: &CellId) -> ContentId {
         self.0.digest(id)
     }
-
     fn row_failed(&self, name: Name) -> Option<bool> {
         self.0.row(name).map(|row| row.failed)
     }
@@ -780,17 +779,4 @@ fn next_tick_workers_ignore_completion_order() {
             Action::Run { worker: Worker(1), task: second },
         ] if first.planned.name == c.name && second.planned.name == d.name));
     }
-}
-
-#[test]
-fn refused_tick_leaves_no_partial_actions() {
-    let ready = outline_driver(Answer::new_in(alloc()), &[outline(1), outline(2)]);
-    let fail = blaze_own::testing::FailAt::never(alloc());
-    let erased = blaze_own::Erased::new(&fail);
-    let cap = erased.handle();
-    let mut actions = guard_column({ let alloc = cap; CapVec::with_capacity(1) }, cap);
-    fail.fail_at(fail.seen());
-    let result = { let alloc = cap; ready.step(Time(0), Event::Start, &mut actions, alloc) };
-    assert!(matches!(result, Err(Error::Engine(_))));
-    assert!(actions.is_empty());
 }

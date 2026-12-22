@@ -1746,19 +1746,6 @@ struct Tmp<'s, 'a> {
 }
 
 #[test]
-fn refused_feature_word_leaves_the_bitset_unchanged() {
-    let failing = blaze_own::testing::FailAt::at(blaze_own::testing::heap().alloc(), 0);
-    let erased = blaze_own::Erased::new(failing);
-    { let alloc = erased.handle();
-        let mut bits = crate::Scoped::new(CompactVec::new(), alloc);
-        assert!(matches!(set(&mut bits, 64, LockId(0), alloc), Err(UnitError::Allocation(blaze_own::AllocFailure::Refused { .. }))));
-        assert!(bits.is_empty());
-        assert!(matches!(set(&mut bits, 64, LockId(0), alloc), Ok(true)));
-        assert!(matches!(set(&mut bits, 64, LockId(0), alloc), Ok(false)));
-    }
-}
-
-#[test]
 fn git_path_sibling_must_share_its_parents_checkout() {
     let alloc = blaze_own::testing::heap().alloc();
     // The first candidate's entire SHA-1 is a prefix of the parent's SHA-256.

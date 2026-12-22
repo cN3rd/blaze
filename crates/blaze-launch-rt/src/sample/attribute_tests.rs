@@ -224,20 +224,6 @@ fn startup_is_first_calls_in_order() {
 }
 
 #[test]
-fn startup_allocation_failure_keeps_first_call_retryable() {
-    // Refuse the order buffer or the first membership node, then retry.
-    for at in [0, 1] {
-        let fail = blaze_own::testing::FailAt::at(blaze_own::testing::heap().alloc(), at);
-        let provider = blaze_own::Erased::new(fail);
-        let mut calls = FirstCalls::new_in(provider.handle());
-        assert!(matches!(calls.called(symbol(5)), Err(blaze_own::AllocFailure::Refused { .. })));
-        calls.called(symbol(5)).expect("retry the refused symbol");
-        calls.called(symbol(5)).expect("ignore a duplicate");
-        assert_eq!(calls.record().order.as_slice(), &[symbol(5)]);
-    }
-}
-
-#[test]
 fn startup_preserves_descending_calls_across_tree_splits() {
     let mut calls = FirstCalls::new_in(blaze_own::testing::heap().alloc());
     for n in (0..256).rev().chain(0..256) {

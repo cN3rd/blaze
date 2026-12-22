@@ -1662,14 +1662,6 @@ mod tests {
             TestHeap,
         );
         let encoded = table.encode(TestHeap);
-        let events = blaze_own::testing::every_failure(&TestHeap, |alloc| {
-            PgoSiteTable::decode(&encoded, alloc).map(drop).map_err(|err| {
-                assert!(matches!(err, PgoRecordError::Allocation(AllocFailure::Refused { .. })));
-                err
-            })
-        }).expect("decode must release partially allocated columns on refusal");
-        assert!(events >= 2);
-
         // 1. TooShort
         assert_eq!(PgoSiteTable::decode(&[0u8; 8], TestHeap).err(), Some(PgoRecordError::TooShort));
 

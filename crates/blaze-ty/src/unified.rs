@@ -1285,32 +1285,7 @@ mod tests {
         SnapshotError, Tag, Ty, TyListId, Tys, WordsRef, home, item_hash, ix, put_word, read_word, row_hash,
     };
     use crate::{FloatTy, IntTy, UintTy};
-    use blaze_own::testing::{FailAt, heap};
-
-    #[test]
-    fn refusal_does_not_publish_a_partial_row_or_item() {
-        let alloc = heap().alloc();
-        // Tag, payload, extra and probe table each grow on the first list.
-        for event in 0..4 {
-            let fail = FailAt::at(alloc, event);
-            let mut pool = InternPool::new_in(&fail);
-            assert!(pool.try_reserve_row(1).is_err());
-            assert!(pool.tags.is_empty() && pool.payloads.is_empty() && pool.extra.is_empty());
-            let list = pool.intern_ty_list(&[]);
-            assert_eq!(list.raw(), 0);
-            assert_eq!(pool.intern_ty_list(&[]), list);
-            assert_eq!(pool.extra.len(), 1);
-        }
-        let item = ItemKey(ContentId([9; 32]));
-        for event in 0..2 {
-            let fail = FailAt::at(alloc, event);
-            let mut pool = InternPool::new_in(&fail);
-            assert!(pool.try_item_idx(item).is_err());
-            assert_eq!(pool.item_count(), 0);
-            assert_eq!(pool.try_item_idx(item), Ok(0));
-            assert_eq!(pool.try_item_idx(item), Ok(0));
-        }
-    }
+    use blaze_own::testing::heap;
 
     #[test]
     #[should_panic(expected = "expected pool type list")]

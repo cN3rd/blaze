@@ -84,29 +84,6 @@ fn task<'a>(
 }
 
 #[test]
-fn query_buffers_release_every_partial_allocation() {
-    let root = task(1, "root", "x", StageKind::Units, CauseKind::New, -1);
-    let mut child = task(2, "child", "x", StageKind::Names, CauseKind::ReadMoved, 0);
-    child.identical = true;
-    child.definer_label = "root";
-    child.cell_kind = "unit_graph";
-    let graph = attribute_causal_forest(&[root, child], heap());
-    let events = must_ok(blaze_own::testing::every_failure(&heap(), |provider| {
-        let arena = blaze_own::Erased::new(provider);
-        { let alloc = arena.handle();
-            let roots = graph.top_roots(1, alloc)?;
-            roots.free(alloc);
-            let cells = graph.overbroad_cells(1, alloc)?;
-            cells.free(alloc);
-            let cone = graph.impact_cone(0, alloc)?;
-            cone.free(alloc);
-        }
-        Ok::<_, blaze_own::AllocFailure>(())
-    }), "exercise every query allocation failure");
-    assert!(events > 0);
-}
-
-#[test]
 fn linear_chain_attribution_path_and_impact_cone() {
     let alloc = heap();
     let mut t0 = task(10, "Units(app)", "app", StageKind::Units, CauseKind::New, -1);

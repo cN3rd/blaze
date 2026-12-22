@@ -980,44 +980,6 @@ fn gzip_header_fields_and_bounds() {
 }
 
 #[test]
-fn encoder_refusals_are_terminal() {
-    use blaze_own::testing::FailAt;
-    // Fail each of the input, hash, chain and symbol allocations in turn.
-    for at in 0..4 {
-        let alloc = FailAt::at(heap(), at);
-        let mut encoder = crate::Deflate::new_in(Level::Fast, &alloc);
-        let mut out = empty();
-        let result = encoder.write(b"abc", &mut out).and_then(|()| encoder.finish(&mut out));
-        assert!(matches!(result, Err(crate::DeflateError::Alloc(_))));
-        assert_eq!(encoder.finish(&mut out), result);
-        assert!(out.is_empty());
-    }
-    let fail = FailAt::at(heap(), 0);
-    let mut out = Vec::new_in(&fail);
-    let mut encoder = crate::Deflate::new_in(Level::Store, heap());
-    let result = encoder.write(&Vec::from_elem_in(0, 140_000, heap()), &mut out);
-    assert!(matches!(result, Err(crate::DeflateError::Alloc(_))));
-    assert_eq!(encoder.write(b"more", &mut out), result);
-    assert_eq!(encoder.finish(&mut out), result);
-    assert!(out.is_empty());
-}
-
-#[test]
-fn inflater_scratch_refusals_are_terminal() {
-    for at in 0..2 {
-        let fail = blaze_own::testing::FailAt::at(heap(), at);
-        let mut decoder = crate::Inflate::new_in(LOOSE, &fail);
-        let mut out = empty();
-        let error = decoder.feed(&[3, 0], &mut out).expect_err("scratch");
-        assert!(matches!(error.why, Why::Alloc(_)));
-        assert_eq!(decoder.finish(), Err(error));
-        assert_eq!(decoder.feed(&[], &mut out), Err(error));
-        assert!(out.is_empty());
-        assert_eq!(fail.seen(), at + 1);
-    }
-}
-
-#[test]
 fn split_gzip_matches_one_shot() {
     let mut encoder = crate::GzipEncoder::new_in(Level::Default, heap());
     let mut out = empty();

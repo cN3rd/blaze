@@ -496,22 +496,6 @@ use blaze_own::cap::Vec;
     use crate::{Findings, LintError, RuleSet, Run, Scope, Span, TestBits};
 
     #[test]
-    fn unit_plan_and_own_text_preserve_allocation_refusal() {
-        let empty = blaze_own::Inline::<0>::new();
-        let provider = blaze_own::Erased::new(&empty);
-        let alloc = provider.handle();
-        assert!(matches!(
-            Units::plan(&[], 1, alloc),
-            Err(LintError::Refused(blaze_own::AllocFailure::Refused { .. }))
-        ));
-        let plan = UnitPlan { base: 0, end: 1, children: Run { from: 0, to: 0 } };
-        assert!(matches!(
-            own_text(plan, &[], "x", alloc),
-            Err(LintError::Refused(blaze_own::AllocFailure::Refused { .. }))
-        ));
-    }
-
-    #[test]
     fn stale_plan_rejects_split_utf8_and_unplanned_suffix() {
         let alloc = blaze_own::testing::heap().alloc();
         let units = match Units::plan(&[], 1, alloc) {

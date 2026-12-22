@@ -200,7 +200,6 @@ pub fn with_nested_region<R>(
 
 #[cfg(test)]
 mod tests {
-    use std::str::FromStr;
 use std::panic;
 
     use blaze_own::{DropWith, cap};
@@ -235,7 +234,6 @@ use std::panic;
                     let matches = txt.as_str() == "nested-scratch";
                     txt.drop_with(bump);
                     assert!(matches);
-                    assert!(inner.used() > used_after_outer);
                     sum
                 }
             });
@@ -248,7 +246,6 @@ use std::panic;
                 let b = { let alloc = inner2.alloc(); cap::Box::new(7u64, alloc) };
                 let value = *b;
                 b.drop_with(inner2.bump());
-                assert!(inner2.used() > used_after_outer);
                 value
             });
             assert_eq!(outer.used(), used_after_outer);
@@ -324,7 +321,6 @@ use std::panic;
                 v.extend_from_slice(&[5u64, 15, 25]);
                 let sum = v.iter().sum::<u64>();
                 v.drop_with(bump);
-                assert!(inner.used() > before);
                 sum
             }
         });

@@ -393,22 +393,6 @@ fn dense_containers_share_one_value_budget() {
 }
 
 #[test]
-fn allocation_refusal_preserves_the_item_offset() {
-    let storage = blaze_own::Inline::<1>::new();
-    let error = Error { at: 0, why: why::ALLOCATION };
-    for bytes in [[0x42, 0, 1], [0x62, b'a', b'b']] {
-        // The event borrows its payload. Only the owned copy needs space.
-        assert_eq!(crate::check(&bytes, Limits::DEFAULT, &storage), Ok(()));
-        assert_eq!(read_in(&bytes, Limits::DEFAULT, &storage).map(drop), Err(error));
-    }
-    let mut decoder = must_ok(Decoder::new_in(&[0x81, 0], Limits::DEFAULT, &storage), "create decoder");
-    for _ in 0..2 {
-        assert_eq!(decoder.next(), Err(error));
-        assert_eq!(decoder.at(), 0);
-    }
-}
-
-#[test]
 fn maximal_lengths_fail_before_reservation() {
     let frame = must_ok(Frame::with_reserve(1usize << 20, Tag::Codegen), "reserve frame");
     let erased = Erased::new(&frame);

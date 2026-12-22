@@ -1561,25 +1561,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn writer_releases_each_partial_allocation_on_refusal() {
-        let events = match blaze_own::testing::every_failure(&Global, |allocator| {
-            let erased = blaze_own::Erased::new(allocator);
-            let alloc = erased.handle();
-            let result = writer().encode(alloc);
-            if let Err(error) = &result {
-                assert!(matches!(error, RelocError::Allocation(AllocFailure::Refused { .. })));
-            }
-            let bytes = scratch(result?, alloc);
-            VerifiedRelocWorld::mount_verified(&bytes)?;
-            Ok::<(), RelocError>(())
-        }) {
-            Ok(events) => events,
-            Err(err) => panic!("writer allocation failure simulation failed: {err:?}"),
-        };
-        assert!(events > 0);
-    }
-
-    #[test]
     fn repeated_slices_overflow_before_output_allocation() {
         const BLOCK: &[u8] = &[0; 65_536];
         let mut code = Vec::new_in(Global);

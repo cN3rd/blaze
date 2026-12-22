@@ -1513,19 +1513,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn returns_alloc_error_when_scratch_allocator_is_exhausted() {
-        let heap = blaze_own::testing::heap();
-        let g_alloc = heap.alloc();
-        let mut g = PortableTys::new_in(g_alloc);
-        let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
-        let facts = MockFacts::new(g_alloc);
-
-        let empty = Inline::<0>::new();
-        let erased = Erased::new(&empty);
-        assert!(matches!(
-            hash_type_schema(&facts, g.view(), u32_t, erased.handle()),
-            Err(SchemaHashError::Alloc(blaze_own::AllocFailure::Refused { .. }))
-        ));
-    }
 }

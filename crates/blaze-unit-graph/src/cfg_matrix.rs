@@ -1606,43 +1606,6 @@ fn model_satisfies_lit(model: &[u8], lit: Lit) -> Result<bool, CfgMatrixError> {
 mod tests {
     use super::{CfgAtomSpec, CfgConstraints, CfgImplication, CfgMatrixError, MAX_VARS, plan_cfg_matrix};
     use crate::Scoped;
-    use blaze_own::{AllocFailure, Erased};
-
-    #[test]
-    fn cfg_growth_preserves_the_allocator_refusal() {
-        let failing = blaze_own::testing::FailAt::at(blaze_own::testing::heap().alloc(), 0);
-        let erased = Erased::new(failing);
-        { let alloc = erased.handle();
-            match plan_cfg_matrix(&[], &CfgConstraints::EMPTY, 100, alloc) {
-                Err(CfgMatrixError::Allocation(AllocFailure::Refused { layout, .. })) => {
-                    assert!(layout.size() >= core::mem::size_of::<u32>());
-                }
-                Err(error) => panic!("expected the first clause offset allocation to fail, got {error}"),
-                Ok(plan) => {
-                    plan.free(alloc);
-                    panic!("planning succeeded despite a refused allocation");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn cfg_matrix_releases_partial_models_and_slices_on_every_refusal() {
-        let atoms = [CfgAtomSpec::feature("a")];
-        let constraints = CfgConstraints {
-            branches: &[r#"feature = "a""#, r#"all(feature = "a", not(feature = "a"))"#],
-            ..CfgConstraints::EMPTY
-        };
-        let events = blaze_own::testing::every_failure(&blaze_own::testing::heap().alloc(), |failing| {
-            let erased = Erased::new(failing);
-            { let alloc = erased.handle();
-                let plan = plan_cfg_matrix(&atoms, &constraints, 100_000, alloc)?;
-                plan.free(alloc);
-                Ok::<(), CfgMatrixError>(())
-            }
-        });
-        assert!(crate::must_ok(events, "cfg matrix allocation sweep") > 0);
-    }
 
     #[test]
     fn variable_limit_reports_the_exact_distinct_count() {

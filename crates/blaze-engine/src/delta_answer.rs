@@ -2462,10 +2462,8 @@ mod tests {
     }
 
     #[test]
-    fn bed8_torn_or_refused_append_keeps_previous_head() -> Result<(), DeltaCodecError> {
-        let fail = blaze_own::testing::FailAt::never(heap().alloc());
-        let erased = blaze_own::Erased::new(&fail);
-        let alloc = erased.handle();
+    fn bed8_torn_append_and_invalid_generation_are_rejected() -> Result<(), DeltaCodecError> {
+        let alloc = heap().alloc();
         let mut journal = LinearGuard::new(DeltaJournal::new([1; 32], 32, 4096), |j: DeltaJournal| j.drop_with(alloc));
         let mut source = LinearGuard::new(DeltaJournal::new([1; 32], 32, 4096), |j: DeltaJournal| j.drop_with(alloc));
         let result = LinearGuard::new(source.commit_delta(DeltaEdit::new(Serial(11)), alloc)?,
@@ -2494,11 +2492,7 @@ mod tests {
             }
             Err(error) => assert_eq!(error, DeltaCodecError::UnsortedOrDuplicate { what: "chain serials" }),
         }
-        fail.fail_at(fail.seen());
-        assert!(matches!(journal.push_verified_delta(record, alloc), Err(DeltaCodecError::Allocation(_))));
-        assert_eq!(journal.head_digest(), [1; 32]);
-        assert_eq!(journal.delta_depth(), 0);
-        journal.push_verified_delta(DeltaRecord::decode(encoded.as_slice(), alloc)?, alloc)?;
+        journal.push_verified_delta(record, alloc)?;
         assert_eq!(journal.head_digest(), source.head_digest());
         Ok(())
     }

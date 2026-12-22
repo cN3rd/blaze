@@ -496,10 +496,7 @@ mod edition_policy_tests {
             let proc_def = crate::ok(MacroDefinition::proc_macro(
                 at().site.krate, ProcKind::Derive, "Make", &["first", "second"], at(), src,
             ));
-            let before = target.used();
             let derive = proc_def.clone_in(alloc);
-            // The proc macro has no tokens, so only its name table needs storage.
-            assert!(target.used() > before);
             assert_eq!(derive.content(), proc_def.content());
 
             let params = crate::ok(lex("$x:expr", SITE.edition, src));

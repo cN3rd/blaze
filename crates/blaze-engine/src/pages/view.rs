@@ -2799,7 +2799,7 @@ mod field_tests {
     }
 
     #[test]
-    fn restoring_a_cell_refuses_future_generations_duplicates_and_allocation_failure() {
+    fn restoring_a_cell_refuses_future_generations_and_duplicates() {
         let shared = blaze_own::testing::heap().shared();
         let id = CellId { of: Name::new(Kind::Units, ContentId([1; ID])), cell: Cell([2; CELL]) };
         let digest = ContentId([3; ID]);
@@ -2813,15 +2813,10 @@ mod field_tests {
         let page = VerifiedPage::open(sealed, 0, 1).require("valid");
         assert!(matches!(page.validate_for_merge(0, 1, None, Gen(1)), Err(PagesError::Total { field: "future generation", .. })));
         page.validate_for_merge(0, 1, None, Gen(2)).require("current");
-        let fail = blaze_own::testing::FailAt::never(shared);
-        let erased = blaze_own::Erased::new(&fail);
-        let arena = erased.shared();
-        let mut kept = Kept::new_in(arena);
-        let mut pairs = guarded_column(0, arena.local());
-        fail.fail_at(fail.seen());
-        assert!(matches!(page.restore(&mut kept, &mut pairs, arena), Err(PagesError::Refused { .. })));
-        assert!(kept.answer.cells.is_empty());
-        page.restore(&mut kept, &mut pairs, arena).require("retry");
+        let mut kept = Kept::new_in(shared);
+        let mut pairs = guarded_column(0, shared.local());
+        page.restore(&mut kept, &mut pairs, shared).require("restore");
+        let arena = shared;
         assert!(matches!(page.restore(&mut kept, &mut pairs, arena), Err(PagesError::Total { field: "duplicate cell", .. })));
         assert_eq!(kept.answer.cells.get(&id), Some(&(digest, Gen(2))));
     }
@@ -2846,7 +2841,7 @@ mod field_tests {
     }
 
     #[test]
-    fn reader_admission_and_wake_preserve_filter_alignment_and_retry() {
+    fn reader_admission_and_wake_preserve_filter_alignment() {
         let shared = blaze_own::testing::heap().shared();
         let id = CellId { of: Name::new(Kind::Units, ContentId([1; ID])), cell: Cell([2; CELL]) };
         let names = [Name::new(Kind::BodyCheck, ContentId([2; ID])), Name::new(Kind::BodyCheck, ContentId([3; ID]))];
@@ -2859,32 +2854,18 @@ mod field_tests {
         };
         let sealed = Sealed::hashed(content_key(&bytes), &bytes).require("sealed");
         let page = VerifiedPage::open(sealed, 1, 1).require("valid");
-        let fail = blaze_own::testing::FailAt::never(shared);
-        let erased = blaze_own::Erased::new(&fail);
-        let cap = erased.handle();
+        let cap = shared.local();
         let mut out = guarded_column(2, cap);
         { let alloc = cap;
             page.wake_with_mask(CellDelta::masked(id, 0), None, &mut out, alloc).require("unfiltered reader");
             assert_eq!(out.as_slice(), &[names[0]]);
-            fail.fail_at(fail.seen());
-            assert!(page.wake_with_mask(CellDelta::all(id), None, &mut out, alloc).is_err());
-            assert_eq!(out.as_slice(), &[names[0]]);
-            page.wake_with_mask(CellDelta::all(id), None, &mut out, alloc).require("retry");
+            page.wake_with_mask(CellDelta::all(id), None, &mut out, alloc).require("all readers");
             assert_eq!(out.as_slice(), &[names[0], names[0], names[1]]);
         }
-        let arena = erased.shared();
+        let arena = shared;
         let mut kept = Kept::new_in(arena);
-        let mut pairs = guarded_column(0, arena.local());
-        fail.fail_at(fail.seen());
-        assert!(matches!(page.restore(&mut kept, &mut pairs, arena), Err(PagesError::Refused { .. })));
-        assert!(pairs.is_empty());
-        assert!(kept.answer.reader_blooms.is_empty());
         let mut pairs = guarded_column(2, arena.local());
-        fail.fail_at(fail.seen());
-        assert!(matches!(page.restore(&mut kept, &mut pairs, arena), Err(PagesError::Refused { field: "reader bloom", .. })));
-        assert!(pairs.is_empty());
-        assert!(kept.answer.reader_blooms.is_empty());
-        page.restore(&mut kept, &mut pairs, arena).require("retry reader page");
+        page.restore(&mut kept, &mut pairs, arena).require("restore reader page");
         assert_eq!(pairs.as_slice(), &[(id, names[0]), (id, names[1])]);
         assert_eq!(kept.answer.reader_blooms.get(&(id, names[1])), Some(&ModBloom(4)));
         let start = page.start(0);

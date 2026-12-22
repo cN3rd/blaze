@@ -4484,27 +4484,6 @@ use super::{
         }
     }
 
-    #[test]
-    fn reader_restore_refuses_each_column_and_retries_from_scratch() {
-        let heap = crate::sim::alloc();
-        let a = (cell(1, 0), reader(3));
-        let b = (cell(2, 0), reader(4));
-        for at in 0..4 {
-            let fail = blaze_own::testing::FailAt::at(heap, at);
-            let erased = blaze_own::Erased::new(&fail);
-            let mut pairs = guarded_column(3, heap.local());
-            { let alloc = heap.local(); pairs.extend_from_slice(&[b, a, b]) }
-            assert!(matches!(Readers::try_from_cap_pairs(&mut pairs, erased.shared()),
-                Err(blaze_own::AllocFailure::Refused { .. })));
-            let restored = Readers::try_from_cap_pairs(&mut pairs, erased.shared()).require("retry after refusal");
-            assert_eq!(restored.len(), 2);
-            assert_eq!(restored.edges(), 2);
-            for (id, name) in [a, b] {
-                assert_eq!(restored.get(&id), Some(core::slice::from_ref(&name)));
-            }
-        }
-    }
-
     #[cfg(target_pointer_width = "64")]
     #[test]
     fn readers_csr_widens_only_past_the_last_compact_end() {

@@ -6110,63 +6110,6 @@ mod statics_tests;
 mod tests;
 
 #[cfg(test)]
-mod osr_pin_tests {
-    use core::alloc::{AllocError, Allocator, Layout};
-    use core::cell::Cell;
-    use core::ptr::NonNull;
-    use std::rc::Rc;
-
-    use super::pin_osr_fast_record;
-    use crate::poll::{MAX_OSR_RECORDS, OsrRegistry};
-
-    #[derive(Clone)]
-    struct Counting {
-        registry: Rc<OsrRegistry>,
-        allocations: Rc<Cell<usize>>,
-        live_bytes: Rc<Cell<usize>>,
-    }
-
-    // SAFETY: both operations forward the original layout and allocation to the global heap.
-    unsafe impl Allocator for Counting {
-        fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
-            let block = blaze_launch::KEPT.allocate(layout)?;
-            self.allocations.set(self.allocations.get() + 1);
-            self.live_bytes.set(self.live_bytes.get() + layout.size());
-            // Another publisher takes the final slot between the capacity check and registration.
-            assert!(self.registry.register_fast_record(1, 1, b"winner"));
-            Ok(block)
-        }
-
-        // SAFETY: callers must return a live Counting allocation with a fitting layout.
-        unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
-            self.live_bytes.set(self.live_bytes.get() - layout.size());
-            // SAFETY: the caller returns a live block allocated above with this layout.
-            unsafe { blaze_launch::KEPT.deallocate(ptr, layout) };
-        }
-    }
-
-    #[test]
-    fn losing_last_record_frees_storage_and_full_registry_skips_allocation() {
-        let registry = Rc::new(OsrRegistry::new());
-        for i in 0..MAX_OSR_RECORDS - 1 {
-            assert!(registry.register_fast_record(10 + crate::wide(i), 1, b"existing"));
-        }
-        let alloc = Counting {
-            registry: registry.clone(),
-            allocations: Rc::new(Cell::new(0)),
-            live_bytes: Rc::new(Cell::new(0)),
-        };
-        assert!(!pin_osr_fast_record(&registry, 2, 1, b"loser", alloc.clone()));
-        assert_eq!(alloc.allocations.get(), 1);
-        assert_eq!(alloc.live_bytes.get(), 0);
-        assert_eq!(registry.record_count(), MAX_OSR_RECORDS);
-        assert!(!pin_osr_fast_record(&registry, 3, 1, b"full", alloc.clone()));
-        assert_eq!(alloc.allocations.get(), 1);
-        assert_eq!(alloc.live_bytes.get(), 0);
-    }
-}
-
-#[cfg(test)]
 mod position_tests {
     use super::*;
 

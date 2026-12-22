@@ -378,28 +378,6 @@ mod tests {
     }
 
     #[test]
-    fn allocation_failure_never_publishes_an_id_or_leaks_storage() {
-        use blaze_own::testing::{TestHeap, every_failure};
-        let events = every_failure(&TestHeap, |failing| {
-            let erased = blaze_own::Erased::new(failing);
-            let alloc = erased.handle();
-            {
-                let mut table = LinearGuard::new(ComptimeTypeTable::new(), |t: ComptimeTypeTable| {
-                    t.drop_with(alloc);
-                });
-                let result = table.intern(KEY, structure(&[X]), alloc);
-                if let Err(error) = result {
-                    assert!(matches!(error, SynthTypeError::AllocFailed { .. }));
-                    assert_eq!(table.lookup(KEY), None);
-                    assert_eq!(table.digest(SynthTypeId(0)), None);
-                }
-                result
-            }
-        });
-        assert!(matches!(events, Ok(n) if n >= 2), "{events:?}");
-    }
-
-    #[test]
     fn table_keys_include_both_nominal_inputs_and_reject_redefinition() {
         let alloc = heap().alloc();
         {

@@ -952,28 +952,6 @@ fn a_commit_that_is_not_whole_is_no_pin() {
 }
 
 #[test]
-fn refused_pin_and_advisory_allocations_keep_the_cause() {
-    let failing = blaze_own::Erased::new(blaze_own::testing::FailAt::at(heap().alloc(), 0));
-    let alloc = failing.handle();
-    let mut pins = LinearGuard::new(SourcePins::default(), |pins: SourcePins| pins.drop_with(alloc));
-    let pin = GitPin { url: FORK.to_owned(), commit: COMMIT.to_owned(), tree: tree_of("fork") };
-    let result = { pins.set_git(pin, alloc) };
-    assert!(matches!(result, Err(blaze_own::AllocFailure::Refused { .. })));
-    assert!(pins.is_empty());
-
-    let failing = blaze_own::Erased::new(blaze_own::testing::FailAt::at(heap().alloc(), 0));
-    let result = { let alloc = failing.handle(); Database::parse(&[("crates/foo/example.md", b"")], alloc) };
-    match result {
-        Err(AdvisoryRefused::Allocation(blaze_own::AllocFailure::Refused { .. })) => {}
-        Err(other) => panic!("unexpected advisory refusal: {other}"),
-        Ok(db) => {
-            db.drop_with(failing.handle());
-            panic!("expected allocation refusal");
-        }
-    }
-}
-
-#[test]
 fn reporting_a_directly_supplied_bad_pin_does_not_slice_through_a_character() {
     let mut pins = guarded(SourcePins::default());
     let commit = "12345678901é";

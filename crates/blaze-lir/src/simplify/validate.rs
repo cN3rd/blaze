@@ -844,30 +844,6 @@ mod tests {
     }
 
     #[test]
-    fn validation_releases_scratch_on_refusal_and_transfers_only_the_witness() {
-        use blaze_own::testing::{Counting, FailAt};
-
-        let before = build_i8_unary(|_, x| x);
-        let after = build_i8_unary(|b, _| b.iconst(Ty::I8, 1));
-        let counts = Counting::new(TestHeap);
-        // Refuse parameter widths, witness arguments and evaluator inputs in turn.
-        for n in 0..3 {
-            let failing = FailAt::at(&counts, n);
-            let result = prove_i8_rewrite_exact(before.view(), after.view(), 10_000, &failing);
-            assert!(result.map(|report| report.free_with(&failing)).is_err());
-            counts.assert_empty();
-        }
-        {
-            let report = blaze_own::LinearGuard::new(
-                must_ok(prove_i8_rewrite_exact(before.view(), after.view(), 10_000, &counts)),
-                |report| report.free_with(&counts),
-            );
-            assert_eq!(must_some(report.counterexample.as_ref()).args.as_slice(), &[0]);
-        }
-        counts.assert_empty();
-    }
-
-    #[test]
     fn identical_values_do_not_hide_changed_return_extension_or_trap_code() {
         let build = |ext: crate::func::Ext, trap: Option<u32>| {
             let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);

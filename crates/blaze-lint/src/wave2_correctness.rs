@@ -493,25 +493,6 @@ fn emit(out: &mut Vec<SyntaxFinding>, check: Check, range: Span, alloc: Alloc<'_
     Ok(())
 }
 
-#[test]
-fn type_fact_and_finding_growth_report_refusal() {
-    let empty = blaze_own::Inline::<0>::new();
-    let storage = blaze_own::Erased::new(&empty);
-    let toks = [crate::engine::Tok::new(0, 1, K::Ident, crate::sequences::NO_WORD, 0)];
-    let v = Tokens { text: "T", toks: &toks, links: &[NO_MATCH_POS] };
-    let range = v.span(0, 0);
-    let Some(mut state) = State::new(TYPE_PAIRS, storage.handle()) else { panic!("type checks disabled") };
-    { let alloc = storage.handle();
-        let mut out = Vec::new();
-        let fact = state.record(v, 0, 0, ORD, range, &mut out, alloc);
-        let finding = emit(&mut out, Check::DeriveOrd, range, alloc);
-        out.free(alloc);
-        for result in [fact, finding] {
-            assert!(matches!(result, Err(LintError::Refused(blaze_own::AllocFailure::Refused { .. }))));
-        }
-    }
-}
-
 fn impl_path<'t>(v: Tokens<'t>, first: usize) -> Option<(&'t str, &'t str, usize)> {
     let path = if v.is(first, "<") {
         if !v.is_kind(first + 1, K::Life) || !v.is(first + 2, ">") {

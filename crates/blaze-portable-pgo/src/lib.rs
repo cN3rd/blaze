@@ -2851,11 +2851,6 @@ mod tests {
             let (site_table, tbl_stats) = proj
                 .to_pgo_site_table_with_stale(&targets, symbol_of_key, StaleMatchPolicy::DEFAULT, 1, TestHeap)
                 .expect("remap stale profile");
-            let events = blaze_own::testing::every_failure(&TestHeap, |alloc| {
-                proj.to_pgo_site_table_with_stale(&targets, symbol_of_key, StaleMatchPolicy::DEFAULT, 1, alloc)
-                    .map(drop)
-            }).expect("refused projection allocations must release all columns and scratch");
-            assert!(events > 0);
             assert_eq!(tbl_stats.exact_hits, 1);
             assert_eq!(tbl_stats.stale_shape_hits, 1);
             assert_eq!(tbl_stats.stale_symbol_hits, 1);

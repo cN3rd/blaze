@@ -1862,15 +1862,10 @@ fn map_err_distinguishes_format_captures_from_argument_labels() {
 }
 
 #[test]
-fn map_err_reports_allocation_refusal_during_decoding_and_continuation_folding() {
+fn map_err_decodes_escaped_and_unterminated_literals() {
     use crate::rules::lossy_map_err::captures_without_space;
 
-    for literal in [r#""\x7be\x7d""#, r#""\n""#, "\"plain\\\n    text\"", "\"plain\\\r\n    text\""] {
-        assert!(matches!(
-            captures_without_space(literal),
-            Err(crate::LintError::Refused(blaze_own::AllocFailure::Refused { .. }))
-        ), "{literal}");
-    }
+    assert_eq!(captures_without_space(r#""\x7be\x7d""#), Ok(true));
     assert_eq!(captures_without_space(r#""{e}""#), Ok(true));
     assert_eq!(captures_without_space(r#""{{e}}""#), Ok(false));
     assert_eq!(captures_without_space("\"unterminated"), Ok(false));

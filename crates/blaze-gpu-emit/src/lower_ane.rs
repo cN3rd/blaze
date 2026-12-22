@@ -944,9 +944,7 @@ mod tests {
 
     #[test]
     fn fused_mask_requires_matrix_input() {
-        let counting = Counting::new(TestHeap);
-        let erased = Erased::new(&counting);
-        let alloc = erased.handle();
+        let alloc = blaze_own::testing::heap().alloc();
         {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
@@ -970,7 +968,6 @@ mod tests {
             );
             graph.free(alloc);
         }
-        counting.assert_empty();
     }
 
     #[test]

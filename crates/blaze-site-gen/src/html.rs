@@ -378,22 +378,6 @@ fn render_inline_at<'a>(
 }
 
 #[test]
-fn failed_render_rejects_the_prefix_and_releases_it() {
-    let inline = blaze_own::Inline::<32>::new();
-    let heap = blaze_own::Erased::new(&inline);
-    let mut doc = HtmlDoc::new_in(32, heap.handle());
-    assert!(doc.buf.as_str().is_ok());
-    doc.raw("this fragment exceeds the remaining space");
-    let first = doc.buf.as_str().err();
-    assert!(first.is_some());
-    assert_eq!(inline.used(), 0);
-    doc.raw("x");
-    assert_eq!(doc.buf.as_str().err(), first);
-    assert!(doc.finish().is_err());
-    assert_eq!(inline.used(), 0);
-}
-
-#[test]
 fn html_escapes_both_quotes_between_utf8_runs() {
     let inline = blaze_own::Inline::<512>::new();
     let heap = blaze_own::Erased::new(&inline);

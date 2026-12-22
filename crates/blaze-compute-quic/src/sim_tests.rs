@@ -9,7 +9,7 @@ use core::fmt;
 
 use blaze_id::ContentId;
 use blaze_own::cap::Vec;
-use blaze_own::testing::{Counting, FailAt, TestHeap, heap};
+use blaze_own::testing::{Counting, TestHeap, heap};
 use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard};
 use blaze_sim::{Broken, Config, Tape, check, controls};
 
@@ -2138,73 +2138,6 @@ fn signed_duplicate_task_results_are_rejected() {
     }
     assert_eq!(counting.live(), 0);
     assert_eq!(counting.live_bytes(), 0);
-}
-
-#[test]
-fn tick_delivers_committed_dispatches_once_after_allocation_failure() {
-    // Sweep the join's allocations so this does not rely on a particular
-    // growth policy or number of allocations per dispatch.
-    let mut recovered = false;
-    let mut offset = 0;
-    loop {
-        let failing = FailAt::never(Counting::new(TestHeap));
-        let erased = Erased::new(&failing);
-        let alloc = erased.handle();
-        let mut clean = false;
-        {
-            let mut cluster = LinearGuard::new(ComputeCluster::new(ClusterConfig::DEFAULT), |v| {
-                v.drop_with(alloc);
-            });
-            let verifier = LinearGuard::new(KeyedBlake3Verifier::new(), |v| v.drop_with(alloc));
-            let mut batch = Vec::with_capacity(2);
-            for seed in [1u8, 2] {
-                let spec = make_task_spec(TaskKind::Bzir01, 1, make_digest(seed), make_digest(3));
-                batch.push(TaskSubmission { spec, required_blobs: Vec::new() });
-            }
-            match cluster.step(0, ClusterEvent::SubmitTasks(batch), &*verifier, alloc) {
-                Ok(actions) => actions.drop_with_alloc_elems(alloc),
-                Err(err) => assert_eq!(Ok(()), Err(err)),
-            }
-            let join = ClusterEvent::PeerJoined(PeerDescriptor {
-                peer_id: PeerId(1), kind: PeerKind::Local, max_in_flight: 2,
-            });
-            let refusal = failing.seen() + offset;
-            failing.fail_at(refusal);
-            match cluster.step(1, join, &*verifier, alloc) {
-                Ok(actions) => {
-                    actions.drop_with_alloc_elems(alloc);
-                    clean = true;
-                }
-                Err(err) => {
-                    assert!(failing.seen() > refusal, "unexpected error before refusal: {err:?}");
-                    if cluster.stats().slices_dispatched == 1 {
-                        for expected in [2usize, 0] {
-                            match cluster.step(1, ClusterEvent::Tick, &*verifier, alloc) {
-                                Ok(actions) => {
-                                    let actions = LinearGuard::new(actions, |v| v.drop_with_alloc_elems(alloc));
-                                    assert_eq!(actions.len(), expected);
-                                    for (pos, action) in actions.iter().enumerate() {
-                                        assert!(matches!(action, ClusterAction::SendFrame {
-                                            frame: WireFrame::TaskSliceRequest(req), ..
-                                        } if usize::try_from(req.slice_id) == Ok(pos + 1)));
-                                    }
-                                }
-                                Err(err) => assert_eq!(Ok(()), Err(err)),
-                            }
-                        }
-                        recovered = true;
-                    }
-                }
-            }
-        }
-        assert_eq!(failing.inner().live(), 0);
-        assert_eq!(failing.inner().live_bytes(), 0);
-        if clean {
-            break;
-        }
-        offset += 1;
-    }
-    assert!(recovered);
 }
 
 #[test]

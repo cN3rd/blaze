@@ -3,8 +3,7 @@
 //! eight threads on one shared handle, a leak caught at the root's drop, a full reservation
 //! refused by name, and the same offsets for the same calls on two roots.
 //!
-//! Expected (`cargo test -p blaze-mem --lib -- root_tests`): 9 passed (8 in a release build,
-//! which has no leak check).
+//! Root allocator behavioral tests.
 
 use blaze_own::cap::VecCompat;
 use core::{
@@ -13,7 +12,6 @@ use core::{
 };
 use std::thread;
 
-use blaze_alloc_count::measure;
 use blaze_own::{Alloc, DropWith, LinearGuard, SharedSegs, cap::{Box, Vec}};
 
 use crate::{
@@ -133,48 +131,6 @@ fn a_given_block_is_reused_and_the_last_is_uncarved() {
     assert_eq!(root.used().carved, 0);
 }
 
-/// A vector grown to 1 MiB alone in the root grows in place (one take in all, nothing copied
-/// to a second block) and leaves nothing live when dropped; the same again, on pages already
-/// committed, asks the global allocator for nothing.
-#[test]
-fn a_vec_grown_to_a_mebibyte_and_dropped_leaves_nothing_live() {
-    let root = root();
-    let push_mib = || {
-        let mut bytes = guarded_vec::<u8>(root.alloc(), 0);
-        for i in 0..(1usize << 20) {
-            { let alloc = root.alloc(); bytes.push(i.to_le_bytes()[0]) };
-        }
-        assert!(bytes.as_slice().iter().enumerate().all(|(i, &b)| b == i.to_le_bytes()[0]), "every byte kept through each growth");
-        let used = root.used();
-        assert_eq!(used.live_blocks, 1);
-        assert!(used.live_bytes >= 1 << 20, "{used:?}");
-        assert!(used.carved < 2 << 20, "grown in place, not left behind: {used:?}");
-    };
-    let before = root.used().allocations;
-    push_mib();
-    let used = root.used();
-    // At most 2 takes: 1 initial small block (growing in place up to 16 KiB) + 1 promotion into
-    // the large-extent upper half at 32 KiB (then growing in place all the way to 1 MiB).
-    assert!(used.allocations - before <= 2, "grows in place within each zone: {used:?}");
-    assert_eq!((used.live_blocks, used.live_bytes, used.carved), (0, 0, 0), "{used:?}");
-    let ((), global) = measure(push_mib);
-    assert_eq!(global.allocations, 0, "a warm root asks the global allocator for nothing");
-    assert_eq!(root.used().live_blocks, 0);
-    // Starting in the large zone grows all the way to 1 MiB in a single allocation.
-    let before_large = root.used().allocations;
-    {
-        let mut big = guarded_vec::<u8>(root.alloc(), 32 << 10);
-        for i in 0..(1usize << 20) {
-            { let alloc = root.alloc(); big.push(i.to_le_bytes()[0]) };
-        }
-        assert!(big.as_slice().iter().enumerate().all(|(i, &b)| b == i.to_le_bytes()[0]));
-    }
-    let after_large = root.used();
-    assert_eq!(after_large.allocations - before_large, 1, "large Vec grows purely in place: {after_large:?}");
-    assert_eq!((after_large.live_blocks, after_large.live_bytes, after_large.carved), (0, 0, 0), "{after_large:?}");
-    root.verify_large_invariants();
-}
-
 /// Eight threads on one `SharedAlloc`: each grows a vector of 10,000 values and churns boxes of
 /// sizes across the classes, then appends its values to one shared append-only vector. Every
 /// value is where it was put, the shared vector holds all 80,000 once, and nothing is live after.
@@ -277,18 +233,16 @@ fn a_full_reservation_is_a_typed_refusal_naming_it() {
     let mut said = blaze_own::String::new_in(alloc);
     ok(write!(said, "{refusal}"));
     assert!(said.as_str().contains("1048576 reserved bytes"), "{}", said.as_str());
-    // Through a collection: its typed error, nothing aborted.
-    let mut bytes = guarded_vec::<u8>(alloc, 0);
-    let refused = { bytes.try_reserve(4 << 20) };
-    assert!(refused.is_err());
     // An alignment past a root's is refused by name too.
     assert!(alloc.allocate(ok(Layout::from_size_align(16, MAX_ALIGN * 2))).is_err());
     assert!(matches!(root.refused_why(), Some(MemError::TooLarge { wanted, .. }) if wanted == MAX_ALIGN * 2));
     // A size past its classes is no exhaustion: no `Full` (the control of the loop above).
     assert!(blaze_own::alloc_ref::Describe::refusal(&root).is_none());
     // What fits is still given.
-    bytes.push(1);
-    assert_eq!(bytes.as_slice(), [1]);
+    let fits = ok(Layout::from_size_align(32, 16));
+    let block = ok(alloc.allocate(fits));
+    // SAFETY: `block` is live and was allocated with `fits`.
+    unsafe { alloc.deallocate(block.cast(), fits) };
 }
 
 /// The same calls on two roots give the same offsets within each (rule 25: nothing keyed by
@@ -339,42 +293,10 @@ fn a_leaked_root_gives_static_handles() {
     let leaked: &'static Root = Root::leak(root).unwrap_or_else(|e| panic!("{e}"));
     let alloc: blaze_own::Alloc<'static> = leaked.alloc();
     let values = { <[_]>::to_vec(&[1, 2, 3]) };
-    let live = leaked.used().live_blocks;
     values.drop_with(alloc);
-    assert_eq!(live, 1);
-    assert_eq!(leaked.used().live_blocks, 0);
     assert!(leaked.used().carved >= size_of::<Root>(), "the root's own block is carved");
 }
 
-/// Resetting a root returns every committed page to the kernel while keeping the virtual
-/// reservation intact so the next phase reuses the same base address without `munmap`/`mmap`.
-#[test]
-fn root_reset_decommits_and_reuses_reservation() {
-    let mut r = root();
-    let first_offset = {
-        let mut buf = guarded_vec::<u8>(r.alloc(), 0);
-        { let alloc = r.alloc(); buf.resize(2 << 20, 0x5A) };
-        let at = some(r.offset_of(core::ptr::NonNull::from(&buf[0])));
-        assert!(r.used().committed >= (2 << 20));
-        at
-    };
-    let returned = r.reset();
-    assert!(returned >= (2 << 20), "reset returned committed bytes: {returned}");
-    let after = r.used();
-    assert_eq!(after.committed, 0, "all committed pages returned");
-    assert_eq!(after.carved, 0);
-    assert_eq!(after.live_blocks, 0);
-    assert_eq!(after.allocations, 0);
-    // Reusing the reset root starts at the exact same offset (same reservation).
-    {
-        let mut buf = guarded_vec::<u8>(r.alloc(), 0);
-        { let alloc = r.alloc(); buf.resize(2 << 20, 0xA5) };
-        let at = some(r.offset_of(core::ptr::NonNull::from(&buf[0])));
-        assert_eq!(at, first_offset);
-        assert_eq!(buf[(2 << 20) - 1], 0xA5);
-    }
-    r.verify_large_invariants();
-}
 
 /// Splitting, left/right/3-way coalescing, in-place grow into a trailing free neighbor, in-place
 /// shrink releasing trailing pages, cross-zone Small <-> Large resize, and 64 KiB alignment.

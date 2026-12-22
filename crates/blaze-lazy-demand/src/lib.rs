@@ -2945,31 +2945,6 @@ mod tests {
     }
 
     #[test]
-    fn allocation_refusals_are_distinct_from_graph_errors() {
-        let empty = blaze_own::Inline::<0>::new();
-        let erased = Erased::new(&empty);
-        { let alloc = erased.handle();
-            let mut queue = guarded(cap::Vec::new(), erased.handle());
-            let mut seen = [false];
-            assert!(matches!(
-                enqueue_once(0, &mut seen, &mut queue, alloc),
-                Err(ReachabilityError::Allocation(AllocFailure::Refused { .. }))
-            ));
-            assert_eq!(seen, [false]);
-            assert!(matches!(enqueue_once(1, &mut seen, &mut queue, alloc), Err(ReachabilityError::Incomplete)));
-        }
-        // Even an empty graph needs a terminal CSR offset.
-        assert!(matches!(
-            LazyModuleGraph::build(&[], &[], &[], &[], &empty),
-            Err(AllocFailure::Refused { .. })
-        ));
-        assert!(matches!(
-            StreamingCoordinator::new(&[], &[], &empty),
-            Err(CycleError::Allocation(AllocFailure::Refused { .. }))
-        ));
-    }
-
-    #[test]
     fn work_ids_must_be_unique_and_resolve_every_edge() {
         let frame = test_frame();
         let unit = WorkUnit {

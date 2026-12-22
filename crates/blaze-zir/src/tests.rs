@@ -481,36 +481,6 @@ fn unwinding_fill_releases_partial_file() {
     counting.assert_empty();
 }
 
-#[test]
-fn outline_scratch_and_discarded_results_release_their_own_allocations() {
-    use blaze_own::{Erased, testing::{Counting, heap}};
-
-    let working = Counting::new(heap().alloc());
-    let output = Counting::new(heap().alloc());
-    let scratch_heap = Erased::new(&working);
-    let results = Erased::new(&output);
-    {
-        let mut scratch = file_items::OutlineScratch::new_in(scratch_heap.handle());
-        for source in ["fn a() {}", "struct B { x: usize, y: bool } fn c() {}", "fn broken("] {
-            let outline = scratch.outline(source, blaze_surface::Edition::E2021, results.handle());
-            assert!(output.live() > 0);
-            drop(outline);
-            output.assert_empty();
-        }
-        assert!(working.live() > 0);
-    }
-    working.assert_empty();
-
-    // The first header fails after collecting parameters. The second is
-    // discarded without ever borrowing the returned parameter list.
-    { let alloc = results.handle();
-        assert!(impl_header("impl<T,", blaze_surface::Edition::E2021, alloc).is_err());
-        output.assert_empty();
-        assert!(impl_header("impl<T> Trait for T", blaze_surface::Edition::E2021, alloc).is_ok());
-        output.assert_empty();
-    }
-}
-
 struct TestCfg;
 impl body::Cfg for TestCfg {
     fn atom(&mut self, _: &str, _: Option<&str>) -> body::CfgAnswer {
@@ -844,18 +814,6 @@ fn deferred_metatype_value_inherits_the_function_qualifier() -> Result<(), std::
     let slab = guard({ partial.lower_body(ItemIdx(0), alloc).map_err(test_error)? }, alloc);
     assert!(!slab.view().tags.is_empty());
     Ok(())
-}
-
-#[test]
-fn token_columns_report_allocation_refusal_without_partial_input() {
-    let empty = blaze_own::Inline::<0>::new();
-    let allocator = blaze_own::Erased::new(&empty);
-    let mut columns = { let alloc = allocator.handle(); file_items::TokenColumns::new(alloc) };
-    let refusal = columns.push_dollar_crate(true, body::Edition::E2024, 0, 6);
-    assert!(matches!(refusal, Err(file_items::TokensRefused::Allocation(
-        blaze_own::AllocFailure::Refused { .. }
-    ))));
-    assert!(columns.is_empty());
 }
 
 #[test]

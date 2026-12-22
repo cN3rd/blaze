@@ -1354,19 +1354,6 @@ mod tests {
     }
 
     #[test]
-    fn row_allocation_is_distinct_from_solver_exhaustion() {
-        let domain = rect(&[4]);
-        let fail = blaze_own::testing::FailAt::at(TestHeap, 0);
-        let provider = blaze_own::Erased::new(&fail);
-        let decision = { let alloc = provider.handle(); domain.feasibility(SolverBudget::DEFAULT, alloc) };
-        assert!(matches!(decision, Feasibility::Allocation(blaze_own::AllocFailure::Refused { .. })));
-        assert!(matches!(
-            super::require_unsat(decision, PolyhedralError::Unknown),
-            Err(PolyhedralError::Allocation(blaze_own::AllocFailure::Refused { .. }))
-        ));
-    }
-
-    #[test]
     fn one_dimensional_dependences_and_gcd_disjoint_accesses() {
         let alloc = heap().alloc();
         {

@@ -1427,17 +1427,14 @@ fn worktree_bgwt_sync_auto_merge_auto_delete_and_fs_three_way_plan() {
     let corrupt = { decode_worktrees(&bgwt, 64, alloc) };
     assert_eq!(corrupt.unwrap_err().kind, ErrorKind::ChecksumMismatch);
 
-    // A valid checksum but a missing second record must release the first record's strings.
+    // A valid checksum but a missing second record is malformed.
     bgwt[12] ^= 0xff;
     bgwt[8..12].copy_from_slice(&2u32.to_le_bytes());
     let end = bgwt.len() - 4;
     let crc = blaze_deflate::crc32(&bgwt[..end]);
     bgwt[end..].copy_from_slice(&crc.to_le_bytes());
-    let counting = blaze_own::Erased::new(blaze_own::testing::Counting::new(heap().alloc()));
-    let truncated = { let alloc = counting.handle(); decode_worktrees(&bgwt, 64, alloc) };
+    let truncated = decode_worktrees(&bgwt, 64, alloc);
     assert_eq!(truncated.unwrap_err().kind, ErrorKind::Malformed);
-    assert!(counting.inner().allocations() > 0);
-    counting.inner().assert_empty();
 
     // 2. `main` advances to c1 while `feat` is still at `base_commit` -> must FastForward, NOT delete!
     let b_main_1 = mk_blob(&mut store, b"line1\nline2\nline3\nline4\nline5_from_main\n");

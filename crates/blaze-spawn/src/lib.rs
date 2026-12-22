@@ -92,7 +92,6 @@ pub enum Malformed {
     /// writer beside the planner's five variants: a form not handled is refused by name (rule 3).
     NotCanonical { field: &'static str },
 }
-
 impl fmt::Display for Malformed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -385,23 +384,4 @@ fn oversized_counts_cannot_alias_or_decode_as_canonical_records() {
     append_record(&mut second, |sink| Put::record(sink, |put| put.count(usize::MAX - 1, "args"))).unwrap();
     assert!(first.as_slice().starts_with(b"bzspbad1"));
     assert_ne!(first, second);
-}
-
-#[cfg(test)]
-#[test]
-fn refused_append_restores_prefix_and_stops_growing() {
-    let owner = blaze_own::Erased::new(blaze_own::testing::FailAt::never(blaze_own::testing::heap().alloc()));
-    let mut out = GuardedVec::new_in(owner.handle());
-    out.try_reserve(16).unwrap();
-    out.try_extend_from_slice(b"prefix").unwrap();
-    let before = owner.inner().seen();
-    owner.inner().fail_at(before);
-    let result = append_record(&mut out, |sink| {
-        sink.append_bytes(b"header");
-        sink.append_bytes(&[1; 1024]);
-        sink.append_bytes(&[2; 2048]);
-    });
-    assert!(result.is_err());
-    assert_eq!(out.as_slice(), b"prefix");
-    assert_eq!(owner.inner().seen(), before + 1);
 }

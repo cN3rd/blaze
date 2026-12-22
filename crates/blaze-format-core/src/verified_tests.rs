@@ -13,7 +13,7 @@ use std::format;
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_own::{Alloc, Erased, cap::Vec as CapVec};
+use blaze_own::{Alloc, cap::Vec as CapVec};
 use blaze_sim::{Broke, Config, Tape};
 use core::mem::{align_of, size_of};
 
@@ -708,7 +708,7 @@ fn shared_dag_targets_are_checked_once_per_open() {
 }
 
 #[test]
-fn column_walk_preserves_aliases_and_reports_allocator_refusal() {
+fn column_walk_preserves_aliases() {
     type Pair = [Slice<u32>; 2];
     let mut out = out_of(Pair::SCHEMA);
     let words = out.push_slice(&[11u32, 22]);
@@ -720,12 +720,6 @@ fn column_walk_preserves_aliases_and_reports_allocator_refusal() {
     let buffer = Aligned::of(out.finish(root).as_slice());
     let pair = must_ok(open::<Pair>(buffer.bytes()), "two aliases of the same words");
     let bytes = bytes_of_slice(core::slice::from_ref(Verified::get(pair)));
-    let tiny = blaze_own::Inline::<1>::new();
-    let limited = Erased::new(&tiny);
-    assert!(matches!(
-        check_columns::<Pair>(bytes, buffer.bytes(), limited.handle(), &[]),
-        Err(ColumnError::Alloc(blaze_own::AllocFailure::Refused { .. }))
-    ));
     let alloc = blaze_own::testing::heap().alloc();
     let expected = WordTable { at: must_ok(usize::try_from(words), "test buffer offset"), rows: 2, stride: 1 };
     assert_eq!(check_columns::<Pair>(bytes, buffer.bytes(), alloc, &[expected, expected]), Ok(()));

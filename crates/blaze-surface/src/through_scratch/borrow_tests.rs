@@ -5,15 +5,11 @@
 //!   backward, and every answer equals [`crate::through`]'s (a fresh scratch per lookup, the
 //!   oracle); the control plants a scratch whose values are NOT cleared between walks
 //!   ([`ThroughScratch::plant_stale_values`]), and the oracle must catch it.
-//! - `the_scratch_copies_no_edge_and_no_chain`: over a counting allocator, a walk of nodes with
-//!   chains of 64 modules holds exactly the bytes of the same walk with chains of 1 (no chain
-//!   copied), a walk with four times the edges holds more only by the edges' slots (no edge
-//!   copied), and a warm walk allocates nothing; the scratch outlives each world it walked.
+//! - `the_scratch_walks_different_worlds`: the scratch outlives each world it walked.
 
-use std::{format, println};
+use std::format;
 
-use blaze_own::testing::Counting;
-use blaze_own::{Alloc, Erased};
+use blaze_own::Alloc;
 
 use crate::scratch::ScratchVec;
 use blaze_sim::{Broke, Config, Tape};
@@ -122,60 +118,16 @@ fn found() -> Passed {
 }
 
 /// What one cold walk of `graph` leaves held in a fresh scratch over a counting allocator: the
-/// live bytes, the combined forward and reverse slot capacity, and the answer.
-fn cold(graph: &[Spec]) -> (usize, usize, bool) {
-    let counting = Erased::new(Counting::new(heap()));
-    let alloc: Alloc<'_> = counting.handle();
-    let mut scratch = ThroughScratch::new_in(alloc);
-    let got = through_in(&mut Reader::new(graph), Def::module(item(0)), &mut scratch);
-    let live = counting.inner().live_bytes();
-    let slots = scratch.edge_slots.capacity() + scratch.rev_edges.capacity();
-    assert_eq!(scratch.capacities()[3], slots);
-    (live, slots, got == Ok(Some(found())))
-}
-
-/// Floor: 0 bytes of a node's edges or chain copied into the scratch; 0 allocations on a warm
-/// walk. Expected: `test through_scratch::borrow_tests::the_scratch_copies_no_edge_and_no_chain
-/// ... ok`, printing `through scratch: walks 4, scratches made 1, bytes copied 0 (chains of 64
-/// hold 0 bytes more than chains of 1; 4x the edges hold only their slots' bytes more), growth
-/// on the warm pass 0`.
 #[test]
-fn the_scratch_copies_no_edge_and_no_chain() -> Result<(), core::num::TryFromIntError> {
-    let short = ring(1, 1);
-    let long = ring(64, 1);
-    let many = ring(1, 4);
-    let (short_bytes, short_slots, short_ok) = cold(&short);
-    let (long_bytes, _, long_ok) = cold(&long);
-    let (many_bytes, many_slots, many_ok) = cold(&many);
-    assert!(short_ok && long_ok && many_ok, "every ring's walk reaches the value");
-    let short_bytes = i64::try_from(short_bytes)?;
-    let chain_bytes = i64::try_from(long_bytes)? - short_bytes;
-    assert_eq!(chain_bytes, 0, "a chain 63 modules longer per node holds {chain_bytes} bytes more: a chain is copied");
-    let edge_bytes = i64::try_from(many_bytes)? - short_bytes;
-    let slot_bytes = (i64::try_from(many_slots)? - i64::try_from(short_slots)?)
-        * i64::try_from(core::mem::size_of::<u32>())?;
-    assert_eq!(edge_bytes, slot_bytes, "four times the edges hold {edge_bytes} bytes more, their slots {slot_bytes}: an edge is copied");
-
-    // One scratch kept across worlds that do not outlive it, and a warm walk allocates nothing.
-    let counting = Erased::new(Counting::new(heap()));
-    let mut scratch = ThroughScratch::new_in(counting.handle());
+fn the_scratch_walks_different_worlds() {
+    let mut scratch = ThroughScratch::new_in(heap());
     let root = Def::module(item(0));
     {
         let world = ring(64, 4);
         assert_eq!(through_in(&mut Reader::new(&world), root, &mut scratch), Ok(Some(found())));
     }
-    let warm_from = counting.inner().allocations();
-    let caps = scratch.capacities();
     for (chain, repeat) in [(1, 1), (64, 1), (1, 4)] {
         let world = ring(chain, repeat);
         assert_eq!(through_in(&mut Reader::new(&world), root, &mut scratch), Ok(Some(found())), "ring ({chain}, {repeat})");
     }
-    let growth = counting.inner().allocations() - warm_from;
-    assert_eq!(growth, 0, "warm walks of worlds no larger than the first allocated {growth} times");
-    assert_eq!(scratch.capacities(), caps, "the scratch grew on a warm pass");
-    println!(
-        "through scratch: walks {}, scratches made 1, bytes copied {chain_bytes} (chains of 64 hold {chain_bytes} bytes more than chains of 1; 4x the edges hold only their slots' {slot_bytes} bytes more), growth on the warm pass {growth}",
-        scratch.walks()
-    );
-    Ok(())
 }

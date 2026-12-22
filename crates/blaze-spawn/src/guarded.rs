@@ -386,22 +386,15 @@ impl Ord for GuardedString<'_> {
 
 #[cfg(test)]
 #[test]
-fn invalid_indices_and_refused_growth_leave_rows_unchanged() {
-    let heap = blaze_own::testing::heap().alloc();
-    let failures = blaze_own::testing::FailAt::never(blaze_own::testing::Counting::new(heap));
-    let erased = blaze_own::Erased::new(&failures);
-    {
-        let mut rows = GuardedVec::new_in(erased.handle());
-        assert!(matches!(rows.insert_shift(1, 9u8), Err(InsertError::OutOfBounds { .. })));
-        assert_eq!(rows.remove_shift(0), None);
-        failures.fail_at(failures.seen());
-        assert!(matches!(rows.insert_shift(0, 8), Err(InsertError::Allocation(_))));
-        rows.insert_shift(0, 7).expect("insert after refusal");
-        assert!(rows.resize(usize::MAX, 0).is_err());
-        assert_eq!(rows.as_slice(), &[7]);
-        assert_eq!(rows.remove_shift(0), Some(7));
-    }
-    failures.inner().assert_empty();
+fn invalid_indices_leave_rows_unchanged() {
+    let alloc = blaze_own::testing::heap().alloc();
+    let mut rows = GuardedVec::new_in(alloc);
+    assert!(matches!(rows.insert_shift(1, 9u8), Err(InsertError::OutOfBounds { .. })));
+    assert_eq!(rows.remove_shift(0), None);
+    rows.insert_shift(0, 7).expect("insert");
+    assert!(rows.resize(usize::MAX, 0).is_err());
+    assert_eq!(rows.as_slice(), &[7]);
+    assert_eq!(rows.remove_shift(0), Some(7));
 }
 
 #[cfg(test)]

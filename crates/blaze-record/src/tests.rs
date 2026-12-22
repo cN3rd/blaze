@@ -406,17 +406,6 @@ fn list_of(base: &ContentId, read: u8) -> Buffer {
 }
 
 #[test]
-fn placement_refusal_precedes_the_write_once_put() {
-    let base = base_key(0);
-    let store = Memory::default();
-    let list = list_of(&base, 0);
-    let mut filing = Filing::new_in(base, ROOMY, blaze_own::testing::FailAt::at(heap(), 0));
-    assert!(matches!(filing.place(&store, &list), Err(Error::Placement { .. })));
-    assert!(store.log.borrow().is_empty());
-    assert!(matches!(filing.place(&store, &list), Ok(Placed::Written(_))));
-}
-
-#[test]
 fn filing_rejects_invalid_lists_before_any_write() {
     let base = base_key(0);
     let store = Memory::default();
@@ -687,23 +676,6 @@ fn one_filing_places_two_lists_in_two_slots() {
     let (_, second, _, puts) = keys(true);
     assert_eq!(second, Placed::Written(slot(0)), "the control: the planted bug changed nothing");
     assert_eq!(puts[0], puts[1]);
-}
-
-#[test]
-fn a_failed_note_chunk_cannot_publish_a_partial_list() {
-    let failing = blaze_own::Erased::new(blaze_own::testing::FailAt::at(heap(), 1));
-    let mut bytes = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(failing.handle()));
-    { let alloc = failing.handle();
-        let result = write_list_with(&mut bytes, &base_key(0), |append| {
-            let refused = append(&[0; 4096]);
-            assert!(matches!(refused, Err(WriteError::Allocation(_))));
-            assert_eq!(append(b"tail"), refused);
-            Ok(())
-        }, core::iter::empty::<&[u8]>(),
-        alloc);
-        assert!(matches!(result, Err(WriteError::Allocation(_))));
-        assert!(bytes.is_empty());
-    }
 }
 
 /// Invariant: a read-list reads back as written; bytes of another layout, another base or

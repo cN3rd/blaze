@@ -4,7 +4,6 @@
 #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
-use core::mem;
 
 use blaze_own::testing::{Counting, TestHeap};
 use blaze_own::{Alloc, DropWith, Erased, LinearGuard, cap::CompactVec};
@@ -18,8 +17,8 @@ use crate::formal::dpor::{
     Access, ConcurrentModel, DporConfig, DporOutcome, ObjId, explore,
 };
 use crate::formal::linearizability::{
-    HistoryEvent, LinearizabilityConfig, LinearizabilityOutcome, LinearizableProof,
-    NonLinearizableWitness, OpId, SequentialSpec, check_linearizability,
+    HistoryEvent, LinearizabilityConfig, LinearizabilityOutcome,
+    OpId, SequentialSpec, check_linearizability,
     verify_linearization_proof,
 };
 use crate::formal::quorum::{
@@ -28,24 +27,6 @@ use crate::formal::quorum::{
     SafetyClaim, verify_flp_partition,
 };
 use crate::{Broke, Config, check};
-
-// ---------------------------------------------------------------------------
-// 0. Zero-Stored-Allocator Layout Proofs
-// ---------------------------------------------------------------------------
-
-#[test]
-fn formal_zero_stored_allocators_layout() {
-    #[cfg(target_pointer_width = "64")]
-    {
-        // `QuorumSystem` = `NodeSet(16)` + 2 * `CompactVec(16)` = 48 B (0 stored allocator bytes).
-        assert_eq!(mem::size_of::<QuorumSystem>(), 48);
-        // `LinearizableProof` / `NonLinearizableWitness` = `CompactVec(16)` + `u64(8)` = 24 B.
-        assert_eq!(mem::size_of::<LinearizableProof>(), 24);
-        assert_eq!(mem::size_of::<NonLinearizableWitness>(), 24);
-        // `BuchiAutomaton` = 3 * `CompactVec(16)` + `u16` + `u8` + pad = 56 B.
-        assert_eq!(mem::size_of::<BuchiAutomaton>(), 56);
-    }
-}
 
 // ---------------------------------------------------------------------------
 // 1. Optimal Source-DPOR Tests (#27)

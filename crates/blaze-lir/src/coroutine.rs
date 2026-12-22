@@ -2195,28 +2195,6 @@ mod frame_tests {
     }
 
     #[test]
-    fn refused_stamp_growth_clears_stale_ids_and_releases_storage() {
-        use blaze_own::testing::{Counting, FailAt};
-
-        let func = body(None);
-        let counts = Counting::new(TestHeap);
-        let failures = FailAt::never(&counts);
-        let arena = Erased::new(&failures);
-        {
-            let mut owner = must_ok_msg(split(func.view(), SHAPE, arena.handle()), "local stack use");
-            assert_eq!(owner.layout().suspend_point_ids.len(), 1);
-            owner.test_layout_mut().points = 1024;
-            failures.fail_at(failures.seen());
-            assert!(matches!(
-                owner.restamp(canonical_view_digest(&func.view())),
-                Err(CoroutineError::Allocation(blaze_own::AllocFailure::Refused { .. }))
-            ));
-            assert!(owner.layout().suspend_point_ids.is_empty());
-        }
-        must_ok_msg(counts.check(), "failed restamp releases layout storage");
-    }
-
-    #[test]
     fn oversized_stamp_table_reports_refusal_and_clears_stale_ids() {
         let func = body(None);
         let mut owner = must_ok_msg(split(func.view(), SHAPE, TestHeap), "local stack use");

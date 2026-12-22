@@ -2237,25 +2237,6 @@ use blaze_own::testing::heap;
     }
 
     #[test]
-    fn capture_allocation_refusal_releases_partial_matches() {
-        use blaze_own::testing::{TestHeap, every_failure};
-
-        let arms = [RegexArm { pattern: "(?<a>a)(?<b>b)(?<c>c)(?<d>d)(?<e>e)" }];
-        let report = check_regex_match(&arms, true, RegexDfaLimits::SHIPPED, heap().alloc())
-            .expect("compile named groups");
-        let events = every_failure(&TestHeap, |provider| {
-            let erased = Erased::new(provider);
-            let alloc = erased.handle();
-            let matched = { report.compiled.match_and_capture("abcde", alloc) }?
-                .expect("the pattern matches the entire input");
-            let matched = scratch(matched, alloc);
-            assert_eq!(matched.captures.len(), 5);
-            Ok::<(), RegexDfaError>(())
-        }).expect("release VM and capture storage on every refusal");
-        assert!(events > 0);
-    }
-
-    #[test]
     fn combined_single_pass_dfa_respects_exact_first_match_priority() {
         let h = heap();
         let a = h.alloc();

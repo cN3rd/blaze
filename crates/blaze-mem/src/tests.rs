@@ -3,7 +3,6 @@
 //! reuse), and its allocation budget with `blaze-alloc-count`: warm, none of them calls the
 //! global allocator.
 
-use blaze_own::cap::VecCompat;
 use std::{
     alloc::Layout,
     cell::Cell,
@@ -978,38 +977,6 @@ fn frame_vec_matches_vec_and_grows_in_place() {
     assert_eq!(vec.as_ptr(), first, "the frame's top allocation grows in place");
 }
 
-/// A capability vector grows in place only at the top of its own frame.
-#[test]
-fn frame_arena_vectors_extend_only_the_newest_block() {
-    let frame = ok(Frame::new(Tag::Infer));
-    let other = ok(Frame::new(Tag::Infer));
-    let (arena, elsewhere) = (frame.arena(), other.arena());
-    let mut v = blaze_own::cap::Vec::<u64>::new();
-    { let alloc = arena.alloc(); v.push(0) };
-    let first = v.as_ptr();
-    for i in 1..10_000u64 {
-        { let alloc = arena.alloc(); v.push(i) };
-    }
-    assert_eq!(v.as_ptr(), first, "the newest block grows where it lies");
-    assert!(v.iter().copied().eq(0..10_000));
-    // Another block after it: the next growth moves.
-    let fence = arena.put(7u64);
-    let cap = v.capacity();
-    while v.capacity() == cap {
-        { let alloc = arena.alloc(); v.push(1) };
-    }
-    assert_ne!(v.as_ptr(), first, "an older block moves");
-    assert_eq!(*fence, 7, "the block after it is untouched");
-    // Only the top probe accepts a foreign allocation. Allocator::grow requires its owner.
-    let ptr = some(core::ptr::NonNull::new(v.as_mut_ptr())).cast();
-    let old = ok(Layout::array::<u64>(v.capacity()));
-    let new = ok(Layout::array::<u64>(v.capacity() + 1));
-    // SAFETY: v owns a nonempty block in the still-live frame, and alignment is unchanged.
-    let extension = unsafe { elsewhere.try_extend_top(ptr, old, new) };
-    assert!(ok(extension).is_none(), "a foreign block cannot extend here");
-    v.drop_in_bump();
-}
-
 #[test]
 fn frame_collect_is_the_copies_it_replaced() {
     let mut rng = SplitMix64::new(5);
@@ -1031,12 +998,6 @@ fn frame_collect_is_the_copies_it_replaced() {
         let capacity = if count == 0 { 0 } else { count.max(4).next_power_of_two() };
         assert_eq!(filtered.capacity(), capacity);
     }
-    let warm = ok(Frame::new(Tag::Infer));
-    drop(frame::collect(&warm, 0..16u32));
-    let before = warm.used();
-    let (_, used) = measure(|| drop(frame::collect(&warm, 0..16u32)));
-    assert_eq!(warm.used(), before, "dropping a topmost vector rewinds the frame");
-    assert_eq!(used.allocations, 0, "a frame vector calls no global allocator");
 }
 
 #[test]

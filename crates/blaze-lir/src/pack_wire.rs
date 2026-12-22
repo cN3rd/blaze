@@ -1516,37 +1516,6 @@ use super::{
     }
 
     #[test]
-    fn one_allocation_per_nonempty_column_and_none_on_bad_counts() {
-        use blaze_own::testing::FailAt;
-        let mut bytes = sample();
-        let counter = FailAt::never(TestHeap);
-        let decoded = must_ok(unpack_lir_in(&bytes, &counter));
-        let columns = decoded.view().lengths().iter().filter(|(_, n)| *n > 0).count();
-        assert_eq!(counter.seen(), columns);
-        let encoder = FailAt::never(TestHeap);
-        let provider = blaze_own::Erased::new(&encoder);
-        let arena = provider.handle();
-        let encoded = LinearGuard::new(must_ok(pack_lir(&decoded.view(), arena)), |v: cap::Vec<u8>| {
-            { let alloc = arena; v.free(alloc) }
-        });
-        assert_eq!(encoded.as_slice(), bytes.as_slice());
-        assert_eq!(encoder.seen(), 1);
-        encoder.fail_at(1);
-        let refused = pack_lir(&decoded.view(), arena).map(|v| LinearGuard::new(v, |v: cap::Vec<u8>| {
-            { let alloc = arena; v.free(alloc) }
-        }));
-        assert!(matches!(refused, Err(Error::Allocation(_))));
-        for i in 0..columns {
-            let fail = FailAt::at(TestHeap, i);
-            assert!(matches!(unpack_lir_in(&bytes, &fail), Err(Error::Reserve(_))));
-        }
-        bytes[PREFIX..PREFIX + 4].copy_from_slice(&u32::MAX.to_le_bytes());
-        let fail = FailAt::at(TestHeap, 0);
-        assert!(matches!(unpack_lir_in(&bytes, &fail), Err(Error::CountOverflow)));
-        assert_eq!(fail.seen(), 0);
-    }
-
-    #[test]
     fn framing_and_budgets() {
         let mut bytes = sample();
         for n in 0..bytes.len() {

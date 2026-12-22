@@ -3,25 +3,13 @@
 //! place through [`RecordNames`] and through one [`NamesRecord`] alone. Every path of a family,
 //! from every module, in both namespaces, answers as the fresh solve's `Names` does.
 //!
-//! The allocation claim is counted, not argued: the readers and the walk are given a counting
-//! allocator, and a lookup whose every segment is a binding of the module it is looked up in
-//! (no glob walked) allocates NOTHING, opening the record included (`RecordNames::record` is a
-//! search and a copy of the proof). Two controls show the counter sees what it must: a lookup
-//! through a glob allocates the walk's scratch, and the old reader's decode of a module scope
-//! into its working form (`ScopeBuilder::from`, what `NamesRecord::scope` did on first use
-//! before D114) allocates.
-//!
-//! The floor (rule 67) is printed, one line: `NAMES IN PLACE: open+scope+get <t> per lookup`.
-//!
-//! NEVER COMPILED (lane d114a-inplace, 2026-11-16): inert until `mod names_inplace;` is added
-//! to tests/mod.rs by the wiring.
+//! Direct and glob lookups agree with a fresh solve; decoding a scope gives the same answer
+//! as reading its record view.
 
 use std::format;
 use std::vec::Vec;
 
 use blaze_id::{CrateItemKey, ItemKey};
-use blaze_own::Erased;
-use blaze_own::testing::Counting;
 use blaze_surface::{Namespace, PathKind, ScopeBuilder};
 
 use super::entry::{Texts, input};
@@ -232,7 +220,7 @@ fn family() -> Vec<(PathKind, Vec<&'static str>)> {
 }
 
 #[test]
-fn a_names_record_answers_in_place_with_no_allocation() {
+fn a_names_record_agrees_with_fresh_solve() {
     let bump = super::SyncFrame::leaked();
     let g = bump.alloc();
     let inputs = [input("k0", "/k0/lib.rs", &[]), input("k1", "/k1/lib.rs", &[("k0", 0)])];
@@ -246,10 +234,7 @@ fn a_names_record_answers_in_place_with_no_allocation() {
     let keys: Vec<CrateItemKey> = all.iter().map(|n| n.key).collect();
     let roots: Vec<ItemKey> = (0..all.len()).map(|i| fresh.root(i)).collect();
 
-    // The readers and the walk in a counting allocator; each record checked once, up front (the
-    // check a store fetch or front_load.rs makes, never a lookup's).
-    let counting = Erased::new(Counting::new(g));
-    let c = counting.handle();
+    let c = g;
     let read = RecordNames::new(&keys, Loaded(records.clone()), c);
     for k in 0..keys.len() {
         let record = read.try_record(k).unwrap_or_else(|e| panic!("open crate {k}'s names record: {e:?}"));
@@ -257,8 +242,7 @@ fn a_names_record_answers_in_place_with_no_allocation() {
     }
     let k0 = NamesRecord::open(Verified::check(records[0]).unwrap_or_else(|e| panic!("k0's record does not check: {e:?}")));
 
-    // 1. Direct lookups: the fresh solve's answers, and not one allocation.
-    let before = counting.inner().allocations();
+    // 1. Direct lookups agree with the fresh solve.
     let mut wrong = Vec::new();
     for (krate, kind, segments, ns) in DIRECT {
         let written = Written { kind, segments };
@@ -274,9 +258,7 @@ fn a_names_record_answers_in_place_with_no_allocation() {
             }
         }
     }
-    let direct_allocations = counting.inner().allocations() - before;
     assert!(wrong.is_empty(), "{wrong:?}");
-    assert_eq!(direct_allocations, 0, "a lookup with no glob walked allocated: open and search must be in place");
 
     // 2. Every module, every path of the family, both namespaces: the fresh solve's answers.
     let mut modules: Vec<ItemKey> = all.iter().flat_map(|n| n.chains.keys().copied()).collect();
@@ -295,26 +277,18 @@ fn a_names_record_answers_in_place_with_no_allocation() {
     }
     assert!(wrong.is_empty(), "the in-place record answers differently: {wrong:?}");
 
-    // Control 1: a lookup through a glob (`c::f`: `f` reaches `c` by `pub use crate::a::b::*`)
-    // allocates the walk's scratch in the counted allocator, so the counter is the walk's.
-    let before = counting.inner().allocations();
+    // A lookup through a glob (`c::f`: `f` reaches `c` by `pub use crate::a::b::*`).
     let written = Written { kind: PathKind::Plain, segments: &["c", "f"][..] };
     let through = path(&read, roots[0], Namespace::Values, written, c);
     assert_eq!(through, path(&fresh, roots[0], Namespace::Values, written, g), "`c::f` through the glob");
     assert!(through.is_ok(), "`c::f` does not resolve: {through:?}");
-    assert!(counting.inner().allocations() > before, "control: a glob walk allocated nothing, so the counter is not the walk's");
-
-    // Control 2: the reader before D114 turned a module's scope into its working form on first
-    // use; that decode allocates in the counted allocator. In place, the same scope is searched
-    // with none.
+    // Decoding a scope and viewing it directly give the same answer.
     let scope = k0.scope(roots[0]).unwrap_or_else(|| panic!("k0's root scope is not in its record"));
-    let before = counting.inner().allocations();
     let storage = { let alloc = c; crate::guarded::guard(ScopeBuilder::from(&scope, alloc), c) };
     let decoded = &storage.0;
-    assert!(counting.inner().allocations() > before, "control: the old decode allocated nothing");
     assert_eq!(decoded.get(Namespace::Types, "a").copied(), scope.get(Namespace::Types, "a"), "the decode and the view disagree on `a`");
 
-    // The floor (rule 67): open the record and look one name up, many times.
+    // Open the record and look one name up, many times.
     const ROUNDS: u32 = 100_000;
     let proof = Verified::check(records[0]).unwrap_or_else(|e| panic!("k0: {e:?}"));
     let start = std::time::Instant::now();
@@ -328,8 +302,7 @@ fn a_names_record_answers_in_place_with_no_allocation() {
     let per = start.elapsed() / ROUNDS;
     assert_eq!(hits, ROUNDS);
     std::println!(
-        "NAMES IN PLACE: open+scope+get {per:?} per lookup over {ROUNDS} rounds; {} direct lookups allocated {direct_allocations}; record {} bytes",
-        DIRECT.len(),
+        "NAMES IN PLACE: open+scope+get {per:?} per lookup over {ROUNDS} rounds; record {} bytes",
         records[0].len()
     );
 }

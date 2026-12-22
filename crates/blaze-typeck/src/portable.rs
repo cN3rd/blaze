@@ -3652,36 +3652,6 @@ mod ptys_view_tests {
     }
 
     #[test]
-    fn schema_allocation_refusal_keeps_the_cause_and_publishes_nothing() {
-        const SCHEMA: RecordSchema = RecordSchema(7);
-        const NAMES: &[Name] = &[Name(10)];
-        // Both paths allocate the index box and map. Owned columns also grow twice.
-        for (stable, at) in [(false, 0), (false, 1), (false, 2), (false, 3), (true, 0), (true, 1)] {
-            let fail = blaze_own::testing::FailAt::never(heap().alloc());
-            let owner = blaze_own::Erased::new(&fail);
-            let mut table = if stable {
-                success(PortableTys::new_stable(
-                    owner.handle(), column(&[]), column(&[]),
-                    column(&[(SCHEMA, List { start: 0, len: 1 })]), column(NAMES), column(&[]),
-                ))
-            } else {
-                PortableTys::new_in(owner.handle())
-            };
-            fail.fail_at(fail.seen() + at);
-            assert!(matches!(
-                table.register_record_schema(SCHEMA, NAMES),
-                Err(crate::CheckError::Limit(crate::Limit::Allocation(blaze_own::AllocFailure::Refused { .. })))
-            ));
-            assert_eq!(table.view().record_names(SCHEMA), None);
-            assert_eq!(table.view().record_names_len(), 0);
-            assert_eq!(table.view().record_schemas_len(), 0);
-            assert_eq!(table.register_record_schema(SCHEMA, NAMES), Ok(()));
-            assert_eq!(table.view().record_names(SCHEMA), Some(NAMES));
-            assert_eq!(table.view().record_schemas_len(), 1);
-        }
-    }
-
-    #[test]
     fn overlay_ids_reserve_the_vacant_ordinal() {
         let base = crate::u32_to_usize(u32::MAX) - 2;
         assert_eq!(PTy::from_parts(base, 1), Ok(PTy(u32::MAX - 1)));

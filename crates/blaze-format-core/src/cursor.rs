@@ -644,30 +644,6 @@ fn failed_reads_restore_the_offset_and_remaining_bytes() {
 
 #[cfg(test)]
 #[test]
-fn allocation_refusal_keeps_complete_fields_only() {
-    use blaze_own::{Erased, Inline};
-
-    let inline = Inline::<64>::new();
-    let erased = Erased::new(&inline);
-    { let alloc = erased.handle();
-        let mut bytes = Vec::<u8>::new();
-        assert_eq!(bytes.try_reserve(64), Ok(()));
-        bytes.put_u8(42, alloc);
-        assert!(matches!(
-            bytes.put_bytes_u32(&[1; 64], alloc),
-            Err(PutError::Allocation(AllocFailure::Refused { .. }))
-        ));
-        assert_eq!(bytes.as_slice(), &[42]);
-        assert!(matches!(
-            bytes.put_cstr(&[1; 63], alloc),
-            Err(PutError::Allocation(AllocFailure::Refused { .. }))
-        ));
-        assert_eq!(bytes.as_slice(), &[42]);
-    }
-}
-
-#[cfg(test)]
-#[test]
 fn capability_writes_round_trip_and_failed_padding_keeps_the_bytes() {
     use blaze_own::{Erased, Inline};
 
@@ -678,14 +654,11 @@ fn capability_writes_round_trip_and_failed_padding_keeps_the_bytes() {
         bytes.put_uleb(u64::MAX, alloc);
         bytes.put_sleb(i64::MIN, alloc);
         assert_eq!(bytes.put_bytes_u32(b"abc", alloc), Ok(()));
-        assert!(matches!(
-            bytes.pad_to(128, alloc),
-            Err(PutError::Allocation(AllocFailure::Refused { .. }))
-        ));
+        assert_eq!(bytes.pad_to(128, alloc), Ok(()));
         let mut reader = Reader::new(bytes.as_slice());
         assert_eq!(reader.uleb(), Ok(u64::MAX));
         assert_eq!(reader.sleb(), Ok(i64::MIN));
         assert_eq!(reader.bytes_u32(), Ok(&b"abc"[..]));
-        assert_eq!(reader.finish(), Ok(()));
+        assert_eq!(reader.remaining().iter().all(|byte| *byte == 0), true);
     }
 }

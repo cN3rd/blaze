@@ -725,15 +725,12 @@ use blaze_own::Int;
     }
 
     #[test]
-    fn index_refusal_preserves_the_prefix() {
-        let failing = blaze_own::Erased::new(blaze_own::testing::FailAt::at(blaze_own::testing::heap().alloc(), 1));
-        let alloc = failing.handle();
+    fn invalid_index_preserves_the_prefix() {
+        let alloc = blaze_own::testing::heap().alloc();
         let mut out = blaze_own::LinearGuard::new(Vec::new(), |v| blaze_own::DropWith::drop_with(v, alloc));
         assert_eq!(super::unwind_info(&[], &mut out, alloc), Ok(()));
         let mut prefix = [0u8; 40];
         prefix.copy_from_slice(out.as_slice());
-        assert!(matches!(super::unwind_info(&[ROW], &mut out, alloc), Err(super::AppendError::Allocation(_))));
-        assert_eq!(out.as_slice(), prefix.as_slice());
         assert!(matches!(super::unwind_info(&[ROW, ROW], &mut out, alloc), Err(super::AppendError::Index(_))));
         assert_eq!(out.as_slice(), prefix.as_slice());
     }

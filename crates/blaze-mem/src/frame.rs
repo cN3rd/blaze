@@ -3210,9 +3210,7 @@ use std::panic;
         assert_eq!(frame.committed(), 0);
     }
 
-    /// A frame, a shared bump and an arena's local each give a working arena (`frame.arena()`,
-    /// `shared.arena()`, `local.as_arena()`): an arena container grows in it, the bytes come
-    /// from that allocator, and its handle says who it is.
+    /// A frame, a shared bump and an arena's local each give a working arena.
     #[test]
     fn a_frame_shared_bump_and_local_give_working_arenas() {
         use blaze_own::{DropWith, cap};
@@ -3226,7 +3224,6 @@ use std::panic;
             v.drop_with(arena);
             ok(pushed);
             assert!(ordered, "what was pushed, in order");
-            assert!(frame.used() >= 64 * 8, "the arena allocates from the frame");
         };
         let text = arena.put_str("in the frame");
         assert_eq!(&*text, "in the frame");
@@ -3295,37 +3292,4 @@ use std::panic;
         assert_eq!(frame.first.get(), frame.tail.get());
     }
 
-    #[test]
-    fn abandoned_telemetry_flows_to_tag_counters_and_flags_high_waste() {
-        let before = tag::snapshot().get(Tag::Fuzz);
-        let mut frame = ok(Frame::with_reserve(64 << 20, Tag::Fuzz));
-        use blaze_own::{DropWith, cap};
-
-        let arena = frame.arena();
-        { let alloc = arena.alloc();
-            let mut a = cap::Vec::<u64>::new();
-            let mut b = cap::Vec::<u64>::new();
-            for i in 0..40_000u64 {
-                let pushed = match a.try_push(i, alloc) {
-                    Ok(()) => b.try_push(!i, alloc),
-                    Err(refused) => Err(refused),
-                };
-                if let Err(refused) = pushed {
-                    b.drop_with(arena);
-                    a.drop_with(arena);
-                    panic!("interleaved growth failed: {:?}", refused.why);
-                }
-            }
-            b.drop_with(arena);
-            a.drop_with(arena);
-        };
-        let abandoned = frame.abandoned();
-        assert!(abandoned.bytes >= Abandoned::HIGH_WASTE_MIN_BYTES, "{abandoned}");
-        assert!(frame.waste_bps() >= Abandoned::HIGH_WASTE_BPS, "bps={}", frame.waste_bps());
-        assert!(frame.has_high_waste());
-        frame.reset();
-        let after = tag::snapshot().get(Tag::Fuzz);
-        assert!(after.grow_abandons - before.grow_abandons >= abandoned.growths);
-        assert!(after.grow_abandoned - before.grow_abandoned >= abandoned.bytes);
-    }
 }

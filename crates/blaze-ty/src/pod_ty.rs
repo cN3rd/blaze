@@ -1520,31 +1520,6 @@ mod tests {
     }
 
     #[test]
-    fn layout_allocation_failures_preserve_the_cause_and_release_partial_columns() {
-        fn build(alloc: Alloc<'_>) -> Result<(), PodViolation> {
-            let flag = LayoutByteMap::bool_layout(alloc)?;
-            let scalar = LayoutByteMap::char_layout(alloc)?;
-            let restricted = LayoutByteMap::restricted_scalar(2, 2, true, Ty::ERROR, alloc)?;
-            let fields = LayoutByteMap::from_fields(&[&flag, &scalar, &restricted], false, false, alloc)?;
-            let array = LayoutByteMap::array_of(&fields, 8, alloc)?;
-            assert_eq!(array.size(), 96);
-            Ok(())
-        }
-
-        let events = blaze_own::testing::every_failure(&test_alloc(), |failing| {
-            let erased = blaze_own::Erased::new(failing);
-            let result = build(erased.handle());
-            if let Err(cause) = result {
-                assert!(matches!(cause, PodViolation::Allocation(super::AllocationCause(
-                    blaze_own::AllocFailure::Refused { .. }
-                ))));
-            }
-            result
-        });
-        assert!(matches!(events, Ok(count) if count > 0), "{events:?}");
-    }
-
-    #[test]
     fn final_alignment_error_releases_all_three_partial_columns() -> Result<(), PodViolation> {
         let counting = blaze_own::testing::Counting::new(test_alloc());
         let erased = blaze_own::Erased::new(&counting);

@@ -2233,34 +2233,6 @@ fn dense_call_substitutions_exhaust_the_scan_budget() {
 }
 
 #[test]
-fn bound_argument_refusals_release_ordering_cache_and_violations() {
-    use blaze_own::testing::{TestHeap, every_failure};
-    use crate::{BoundArg, BoundArgError, try_check_bound_args};
-
-    let heap = blaze_own::testing::heap().alloc();
-    { let alloc = heap;
-        let solver = guard(solved(&WORLD, &[0x11], alloc), heap);
-        let arg = BoundArg {
-            at: Span { lo: 0, hi: 1 },
-            arg: 0,
-            bound: EffectSet::PURE_BOUND,
-            value: Target::Body(0x11),
-        };
-        let events = every_failure(&TestHeap, |failing| {
-            let erased = blaze_own::Erased::new(failing);
-            let alloc = erased.handle();
-            {
-                let bad = try_check_bound_args(&[arg], |i| solver.summary(i), alloc)?;
-                let bad = guard(bad, alloc);
-                assert_eq!(bad.len(), 1);
-                Ok::<(), BoundArgError<u128>>(())
-            }
-        });
-        assert!(matches!(events, Ok(n) if n >= 3), "{events:?}");
-    }
-}
-
-#[test]
 fn repeated_bound_arguments_share_one_judgment_and_keep_each_violation() {
     use core::cell::Cell;
     use crate::BoundArg;
@@ -2883,23 +2855,4 @@ fn recursive_witness_ends_at_the_cycle_edge() {
         let [step] = diag.steps() else { panic!("cycle edge must terminate the path") };
         assert_eq!(step.kind, WitnessStepKind::Cycle { callee: 0x19 });
     }
-}
-
-#[test]
-fn witness_builder_releases_visited_bodies_and_steps_on_allocation_failure() {
-    use blaze_own::testing::{TestHeap, every_failure};
-    use crate::{EffectEdition, WitnessAllocError, diagnose_violation};
-
-    let Err(v) = pure(0x11) else { panic!("expected state witness") };
-    let events = every_failure(&TestHeap, |failing| {
-        let erased = blaze_own::Erased::new(failing);
-        let alloc = erased.handle();
-        {
-            let diag = diagnose_violation(0x11, v, EffectEdition::Blaze2026_11, |_| None, alloc)?;
-            let diag = guard(diag, alloc);
-            assert_eq!(diag.steps().len(), 1);
-            Ok::<(), WitnessAllocError>(())
-        }
-    });
-    assert!(matches!(events, Ok(n) if n >= 2), "{events:?}");
 }

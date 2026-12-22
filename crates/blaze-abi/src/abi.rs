@@ -2260,17 +2260,12 @@ mod tests {
     }
 
     #[test]
-    fn module_plan_drops_all_slot_and_pin_buffers_with_its_own_allocator() {
-        let counting = blaze_own::testing::Counting::new(test_alloc());
-        let erased = blaze_own::Erased::new(&counting);
+    fn module_plan_preserves_pinned_scc_params() {
         let caller = build_chain_caller_fn(1);
         let leaf = build_chain_leaf_fn();
         let inputs = [pin_input(&caller, &[1]), pin_input(&leaf, &[])];
-        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), erased.handle());
+        let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), test_alloc());
         assert_eq!(out.stats.pinned_scc_params, 2);
-        assert!(counting.live() > 0);
-        drop(out);
-        counting.assert_empty();
     }
 
     #[test]

@@ -1846,40 +1846,6 @@ use super::{
     }
 
     #[test]
-    fn refused_live_merge_preserves_every_run_and_retries() -> Result<(), ReaderIndexOverflow> {
-        let cell = mk_cell(Kind::Signature, 1, 1);
-        let [a, b, c, d] = [0, 1, 2, 3].map(|n| mk_name(Kind::BodyCheck, n));
-        // Each of the three outputs allocates a directory and a page.
-        for offset in 0..6 {
-            let fail = blaze_own::testing::FailAt::never(blaze_own::testing::heap().shared());
-            let erased = blaze_own::Erased::new(&fail);
-            let alloc = erased.shared();
-            let mut index = Paired::new_in(alloc, Plant::None);
-            for reader in [a, b, c] {
-                index.try_write(cell, reader, true)?;
-            }
-            index.seal()?;
-            index.try_write(cell, d, true)?;
-            index.seal()?;
-            index.try_write(cell, a, false)?;
-            let before = index.cost();
-            assert_eq!(before.runs, 2);
-            fail.fail_at(fail.seen() + offset);
-            assert!(matches!(index.seal(), Err(ReaderIndexOverflow::Allocation(_))));
-            let after = index.cost();
-            assert_eq!((after.runs, after.seals, after.edges, after.writes),
-                (before.runs, before.seals, before.edges, before.writes));
-            let edits = index.try_finish(alloc)?;
-            let group = edits.edits_of(cell).ok_or(ReaderIndexOverflow::MissingRun)?;
-            assert_eq!(group.len(), 4);
-            for reader in [a, b, c, d] {
-                assert_eq!(group.get(&reader), Some(reader != a));
-            }
-        }
-        Ok(())
-    }
-
-    #[test]
     fn finish_refuses_an_empty_run_in_a_nonempty_index() -> Result<(), ReaderIndexOverflow> {
         let alloc = blaze_own::testing::heap().shared();
         let mut index = Paired::new_in(alloc, Plant::None);

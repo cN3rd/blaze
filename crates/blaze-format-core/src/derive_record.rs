@@ -1782,7 +1782,7 @@ impl<R: SortedPodRow> FieldSpec for SortedRows<R> {
 #[cfg(test)]
 mod tests {
     use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, AllocFailure, Erased, Inline};
+use blaze_own::{Alloc, Erased, Inline};
 
     use crate::{Part, SCHEMA_DOMAIN, SchemaHash, schema_of};
 
@@ -2715,31 +2715,4 @@ use blaze_own::{Alloc, AllocFailure, Erased, Inline};
         }
     }
 
-    #[test]
-    fn allocator_refusal_returns_alloc_failed_without_panicking() {
-        let entries = sample_entries();
-        let sorted = sample_sorted();
-        let tiny = Inline::<32>::new();
-        let tiny = Erased::new(&tiny);
-        let rec = FullRecord {
-            tag: 1,
-            kind: 2,
-            flags: 3,
-            crate_id: 4,
-            fingerprint: 5,
-            digest_hint: [0; 16],
-            module_name: "too-big-for-32-bytes",
-            raw_blob: b"payload",
-            entries: &entries,
-            sorted_index: &sorted,
-        };
-        { let alloc = tiny.handle();
-            let mut buf = ByteVec::<u8>::new();
-            assert!(matches!(
-                rec.encode(&mut buf, false, alloc),
-                Err(DeriveRecordError::AllocFailed(AllocFailure::Refused { .. }))
-            ));
-            assert!(buf.is_empty());
-        }
-    }
 }

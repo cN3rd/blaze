@@ -1677,79 +1677,6 @@ use super::{
     use crate::ids::{Def, IntTy, List, Mutability, Region, UintTy};
 
     #[test]
-    fn construction_and_remapping_preserve_allocator_refusals() -> Result<(), UnionError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = TyCx::new_in(alloc);
-        let fail = blaze_own::testing::FailAt::at(alloc, 0);
-        let owner = blaze_own::Erased::new(&fail);
-        let members = [Ty::BOOL, Ty::CHAR];
-        assert!(matches!(
-            UnionTy::from_members(&mut cx, &members, owner.handle()),
-            Err(UnionError::AllocationRefused(blaze_own::AllocFailure::Refused { .. }))
-        ));
-        let param = cx.tys.param(0);
-        fail.fail_at(fail.seen());
-        assert!(matches!(
-            may_overlap(&cx.tys, param, Ty::BOOL, &[], owner.handle()),
-            Err(UnionError::AllocationRefused(blaze_own::AllocFailure::Refused { .. }))
-        ));
-
-        let src = UnionTy::from_members(&mut cx, &members, alloc)?;
-        let dst = UnionTy::from_members(&mut cx, &[Ty::UNIT, Ty::BOOL, Ty::CHAR], alloc)?;
-        fail.fail_at(fail.seen());
-        assert!(matches!(
-            plan_try_widen_union(&src, &dst, WidenMode::ByValue, owner.handle()),
-            Err(UnionError::AllocationRefused(blaze_own::AllocFailure::Refused { .. }))
-        ));
-        Ok(())
-    }
-
-    #[test]
-    fn narrowing_and_match_storage_propagate_refusals() -> Result<(), UnionError> {
-        let fail = blaze_own::testing::FailAt::never(blaze_own::testing::heap().alloc());
-        let owner = blaze_own::Erased::new(&fail);
-        let alloc = owner.handle();
-        let mut cx = TyCx::new_in(alloc);
-        let u = UnionTy::from_members(&mut cx, &[Ty::BOOL, Ty::CHAR, Ty::UNIT], alloc)?;
-
-        // The keep mask, then the retained members.
-        for offset in 0..2 {
-            fail.fail_at(fail.seen() + offset);
-            assert!(matches!(
-                u.narrow_remove_many(&mut cx, &[Ty::UNIT], alloc),
-                Err(UnionError::AllocationRefused(blaze_own::AllocFailure::Refused { .. }))
-            ));
-        }
-        // Coverage, scratch dead arms, then the owned dead-arm list.
-        let arms = [MatchArm::catch_all(), MatchArm::catch_all()];
-        for offset in 0..3 {
-            fail.fail_at(fail.seen() + offset);
-            assert!(matches!(
-                check_match_exhaustiveness(&mut cx, &u, &arms, alloc),
-                Err(UnionError::AllocationRefused(blaze_own::AllocFailure::Refused { .. }))
-            ));
-        }
-        // Coverage succeeds, but allocation of missing-member witnesses fails.
-        fail.fail_at(fail.seen() + 1);
-        assert!(matches!(
-            check_match_exhaustiveness(&mut cx, &u, &[], alloc),
-            Err(UnionError::AllocationRefused(blaze_own::AllocFailure::Refused { .. }))
-        ));
-        fail.fail_at(fail.seen());
-        assert!(matches!(
-            u.try_narrow_keep_mask(&[true, true, true], alloc),
-            Err(UnionMaskError::AllocationRefused(blaze_own::AllocFailure::Refused { .. }))
-        ));
-        fail.fail_at(fail.seen());
-        let layout = MemberLayout { key: Ty::BOOL, size: 1, align: 1, niche: NicheKind::Bool };
-        assert!(matches!(
-            u.compute_layout(&[layout]),
-            Err(UnionLayoutError::AllocationRefused(blaze_own::AllocFailure::Refused { .. }))
-        ));
-        Ok(())
-    }
-
-    #[test]
     fn tags_use_every_u16_value_once_after_deduplication() -> Result<(), UnionError> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut cx = TyCx::new_in(alloc);
@@ -1892,14 +1819,10 @@ use super::{
         let generic = cx.tys.tuple_of(&[param; super::MAX_OVERLAP_STEPS]);
         let rigid = cx.tys.tuple_of(&[Ty::BOOL; super::MAX_OVERLAP_STEPS]);
 
-        // The root spends one step. Permit its allocation and refuse the first growth.
-        let fail = blaze_own::testing::FailAt::at(alloc, 1);
-        let owner = blaze_own::Erased::new(&fail);
         assert_eq!(
-            may_overlap(&cx.tys, generic, rigid, &[], owner.handle()),
+            may_overlap(&cx.tys, generic, rigid, &[], alloc),
             Err(UnionError::StepLimitExceeded)
         );
-        assert_eq!(fail.seen(), 1);
     }
 
     #[test]

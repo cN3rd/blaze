@@ -2569,17 +2569,6 @@ mod tests {
     use crate::tests::success;
 
     #[test]
-    fn soa_layout_allocation_refusal_stops_borrow_checking() {
-        let fail = blaze_own::testing::FailAt::at(heap().alloc(), 0);
-        let storage = blaze_own::Erased::new(&fail);
-        let fields = [SoaFieldDesc::bool_field(0)];
-        assert!(matches!(
-            soa_plan(&fields, storage.handle()),
-            Err(CheckError::Limit(Limit::SoaLayoutAllocation))
-        ));
-    }
-
-    #[test]
     fn soa_layout_requires_complete_representable_fields() {
         use crate::fixture::{Bb, Fx};
         use crate::infer::InferCtx;

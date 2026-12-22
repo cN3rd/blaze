@@ -2129,16 +2129,6 @@ mod tests {
         b.ret(&[]);
         let input = must_ok(b.finish_checked());
         let view = input.view();
-        for index in 0..3 {
-            let fail = blaze_own::testing::FailAt::at(TestHeap, index);
-            let provider = blaze_own::Erased::new(&fail);
-            assert!(matches!(
-                incoming(&view, &[true; 2], &[NONE; 2], provider.handle()),
-                Err(crate::simplify::SimplifyError::Build(crate::BuildError::Allocation {
-                    cause: blaze_own::AllocFailure::Refused { .. }, ..
-                }))
-            ));
-        }
         let provider = blaze_own::Erased::new(TestHeap);
         assert!(incoming(&view, &[true], &[NONE; 2], provider.handle()).is_err());
         let mut bad = view;

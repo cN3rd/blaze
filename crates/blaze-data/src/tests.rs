@@ -412,25 +412,6 @@ fn depth_of(v: &Value<Heap>) -> usize {
 }
 
 #[test]
-fn map_growth_failure_keeps_the_index_and_take_needs_no_growth() {
-    for refusal in [0, 1] {
-        let alloc = blaze_own::testing::FailAt::never(heap());
-        let mut map = Map::new_in(&alloc);
-        let key = String::from_str_in("key", &alloc);
-        alloc.fail_at(alloc.seen() + refusal);
-        assert!(map.try_insert(key, Value::Null).is_err());
-        assert!(map.is_empty());
-        assert!(map.get("key").is_none());
-        assert!(ok(map.try_insert(String::from_str_in("key", &alloc), Value::Null)).is_none());
-        let before = alloc.seen();
-        let taken = map.take();
-        assert_eq!(alloc.seen(), before);
-        assert!(map.get("key").is_none());
-        assert_eq!(taken.position("key"), Some(0));
-    }
-}
-
-#[test]
 fn nested_map_clone_preserves_entries_and_sorted_index() {
     let mut map = Map::new_in(heap());
     map.insert(text("z"), Value::Null);

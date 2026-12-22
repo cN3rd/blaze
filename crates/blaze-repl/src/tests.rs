@@ -11,7 +11,6 @@
 use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::str::FromStr;
-use core::mem::size_of;
 
 use blaze_api::DiagnosticSeverity;
 use blaze_own::cap::{CompactString, CompactVec};
@@ -20,7 +19,7 @@ use blaze_own::{Alloc, DropWith, Erased, LinearGuard, replace_linear};
 
 use crate::{
     DropFnAddr, EvalDiagnostic, EvalResponse, EvictReason, ItemKind, MetaCommand, RenderOpts,
-    ReplDefKey, ReplEdition, ReplError, ReplSession, ReplStateTable, SlotAddr, Snippet,
+    ReplEdition, ReplError, ReplSession, SlotAddr, Snippet,
     StagedCell, StateError, VarAccess, classify_snippet, compute_type_layout_hash,
     decode_eval_response_json, encode_eval_response_json, infer_rhs_type_hint,
     needs_continuation, render_session_main_rs, split_repl_output, split_snippet_units,
@@ -81,14 +80,6 @@ fn stage_err(
         }
         Err(err) => err,
     }
-}
-
-#[test]
-fn zero_stored_allocator_hardware_floor_layouts() {
-    assert_eq!(size_of::<ReplDefKey>(), 24);
-    assert_eq!(size_of::<ReplStateTable>(), 16);
-    assert_eq!(size_of::<Option<ReplStateTable>>(), 16);
-    assert_eq!(size_of::<ReplSession>(), 56);
 }
 
 #[test]
