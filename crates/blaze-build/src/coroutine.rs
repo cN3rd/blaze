@@ -594,7 +594,7 @@ pub fn coroutine_facts(
     })?;
     let mut params = scratch_vec(CapVec::<PTy>::new(), scratch);
     ({ let alloc = scratch; params.try_reserve_exact(count) }).map_err(|cause| BuildError::Malformed {
-        what: match cause {
+        what: match blaze_own::AllocFailure::from(cause) {
             AllocFailure::CapacityOverflow { .. } => "a coroutine generic table exceeding host capacity",
             AllocFailure::Refused { .. } => "allocation refused for the coroutine generic table",
         },
@@ -646,7 +646,7 @@ pub fn coroutine_facts(
             })?;
             let mut fields = scratch_vec(CapVec::<PTy>::new(), scratch);
             ({ let alloc = scratch; fields.try_reserve_exact(count) }).map_err(|cause| BuildError::Malformed {
-                what: match cause {
+                what: match blaze_own::AllocFailure::from(cause) {
                     AllocFailure::CapacityOverflow { .. } => "a coroutine environment exceeding host capacity",
                     AllocFailure::Refused { .. } => "allocation refused for the coroutine environment",
                 },

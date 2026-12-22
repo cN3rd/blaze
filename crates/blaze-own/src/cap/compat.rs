@@ -4,20 +4,31 @@
 //! allocator arguments they pass; the allocator argument is ignored. Each goes once no caller
 //! names it.
 
-use alloc::{collections::TryReserveError, string::String, vec::Vec};
+use alloc::{
+    collections::{TryReserveError, TryReserveErrorKind},
+    string::String,
+    vec::Vec,
+};
 use core::any::type_name;
 
 use crate::{AllocFailure, DropWith, MayDangleDropWith, vec::Refused};
 
 impl From<TryReserveError> for AllocFailure {
-    fn from(_: TryReserveError) -> AllocFailure {
-        AllocFailure::CapacityOverflow { what: "std collection", len: 0, additional: 0 }
+    fn from(failure: TryReserveError) -> AllocFailure {
+        refused_as(failure, "std collection", 0)
+    }
+}
+
+/// `failure` kept as what it was: a size past `isize::MAX`, or the global allocator refusing.
+fn refused_as(failure: TryReserveError, what: &'static str, additional: usize) -> AllocFailure {
+    match failure.kind() {
+        TryReserveErrorKind::CapacityOverflow => AllocFailure::CapacityOverflow { what, len: 0, additional },
+        TryReserveErrorKind::AllocError { layout, .. } => AllocFailure::Refused { what, layout },
     }
 }
 
 fn refused<T>(failure: TryReserveError, additional: usize) -> AllocFailure {
-    let _ = failure;
-    AllocFailure::CapacityOverflow { what: type_name::<T>(), len: 0, additional }
+    refused_as(failure, type_name::<T>(), additional)
 }
 
 impl<T, C> DropWith<C> for Vec<T> {

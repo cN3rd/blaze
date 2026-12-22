@@ -851,7 +851,7 @@ impl<A: Allocator + Copy> DropAt<'_, A> {
         let children = children_of(self.children, path)?;
         let mut fields = scratch(Vec::new(), alloc);
         u32::try_from(types.len()).map_err(|_| "partial drop field count exceeds u32")?;
-        fields.try_reserve_exact(types.len()).map_err(|cause| match cause {
+        fields.try_reserve_exact(types.len()).map_err(|cause| match blaze_own::AllocFailure::from(cause) {
             AllocFailure::CapacityOverflow { .. } => "partial drop field table exceeds allocation size limit",
             AllocFailure::Refused { .. } => "allocator refused partial drop field table",
         })?;
