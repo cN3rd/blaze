@@ -542,20 +542,19 @@ pub(super) fn mencode_preverified_with_metering<'a>(
             let stub_w = u32_of(words.len()).ok_or(MEncodeError::CodeTooLarge)?;
             {
                 let stub_words = match kind {
-                    LocalStubKind::Sme2GemmF32 => super::sme2::emit_sme2_gemm_f32_words(alloc),
-                    LocalStubKind::Sme2GemmF64 => super::sme2::emit_sme2_gemm_f64_words(alloc),
-                    LocalStubKind::Sme2GemmI8I32 => super::sme2::emit_sme2_gemm_i8_i32_words(alloc),
-                    LocalStubKind::Sme2GemmU8U32 => super::sme2::emit_sme2_gemm_u8_u32_words(alloc),
-                    LocalStubKind::Sme2GemmBf16F32 => super::sme2::emit_sme2_gemm_bf16_f32_words(alloc),
-                    LocalStubKind::Sme2GemmF16F32 => super::sme2::emit_sme2_gemm_f16_f32_words(alloc),
+                    LocalStubKind::Sme2GemmF32 => super::sme2::emit_sme2_gemm_f32_words(),
+                    LocalStubKind::Sme2GemmF64 => super::sme2::emit_sme2_gemm_f64_words(),
+                    LocalStubKind::Sme2GemmI8I32 => super::sme2::emit_sme2_gemm_i8_i32_words(),
+                    LocalStubKind::Sme2GemmU8U32 => super::sme2::emit_sme2_gemm_u8_u32_words(),
+                    LocalStubKind::Sme2GemmBf16F32 => super::sme2::emit_sme2_gemm_bf16_f32_words(),
+                    LocalStubKind::Sme2GemmF16F32 => super::sme2::emit_sme2_gemm_f16_f32_words(),
                     LocalStubKind::Sme2EpilogueF32 => {
-                        super::sme2::emit_sme2_epilogue_f32_kernel_words(false, alloc)
+                        super::sme2::emit_sme2_epilogue_f32_kernel_words(false)
                     }
                     LocalStubKind::Sme2EpilogueF32Relu => {
-                        super::sme2::emit_sme2_epilogue_f32_kernel_words(true, alloc)
+                        super::sme2::emit_sme2_epilogue_f32_kernel_words(true)
                     }
                 };
-                let stub_words = LinearGuard::new(stub_words, |v| v.drop_with(alloc));
                 if stub_words.is_empty() {
                     return Err(MEncodeError::CodeTooLarge);
                 }

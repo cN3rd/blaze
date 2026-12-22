@@ -10,6 +10,8 @@
 #![deny(blaze::implicit_allocator)]
 #![deny(blaze::process_static)]
 
+extern crate alloc;
+
 pub mod aarch64_spectre;
 pub mod enc;
 pub mod enc_probe;

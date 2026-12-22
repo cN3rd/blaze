@@ -60,7 +60,7 @@
 //!   Callee-saved GPRs (`x19..=x28`, `x29`, `x30`) and `d8..=d15` are saved BEFORE
 //!   `smstart` and restored AFTER `smstop` (since `smstart`/`smstop` zero `v0..=v31`).
 
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use alloc::vec::Vec;
 
 use crate::enc::{self, Cond, FP, LR, SP, Size, X0, X1, X2, X8, X9, X10, X11, X12, X13};
 
@@ -406,7 +406,11 @@ pub const fn ld1w_imm(zt: u32, pg: u32, rn: u32, imm4_vl: i32) -> u32 {
 #[inline]
 pub const fn ld1w_reg(zt: u32, pg: u32, rn: u32, rm: u32) -> u32 {
     assert!(rm < 31, "reserved SVE register offset");
-    0xa540_4000 | (field(rm, 31) << 16) | (field(pg, 7) << 10) | (field(rn, 31) << 5) | field(zt, 31)
+    0xa540_4000
+        | (field(rm, 31) << 16)
+        | (field(pg, 7) << 10)
+        | (field(rn, 31) << 5)
+        | field(zt, 31)
 }
 
 /// `st1w {zt.s}, pg, [xn, #imm4_vl, mul vl]` (`imm4_vl` in `-8..=7`, `pg` in `0..=7`).
@@ -423,7 +427,11 @@ pub const fn st1w_imm(zt: u32, pg: u32, rn: u32, imm4_vl: i32) -> u32 {
 #[inline]
 pub const fn st1w_reg(zt: u32, pg: u32, rn: u32, rm: u32) -> u32 {
     assert!(rm < 31, "reserved SVE register offset");
-    0xe540_4000 | (field(rm, 31) << 16) | (field(pg, 7) << 10) | (field(rn, 31) << 5) | field(zt, 31)
+    0xe540_4000
+        | (field(rm, 31) << 16)
+        | (field(pg, 7) << 10)
+        | (field(rn, 31) << 5)
+        | field(zt, 31)
 }
 
 /// `ld1w {zt.s, z(t+1).s}, pn{pn}/z, [xn, #(imm4_2vl*2), mul vl]` (SME2 2-vector load).
@@ -488,7 +496,11 @@ pub const fn ld1d_imm(zt: u32, pg: u32, rn: u32, imm4_vl: i32) -> u32 {
 #[inline]
 pub const fn ld1d_reg(zt: u32, pg: u32, rn: u32, rm: u32) -> u32 {
     assert!(rm < 31, "reserved SVE register offset");
-    0xa5e0_4000 | (field(rm, 31) << 16) | (field(pg, 7) << 10) | (field(rn, 31) << 5) | field(zt, 31)
+    0xa5e0_4000
+        | (field(rm, 31) << 16)
+        | (field(pg, 7) << 10)
+        | (field(rn, 31) << 5)
+        | field(zt, 31)
 }
 
 /// `st1d {zt.d}, pg, [xn, #imm4_vl, mul vl]` (`imm4_vl` in `-8..=7`, `pg` in `0..=7`).
@@ -505,7 +517,11 @@ pub const fn st1d_imm(zt: u32, pg: u32, rn: u32, imm4_vl: i32) -> u32 {
 #[inline]
 pub const fn st1d_reg(zt: u32, pg: u32, rn: u32, rm: u32) -> u32 {
     assert!(rm < 31, "reserved SVE register offset");
-    0xe5e0_4000 | (field(rm, 31) << 16) | (field(pg, 7) << 10) | (field(rn, 31) << 5) | field(zt, 31)
+    0xe5e0_4000
+        | (field(rm, 31) << 16)
+        | (field(pg, 7) << 10)
+        | (field(rn, 31) << 5)
+        | field(zt, 31)
 }
 
 /// `incb xd`: add `SVL_bytes` (8-bit lane count) to `xd`.
@@ -782,7 +798,11 @@ pub const fn mova_z_to_tile_v_d(tile: u32, rv: u32, imm1: u32, pg: u32, zn: u32)
 /// `zd` must be even (`0..=30`), `tile` in `0..=3`, `rv` in `0..=3` (`w12..=w15`), `o1` in `0..=1`.
 #[inline]
 pub const fn mova_tile_to_z_h_s_x2(zd: u32, tile: u32, rv: u32, o1: u32) -> u32 {
-    0xc086_0000 | (field(rv, 3) << 13) | (field(tile, 3) << 6) | (field(o1, 1) << 5) | field(zd, 0x1e)
+    0xc086_0000
+        | (field(rv, 3) << 13)
+        | (field(tile, 3) << 6)
+        | (field(o1, 1) << 5)
+        | field(zd, 0x1e)
 }
 
 /// `mova {zd.s, z(d+1).s}, za{tile}v.s[w{12+rv}, (o1*2):(o1*2+1)]` (`FEAT_SME2`).
@@ -791,7 +811,11 @@ pub const fn mova_tile_to_z_h_s_x2(zd: u32, tile: u32, rv: u32, o1: u32) -> u32 
 /// `zd` must be even (`0..=30`), `tile` in `0..=3`, `rv` in `0..=3` (`w12..=w15`), `o1` in `0..=1`.
 #[inline]
 pub const fn mova_tile_to_z_v_s_x2(zd: u32, tile: u32, rv: u32, o1: u32) -> u32 {
-    0xc086_8000 | (field(rv, 3) << 13) | (field(tile, 3) << 6) | (field(o1, 1) << 5) | field(zd, 0x1e)
+    0xc086_8000
+        | (field(rv, 3) << 13)
+        | (field(tile, 3) << 6)
+        | (field(o1, 1) << 5)
+        | field(zd, 0x1e)
 }
 
 /// `mova za{tile}h.s[w{12+rv}, (o1*2):(o1*2+1)], {zn.s, z(n+1).s}` (`FEAT_SME2`).
@@ -800,7 +824,11 @@ pub const fn mova_tile_to_z_v_s_x2(zd: u32, tile: u32, rv: u32, o1: u32) -> u32 
 /// `tile` in `0..=3`, `rv` in `0..=3` (`w12..=w15`), `o1` in `0..=1`, `zn` must be even (`0..=30`).
 #[inline]
 pub const fn mova_z_to_tile_h_s_x2(tile: u32, rv: u32, o1: u32, zn: u32) -> u32 {
-    0xc084_0000 | (field(rv, 3) << 13) | (field(zn, 0x1e) << 5) | (field(tile, 3) << 1) | field(o1, 1)
+    0xc084_0000
+        | (field(rv, 3) << 13)
+        | (field(zn, 0x1e) << 5)
+        | (field(tile, 3) << 1)
+        | field(o1, 1)
 }
 
 /// `mova za{tile}v.s[w{12+rv}, (o1*2):(o1*2+1)], {zn.s, z(n+1).s}` (`FEAT_SME2`).
@@ -809,7 +837,11 @@ pub const fn mova_z_to_tile_h_s_x2(tile: u32, rv: u32, o1: u32, zn: u32) -> u32 
 /// `tile` in `0..=3`, `rv` in `0..=3` (`w12..=w15`), `o1` in `0..=1`, `zn` must be even (`0..=30`).
 #[inline]
 pub const fn mova_z_to_tile_v_s_x2(tile: u32, rv: u32, o1: u32, zn: u32) -> u32 {
-    0xc084_8000 | (field(rv, 3) << 13) | (field(zn, 0x1e) << 5) | (field(tile, 3) << 1) | field(o1, 1)
+    0xc084_8000
+        | (field(rv, 3) << 13)
+        | (field(zn, 0x1e) << 5)
+        | (field(tile, 3) << 1)
+        | field(o1, 1)
 }
 
 /// `mova {zd.s-z(d+3).s}, za{tile}h.s[w{12+rv}, 0:3]` (`FEAT_SME2`).
@@ -925,7 +957,11 @@ pub const fn fsub_za_s_vgx4(rv: u32, off3: u32, zm: u32) -> u32 {
 /// `rv` in `0..=3` (`w8..=w11`), `off3` in `0..=7`, `zn` in `0..=31` (wraps mod 32), `zm` in `0..=15`.
 #[inline]
 pub const fn fmla_za_s_vgx2_single(rv: u32, off3: u32, zn: u32, zm: u32) -> u32 {
-    0xc120_1800 | (field(zm, 15) << 16) | (field(rv, 3) << 13) | (field(zn, 31) << 5) | field(off3, 7)
+    0xc120_1800
+        | (field(zm, 15) << 16)
+        | (field(rv, 3) << 13)
+        | (field(zn, 31) << 5)
+        | field(off3, 7)
 }
 
 /// `fmla za.s[w{8+rv}, #off3, vgx4], {zn.s-z(n+3).s}, zm.s` (`FEAT_SME2`, multiple and single vector).
@@ -934,7 +970,11 @@ pub const fn fmla_za_s_vgx2_single(rv: u32, off3: u32, zn: u32, zm: u32) -> u32 
 /// `rv` in `0..=3` (`w8..=w11`), `off3` in `0..=7`, `zn` in `0..=31` (wraps mod 32), `zm` in `0..=15`.
 #[inline]
 pub const fn fmla_za_s_vgx4_single(rv: u32, off3: u32, zn: u32, zm: u32) -> u32 {
-    0xc130_1800 | (field(zm, 15) << 16) | (field(rv, 3) << 13) | (field(zn, 31) << 5) | field(off3, 7)
+    0xc130_1800
+        | (field(zm, 15) << 16)
+        | (field(rv, 3) << 13)
+        | (field(zn, 31) << 5)
+        | field(off3, 7)
 }
 
 /// `fmla za.s[w{8+rv}, #off3, vgx2], {zn.s, z(n+1).s}, {zm.s, z(m+1).s}` (`FEAT_SME2`, multiple vectors).
@@ -942,7 +982,11 @@ pub const fn fmla_za_s_vgx4_single(rv: u32, off3: u32, zn: u32, zm: u32) -> u32 
 /// `rv` in `0..=3`, `off3` in `0..=7`, `zn`/`zm` even (`0..=30`).
 #[inline]
 pub const fn fmla_za_s_vgx2_multi(rv: u32, off3: u32, zn: u32, zm: u32) -> u32 {
-    0xc1a0_1800 | (field(zm, 0x1e) << 16) | (field(rv, 3) << 13) | (field(zn, 0x1e) << 5) | field(off3, 7)
+    0xc1a0_1800
+        | (field(zm, 0x1e) << 16)
+        | (field(rv, 3) << 13)
+        | (field(zn, 0x1e) << 5)
+        | field(off3, 7)
 }
 
 /// `fmla za.s[w{8+rv}, #off3, vgx4], {zn.s-z(n+3).s}, {zm.s-z(m+3).s}` (`FEAT_SME2`, multiple vectors).
@@ -950,7 +994,11 @@ pub const fn fmla_za_s_vgx2_multi(rv: u32, off3: u32, zn: u32, zm: u32) -> u32 {
 /// `rv` in `0..=3`, `off3` in `0..=7`, `zn`/`zm` multiples of 4 (`0..=28`).
 #[inline]
 pub const fn fmla_za_s_vgx4_multi(rv: u32, off3: u32, zn: u32, zm: u32) -> u32 {
-    0xc1a1_1800 | (field(zm, 0x1c) << 16) | (field(rv, 3) << 13) | (field(zn, 0x1c) << 5) | field(off3, 7)
+    0xc1a1_1800
+        | (field(zm, 0x1c) << 16)
+        | (field(rv, 3) << 13)
+        | (field(zn, 0x1c) << 5)
+        | field(off3, 7)
 }
 
 /// `fmla za.s[w{8+rv}, #off3, vgx2], {zn.s, z(n+1).s}, zm.s[i2]` (`FEAT_SME2`, multiple and indexed).
@@ -982,25 +1030,41 @@ pub const fn fmla_za_s_vgx4_idx(rv: u32, off3: u32, zn: u32, zm: u32, i2: u32) -
 /// `fmla za.d[w{8+rv}, #off3, vgx2], {zn.d, z(n+1).d}, zm.d` (`FEAT_SME2` + `FEAT_SME_F64F64`).
 #[inline]
 pub const fn fmla_za_d_vgx2_single(rv: u32, off3: u32, zn: u32, zm: u32) -> u32 {
-    0xc160_1800 | (field(zm, 15) << 16) | (field(rv, 3) << 13) | (field(zn, 31) << 5) | field(off3, 7)
+    0xc160_1800
+        | (field(zm, 15) << 16)
+        | (field(rv, 3) << 13)
+        | (field(zn, 31) << 5)
+        | field(off3, 7)
 }
 
 /// `fmla za.d[w{8+rv}, #off3, vgx4], {zn.d-z(n+3).d}, zm.d` (`FEAT_SME2` + `FEAT_SME_F64F64`).
 #[inline]
 pub const fn fmla_za_d_vgx4_single(rv: u32, off3: u32, zn: u32, zm: u32) -> u32 {
-    0xc170_1800 | (field(zm, 15) << 16) | (field(rv, 3) << 13) | (field(zn, 31) << 5) | field(off3, 7)
+    0xc170_1800
+        | (field(zm, 15) << 16)
+        | (field(rv, 3) << 13)
+        | (field(zn, 31) << 5)
+        | field(off3, 7)
 }
 
 /// `fmla za.d[w{8+rv}, #off3, vgx2], {zn.d, z(n+1).d}, {zm.d, z(m+1).d}` (`FEAT_SME2` + `FEAT_SME_F64F64`).
 #[inline]
 pub const fn fmla_za_d_vgx2_multi(rv: u32, off3: u32, zn: u32, zm: u32) -> u32 {
-    0xc1e0_1800 | (field(zm, 0x1e) << 16) | (field(rv, 3) << 13) | (field(zn, 0x1e) << 5) | field(off3, 7)
+    0xc1e0_1800
+        | (field(zm, 0x1e) << 16)
+        | (field(rv, 3) << 13)
+        | (field(zn, 0x1e) << 5)
+        | field(off3, 7)
 }
 
 /// `fmla za.d[w{8+rv}, #off3, vgx4], {zn.d-z(n+3).d}, {zm.d-z(m+3).d}` (`FEAT_SME2` + `FEAT_SME_F64F64`).
 #[inline]
 pub const fn fmla_za_d_vgx4_multi(rv: u32, off3: u32, zn: u32, zm: u32) -> u32 {
-    0xc1e1_1800 | (field(zm, 0x1c) << 16) | (field(rv, 3) << 13) | (field(zn, 0x1c) << 5) | field(off3, 7)
+    0xc1e1_1800
+        | (field(zm, 0x1c) << 16)
+        | (field(rv, 3) << 13)
+        | (field(zn, 0x1c) << 5)
+        | field(off3, 7)
 }
 
 /// `fmax {zdn.s, z(dn+1).s}, {zdn.s, z(dn+1).s}, zm.s` (`FEAT_SME2`, 2-vector ReLU / max by single vector).
@@ -1166,27 +1230,48 @@ impl M5Luti4Quirk {
 
     /// Guarded `luti4 zd.h, zt0, zn[imm3]` (`imm3` in `0..=7`): refuses unless silicon-verified.
     #[inline]
-    pub const fn try_emit_luti4_h_x1(self, zd: u32, zn: u32, imm3: u32) -> Result<u32, Luti4GuardError> {
+    pub const fn try_emit_luti4_h_x1(
+        self,
+        zd: u32,
+        zn: u32,
+        imm3: u32,
+    ) -> Result<u32, Luti4GuardError> {
         match self.check_32_lane_safe() {
-            Ok(()) => Ok(0xc0ca_1000 | (field(imm3, 7) << 14) | (field(zn, 31) << 5) | field(zd, 31)),
+            Ok(()) => {
+                Ok(0xc0ca_1000 | (field(imm3, 7) << 14) | (field(zn, 31) << 5) | field(zd, 31))
+            }
             Err(e) => Err(e),
         }
     }
 
     /// Guarded `luti4 {zd.h, z(d+1).h}, zt0, zn[imm2]` (`zd` even, `imm2` in `0..=3`): refuses unless silicon-verified.
     #[inline]
-    pub const fn try_emit_luti4_h_x2(self, zd: u32, zn: u32, imm2: u32) -> Result<u32, Luti4GuardError> {
+    pub const fn try_emit_luti4_h_x2(
+        self,
+        zd: u32,
+        zn: u32,
+        imm2: u32,
+    ) -> Result<u32, Luti4GuardError> {
         match self.check_32_lane_safe() {
-            Ok(()) => Ok(0xc08a_5000 | (field(imm2, 3) << 15) | (field(zn, 31) << 5) | field(zd, 0x1e)),
+            Ok(()) => {
+                Ok(0xc08a_5000 | (field(imm2, 3) << 15) | (field(zn, 31) << 5) | field(zd, 0x1e))
+            }
             Err(e) => Err(e),
         }
     }
 
     /// Guarded `luti4 {zd.h-z(d+3).h}, zt0, zn[imm1]` (`zd` mult of 4, `imm1` in `0..=1`): refuses unless silicon-verified.
     #[inline]
-    pub const fn try_emit_luti4_h_x4(self, zd: u32, zn: u32, imm1: u32) -> Result<u32, Luti4GuardError> {
+    pub const fn try_emit_luti4_h_x4(
+        self,
+        zd: u32,
+        zn: u32,
+        imm1: u32,
+    ) -> Result<u32, Luti4GuardError> {
         match self.check_32_lane_safe() {
-            Ok(()) => Ok(0xc08a_9000 | (field(imm1, 1) << 16) | (field(zn, 31) << 5) | field(zd, 0x1c)),
+            Ok(()) => {
+                Ok(0xc08a_9000 | (field(imm1, 1) << 16) | (field(zn, 31) << 5) | field(zd, 0x1c))
+            }
             Err(e) => Err(e),
         }
     }
@@ -1329,15 +1414,14 @@ enum BranchError {
     OutOfRange,
 }
 
-#[blaze::linear]
 struct SmeBuf {
-    words: blaze_own::cap::Vec<u32>,
+    words: Vec<u32>,
     branches: Result<(), BranchError>,
 }
 
 impl SmeBuf {
-    fn new(cap: usize, alloc: Alloc<'_>) -> Self {
-        Self { words: blaze_own::cap::Vec::with_capacity(cap, alloc), branches: Ok(()) }
+    fn new(cap: usize) -> Self {
+        Self { words: Vec::with_capacity(cap), branches: Ok(()) }
     }
 
     #[inline]
@@ -1346,13 +1430,19 @@ impl SmeBuf {
     }
 
     #[inline]
-    fn emit(&mut self, word: u32, alloc: Alloc<'_>) {
-        self.words.push(word, alloc);
+    fn emit(&mut self, word: u32) {
+        self.words.push(word);
     }
 
     #[inline]
-    fn patch_branch(&mut self, at: usize, target: usize, bits: u32, encode: impl FnOnce(i32) -> u32) {
-        // Keep the first failure until the linear buffer is consumed.
+    fn patch_branch(
+        &mut self,
+        at: usize,
+        target: usize,
+        bits: u32,
+        encode: impl FnOnce(i32) -> u32,
+    ) {
+        // Keep the first failure until the buffer is consumed.
         if self.branches.is_err() {
             return;
         }
@@ -1378,16 +1468,16 @@ impl SmeBuf {
     }
 
     #[inline]
-    fn emit_b_to(&mut self, target: usize, alloc: Alloc<'_>) {
+    fn emit_b_to(&mut self, target: usize) {
         let at = self.pos();
-        self.emit(enc::b(0), alloc);
+        self.emit(enc::b(0));
         self.patch_b(at, target);
     }
 
     #[inline]
-    fn emit_b_cond_to(&mut self, cond: Cond, target: usize, alloc: Alloc<'_>) {
+    fn emit_b_cond_to(&mut self, cond: Cond, target: usize) {
         let at = self.pos();
-        self.emit(enc::b_cond(cond, 0), alloc);
+        self.emit(enc::b_cond(cond, 0));
         self.patch_b_cond(at, cond, target);
     }
 
@@ -1421,33 +1511,21 @@ impl SmeBuf {
         self.patch_branch(at, target, 14, |delta| enc::tbnz(rt, bit, delta));
     }
 
-    #[blaze::consumes]
-    fn into_words(self, alloc: Alloc<'_>) -> blaze_own::cap::Vec<u32> {
+    fn into_words(self) -> Vec<u32> {
         let Self { words, branches } = self;
-        let words = LinearGuard::new(words, |words| words.free(alloc));
         if branches.is_err() {
-            return blaze_own::cap::Vec::new();
+            return Vec::new();
         }
-        LinearGuard::dismiss(words)
+        words
     }
 
-    #[blaze::consumes]
-    fn into_bytes(self, alloc: Alloc<'_>) -> blaze_own::cap::Vec<u8> {
-        let words = LinearGuard::new(self.into_words(alloc), |words| words.free(alloc));
-        let mut out = LinearGuard::new(
-            blaze_own::cap::Vec::with_capacity(core::mem::size_of_val(words.as_slice()), alloc),
-            |bytes| bytes.drop_with(alloc),
-        );
+    fn into_bytes(self) -> Vec<u8> {
+        let words = self.into_words();
+        let mut out = Vec::with_capacity(core::mem::size_of_val(words.as_slice()));
         for &word in words.as_slice() {
-            out.extend_from_slice(&word.to_le_bytes(), alloc);
+            out.extend_from_slice(&word.to_le_bytes());
         }
-        LinearGuard::dismiss(out)
-    }
-
-    #[blaze::consumes]
-    fn free(self, alloc: Alloc<'_>) {
-        let Self { words, .. } = self;
-        words.free(alloc);
+        out
     }
 }
 
@@ -1455,61 +1533,61 @@ impl SmeBuf {
 /// __arm_tpidr2_save protocol so these standalone leaves need no relocation.
 /// Save dormant slices before clearing TPIDR2_EL0 or touching ZA. The caller
 /// checks the cleared pointer to decide whether to restore its saved slices.
-fn emit_private_za_start(buf: &mut SmeBuf, alloc: Alloc<'_>) {
-    buf.emit(0xd53b_d0a0 | X9, alloc); // mrs x9, TPIDR2_EL0
+fn emit_private_za_start(buf: &mut SmeBuf) {
+    buf.emit(0xd53b_d0a0 | X9); // mrs x9, TPIDR2_EL0
     let no_block = buf.pos();
-    buf.emit(enc::cbz(X9, 0), alloc);
-    buf.emit(enc::ldr(Size::X, X10, X9, 1), alloc); // u16 slice count + six reserved bytes
-    buf.emit(enc::lsr_imm(X11, X10, 16), alloc);
-    buf.emit(enc::cbz(X11, 2), alloc);
-    buf.emit(enc::brk(0), alloc); // unsupported ABI extension, before changing state
+    buf.emit(enc::cbz(X9, 0));
+    buf.emit(enc::ldr(Size::X, X10, X9, 1)); // u16 slice count + six reserved bytes
+    buf.emit(enc::lsr_imm(X11, X10, 16));
+    buf.emit(enc::cbz(X11, 2));
+    buf.emit(enc::brk(0)); // unsupported ABI extension, before changing state
     let no_slices = buf.pos();
-    buf.emit(enc::cbz(X10, 0), alloc);
-    buf.emit(enc::ldr(Size::X, X11, X9, 0), alloc);
+    buf.emit(enc::cbz(X10, 0));
+    buf.emit(enc::ldr(Size::X, X11, X9, 0));
     let no_buffer = buf.pos();
-    buf.emit(enc::cbz(X11, 0), alloc);
-    buf.emit(rdsvl(X13, 1), alloc);
-    buf.emit(enc::movz(X12, 0, 0), alloc);
+    buf.emit(enc::cbz(X11, 0));
+    buf.emit(rdsvl(X13, 1));
+    buf.emit(enc::movz(X12, 0, 0));
     let save = buf.pos();
-    buf.emit(0xe120_0000 | (X11 << 5), alloc); // str za[w12, 0], [x11]
-    buf.emit(enc::add(X11, X11, X13), alloc);
-    buf.emit(enc::add_imm(X12, X12, 1, false), alloc);
-    buf.emit(enc::cmp(X12, X10), alloc);
-    buf.emit_b_cond_to(Cond::Lt, save, alloc);
+    buf.emit(0xe120_0000 | (X11 << 5)); // str za[w12, 0], [x11]
+    buf.emit(enc::add(X11, X11, X13));
+    buf.emit(enc::add_imm(X12, X12, 1, false));
+    buf.emit(enc::cmp(X12, X10));
+    buf.emit_b_cond_to(Cond::Lt, save);
     let commit = buf.pos();
     buf.patch_cbz(no_slices, X10, commit);
     buf.patch_cbz(no_buffer, X11, commit);
-    buf.emit(0xd51b_d0bf, alloc); // msr TPIDR2_EL0, xzr
+    buf.emit(0xd51b_d0bf); // msr TPIDR2_EL0, xzr
     let start = buf.pos();
     buf.patch_cbz(no_block, X9, start);
-    buf.emit(smstart(), alloc);
+    buf.emit(smstart());
 }
 
 /// Emits early-exit check + AAPCS64 streaming prologue saving FP/LR, X19..=X28, D8..=D15,
 /// copying arguments `(c, a, b, m, n, k, flags)` into `X19..=X25`, and executing `smstart`.
-fn emit_gemm_prologue(buf: &mut SmeBuf, alloc: Alloc<'_>) {
+fn emit_gemm_prologue(buf: &mut SmeBuf) {
     // Early exit before `smstart` for empty output or no-op `k <= 0`:
     //   if m <= 0 || n <= 0 || (k <= 0 && (flags & 1) != 0) { return; }
-    buf.emit(enc::cmp_imm(X3, 0), alloc);
+    buf.emit(enc::cmp_imm(X3, 0));
     let br_m_le = buf.pos();
-    buf.emit(enc::b_cond(Cond::Le, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Le, 0));
 
-    buf.emit(enc::cmp_imm(X4, 0), alloc);
+    buf.emit(enc::cmp_imm(X4, 0));
     let br_n_le = buf.pos();
-    buf.emit(enc::b_cond(Cond::Le, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Le, 0));
 
-    buf.emit(enc::cmp_imm(X5, 0), alloc);
+    buf.emit(enc::cmp_imm(X5, 0));
     let br_k_gt = buf.pos();
-    buf.emit(enc::b_cond(Cond::Gt, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Gt, 0));
 
     let br_k_accum = buf.pos();
-    buf.emit(enc::tbnz(X6, 0, 0), alloc);
+    buf.emit(enc::tbnz(X6, 0, 0));
 
     let br_to_prologue = buf.pos();
-    buf.emit(enc::b(0), alloc);
+    buf.emit(enc::b(0));
 
     let early_ret = buf.pos();
-    buf.emit(enc::ret(), alloc);
+    buf.emit(enc::ret());
 
     // Prologue: save FP/LR, X19..=X28, and D8..=D15 BEFORE `smstart`
     // (160-byte 16B-aligned frame; `smstart` zeroes `v0..=v31`).
@@ -1520,128 +1598,128 @@ fn emit_gemm_prologue(buf: &mut SmeBuf, alloc: Alloc<'_>) {
     buf.patch_tbnz(br_k_accum, X6, 0, early_ret);
     buf.patch_b(br_to_prologue, prologue);
 
-    buf.emit(enc::stp_pre(FP, LR, SP, -160), alloc);
-    buf.emit(enc::add_imm(FP, SP, 0, false), alloc);
-    buf.emit(enc::stp_off(X19, X20, SP, 16), alloc);
-    buf.emit(enc::stp_off(X21, X22, SP, 32), alloc);
-    buf.emit(enc::stp_off(X23, X24, SP, 48), alloc);
-    buf.emit(enc::stp_off(X25, X26, SP, 64), alloc);
-    buf.emit(enc::stp_off(X27, X28, SP, 80), alloc);
-    buf.emit(enc::stp_d_off(D8, D9, SP, 96), alloc);
-    buf.emit(enc::stp_d_off(D10, D11, SP, 112), alloc);
-    buf.emit(enc::stp_d_off(D12, D13, SP, 128), alloc);
-    buf.emit(enc::stp_d_off(D14, D15, SP, 144), alloc);
+    buf.emit(enc::stp_pre(FP, LR, SP, -160));
+    buf.emit(enc::add_imm(FP, SP, 0, false));
+    buf.emit(enc::stp_off(X19, X20, SP, 16));
+    buf.emit(enc::stp_off(X21, X22, SP, 32));
+    buf.emit(enc::stp_off(X23, X24, SP, 48));
+    buf.emit(enc::stp_off(X25, X26, SP, 64));
+    buf.emit(enc::stp_off(X27, X28, SP, 80));
+    buf.emit(enc::stp_d_off(D8, D9, SP, 96));
+    buf.emit(enc::stp_d_off(D10, D11, SP, 112));
+    buf.emit(enc::stp_d_off(D12, D13, SP, 128));
+    buf.emit(enc::stp_d_off(D14, D15, SP, 144));
 
-    buf.emit(enc::mov(X19, X0), alloc); // c_base
-    buf.emit(enc::mov(X20, X1), alloc); // a_base
-    buf.emit(enc::mov(X21, X2), alloc); // b_base
-    buf.emit(enc::mov(X22, X3), alloc); // m
-    buf.emit(enc::mov(X23, X4), alloc); // n
-    buf.emit(enc::cmp_imm(X5, 0), alloc);
-    buf.emit(enc::csel(X24, X5, enc::ZR, Cond::Gt), alloc); // nonpositive K overwrites C with zeros
-    buf.emit(enc::mov(X25, X6), alloc); // flags
+    buf.emit(enc::mov(X19, X0)); // c_base
+    buf.emit(enc::mov(X20, X1)); // a_base
+    buf.emit(enc::mov(X21, X2)); // b_base
+    buf.emit(enc::mov(X22, X3)); // m
+    buf.emit(enc::mov(X23, X4)); // n
+    buf.emit(enc::cmp_imm(X5, 0));
+    buf.emit(enc::csel(X24, X5, enc::ZR, Cond::Gt)); // nonpositive K overwrites C with zeros
+    buf.emit(enc::mov(X25, X6)); // flags
 
-    emit_private_za_start(buf, alloc);
+    emit_private_za_start(buf);
 }
 
 /// Emits `smstop`, optional dynamic stack release (`mov sp, fp`), callee-saved restore, and `ret`.
-fn emit_gemm_epilogue(buf: &mut SmeBuf, restore_sp: bool, alloc: Alloc<'_>) {
-    buf.emit(smstop(), alloc);
+fn emit_gemm_epilogue(buf: &mut SmeBuf, restore_sp: bool) {
+    buf.emit(smstop());
 
     if restore_sp {
-        buf.emit(enc::add_imm(SP, FP, 0, false), alloc); // mov sp, x29
+        buf.emit(enc::add_imm(SP, FP, 0, false)); // mov sp, x29
     }
 
-    buf.emit(enc::ldp_d_off(D14, D15, SP, 144), alloc);
-    buf.emit(enc::ldp_d_off(D12, D13, SP, 128), alloc);
-    buf.emit(enc::ldp_d_off(D10, D11, SP, 112), alloc);
-    buf.emit(enc::ldp_d_off(D8, D9, SP, 96), alloc);
-    buf.emit(enc::ldp_off(X27, X28, SP, 80), alloc);
-    buf.emit(enc::ldp_off(X25, X26, SP, 64), alloc);
-    buf.emit(enc::ldp_off(X23, X24, SP, 48), alloc);
-    buf.emit(enc::ldp_off(X21, X22, SP, 32), alloc);
-    buf.emit(enc::ldp_off(X19, X20, SP, 16), alloc);
-    buf.emit(enc::ldp_post(FP, LR, SP, 160), alloc);
-    buf.emit(enc::ret(), alloc);
+    buf.emit(enc::ldp_d_off(D14, D15, SP, 144));
+    buf.emit(enc::ldp_d_off(D12, D13, SP, 128));
+    buf.emit(enc::ldp_d_off(D10, D11, SP, 112));
+    buf.emit(enc::ldp_d_off(D8, D9, SP, 96));
+    buf.emit(enc::ldp_off(X27, X28, SP, 80));
+    buf.emit(enc::ldp_off(X25, X26, SP, 64));
+    buf.emit(enc::ldp_off(X23, X24, SP, 48));
+    buf.emit(enc::ldp_off(X21, X22, SP, 32));
+    buf.emit(enc::ldp_off(X19, X20, SP, 16));
+    buf.emit(enc::ldp_post(FP, LR, SP, 160));
+    buf.emit(enc::ret());
 }
 
 /// Probes and allocates `X13` bytes (`>= 128`, 16B-aligned) on `SP` in 4 KiB chunks,
 /// returning a 128-byte-aligned base pointer in `X17` (cache-line aligned on Apple Silicon).
-fn emit_stack_probe_align_128(buf: &mut SmeBuf, alloc: Alloc<'_>) {
+fn emit_stack_probe_align_128(buf: &mut SmeBuf) {
     let probe_loop = buf.pos();
-    buf.emit(enc::subs_imm(X14, X13, 1, true), alloc); // X14 = X13 - 4096
+    buf.emit(enc::subs_imm(X14, X13, 1, true)); // X14 = X13 - 4096
     let br_probe_last = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ls, 0), alloc); // if X13 <= 4096 -> probe_last
-    buf.emit(enc::sub_imm(SP, SP, 1, true), alloc); // sp -= 4096
-    buf.emit(enc::str(Size::X, X14, SP, 0), alloc); // touch guard page
-    buf.emit(enc::mov(X13, X14), alloc); // X13 -= 4096
-    buf.emit_b_to(probe_loop, alloc);
+    buf.emit(enc::b_cond(Cond::Ls, 0)); // if X13 <= 4096 -> probe_last
+    buf.emit(enc::sub_imm(SP, SP, 1, true)); // sp -= 4096
+    buf.emit(enc::str(Size::X, X14, SP, 0)); // touch guard page
+    buf.emit(enc::mov(X13, X14)); // X13 -= 4096
+    buf.emit_b_to(probe_loop);
 
     let probe_last = buf.pos();
     buf.patch_b_cond(br_probe_last, Cond::Ls, probe_last);
-    buf.emit(sub_sp_uxtx(X13), alloc); // sp -= X13 (always in 128..=4096)
-    buf.emit(enc::str(Size::X, X14, SP, 0), alloc); // touch bottom page
+    buf.emit(sub_sp_uxtx(X13)); // sp -= X13 (always in 128..=4096)
+    buf.emit(enc::str(Size::X, X14, SP, 0)); // touch bottom page
 
     // X17 = (sp + 127) & !127 (128-byte aligned within [sp, sp + 128))
-    buf.emit(enc::add_imm(X17, SP, 127, false), alloc);
-    buf.emit(enc::and_imm(X17, X17, 1, 57, 56), alloc); // and x17, x17, #-128
+    buf.emit(enc::add_imm(X17, SP, 127, false));
+    buf.emit(enc::and_imm(X17, X17, 1, 57, 56)); // and x17, x17, #-128
 }
 
 /// Computes `X13 = kb_max_groups` from `X26 = svl_s` such that `2 * svl_bytes * kb_max_groups <= 32 KiB`:
 /// - `svl_s <= 16` (SVL <= 512b, e.g. Apple M4/M5): `16 * svl_s` (= 256 -> 32 KiB)
 /// - `svl_s == 32` (SVL = 1024b): `4 * svl_s` (= 128 -> 32 KiB)
 /// - `svl_s > 32` (SVL = 2048b): `svl_s` (= 64 -> 32 KiB)
-fn emit_compute_kb_max_groups(buf: &mut SmeBuf, rd: u32, alloc: Alloc<'_>) {
-    buf.emit(enc::cmp_imm(X26, 16), alloc);
-    buf.emit(enc::lsl_imm(X13, X26, 4), alloc);
-    buf.emit(enc::lsl_imm(X14, X26, 2), alloc);
-    buf.emit(enc::csel(rd, X13, X14, Cond::Le), alloc);
-    buf.emit(enc::cmp_imm(X26, 32), alloc);
-    buf.emit(enc::csel(rd, rd, X26, Cond::Le), alloc);
+fn emit_compute_kb_max_groups(buf: &mut SmeBuf, rd: u32) {
+    buf.emit(enc::cmp_imm(X26, 16));
+    buf.emit(enc::lsl_imm(X13, X26, 4));
+    buf.emit(enc::lsl_imm(X14, X26, 2));
+    buf.emit(enc::csel(rd, X13, X14, Cond::Le));
+    buf.emit(enc::cmp_imm(X26, 32));
+    buf.emit(enc::csel(rd, rd, X26, Cond::Le));
 }
 
 /// Drains `X11` (`1..=svl_s`) vertical 32-bit columns from `za0v.s` (top) and `za1v.s` (bot)
 /// into the 128-byte-aligned `A_pack` cursor `X9`, using `p5 = ptrue.s` and `pn8 = ptrue pn8.s`.
 ///
 /// Advances `X9` by `X11 * 2 * SVL_bytes`.
-fn emit_drain_za01v_to_apack(buf: &mut SmeBuf, alloc: Alloc<'_>) {
-    buf.emit(enc::movz(X12, 0, 0), alloc); // c = 0
-    buf.emit(enc::sub_imm(X13, X11, 3, false), alloc); // sub_k - 3
-    buf.emit(enc::cmp(X12, X13), alloc);
+fn emit_drain_za01v_to_apack(buf: &mut SmeBuf) {
+    buf.emit(enc::movz(X12, 0, 0)); // c = 0
+    buf.emit(enc::sub_imm(X13, X11, 3, false)); // sub_k - 3
+    buf.emit(enc::cmp(X12, X13));
     let br_tail = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
 
     // 4x-unrolled drain: 8 MOVA + 2 4-vector ST1W (512B per iteration!).
     let drain4 = buf.pos();
-    buf.emit(mova_tile_to_z_v_s(0, 5, 0, 0, 0), alloc);
-    buf.emit(mova_tile_to_z_v_s(1, 5, 1, 0, 0), alloc);
-    buf.emit(mova_tile_to_z_v_s(2, 5, 0, 0, 1), alloc);
-    buf.emit(mova_tile_to_z_v_s(3, 5, 1, 0, 1), alloc);
-    buf.emit(mova_tile_to_z_v_s(4, 5, 0, 0, 2), alloc);
-    buf.emit(mova_tile_to_z_v_s(5, 5, 1, 0, 2), alloc);
-    buf.emit(mova_tile_to_z_v_s(6, 5, 0, 0, 3), alloc);
-    buf.emit(mova_tile_to_z_v_s(7, 5, 1, 0, 3), alloc);
-    buf.emit(st1w_x4_imm(0, 8, X9, 0), alloc);
-    buf.emit(st1w_x4_imm(4, 8, X9, 1), alloc);
-    buf.emit(addvl(X9, X9, 8), alloc);
-    buf.emit(enc::add_imm(X12, X12, 4, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
-    buf.emit_b_cond_to(Cond::Lt, drain4, alloc);
+    buf.emit(mova_tile_to_z_v_s(0, 5, 0, 0, 0));
+    buf.emit(mova_tile_to_z_v_s(1, 5, 1, 0, 0));
+    buf.emit(mova_tile_to_z_v_s(2, 5, 0, 0, 1));
+    buf.emit(mova_tile_to_z_v_s(3, 5, 1, 0, 1));
+    buf.emit(mova_tile_to_z_v_s(4, 5, 0, 0, 2));
+    buf.emit(mova_tile_to_z_v_s(5, 5, 1, 0, 2));
+    buf.emit(mova_tile_to_z_v_s(6, 5, 0, 0, 3));
+    buf.emit(mova_tile_to_z_v_s(7, 5, 1, 0, 3));
+    buf.emit(st1w_x4_imm(0, 8, X9, 0));
+    buf.emit(st1w_x4_imm(4, 8, X9, 1));
+    buf.emit(addvl(X9, X9, 8));
+    buf.emit(enc::add_imm(X12, X12, 4, false));
+    buf.emit(enc::cmp(X12, X13));
+    buf.emit_b_cond_to(Cond::Lt, drain4);
 
     let tail = buf.pos();
     buf.patch_b_cond(br_tail, Cond::Ge, tail);
-    buf.emit(enc::cmp(X12, X11), alloc);
+    buf.emit(enc::cmp(X12, X11));
     let br_done = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
 
     let drain1 = buf.pos();
-    buf.emit(mova_tile_to_z_v_s(0, 5, 0, 0, 0), alloc);
-    buf.emit(mova_tile_to_z_v_s(1, 5, 1, 0, 0), alloc);
-    buf.emit(st1w_x2_imm(0, 8, X9, 0), alloc);
-    buf.emit(addvl(X9, X9, 2), alloc);
-    buf.emit(enc::add_imm(X12, X12, 1, false), alloc);
-    buf.emit(enc::cmp(X12, X11), alloc);
-    buf.emit_b_cond_to(Cond::Lt, drain1, alloc);
+    buf.emit(mova_tile_to_z_v_s(0, 5, 0, 0, 0));
+    buf.emit(mova_tile_to_z_v_s(1, 5, 1, 0, 0));
+    buf.emit(st1w_x2_imm(0, 8, X9, 0));
+    buf.emit(addvl(X9, X9, 2));
+    buf.emit(enc::add_imm(X12, X12, 1, false));
+    buf.emit(enc::cmp(X12, X11));
+    buf.emit_b_cond_to(Cond::Lt, drain1);
 
     let done = buf.pos();
     buf.patch_b_cond(br_done, Cond::Ge, done);
@@ -1649,70 +1727,70 @@ fn emit_drain_za01v_to_apack(buf: &mut SmeBuf, alloc: Alloc<'_>) {
 
 /// Loads `top_rows` (`X1`) rows of `C[i.., j..]` into `za0h.s, za1h.s` and `bot_rows` (`X2`)
 /// rows into `za2h.s, za3h.s` using 2-vector `ld1w` (`pn9`), `X9 = c_ij`, `X27 = c_row_bytes`, `p5 = ptrue.s`.
-fn emit_load_c_2x2_s(buf: &mut SmeBuf, alloc: Alloc<'_>) {
-    buf.emit(enc::mov(X11, X9), alloc); // c_ptr = c_ij
-    buf.emit(enc::movz(X12, 0, 0), alloc); // r = 0
-    buf.emit(enc::sub_imm(X13, X1, 1, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
+fn emit_load_c_2x2_s(buf: &mut SmeBuf) {
+    buf.emit(enc::mov(X11, X9)); // c_ptr = c_ij
+    buf.emit(enc::movz(X12, 0, 0)); // r = 0
+    buf.emit(enc::sub_imm(X13, X1, 1, false));
+    buf.emit(enc::cmp(X12, X13));
     let br_top_tail = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
 
     let top_loop2 = buf.pos();
-    buf.emit(enc::add(X14, X11, X27), alloc);
-    buf.emit(ld1w_x2_imm(0, 9, X11, 0), alloc);
-    buf.emit(ld1w_x2_imm(2, 9, X14, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(0, 0, 0, 5, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(1, 0, 0, 5, 1), alloc);
-    buf.emit(mova_z_to_tile_h_s(0, 0, 1, 5, 2), alloc);
-    buf.emit(mova_z_to_tile_h_s(1, 0, 1, 5, 3), alloc);
-    buf.emit(enc::add(X11, X14, X27), alloc);
-    buf.emit(enc::add_imm(X12, X12, 2, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
-    buf.emit_b_cond_to(Cond::Lt, top_loop2, alloc);
+    buf.emit(enc::add(X14, X11, X27));
+    buf.emit(ld1w_x2_imm(0, 9, X11, 0));
+    buf.emit(ld1w_x2_imm(2, 9, X14, 0));
+    buf.emit(mova_z_to_tile_h_s(0, 0, 0, 5, 0));
+    buf.emit(mova_z_to_tile_h_s(1, 0, 0, 5, 1));
+    buf.emit(mova_z_to_tile_h_s(0, 0, 1, 5, 2));
+    buf.emit(mova_z_to_tile_h_s(1, 0, 1, 5, 3));
+    buf.emit(enc::add(X11, X14, X27));
+    buf.emit(enc::add_imm(X12, X12, 2, false));
+    buf.emit(enc::cmp(X12, X13));
+    buf.emit_b_cond_to(Cond::Lt, top_loop2);
 
     let top_tail = buf.pos();
     buf.patch_b_cond(br_top_tail, Cond::Ge, top_tail);
-    buf.emit(enc::cmp(X12, X1), alloc);
+    buf.emit(enc::cmp(X12, X1));
     let br_top_done = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
-    buf.emit(ld1w_x2_imm(0, 9, X11, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(0, 0, 0, 5, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(1, 0, 0, 5, 1), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
+    buf.emit(ld1w_x2_imm(0, 9, X11, 0));
+    buf.emit(mova_z_to_tile_h_s(0, 0, 0, 5, 0));
+    buf.emit(mova_z_to_tile_h_s(1, 0, 0, 5, 1));
 
     let top_done = buf.pos();
     buf.patch_b_cond(br_top_done, Cond::Ge, top_done);
 
     // Bottom strip (when `bot_rows > 0`, `top_rows == svl_s` which is even, so `X11 == &C[i + svl_s, j]`).
     let br_no_bot = buf.pos();
-    buf.emit(enc::cbz(X2, 0), alloc);
+    buf.emit(enc::cbz(X2, 0));
 
-    buf.emit(enc::movz(X12, 0, 0), alloc);
-    buf.emit(enc::sub_imm(X13, X2, 1, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
+    buf.emit(enc::movz(X12, 0, 0));
+    buf.emit(enc::sub_imm(X13, X2, 1, false));
+    buf.emit(enc::cmp(X12, X13));
     let br_bot_tail = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
 
     let bot_loop2 = buf.pos();
-    buf.emit(enc::add(X14, X11, X27), alloc);
-    buf.emit(ld1w_x2_imm(0, 9, X11, 0), alloc);
-    buf.emit(ld1w_x2_imm(2, 9, X14, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(2, 0, 0, 5, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(3, 0, 0, 5, 1), alloc);
-    buf.emit(mova_z_to_tile_h_s(2, 0, 1, 5, 2), alloc);
-    buf.emit(mova_z_to_tile_h_s(3, 0, 1, 5, 3), alloc);
-    buf.emit(enc::add(X11, X14, X27), alloc);
-    buf.emit(enc::add_imm(X12, X12, 2, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
-    buf.emit_b_cond_to(Cond::Lt, bot_loop2, alloc);
+    buf.emit(enc::add(X14, X11, X27));
+    buf.emit(ld1w_x2_imm(0, 9, X11, 0));
+    buf.emit(ld1w_x2_imm(2, 9, X14, 0));
+    buf.emit(mova_z_to_tile_h_s(2, 0, 0, 5, 0));
+    buf.emit(mova_z_to_tile_h_s(3, 0, 0, 5, 1));
+    buf.emit(mova_z_to_tile_h_s(2, 0, 1, 5, 2));
+    buf.emit(mova_z_to_tile_h_s(3, 0, 1, 5, 3));
+    buf.emit(enc::add(X11, X14, X27));
+    buf.emit(enc::add_imm(X12, X12, 2, false));
+    buf.emit(enc::cmp(X12, X13));
+    buf.emit_b_cond_to(Cond::Lt, bot_loop2);
 
     let bot_tail = buf.pos();
     buf.patch_b_cond(br_bot_tail, Cond::Ge, bot_tail);
-    buf.emit(enc::cmp(X12, X2), alloc);
+    buf.emit(enc::cmp(X12, X2));
     let br_bot_done = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
-    buf.emit(ld1w_x2_imm(0, 9, X11, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(2, 0, 0, 5, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(3, 0, 0, 5, 1), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
+    buf.emit(ld1w_x2_imm(0, 9, X11, 0));
+    buf.emit(mova_z_to_tile_h_s(2, 0, 0, 5, 0));
+    buf.emit(mova_z_to_tile_h_s(3, 0, 0, 5, 1));
 
     let done = buf.pos();
     buf.patch_cbz(br_no_bot, X2, done);
@@ -1721,69 +1799,69 @@ fn emit_load_c_2x2_s(buf: &mut SmeBuf, alloc: Alloc<'_>) {
 
 /// Stores `top_rows` (`X1`) rows from `za0h.s, za1h.s` and `bot_rows` (`X2`) rows from `za2h.s, za3h.s`
 /// back to `C[i.., j..]` using 2-vector `st1w` (`pn9`), `X9 = c_ij`, `X27 = c_row_bytes`, `p5 = ptrue.s`.
-fn emit_store_c_2x2_s(buf: &mut SmeBuf, alloc: Alloc<'_>) {
-    buf.emit(enc::mov(X11, X9), alloc); // c_ptr = c_ij
-    buf.emit(enc::movz(X12, 0, 0), alloc); // r = 0
-    buf.emit(enc::sub_imm(X13, X1, 1, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
+fn emit_store_c_2x2_s(buf: &mut SmeBuf) {
+    buf.emit(enc::mov(X11, X9)); // c_ptr = c_ij
+    buf.emit(enc::movz(X12, 0, 0)); // r = 0
+    buf.emit(enc::sub_imm(X13, X1, 1, false));
+    buf.emit(enc::cmp(X12, X13));
     let br_top_tail = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
 
     let top_loop2 = buf.pos();
-    buf.emit(enc::add(X14, X11, X27), alloc);
-    buf.emit(mova_tile_to_z_h_s(0, 5, 0, 0, 0), alloc);
-    buf.emit(mova_tile_to_z_h_s(1, 5, 1, 0, 0), alloc);
-    buf.emit(mova_tile_to_z_h_s(2, 5, 0, 0, 1), alloc);
-    buf.emit(mova_tile_to_z_h_s(3, 5, 1, 0, 1), alloc);
-    buf.emit(st1w_x2_imm(0, 9, X11, 0), alloc);
-    buf.emit(st1w_x2_imm(2, 9, X14, 0), alloc);
-    buf.emit(enc::add(X11, X14, X27), alloc);
-    buf.emit(enc::add_imm(X12, X12, 2, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
-    buf.emit_b_cond_to(Cond::Lt, top_loop2, alloc);
+    buf.emit(enc::add(X14, X11, X27));
+    buf.emit(mova_tile_to_z_h_s(0, 5, 0, 0, 0));
+    buf.emit(mova_tile_to_z_h_s(1, 5, 1, 0, 0));
+    buf.emit(mova_tile_to_z_h_s(2, 5, 0, 0, 1));
+    buf.emit(mova_tile_to_z_h_s(3, 5, 1, 0, 1));
+    buf.emit(st1w_x2_imm(0, 9, X11, 0));
+    buf.emit(st1w_x2_imm(2, 9, X14, 0));
+    buf.emit(enc::add(X11, X14, X27));
+    buf.emit(enc::add_imm(X12, X12, 2, false));
+    buf.emit(enc::cmp(X12, X13));
+    buf.emit_b_cond_to(Cond::Lt, top_loop2);
 
     let top_tail = buf.pos();
     buf.patch_b_cond(br_top_tail, Cond::Ge, top_tail);
-    buf.emit(enc::cmp(X12, X1), alloc);
+    buf.emit(enc::cmp(X12, X1));
     let br_top_done = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
-    buf.emit(mova_tile_to_z_h_s(0, 5, 0, 0, 0), alloc);
-    buf.emit(mova_tile_to_z_h_s(1, 5, 1, 0, 0), alloc);
-    buf.emit(st1w_x2_imm(0, 9, X11, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
+    buf.emit(mova_tile_to_z_h_s(0, 5, 0, 0, 0));
+    buf.emit(mova_tile_to_z_h_s(1, 5, 1, 0, 0));
+    buf.emit(st1w_x2_imm(0, 9, X11, 0));
 
     let top_done = buf.pos();
     buf.patch_b_cond(br_top_done, Cond::Ge, top_done);
 
     let br_no_bot = buf.pos();
-    buf.emit(enc::cbz(X2, 0), alloc);
+    buf.emit(enc::cbz(X2, 0));
 
-    buf.emit(enc::movz(X12, 0, 0), alloc);
-    buf.emit(enc::sub_imm(X13, X2, 1, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
+    buf.emit(enc::movz(X12, 0, 0));
+    buf.emit(enc::sub_imm(X13, X2, 1, false));
+    buf.emit(enc::cmp(X12, X13));
     let br_bot_tail = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
 
     let bot_loop2 = buf.pos();
-    buf.emit(enc::add(X14, X11, X27), alloc);
-    buf.emit(mova_tile_to_z_h_s(0, 5, 2, 0, 0), alloc);
-    buf.emit(mova_tile_to_z_h_s(1, 5, 3, 0, 0), alloc);
-    buf.emit(mova_tile_to_z_h_s(2, 5, 2, 0, 1), alloc);
-    buf.emit(mova_tile_to_z_h_s(3, 5, 3, 0, 1), alloc);
-    buf.emit(st1w_x2_imm(0, 9, X11, 0), alloc);
-    buf.emit(st1w_x2_imm(2, 9, X14, 0), alloc);
-    buf.emit(enc::add(X11, X14, X27), alloc);
-    buf.emit(enc::add_imm(X12, X12, 2, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
-    buf.emit_b_cond_to(Cond::Lt, bot_loop2, alloc);
+    buf.emit(enc::add(X14, X11, X27));
+    buf.emit(mova_tile_to_z_h_s(0, 5, 2, 0, 0));
+    buf.emit(mova_tile_to_z_h_s(1, 5, 3, 0, 0));
+    buf.emit(mova_tile_to_z_h_s(2, 5, 2, 0, 1));
+    buf.emit(mova_tile_to_z_h_s(3, 5, 3, 0, 1));
+    buf.emit(st1w_x2_imm(0, 9, X11, 0));
+    buf.emit(st1w_x2_imm(2, 9, X14, 0));
+    buf.emit(enc::add(X11, X14, X27));
+    buf.emit(enc::add_imm(X12, X12, 2, false));
+    buf.emit(enc::cmp(X12, X13));
+    buf.emit_b_cond_to(Cond::Lt, bot_loop2);
 
     let bot_tail = buf.pos();
     buf.patch_b_cond(br_bot_tail, Cond::Ge, bot_tail);
-    buf.emit(enc::cmp(X12, X2), alloc);
+    buf.emit(enc::cmp(X12, X2));
     let br_bot_done = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
-    buf.emit(mova_tile_to_z_h_s(0, 5, 2, 0, 0), alloc);
-    buf.emit(mova_tile_to_z_h_s(1, 5, 3, 0, 0), alloc);
-    buf.emit(st1w_x2_imm(0, 9, X11, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
+    buf.emit(mova_tile_to_z_h_s(0, 5, 2, 0, 0));
+    buf.emit(mova_tile_to_z_h_s(1, 5, 3, 0, 0));
+    buf.emit(st1w_x2_imm(0, 9, X11, 0));
 
     let done = buf.pos();
     buf.patch_cbz(br_no_bot, X2, done);
@@ -1795,113 +1873,113 @@ fn emit_store_c_2x2_s(buf: &mut SmeBuf, alloc: Alloc<'_>) {
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut f32, a: *const f32, b: *const f32, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_f32_words(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u32> {
-    build_sme2_gemm_f32(alloc).into_words(alloc)
+pub fn emit_sme2_gemm_f32_words() -> Vec<u32> {
+    build_sme2_gemm_f32().into_words()
 }
 
-fn build_sme2_gemm_f32(alloc: Alloc<'_>) -> SmeBuf {
-    let mut buf = LinearGuard::new(SmeBuf::new(320, alloc), |buf| buf.free(alloc));
+fn build_sme2_gemm_f32() -> SmeBuf {
+    let mut buf = SmeBuf::new(320);
 
-    emit_gemm_prologue(&mut buf, alloc);
+    emit_gemm_prologue(&mut buf);
 
     // Query SVL_s and precompute row strides & constant predicates.
-    buf.emit(cntw(X26), alloc); // svl_s
-    buf.emit(enc::lsl_imm(X27, X23, 2), alloc); // n_bytes = n * 4
-    buf.emit(enc::lsl_imm(X28, X24, 2), alloc); // k_bytes = k * 4
-    buf.emit(ptrue_s(5), alloc); // p5 = all-true 32-bit predicate
-    buf.emit(ptrue_pn_s(8), alloc); // pn8 = all-true 32-bit predicate-as-counter
+    buf.emit(cntw(X26)); // svl_s
+    buf.emit(enc::lsl_imm(X27, X23, 2)); // n_bytes = n * 4
+    buf.emit(enc::lsl_imm(X28, X24, 2)); // k_bytes = k * 4
+    buf.emit(ptrue_s(5)); // p5 = all-true 32-bit predicate
+    buf.emit(ptrue_pn_s(8)); // pn8 = all-true 32-bit predicate-as-counter
 
     // Compute kb_max (<= 256 on 512b SVL -> <= 32 KiB L1d-resident A_pack) in X7,
     // clamp allocation to min(max(k, 0), kb_max), probe stack in 4 KiB chunks, align X17 to 128B.
-    emit_compute_kb_max_groups(&mut buf, X7, alloc);
-    buf.emit(enc::cmp(X24, X7), alloc);
-    buf.emit(enc::csel(X15, X24, X7, Cond::Lt), alloc); // kb_alloc = min(X24, kb_max)
-    buf.emit(enc::mul(X13, X15, X26), alloc); // kb_alloc * svl_s
-    buf.emit(enc::lsl_imm(X13, X13, 3), alloc); // kb_alloc * 2 * svl_bytes
-    buf.emit(enc::add_imm(X13, X13, 128, false), alloc); // + 128B alignment slack
-    emit_stack_probe_align_128(&mut buf, alloc);
+    emit_compute_kb_max_groups(&mut buf, X7);
+    buf.emit(enc::cmp(X24, X7));
+    buf.emit(enc::csel(X15, X24, X7, Cond::Lt)); // kb_alloc = min(X24, kb_max)
+    buf.emit(enc::mul(X13, X15, X26)); // kb_alloc * svl_s
+    buf.emit(enc::lsl_imm(X13, X13, 3)); // kb_alloc * 2 * svl_bytes
+    buf.emit(enc::add_imm(X13, X13, 128, false)); // + 128B alignment slack
+    emit_stack_probe_align_128(&mut buf);
 
     // ------------------------------------------------------------------
     // Outer `i` loop: `i = 0, 2*svl_s, ... < m`
     // ------------------------------------------------------------------
-    buf.emit(enc::movz(X0, 0, 0), alloc); // i = 0
+    buf.emit(enc::movz(X0, 0, 0)); // i = 0
     let i_loop = buf.pos();
 
-    buf.emit(whilelt_s(0, X0, X22), alloc); // p0 = top rows [i, i + svl_s)
-    buf.emit(enc::sub(X13, X22, X0), alloc); // m - i
-    buf.emit(enc::cmp(X13, X26), alloc);
-    buf.emit(enc::csel(X1, X13, X26, Cond::Lt), alloc); // top_rows = min(m - i, svl_s)
+    buf.emit(whilelt_s(0, X0, X22)); // p0 = top rows [i, i + svl_s)
+    buf.emit(enc::sub(X13, X22, X0)); // m - i
+    buf.emit(enc::cmp(X13, X26));
+    buf.emit(enc::csel(X1, X13, X26, Cond::Lt)); // top_rows = min(m - i, svl_s)
 
-    buf.emit(enc::add(X14, X0, X26), alloc); // i + svl_s
-    buf.emit(whilelt_s(3, X14, X22), alloc); // p3 = bot rows [i + svl_s, i + 2*svl_s)
-    buf.emit(enc::sub(X13, X22, X14), alloc); // m - (i + svl_s)
-    buf.emit(enc::movz(X15, 0, 0), alloc);
-    buf.emit(enc::cmp_imm(X13, 0), alloc);
-    buf.emit(enc::csel(X13, X13, X15, Cond::Gt), alloc); // max(m - i - svl_s, 0)
-    buf.emit(enc::cmp(X13, X26), alloc);
-    buf.emit(enc::csel(X2, X13, X26, Cond::Lt), alloc); // bot_rows = clamp(m - i - svl_s, 0, svl_s)
+    buf.emit(enc::add(X14, X0, X26)); // i + svl_s
+    buf.emit(whilelt_s(3, X14, X22)); // p3 = bot rows [i + svl_s, i + 2*svl_s)
+    buf.emit(enc::sub(X13, X22, X14)); // m - (i + svl_s)
+    buf.emit(enc::movz(X15, 0, 0));
+    buf.emit(enc::cmp_imm(X13, 0));
+    buf.emit(enc::csel(X13, X13, X15, Cond::Gt)); // max(m - i - svl_s, 0)
+    buf.emit(enc::cmp(X13, X26));
+    buf.emit(enc::csel(X2, X13, X26, Cond::Lt)); // bot_rows = clamp(m - i - svl_s, 0, svl_s)
 
-    buf.emit(enc::mul(X13, X0, X27), alloc);
-    buf.emit(enc::add(X3, X19, X13), alloc); // c_i_row = &C[i, 0]
-    buf.emit(enc::mul(X13, X0, X28), alloc);
-    buf.emit(enc::add(X4, X20, X13), alloc); // a_i_row = &A[i, 0]
+    buf.emit(enc::mul(X13, X0, X27));
+    buf.emit(enc::add(X3, X19, X13)); // c_i_row = &C[i, 0]
+    buf.emit(enc::mul(X13, X0, X28));
+    buf.emit(enc::add(X4, X20, X13)); // a_i_row = &A[i, 0]
 
     // ------------------------------------------------------------------
     // Middle `k_block` loop: `k_blk = 0, kb_max, ... < k` (runs once for k <= 256!)
     // ------------------------------------------------------------------
-    buf.emit(enc::movz(X5, 0, 0), alloc); // k_blk = 0
+    buf.emit(enc::movz(X5, 0, 0)); // k_blk = 0
     let k_block_loop = buf.pos();
 
-    buf.emit(enc::sub(X13, X24, X5), alloc); // k - k_blk
-    buf.emit(enc::movz(X14, 0, 0), alloc);
-    buf.emit(enc::cmp_imm(X13, 0), alloc);
-    buf.emit(enc::csel(X13, X13, X14, Cond::Gt), alloc); // max(k - k_blk, 0)
-    buf.emit(enc::cmp(X13, X7), alloc);
-    buf.emit(enc::csel(X6, X13, X7, Cond::Lt), alloc); // k_left = clamp(k - k_blk, 0, kb_max)
+    buf.emit(enc::sub(X13, X24, X5)); // k - k_blk
+    buf.emit(enc::movz(X14, 0, 0));
+    buf.emit(enc::cmp_imm(X13, 0));
+    buf.emit(enc::csel(X13, X13, X14, Cond::Gt)); // max(k - k_blk, 0)
+    buf.emit(enc::cmp(X13, X7));
+    buf.emit(enc::csel(X6, X13, X7, Cond::Lt)); // k_left = clamp(k - k_blk, 0, kb_max)
 
     // Phase 1: hardware-transpose `A[i..i+2*svl_s, k_blk..k_blk+k_left]` ONCE into `A_pack` (`X17`)
     // using `za0` (top) and `za1` (bot) before sweeping all `j_tiles`.
-    buf.emit(enc::cmp_imm(X6, 0), alloc);
+    buf.emit(enc::cmp_imm(X6, 0));
     let br_skip_pack_a = buf.pos();
-    buf.emit(enc::b_cond(Cond::Le, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Le, 0));
 
-    buf.emit(enc::movz(X8, 0, 0), alloc); // ks = 0
-    buf.emit(enc::mov(X9, X17), alloc); // a_pack_dst = a_pack_base
+    buf.emit(enc::movz(X8, 0, 0)); // ks = 0
+    buf.emit(enc::mov(X9, X17)); // a_pack_dst = a_pack_base
     let pack_a_chunk_loop = buf.pos();
 
-    buf.emit(whilelt_s(4, X8, X6), alloc); // p4 = active k lanes in chunk
-    buf.emit(enc::sub(X13, X6, X8), alloc); // k_left - ks
-    buf.emit(enc::cmp(X13, X26), alloc);
-    buf.emit(enc::csel(X11, X13, X26, Cond::Lt), alloc); // sub_k = min(k_left - ks, svl_s)
-    buf.emit(zero_za_s_tiles(0b0011), alloc); // clear za0.s, za1.s so partial m-tiles zero-pad cleanly
+    buf.emit(whilelt_s(4, X8, X6)); // p4 = active k lanes in chunk
+    buf.emit(enc::sub(X13, X6, X8)); // k_left - ks
+    buf.emit(enc::cmp(X13, X26));
+    buf.emit(enc::csel(X11, X13, X26, Cond::Lt)); // sub_k = min(k_left - ks, svl_s)
+    buf.emit(zero_za_s_tiles(0b0011)); // clear za0.s, za1.s so partial m-tiles zero-pad cleanly
 
     // Load top `top_rows` (`X1`) rows into `za0h.s` (2x unrolled).
-    buf.emit(enc::add(X10, X5, X8), alloc); // k_blk + ks
-    buf.emit(enc::add_lsl(X15, X4, X10, 2), alloc); // a_ptr = &A[i, k_blk + ks]
-    buf.emit(enc::movz(X12, 0, 0), alloc); // r = 0
-    buf.emit(enc::sub_imm(X13, X1, 1, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
+    buf.emit(enc::add(X10, X5, X8)); // k_blk + ks
+    buf.emit(enc::add_lsl(X15, X4, X10, 2)); // a_ptr = &A[i, k_blk + ks]
+    buf.emit(enc::movz(X12, 0, 0)); // r = 0
+    buf.emit(enc::sub_imm(X13, X1, 1, false));
+    buf.emit(enc::cmp(X12, X13));
     let br_pack_top_tail = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
 
     let pack_top_loop2 = buf.pos();
-    buf.emit(enc::add(X14, X15, X28), alloc);
-    buf.emit(ld1w_imm(0, 4, X15, 0), alloc);
-    buf.emit(ld1w_imm(1, 4, X14, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(0, 0, 0, 4, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(0, 0, 1, 4, 1), alloc);
-    buf.emit(enc::add(X15, X14, X28), alloc);
-    buf.emit(enc::add_imm(X12, X12, 2, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
-    buf.emit_b_cond_to(Cond::Lt, pack_top_loop2, alloc);
+    buf.emit(enc::add(X14, X15, X28));
+    buf.emit(ld1w_imm(0, 4, X15, 0));
+    buf.emit(ld1w_imm(1, 4, X14, 0));
+    buf.emit(mova_z_to_tile_h_s(0, 0, 0, 4, 0));
+    buf.emit(mova_z_to_tile_h_s(0, 0, 1, 4, 1));
+    buf.emit(enc::add(X15, X14, X28));
+    buf.emit(enc::add_imm(X12, X12, 2, false));
+    buf.emit(enc::cmp(X12, X13));
+    buf.emit_b_cond_to(Cond::Lt, pack_top_loop2);
 
     let pack_top_tail = buf.pos();
     buf.patch_b_cond(br_pack_top_tail, Cond::Ge, pack_top_tail);
-    buf.emit(enc::cmp(X12, X1), alloc);
+    buf.emit(enc::cmp(X12, X1));
     let br_pack_top_done = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
-    buf.emit(ld1w_imm(0, 4, X15, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(0, 0, 0, 4, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
+    buf.emit(ld1w_imm(0, 4, X15, 0));
+    buf.emit(mova_z_to_tile_h_s(0, 0, 0, 4, 0));
 
     let pack_top_done = buf.pos();
     buf.patch_b_cond(br_pack_top_done, Cond::Ge, pack_top_done);
@@ -1909,43 +1987,43 @@ fn build_sme2_gemm_f32(alloc: Alloc<'_>) -> SmeBuf {
     // Load bottom `bot_rows` (`X2`) rows into `za1h.s` (skip when `bot_rows == 0`;
     // otherwise `top_rows == svl_s` (even), so `X15` is already `&A[i + svl_s, k_blk + ks]`).
     let br_pack_no_bot = buf.pos();
-    buf.emit(enc::cbz(X2, 0), alloc);
+    buf.emit(enc::cbz(X2, 0));
 
-    buf.emit(enc::movz(X12, 0, 0), alloc);
-    buf.emit(enc::sub_imm(X13, X2, 1, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
+    buf.emit(enc::movz(X12, 0, 0));
+    buf.emit(enc::sub_imm(X13, X2, 1, false));
+    buf.emit(enc::cmp(X12, X13));
     let br_pack_bot_tail = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
 
     let pack_bot_loop2 = buf.pos();
-    buf.emit(enc::add(X14, X15, X28), alloc);
-    buf.emit(ld1w_imm(0, 4, X15, 0), alloc);
-    buf.emit(ld1w_imm(1, 4, X14, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(1, 0, 0, 4, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(1, 0, 1, 4, 1), alloc);
-    buf.emit(enc::add(X15, X14, X28), alloc);
-    buf.emit(enc::add_imm(X12, X12, 2, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
-    buf.emit_b_cond_to(Cond::Lt, pack_bot_loop2, alloc);
+    buf.emit(enc::add(X14, X15, X28));
+    buf.emit(ld1w_imm(0, 4, X15, 0));
+    buf.emit(ld1w_imm(1, 4, X14, 0));
+    buf.emit(mova_z_to_tile_h_s(1, 0, 0, 4, 0));
+    buf.emit(mova_z_to_tile_h_s(1, 0, 1, 4, 1));
+    buf.emit(enc::add(X15, X14, X28));
+    buf.emit(enc::add_imm(X12, X12, 2, false));
+    buf.emit(enc::cmp(X12, X13));
+    buf.emit_b_cond_to(Cond::Lt, pack_bot_loop2);
 
     let pack_bot_tail = buf.pos();
     buf.patch_b_cond(br_pack_bot_tail, Cond::Ge, pack_bot_tail);
-    buf.emit(enc::cmp(X12, X2), alloc);
+    buf.emit(enc::cmp(X12, X2));
     let br_pack_bot_done = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
-    buf.emit(ld1w_imm(0, 4, X15, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(1, 0, 0, 4, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
+    buf.emit(ld1w_imm(0, 4, X15, 0));
+    buf.emit(mova_z_to_tile_h_s(1, 0, 0, 4, 0));
 
     let pack_bot_done = buf.pos();
     buf.patch_cbz(br_pack_no_bot, X2, pack_bot_done);
     buf.patch_b_cond(br_pack_bot_done, Cond::Ge, pack_bot_done);
 
     // Drain `sub_k` (`X11`) vertical columns from `za0v.s` & `za1v.s` into `A_pack` (`X9`).
-    emit_drain_za01v_to_apack(&mut buf, alloc);
+    emit_drain_za01v_to_apack(&mut buf);
 
-    buf.emit(incw(X8), alloc); // ks += svl_s
-    buf.emit(enc::cmp(X8, X6), alloc);
-    buf.emit_b_cond_to(Cond::Lt, pack_a_chunk_loop, alloc);
+    buf.emit(incw(X8)); // ks += svl_s
+    buf.emit(enc::cmp(X8, X6));
+    buf.emit_b_cond_to(Cond::Lt, pack_a_chunk_loop);
 
     let pack_a_done = buf.pos();
     buf.patch_b_cond(br_skip_pack_a, Cond::Le, pack_a_done);
@@ -1953,138 +2031,138 @@ fn build_sme2_gemm_f32(alloc: Alloc<'_>) -> SmeBuf {
     // ------------------------------------------------------------------
     // Phase 2: `j` loop (`j = 0, 2*svl_s, ... < n`) across all 4 ZA tiles
     // ------------------------------------------------------------------
-    buf.emit(enc::movz(X8, 0, 0), alloc); // j = 0
+    buf.emit(enc::movz(X8, 0, 0)); // j = 0
     let j_loop = buf.pos();
 
-    buf.emit(whilelt_s(1, X8, X23), alloc); // p1 = left cols [j, j + svl_s)
-    buf.emit(enc::add(X13, X8, X26), alloc);
-    buf.emit(whilelt_s(2, X13, X23), alloc); // p2 = right cols [j + svl_s, j + 2*svl_s)
-    buf.emit(whilelt_pn_s_vlx2(9, X8, X23), alloc); // pn9 = 2-vector counter for B & C
+    buf.emit(whilelt_s(1, X8, X23)); // p1 = left cols [j, j + svl_s)
+    buf.emit(enc::add(X13, X8, X26));
+    buf.emit(whilelt_s(2, X13, X23)); // p2 = right cols [j + svl_s, j + 2*svl_s)
+    buf.emit(whilelt_pn_s_vlx2(9, X8, X23)); // pn9 = 2-vector counter for B & C
 
-    buf.emit(enc::add_lsl(X9, X3, X8, 2), alloc); // c_ij = &C[i, j]
+    buf.emit(enc::add_lsl(X9, X3, X8, 2)); // c_ij = &C[i, j]
 
     // Overwrite on `k_blk == 0 && (flags & 1) == 0`; otherwise accumulate into existing C.
     let br_load_c_kblk = buf.pos();
-    buf.emit(enc::cbnz(X5, 0), alloc);
+    buf.emit(enc::cbnz(X5, 0));
     let br_load_c_flag = buf.pos();
-    buf.emit(enc::tbnz(X25, 0, 0), alloc);
+    buf.emit(enc::tbnz(X25, 0, 0));
 
-    buf.emit(zero_za_all(), alloc); // 1-cycle zero of all 4 tiles za0..za3
+    buf.emit(zero_za_all()); // 1-cycle zero of all 4 tiles za0..za3
     let br_init_c_done = buf.pos();
-    buf.emit(enc::b(0), alloc);
+    buf.emit(enc::b(0));
 
     let load_c = buf.pos();
     buf.patch_cbnz(br_load_c_kblk, X5, load_c);
     buf.patch_tbnz(br_load_c_flag, X25, 0, load_c);
-    emit_load_c_2x2_s(&mut buf, alloc);
+    emit_load_c_2x2_s(&mut buf);
 
     let init_c_done = buf.pos();
     buf.patch_b(br_init_c_done, init_c_done);
 
     // Inner `kk` loop: 4x-unrolled, ZERO `mova`, 2x 4-reg LD1W (`A_pack`) + 4x 2-reg LD1W (`B`)
     // feeding 16 `FMOPA.S` instructions (4,096 f32 FMAs = 8,192 FLOPs per loop branch!).
-    buf.emit(enc::mul(X13, X5, X27), alloc); // k_blk * n_bytes
-    buf.emit(enc::add(X10, X21, X13), alloc);
-    buf.emit(enc::add_lsl(X10, X10, X8, 2), alloc); // b_ptr = &B[k_blk, j]
-    buf.emit(enc::mov(X11, X17), alloc); // a_pack_ptr = a_pack_base
-    buf.emit(enc::movz(X12, 0, 0), alloc); // kk = 0
+    buf.emit(enc::mul(X13, X5, X27)); // k_blk * n_bytes
+    buf.emit(enc::add(X10, X21, X13));
+    buf.emit(enc::add_lsl(X10, X10, X8, 2)); // b_ptr = &B[k_blk, j]
+    buf.emit(enc::mov(X11, X17)); // a_pack_ptr = a_pack_base
+    buf.emit(enc::movz(X12, 0, 0)); // kk = 0
 
-    buf.emit(enc::sub_imm(X14, X6, 3, false), alloc); // k_left - 3
-    buf.emit(enc::cmp(X12, X14), alloc);
+    buf.emit(enc::sub_imm(X14, X6, 3, false)); // k_left - 3
+    buf.emit(enc::cmp(X12, X14));
     let br_kk4_tail = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
 
     let kk_loop4 = buf.pos();
-    buf.emit(enc::add(X13, X10, X27), alloc); // b_ptr + 1*n_bytes
-    buf.emit(enc::add(X15, X13, X27), alloc); // b_ptr + 2*n_bytes
-    buf.emit(enc::add(X16, X15, X27), alloc); // b_ptr + 3*n_bytes
+    buf.emit(enc::add(X13, X10, X27)); // b_ptr + 1*n_bytes
+    buf.emit(enc::add(X15, X13, X27)); // b_ptr + 2*n_bytes
+    buf.emit(enc::add(X16, X15, X27)); // b_ptr + 3*n_bytes
 
-    buf.emit(ld1w_x4_imm(0, 8, X11, 0), alloc); // z0..z3 = A_pack[kk+0..kk+1] (256B)
-    buf.emit(ld1w_x2_imm(8, 9, X10, 0), alloc); // z8, z9 = B[kk+0] (128B)
-    buf.emit(ld1w_x2_imm(10, 9, X13, 0), alloc); // z10, z11 = B[kk+1] (128B)
-    buf.emit(ld1w_x4_imm(4, 8, X11, 1), alloc); // z4..z7 = A_pack[kk+2..kk+3] (256B)
-    buf.emit(ld1w_x2_imm(12, 9, X15, 0), alloc); // z12, z13 = B[kk+2] (128B)
+    buf.emit(ld1w_x4_imm(0, 8, X11, 0)); // z0..z3 = A_pack[kk+0..kk+1] (256B)
+    buf.emit(ld1w_x2_imm(8, 9, X10, 0)); // z8, z9 = B[kk+0] (128B)
+    buf.emit(ld1w_x2_imm(10, 9, X13, 0)); // z10, z11 = B[kk+1] (128B)
+    buf.emit(ld1w_x4_imm(4, 8, X11, 1)); // z4..z7 = A_pack[kk+2..kk+3] (256B)
+    buf.emit(ld1w_x2_imm(12, 9, X15, 0)); // z12, z13 = B[kk+2] (128B)
 
     // Wave 0 (4 FMOPAs = 1,024 FMAs)
-    buf.emit(fmopa_s(0, 0, 1, 0, 8), alloc);
-    buf.emit(fmopa_s(1, 0, 2, 0, 9), alloc);
-    buf.emit(fmopa_s(2, 3, 1, 1, 8), alloc);
-    buf.emit(fmopa_s(3, 3, 2, 1, 9), alloc);
+    buf.emit(fmopa_s(0, 0, 1, 0, 8));
+    buf.emit(fmopa_s(1, 0, 2, 0, 9));
+    buf.emit(fmopa_s(2, 3, 1, 1, 8));
+    buf.emit(fmopa_s(3, 3, 2, 1, 9));
 
-    buf.emit(ld1w_x2_imm(14, 9, X16, 0), alloc); // z14, z15 = B[kk+3] (128B)
+    buf.emit(ld1w_x2_imm(14, 9, X16, 0)); // z14, z15 = B[kk+3] (128B)
 
     // Wave 1 (4 FMOPAs = 1,024 FMAs)
-    buf.emit(fmopa_s(0, 0, 1, 2, 10), alloc);
-    buf.emit(fmopa_s(1, 0, 2, 2, 11), alloc);
-    buf.emit(fmopa_s(2, 3, 1, 3, 10), alloc);
-    buf.emit(fmopa_s(3, 3, 2, 3, 11), alloc);
+    buf.emit(fmopa_s(0, 0, 1, 2, 10));
+    buf.emit(fmopa_s(1, 0, 2, 2, 11));
+    buf.emit(fmopa_s(2, 3, 1, 3, 10));
+    buf.emit(fmopa_s(3, 3, 2, 3, 11));
 
     // Wave 2 (4 FMOPAs = 1,024 FMAs)
-    buf.emit(fmopa_s(0, 0, 1, 4, 12), alloc);
-    buf.emit(fmopa_s(1, 0, 2, 4, 13), alloc);
-    buf.emit(fmopa_s(2, 3, 1, 5, 12), alloc);
-    buf.emit(fmopa_s(3, 3, 2, 5, 13), alloc);
+    buf.emit(fmopa_s(0, 0, 1, 4, 12));
+    buf.emit(fmopa_s(1, 0, 2, 4, 13));
+    buf.emit(fmopa_s(2, 3, 1, 5, 12));
+    buf.emit(fmopa_s(3, 3, 2, 5, 13));
 
     // Wave 3 (4 FMOPAs = 1,024 FMAs)
-    buf.emit(fmopa_s(0, 0, 1, 6, 14), alloc);
-    buf.emit(fmopa_s(1, 0, 2, 6, 15), alloc);
-    buf.emit(fmopa_s(2, 3, 1, 7, 14), alloc);
-    buf.emit(fmopa_s(3, 3, 2, 7, 15), alloc);
+    buf.emit(fmopa_s(0, 0, 1, 6, 14));
+    buf.emit(fmopa_s(1, 0, 2, 6, 15));
+    buf.emit(fmopa_s(2, 3, 1, 7, 14));
+    buf.emit(fmopa_s(3, 3, 2, 7, 15));
 
-    buf.emit(addvl(X11, X11, 8), alloc); // a_pack_ptr += 4 * 2 * SVL_bytes
-    buf.emit(enc::add(X10, X16, X27), alloc); // b_ptr += 4 * n_bytes
-    buf.emit(enc::add_imm(X12, X12, 4, false), alloc); // kk += 4
-    buf.emit(enc::cmp(X12, X14), alloc);
-    buf.emit_b_cond_to(Cond::Lt, kk_loop4, alloc);
+    buf.emit(addvl(X11, X11, 8)); // a_pack_ptr += 4 * 2 * SVL_bytes
+    buf.emit(enc::add(X10, X16, X27)); // b_ptr += 4 * n_bytes
+    buf.emit(enc::add_imm(X12, X12, 4, false)); // kk += 4
+    buf.emit(enc::cmp(X12, X14));
+    buf.emit_b_cond_to(Cond::Lt, kk_loop4);
 
     let kk4_tail = buf.pos();
     buf.patch_b_cond(br_kk4_tail, Cond::Ge, kk4_tail);
-    buf.emit(enc::cmp(X12, X6), alloc);
+    buf.emit(enc::cmp(X12, X6));
     let br_kk_done = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
 
     let kk_loop1 = buf.pos();
-    buf.emit(ld1w_x2_imm(0, 8, X11, 0), alloc);
-    buf.emit(ld1w_x2_imm(8, 9, X10, 0), alloc);
-    buf.emit(fmopa_s(0, 0, 1, 0, 8), alloc);
-    buf.emit(fmopa_s(1, 0, 2, 0, 9), alloc);
-    buf.emit(fmopa_s(2, 3, 1, 1, 8), alloc);
-    buf.emit(fmopa_s(3, 3, 2, 1, 9), alloc);
-    buf.emit(addvl(X11, X11, 2), alloc);
-    buf.emit(enc::add(X10, X10, X27), alloc);
-    buf.emit(enc::add_imm(X12, X12, 1, false), alloc);
-    buf.emit(enc::cmp(X12, X6), alloc);
-    buf.emit_b_cond_to(Cond::Lt, kk_loop1, alloc);
+    buf.emit(ld1w_x2_imm(0, 8, X11, 0));
+    buf.emit(ld1w_x2_imm(8, 9, X10, 0));
+    buf.emit(fmopa_s(0, 0, 1, 0, 8));
+    buf.emit(fmopa_s(1, 0, 2, 0, 9));
+    buf.emit(fmopa_s(2, 3, 1, 1, 8));
+    buf.emit(fmopa_s(3, 3, 2, 1, 9));
+    buf.emit(addvl(X11, X11, 2));
+    buf.emit(enc::add(X10, X10, X27));
+    buf.emit(enc::add_imm(X12, X12, 1, false));
+    buf.emit(enc::cmp(X12, X6));
+    buf.emit_b_cond_to(Cond::Lt, kk_loop1);
 
     let kk_done = buf.pos();
     buf.patch_b_cond(br_kk_done, Cond::Ge, kk_done);
 
     // Store `za0..za3` back to `C[i.., j..]`.
-    emit_store_c_2x2_s(&mut buf, alloc);
+    emit_store_c_2x2_s(&mut buf);
 
-    buf.emit(incw_mul(X8, 2), alloc); // j += 2 * svl_s
-    buf.emit(enc::cmp(X8, X23), alloc);
-    buf.emit_b_cond_to(Cond::Lt, j_loop, alloc);
+    buf.emit(incw_mul(X8, 2)); // j += 2 * svl_s
+    buf.emit(enc::cmp(X8, X23));
+    buf.emit_b_cond_to(Cond::Lt, j_loop);
 
-    buf.emit(enc::add(X5, X5, X7), alloc); // k_blk += kb_max
-    buf.emit(enc::cmp(X5, X24), alloc);
-    buf.emit_b_cond_to(Cond::Lt, k_block_loop, alloc);
+    buf.emit(enc::add(X5, X5, X7)); // k_blk += kb_max
+    buf.emit(enc::cmp(X5, X24));
+    buf.emit_b_cond_to(Cond::Lt, k_block_loop);
 
-    buf.emit(incw_mul(X0, 2), alloc); // i += 2 * svl_s
-    buf.emit(enc::cmp(X0, X22), alloc);
-    buf.emit_b_cond_to(Cond::Lt, i_loop, alloc);
+    buf.emit(incw_mul(X0, 2)); // i += 2 * svl_s
+    buf.emit(enc::cmp(X0, X22));
+    buf.emit_b_cond_to(Cond::Lt, i_loop);
 
-    emit_gemm_epilogue(&mut buf, true, alloc);
+    emit_gemm_epilogue(&mut buf, true);
 
-    LinearGuard::dismiss(buf)
+    buf
 }
 
 /// Emits the standalone SVL-agnostic AArch64 SME2 `f32` `FMOPA` GEMM micro-kernel as little-endian machine code bytes.
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut f32, a: *const f32, b: *const f32, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_f32(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u8> {
-    build_sme2_gemm_f32(alloc).into_bytes(alloc)
+pub fn emit_sme2_gemm_f32() -> Vec<u8> {
+    build_sme2_gemm_f32().into_bytes()
 }
 
 /// Emits the standalone SVL-agnostic AArch64 SME2 `f64` `FMOPA` GEMM micro-kernel as instruction words
@@ -2092,198 +2170,198 @@ pub fn emit_sme2_gemm_f32(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u8> {
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut f64, a: *const f64, b: *const f64, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_f64_words(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u32> {
-    build_sme2_gemm_f64(alloc).into_words(alloc)
+pub fn emit_sme2_gemm_f64_words() -> Vec<u32> {
+    build_sme2_gemm_f64().into_words()
 }
 
-fn build_sme2_gemm_f64(alloc: Alloc<'_>) -> SmeBuf {
+fn build_sme2_gemm_f64() -> SmeBuf {
     let tiles: u32 = 4;
     let k_pred: u32 = 5;
-    let mut buf = LinearGuard::new(SmeBuf::new(192, alloc), |buf| buf.free(alloc));
+    let mut buf = SmeBuf::new(192);
 
-    emit_gemm_prologue(&mut buf, alloc);
+    emit_gemm_prologue(&mut buf);
 
     // Query SVL_d and precompute row byte strides.
-    buf.emit(cntd(X26), alloc); // svl_d
-    buf.emit(enc::lsl_imm(X27, X23, 3), alloc); // n_bytes = n * 8
-    buf.emit(enc::lsl_imm(X28, X24, 3), alloc); // k_bytes = k * 8
+    buf.emit(cntd(X26)); // svl_d
+    buf.emit(enc::lsl_imm(X27, X23, 3)); // n_bytes = n * 8
+    buf.emit(enc::lsl_imm(X28, X24, 3)); // k_bytes = k * 8
 
     // Outer `i` loop: `i = 0, svl_d, 2*svl_d, ... < m`
-    buf.emit(enc::movz(X0, 0, 0), alloc); // i = 0
+    buf.emit(enc::movz(X0, 0, 0)); // i = 0
     let i_loop = buf.pos();
 
-    buf.emit(whilelt_d(0, X0, X22), alloc); // p0 = rows [i, i + svl_d)
-    buf.emit(enc::sub(X13, X22, X0), alloc); // m - i
-    buf.emit(enc::cmp(X13, X26), alloc);
-    buf.emit(enc::csel(X1, X13, X26, Cond::Lt), alloc); // rows_left = min(m - i, svl_d)
-    buf.emit(enc::mul(X13, X0, X28), alloc); // i * k_bytes
-    buf.emit(enc::add(X2, X20, X13), alloc); // a_i_row = &A[i, 0]
-    buf.emit(enc::mul(X13, X0, X27), alloc); // i * n_bytes
-    buf.emit(enc::add(X3, X19, X13), alloc); // c_i_row = &C[i, 0]
+    buf.emit(whilelt_d(0, X0, X22)); // p0 = rows [i, i + svl_d)
+    buf.emit(enc::sub(X13, X22, X0)); // m - i
+    buf.emit(enc::cmp(X13, X26));
+    buf.emit(enc::csel(X1, X13, X26, Cond::Lt)); // rows_left = min(m - i, svl_d)
+    buf.emit(enc::mul(X13, X0, X28)); // i * k_bytes
+    buf.emit(enc::add(X2, X20, X13)); // a_i_row = &A[i, 0]
+    buf.emit(enc::mul(X13, X0, X27)); // i * n_bytes
+    buf.emit(enc::add(X3, X19, X13)); // c_i_row = &C[i, 0]
 
     // Middle `j` loop: `j = 0, 4*svl_d, ... < n`
-    buf.emit(enc::movz(X4, 0, 0), alloc); // j = 0
+    buf.emit(enc::movz(X4, 0, 0)); // j = 0
     let j_loop = buf.pos();
 
-    buf.emit(whilelt_d(1, X4, X23), alloc);
-    buf.emit(enc::add(X13, X4, X26), alloc);
-    buf.emit(whilelt_d(2, X13, X23), alloc);
-    buf.emit(enc::add(X13, X13, X26), alloc);
-    buf.emit(whilelt_d(3, X13, X23), alloc);
-    buf.emit(enc::add(X13, X13, X26), alloc);
-    buf.emit(whilelt_d(4, X13, X23), alloc);
+    buf.emit(whilelt_d(1, X4, X23));
+    buf.emit(enc::add(X13, X4, X26));
+    buf.emit(whilelt_d(2, X13, X23));
+    buf.emit(enc::add(X13, X13, X26));
+    buf.emit(whilelt_d(3, X13, X23));
+    buf.emit(enc::add(X13, X13, X26));
+    buf.emit(whilelt_d(4, X13, X23));
 
-    buf.emit(enc::add_lsl(X5, X3, X4, 3), alloc); // c_ij = &C[i, j]
-    buf.emit(enc::add_lsl(X6, X21, X4, 3), alloc); // b_0j = &B[0, j]
+    buf.emit(enc::add_lsl(X5, X3, X4, 3)); // c_ij = &C[i, j]
+    buf.emit(enc::add_lsl(X6, X21, X4, 3)); // b_0j = &B[0, j]
 
     // Initialize accumulator tiles: overwrite -> `zero {za1.d..za4.d}`, accum -> load C.
     let br_zero_c = buf.pos();
-    buf.emit(enc::tbz(X25, 0, 0), alloc);
+    buf.emit(enc::tbz(X25, 0, 0));
 
-    buf.emit(enc::mov(X11, X5), alloc);
-    buf.emit(enc::movz(X12, 0, 0), alloc);
+    buf.emit(enc::mov(X11, X5));
+    buf.emit(enc::movz(X12, 0, 0));
     let load_c_loop = buf.pos();
     for t in 1..=tiles {
         let vl_off = (t - 1).cast_signed();
-        buf.emit(ld1d_imm(t, t, X11, vl_off), alloc);
+        buf.emit(ld1d_imm(t, t, X11, vl_off));
     }
     for t in 1..=tiles {
-        buf.emit(mova_z_to_tile_h_d(t, 0, 0, t, t), alloc);
+        buf.emit(mova_z_to_tile_h_d(t, 0, 0, t, t));
     }
-    buf.emit(enc::add(X11, X11, X27), alloc);
-    buf.emit(enc::add_imm(X12, X12, 1, false), alloc);
-    buf.emit(enc::cmp(X12, X1), alloc);
-    buf.emit_b_cond_to(Cond::Lo, load_c_loop, alloc);
+    buf.emit(enc::add(X11, X11, X27));
+    buf.emit(enc::add_imm(X12, X12, 1, false));
+    buf.emit(enc::cmp(X12, X1));
+    buf.emit_b_cond_to(Cond::Lo, load_c_loop);
 
     let br_init_done = buf.pos();
-    buf.emit(enc::b(0), alloc);
+    buf.emit(enc::b(0));
 
     let init_zero = buf.pos();
     buf.patch_tbz(br_zero_c, X25, 0, init_zero);
-    buf.emit(zero_za_d_tiles(0b0001_1110), alloc);
+    buf.emit(zero_za_d_tiles(0b0001_1110));
 
     let init_done = buf.pos();
     buf.patch_b(br_init_done, init_done);
 
     // `k_block` loop: `k_idx = 0, svl_d, 2*svl_d, ... < k`
-    buf.emit(enc::movz(X7, 0, 0), alloc);
-    buf.emit(enc::cmp(X7, X24), alloc);
+    buf.emit(enc::movz(X7, 0, 0));
+    buf.emit(enc::cmp(X7, X24));
     let br_skip_k = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
 
     let k_loop = buf.pos();
-    buf.emit(whilelt_d(k_pred, X7, X24), alloc);
-    buf.emit(enc::sub(X13, X24, X7), alloc);
-    buf.emit(enc::cmp(X13, X26), alloc);
-    buf.emit(enc::csel(X8, X13, X26, Cond::Lt), alloc);
+    buf.emit(whilelt_d(k_pred, X7, X24));
+    buf.emit(enc::sub(X13, X24, X7));
+    buf.emit(enc::cmp(X13, X26));
+    buf.emit(enc::csel(X8, X13, X26, Cond::Lt));
 
     // Phase 1: load `rows_left` rows of A horizontally into `za0.d` (2x unrolled).
-    buf.emit(enc::add_lsl(X9, X2, X7, 3), alloc);
-    buf.emit(enc::movz(X12, 0, 0), alloc);
-    buf.emit(enc::sub_imm(X13, X1, 1, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
+    buf.emit(enc::add_lsl(X9, X2, X7, 3));
+    buf.emit(enc::movz(X12, 0, 0));
+    buf.emit(enc::sub_imm(X13, X1, 1, false));
+    buf.emit(enc::cmp(X12, X13));
     let br_a_tail = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
     let load_a_loop2 = buf.pos();
-    buf.emit(enc::add(X14, X9, X28), alloc);
-    buf.emit(ld1d_imm(0, k_pred, X9, 0), alloc);
-    buf.emit(ld1d_imm(1, k_pred, X14, 0), alloc);
-    buf.emit(mova_z_to_tile_h_d(0, 0, 0, k_pred, 0), alloc);
-    buf.emit(mova_z_to_tile_h_d(0, 0, 1, k_pred, 1), alloc);
-    buf.emit(enc::add(X9, X14, X28), alloc);
-    buf.emit(enc::add_imm(X12, X12, 2, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
-    buf.emit_b_cond_to(Cond::Lt, load_a_loop2, alloc);
+    buf.emit(enc::add(X14, X9, X28));
+    buf.emit(ld1d_imm(0, k_pred, X9, 0));
+    buf.emit(ld1d_imm(1, k_pred, X14, 0));
+    buf.emit(mova_z_to_tile_h_d(0, 0, 0, k_pred, 0));
+    buf.emit(mova_z_to_tile_h_d(0, 0, 1, k_pred, 1));
+    buf.emit(enc::add(X9, X14, X28));
+    buf.emit(enc::add_imm(X12, X12, 2, false));
+    buf.emit(enc::cmp(X12, X13));
+    buf.emit_b_cond_to(Cond::Lt, load_a_loop2);
     let a_tail = buf.pos();
     buf.patch_b_cond(br_a_tail, Cond::Ge, a_tail);
-    buf.emit(enc::cmp(X12, X1), alloc);
+    buf.emit(enc::cmp(X12, X1));
     let br_a_done = buf.pos();
-    buf.emit(enc::b_cond(Cond::Hs, 0), alloc);
-    buf.emit(ld1d_imm(0, k_pred, X9, 0), alloc);
-    buf.emit(mova_z_to_tile_h_d(0, 0, 0, k_pred, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Hs, 0));
+    buf.emit(ld1d_imm(0, k_pred, X9, 0));
+    buf.emit(mova_z_to_tile_h_d(0, 0, 0, k_pred, 0));
     let a_done = buf.pos();
     buf.patch_b_cond(br_a_done, Cond::Hs, a_done);
 
     // Phase 2: 2x-unrolled (8 FMOPA.D/iter) vertical `za0v.d` + `B` rows into `za1.d..=za4.d`.
-    buf.emit(enc::mul(X13, X7, X27), alloc);
-    buf.emit(enc::add(X10, X6, X13), alloc);
-    buf.emit(enc::movz(X12, 0, 0), alloc);
-    buf.emit(enc::sub_imm(X14, X8, 1, false), alloc);
-    buf.emit(enc::cmp(X12, X14), alloc);
+    buf.emit(enc::mul(X13, X7, X27));
+    buf.emit(enc::add(X10, X6, X13));
+    buf.emit(enc::movz(X12, 0, 0));
+    buf.emit(enc::sub_imm(X14, X8, 1, false));
+    buf.emit(enc::cmp(X12, X14));
     let br_kk_tail = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
     let kk_loop2 = buf.pos();
-    buf.emit(enc::add(X13, X10, X27), alloc);
-    buf.emit(mova_tile_to_z_v_d(0, 0, 0, 0, 0), alloc);
+    buf.emit(enc::add(X13, X10, X27));
+    buf.emit(mova_tile_to_z_v_d(0, 0, 0, 0, 0));
     for t in 1..=tiles {
         let vl_off = (t - 1).cast_signed();
-        buf.emit(ld1d_imm(t, t, X10, vl_off), alloc);
+        buf.emit(ld1d_imm(t, t, X10, vl_off));
     }
-    buf.emit(mova_tile_to_z_v_d(8, 0, 0, 0, 1), alloc);
+    buf.emit(mova_tile_to_z_v_d(8, 0, 0, 0, 1));
     for t in 1..=tiles {
         let vl_off = (t - 1).cast_signed();
-        buf.emit(ld1d_imm(8 + t, t, X13, vl_off), alloc);
+        buf.emit(ld1d_imm(8 + t, t, X13, vl_off));
     }
     for t in 1..=tiles {
-        buf.emit(fmopa_d(t, 0, t, 0, t), alloc);
+        buf.emit(fmopa_d(t, 0, t, 0, t));
     }
     for t in 1..=tiles {
-        buf.emit(fmopa_d(t, 0, t, 8, 8 + t), alloc);
+        buf.emit(fmopa_d(t, 0, t, 8, 8 + t));
     }
-    buf.emit(enc::add(X10, X13, X27), alloc);
-    buf.emit(enc::add_imm(X12, X12, 2, false), alloc);
-    buf.emit(enc::cmp(X12, X14), alloc);
-    buf.emit_b_cond_to(Cond::Lt, kk_loop2, alloc);
+    buf.emit(enc::add(X10, X13, X27));
+    buf.emit(enc::add_imm(X12, X12, 2, false));
+    buf.emit(enc::cmp(X12, X14));
+    buf.emit_b_cond_to(Cond::Lt, kk_loop2);
     let kk_tail = buf.pos();
     buf.patch_b_cond(br_kk_tail, Cond::Ge, kk_tail);
-    buf.emit(enc::cmp(X12, X8), alloc);
+    buf.emit(enc::cmp(X12, X8));
     let br_kk_done = buf.pos();
-    buf.emit(enc::b_cond(Cond::Hs, 0), alloc);
-    buf.emit(mova_tile_to_z_v_d(0, 0, 0, 0, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Hs, 0));
+    buf.emit(mova_tile_to_z_v_d(0, 0, 0, 0, 0));
     for t in 1..=tiles {
         let vl_off = (t - 1).cast_signed();
-        buf.emit(ld1d_imm(t, t, X10, vl_off), alloc);
+        buf.emit(ld1d_imm(t, t, X10, vl_off));
     }
     for t in 1..=tiles {
-        buf.emit(fmopa_d(t, 0, t, 0, t), alloc);
+        buf.emit(fmopa_d(t, 0, t, 0, t));
     }
     let kk_done = buf.pos();
     buf.patch_b_cond(br_kk_done, Cond::Hs, kk_done);
 
-    buf.emit(incd(X7), alloc);
-    buf.emit(enc::cmp(X7, X24), alloc);
-    buf.emit_b_cond_to(Cond::Lt, k_loop, alloc);
+    buf.emit(incd(X7));
+    buf.emit(enc::cmp(X7, X24));
+    buf.emit_b_cond_to(Cond::Lt, k_loop);
 
     // Store `rows_left` rows of `za1.d..=za4.d` back to `C[i.., j..]`.
     let store_c = buf.pos();
     buf.patch_b_cond(br_skip_k, Cond::Ge, store_c);
 
-    buf.emit(enc::mov(X11, X5), alloc);
-    buf.emit(enc::movz(X12, 0, 0), alloc);
+    buf.emit(enc::mov(X11, X5));
+    buf.emit(enc::movz(X12, 0, 0));
     let store_c_loop = buf.pos();
     for t in 1..=tiles {
-        buf.emit(mova_tile_to_z_h_d(t, t, t, 0, 0), alloc);
+        buf.emit(mova_tile_to_z_h_d(t, t, t, 0, 0));
     }
     for t in 1..=tiles {
         let vl_off = (t - 1).cast_signed();
-        buf.emit(st1d_imm(t, t, X11, vl_off), alloc);
+        buf.emit(st1d_imm(t, t, X11, vl_off));
     }
-    buf.emit(enc::add(X11, X11, X27), alloc);
-    buf.emit(enc::add_imm(X12, X12, 1, false), alloc);
-    buf.emit(enc::cmp(X12, X1), alloc);
-    buf.emit_b_cond_to(Cond::Lo, store_c_loop, alloc);
+    buf.emit(enc::add(X11, X11, X27));
+    buf.emit(enc::add_imm(X12, X12, 1, false));
+    buf.emit(enc::cmp(X12, X1));
+    buf.emit_b_cond_to(Cond::Lo, store_c_loop);
 
-    buf.emit(incd_mul(X4, tiles), alloc);
-    buf.emit(enc::cmp(X4, X23), alloc);
-    buf.emit_b_cond_to(Cond::Lt, j_loop, alloc);
+    buf.emit(incd_mul(X4, tiles));
+    buf.emit(enc::cmp(X4, X23));
+    buf.emit_b_cond_to(Cond::Lt, j_loop);
 
-    buf.emit(incd(X0), alloc);
-    buf.emit(enc::cmp(X0, X22), alloc);
-    buf.emit_b_cond_to(Cond::Lt, i_loop, alloc);
+    buf.emit(incd(X0));
+    buf.emit(enc::cmp(X0, X22));
+    buf.emit_b_cond_to(Cond::Lt, i_loop);
 
-    emit_gemm_epilogue(&mut buf, false, alloc);
+    emit_gemm_epilogue(&mut buf, false);
 
-    LinearGuard::dismiss(buf)
+    buf
 }
 
 /// Emits the standalone SVL-agnostic AArch64 SME2 `f64` `FMOPA` GEMM micro-kernel as little-endian machine code bytes
@@ -2291,178 +2369,174 @@ fn build_sme2_gemm_f64(alloc: Alloc<'_>) -> SmeBuf {
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut f64, a: *const f64, b: *const f64, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_f64(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u8> {
-    build_sme2_gemm_f64(alloc).into_bytes(alloc)
+pub fn emit_sme2_gemm_f64() -> Vec<u8> {
+    build_sme2_gemm_f64().into_bytes()
 }
 
 #[inline]
 const fn int8_mopa_s(signed: bool, zada: u32, pn: u32, pm: u32, zn: u32, zm: u32) -> u32 {
-    if signed {
-        smopa_s(zada, pn, pm, zn, zm)
-    } else {
-        umopa_s(zada, pn, pm, zn, zm)
-    }
+    if signed { smopa_s(zada, pn, pm, zn, zm) } else { umopa_s(zada, pn, pm, zn, zm) }
 }
 
 /// Emits the standalone SVL-agnostic 4-tile `2×2` AArch64 SME2 INT8 (`SMOPA`/`UMOPA`) GEMM
 /// micro-kernel as instruction words (`za0.s..=za3.s` = `2*SVL_s × 2*SVL_s` `i32`/`u32` accumulators).
-fn build_sme2_gemm_int8(signed: bool, alloc: Alloc<'_>) -> SmeBuf {
-    let mut buf = LinearGuard::new(SmeBuf::new(384, alloc), |buf| buf.free(alloc));
+fn build_sme2_gemm_int8(signed: bool) -> SmeBuf {
+    let mut buf = SmeBuf::new(384);
 
-    emit_gemm_prologue(&mut buf, alloc);
+    emit_gemm_prologue(&mut buf);
 
     // Query SVL_s and precompute strides & constant predicates.
     // Note: X23 = n (also B row byte stride), X24 = k (also A row byte stride).
-    buf.emit(cntw(X26), alloc); // svl_s
-    buf.emit(enc::lsl_imm(X27, X23, 2), alloc); // c_row_bytes = n * 4 (also n*4 for whilelt.b)
-    buf.emit(enc::lsl_imm(X28, X22, 2), alloc); // m_bytes = m * 4 (for whilelt.b)
-    buf.emit(ptrue_s(5), alloc); // p5 = all-true 32-bit predicate
-    buf.emit(ptrue_pn_s(8), alloc); // pn8 = all-true 32-bit predicate-as-counter
+    buf.emit(cntw(X26)); // svl_s
+    buf.emit(enc::lsl_imm(X27, X23, 2)); // c_row_bytes = n * 4 (also n*4 for whilelt.b)
+    buf.emit(enc::lsl_imm(X28, X22, 2)); // m_bytes = m * 4 (for whilelt.b)
+    buf.emit(ptrue_s(5)); // p5 = all-true 32-bit predicate
+    buf.emit(ptrue_pn_s(8)); // pn8 = all-true 32-bit predicate-as-counter
 
     // Compute kb_max_bytes = kb_max_groups * 4 (<= 1024 B on 512b SVL -> <= 32 KiB A_pack) in X7.
-    emit_compute_kb_max_groups(&mut buf, X7, alloc);
-    buf.emit(enc::lsl_imm(X7, X7, 2), alloc); // kb_max_bytes = kb_max_groups * 4
+    emit_compute_kb_max_groups(&mut buf, X7);
+    buf.emit(enc::lsl_imm(X7, X7, 2)); // kb_max_bytes = kb_max_groups * 4
 
     // Allocate A_pack on stack: ceil(min(max(k, 0), kb_max_bytes) / 4) * 2 * svl_bytes + 128.
-    buf.emit(enc::cmp(X24, X7), alloc);
-    buf.emit(enc::csel(X15, X24, X7, Cond::Lt), alloc); // kb_alloc_bytes
-    buf.emit(enc::add_imm(X15, X15, 3, false), alloc);
-    buf.emit(enc::lsr_imm(X15, X15, 2), alloc); // kb_alloc_groups = ceil(kb_alloc_bytes / 4)
-    buf.emit(enc::mul(X13, X15, X26), alloc); // kb_alloc_groups * svl_s
-    buf.emit(enc::lsl_imm(X13, X13, 3), alloc); // kb_alloc_groups * 2 * svl_bytes
-    buf.emit(enc::add_imm(X13, X13, 128, false), alloc); // + 128B alignment slack
-    emit_stack_probe_align_128(&mut buf, alloc);
+    buf.emit(enc::cmp(X24, X7));
+    buf.emit(enc::csel(X15, X24, X7, Cond::Lt)); // kb_alloc_bytes
+    buf.emit(enc::add_imm(X15, X15, 3, false));
+    buf.emit(enc::lsr_imm(X15, X15, 2)); // kb_alloc_groups = ceil(kb_alloc_bytes / 4)
+    buf.emit(enc::mul(X13, X15, X26)); // kb_alloc_groups * svl_s
+    buf.emit(enc::lsl_imm(X13, X13, 3)); // kb_alloc_groups * 2 * svl_bytes
+    buf.emit(enc::add_imm(X13, X13, 128, false)); // + 128B alignment slack
+    emit_stack_probe_align_128(&mut buf);
 
     // ------------------------------------------------------------------
     // Outer `i` loop: `i = 0, 2*svl_s, ... < m`
     // ------------------------------------------------------------------
-    buf.emit(enc::movz(X0, 0, 0), alloc); // i = 0
+    buf.emit(enc::movz(X0, 0, 0)); // i = 0
     let i_loop = buf.pos();
 
     // Byte predicates for 4-way SMOPA/UMOPA (4 predicate bits per active row!).
-    buf.emit(enc::lsl_imm(X13, X0, 2), alloc); // i * 4
-    buf.emit(whilelt_b(0, X13, X28), alloc); // p0 = top rows [i, i + svl_s)
-    buf.emit(enc::sub(X13, X22, X0), alloc);
-    buf.emit(enc::cmp(X13, X26), alloc);
-    buf.emit(enc::csel(X1, X13, X26, Cond::Lt), alloc); // top_rows = min(m - i, svl_s)
+    buf.emit(enc::lsl_imm(X13, X0, 2)); // i * 4
+    buf.emit(whilelt_b(0, X13, X28)); // p0 = top rows [i, i + svl_s)
+    buf.emit(enc::sub(X13, X22, X0));
+    buf.emit(enc::cmp(X13, X26));
+    buf.emit(enc::csel(X1, X13, X26, Cond::Lt)); // top_rows = min(m - i, svl_s)
 
-    buf.emit(enc::add(X14, X0, X26), alloc); // i + svl_s
-    buf.emit(enc::lsl_imm(X15, X14, 2), alloc); // (i + svl_s) * 4
-    buf.emit(whilelt_b(3, X15, X28), alloc); // p3 = bot rows [i + svl_s, i + 2*svl_s)
-    buf.emit(enc::sub(X13, X22, X14), alloc);
-    buf.emit(enc::movz(X15, 0, 0), alloc);
-    buf.emit(enc::cmp_imm(X13, 0), alloc);
-    buf.emit(enc::csel(X13, X13, X15, Cond::Gt), alloc);
-    buf.emit(enc::cmp(X13, X26), alloc);
-    buf.emit(enc::csel(X2, X13, X26, Cond::Lt), alloc); // bot_rows = clamp(m - i - svl_s, 0, svl_s)
+    buf.emit(enc::add(X14, X0, X26)); // i + svl_s
+    buf.emit(enc::lsl_imm(X15, X14, 2)); // (i + svl_s) * 4
+    buf.emit(whilelt_b(3, X15, X28)); // p3 = bot rows [i + svl_s, i + 2*svl_s)
+    buf.emit(enc::sub(X13, X22, X14));
+    buf.emit(enc::movz(X15, 0, 0));
+    buf.emit(enc::cmp_imm(X13, 0));
+    buf.emit(enc::csel(X13, X13, X15, Cond::Gt));
+    buf.emit(enc::cmp(X13, X26));
+    buf.emit(enc::csel(X2, X13, X26, Cond::Lt)); // bot_rows = clamp(m - i - svl_s, 0, svl_s)
 
-    buf.emit(enc::mul(X13, X0, X27), alloc);
-    buf.emit(enc::add(X3, X19, X13), alloc); // c_i_row = &C[i, 0]
-    buf.emit(enc::mul(X13, X0, X24), alloc);
-    buf.emit(enc::add(X4, X20, X13), alloc); // a_i_row = &A[i, 0]
+    buf.emit(enc::mul(X13, X0, X27));
+    buf.emit(enc::add(X3, X19, X13)); // c_i_row = &C[i, 0]
+    buf.emit(enc::mul(X13, X0, X24));
+    buf.emit(enc::add(X4, X20, X13)); // a_i_row = &A[i, 0]
 
     // ------------------------------------------------------------------
     // Middle `k_block` loop: `k_blk = 0, kb_max_bytes, ... < k`
     // ------------------------------------------------------------------
-    buf.emit(enc::movz(X5, 0, 0), alloc); // k_blk = 0
+    buf.emit(enc::movz(X5, 0, 0)); // k_blk = 0
     let k_block_loop = buf.pos();
 
-    buf.emit(enc::sub(X13, X24, X5), alloc); // k - k_blk
-    buf.emit(enc::movz(X14, 0, 0), alloc);
-    buf.emit(enc::cmp_imm(X13, 0), alloc);
-    buf.emit(enc::csel(X13, X13, X14, Cond::Gt), alloc);
-    buf.emit(enc::cmp(X13, X7), alloc);
-    buf.emit(enc::csel(X6, X13, X7, Cond::Lt), alloc); // k_left_bytes
+    buf.emit(enc::sub(X13, X24, X5)); // k - k_blk
+    buf.emit(enc::movz(X14, 0, 0));
+    buf.emit(enc::cmp_imm(X13, 0));
+    buf.emit(enc::csel(X13, X13, X14, Cond::Gt));
+    buf.emit(enc::cmp(X13, X7));
+    buf.emit(enc::csel(X6, X13, X7, Cond::Lt)); // k_left_bytes
 
     // Phase 1: hardware-transpose `A[i..i+2*svl_s, k_blk..k_blk+k_left_bytes]` into `A_pack` (`X17`)
     // at 32-bit (4-byte group) granularity via `za0`/`za1` so `za0v.s[q]` is the exact `zn.b` operand!
-    buf.emit(enc::cmp_imm(X6, 0), alloc);
+    buf.emit(enc::cmp_imm(X6, 0));
     let br_skip_pack_a = buf.pos();
-    buf.emit(enc::b_cond(Cond::Le, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Le, 0));
 
-    buf.emit(enc::movz(X8, 0, 0), alloc); // ks = 0 (bytes)
-    buf.emit(enc::mov(X9, X17), alloc); // a_pack_dst = a_pack_base
+    buf.emit(enc::movz(X8, 0, 0)); // ks = 0 (bytes)
+    buf.emit(enc::mov(X9, X17)); // a_pack_dst = a_pack_base
     let pack_a_chunk_loop = buf.pos();
 
-    buf.emit(whilelt_b(4, X8, X6), alloc); // p4 = active k bytes in chunk (zero-pads tail k % 4!)
-    buf.emit(enc::sub(X13, X6, X8), alloc); // k_left_bytes - ks
-    buf.emit(enc::lsl_imm(X14, X26, 2), alloc); // svl_b = 4 * svl_s
-    buf.emit(enc::cmp(X13, X14), alloc);
-    buf.emit(enc::csel(X11, X13, X14, Cond::Lt), alloc); // sub_k_bytes
-    buf.emit(enc::add_imm(X11, X11, 3, false), alloc);
-    buf.emit(enc::lsr_imm(X11, X11, 2), alloc); // sub_k_groups = ceil(sub_k_bytes / 4) in 1..=svl_s
-    buf.emit(zero_za_s_tiles(0b0011), alloc);
+    buf.emit(whilelt_b(4, X8, X6)); // p4 = active k bytes in chunk (zero-pads tail k % 4!)
+    buf.emit(enc::sub(X13, X6, X8)); // k_left_bytes - ks
+    buf.emit(enc::lsl_imm(X14, X26, 2)); // svl_b = 4 * svl_s
+    buf.emit(enc::cmp(X13, X14));
+    buf.emit(enc::csel(X11, X13, X14, Cond::Lt)); // sub_k_bytes
+    buf.emit(enc::add_imm(X11, X11, 3, false));
+    buf.emit(enc::lsr_imm(X11, X11, 2)); // sub_k_groups = ceil(sub_k_bytes / 4) in 1..=svl_s
+    buf.emit(zero_za_s_tiles(0b0011));
 
     // Load top `top_rows` rows of A bytes into `za0h.s` (2x unrolled; `ld1b` zeroes inactive bytes).
-    buf.emit(enc::add(X10, X5, X8), alloc); // k_blk + ks
-    buf.emit(enc::add(X15, X4, X10), alloc); // a_ptr = &A[i, k_blk + ks]
-    buf.emit(enc::movz(X12, 0, 0), alloc);
-    buf.emit(enc::sub_imm(X13, X1, 1, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
+    buf.emit(enc::add(X10, X5, X8)); // k_blk + ks
+    buf.emit(enc::add(X15, X4, X10)); // a_ptr = &A[i, k_blk + ks]
+    buf.emit(enc::movz(X12, 0, 0));
+    buf.emit(enc::sub_imm(X13, X1, 1, false));
+    buf.emit(enc::cmp(X12, X13));
     let br_pack_top_tail = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
 
     let pack_top_loop2 = buf.pos();
-    buf.emit(enc::add(X14, X15, X24), alloc);
-    buf.emit(ld1b_imm(0, 4, X15, 0), alloc);
-    buf.emit(ld1b_imm(1, 4, X14, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(0, 0, 0, 5, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(0, 0, 1, 5, 1), alloc);
-    buf.emit(enc::add(X15, X14, X24), alloc);
-    buf.emit(enc::add_imm(X12, X12, 2, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
-    buf.emit_b_cond_to(Cond::Lt, pack_top_loop2, alloc);
+    buf.emit(enc::add(X14, X15, X24));
+    buf.emit(ld1b_imm(0, 4, X15, 0));
+    buf.emit(ld1b_imm(1, 4, X14, 0));
+    buf.emit(mova_z_to_tile_h_s(0, 0, 0, 5, 0));
+    buf.emit(mova_z_to_tile_h_s(0, 0, 1, 5, 1));
+    buf.emit(enc::add(X15, X14, X24));
+    buf.emit(enc::add_imm(X12, X12, 2, false));
+    buf.emit(enc::cmp(X12, X13));
+    buf.emit_b_cond_to(Cond::Lt, pack_top_loop2);
 
     let pack_top_tail = buf.pos();
     buf.patch_b_cond(br_pack_top_tail, Cond::Ge, pack_top_tail);
-    buf.emit(enc::cmp(X12, X1), alloc);
+    buf.emit(enc::cmp(X12, X1));
     let br_pack_top_done = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
-    buf.emit(ld1b_imm(0, 4, X15, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(0, 0, 0, 5, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
+    buf.emit(ld1b_imm(0, 4, X15, 0));
+    buf.emit(mova_z_to_tile_h_s(0, 0, 0, 5, 0));
 
     let pack_top_done = buf.pos();
     buf.patch_b_cond(br_pack_top_done, Cond::Ge, pack_top_done);
 
     // Load bottom `bot_rows` rows of A bytes into `za1h.s`.
     let br_pack_no_bot = buf.pos();
-    buf.emit(enc::cbz(X2, 0), alloc);
+    buf.emit(enc::cbz(X2, 0));
 
-    buf.emit(enc::movz(X12, 0, 0), alloc);
-    buf.emit(enc::sub_imm(X13, X2, 1, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
+    buf.emit(enc::movz(X12, 0, 0));
+    buf.emit(enc::sub_imm(X13, X2, 1, false));
+    buf.emit(enc::cmp(X12, X13));
     let br_pack_bot_tail = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
 
     let pack_bot_loop2 = buf.pos();
-    buf.emit(enc::add(X14, X15, X24), alloc);
-    buf.emit(ld1b_imm(0, 4, X15, 0), alloc);
-    buf.emit(ld1b_imm(1, 4, X14, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(1, 0, 0, 5, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(1, 0, 1, 5, 1), alloc);
-    buf.emit(enc::add(X15, X14, X24), alloc);
-    buf.emit(enc::add_imm(X12, X12, 2, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
-    buf.emit_b_cond_to(Cond::Lt, pack_bot_loop2, alloc);
+    buf.emit(enc::add(X14, X15, X24));
+    buf.emit(ld1b_imm(0, 4, X15, 0));
+    buf.emit(ld1b_imm(1, 4, X14, 0));
+    buf.emit(mova_z_to_tile_h_s(1, 0, 0, 5, 0));
+    buf.emit(mova_z_to_tile_h_s(1, 0, 1, 5, 1));
+    buf.emit(enc::add(X15, X14, X24));
+    buf.emit(enc::add_imm(X12, X12, 2, false));
+    buf.emit(enc::cmp(X12, X13));
+    buf.emit_b_cond_to(Cond::Lt, pack_bot_loop2);
 
     let pack_bot_tail = buf.pos();
     buf.patch_b_cond(br_pack_bot_tail, Cond::Ge, pack_bot_tail);
-    buf.emit(enc::cmp(X12, X2), alloc);
+    buf.emit(enc::cmp(X12, X2));
     let br_pack_bot_done = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
-    buf.emit(ld1b_imm(0, 4, X15, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(1, 0, 0, 5, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
+    buf.emit(ld1b_imm(0, 4, X15, 0));
+    buf.emit(mova_z_to_tile_h_s(1, 0, 0, 5, 0));
 
     let pack_bot_done = buf.pos();
     buf.patch_cbz(br_pack_no_bot, X2, pack_bot_done);
     buf.patch_b_cond(br_pack_bot_done, Cond::Ge, pack_bot_done);
 
     // Drain `sub_k_groups` (`X11`) vertical 32-bit columns into `A_pack` (`X9`).
-    emit_drain_za01v_to_apack(&mut buf, alloc);
+    emit_drain_za01v_to_apack(&mut buf);
 
-    buf.emit(incb(X8), alloc); // ks += svl_b
-    buf.emit(enc::cmp(X8, X6), alloc);
-    buf.emit_b_cond_to(Cond::Lt, pack_a_chunk_loop, alloc);
+    buf.emit(incb(X8)); // ks += svl_b
+    buf.emit(enc::cmp(X8, X6));
+    buf.emit_b_cond_to(Cond::Lt, pack_a_chunk_loop);
 
     let pack_a_done = buf.pos();
     buf.patch_b_cond(br_skip_pack_a, Cond::Le, pack_a_done);
@@ -2470,34 +2544,34 @@ fn build_sme2_gemm_int8(signed: bool, alloc: Alloc<'_>) -> SmeBuf {
     // ------------------------------------------------------------------
     // Phase 2: `j` loop (`j = 0, 2*svl_s, ... < n`) across all 4 ZA tiles
     // ------------------------------------------------------------------
-    buf.emit(enc::movz(X8, 0, 0), alloc); // j = 0
+    buf.emit(enc::movz(X8, 0, 0)); // j = 0
     let j_loop = buf.pos();
 
     // Byte predicates for 4-way SMOPA/UMOPA columns + `p6` for `ld1b` of B + `pn9` for 32-bit C.
-    buf.emit(enc::lsl_imm(X13, X8, 2), alloc); // j * 4
-    buf.emit(whilelt_b(1, X13, X27), alloc); // p1 = left cols [j, j + svl_s)
-    buf.emit(enc::add(X14, X8, X26), alloc); // j + svl_s
-    buf.emit(enc::lsl_imm(X15, X14, 2), alloc); // (j + svl_s) * 4
-    buf.emit(whilelt_b(2, X15, X27), alloc); // p2 = right cols [j + svl_s, j + 2*svl_s)
-    buf.emit(whilelt_b(6, X8, X23), alloc); // p6 = active B bytes [j, min(n, j + 4*svl_s))
-    buf.emit(whilelt_pn_s_vlx2(9, X8, X23), alloc); // pn9 = 2-vector counter for 32-bit C
+    buf.emit(enc::lsl_imm(X13, X8, 2)); // j * 4
+    buf.emit(whilelt_b(1, X13, X27)); // p1 = left cols [j, j + svl_s)
+    buf.emit(enc::add(X14, X8, X26)); // j + svl_s
+    buf.emit(enc::lsl_imm(X15, X14, 2)); // (j + svl_s) * 4
+    buf.emit(whilelt_b(2, X15, X27)); // p2 = right cols [j + svl_s, j + 2*svl_s)
+    buf.emit(whilelt_b(6, X8, X23)); // p6 = active B bytes [j, min(n, j + 4*svl_s))
+    buf.emit(whilelt_pn_s_vlx2(9, X8, X23)); // pn9 = 2-vector counter for 32-bit C
 
-    buf.emit(enc::add_lsl(X9, X3, X8, 2), alloc); // c_ij = &C[i, j]
+    buf.emit(enc::add_lsl(X9, X3, X8, 2)); // c_ij = &C[i, j]
 
     // Overwrite on `k_blk == 0 && (flags & 1) == 0`; otherwise accumulate into existing C.
     let br_load_c_kblk = buf.pos();
-    buf.emit(enc::cbnz(X5, 0), alloc);
+    buf.emit(enc::cbnz(X5, 0));
     let br_load_c_flag = buf.pos();
-    buf.emit(enc::tbnz(X25, 0, 0), alloc);
+    buf.emit(enc::tbnz(X25, 0, 0));
 
-    buf.emit(zero_za_all(), alloc);
+    buf.emit(zero_za_all());
     let br_init_c_done = buf.pos();
-    buf.emit(enc::b(0), alloc);
+    buf.emit(enc::b(0));
 
     let load_c = buf.pos();
     buf.patch_cbnz(br_load_c_kblk, X5, load_c);
     buf.patch_tbnz(br_load_c_flag, X25, 0, load_c);
-    emit_load_c_2x2_s(&mut buf, alloc);
+    emit_load_c_2x2_s(&mut buf);
 
     let init_c_done = buf.pos();
     buf.patch_b(br_init_c_done, init_c_done);
@@ -2505,158 +2579,158 @@ fn build_sme2_gemm_int8(signed: bool, alloc: Alloc<'_>) -> SmeBuf {
     // Inner `kk` loop over `k_left_bytes`:
     // 2x-unrolled (8 k-rows = 8 SMOPA/UMOPAs = 8,192 INT8 MACs = 16,384 OPS per branch!)
     // + 1-group (4 k-rows) + arbitrary 1..3-row tail.
-    buf.emit(enc::mul(X13, X5, X23), alloc); // k_blk * n
-    buf.emit(enc::add(X10, X21, X13), alloc);
-    buf.emit(enc::add(X10, X10, X8), alloc); // b_ptr = &B[k_blk, j]
-    buf.emit(enc::mov(X11, X17), alloc); // a_pack_ptr = a_pack_base
-    buf.emit(enc::movz(X12, 0, 0), alloc); // kk_bytes = 0
+    buf.emit(enc::mul(X13, X5, X23)); // k_blk * n
+    buf.emit(enc::add(X10, X21, X13));
+    buf.emit(enc::add(X10, X10, X8)); // b_ptr = &B[k_blk, j]
+    buf.emit(enc::mov(X11, X17)); // a_pack_ptr = a_pack_base
+    buf.emit(enc::movz(X12, 0, 0)); // kk_bytes = 0
 
     // 2-group (8 k-row) unrolled hot loop
-    buf.emit(enc::sub_imm(X14, X6, 7, false), alloc); // k_left_bytes - 7
-    buf.emit(enc::cmp(X12, X14), alloc);
+    buf.emit(enc::sub_imm(X14, X6, 7, false)); // k_left_bytes - 7
+    buf.emit(enc::cmp(X12, X14));
     let br_kk8_tail = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
 
     let kk_loop8 = buf.pos();
-    buf.emit(ld1w_x4_imm(0, 8, X11, 0), alloc); // z0..z3 = A_pack[g0_top, g0_bot, g1_top, g1_bot]
+    buf.emit(ld1w_x4_imm(0, 8, X11, 0)); // z0..z3 = A_pack[g0_top, g0_bot, g1_top, g1_bot]
 
     // Group 0: load 4 rows of B and interleave via zip1.b + zip1.h/zip2.h
-    buf.emit(enc::add(X13, X10, X23), alloc);
-    buf.emit(enc::add(X15, X13, X23), alloc);
-    buf.emit(enc::add(X16, X15, X23), alloc);
-    buf.emit(ld1b_imm(4, 6, X10, 0), alloc);
-    buf.emit(ld1b_imm(5, 6, X13, 0), alloc);
-    buf.emit(ld1b_imm(6, 6, X15, 0), alloc);
-    buf.emit(ld1b_imm(7, 6, X16, 0), alloc);
-    buf.emit(enc::add(X10, X16, X23), alloc); // b_ptr += 4*n
+    buf.emit(enc::add(X13, X10, X23));
+    buf.emit(enc::add(X15, X13, X23));
+    buf.emit(enc::add(X16, X15, X23));
+    buf.emit(ld1b_imm(4, 6, X10, 0));
+    buf.emit(ld1b_imm(5, 6, X13, 0));
+    buf.emit(ld1b_imm(6, 6, X15, 0));
+    buf.emit(ld1b_imm(7, 6, X16, 0));
+    buf.emit(enc::add(X10, X16, X23)); // b_ptr += 4*n
 
-    buf.emit(zip1_b(8, 4, 5), alloc);
-    buf.emit(zip1_b(9, 6, 7), alloc);
-    buf.emit(zip1_h(10, 8, 9), alloc); // b0_g0 (cols 0..svl_s, 4 k-rows interleaved)
-    buf.emit(zip2_h(11, 8, 9), alloc); // b1_g0 (cols svl_s..2*svl_s, 4 k-rows interleaved)
+    buf.emit(zip1_b(8, 4, 5));
+    buf.emit(zip1_b(9, 6, 7));
+    buf.emit(zip1_h(10, 8, 9)); // b0_g0 (cols 0..svl_s, 4 k-rows interleaved)
+    buf.emit(zip2_h(11, 8, 9)); // b1_g0 (cols svl_s..2*svl_s, 4 k-rows interleaved)
 
     // Group 1: overlap next 4 B loads with Group 0's 4 SMOPA/UMOPAs!
-    buf.emit(enc::add(X13, X10, X23), alloc);
-    buf.emit(enc::add(X15, X13, X23), alloc);
-    buf.emit(enc::add(X16, X15, X23), alloc);
-    buf.emit(ld1b_imm(12, 6, X10, 0), alloc);
-    buf.emit(ld1b_imm(13, 6, X13, 0), alloc);
-    buf.emit(ld1b_imm(14, 6, X15, 0), alloc);
-    buf.emit(ld1b_imm(15, 6, X16, 0), alloc);
-    buf.emit(enc::add(X10, X16, X23), alloc); // b_ptr += 4*n
+    buf.emit(enc::add(X13, X10, X23));
+    buf.emit(enc::add(X15, X13, X23));
+    buf.emit(enc::add(X16, X15, X23));
+    buf.emit(ld1b_imm(12, 6, X10, 0));
+    buf.emit(ld1b_imm(13, 6, X13, 0));
+    buf.emit(ld1b_imm(14, 6, X15, 0));
+    buf.emit(ld1b_imm(15, 6, X16, 0));
+    buf.emit(enc::add(X10, X16, X23)); // b_ptr += 4*n
 
     // Group 0: 4 SMOPA/UMOPAs (4,096 INT8 MACs)
-    buf.emit(int8_mopa_s(signed, 0, 0, 1, 0, 10), alloc);
-    buf.emit(int8_mopa_s(signed, 1, 0, 2, 0, 11), alloc);
-    buf.emit(int8_mopa_s(signed, 2, 3, 1, 1, 10), alloc);
-    buf.emit(int8_mopa_s(signed, 3, 3, 2, 1, 11), alloc);
+    buf.emit(int8_mopa_s(signed, 0, 0, 1, 0, 10));
+    buf.emit(int8_mopa_s(signed, 1, 0, 2, 0, 11));
+    buf.emit(int8_mopa_s(signed, 2, 3, 1, 1, 10));
+    buf.emit(int8_mopa_s(signed, 3, 3, 2, 1, 11));
 
-    buf.emit(zip1_b(8, 12, 13), alloc);
-    buf.emit(zip1_b(9, 14, 15), alloc);
-    buf.emit(zip1_h(10, 8, 9), alloc); // b0_g1
-    buf.emit(zip2_h(11, 8, 9), alloc); // b1_g1
+    buf.emit(zip1_b(8, 12, 13));
+    buf.emit(zip1_b(9, 14, 15));
+    buf.emit(zip1_h(10, 8, 9)); // b0_g1
+    buf.emit(zip2_h(11, 8, 9)); // b1_g1
 
     // Group 1: 4 SMOPA/UMOPAs (4,096 INT8 MACs)
-    buf.emit(int8_mopa_s(signed, 0, 0, 1, 2, 10), alloc);
-    buf.emit(int8_mopa_s(signed, 1, 0, 2, 2, 11), alloc);
-    buf.emit(int8_mopa_s(signed, 2, 3, 1, 3, 10), alloc);
-    buf.emit(int8_mopa_s(signed, 3, 3, 2, 3, 11), alloc);
+    buf.emit(int8_mopa_s(signed, 0, 0, 1, 2, 10));
+    buf.emit(int8_mopa_s(signed, 1, 0, 2, 2, 11));
+    buf.emit(int8_mopa_s(signed, 2, 3, 1, 3, 10));
+    buf.emit(int8_mopa_s(signed, 3, 3, 2, 3, 11));
 
-    buf.emit(addvl(X11, X11, 4), alloc); // a_pack_ptr += 2 groups * 2 * SVL_bytes
-    buf.emit(enc::add_imm(X12, X12, 8, false), alloc); // kk_bytes += 8
-    buf.emit(enc::cmp(X12, X14), alloc);
-    buf.emit_b_cond_to(Cond::Lt, kk_loop8, alloc);
+    buf.emit(addvl(X11, X11, 4)); // a_pack_ptr += 2 groups * 2 * SVL_bytes
+    buf.emit(enc::add_imm(X12, X12, 8, false)); // kk_bytes += 8
+    buf.emit(enc::cmp(X12, X14));
+    buf.emit_b_cond_to(Cond::Lt, kk_loop8);
 
     // Single full-group (4 k-row) tail
     let kk8_tail = buf.pos();
     buf.patch_b_cond(br_kk8_tail, Cond::Ge, kk8_tail);
-    buf.emit(enc::sub_imm(X14, X6, 3, false), alloc); // k_left_bytes - 3
-    buf.emit(enc::cmp(X12, X14), alloc);
+    buf.emit(enc::sub_imm(X14, X6, 3, false)); // k_left_bytes - 3
+    buf.emit(enc::cmp(X12, X14));
     let br_kk4_tail = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
 
     let kk_loop4 = buf.pos();
-    buf.emit(ld1w_x2_imm(0, 8, X11, 0), alloc);
-    buf.emit(enc::add(X13, X10, X23), alloc);
-    buf.emit(enc::add(X15, X13, X23), alloc);
-    buf.emit(enc::add(X16, X15, X23), alloc);
-    buf.emit(ld1b_imm(4, 6, X10, 0), alloc);
-    buf.emit(ld1b_imm(5, 6, X13, 0), alloc);
-    buf.emit(ld1b_imm(6, 6, X15, 0), alloc);
-    buf.emit(ld1b_imm(7, 6, X16, 0), alloc);
-    buf.emit(enc::add(X10, X16, X23), alloc);
-    buf.emit(zip1_b(8, 4, 5), alloc);
-    buf.emit(zip1_b(9, 6, 7), alloc);
-    buf.emit(zip1_h(10, 8, 9), alloc);
-    buf.emit(zip2_h(11, 8, 9), alloc);
-    buf.emit(int8_mopa_s(signed, 0, 0, 1, 0, 10), alloc);
-    buf.emit(int8_mopa_s(signed, 1, 0, 2, 0, 11), alloc);
-    buf.emit(int8_mopa_s(signed, 2, 3, 1, 1, 10), alloc);
-    buf.emit(int8_mopa_s(signed, 3, 3, 2, 1, 11), alloc);
-    buf.emit(addvl(X11, X11, 2), alloc);
-    buf.emit(enc::add_imm(X12, X12, 4, false), alloc);
-    buf.emit(enc::cmp(X12, X14), alloc);
-    buf.emit_b_cond_to(Cond::Lt, kk_loop4, alloc);
+    buf.emit(ld1w_x2_imm(0, 8, X11, 0));
+    buf.emit(enc::add(X13, X10, X23));
+    buf.emit(enc::add(X15, X13, X23));
+    buf.emit(enc::add(X16, X15, X23));
+    buf.emit(ld1b_imm(4, 6, X10, 0));
+    buf.emit(ld1b_imm(5, 6, X13, 0));
+    buf.emit(ld1b_imm(6, 6, X15, 0));
+    buf.emit(ld1b_imm(7, 6, X16, 0));
+    buf.emit(enc::add(X10, X16, X23));
+    buf.emit(zip1_b(8, 4, 5));
+    buf.emit(zip1_b(9, 6, 7));
+    buf.emit(zip1_h(10, 8, 9));
+    buf.emit(zip2_h(11, 8, 9));
+    buf.emit(int8_mopa_s(signed, 0, 0, 1, 0, 10));
+    buf.emit(int8_mopa_s(signed, 1, 0, 2, 0, 11));
+    buf.emit(int8_mopa_s(signed, 2, 3, 1, 1, 10));
+    buf.emit(int8_mopa_s(signed, 3, 3, 2, 1, 11));
+    buf.emit(addvl(X11, X11, 2));
+    buf.emit(enc::add_imm(X12, X12, 4, false));
+    buf.emit(enc::cmp(X12, X14));
+    buf.emit_b_cond_to(Cond::Lt, kk_loop4);
 
     // Partial tail (`1..=3` remaining k-rows when `k % 4 != 0`)
     let kk4_tail = buf.pos();
     buf.patch_b_cond(br_kk4_tail, Cond::Ge, kk4_tail);
-    buf.emit(enc::sub(X14, X6, X12), alloc); // k_rem = k_left_bytes - kk_bytes
-    buf.emit(enc::cmp_imm(X14, 0), alloc);
+    buf.emit(enc::sub(X14, X6, X12)); // k_rem = k_left_bytes - kk_bytes
+    buf.emit(enc::cmp_imm(X14, 0));
     let br_kk_done = buf.pos();
-    buf.emit(enc::b_cond(Cond::Le, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Le, 0));
 
-    buf.emit(dup_zero_b(4), alloc);
-    buf.emit(dup_zero_b(5), alloc);
-    buf.emit(dup_zero_b(6), alloc);
-    buf.emit(dup_zero_b(7), alloc);
-    buf.emit(ld1b_imm(4, 6, X10, 0), alloc); // row 0 (k_rem >= 1)
-    buf.emit(enc::cmp_imm(X14, 2), alloc);
+    buf.emit(dup_zero_b(4));
+    buf.emit(dup_zero_b(5));
+    buf.emit(dup_zero_b(6));
+    buf.emit(dup_zero_b(7));
+    buf.emit(ld1b_imm(4, 6, X10, 0)); // row 0 (k_rem >= 1)
+    buf.emit(enc::cmp_imm(X14, 2));
     let br_tail_lt2 = buf.pos();
-    buf.emit(enc::b_cond(Cond::Lt, 0), alloc);
-    buf.emit(enc::add(X10, X10, X23), alloc);
-    buf.emit(ld1b_imm(5, 6, X10, 0), alloc); // row 1 (k_rem >= 2)
-    buf.emit(enc::cmp_imm(X14, 3), alloc);
+    buf.emit(enc::b_cond(Cond::Lt, 0));
+    buf.emit(enc::add(X10, X10, X23));
+    buf.emit(ld1b_imm(5, 6, X10, 0)); // row 1 (k_rem >= 2)
+    buf.emit(enc::cmp_imm(X14, 3));
     let br_tail_lt3 = buf.pos();
-    buf.emit(enc::b_cond(Cond::Lt, 0), alloc);
-    buf.emit(enc::add(X10, X10, X23), alloc);
-    buf.emit(ld1b_imm(6, 6, X10, 0), alloc); // row 2 (k_rem >= 3)
+    buf.emit(enc::b_cond(Cond::Lt, 0));
+    buf.emit(enc::add(X10, X10, X23));
+    buf.emit(ld1b_imm(6, 6, X10, 0)); // row 2 (k_rem >= 3)
 
     let tail_zip = buf.pos();
     buf.patch_b_cond(br_tail_lt2, Cond::Lt, tail_zip);
     buf.patch_b_cond(br_tail_lt3, Cond::Lt, tail_zip);
 
-    buf.emit(ld1w_x2_imm(0, 8, X11, 0), alloc);
-    buf.emit(zip1_b(8, 4, 5), alloc);
-    buf.emit(zip1_b(9, 6, 7), alloc);
-    buf.emit(zip1_h(10, 8, 9), alloc);
-    buf.emit(zip2_h(11, 8, 9), alloc);
-    buf.emit(int8_mopa_s(signed, 0, 0, 1, 0, 10), alloc);
-    buf.emit(int8_mopa_s(signed, 1, 0, 2, 0, 11), alloc);
-    buf.emit(int8_mopa_s(signed, 2, 3, 1, 1, 10), alloc);
-    buf.emit(int8_mopa_s(signed, 3, 3, 2, 1, 11), alloc);
+    buf.emit(ld1w_x2_imm(0, 8, X11, 0));
+    buf.emit(zip1_b(8, 4, 5));
+    buf.emit(zip1_b(9, 6, 7));
+    buf.emit(zip1_h(10, 8, 9));
+    buf.emit(zip2_h(11, 8, 9));
+    buf.emit(int8_mopa_s(signed, 0, 0, 1, 0, 10));
+    buf.emit(int8_mopa_s(signed, 1, 0, 2, 0, 11));
+    buf.emit(int8_mopa_s(signed, 2, 3, 1, 1, 10));
+    buf.emit(int8_mopa_s(signed, 3, 3, 2, 1, 11));
 
     let kk_done = buf.pos();
     buf.patch_b_cond(br_kk_done, Cond::Le, kk_done);
 
     // Store `za0..za3` back to `C[i.., j..]`.
-    emit_store_c_2x2_s(&mut buf, alloc);
+    emit_store_c_2x2_s(&mut buf);
 
-    buf.emit(incw_mul(X8, 2), alloc); // j += 2 * svl_s
-    buf.emit(enc::cmp(X8, X23), alloc);
-    buf.emit_b_cond_to(Cond::Lt, j_loop, alloc);
+    buf.emit(incw_mul(X8, 2)); // j += 2 * svl_s
+    buf.emit(enc::cmp(X8, X23));
+    buf.emit_b_cond_to(Cond::Lt, j_loop);
 
-    buf.emit(enc::add(X5, X5, X7), alloc); // k_blk += kb_max_bytes
-    buf.emit(enc::cmp(X5, X24), alloc);
-    buf.emit_b_cond_to(Cond::Lt, k_block_loop, alloc);
+    buf.emit(enc::add(X5, X5, X7)); // k_blk += kb_max_bytes
+    buf.emit(enc::cmp(X5, X24));
+    buf.emit_b_cond_to(Cond::Lt, k_block_loop);
 
-    buf.emit(incw_mul(X0, 2), alloc); // i += 2 * svl_s
-    buf.emit(enc::cmp(X0, X22), alloc);
-    buf.emit_b_cond_to(Cond::Lt, i_loop, alloc);
+    buf.emit(incw_mul(X0, 2)); // i += 2 * svl_s
+    buf.emit(enc::cmp(X0, X22));
+    buf.emit_b_cond_to(Cond::Lt, i_loop);
 
-    emit_gemm_epilogue(&mut buf, true, alloc);
+    emit_gemm_epilogue(&mut buf, true);
 
-    LinearGuard::dismiss(buf)
+    buf
 }
 
 /// Emits the standalone SVL-agnostic 4-tile `2×2` AArch64 SME2 signed INT8 (`SMOPA`) GEMM
@@ -2664,8 +2738,8 @@ fn build_sme2_gemm_int8(signed: bool, alloc: Alloc<'_>) -> SmeBuf {
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut i32, a: *const i8, b: *const i8, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_i8_i32_words(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u32> {
-    build_sme2_gemm_int8(true, alloc).into_words(alloc)
+pub fn emit_sme2_gemm_i8_i32_words() -> Vec<u32> {
+    build_sme2_gemm_int8(true).into_words()
 }
 
 /// Emits the standalone SVL-agnostic 4-tile `2×2` AArch64 SME2 signed INT8 (`SMOPA`) GEMM
@@ -2673,8 +2747,8 @@ pub fn emit_sme2_gemm_i8_i32_words(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u32>
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut i32, a: *const i8, b: *const i8, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_i8_i32(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u8> {
-    build_sme2_gemm_int8(true, alloc).into_bytes(alloc)
+pub fn emit_sme2_gemm_i8_i32() -> Vec<u8> {
+    build_sme2_gemm_int8(true).into_bytes()
 }
 
 /// Emits the standalone SVL-agnostic 4-tile `2×2` AArch64 SME2 unsigned INT8 (`UMOPA`) GEMM
@@ -2682,8 +2756,8 @@ pub fn emit_sme2_gemm_i8_i32(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u8> {
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut u32, a: *const u8, b: *const u8, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_u8_u32_words(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u32> {
-    build_sme2_gemm_int8(false, alloc).into_words(alloc)
+pub fn emit_sme2_gemm_u8_u32_words() -> Vec<u32> {
+    build_sme2_gemm_int8(false).into_words()
 }
 
 /// Emits the standalone SVL-agnostic 4-tile `2×2` AArch64 SME2 unsigned INT8 (`UMOPA`) GEMM
@@ -2691,17 +2765,13 @@ pub fn emit_sme2_gemm_u8_u32_words(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u32>
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut u32, a: *const u8, b: *const u8, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_u8_u32(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u8> {
-    build_sme2_gemm_int8(false, alloc).into_bytes(alloc)
+pub fn emit_sme2_gemm_u8_u32() -> Vec<u8> {
+    build_sme2_gemm_int8(false).into_bytes()
 }
 
 #[inline]
 const fn fp16_widening_mopa_s(is_bf16: bool, zada: u32, pn: u32, pm: u32, zn: u32, zm: u32) -> u32 {
-    if is_bf16 {
-        bfmopa_s(zada, pn, pm, zn, zm)
-    } else {
-        fmopa_h_to_s(zada, pn, pm, zn, zm)
-    }
+    if is_bf16 { bfmopa_s(zada, pn, pm, zn, zm) } else { fmopa_h_to_s(zada, pn, pm, zn, zm) }
 }
 
 /// Emits the standalone SVL-agnostic 4-tile `2×2` AArch64 SME2 2-way widening 16-bit floating-point
@@ -2711,163 +2781,163 @@ const fn fp16_widening_mopa_s(is_bf16: bool, zada: u32, pn: u32, pm: u32, zn: u3
 /// hardware transpose (`ld1h` + horizontal `mova.s` + vertical `mova.s`), while `B` rows are
 /// interleaved in 2 instructions (`zip1.h`/`zip2.h`). Doubles memory-bandwidth efficiency relative
 /// to `f32` `FMOPA` at 2,010 GFLOPS/P-core on Apple M4/M5.
-fn build_sme2_gemm_fp16_widening(is_bf16: bool, alloc: Alloc<'_>) -> SmeBuf {
-    let mut buf = LinearGuard::new(SmeBuf::new(384, alloc), |buf| buf.free(alloc));
+fn build_sme2_gemm_fp16_widening(is_bf16: bool) -> SmeBuf {
+    let mut buf = SmeBuf::new(384);
 
-    emit_gemm_prologue(&mut buf, alloc);
+    emit_gemm_prologue(&mut buf);
 
     // Query SVL_s and precompute strides & constant predicates.
-    buf.emit(cntw(X26), alloc); // svl_s
-    buf.emit(enc::lsl_imm(X27, X23, 2), alloc); // c_row_bytes = n * 4
-    buf.emit(enc::lsl_imm(X28, X24, 1), alloc); // a_row_bytes = k * 2
-    buf.emit(ptrue_s(5), alloc); // p5 = all-true 32-bit predicate
-    buf.emit(ptrue_pn_s(8), alloc); // pn8 = all-true 32-bit predicate-as-counter
+    buf.emit(cntw(X26)); // svl_s
+    buf.emit(enc::lsl_imm(X27, X23, 2)); // c_row_bytes = n * 4
+    buf.emit(enc::lsl_imm(X28, X24, 1)); // a_row_bytes = k * 2
+    buf.emit(ptrue_s(5)); // p5 = all-true 32-bit predicate
+    buf.emit(ptrue_pn_s(8)); // pn8 = all-true 32-bit predicate-as-counter
 
     // Compute kb_max_elems = kb_max_groups * 2 (<= 512 halfwords on 512b SVL -> <= 32 KiB A_pack) in X7.
-    emit_compute_kb_max_groups(&mut buf, X7, alloc);
-    buf.emit(enc::lsl_imm(X7, X7, 1), alloc); // kb_max_elems = kb_max_groups * 2
+    emit_compute_kb_max_groups(&mut buf, X7);
+    buf.emit(enc::lsl_imm(X7, X7, 1)); // kb_max_elems = kb_max_groups * 2
 
     // Allocate A_pack on stack: ceil(min(max(k, 0), kb_max_elems) / 2) * 2 * svl_bytes + 128.
-    buf.emit(enc::cmp(X24, X7), alloc);
-    buf.emit(enc::csel(X15, X24, X7, Cond::Lt), alloc); // kb_alloc_elems
-    buf.emit(enc::add_imm(X15, X15, 1, false), alloc);
-    buf.emit(enc::lsr_imm(X15, X15, 1), alloc); // kb_alloc_groups = ceil(kb_alloc_elems / 2)
-    buf.emit(enc::mul(X13, X15, X26), alloc); // kb_alloc_groups * svl_s
-    buf.emit(enc::lsl_imm(X13, X13, 3), alloc); // kb_alloc_groups * 2 * svl_bytes
-    buf.emit(enc::add_imm(X13, X13, 128, false), alloc); // + 128B alignment slack
-    emit_stack_probe_align_128(&mut buf, alloc);
+    buf.emit(enc::cmp(X24, X7));
+    buf.emit(enc::csel(X15, X24, X7, Cond::Lt)); // kb_alloc_elems
+    buf.emit(enc::add_imm(X15, X15, 1, false));
+    buf.emit(enc::lsr_imm(X15, X15, 1)); // kb_alloc_groups = ceil(kb_alloc_elems / 2)
+    buf.emit(enc::mul(X13, X15, X26)); // kb_alloc_groups * svl_s
+    buf.emit(enc::lsl_imm(X13, X13, 3)); // kb_alloc_groups * 2 * svl_bytes
+    buf.emit(enc::add_imm(X13, X13, 128, false)); // + 128B alignment slack
+    emit_stack_probe_align_128(&mut buf);
 
     // ------------------------------------------------------------------
     // Outer `i` loop: `i = 0, 2*svl_s, ... < m`
     // ------------------------------------------------------------------
-    buf.emit(enc::movz(X0, 0, 0), alloc); // i = 0
+    buf.emit(enc::movz(X0, 0, 0)); // i = 0
     let i_loop = buf.pos();
 
     // Halfword predicates for 2-way widening BFMOPA/FMOPA (2 predicate bits per active row).
-    buf.emit(enc::lsl_imm(X15, X22, 1), alloc); // m_h = m * 2
-    buf.emit(enc::lsl_imm(X13, X0, 1), alloc); // i * 2
-    buf.emit(whilelt_h(0, X13, X15), alloc); // p0 = top rows [i, i + svl_s)
-    buf.emit(enc::sub(X13, X22, X0), alloc); // m - i
-    buf.emit(enc::cmp(X13, X26), alloc);
-    buf.emit(enc::csel(X1, X13, X26, Cond::Lt), alloc); // top_rows = min(m - i, svl_s)
+    buf.emit(enc::lsl_imm(X15, X22, 1)); // m_h = m * 2
+    buf.emit(enc::lsl_imm(X13, X0, 1)); // i * 2
+    buf.emit(whilelt_h(0, X13, X15)); // p0 = top rows [i, i + svl_s)
+    buf.emit(enc::sub(X13, X22, X0)); // m - i
+    buf.emit(enc::cmp(X13, X26));
+    buf.emit(enc::csel(X1, X13, X26, Cond::Lt)); // top_rows = min(m - i, svl_s)
 
-    buf.emit(enc::add(X14, X0, X26), alloc); // i + svl_s
-    buf.emit(enc::lsl_imm(X13, X14, 1), alloc); // (i + svl_s) * 2
-    buf.emit(whilelt_h(3, X13, X15), alloc); // p3 = bot rows [i + svl_s, i + 2*svl_s)
-    buf.emit(enc::sub(X13, X22, X14), alloc); // m - (i + svl_s)
-    buf.emit(enc::movz(X15, 0, 0), alloc);
-    buf.emit(enc::cmp_imm(X13, 0), alloc);
-    buf.emit(enc::csel(X13, X13, X15, Cond::Gt), alloc);
-    buf.emit(enc::cmp(X13, X26), alloc);
-    buf.emit(enc::csel(X2, X13, X26, Cond::Lt), alloc); // bot_rows = clamp(m - i - svl_s, 0, svl_s)
+    buf.emit(enc::add(X14, X0, X26)); // i + svl_s
+    buf.emit(enc::lsl_imm(X13, X14, 1)); // (i + svl_s) * 2
+    buf.emit(whilelt_h(3, X13, X15)); // p3 = bot rows [i + svl_s, i + 2*svl_s)
+    buf.emit(enc::sub(X13, X22, X14)); // m - (i + svl_s)
+    buf.emit(enc::movz(X15, 0, 0));
+    buf.emit(enc::cmp_imm(X13, 0));
+    buf.emit(enc::csel(X13, X13, X15, Cond::Gt));
+    buf.emit(enc::cmp(X13, X26));
+    buf.emit(enc::csel(X2, X13, X26, Cond::Lt)); // bot_rows = clamp(m - i - svl_s, 0, svl_s)
 
-    buf.emit(enc::mul(X13, X0, X27), alloc);
-    buf.emit(enc::add(X3, X19, X13), alloc); // c_i_row = &C[i, 0]
-    buf.emit(enc::mul(X13, X0, X28), alloc);
-    buf.emit(enc::add(X4, X20, X13), alloc); // a_i_row = &A[i, 0]
+    buf.emit(enc::mul(X13, X0, X27));
+    buf.emit(enc::add(X3, X19, X13)); // c_i_row = &C[i, 0]
+    buf.emit(enc::mul(X13, X0, X28));
+    buf.emit(enc::add(X4, X20, X13)); // a_i_row = &A[i, 0]
 
     // ------------------------------------------------------------------
     // Middle `k_block` loop: `k_blk = 0, kb_max_elems, ... < k`
     // ------------------------------------------------------------------
-    buf.emit(enc::movz(X5, 0, 0), alloc); // k_blk = 0
+    buf.emit(enc::movz(X5, 0, 0)); // k_blk = 0
     let k_block_loop = buf.pos();
 
-    buf.emit(enc::sub(X13, X24, X5), alloc); // k - k_blk
-    buf.emit(enc::movz(X14, 0, 0), alloc);
-    buf.emit(enc::cmp_imm(X13, 0), alloc);
-    buf.emit(enc::csel(X13, X13, X14, Cond::Gt), alloc);
-    buf.emit(enc::cmp(X13, X7), alloc);
-    buf.emit(enc::csel(X6, X13, X7, Cond::Lt), alloc); // k_left (halfword elements)
+    buf.emit(enc::sub(X13, X24, X5)); // k - k_blk
+    buf.emit(enc::movz(X14, 0, 0));
+    buf.emit(enc::cmp_imm(X13, 0));
+    buf.emit(enc::csel(X13, X13, X14, Cond::Gt));
+    buf.emit(enc::cmp(X13, X7));
+    buf.emit(enc::csel(X6, X13, X7, Cond::Lt)); // k_left (halfword elements)
 
     // Phase 1: hardware-transpose `A[i..i+2*svl_s, k_blk..k_blk+k_left]` into `A_pack` (`X17`)
     // at 32-bit (2-halfword group) granularity via `za0`/`za1` so `za0v.s[g]` is the exact `zn.h` operand.
-    buf.emit(enc::cmp_imm(X6, 0), alloc);
+    buf.emit(enc::cmp_imm(X6, 0));
     let br_skip_pack_a = buf.pos();
-    buf.emit(enc::b_cond(Cond::Le, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Le, 0));
 
-    buf.emit(enc::movz(X8, 0, 0), alloc); // ks = 0 (halfwords)
-    buf.emit(enc::mov(X9, X17), alloc); // a_pack_dst = a_pack_base
+    buf.emit(enc::movz(X8, 0, 0)); // ks = 0 (halfwords)
+    buf.emit(enc::mov(X9, X17)); // a_pack_dst = a_pack_base
     let pack_a_chunk_loop = buf.pos();
 
-    buf.emit(whilelt_h(4, X8, X6), alloc); // p4 = active k halfwords (zero-pads odd k tail with +0.0)
-    buf.emit(enc::sub(X13, X6, X8), alloc); // k_left - ks
-    buf.emit(enc::lsl_imm(X14, X26, 1), alloc); // svl_h = 2 * svl_s
-    buf.emit(enc::cmp(X13, X14), alloc);
-    buf.emit(enc::csel(X11, X13, X14, Cond::Lt), alloc); // sub_k_elems
-    buf.emit(enc::add_imm(X11, X11, 1, false), alloc);
-    buf.emit(enc::lsr_imm(X11, X11, 1), alloc); // sub_k_groups = ceil(sub_k_elems / 2) in 1..=svl_s
-    buf.emit(zero_za_s_tiles(0b0011), alloc);
+    buf.emit(whilelt_h(4, X8, X6)); // p4 = active k halfwords (zero-pads odd k tail with +0.0)
+    buf.emit(enc::sub(X13, X6, X8)); // k_left - ks
+    buf.emit(enc::lsl_imm(X14, X26, 1)); // svl_h = 2 * svl_s
+    buf.emit(enc::cmp(X13, X14));
+    buf.emit(enc::csel(X11, X13, X14, Cond::Lt)); // sub_k_elems
+    buf.emit(enc::add_imm(X11, X11, 1, false));
+    buf.emit(enc::lsr_imm(X11, X11, 1)); // sub_k_groups = ceil(sub_k_elems / 2) in 1..=svl_s
+    buf.emit(zero_za_s_tiles(0b0011));
 
     // Load top `top_rows` rows of A halfwords into `za0h.s` (2x unrolled; `ld1h` zeroes inactive lanes).
-    buf.emit(enc::add(X10, X5, X8), alloc); // k_blk + ks
-    buf.emit(enc::add_lsl(X15, X4, X10, 1), alloc); // a_ptr = &A[i, k_blk + ks]
-    buf.emit(enc::movz(X12, 0, 0), alloc);
-    buf.emit(enc::sub_imm(X13, X1, 1, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
+    buf.emit(enc::add(X10, X5, X8)); // k_blk + ks
+    buf.emit(enc::add_lsl(X15, X4, X10, 1)); // a_ptr = &A[i, k_blk + ks]
+    buf.emit(enc::movz(X12, 0, 0));
+    buf.emit(enc::sub_imm(X13, X1, 1, false));
+    buf.emit(enc::cmp(X12, X13));
     let br_pack_top_tail = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
 
     let pack_top_loop2 = buf.pos();
-    buf.emit(enc::add(X14, X15, X28), alloc);
-    buf.emit(ld1h_imm(0, 4, X15, 0), alloc);
-    buf.emit(ld1h_imm(1, 4, X14, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(0, 0, 0, 5, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(0, 0, 1, 5, 1), alloc);
-    buf.emit(enc::add(X15, X14, X28), alloc);
-    buf.emit(enc::add_imm(X12, X12, 2, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
-    buf.emit_b_cond_to(Cond::Lt, pack_top_loop2, alloc);
+    buf.emit(enc::add(X14, X15, X28));
+    buf.emit(ld1h_imm(0, 4, X15, 0));
+    buf.emit(ld1h_imm(1, 4, X14, 0));
+    buf.emit(mova_z_to_tile_h_s(0, 0, 0, 5, 0));
+    buf.emit(mova_z_to_tile_h_s(0, 0, 1, 5, 1));
+    buf.emit(enc::add(X15, X14, X28));
+    buf.emit(enc::add_imm(X12, X12, 2, false));
+    buf.emit(enc::cmp(X12, X13));
+    buf.emit_b_cond_to(Cond::Lt, pack_top_loop2);
 
     let pack_top_tail = buf.pos();
     buf.patch_b_cond(br_pack_top_tail, Cond::Ge, pack_top_tail);
-    buf.emit(enc::cmp(X12, X1), alloc);
+    buf.emit(enc::cmp(X12, X1));
     let br_pack_top_done = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
-    buf.emit(ld1h_imm(0, 4, X15, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(0, 0, 0, 5, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
+    buf.emit(ld1h_imm(0, 4, X15, 0));
+    buf.emit(mova_z_to_tile_h_s(0, 0, 0, 5, 0));
 
     let pack_top_done = buf.pos();
     buf.patch_b_cond(br_pack_top_done, Cond::Ge, pack_top_done);
 
     // Load bottom `bot_rows` rows of A halfwords into `za1h.s`.
     let br_pack_no_bot = buf.pos();
-    buf.emit(enc::cbz(X2, 0), alloc);
+    buf.emit(enc::cbz(X2, 0));
 
-    buf.emit(enc::movz(X12, 0, 0), alloc);
-    buf.emit(enc::sub_imm(X13, X2, 1, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
+    buf.emit(enc::movz(X12, 0, 0));
+    buf.emit(enc::sub_imm(X13, X2, 1, false));
+    buf.emit(enc::cmp(X12, X13));
     let br_pack_bot_tail = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
 
     let pack_bot_loop2 = buf.pos();
-    buf.emit(enc::add(X14, X15, X28), alloc);
-    buf.emit(ld1h_imm(0, 4, X15, 0), alloc);
-    buf.emit(ld1h_imm(1, 4, X14, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(1, 0, 0, 5, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(1, 0, 1, 5, 1), alloc);
-    buf.emit(enc::add(X15, X14, X28), alloc);
-    buf.emit(enc::add_imm(X12, X12, 2, false), alloc);
-    buf.emit(enc::cmp(X12, X13), alloc);
-    buf.emit_b_cond_to(Cond::Lt, pack_bot_loop2, alloc);
+    buf.emit(enc::add(X14, X15, X28));
+    buf.emit(ld1h_imm(0, 4, X15, 0));
+    buf.emit(ld1h_imm(1, 4, X14, 0));
+    buf.emit(mova_z_to_tile_h_s(1, 0, 0, 5, 0));
+    buf.emit(mova_z_to_tile_h_s(1, 0, 1, 5, 1));
+    buf.emit(enc::add(X15, X14, X28));
+    buf.emit(enc::add_imm(X12, X12, 2, false));
+    buf.emit(enc::cmp(X12, X13));
+    buf.emit_b_cond_to(Cond::Lt, pack_bot_loop2);
 
     let pack_bot_tail = buf.pos();
     buf.patch_b_cond(br_pack_bot_tail, Cond::Ge, pack_bot_tail);
-    buf.emit(enc::cmp(X12, X2), alloc);
+    buf.emit(enc::cmp(X12, X2));
     let br_pack_bot_done = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
-    buf.emit(ld1h_imm(0, 4, X15, 0), alloc);
-    buf.emit(mova_z_to_tile_h_s(1, 0, 0, 5, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
+    buf.emit(ld1h_imm(0, 4, X15, 0));
+    buf.emit(mova_z_to_tile_h_s(1, 0, 0, 5, 0));
 
     let pack_bot_done = buf.pos();
     buf.patch_cbz(br_pack_no_bot, X2, pack_bot_done);
     buf.patch_b_cond(br_pack_bot_done, Cond::Ge, pack_bot_done);
 
     // Drain `sub_k_groups` (`X11`) vertical 32-bit columns into `A_pack` (`X9`).
-    emit_drain_za01v_to_apack(&mut buf, alloc);
+    emit_drain_za01v_to_apack(&mut buf);
 
-    buf.emit(inch(X8), alloc); // ks += svl_h
-    buf.emit(enc::cmp(X8, X6), alloc);
-    buf.emit_b_cond_to(Cond::Lt, pack_a_chunk_loop, alloc);
+    buf.emit(inch(X8)); // ks += svl_h
+    buf.emit(enc::cmp(X8, X6));
+    buf.emit_b_cond_to(Cond::Lt, pack_a_chunk_loop);
 
     let pack_a_done = buf.pos();
     buf.patch_b_cond(br_skip_pack_a, Cond::Le, pack_a_done);
@@ -2875,35 +2945,35 @@ fn build_sme2_gemm_fp16_widening(is_bf16: bool, alloc: Alloc<'_>) -> SmeBuf {
     // ------------------------------------------------------------------
     // Phase 2: `j` loop (`j = 0, 2*svl_s, ... < n`) across all 4 ZA tiles
     // ------------------------------------------------------------------
-    buf.emit(enc::movz(X8, 0, 0), alloc); // j = 0
+    buf.emit(enc::movz(X8, 0, 0)); // j = 0
     let j_loop = buf.pos();
 
     // Halfword predicates for 2-way BFMOPA/FMOPA columns + `p6` for `ld1h` of B + `pn9` for 32-bit C.
-    buf.emit(enc::lsl_imm(X15, X23, 1), alloc); // n_h = n * 2
-    buf.emit(enc::lsl_imm(X13, X8, 1), alloc); // j * 2
-    buf.emit(whilelt_h(1, X13, X15), alloc); // p1 = left cols [j, j + svl_s)
-    buf.emit(enc::add(X14, X8, X26), alloc); // j + svl_s
-    buf.emit(enc::lsl_imm(X13, X14, 1), alloc); // (j + svl_s) * 2
-    buf.emit(whilelt_h(2, X13, X15), alloc); // p2 = right cols [j + svl_s, j + 2*svl_s)
-    buf.emit(whilelt_h(6, X8, X23), alloc); // p6 = active B halfwords [j, min(n, j + 2*svl_s))
-    buf.emit(whilelt_pn_s_vlx2(9, X8, X23), alloc); // pn9 = 2-vector counter for 32-bit C
+    buf.emit(enc::lsl_imm(X15, X23, 1)); // n_h = n * 2
+    buf.emit(enc::lsl_imm(X13, X8, 1)); // j * 2
+    buf.emit(whilelt_h(1, X13, X15)); // p1 = left cols [j, j + svl_s)
+    buf.emit(enc::add(X14, X8, X26)); // j + svl_s
+    buf.emit(enc::lsl_imm(X13, X14, 1)); // (j + svl_s) * 2
+    buf.emit(whilelt_h(2, X13, X15)); // p2 = right cols [j + svl_s, j + 2*svl_s)
+    buf.emit(whilelt_h(6, X8, X23)); // p6 = active B halfwords [j, min(n, j + 2*svl_s))
+    buf.emit(whilelt_pn_s_vlx2(9, X8, X23)); // pn9 = 2-vector counter for 32-bit C
 
-    buf.emit(enc::add_lsl(X9, X3, X8, 2), alloc); // c_ij = &C[i, j]
+    buf.emit(enc::add_lsl(X9, X3, X8, 2)); // c_ij = &C[i, j]
 
     // Overwrite on `k_blk == 0 && (flags & 1) == 0`; otherwise accumulate into existing C.
     let br_load_c_kblk = buf.pos();
-    buf.emit(enc::cbnz(X5, 0), alloc);
+    buf.emit(enc::cbnz(X5, 0));
     let br_load_c_flag = buf.pos();
-    buf.emit(enc::tbnz(X25, 0, 0), alloc);
+    buf.emit(enc::tbnz(X25, 0, 0));
 
-    buf.emit(zero_za_all(), alloc);
+    buf.emit(zero_za_all());
     let br_init_c_done = buf.pos();
-    buf.emit(enc::b(0), alloc);
+    buf.emit(enc::b(0));
 
     let load_c = buf.pos();
     buf.patch_cbnz(br_load_c_kblk, X5, load_c);
     buf.patch_tbnz(br_load_c_flag, X25, 0, load_c);
-    emit_load_c_2x2_s(&mut buf, alloc);
+    emit_load_c_2x2_s(&mut buf);
 
     let init_c_done = buf.pos();
     buf.patch_b(br_init_c_done, init_c_done);
@@ -2911,116 +2981,116 @@ fn build_sme2_gemm_fp16_widening(is_bf16: bool, alloc: Alloc<'_>) -> SmeBuf {
     // Inner `kk` loop over `k_left` halfword elements:
     // 2x-unrolled (4 k-rows = 2 k-groups = 8 widening BFMOPA/FMOPAs = 8,192 FLOPs per branch!)
     // + 1-group (2 k-rows) + odd-k 1-row tail.
-    buf.emit(enc::lsr_imm(X13, X27, 1), alloc); // b_row_bytes = n * 2
-    buf.emit(enc::mul(X15, X5, X13), alloc); // k_blk * b_row_bytes
-    buf.emit(enc::add(X10, X21, X15), alloc);
-    buf.emit(enc::add_lsl(X10, X10, X8, 1), alloc); // b_ptr = &B[k_blk, j]
-    buf.emit(enc::mov(X11, X17), alloc); // a_pack_ptr = a_pack_base
-    buf.emit(enc::movz(X12, 0, 0), alloc); // kk = 0
+    buf.emit(enc::lsr_imm(X13, X27, 1)); // b_row_bytes = n * 2
+    buf.emit(enc::mul(X15, X5, X13)); // k_blk * b_row_bytes
+    buf.emit(enc::add(X10, X21, X15));
+    buf.emit(enc::add_lsl(X10, X10, X8, 1)); // b_ptr = &B[k_blk, j]
+    buf.emit(enc::mov(X11, X17)); // a_pack_ptr = a_pack_base
+    buf.emit(enc::movz(X12, 0, 0)); // kk = 0
 
     // 2-group (4 k-row) unrolled hot loop
-    buf.emit(enc::sub_imm(X14, X6, 3, false), alloc); // k_left - 3
-    buf.emit(enc::cmp(X12, X14), alloc);
+    buf.emit(enc::sub_imm(X14, X6, 3, false)); // k_left - 3
+    buf.emit(enc::cmp(X12, X14));
     let br_kk4_tail = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
 
     let kk_loop4 = buf.pos();
-    buf.emit(ld1w_x4_imm(0, 8, X11, 0), alloc); // z0..z3 = A_pack[g0_top, g0_bot, g1_top, g1_bot]
+    buf.emit(ld1w_x4_imm(0, 8, X11, 0)); // z0..z3 = A_pack[g0_top, g0_bot, g1_top, g1_bot]
 
-    buf.emit(enc::add(X15, X10, X13), alloc); // &B[kk+1, j]
-    buf.emit(enc::add(X16, X15, X13), alloc); // &B[kk+2, j]
-    buf.emit(ld1h_imm(4, 6, X10, 0), alloc);
-    buf.emit(ld1h_imm(5, 6, X15, 0), alloc);
-    buf.emit(enc::add(X15, X16, X13), alloc); // &B[kk+3, j]
-    buf.emit(ld1h_imm(6, 6, X16, 0), alloc);
-    buf.emit(ld1h_imm(7, 6, X15, 0), alloc);
-    buf.emit(enc::add(X10, X15, X13), alloc); // b_ptr += 4 * b_row_bytes
+    buf.emit(enc::add(X15, X10, X13)); // &B[kk+1, j]
+    buf.emit(enc::add(X16, X15, X13)); // &B[kk+2, j]
+    buf.emit(ld1h_imm(4, 6, X10, 0));
+    buf.emit(ld1h_imm(5, 6, X15, 0));
+    buf.emit(enc::add(X15, X16, X13)); // &B[kk+3, j]
+    buf.emit(ld1h_imm(6, 6, X16, 0));
+    buf.emit(ld1h_imm(7, 6, X15, 0));
+    buf.emit(enc::add(X10, X15, X13)); // b_ptr += 4 * b_row_bytes
 
-    buf.emit(zip1_h(8, 4, 5), alloc); // g0 left cols [j, j + svl_s)
-    buf.emit(zip2_h(9, 4, 5), alloc); // g0 right cols [j + svl_s, j + 2*svl_s)
-    buf.emit(zip1_h(10, 6, 7), alloc); // g1 left cols
-    buf.emit(zip2_h(11, 6, 7), alloc); // g1 right cols
+    buf.emit(zip1_h(8, 4, 5)); // g0 left cols [j, j + svl_s)
+    buf.emit(zip2_h(9, 4, 5)); // g0 right cols [j + svl_s, j + 2*svl_s)
+    buf.emit(zip1_h(10, 6, 7)); // g1 left cols
+    buf.emit(zip2_h(11, 6, 7)); // g1 right cols
 
     // Group 0: 4 widening BFMOPA/FMOPAs (2,048 FMAs = 4,096 FLOPs)
-    buf.emit(fp16_widening_mopa_s(is_bf16, 0, 0, 1, 0, 8), alloc);
-    buf.emit(fp16_widening_mopa_s(is_bf16, 1, 0, 2, 0, 9), alloc);
-    buf.emit(fp16_widening_mopa_s(is_bf16, 2, 3, 1, 1, 8), alloc);
-    buf.emit(fp16_widening_mopa_s(is_bf16, 3, 3, 2, 1, 9), alloc);
+    buf.emit(fp16_widening_mopa_s(is_bf16, 0, 0, 1, 0, 8));
+    buf.emit(fp16_widening_mopa_s(is_bf16, 1, 0, 2, 0, 9));
+    buf.emit(fp16_widening_mopa_s(is_bf16, 2, 3, 1, 1, 8));
+    buf.emit(fp16_widening_mopa_s(is_bf16, 3, 3, 2, 1, 9));
 
     // Group 1: 4 widening BFMOPA/FMOPAs (2,048 FMAs = 4,096 FLOPs)
-    buf.emit(fp16_widening_mopa_s(is_bf16, 0, 0, 1, 2, 10), alloc);
-    buf.emit(fp16_widening_mopa_s(is_bf16, 1, 0, 2, 2, 11), alloc);
-    buf.emit(fp16_widening_mopa_s(is_bf16, 2, 3, 1, 3, 10), alloc);
-    buf.emit(fp16_widening_mopa_s(is_bf16, 3, 3, 2, 3, 11), alloc);
+    buf.emit(fp16_widening_mopa_s(is_bf16, 0, 0, 1, 2, 10));
+    buf.emit(fp16_widening_mopa_s(is_bf16, 1, 0, 2, 2, 11));
+    buf.emit(fp16_widening_mopa_s(is_bf16, 2, 3, 1, 3, 10));
+    buf.emit(fp16_widening_mopa_s(is_bf16, 3, 3, 2, 3, 11));
 
-    buf.emit(addvl(X11, X11, 4), alloc); // a_pack_ptr += 2 groups * 2 * SVL_bytes
-    buf.emit(enc::add_imm(X12, X12, 4, false), alloc); // kk += 4
-    buf.emit(enc::cmp(X12, X14), alloc);
-    buf.emit_b_cond_to(Cond::Lt, kk_loop4, alloc);
+    buf.emit(addvl(X11, X11, 4)); // a_pack_ptr += 2 groups * 2 * SVL_bytes
+    buf.emit(enc::add_imm(X12, X12, 4, false)); // kk += 4
+    buf.emit(enc::cmp(X12, X14));
+    buf.emit_b_cond_to(Cond::Lt, kk_loop4);
 
     // Single full-group (2 k-row) tail
     let kk4_tail = buf.pos();
     buf.patch_b_cond(br_kk4_tail, Cond::Ge, kk4_tail);
-    buf.emit(enc::sub_imm(X14, X6, 1, false), alloc); // k_left - 1
-    buf.emit(enc::cmp(X12, X14), alloc);
+    buf.emit(enc::sub_imm(X14, X6, 1, false)); // k_left - 1
+    buf.emit(enc::cmp(X12, X14));
     let br_kk2_tail = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
 
     let kk_loop2 = buf.pos();
-    buf.emit(ld1w_x2_imm(0, 8, X11, 0), alloc);
-    buf.emit(enc::add(X15, X10, X13), alloc);
-    buf.emit(ld1h_imm(4, 6, X10, 0), alloc);
-    buf.emit(ld1h_imm(5, 6, X15, 0), alloc);
-    buf.emit(enc::add(X10, X15, X13), alloc);
-    buf.emit(zip1_h(8, 4, 5), alloc);
-    buf.emit(zip2_h(9, 4, 5), alloc);
-    buf.emit(fp16_widening_mopa_s(is_bf16, 0, 0, 1, 0, 8), alloc);
-    buf.emit(fp16_widening_mopa_s(is_bf16, 1, 0, 2, 0, 9), alloc);
-    buf.emit(fp16_widening_mopa_s(is_bf16, 2, 3, 1, 1, 8), alloc);
-    buf.emit(fp16_widening_mopa_s(is_bf16, 3, 3, 2, 1, 9), alloc);
-    buf.emit(addvl(X11, X11, 2), alloc);
-    buf.emit(enc::add_imm(X12, X12, 2, false), alloc);
-    buf.emit(enc::cmp(X12, X14), alloc);
-    buf.emit_b_cond_to(Cond::Lt, kk_loop2, alloc);
+    buf.emit(ld1w_x2_imm(0, 8, X11, 0));
+    buf.emit(enc::add(X15, X10, X13));
+    buf.emit(ld1h_imm(4, 6, X10, 0));
+    buf.emit(ld1h_imm(5, 6, X15, 0));
+    buf.emit(enc::add(X10, X15, X13));
+    buf.emit(zip1_h(8, 4, 5));
+    buf.emit(zip2_h(9, 4, 5));
+    buf.emit(fp16_widening_mopa_s(is_bf16, 0, 0, 1, 0, 8));
+    buf.emit(fp16_widening_mopa_s(is_bf16, 1, 0, 2, 0, 9));
+    buf.emit(fp16_widening_mopa_s(is_bf16, 2, 3, 1, 1, 8));
+    buf.emit(fp16_widening_mopa_s(is_bf16, 3, 3, 2, 1, 9));
+    buf.emit(addvl(X11, X11, 2));
+    buf.emit(enc::add_imm(X12, X12, 2, false));
+    buf.emit(enc::cmp(X12, X14));
+    buf.emit_b_cond_to(Cond::Lt, kk_loop2);
 
     // Odd-k tail (1 remaining k-row when `k % 2 != 0`; second lane padded with +0.0)
     let kk2_tail = buf.pos();
     buf.patch_b_cond(br_kk2_tail, Cond::Ge, kk2_tail);
-    buf.emit(enc::cmp(X12, X6), alloc);
+    buf.emit(enc::cmp(X12, X6));
     let br_kk_done = buf.pos();
-    buf.emit(enc::b_cond(Cond::Ge, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Ge, 0));
 
-    buf.emit(ld1w_x2_imm(0, 8, X11, 0), alloc);
-    buf.emit(ld1h_imm(4, 6, X10, 0), alloc);
-    buf.emit(dup_zero_b(5), alloc);
-    buf.emit(zip1_h(8, 4, 5), alloc);
-    buf.emit(zip2_h(9, 4, 5), alloc);
-    buf.emit(fp16_widening_mopa_s(is_bf16, 0, 0, 1, 0, 8), alloc);
-    buf.emit(fp16_widening_mopa_s(is_bf16, 1, 0, 2, 0, 9), alloc);
-    buf.emit(fp16_widening_mopa_s(is_bf16, 2, 3, 1, 1, 8), alloc);
-    buf.emit(fp16_widening_mopa_s(is_bf16, 3, 3, 2, 1, 9), alloc);
+    buf.emit(ld1w_x2_imm(0, 8, X11, 0));
+    buf.emit(ld1h_imm(4, 6, X10, 0));
+    buf.emit(dup_zero_b(5));
+    buf.emit(zip1_h(8, 4, 5));
+    buf.emit(zip2_h(9, 4, 5));
+    buf.emit(fp16_widening_mopa_s(is_bf16, 0, 0, 1, 0, 8));
+    buf.emit(fp16_widening_mopa_s(is_bf16, 1, 0, 2, 0, 9));
+    buf.emit(fp16_widening_mopa_s(is_bf16, 2, 3, 1, 1, 8));
+    buf.emit(fp16_widening_mopa_s(is_bf16, 3, 3, 2, 1, 9));
 
     let kk_done = buf.pos();
     buf.patch_b_cond(br_kk_done, Cond::Ge, kk_done);
 
     // Store `za0..za3` back to `C[i.., j..]`.
-    emit_store_c_2x2_s(&mut buf, alloc);
+    emit_store_c_2x2_s(&mut buf);
 
-    buf.emit(incw_mul(X8, 2), alloc); // j += 2 * svl_s
-    buf.emit(enc::cmp(X8, X23), alloc);
-    buf.emit_b_cond_to(Cond::Lt, j_loop, alloc);
+    buf.emit(incw_mul(X8, 2)); // j += 2 * svl_s
+    buf.emit(enc::cmp(X8, X23));
+    buf.emit_b_cond_to(Cond::Lt, j_loop);
 
-    buf.emit(enc::add(X5, X5, X7), alloc); // k_blk += kb_max_elems
-    buf.emit(enc::cmp(X5, X24), alloc);
-    buf.emit_b_cond_to(Cond::Lt, k_block_loop, alloc);
+    buf.emit(enc::add(X5, X5, X7)); // k_blk += kb_max_elems
+    buf.emit(enc::cmp(X5, X24));
+    buf.emit_b_cond_to(Cond::Lt, k_block_loop);
 
-    buf.emit(incw_mul(X0, 2), alloc); // i += 2 * svl_s
-    buf.emit(enc::cmp(X0, X22), alloc);
-    buf.emit_b_cond_to(Cond::Lt, i_loop, alloc);
+    buf.emit(incw_mul(X0, 2)); // i += 2 * svl_s
+    buf.emit(enc::cmp(X0, X22));
+    buf.emit_b_cond_to(Cond::Lt, i_loop);
 
-    emit_gemm_epilogue(&mut buf, true, alloc);
+    emit_gemm_epilogue(&mut buf, true);
 
-    LinearGuard::dismiss(buf)
+    buf
 }
 
 /// Emits the standalone SVL-agnostic 4-tile `2×2` AArch64 SME2 widening `BFMOPA` GEMM micro-kernel
@@ -3028,8 +3098,8 @@ fn build_sme2_gemm_fp16_widening(is_bf16: bool, alloc: Alloc<'_>) -> SmeBuf {
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut f32, a: *const u16, b: *const u16, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_bf16_f32_words(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u32> {
-    build_sme2_gemm_fp16_widening(true, alloc).into_words(alloc)
+pub fn emit_sme2_gemm_bf16_f32_words() -> Vec<u32> {
+    build_sme2_gemm_fp16_widening(true).into_words()
 }
 
 /// Emits the standalone SVL-agnostic 4-tile `2×2` AArch64 SME2 widening `BFMOPA` GEMM micro-kernel
@@ -3037,8 +3107,8 @@ pub fn emit_sme2_gemm_bf16_f32_words(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u3
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut f32, a: *const u16, b: *const u16, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_bf16_f32(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u8> {
-    build_sme2_gemm_fp16_widening(true, alloc).into_bytes(alloc)
+pub fn emit_sme2_gemm_bf16_f32() -> Vec<u8> {
+    build_sme2_gemm_fp16_widening(true).into_bytes()
 }
 
 /// Emits the standalone SVL-agnostic 4-tile `2×2` AArch64 SME2 widening `FMOPA` GEMM micro-kernel
@@ -3046,8 +3116,8 @@ pub fn emit_sme2_gemm_bf16_f32(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u8> {
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut f32, a: *const u16, b: *const u16, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_f16_f32_words(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u32> {
-    build_sme2_gemm_fp16_widening(false, alloc).into_words(alloc)
+pub fn emit_sme2_gemm_f16_f32_words() -> Vec<u32> {
+    build_sme2_gemm_fp16_widening(false).into_words()
 }
 
 /// Emits the standalone SVL-agnostic 4-tile `2×2` AArch64 SME2 widening `FMOPA` GEMM micro-kernel
@@ -3055,8 +3125,8 @@ pub fn emit_sme2_gemm_f16_f32_words(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u32
 ///
 /// Signature:
 /// `extern "C" fn(c: *mut f32, a: *const u16, b: *const u16, m: i64, n: i64, k: i64, flags: i64)`
-pub fn emit_sme2_gemm_f16_f32(alloc: Alloc<'_>) -> blaze_own::cap::Vec<u8> {
-    build_sme2_gemm_fp16_widening(false, alloc).into_bytes(alloc)
+pub fn emit_sme2_gemm_f16_f32() -> Vec<u8> {
+    build_sme2_gemm_fp16_widening(false).into_bytes()
 }
 
 // ---------------------------------------------------------------------------
@@ -3121,14 +3191,13 @@ pub fn emit_sme2_epilogue_za_bias_add_s_words(
     rv_array: u32,
     off3: u32,
     bias_z_base: u32,
-    alloc: Alloc<'_>,
-) -> blaze_own::cap::Vec<u32> {
-    let mut out = LinearGuard::new(blaze_own::cap::Vec::with_capacity(1, alloc), |v| v.drop_with(alloc));
+) -> Vec<u32> {
+    let mut out = Vec::with_capacity(1);
     match width {
-        Sme2EpilogueWidth::TwoVec => out.push(fadd_za_s_vgx2(rv_array, off3, bias_z_base), alloc),
-        Sme2EpilogueWidth::FourVec => out.push(fadd_za_s_vgx4(rv_array, off3, bias_z_base), alloc),
+        Sme2EpilogueWidth::TwoVec => out.push(fadd_za_s_vgx2(rv_array, off3, bias_z_base)),
+        Sme2EpilogueWidth::FourVec => out.push(fadd_za_s_vgx4(rv_array, off3, bias_z_base)),
     }
-    LinearGuard::dismiss(out)
+    out
 }
 
 /// Emits a pure 2-vector or 4-vector SME2 epilogue (`MOVA tile->Z` + `MOVA bias->ZA` +
@@ -3136,37 +3205,34 @@ pub fn emit_sme2_epilogue_za_bias_add_s_words(
 ///
 /// Every instruction executes on the multi-vector SME2 pipeline (501 GFLOPS/P-core on Apple M4/M5)
 /// with ZERO 1-vector SSVE instructions.
-pub fn emit_sme2_epilogue_za_scale_bias_relu_s_words(
-    cfg: Sme2EpilogueConfig,
-    alloc: Alloc<'_>,
-) -> blaze_own::cap::Vec<u32> {
+pub fn emit_sme2_epilogue_za_scale_bias_relu_s_words(cfg: Sme2EpilogueConfig) -> Vec<u32> {
     let work = cfg.width.check_work_group(cfg.work_z_base);
     // Bias has the same group alignment and size as work.
     assert!(!work.contains(&cfg.bias_z_base), "MOVA would overwrite bias");
     assert!(!work.contains(&cfg.scale_z), "MOVA would overwrite scale");
     assert!(!cfg.apply_relu || !work.contains(&cfg.zero_z), "MOVA would overwrite ReLU zero");
-    let mut out = LinearGuard::new(blaze_own::cap::Vec::with_capacity(5, alloc), |v| v.drop_with(alloc));
+    let mut out = Vec::with_capacity(5);
     match cfg.width {
         Sme2EpilogueWidth::TwoVec => {
-            out.push(mova_tile_to_z_h_s_x2(cfg.work_z_base, cfg.tile, cfg.rs_tile, cfg.pair_o1), alloc);
-            out.push(mova_z_to_array_x2(cfg.rv_array, cfg.off3, cfg.bias_z_base), alloc);
-            out.push(fmla_za_s_vgx2_single(cfg.rv_array, cfg.off3, cfg.work_z_base, cfg.scale_z), alloc);
-            out.push(mova_array_to_z_x2(cfg.work_z_base, cfg.rv_array, cfg.off3), alloc);
+            out.push(mova_tile_to_z_h_s_x2(cfg.work_z_base, cfg.tile, cfg.rs_tile, cfg.pair_o1));
+            out.push(mova_z_to_array_x2(cfg.rv_array, cfg.off3, cfg.bias_z_base));
+            out.push(fmla_za_s_vgx2_single(cfg.rv_array, cfg.off3, cfg.work_z_base, cfg.scale_z));
+            out.push(mova_array_to_z_x2(cfg.work_z_base, cfg.rv_array, cfg.off3));
             if cfg.apply_relu {
-                out.push(fmax_s_x2_single(cfg.work_z_base, cfg.zero_z), alloc);
+                out.push(fmax_s_x2_single(cfg.work_z_base, cfg.zero_z));
             }
         }
         Sme2EpilogueWidth::FourVec => {
-            out.push(mova_tile_to_z_h_s_x4(cfg.work_z_base, cfg.tile, cfg.rs_tile), alloc);
-            out.push(mova_z_to_array_x4(cfg.rv_array, cfg.off3, cfg.bias_z_base), alloc);
-            out.push(fmla_za_s_vgx4_single(cfg.rv_array, cfg.off3, cfg.work_z_base, cfg.scale_z), alloc);
-            out.push(mova_array_to_z_x4(cfg.work_z_base, cfg.rv_array, cfg.off3), alloc);
+            out.push(mova_tile_to_z_h_s_x4(cfg.work_z_base, cfg.tile, cfg.rs_tile));
+            out.push(mova_z_to_array_x4(cfg.rv_array, cfg.off3, cfg.bias_z_base));
+            out.push(fmla_za_s_vgx4_single(cfg.rv_array, cfg.off3, cfg.work_z_base, cfg.scale_z));
+            out.push(mova_array_to_z_x4(cfg.work_z_base, cfg.rv_array, cfg.off3));
             if cfg.apply_relu {
-                out.push(fmax_s_x4_single(cfg.work_z_base, cfg.zero_z), alloc);
+                out.push(fmax_s_x4_single(cfg.work_z_base, cfg.zero_z));
             }
         }
     }
-    LinearGuard::dismiss(out)
+    out
 }
 
 /// Emits a pure 2-vector or 4-vector SME2 tile-extract + ReLU + contiguous store epilogue
@@ -3180,24 +3246,23 @@ pub fn emit_sme2_epilogue_tile_relu_store_s_words(
     zero_z: u32,
     pn_pred: u32,
     dst_ptr_reg: u32,
-    alloc: Alloc<'_>,
-) -> blaze_own::cap::Vec<u32> {
+) -> Vec<u32> {
     let work = width.check_work_group(work_z_base);
     assert!(!work.contains(&zero_z), "MOVA would overwrite ReLU zero");
-    let mut out = LinearGuard::new(blaze_own::cap::Vec::with_capacity(3, alloc), |v| v.drop_with(alloc));
+    let mut out = Vec::with_capacity(3);
     match width {
         Sme2EpilogueWidth::TwoVec => {
-            out.push(mova_tile_to_z_h_s_x2(work_z_base, tile, rs_tile, pair_o1), alloc);
-            out.push(fmax_s_x2_single(work_z_base, zero_z), alloc);
-            out.push(st1w_x2_imm(work_z_base, pn_pred, dst_ptr_reg, 0), alloc);
+            out.push(mova_tile_to_z_h_s_x2(work_z_base, tile, rs_tile, pair_o1));
+            out.push(fmax_s_x2_single(work_z_base, zero_z));
+            out.push(st1w_x2_imm(work_z_base, pn_pred, dst_ptr_reg, 0));
         }
         Sme2EpilogueWidth::FourVec => {
-            out.push(mova_tile_to_z_h_s_x4(work_z_base, tile, rs_tile), alloc);
-            out.push(fmax_s_x4_single(work_z_base, zero_z), alloc);
-            out.push(st1w_x4_imm(work_z_base, pn_pred, dst_ptr_reg, 0), alloc);
+            out.push(mova_tile_to_z_h_s_x4(work_z_base, tile, rs_tile));
+            out.push(fmax_s_x4_single(work_z_base, zero_z));
+            out.push(st1w_x4_imm(work_z_base, pn_pred, dst_ptr_reg, 0));
         }
     }
-    LinearGuard::dismiss(out)
+    out
 }
 
 /// Emits a standalone SVL-agnostic 4-vector SME2 epilogue micro-kernel (`scale * src + bias`
@@ -3206,64 +3271,64 @@ pub fn emit_sme2_epilogue_tile_relu_store_s_words(
 ///
 /// Signature:
 /// `extern "C" fn(out: *mut f32, src: *const f32, bias: *const f32, len: i64, scale_bits: u32)`
-pub fn emit_sme2_epilogue_f32_kernel_words(apply_relu: bool, alloc: Alloc<'_>) -> blaze_own::cap::Vec<u32> {
-    build_sme2_epilogue_f32_kernel(apply_relu, alloc).into_words(alloc)
+pub fn emit_sme2_epilogue_f32_kernel_words(apply_relu: bool) -> Vec<u32> {
+    build_sme2_epilogue_f32_kernel(apply_relu).into_words()
 }
 
-fn build_sme2_epilogue_f32_kernel(apply_relu: bool, alloc: Alloc<'_>) -> SmeBuf {
-    let mut buf = LinearGuard::new(SmeBuf::new(64, alloc), |buf| buf.free(alloc));
+fn build_sme2_epilogue_f32_kernel(apply_relu: bool) -> SmeBuf {
+    let mut buf = SmeBuf::new(64);
 
     // Early exit before `smstart` if `len <= 0`.
-    buf.emit(enc::cmp_imm(X3, 0), alloc);
+    buf.emit(enc::cmp_imm(X3, 0));
     let br_empty = buf.pos();
-    buf.emit(enc::b_cond(Cond::Le, 0), alloc);
+    buf.emit(enc::b_cond(Cond::Le, 0));
 
     // Save FP/LR and D8..=D15 before `smstart` (80-byte 16B-aligned frame).
-    buf.emit(enc::stp_pre(FP, LR, SP, -80), alloc);
-    buf.emit(enc::add_imm(FP, SP, 0, false), alloc);
-    buf.emit(enc::stp_d_off(D8, D9, SP, 16), alloc);
-    buf.emit(enc::stp_d_off(D10, D11, SP, 32), alloc);
-    buf.emit(enc::stp_d_off(D12, D13, SP, 48), alloc);
-    buf.emit(enc::stp_d_off(D14, D15, SP, 64), alloc);
+    buf.emit(enc::stp_pre(FP, LR, SP, -80));
+    buf.emit(enc::add_imm(FP, SP, 0, false));
+    buf.emit(enc::stp_d_off(D8, D9, SP, 16));
+    buf.emit(enc::stp_d_off(D10, D11, SP, 32));
+    buf.emit(enc::stp_d_off(D12, D13, SP, 48));
+    buf.emit(enc::stp_d_off(D14, D15, SP, 64));
 
-    emit_private_za_start(&mut buf, alloc);
-    buf.emit(enc::movz(X8, 0, 0), alloc); // w8 = 0 (ZA array vector select base)
-    buf.emit(dup_s_gpr(12, X4), alloc); // z12.s = broadcast(scale)
+    emit_private_za_start(&mut buf);
+    buf.emit(enc::movz(X8, 0, 0)); // w8 = 0 (ZA array vector select base)
+    buf.emit(dup_s_gpr(12, X4)); // z12.s = broadcast(scale)
     if apply_relu {
-        buf.emit(dup_zero_b(13), alloc); // z13.s = 0.0f32
+        buf.emit(dup_zero_b(13)); // z13.s = 0.0f32
     }
-    buf.emit(enc::movz(X5, 0, 0), alloc); // idx = 0
+    buf.emit(enc::movz(X5, 0, 0)); // idx = 0
 
     let loop_top = buf.pos();
-    buf.emit(whilelt_pn_s_vlx4(9, X5, X3), alloc); // pn9 = 4-vector predicate-as-counter
-    buf.emit(ld1w_x4_imm(0, 9, X1, 0), alloc); // z0..z3 = src[idx..idx+4*svl_s]
-    buf.emit(ld1w_x4_imm(4, 9, X2, 0), alloc); // z4..z7 = bias[idx..idx+4*svl_s]
-    buf.emit(mova_z_to_array_x4(0, 0, 4), alloc); // ZA.S[w8, 0, vgx4] = {z4..z7} (bias)
-    buf.emit(fmla_za_s_vgx4_single(0, 0, 0, 12), alloc); // ZA.S[w8, 0, vgx4] += {z0..z3} * z12.s
-    buf.emit(mova_array_to_z_x4(0, 0, 0), alloc); // {z0..z3} = ZA.S[w8, 0, vgx4]
+    buf.emit(whilelt_pn_s_vlx4(9, X5, X3)); // pn9 = 4-vector predicate-as-counter
+    buf.emit(ld1w_x4_imm(0, 9, X1, 0)); // z0..z3 = src[idx..idx+4*svl_s]
+    buf.emit(ld1w_x4_imm(4, 9, X2, 0)); // z4..z7 = bias[idx..idx+4*svl_s]
+    buf.emit(mova_z_to_array_x4(0, 0, 4)); // ZA.S[w8, 0, vgx4] = {z4..z7} (bias)
+    buf.emit(fmla_za_s_vgx4_single(0, 0, 0, 12)); // ZA.S[w8, 0, vgx4] += {z0..z3} * z12.s
+    buf.emit(mova_array_to_z_x4(0, 0, 0)); // {z0..z3} = ZA.S[w8, 0, vgx4]
     if apply_relu {
-        buf.emit(fmax_s_x4_single(0, 13), alloc); // {z0..z3} = max({z0..z3}, 0.0)
+        buf.emit(fmax_s_x4_single(0, 13)); // {z0..z3} = max({z0..z3}, 0.0)
     }
-    buf.emit(st1w_x4_imm(0, 9, X0, 0), alloc); // out[idx..idx+4*svl_s] = {z0..z3}
-    buf.emit(addvl(X0, X0, 4), alloc);
-    buf.emit(addvl(X1, X1, 4), alloc);
-    buf.emit(addvl(X2, X2, 4), alloc);
-    buf.emit(incw_mul(X5, 4), alloc);
-    buf.emit(enc::cmp(X5, X3), alloc);
-    buf.emit_b_cond_to(Cond::Lt, loop_top, alloc);
+    buf.emit(st1w_x4_imm(0, 9, X0, 0)); // out[idx..idx+4*svl_s] = {z0..z3}
+    buf.emit(addvl(X0, X0, 4));
+    buf.emit(addvl(X1, X1, 4));
+    buf.emit(addvl(X2, X2, 4));
+    buf.emit(incw_mul(X5, 4));
+    buf.emit(enc::cmp(X5, X3));
+    buf.emit_b_cond_to(Cond::Lt, loop_top);
 
-    buf.emit(smstop(), alloc);
-    buf.emit(enc::ldp_d_off(D14, D15, SP, 64), alloc);
-    buf.emit(enc::ldp_d_off(D12, D13, SP, 48), alloc);
-    buf.emit(enc::ldp_d_off(D10, D11, SP, 32), alloc);
-    buf.emit(enc::ldp_d_off(D8, D9, SP, 16), alloc);
-    buf.emit(enc::ldp_post(FP, LR, SP, 80), alloc);
+    buf.emit(smstop());
+    buf.emit(enc::ldp_d_off(D14, D15, SP, 64));
+    buf.emit(enc::ldp_d_off(D12, D13, SP, 48));
+    buf.emit(enc::ldp_d_off(D10, D11, SP, 32));
+    buf.emit(enc::ldp_d_off(D8, D9, SP, 16));
+    buf.emit(enc::ldp_post(FP, LR, SP, 80));
 
     let early_ret = buf.pos();
     buf.patch_b_cond(br_empty, Cond::Le, early_ret);
-    buf.emit(enc::ret(), alloc);
+    buf.emit(enc::ret());
 
-    LinearGuard::dismiss(buf)
+    buf
 }
 
 /// Emits a standalone SVL-agnostic 4-vector SME2 epilogue micro-kernel (`scale * src + bias`
@@ -3271,25 +3336,22 @@ fn build_sme2_epilogue_f32_kernel(apply_relu: bool, alloc: Alloc<'_>) -> SmeBuf 
 ///
 /// Signature:
 /// `extern "C" fn(out: *mut f32, src: *const f32, bias: *const f32, len: i64, scale_bits: u32)`
-pub fn emit_sme2_epilogue_f32_kernel(apply_relu: bool, alloc: Alloc<'_>) -> blaze_own::cap::Vec<u8> {
-    build_sme2_epilogue_f32_kernel(apply_relu, alloc).into_bytes(alloc)
+pub fn emit_sme2_epilogue_f32_kernel(apply_relu: bool) -> Vec<u8> {
+    build_sme2_epilogue_f32_kernel(apply_relu).into_bytes()
 }
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::{DropWith, LinearGuard};
-
-    use crate::enc::{self, SP, X0, X13};
     use super::{
         Luti4GuardError, M5Luti4Quirk, Sme2EpilogueConfig, Sme2EpilogueWidth, X14, addvl,
-        bfcvt_h_s, bfcvtn2_8h_4s, bfcvtn_4h_4s, bfmopa_s, cntb, cntd, cnth, cntw, dup_s_gpr,
+        bfcvt_h_s, bfcvtn_4h_4s, bfcvtn2_8h_4s, bfmopa_s, cntb, cntd, cnth, cntw, dup_s_gpr,
         dup_zero_b, emit_sme2_epilogue_f32_kernel_words,
         emit_sme2_epilogue_tile_relu_store_s_words, emit_sme2_epilogue_za_bias_add_s_words,
         emit_sme2_epilogue_za_scale_bias_relu_s_words, emit_sme2_gemm_bf16_f32_words,
         emit_sme2_gemm_f16_f32_words, emit_sme2_gemm_f32, emit_sme2_gemm_f32_words,
         emit_sme2_gemm_f64_words, emit_sme2_gemm_i8_i32_words, emit_sme2_gemm_u8_u32_words,
         fadd_za_d_vgx2, fadd_za_d_vgx4, fadd_za_s_vgx2, fadd_za_s_vgx4, fclamp_s_x2, fclamp_s_x4,
-        fcvtl2_4s_8h, fcvtl_4s_4h, fcvtn2_8h_4s, fcvtn_4h_4s, fmax_s_x2_multi, fmax_s_x2_single,
+        fcvtl_4s_4h, fcvtl2_4s_8h, fcvtn_4h_4s, fcvtn2_8h_4s, fmax_s_x2_multi, fmax_s_x2_single,
         fmax_s_x4_multi, fmax_s_x4_single, fmla_za_d_vgx2_multi, fmla_za_d_vgx2_single,
         fmla_za_d_vgx4_multi, fmla_za_d_vgx4_single, fmla_za_s_vgx2_idx, fmla_za_s_vgx2_multi,
         fmla_za_s_vgx2_single, fmla_za_s_vgx4_idx, fmla_za_s_vgx4_multi, fmla_za_s_vgx4_single,
@@ -3303,13 +3365,14 @@ mod tests {
         mova_z_to_tile_h_s, mova_z_to_tile_h_s_x2, mova_z_to_tile_h_s_x4, mova_z_to_tile_v_d,
         mova_z_to_tile_v_s, mova_z_to_tile_v_s_x2, mova_z_to_tile_v_s_x4, movi_16b_imm, ptrue_b,
         ptrue_d, ptrue_h, ptrue_pn_b, ptrue_pn_h, ptrue_pn_s, ptrue_s, rdsvl, sdot_4s,
-        shll2_4s_8h_16, shll_4s_4h_16, smmla_4s, smopa_s, smstart, smstart_sm, smstart_za, smstop,
+        shll_4s_4h_16, shll2_4s_8h_16, smmla_4s, smopa_s, smstart, smstart_sm, smstart_za, smstop,
         smstop_sm, smstop_za, st1b_imm, st1d_imm, st1d_reg, st1w_imm, st1w_reg, st1w_x2_imm,
         st1w_x4_imm, sub_sp_uxtx, tbl1_16b, tbl2_16b, tbl3_16b, tbl4_16b, udot_4s, ummla_4s,
         umopa_s, whilelo_b, whilelo_d, whilelo_s, whilelt_b, whilelt_d, whilelt_h,
         whilelt_pn_b_vlx2, whilelt_pn_h_vlx2, whilelt_pn_s_vlx2, whilelt_pn_s_vlx4, whilelt_s,
         zero_za_all, zero_za_d_tiles, zero_za_s_tiles, zip1_16b, zip1_b, zip1_h, zip2_16b, zip2_h,
     };
+    use crate::enc::{self, SP, X0, X13};
 
     #[track_caller]
     fn assert_streaming_order(name: &str, words: &[u32]) {
@@ -3324,10 +3387,9 @@ mod tests {
 
     #[test]
     fn sme2_word_and_byte_outputs_agree() {
-        let alloc = blaze_own::testing::heap().alloc();
         {
-            let words = LinearGuard::new(emit_sme2_gemm_f32_words(alloc), |v| v.drop_with(alloc));
-            let bytes = LinearGuard::new(emit_sme2_gemm_f32(alloc), |v| v.drop_with(alloc));
+            let words = emit_sme2_gemm_f32_words();
+            let bytes = emit_sme2_gemm_f32();
             assert!(!words.is_empty());
             let expected = words.as_slice().iter().flat_map(|w| w.to_le_bytes());
             assert!(expected.eq(bytes.as_slice().iter().copied()));
@@ -3691,20 +3753,13 @@ mod tests {
 
     #[test]
     fn sme2_multivec_epilogue_emitters_never_use_single_vector_ssve() {
-        let alloc = blaze_own::testing::heap().alloc();
-
-        let cleanup = |words: blaze_own::cap::Vec<u32>| words.drop_with(alloc);
         {
-            let bias_2v = LinearGuard::new(
-                emit_sme2_epilogue_za_bias_add_s_words(Sme2EpilogueWidth::TwoVec, 0, 1, 4, alloc),
-                cleanup,
-            );
+            let bias_2v =
+                emit_sme2_epilogue_za_bias_add_s_words(Sme2EpilogueWidth::TwoVec, 0, 1, 4);
             assert_eq!(bias_2v.as_slice(), &[fadd_za_s_vgx2(0, 1, 4)]);
 
-            let bias_4v = LinearGuard::new(
-                emit_sme2_epilogue_za_bias_add_s_words(Sme2EpilogueWidth::FourVec, 0, 2, 8, alloc),
-                cleanup,
-            );
+            let bias_4v =
+                emit_sme2_epilogue_za_bias_add_s_words(Sme2EpilogueWidth::FourVec, 0, 2, 8);
             assert_eq!(bias_4v.as_slice(), &[fadd_za_s_vgx4(0, 2, 8)]);
 
             let cfg4 = Sme2EpilogueConfig {
@@ -3720,7 +3775,7 @@ mod tests {
                 zero_z: 13,
                 apply_relu: true,
             };
-            let ep4 = LinearGuard::new(emit_sme2_epilogue_za_scale_bias_relu_s_words(cfg4, alloc), cleanup);
+            let ep4 = emit_sme2_epilogue_za_scale_bias_relu_s_words(cfg4);
             assert_eq!(
                 ep4.as_slice(),
                 &[
@@ -3732,8 +3787,9 @@ mod tests {
                 ]
             );
 
-            let cfg2 = Sme2EpilogueConfig { width: Sme2EpilogueWidth::TwoVec, apply_relu: false, ..cfg4 };
-            let ep2 = LinearGuard::new(emit_sme2_epilogue_za_scale_bias_relu_s_words(cfg2, alloc), cleanup);
+            let cfg2 =
+                Sme2EpilogueConfig { width: Sme2EpilogueWidth::TwoVec, apply_relu: false, ..cfg4 };
+            let ep2 = emit_sme2_epilogue_za_scale_bias_relu_s_words(cfg2);
             assert_eq!(
                 ep2.as_slice(),
                 &[
@@ -3744,29 +3800,29 @@ mod tests {
                 ]
             );
 
-            let relu_store = LinearGuard::new(
-                emit_sme2_epilogue_tile_relu_store_s_words(
-                    Sme2EpilogueWidth::FourVec,
-                    2,
-                    1,
-                    0,
-                    0,
-                    13,
-                    9,
-                    X0,
-                    alloc,
-                ),
-                cleanup,
+            let relu_store = emit_sme2_epilogue_tile_relu_store_s_words(
+                Sme2EpilogueWidth::FourVec,
+                2,
+                1,
+                0,
+                0,
+                13,
+                9,
+                X0,
             );
             assert_eq!(
                 relu_store.as_slice(),
-                &[mova_tile_to_z_h_s_x4(0, 2, 1), fmax_s_x4_single(0, 13), st1w_x4_imm(0, 9, X0, 0)]
+                &[
+                    mova_tile_to_z_h_s_x4(0, 2, 1),
+                    fmax_s_x4_single(0, 13),
+                    st1w_x4_imm(0, 9, X0, 0)
+                ]
             );
         }
 
         // Standalone 4-vector epilogue kernel must contain balanced smstart/smstop, 4V FMLA, 4V FMAX,
         // and ZERO 1-vector SSVE FP arithmetic (`0x65xx_xxxx` predicated SVE FP arithmetic space).
-        let kern = LinearGuard::new({ emit_sme2_epilogue_f32_kernel_words(true, alloc) }, cleanup);
+        let kern = { emit_sme2_epilogue_f32_kernel_words(true) };
         assert_streaming_order("epilogue", kern.as_slice());
         assert!(kern.contains(&fmla_za_s_vgx4_single(0, 0, 0, 12)));
         assert!(kern.contains(&fmax_s_x4_single(0, 13)));
@@ -3779,14 +3835,12 @@ mod tests {
 
     #[test]
     fn emitted_sme2_kernels_have_balanced_streaming_section() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let cleanup = |words: blaze_own::cap::Vec<u32>| words.drop_with(alloc);
-        let f32_words = LinearGuard::new({ emit_sme2_gemm_f32_words(alloc) }, cleanup);
-        let f64_words = LinearGuard::new({ emit_sme2_gemm_f64_words(alloc) }, cleanup);
-        let bf16_words = LinearGuard::new({ emit_sme2_gemm_bf16_f32_words(alloc) }, cleanup);
-        let f16_words = LinearGuard::new({ emit_sme2_gemm_f16_f32_words(alloc) }, cleanup);
-        let i8_words = LinearGuard::new({ emit_sme2_gemm_i8_i32_words(alloc) }, cleanup);
-        let u8_words = LinearGuard::new({ emit_sme2_gemm_u8_u32_words(alloc) }, cleanup);
+        let f32_words = { emit_sme2_gemm_f32_words() };
+        let f64_words = { emit_sme2_gemm_f64_words() };
+        let bf16_words = { emit_sme2_gemm_bf16_f32_words() };
+        let f16_words = { emit_sme2_gemm_f16_f32_words() };
+        let i8_words = { emit_sme2_gemm_i8_i32_words() };
+        let u8_words = { emit_sme2_gemm_u8_u32_words() };
 
         for (name, words) in [
             ("f32", f32_words.as_slice()),
