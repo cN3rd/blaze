@@ -30,6 +30,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_cas::plain::{Entry, Namespace};
@@ -440,15 +441,15 @@ impl<'a> Reader<'a> {
         }
         { let alloc = self.alloc;
             // Do not discard the previous batch unless all three buffers can grow.
-            self.keys.try_reserve(keys.len().saturating_sub(self.keys.len()), alloc).map_err(BatchError::Allocation)?;
-            self.answers.try_reserve(keys.len().saturating_sub(self.answers.len()), alloc).map_err(BatchError::Allocation)?;
-            self.doubt.try_reserve(keys.len().saturating_sub(self.doubt.len()), alloc).map_err(BatchError::Allocation)?;
+            self.keys.try_reserve(keys.len().saturating_sub(self.keys.len())).map_err(blaze_own::AllocFailure::from).map_err(BatchError::Allocation)?;
+            self.answers.try_reserve(keys.len().saturating_sub(self.answers.len())).map_err(blaze_own::AllocFailure::from).map_err(BatchError::Allocation)?;
+            self.doubt.try_reserve(keys.len().saturating_sub(self.doubt.len())).map_err(blaze_own::AllocFailure::from).map_err(BatchError::Allocation)?;
             self.keys.clear();
-            self.keys.extend_from_slice(keys, alloc);
+            self.keys.extend_from_slice(keys);
             self.answers.clear();
-            self.answers.resize(keys.len(), Answer::Pending, alloc);
+            self.answers.resize(keys.len(), Answer::Pending);
             self.doubt.clear();
-            self.doubt.resize(keys.len(), None, alloc);
+            self.doubt.resize(keys.len(), None);
         }
         self.probes.clear();
         self.parts.clear();
@@ -516,18 +517,18 @@ impl<'a> Reader<'a> {
             }
         }
         let mut ranked = LinearGuard::new(cap::Vec::<(usize, &mut Slot)>::new(), |v| v.drop_with(alloc));
-        ranked.try_reserve(ids.len().min(self.slots.len()), alloc)?;
+        ranked.try_reserve(ids.len().min(self.slots.len()))?;
         let mut remaining = self.slots.as_mut_slice();
         while let [slot, rest @ ..] = remaining {
             remaining = rest;
             if let Some(&Some(rank)) = ranks.get(&slot.ask.id) {
-                ranked.push((rank, slot), alloc);
+                ranked.push((rank, slot));
             }
         }
         // Pop in ascending rank to match the outcome slots in origin::fetch.
         ranked.sort_unstable_by_key(|pair| core::cmp::Reverse(pair.0));
         let mut batch = LinearGuard::new(cap::Vec::<super::origin::BatchRead<'_>>::new(), |v| v.drop_with(alloc));
-        batch.try_reserve(ranked.len(), alloc)?;
+        batch.try_reserve(ranked.len())?;
         while let Some((_, slot)) = ranked.pop() {
             let read = super::origin::BatchRead {
                 id: slot.ask.id,
@@ -536,7 +537,7 @@ impl<'a> Reader<'a> {
                 into: slot.buf.as_mut_slice(),
                 deadline_ns: slot.ask.deadline_ns,
             };
-            batch.push(read, alloc);
+            batch.push(read);
         }
         Ok(f(batch.as_mut_slice()))
     }
@@ -573,18 +574,18 @@ impl<'a> Reader<'a> {
             let ask = Ask { id: self.next_id, object, at, len, deadline_ns: now.saturating_add(self.limits.ask_ns).min(batch_deadline) };
             self.next_id = self.next_id.wrapping_add(1);
             { let alloc = self.alloc;
-                if let Err(error) = self.slots.try_reserve(1, alloc) {
+                if let Err(error) = self.slots.try_reserve(1) {
                     self.fail_all(error.into());
                     return Poll::Done;
                 }
-                let buf = match cap::Vec::try_from_elem(0, crate::index(len), alloc) {
+                let buf = match Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(0, crate::index(len)))) {
                     Ok(buf) => buf,
                     Err(error) => {
                         self.fail_all(error.into());
                         return Poll::Done;
                     }
                 };
-                self.slots.push(Slot { ask, want, asked_ns: now, buf }, alloc);
+                self.slots.push(Slot { ask, want, asked_ns: now, buf });
             }
             self.report.asks = self.report.asks.saturating_add(1);
             match want {
@@ -677,16 +678,16 @@ impl<'a> Reader<'a> {
                 let most = u64::from(self.limits.prefix_most);
                 match outcome.and_then(|()| form::decode_prefix(&bytes, most, self.namespace, self.check, self.alloc).map_err(Unfetched::Refused)) {
                     Ok(mut prefixed) => {
-                        self.rows.try_reserve(prefixed.rows.len().saturating_sub(self.rows.len()), alloc)?;
-                        self.summaries.try_reserve(prefixed.summaries.len().saturating_sub(self.summaries.len()), alloc)?;
+                        self.rows.try_reserve(prefixed.rows.len().saturating_sub(self.rows.len())).map_err(blaze_own::AllocFailure::from)?;
+                        self.summaries.try_reserve(prefixed.summaries.len().saturating_sub(self.summaries.len())).map_err(blaze_own::AllocFailure::from)?;
                         self.head = Held::Yes(prefixed.head);
                         self.manifest = Held::Yes(());
                         {
                             self.rows.clear();
-                            self.rows.extend_from_slice(&prefixed.rows, alloc);
+                            self.rows.extend_from_slice(&prefixed.rows);
                             self.summaries.clear();
                             while let Some(summary) = prefixed.summaries.pop() {
-                                self.summaries.push(Held::Yes(summary), alloc);
+                                self.summaries.push(Held::Yes(summary));
                             }
                             self.summaries.as_mut_slice().reverse();
                         }
@@ -730,8 +731,8 @@ impl<'a> Reader<'a> {
                 });
                 match checked {
                     Ok(()) => {
-                        self.pages.try_reserve(1, alloc)?;
-                        self.pages.push(Page { row, page, bytes: LinearGuard::dismiss(bytes) }, alloc);
+                        self.pages.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+                        self.pages.push(Page { row, page, bytes: LinearGuard::dismiss(bytes) });
                     },
                     Err(why) => self.fail_row(row, why)?,
                 }
@@ -956,10 +957,10 @@ impl<'a> Reader<'a> {
         // Each page once, in segment and page order.
         let alloc = self.alloc;
         let mut wanted = LinearGuard::new(cap::Vec::<(u32, u32)>::new(), |v| v.drop_with(alloc));
-        wanted.try_reserve(self.probes.len(), alloc)?;
+        wanted.try_reserve(self.probes.len()).map_err(blaze_own::AllocFailure::from)?;
         for probe in self.probes.iter() {
             if self.pages.binary_search_by_key(&(probe.row, probe.page), |page| (page.row, page.page)).is_err() {
-                wanted.push((probe.row, probe.page), alloc);
+                wanted.push((probe.row, probe.page));
             }
         }
         wanted.sort_unstable();
@@ -1000,7 +1001,7 @@ impl<'a> Reader<'a> {
         self.sort_pages();
         self.parts.clear();
         let alloc = self.alloc;
-        let mut seen = LinearGuard::new({ cap::Vec::try_from_elem(false, self.keys.len(), alloc)? }, |v| v.drop_with(alloc));
+        let mut seen = LinearGuard::new({ Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(false, self.keys.len())))? }, |v| v.drop_with(alloc));
         for p in 0..self.probes.len() {
             let probe = *self.probes.as_slice().get(p).ok_or_else(|| Self::invalid("missing probe", crate::wide(p)))?;
             let key = crate::index(probe.key);
@@ -1097,8 +1098,8 @@ impl<'a> Reader<'a> {
             let segment = self.rows.as_slice().get(crate::index(row)).ok_or_else(|| Self::invalid("missing range row", u64::from(row)))?.segment;
             // `at` is where the parts are measured from; the ask is what goes to the origin.
             { let alloc = self.alloc;
-                self.ranges.try_reserve(1, alloc)?;
-                self.ranges.push(Range { row, at, first: p, end: q, bytes: cap::Vec::new() }, alloc);
+                self.ranges.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+                self.ranges.push(Range { row, at, first: p, end: q, bytes: cap::Vec::new() });
             }
             if let Err(why) = self.want(Want::Payload(range), Object::Segment(segment), ask_at, ask_len) {
                 for part in self.parts.as_slice().get(p..q).ok_or_else(|| Self::invalid("missing range parts", at))? {

@@ -55,7 +55,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
     pub fn push(&mut self, #[blaze::consumes] value: T) {
         { let alloc = self.0.1;
-            self.0.0.push(value, alloc);
+            self.0.0.push(value);
         }
     }
 
@@ -91,7 +91,7 @@ impl<T> core::ops::DerefMut for GuardedVec<'_, T> {
 impl GuardedVec<'_, u8> {
     pub fn extend_from_slice(&mut self, bytes: &[u8]) {
         { let alloc = self.0.1;
-            self.0.0.extend_from_slice(bytes, alloc);
+            self.0.0.extend_from_slice(bytes);
         }
     }
 }
@@ -99,7 +99,7 @@ impl GuardedVec<'_, u8> {
 impl<'a, T: Clone> Clone for GuardedVec<'a, T> {
     fn clone(&self) -> Self {
         { let alloc = self.0.1;
-            Self::new(guard(Vec::from_slice(self.as_slice(), alloc), self.0.1))
+            Self::new(guard(<[_]>::to_vec(self.as_slice()), self.0.1))
         }
     }
 }

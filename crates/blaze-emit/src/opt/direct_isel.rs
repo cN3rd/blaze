@@ -4635,10 +4635,10 @@ mod tests {
         // Derive pairs from LIR widths independently of the selector's admission predicates.
         let mut types = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         for scalar in [Ty::I1, Ty::I8, Ty::I16, Ty::I32, Ty::I64, Ty::I128, Ty::F32, Ty::F64] {
-            types.push(scalar, alloc);
+            types.push(scalar);
             for lanes in [1, 2, 4, 8, 16] {
                 if scalar.bits(64) * lanes <= 128 {
-                    types.push(must_some(Ty::vector(scalar.elem(), lanes)), alloc);
+                    types.push(must_some(Ty::vector(scalar.elem(), lanes)));
                 }
             }
         }

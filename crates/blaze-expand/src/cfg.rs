@@ -4,6 +4,7 @@
 //! open), every atom asked once in source order, the way the Reference's "Conditional
 //! compilation" chapter evaluates one.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::ops::Range;
 
@@ -386,7 +387,7 @@ fn predicate_in<V: Truth, E>(
     let mut real = guard(CapVec::<usize>::new(), alloc);
     for (i, token) in range.clone().zip(selected.iter()) {
         if !matches!(token.kind, TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible)) {
-            real.0.push(i, alloc);
+            real.0.push(i);
         }
     }
     // Removing the markers must not turn a crossed group into a valid predicate.
@@ -421,7 +422,7 @@ fn predicate_in<V: Truth, E>(
             }
             (Some(op), Some(TokenKind::Open(Delim::Paren))) => {
                 let acc = V::of(op == Op::All);
-                stack.0.push(Open { op, acc, count: 0, at: u32::try_from(raw(pos)).unwrap_or(u32::MAX) }, alloc);
+                stack.0.push(Open { op, acc, count: 0, at: u32::try_from(raw(pos)).unwrap_or(u32::MAX) });
                 pos += 2;
                 // An empty group closes at once.
                 if matches!(tok(pos).map(|t| t.kind), Some(TokenKind::Close(Delim::Paren))) {
@@ -544,7 +545,7 @@ pub(crate) fn cfg_attr_ranges<'a, E>(
     alloc: Alloc<'a>,
 ) -> Result<Guarded<'a, CapVec<Range<u32>>>, CfgAttrError<E>> {
     let mut out = guard(CapVec::<Range<u32>>::new(), alloc);
-    cfg_attr_metas_in(attr, cfg_version, atom, |range| out.0.push(range, alloc), alloc)?;
+    cfg_attr_metas_in(attr, cfg_version, atom, |range| out.0.push(range), alloc)?;
     Ok(out)
 }
 
@@ -574,7 +575,7 @@ fn cfg_attr_metas_in<E>(
     let index = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
     // Validate once. Re-scanning every nested cfg_attr group would allocate
     // a fresh delimiter stack for every suffix on the caller's arena.
-    let mut close = guard(CapVec::from_elem(u32::MAX, list.len(), alloc), alloc);
+    let mut close = guard(CapVec::from_iter(core::iter::repeat_n(u32::MAX, list.len())), alloc);
     let mut invalid_open = false;
     if attr.check_groups(|open, end| match close.0.get_mut(wide(open)) {
         Some(slot) => *slot = end,
@@ -609,7 +610,7 @@ fn cfg_attr_metas_in<E>(
     let mut piece_storage = guard(CapVec::<Range<usize>>::new(), alloc);
     let left = &mut left_storage.0;
     let pieces = &mut piece_storage.0;
-    left.push(whole, alloc);
+    left.push(whole);
     while let Some(meta) = left.pop() {
         let Some(inside) = cfg_attr_inside(&meta) else {
             emit(index(meta.start)..index(meta.end));
@@ -625,14 +626,14 @@ fn cfg_attr_metas_in<E>(
                 TokenKind::Close(_) => return Err(CfgAttrError::NotCfgAttr),
                 // astlog-ignore: expand-hand-extent (LEFT: cfg_attr's metas by depth-0 commas; to move onto the MetaItem tree's CFG_ATTR_META with a CfgAttrError variant and blaze-ladder foreign_locals.rs in one batch)
                 TokenKind::Punct { char: ',', .. } => {
-                    pieces.push(start..at, alloc);
+                    pieces.push(start..at);
                     start = at + 1;
                 }
                 TokenKind::Ident { .. } | TokenKind::Literal { .. } | TokenKind::Punct { .. } => {}
             }
             at += 1;
         }
-        pieces.push(start..inside.end, alloc);
+        pieces.push(start..inside.end);
         let (predicate, rest) = pieces.split_first().ok_or(CfgAttrError::NotCfgAttr)?;
         if predicate.is_empty() {
             return Err(CfgAttrError::NoPredicate { token: index(meta.start) });

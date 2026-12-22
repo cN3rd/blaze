@@ -97,14 +97,14 @@ impl Entry {
     }
 
     fn encode(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) {
-        out.extend_from_slice(&self.key, alloc);
-        out.extend_from_slice(&self.value.0, alloc);
-        out.extend_from_slice(&self.segment.digest().0.0, alloc);
-        out.extend_from_slice(&self.segment.size().to_le_bytes(), alloc);
-        out.extend_from_slice(&self.segment.index_at().to_le_bytes(), alloc);
-        out.extend_from_slice(&self.at.to_le_bytes(), alloc);
-        out.extend_from_slice(&self.len.to_le_bytes(), alloc);
-        out.extend_from_slice(&self.segment.count().to_le_bytes(), alloc);
+        out.extend_from_slice(&self.key);
+        out.extend_from_slice(&self.value.0);
+        out.extend_from_slice(&self.segment.digest().0.0);
+        out.extend_from_slice(&self.segment.size().to_le_bytes());
+        out.extend_from_slice(&self.segment.index_at().to_le_bytes());
+        out.extend_from_slice(&self.at.to_le_bytes());
+        out.extend_from_slice(&self.len.to_le_bytes());
+        out.extend_from_slice(&self.segment.count().to_le_bytes());
     }
 
     fn decode(bytes: &[u8]) -> Result<Entry, Why> {
@@ -158,14 +158,14 @@ pub fn encode(namespace: Namespace, generation: u64, entries: &[Entry], alloc: A
     };
     let head_len = HEAD + blocks * HEAD_BLOCK;
     let mut out = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
-    out.try_reserve_exact(head_len + entries.len() * ENTRY, alloc).map_err(Why::Allocation)?;
-    out.extend_from_slice(b"BLRS", alloc);
-    out.extend_from_slice(&1u32.to_le_bytes(), alloc);
-    out.extend_from_slice(&namespace.0.to_le_bytes(), alloc);
-    out.extend_from_slice(&entry_count.to_le_bytes(), alloc);
-    out.extend_from_slice(&block_count.to_le_bytes(), alloc);
-    out.extend_from_slice(&generation.to_le_bytes(), alloc);
-    out.resize(head_len, 0, alloc);
+    out.try_reserve_exact(head_len + entries.len() * ENTRY).map_err(blaze_own::AllocFailure::from).map_err(Why::Allocation)?;
+    out.extend_from_slice(b"BLRS");
+    out.extend_from_slice(&1u32.to_le_bytes());
+    out.extend_from_slice(&namespace.0.to_le_bytes());
+    out.extend_from_slice(&entry_count.to_le_bytes());
+    out.extend_from_slice(&block_count.to_le_bytes());
+    out.extend_from_slice(&generation.to_le_bytes());
+    out.resize(head_len, 0);
     for entry in entries {
         entry.encode(&mut out, alloc);
     }
@@ -244,11 +244,11 @@ impl<'a> Head<'a> {
             return Err(refuse(Why::Malformed("shard generation differs from its run")));
         }
         let mut blocks = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        blocks.try_reserve_exact(n, alloc).map_err(|error| refuse(Why::Allocation(error)))?;
+        blocks.try_reserve_exact(n).map_err(|error| refuse(Why::Allocation(error.into())))?;
         for i in 0..n {
             let at = HEAD + i * HEAD_BLOCK;
             let block = (key_at(bytes, at).ok_or_else(truncated)?, id_at(bytes, at + 32).ok_or_else(truncated)?);
-            blocks.push(block, alloc);
+            blocks.push(block);
         }
         if blocks.first().map(|block| block.0) != Some(shard.first) || blocks.windows(2).any(|pair| matches!(pair, [a, b] if a.0 >= b.0)) {
             return Err(refuse(Why::Malformed("shard block keys disagree with the root or are not strictly sorted")));
@@ -315,13 +315,13 @@ pub fn decode_block(object: &str, head: &Head<'_>, i: usize, bytes: &[u8], alloc
         return Err(refuse(Why::Digest));
     }
     let mut out = LinearGuard::new(cap::Vec::<Entry>::new(), |v| v.drop_with(alloc));
-    out.try_reserve_exact(head.block_entries(i), alloc).map_err(|error| refuse(Why::Allocation(error)))?;
+    out.try_reserve_exact(head.block_entries(i)).map_err(|error| refuse(Why::Allocation(error.into())))?;
     for chunk in bytes.chunks(ENTRY) {
         let entry = Entry::decode(chunk).map_err(refuse)?;
         if out.last().is_some_and(|it| it.key >= entry.key) {
             return Err(refuse(Why::Malformed("a shard block that is not sorted")));
         }
-        { out.push(entry, alloc); }
+        { out.push(entry); }
     }
     if out.first().map(|it| it.key) != Some(first) {
         return Err(refuse(Why::Malformed("a shard block whose first key is not its head's")));
@@ -377,17 +377,17 @@ pub(crate) fn decode_whole_for<'a>(
             .map_err(|error| Refusal::new(object, None, Why::Allocation(error)))?;
     }
     let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-    out.try_reserve_exact(count, alloc).map_err(|error| Refusal::new(object, None, Why::Allocation(error)))?;
+    out.try_reserve_exact(count).map_err(|error| Refusal::new(object, None, Why::Allocation(error.into())))?;
     for (i, block) in body.chunks(BLOCK).enumerate() {
         if let Some(entries) = known.block(&shard.digest, i) {
-            out.extend_from_slice(entries, alloc);
+            out.extend_from_slice(entries);
             continue;
         }
         let grant = known.block_alloc();
         let head = known.head(shard, namespace, expected_generation)
             .ok_or_else(|| Refusal::new(object, None, Why::Malformed("missing checked shard head")))?;
         let entries = LinearGuard::new(decode_block(object, head, i, block, grant, ledger)?, |v| v.drop_with(grant));
-        out.extend_from_slice(entries.as_slice(), alloc);
+        out.extend_from_slice(entries.as_slice());
         known.keep_merged_block(shard.digest, i, LinearGuard::dismiss(entries))
             .map_err(|error| Refusal::new(object, None, Why::Allocation(error)))?;
     }
@@ -491,29 +491,29 @@ impl<'a> Root<'a> {
         let len = 80 + self.runs.iter().map(|it| 16 + it.shards.len() * 72).sum::<usize>() + 96;
         let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         {
-            out.try_reserve_exact(len, alloc).map_err(Why::Allocation)?;
-            out.extend_from_slice(b"BLRR", alloc);
-            out.extend_from_slice(&1u32.to_le_bytes(), alloc);
-            out.extend_from_slice(&self.namespace.0.to_le_bytes(), alloc);
-            out.extend_from_slice(&self.generation.to_le_bytes(), alloc);
-            out.extend_from_slice(&self.keys_serial.to_le_bytes(), alloc);
-            out.extend_from_slice(&self.issued.to_le_bytes(), alloc);
+            out.try_reserve_exact(len).map_err(blaze_own::AllocFailure::from).map_err(Why::Allocation)?;
+            out.extend_from_slice(b"BLRR");
+            out.extend_from_slice(&1u32.to_le_bytes());
+            out.extend_from_slice(&self.namespace.0.to_le_bytes());
+            out.extend_from_slice(&self.generation.to_le_bytes());
+            out.extend_from_slice(&self.keys_serial.to_le_bytes());
+            out.extend_from_slice(&self.issued.to_le_bytes());
             // Each bounded count fits the low u32, leaving the reserved high word zero.
-            out.extend_from_slice(&crate::wide(self.runs.len()).to_le_bytes(), alloc);
-            out.extend_from_slice(&self.previous.0, alloc);
+            out.extend_from_slice(&crate::wide(self.runs.len()).to_le_bytes());
+            out.extend_from_slice(&self.previous.0);
             for run in &self.runs {
-                out.extend_from_slice(&run.generation.to_le_bytes(), alloc);
-                out.extend_from_slice(&crate::wide(run.shards.len()).to_le_bytes(), alloc);
+                out.extend_from_slice(&run.generation.to_le_bytes());
+                out.extend_from_slice(&crate::wide(run.shards.len()).to_le_bytes());
                 for shard in run.shards() {
-                    out.extend_from_slice(&shard.first, alloc);
-                    out.extend_from_slice(&shard.digest.0, alloc);
-                    out.extend_from_slice(&shard.count.to_le_bytes(), alloc);
-                    out.extend_from_slice(&0u32.to_le_bytes(), alloc);
+                    out.extend_from_slice(&shard.first);
+                    out.extend_from_slice(&shard.digest.0);
+                    out.extend_from_slice(&shard.count.to_le_bytes());
+                    out.extend_from_slice(&0u32.to_le_bytes());
                 }
             }
-            out.extend_from_slice(&signer.public().0, alloc);
+            out.extend_from_slice(&signer.public().0);
             let signature = signer.sign(ROOT_DOMAIN, &out, alloc);
-            out.extend_from_slice(&signature, alloc);
+            out.extend_from_slice(&signature);
         }
         Ok(LinearGuard::dismiss(out))
     }

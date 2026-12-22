@@ -166,8 +166,8 @@ pub fn record_indexes<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> Guarded
 }
 
 fn emit_indexes(stream: &TokenStream<'_>, indexes: &mut Vec<u32>, alloc: Alloc<'_>) {
-    indexes.reserve(stream.len().min(4095) + 1, alloc);
-    emit_words(stream, |_| {}, |at| indexes.push(at, alloc));
+    indexes.reserve(stream.len().min(4095) + 1);
+    emit_words(stream, |_| {}, |at| indexes.push(at));
 }
 
 /// Why an expansion's tokens are not a token record.
@@ -307,7 +307,7 @@ fn record_groups<'a>(
             return;
         };
         if token.kind == TokenKind::Open(Delim::Invisible) {
-            groups.0.push(TokenRange::new(start, end), alloc);
+            groups.0.push(TokenRange::new(start, end));
         }
     });
     if let Some(token) = invalid {
@@ -393,7 +393,7 @@ pub(crate) fn verify_projection(
         let stored = record.origin(k);
         let mut observe = |at: u32, word: u32| {
             // Group by the low three source bits of TokenOrigin::to_word.
-            observed.0.push((source.to_word() & 7, at, word), alloc);
+            observed.0.push((source.to_word() & 7, at, word));
             at < u32::MAX && word <= at
         };
         let agrees = match maps {

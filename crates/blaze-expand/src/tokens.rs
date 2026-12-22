@@ -7,6 +7,7 @@
 //! context is pushed once (an equal one is found and reused), so a stream is canonical by
 //! construction.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, DropWith, LinearGuard};
 use blaze_own::cap::{String as CapString, Vec as CapVec};
 use crate::atoms::wide;
@@ -398,7 +399,7 @@ impl<'a> Ident<'a> {
         { let alloc = arena;
             for c in blaze_unicode::nfd_chars(self.0) {
                 reserve_table(&mut parts.0, 1, Table::Text, alloc)?;
-                parts.0.push(c, alloc);
+                parts.0.push(c);
             }
         }
         scratch.clear();
@@ -493,11 +494,11 @@ pub(crate) fn probe_row(
             size = next;
         }
         {
-            if slots.try_reserve(size.saturating_sub(slots.len()), alloc).is_err() {
+            if slots.try_reserve(size.saturating_sub(slots.len())).is_err() {
                 return slots.len();
             }
             slots.clear();
-            slots.resize(size, 0, alloc);
+            slots.resize(size, 0);
         }
         for row in 0..len {
             let slot = row_slot(slots, row_hash(row), |_| false);
@@ -539,7 +540,7 @@ impl Sink for blaze_ids::Hasher {
 
 impl Sink for (CapVec<u8>, Alloc<'_>) {
     fn put(&mut self, bytes: &[u8]) {
-        { let alloc = self.1; self.0.extend_from_slice(bytes, alloc) }
+        { let alloc = self.1; self.0.extend_from_slice(bytes) }
     }
 }
 
@@ -873,7 +874,7 @@ impl<'a> TokenStream<'a> {
         for at in range {
             let Some(token) = self.tokens().get(at) else { return Some(index(at)) };
             match token.kind {
-                TokenKind::Open(_) => open.0.push(index(at), alloc),
+                TokenKind::Open(_) => open.0.push(index(at)),
                 TokenKind::Close(delim) => {
                     let Some(start) = open.0.pop() else { return Some(index(at)) };
                     if self.tokens().get(wide(start)).map(|t| t.kind) != Some(TokenKind::Open(delim)) {
@@ -930,10 +931,10 @@ impl<'a> TokenStream<'a> {
     // releases the earlier tables. Both clone and refill keep all contexts.
     fn prepared<'b>(&self, alloc: Alloc<'b>) -> TokenStream<'b> {
         let mut out = TokenStream::new_in(alloc);
-        out.tables.0.tokens.reserve_exact(self.len(), alloc);
-        out.tables.0.text.reserve(self.text_table().len(), alloc);
-        out.tables.0.contexts.reserve_exact(self.contexts().len(), alloc);
-        out.tables.0.contexts.extend_from_slice(self.contexts(), alloc);
+        out.tables.0.tokens.reserve_exact(self.len());
+        out.tables.0.text.reserve(self.text_table().len());
+        out.tables.0.contexts.reserve_exact(self.contexts().len());
+        out.tables.0.contexts.extend_from_slice(self.contexts());
         out
     }
 
@@ -943,8 +944,8 @@ impl<'a> TokenStream<'a> {
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> TokenStream<'b> {
         {
             let mut out = self.prepared(alloc);
-            out.tables.0.tokens.extend_from_slice(self.tokens(), alloc);
-            out.tables.0.text.push_str(self.tables.0.text.as_str(), alloc);
+            out.tables.0.tokens.extend_from_slice(self.tokens());
+            out.tables.0.text.push_str(self.tables.0.text.as_str());
             out.tables.0.spelled = self.tables.0.spelled;
             out
         }
@@ -980,8 +981,8 @@ impl<'a> TokenStream<'a> {
     pub(crate) fn try_reserve(&mut self, tokens: usize, text: usize) -> Result<(), StreamError> {
         self.check_growth(tokens, text)?;
         { let alloc = self.allocator();
-            self.tables.0.tokens.try_reserve(tokens, alloc).map_err(|_| StreamError::TooLarge { table: Table::Tokens })?;
-            self.tables.0.text.try_reserve(text, alloc).map_err(|_| StreamError::TooLarge { table: Table::Text })?;
+            self.tables.0.tokens.try_reserve(tokens).map_err(|_| StreamError::TooLarge { table: Table::Tokens })?;
+            self.tables.0.text.try_reserve(text).map_err(|_| StreamError::TooLarge { table: Table::Text })?;
         }
         Ok(())
     }
@@ -1019,10 +1020,10 @@ impl<'a> TokenStream<'a> {
         { let alloc = self.allocator();
             let tables = &mut self.tables.0;
             if !head.is_empty() {
-                tables.text.push_str(head, alloc);
+                tables.text.push_str(head);
             }
             if !tail.is_empty() {
-                tables.text.push_str(tail, alloc);
+                tables.text.push_str(tail);
             }
         }
         // A raw literal with an empty payload can still print hundreds of
@@ -1037,7 +1038,7 @@ impl<'a> TokenStream<'a> {
         }
         self.tables.0.spelled += charge;
         { let alloc = self.allocator();
-            self.tables.0.tokens.push(token, alloc);
+            self.tables.0.tokens.push(token);
         }
         Ok(())
     }
@@ -1087,7 +1088,7 @@ impl<'a> TokenStream<'a> {
         if rows.is_empty() {
             reserve_table(&mut tables.contexts, 1, Table::Contexts, alloc)?;
             tables.context_slots.clear();
-            tables.contexts.push(node, alloc);
+            tables.contexts.push(node);
             return Ctx::of_node(0);
         }
         if rows.first() == Some(&node) {
@@ -1103,7 +1104,7 @@ impl<'a> TokenStream<'a> {
         }
         let ctx = Ctx::of_node(Table::Contexts.index(rows.len())?)?;
         reserve_table(&mut tables.contexts, 1, Table::Contexts, alloc)?;
-        tables.contexts.push(node, alloc);
+        tables.contexts.push(node);
         *place = index(tables.contexts.len());
         Ok(ctx)
     }
@@ -1130,7 +1131,7 @@ impl<'a> TokenStream<'a> {
             }
             {
                 reserve_table(&mut marks.0, 1, Table::Contexts, alloc)?;
-                marks.0.push(node.mark, alloc);
+                marks.0.push(node.mark);
             }
             cur = node.parent;
             let Some(next) = cur.node() else { break cur };
@@ -1218,7 +1219,7 @@ impl<'a> TokenStream<'a> {
             let alloc = self.allocator();
             let mut sealed = TokenStream::new_in(alloc);
             let mut ids = guard(CapVec::<Ctx>::new(), alloc);
-            ids.0.reserve_exact(self.contexts().len(), alloc);
+            ids.0.reserve_exact(self.contexts().len());
             for mut node in self.contexts().iter().copied() {
                 if let Some(at) = node.parent.node() {
                     let Some(&parent) = ids.0.get(wide(at)) else { return };
@@ -1228,7 +1229,7 @@ impl<'a> TokenStream<'a> {
                     node.mark.of = MarkOf::Outer(key);
                 }
                 let Ok(ctx) = sealed.context(node) else { return };
-                ids.0.push(ctx, alloc);
+                ids.0.push(ctx);
             }
             // Every token context was checked on insertion, and ids has one
             // row per original context. Root contexts keep their numbering.
@@ -1413,7 +1414,7 @@ fn lex_placed_in<'a>(
         // that matches none is a punctuation token.
         if let Some(delim) = delimiter.filter(|_| kind.is_l_delimiter()) {
             joined_to(&mut out, &mut last, start);
-            open.0.push(delim, alloc);
+            open.0.push(delim);
             *counts.get_mut(usize::from(delim.byte())).ok_or(refused)? += 1;
             out.open(delim, ctx)?;
         } else if let Some(target) = delimiter.filter(|target| matches!(counts.get(usize::from(target.byte())), Some(&n) if n != 0)) {
@@ -1680,7 +1681,7 @@ pub fn lex_marked<'a>(
     let mut storage = guard(CapVec::<(u32, u32)>::new(), alloc);
     let places = &mut storage.0;
     let lexed = lex_placed(text, InputShape::Whole, edition, alloc, Some(|n, place| {
-        places.resize(n, place, alloc)
+        places.resize(n, place)
     }))?;
     let tokens = lexed.tokens();
     // One place per token, always (`place_new`): fewer is a lexer this function does not know.
@@ -1790,7 +1791,8 @@ fn fields_are_portable() {
 
 #[cfg(test)]
 mod text_tests {
-    use blaze_ids::{ContentId, Hasher};
+    use blaze_own::cap::VecCompat;
+use blaze_ids::{ContentId, Hasher};
     use blaze_sim::{Config, Tape};
 
     use super::{
@@ -2109,9 +2111,9 @@ mod text_tests {
         let alloc = blaze_own::testing::heap().alloc();
         let depth = if cfg!(miri) { 16 } else { 8192 };
         let mut source = guard(CapVec::<u8>::new(), alloc);
-        source.0.resize(depth, b'(', alloc);
-        source.0.resize(2 * depth, b']', alloc);
-        source.0.extend_from_slice(b"{[)]", alloc);
+        source.0.resize(depth, b'(');
+        source.0.resize(2 * depth, b']');
+        source.0.extend_from_slice(b"{[)]");
         let text = ok(core::str::from_utf8(&source.0));
         let stream = ok(lex(text, Edition::E2021, alloc));
         let tokens = stream.tokens();
@@ -2131,10 +2133,10 @@ mod text_tests {
 
     // Each Buf guards its own string, including on truncate, clear and a failed push.
     fn keep<'a>(texts: &mut CapVec<Buf<'a>>, text: &str, alloc: Alloc<'a>) {
-        texts.reserve(1, alloc);
+        texts.reserve(1);
         let mut saved = Buf::new_in(alloc);
         saved.push_str(text);
-        texts.push(saved, alloc);
+        texts.push(saved);
     }
 
     /// A drawn stream: idents, punctuation, groups and literals whose texts are drawn pieces
@@ -2267,15 +2269,15 @@ mod text_tests {
                         ok(stream.push_joined(kind, text, tail, ctx));
                         let mut joined = drawn_text;
                         joined.push_str(tail);
-                        want.reserve(1, alloc);
-                        want.push(joined, alloc);
+                        want.reserve(1);
+                        want.push(joined);
                     }
                     8 => {
                         let at = tape.index(other.len(), "copied");
                         ok(stream.push_from(&other, at));
                         keep(want, other_texts.0[at].as_str(), alloc);
                     }
-                    9 => { marks.0.push((stream.mark(), want.len()), alloc) },
+                    9 => { marks.0.push((stream.mark(), want.len())) },
                     10 if marks.0.is_empty() => continue,
                     10 => {
                         let back = tape.index(marks.0.len(), "mark");

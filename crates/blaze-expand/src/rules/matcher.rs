@@ -3,6 +3,7 @@
 //! `macro_parser.rs`), on explicit lists in the call's frame. A position's bindings are cons
 //! cells shared with the positions it forked from, built into a tree only for the match kept.
 
+use blaze_own::cap::VecCompat;
 use crate::atoms::wide;
 use crate::error::{StreamError, Table};
 use crate::frame::Frame;
@@ -490,9 +491,9 @@ impl Buffers {
             let entry = match work {
                 Build::Level(mut at) => {
                     while self.touched.len() <= level {
-                        self.touched.try_reserve(1, alloc)
+                        self.touched.try_reserve(1)
                             .map_err(|_| Bound::Stream(StreamError::TooLarge { table: Table::Tokens }))?;
-                        self.touched.push(Vec::new(), alloc);
+                        self.touched.push(Vec::new());
                     }
                     let slots = (level + 1).checked_mul(binders)
                         .ok_or(Bound::Limit(crate::error::RulesLimit::Steps))?;

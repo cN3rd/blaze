@@ -12,6 +12,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use blaze_cas::plain::Namespace;
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, BTreeMap, BTreeSet, DropWith, LinearGuard, String, cap};
@@ -141,7 +142,7 @@ impl<'a> Cache<'a> {
             return Ok(None);
         }
         let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        out.try_reserve_exact(count, alloc)?;
+        out.try_reserve_exact(count)?;
         for i in 0..head.blocks().len() {
             let Some(block) = self.block(&shard.digest, i) else { return Ok(None) };
             out.try_extend_from_slice(block, alloc)?;
@@ -247,7 +248,7 @@ impl<'a> Find<'a> {
     /// stepped with reads that toolchain), in `alloc`.
     pub fn new(namespace: Namespace, root_name: &str, keys: &[[u8; 32]], toolchain: Toolchain, alloc: Alloc<'a>) -> Result<Find<'a>, Failure<'a>> {
         let root_object = name::root(namespace, &toolchain, root_name).map_err(|it| Refusal::new(root_name, None, Why::Name(it)))?;
-        let mut keys = { cap::Vec::try_from_slice(keys, alloc)? };
+        let mut keys = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(keys))? };
         keys.sort_unstable();
         keys.dedup();
         Ok(Find {

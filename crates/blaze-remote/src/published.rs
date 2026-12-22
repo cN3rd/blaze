@@ -103,7 +103,8 @@ pub fn publishable(namespace: Namespace, class: Class) -> Result<Publishable, Un
 
 #[cfg(feature = "sign")]
 mod lay {
-    use core::fmt;
+    use blaze_own::cap::VecCompat;
+use core::fmt;
 
     use blaze_cas::plain::Namespace;
     use blaze_ids::ContentId;
@@ -202,10 +203,10 @@ mod lay {
         // 1. Kept by the proof alone.
         let mut kept = LinearGuard::new(cap::Vec::<(&Candidate<'_>, Publishable)>::new(), |v| v.drop_with(alloc));
         let mut left_out = 0u32;
-        kept.reserve_exact(candidates.len(), alloc);
+        kept.reserve_exact(candidates.len());
         for candidate in candidates {
             match publishable(candidate.namespace, candidate.class) {
-                Ok(proof) => kept.push((candidate, proof), alloc),
+                Ok(proof) => kept.push((candidate, proof)),
                 Err(_) => left_out += 1,
             }
         }
@@ -235,7 +236,7 @@ mod lay {
             for &(candidate, _proof) in kept.iter() {
                 let len = crate::wide(candidate.bytes.len());
                 if !records.is_empty() && held.checked_add(len).map_or(true, |total| total > layout.segment_bytes) {
-                    segments.push(make(Namespace::PUBLIC, records.as_slice(), alloc).map_err(LayOutError::Seal)?, alloc);
+                    segments.push(make(Namespace::PUBLIC, records.as_slice(), alloc).map_err(LayOutError::Seal)?);
                     // The current candidate already needs another manifest row.
                     if crate::wide(segments.len()) >= u64::from(ROWS_MOST) {
                         return Err(LayOutError::Publish(PublishError::TooMany { segments: crate::wide(segments.len()) + 1 }));
@@ -243,11 +244,11 @@ mod lay {
                     records.clear();
                     held = 0;
                 }
-                records.push((RecordRef { tag: candidate.tag, key: candidate.key }, candidate.bytes), alloc);
+                records.push((RecordRef { tag: candidate.tag, key: candidate.key }, candidate.bytes));
                 held += len;
             }
             if !records.is_empty() {
-                segments.push(make(Namespace::PUBLIC, records.as_slice(), alloc).map_err(LayOutError::Seal)?, alloc);
+                segments.push(make(Namespace::PUBLIC, records.as_slice(), alloc).map_err(LayOutError::Seal)?);
             }
             refs.extend_from_iter(segments.iter().map(|segment| segment.as_slice()), alloc);
         }

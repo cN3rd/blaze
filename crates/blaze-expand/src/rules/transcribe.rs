@@ -1,6 +1,7 @@
 //! The transcriber: an arm's template operations run on an explicit stack, each token written
 //! straight into the expansion with its origin, its context made once per source context.
 
+use blaze_own::cap::VecCompat;
 use crate::atoms::wide;
 use crate::frame::Frame;
 use blaze_own::Alloc;

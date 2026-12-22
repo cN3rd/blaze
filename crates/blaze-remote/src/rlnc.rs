@@ -321,7 +321,7 @@ impl Drop for Decoder<'_> {
 }
 
 fn zeroed(len: usize, alloc: Alloc<'_>) -> Result<Vec<u8>, Error> {
-    Vec::try_from_elem(0, len, alloc).map_err(|cause| match cause {
+    Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0, len))).map_err(|cause| match cause {
         AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. } => Error::Capacity,
     })
 }
@@ -433,7 +433,8 @@ impl<'a> Decoder<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Coefficients, Decoder, Encoder, Error, Packet, PacketBuffer, Progress, RecodeBuffer, Sequence, Shape, inverse, multiply, recode};
+    use blaze_own::cap::VecCompat;
+use super::{Coefficients, Decoder, Encoder, Error, Packet, PacketBuffer, Progress, RecodeBuffer, Sequence, Shape, inverse, multiply, recode};
     use blaze_ids::b3;
     use blaze_own::Alloc;
 
@@ -669,7 +670,7 @@ mod tests {
         let symbols = 256;
         let mut source = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         for _ in 0..symbols {
-            source.push(iblt.next_symbol().unwrap(), alloc);
+            source.push(iblt.next_symbol().unwrap());
         }
         let mut batch = Vec::new_in(alloc);
         encode_batch(&source, &mut batch).unwrap();

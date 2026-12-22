@@ -23,6 +23,7 @@
 #![forbid(unsafe_code)]
 #![deny(blaze::sans_io_core, blaze::std_use, blaze::implicit_allocator, blaze::process_static)]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_compute_quic::protocol::TaskSpec;
@@ -46,8 +47,8 @@ where
     T: for<'a> DropWith<Alloc<'a>>,
 {
     let value = LinearGuard::new(value, |v| v.drop_with(alloc));
-    vec.try_reserve(1, alloc)?;
-    vec.push(LinearGuard::dismiss(value), alloc);
+    vec.try_reserve(1)?;
+    vec.push(LinearGuard::dismiss(value));
     Ok(())
 }
 
@@ -1402,8 +1403,8 @@ where
                     Vec::new(),
                     |v: Vec<TaskResultRecord>| v.drop_with_alloc_elems(alloc),
                 );
-                if let Err(err) = records_guard.try_reserve(task_count, alloc) {
-                    return Err(TransportError::Alloc(err));
+                if let Err(err) = records_guard.try_reserve(task_count) {
+                    return Err(TransportError::Alloc(err.into()));
                 }
 
                 let task_slice = match req_guard.tasks.as_slice().get(..task_count) {
@@ -1434,7 +1435,7 @@ where
                         return Err(TransportError::FrameTooLarge { len: payload_bytes, limit: MAX_FRAME_BYTES });
                     }
                     let output_digest = b3::hash(out_buf.as_slice());
-                    let mut output_bytes = match Vec::try_from_slice(out_buf.as_slice(), alloc) {
+                    let mut output_bytes = match Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(out_buf.as_slice())) {
                         Ok(bytes) => LinearGuard::new(bytes, |v| v.drop_with(alloc)),
                         Err(err) => return Err(TransportError::Alloc(err)),
                     };
@@ -1742,7 +1743,8 @@ where
 
 #[cfg(test)]
 mod tests {
-    use blaze_compute_quic::protocol::TaskSpec;
+    use blaze_own::cap::VecCompat;
+use blaze_compute_quic::protocol::TaskSpec;
     use blaze_compute_quic::{
         ClusterConfig, ClusterError, ClusterOutcome, ComputeCluster, Digest, KeyedBlake3Verifier,
         PeerDescriptor, PeerId, PeerKind, PeerState, ProtocolError, QuarantineReason, TaskKind,
@@ -1833,7 +1835,7 @@ mod tests {
         required: &[Digest],
         alloc: Alloc<'_>,
     ) -> TaskSubmission {
-        TaskSubmission { spec, required_blobs: Vec::from_slice(required, alloc) }
+        TaskSubmission { spec, required_blobs: <[_]>::to_vec(required) }
     }
 
     fn push_submission(
@@ -1980,7 +1982,7 @@ mod tests {
             ];
             let mut wave1 =
                 LinearGuard::new(Vec::<TaskSubmission>::new(), |v| v.drop_with_alloc_elems(alloc));
-            assert_eq!(wave1.try_reserve(wave1_specs.len(), alloc), Ok(()));
+            assert_eq!(wave1.try_reserve(wave1_specs.len()), Ok(()));
             let wave1_req: [&[Digest]; 6] = [
                 &[b0, b3],
                 &[b0, b2],
@@ -2033,7 +2035,7 @@ mod tests {
             ];
             let mut wave2 =
                 LinearGuard::new(Vec::<TaskSubmission>::new(), |v| v.drop_with_alloc_elems(alloc));
-            assert_eq!(wave2.try_reserve(wave2_specs.len(), alloc), Ok(()));
+            assert_eq!(wave2.try_reserve(wave2_specs.len()), Ok(()));
             let wave2_req: [&[Digest]; 3] = [&[b0, b1], &[b1, b2], &[b0, b3]];
             for (spec, req) in wave2_specs.iter().zip(wave2_req.iter()) {
                 push_submission(&mut wave2, build_submission(*spec, req, alloc), alloc);

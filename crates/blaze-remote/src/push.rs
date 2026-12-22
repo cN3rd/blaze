@@ -30,6 +30,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use core::{fmt::Write as _, mem};
 
 use blaze_cas::plain::Namespace;
@@ -241,7 +242,7 @@ impl<'p, 'a> Push<'p, 'a> {
         list.allows(&keys_object, &signer.public(), Roles::ROOT, now_s)?;
 
         let mut segs = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        segs.try_reserve_exact(segments.len(), alloc).map_err(Failure::Allocation)?;
+        segs.try_reserve_exact(segments.len()).map_err(blaze_own::AllocFailure::from).map_err(Failure::Allocation)?;
         let mut entries = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         for (i, bytes) in segments.iter().copied().enumerate() {
             let mut object = FixedString::<48>::new();
@@ -258,7 +259,7 @@ impl<'p, 'a> Push<'p, 'a> {
                 let entry = Entry::new(rec.key, rec.value, at, rec.at, rec.len).map_err(|why| refused(object, Some(About::Record(rec.key)), why))?;
                 entries.try_push(entry, alloc).map_err(|failure| Failure::Allocation(failure.why))?;
             }
-            { segs.push(Seg { bytes, at, records: at.count() }, alloc); }
+            { segs.push(Seg { bytes, at, records: at.count() }); }
         }
         // A total order (key, segment, value), so an unstable sort is exact.
         entries.sort_unstable_by(|a, b| a.key.cmp(&b.key).then(a.segment().digest().cmp(&b.segment().digest())).then(a.value.cmp(&b.value)));
@@ -290,7 +291,7 @@ impl<'p, 'a> Push<'p, 'a> {
         let mut outs = LinearGuard::new(cap::Vec::<(Bundle<'a>, cap::Vec<u8>)>::new(), |v| {
             v.drop_with_fn(alloc, |(_, manifest)| manifest.drop_with(alloc));
         });
-        outs.try_reserve_exact(bundles.len(), alloc).map_err(Failure::Allocation)?;
+        outs.try_reserve_exact(bundles.len()).map_err(blaze_own::AllocFailure::from).map_err(Failure::Allocation)?;
         for out in bundles {
             let object = out.id.object(namespace)?;
             if out.id.toolchain != toolchain {
@@ -309,7 +310,7 @@ impl<'p, 'a> Push<'p, 'a> {
             let segments = bundle::checked_segments(refs, alloc).map_err(|why| refused(&object, None, why))?;
             let bundle = Bundle { namespace, id: out.id.clone(), issued: now_s, keys_serial: list.serial, segments };
             let manifest = bundle.encode_with_sketch(signer, alloc).map_err(|why| refused(&object, None, why))?;
-            outs.push((bundle, manifest), alloc);
+            outs.push((bundle, manifest));
         }
 
         let report = Report { records: crate::wide(entries.len()), sampled: crate::wide(sample.len()), ..Report::default() };
@@ -419,11 +420,11 @@ impl<'p, 'a> Push<'p, 'a> {
                 let name = self.seg_object(i)?;
                 let Upload { id: upload, etags, .. } = self.uploads.get(&i).ok_or_else(|| refused(&name, None, Why::Malformed("missing multipart upload")))?;
                 let mut parts = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-                parts.try_reserve_exact(etags.len(), alloc).map_err(Failure::Allocation)?;
+                parts.try_reserve_exact(etags.len()).map_err(blaze_own::AllocFailure::from).map_err(Failure::Allocation)?;
                 for (n, etag) in (1..=u32::MAX).zip(etags.iter()) {
                     let etag = etag.as_ref().ok_or_else(|| refused(&name, None, Why::Malformed("missing multipart etag")))?;
                     let copied = etag.try_clone_in(alloc).map_err(Failure::Allocation)?;
-                    parts.push((n, copied), alloc);
+                    parts.push((n, copied));
                 }
                 let upload = upload.try_clone_in(alloc).map_err(Failure::Allocation)?;
                 let parts = Payload::seal(LinearGuard::dismiss(parts), alloc);
@@ -539,7 +540,7 @@ impl<'p, 'a> Push<'p, 'a> {
                 Reply::Begun { upload } => {
                     // The bucket may own a different allocator. Pair these slots with
                     // the upload ID, whose allocator remains available to Upload::drop.
-                    let etags = { let alloc = *upload.allocator(); cap::Vec::try_from_elem(None, crate::index(parts), alloc).map_err(Failure::Allocation)? };
+                    let etags = { let alloc = *upload.allocator(); Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(None, crate::index(parts)))).map_err(Failure::Allocation)? };
                     self.uploads.try_insert(i, Upload { id: upload, etags, remaining: parts }).map_err(|failure| Failure::Allocation(failure.why))?;
                     for n in 1..=parts {
                         self.enqueue(Doing::Part(i, n))?;
@@ -834,7 +835,7 @@ impl<'p, 'a> Push<'p, 'a> {
             let full_len = m.carry.len() / SHARD_MOST * SHARD_MOST;
             let tail = m.carry.as_slice().get(full_len..)
                 .ok_or_else(|| refused(&self.root_object, None, Why::Malformed("invalid merge tail")))?;
-            let tail = { cap::Vec::try_from_slice(tail, alloc).map_err(Failure::Allocation)? };
+            let tail = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(tail)).map_err(Failure::Allocation)? };
             let mut full = LinearGuard::new(replace_linear(&mut m.carry, tail), |v| v.drop_with(alloc));
             full.truncate(full_len);
             for part in shard::cut(&full) {

@@ -32,6 +32,7 @@
 //! every answer, in the machines' allocator `'a`. The tickets file's codec ([`encode_tickets`],
 //! [`decode_tickets`]) and [`origin`] are pure and allocate only in what they are handed.
 
+use blaze_own::cap::VecCompat;
 use core::{fmt, net::SocketAddr, time::Duration};
 
 use blaze_http::h3::{
@@ -677,7 +678,7 @@ pub fn encode_tickets(tickets: &[h3::Ticket<'_>], out: &mut cap::Vec<u8>, alloc:
     let len = selected.clone().fold(TICKETS_MAGIC.len() + 2, |len, (ticket, _, _)| {
         len + 2 + ticket.server_name.len() + 8 + 4 + 4 + ticket.bytes.len()
     });
-    out.try_reserve(len, alloc)?;
+    out.try_reserve(len)?;
     out.try_extend_from_slice(TICKETS_MAGIC, alloc)?;
     out.try_extend_from_slice(&[TICKETS_LAYOUT, kept], alloc)?;
     for (ticket, name_len, bytes_len) in selected {

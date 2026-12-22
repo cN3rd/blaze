@@ -13,6 +13,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::{Alloc, AllocFailure, BTreeMap, DropWith, FixedVec, String, cap, replace_linear};
@@ -41,7 +42,7 @@ impl<'a, T> Payload<'a, T> {
     where
         T: Clone,
     {
-        let data = { cap::Vec::try_from_slice(items, alloc)? };
+        let data = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(items))? };
         Ok(Self::seal(data, alloc))
     }
 

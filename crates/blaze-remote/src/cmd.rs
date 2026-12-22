@@ -28,6 +28,7 @@
 //! `std` vector), and, in [`main`] alone (the binary's edge), the monotonic clock
 //! `std::time::Instant` the HTTP driver's deadlines read.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use std::path::Path;
 

@@ -4,6 +4,7 @@
 //! [`Origin::read_batch`] so pooled HTTP/HTTPS origins execute ranged batches in parallel while
 //! serial origins inherit the default loop over [`Origin::read`].
 
+use blaze_own::cap::VecCompat;
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, DropWith, LinearGuard, cap};
 
@@ -80,11 +81,11 @@ pub fn fetch<O: Origin + ?Sized>(reader: &mut Reader<'_>, origin: &mut O, clock:
         {
             ids.clear();
             outcomes.clear();
-            if let Err(error) = ids.try_reserve(asks.len(), alloc) {
+            if let Err(error) = ids.try_reserve(asks.len()) {
                 reader.fail_all(error.into());
                 return Ok(());
             }
-            if let Err(error) = outcomes.try_reserve(asks.len(), alloc) {
+            if let Err(error) = outcomes.try_reserve(asks.len()) {
                 reader.fail_all(error.into());
                 return Ok(());
             }
@@ -92,7 +93,6 @@ pub fn fetch<O: Origin + ?Sized>(reader: &mut Reader<'_>, origin: &mut O, clock:
             outcomes.resize(
                 ids.len(),
                 BatchOutcome { result: Err(OriginError::Unreadable), at_ns: clock() },
-                alloc,
             );
         }
         let dispatched = match reader.with_pending_buffers(ids.as_slice(), alloc, |batch| {

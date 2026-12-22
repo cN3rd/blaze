@@ -28,6 +28,7 @@
 //! refuses the definition: "duplicate matcher binding"), and a step where a fixed token and a
 //! separator of another length take the same token ([`Outcome::Exact`]).
 
+use blaze_own::cap::VecCompat;
 use crate::atoms::wide;
 use crate::error::{StreamError, Table};
 use crate::frame::Frame;
@@ -154,10 +155,10 @@ fn nest_in(program: &mut Program<'_>, alloc: Alloc<'_>) -> Option<()> {
     let Program { columns, binder_count, nests, .. } = program;
     let super::ProgramColumns { arms, locs, reps, ops, concat, .. } = &columns.0;
     let nests = &mut nests.tables.0;
-    nests.var_rep.resize(wide(*binder_count), UNSEEN, alloc);
-    nests.direct.resize(wide(*binder_count), true, alloc);
-    nests.rep_parent.resize(reps.len(), NONE, alloc);
-    nests.rep_depth.resize(reps.len(), 0, alloc);
+    nests.var_rep.resize(wide(*binder_count), UNSEEN);
+    nests.direct.resize(wide(*binder_count), true);
+    nests.rep_parent.resize(reps.len(), NONE);
+    nests.rep_depth.resize(reps.len(), 0);
     for arm in arms.iter() {
         // Only skip references in top-level, separator-free `$($x)*` runs. A single
         // other use (including a count or concat) requires ordinary bindings.
@@ -221,7 +222,7 @@ fn nest_in(program: &mut Program<'_>, alloc: Alloc<'_>) -> Option<()> {
             at += 1;
         }
         let rep_lo = if lo == NONE { 0 } else { lo };
-        nests.arms.push(ArmNest { rep_lo, reps: hi.saturating_sub(rep_lo), dup }, alloc);
+        nests.arms.push(ArmNest { rep_lo, reps: hi.saturating_sub(rep_lo), dup });
     }
     Some(())
 }
@@ -278,13 +279,13 @@ impl<'p> Flat<'p> {
         let full = Refused::Stream(StreamError::TooLarge { table: Table::Tokens });
         crate::limit::check_table::<ValuesOfBinder>(0, binders, Table::Tokens).map_err(Refused::Stream)?;
         crate::limit::check_table::<CapVec<u32>>(0, reps, Table::Tokens).map_err(Refused::Stream)?;
-        self.vals.try_reserve(binders.saturating_sub(self.vals.len()), alloc).map_err(|_| full)?;
-        self.offs.try_reserve(reps.saturating_sub(self.offs.len()), alloc).map_err(|_| full)?;
+        self.vals.try_reserve(binders.saturating_sub(self.vals.len())).map_err(|_| full)?;
+        self.offs.try_reserve(reps.saturating_sub(self.offs.len())).map_err(|_| full)?;
         while self.vals.len() < binders {
-            self.vals.push(ValuesOfBinder { fragments: CapVec::new(), run: None }, alloc);
+            self.vals.push(ValuesOfBinder { fragments: CapVec::new(), run: None });
         }
         while self.offs.len() < reps {
-            self.offs.push(CapVec::new(), alloc);
+            self.offs.push(CapVec::new());
         }
         for vals in self.vals.iter_mut().take(binders) {
             vals.fragments.clear();
@@ -418,7 +419,7 @@ fn same_in<A: Values>(
                         return false;
                     }
                 } else {
-                    work.push((x, y), alloc);
+                    work.push((x, y));
                 }
             }
             (None, None) => {}
@@ -432,7 +433,7 @@ fn same_in<A: Values>(
         }
         if let NodeKind::Nested(len) = kx {
             for idx in 0..len {
-                work.push((a.child(x, idx), b.child(y, idx)), alloc);
+                work.push((a.child(x, idx), b.child(y, idx)));
             }
         }
     }

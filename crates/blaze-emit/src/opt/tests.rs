@@ -1105,7 +1105,7 @@ fn midopt_prunes_only_dead_sources_in_repeated_inline_copies() {
         let count = bind_traps(&mut f.ops, &mut f.data, |origin| {
             let id = u32::try_from(origins.len()).ok()?;
             let TrapOrigin::Unreachable(local) = origin else { panic!("unexpected explicit trap") };
-            origins.0.push(TrapOrigin::Unreachable(base + local), alloc);
+            origins.0.push(TrapOrigin::Unreachable(base + local));
             Some(id)
         });
         assert_eq!(count, Some(2));
@@ -1124,7 +1124,7 @@ fn midopt_prunes_only_dead_sources_in_repeated_inline_copies() {
     ];
     let mut sources = crate::guard_scratch(blaze_own::cap::Vec::new(), alloc);
     must_some(restore_traps(&mut f.ops, &mut f.data, origins.as_slice(), |_, ordinal, id| {
-        sources.0.push(TrapSource { ordinal, ..original[must_ok(usize::try_from(must_some(id)))] }, alloc);
+        sources.0.push(TrapSource { ordinal, ..original[must_ok(usize::try_from(must_some(id)))] });
     }));
     assert_eq!(sources.len(), 6);
     for (row, id) in sources.as_slice().iter().zip([0, 2, 3, 2, 3, 1]) {

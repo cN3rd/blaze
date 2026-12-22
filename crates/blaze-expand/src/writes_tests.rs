@@ -197,8 +197,8 @@ fn check_summaries(alloc: Alloc<'_>) {
     let mut defs = guard(CapVec::<MacroDefinition<'_>>::new(), alloc);
     for row in ROWS {
         let body = crate::ok(lex(row.body, Edition::E2021, alloc));
-        names.0.push(row.name, alloc);
-        defs.0.push(MacroDefinition::rules(body, at()), alloc);
+        names.0.push(row.name);
+        defs.0.push(MacroDefinition::rules(body, at()));
     }
     // Builtins (crate::writes, "Builtins and proc macros"): `stringify!` writes nothing, `include!`
     // may write anything, a builtin derive writes impls only.

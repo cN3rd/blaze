@@ -1,5 +1,6 @@
 //! What one macro call makes: [`Expansion`], a portable value written as one record.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::Alloc;
@@ -243,8 +244,8 @@ impl Clone for Reads<'_> {
     fn clone(&self) -> Self {
         let alloc = self.list.1;
         Reads {
-            list: guard(CapVec::from_slice(self.list(), alloc), alloc),
-            text: guard(CapVec::from_slice(&self.text.0, alloc), alloc),
+            list: guard(<[_]>::to_vec(self.list()), alloc),
+            text: guard(<[_]>::to_vec(&self.text.0), alloc),
         }
     }
 }
@@ -271,9 +272,9 @@ impl<'a> Reads<'a> {
         let range = text_range(self.text.0.len(), subject.len(), Table::Reads)?;
         { let alloc = self.list.1;
             let too_large = |_| StreamError::TooLarge { table: Table::Reads };
-            self.list.0.try_reserve(1, alloc).map_err(too_large)?;
+            self.list.0.try_reserve(1).map_err(too_large)?;
             self.text.0.try_extend_from_slice(subject.as_bytes(), alloc).map_err(too_large)?;
-            self.list.0.push(Read { kind, subject: range, answer }, alloc);
+            self.list.0.push(Read { kind, subject: range, answer });
         }
         Ok(())
     }
@@ -285,8 +286,8 @@ impl<'a> Reads<'a> {
         check_table::<u8>(self.text.0.len(), other.text.0.len(), Table::Reads)?;
         { let alloc = self.list.1;
             let too_large = |_| StreamError::TooLarge { table: Table::Reads };
-            self.list.0.try_reserve(other.list.0.len(), alloc).map_err(too_large)?;
-            self.text.0.try_reserve(other.text.0.len(), alloc).map_err(too_large)?;
+            self.list.0.try_reserve(other.list.0.len()).map_err(too_large)?;
+            self.text.0.try_reserve(other.text.0.len()).map_err(too_large)?;
         }
         for read in other.list() {
             self.push(read.kind, other.subject(read), read.answer)?;

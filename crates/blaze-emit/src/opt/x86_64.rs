@@ -9736,14 +9736,14 @@ mod tests {
         {
             use super::X64Loc::GprSpill;
             let mut code = Vec::with_capacity(22);
-            let mut moves = scratch_vec(cap::Vec::with_capacity(21, alloc), alloc);
+            let mut moves = scratch_vec(cap::Vec::with_capacity(21), alloc);
             let mut values = [0u32; 22];
             for n in 0..20u32 {
                 values[super::to_idx(n)] = n;
                 let src = if n < 4 { n ^ 1 } else { 0 };
-                moves.0.push((GprSpill(n), GprSpill(src)), alloc);
+                moves.0.push((GprSpill(n), GprSpill(src)));
             }
-            moves.0.push((GprSpill(21), GprSpill(21)), alloc);
+            moves.0.push((GprSpill(21), GprSpill(21)));
             let slot = |loc: super::X64Loc| {
                 if let GprSpill(s) = loc {
                     return s;
@@ -9771,13 +9771,13 @@ mod tests {
         {
             use super::X64Loc::{GprSpill, VecSpill, XmmSpill};
             let mut code = Vec::new();
-            let mut moves = scratch_vec(cap::Vec::with_capacity(3, alloc), alloc);
-            moves.0.push((GprSpill(0), XmmSpill(0)), alloc);
+            let mut moves = scratch_vec(cap::Vec::with_capacity(3), alloc);
+            moves.0.push((GprSpill(0), XmmSpill(0)));
             let gp = (GprSpill(1), GprSpill(2));
             let fp = (XmmSpill(1), XmmSpill(2));
             for [first, second] in [[gp, fp], [fp, gp]] {
-                moves.0.push(first, alloc);
-                moves.0.push(second, alloc);
+                moves.0.push(first);
+                moves.0.push(second);
                 must_ok_msg(super::emit_parallel_x64(&mut code, &mut moves.0, |buf, dst, src| {
                     assert_eq!((dst, src), gp);
                     buf.push(1);
@@ -9788,8 +9788,8 @@ mod tests {
             assert_eq!(code.len(), 2);
             for dst in [XmmSpill(1), VecSpill(0)] {
                 moves.0.clear();
-                moves.0.push((GprSpill(1), GprSpill(3)), alloc);
-                moves.0.push((dst, dst), alloc);
+                moves.0.push((GprSpill(1), GprSpill(3)));
+                moves.0.push((dst, dst));
                 let result = super::emit_x64_copies(&mut code, &mut moves.0, super::RBP, 0, super::VecW::W128, alloc);
                 assert!(matches!(result, Err(super::TierError::Refused { .. })));
                 assert_eq!(code.len(), 2);
@@ -9802,9 +9802,9 @@ mod tests {
         let alloc = test_alloc();
         {
             use super::X64Loc::{Vec256Spill, VecSpill};
-            let mut moves = scratch_vec(cap::Vec::with_capacity(2, alloc), alloc);
-            moves.0.push((VecSpill(0), Vec256Spill(2)), alloc);
-            moves.0.push((VecSpill(2), VecSpill(0)), alloc);
+            let mut moves = scratch_vec(cap::Vec::with_capacity(2), alloc);
+            moves.0.push((VecSpill(0), Vec256Spill(2)));
+            moves.0.push((VecSpill(2), VecSpill(0)));
             let mut code = Vec::new();
             let result = super::emit_x64_copies(&mut code, &mut moves.0, super::RBP, 0, super::VecW::W256, alloc);
             assert!(matches!(result, Err(super::TierError::Refused { .. })));
@@ -9816,9 +9816,9 @@ mod tests {
     fn parallel_copy_swaps_gpr_and_xmm_spills() {
         let alloc = test_alloc();
         {
-            let mut moves = scratch_vec(cap::Vec::with_capacity(2, alloc), alloc);
-            moves.0.push((super::X64Loc::GprSpill(0), super::X64Loc::GprSpill(1)), alloc);
-            moves.0.push((super::X64Loc::XmmSpill(1), super::X64Loc::XmmSpill(0)), alloc);
+            let mut moves = scratch_vec(cap::Vec::with_capacity(2), alloc);
+            moves.0.push((super::X64Loc::GprSpill(0), super::X64Loc::GprSpill(1)));
+            moves.0.push((super::X64Loc::XmmSpill(1), super::X64Loc::XmmSpill(0)));
             let mut code = Vec::new();
             must_ok_msg(super::emit_x64_copies(&mut code, &mut moves.0, super::RBP, 0, super::VecW::W128, alloc), "scalar swap");
             let mut expected = Vec::<u8>::new();
@@ -9834,9 +9834,9 @@ mod tests {
     fn parallel_copy_preserves_both_halves_of_vector_source() {
         let alloc = test_alloc();
         for half in 0..2u32 {
-            let mut moves = scratch_vec(cap::Vec::with_capacity(2, alloc), alloc);
-            moves.0.push((super::X64Loc::GprSpill(half), super::X64Loc::GprSpill(2 + half)), alloc);
-            moves.0.push((super::X64Loc::VecSpill(2), super::X64Loc::VecSpill(0)), alloc);
+            let mut moves = scratch_vec(cap::Vec::with_capacity(2), alloc);
+            moves.0.push((super::X64Loc::GprSpill(half), super::X64Loc::GprSpill(2 + half)));
+            moves.0.push((super::X64Loc::VecSpill(2), super::X64Loc::VecSpill(0)));
             let mut code = Vec::new();
             must_ok_msg(super::emit_x64_copies(&mut code, &mut moves.0, super::RBP, 0, super::VecW::W128, alloc), "vector cycle");
             let mut expected = Vec::<u8>::new();
@@ -9853,10 +9853,10 @@ mod tests {
     fn parallel_copy_drains_two_readers_before_vector_store() {
         let alloc = test_alloc();
         {
-            let mut moves = scratch_vec(cap::Vec::with_capacity(3, alloc), alloc);
-            moves.0.push((super::X64Loc::VecSpill(0), super::X64Loc::VecSpill(2)), alloc);
-            moves.0.push((super::X64Loc::GprSpill(2), super::X64Loc::GprSpill(0)), alloc);
-            moves.0.push((super::X64Loc::GprSpill(3), super::X64Loc::GprSpill(1)), alloc);
+            let mut moves = scratch_vec(cap::Vec::with_capacity(3), alloc);
+            moves.0.push((super::X64Loc::VecSpill(0), super::X64Loc::VecSpill(2)));
+            moves.0.push((super::X64Loc::GprSpill(2), super::X64Loc::GprSpill(0)));
+            moves.0.push((super::X64Loc::GprSpill(3), super::X64Loc::GprSpill(1)));
             let mut code = Vec::new();
             must_ok_msg(super::emit_x64_copies(&mut code, &mut moves.0, super::RBP, 0, super::VecW::W128, alloc), "two readers");
             let mut expected = Vec::<u8>::new();
@@ -9874,9 +9874,9 @@ mod tests {
     fn parallel_copy_refuses_before_overwriting_a_live_save() {
         let alloc = test_alloc();
         {
-            let mut moves = scratch_vec(cap::Vec::with_capacity(3, alloc), alloc);
+            let mut moves = scratch_vec(cap::Vec::with_capacity(3), alloc);
             for (dst, src) in [(0u32, 3u32), (2, 5), (4, 1)] {
-                moves.0.push((super::X64Loc::VecSpill(dst), super::X64Loc::VecSpill(src)), alloc);
+                moves.0.push((super::X64Loc::VecSpill(dst), super::X64Loc::VecSpill(src)));
             }
             let mut code = Vec::new();
             let result = super::emit_x64_copies(&mut code, &mut moves.0, super::RBP, 0, super::VecW::W128, alloc);
@@ -10659,18 +10659,18 @@ mod tests {
         let alloc = test_alloc();
         let build_tail_candidate = |conv: Conv, n_args: usize| {
             let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
-            let mut params = scratch_vec(cap::Vec::with_capacity(n_args, alloc), alloc);
+            let mut params = scratch_vec(cap::Vec::with_capacity(n_args), alloc);
             for _ in 0..n_args {
-                params.0.push(Param::of(Ty::I64), alloc);
+                params.0.push(Param::of(Ty::I64));
             }
             let sig = b.sig(conv, Variadic::No, params.as_slice(), &[Param::of(Ty::I64)]);
             b.set_signature(sig);
             let callee = b.reference(RefKind::Func, 0);
             let entry = b.create_block(BlockKind::Normal);
             b.begin(entry);
-            let mut args = scratch_vec(cap::Vec::with_capacity(n_args, alloc), alloc);
+            let mut args = scratch_vec(cap::Vec::with_capacity(n_args), alloc);
             for _ in 0..n_args {
-                args.0.push(b.param(Ty::I64), alloc);
+                args.0.push(b.param(Ty::I64));
             }
             let res = b.call(Flags::NONE, callee, sig, args.as_slice());
             b.ret(&[res]);

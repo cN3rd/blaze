@@ -15,6 +15,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use blaze_cas::plain::{self, ENTRY, FOOTER, HEADER, Namespace, Segment};
 use blaze_ids::ContentId;
 pub use blaze_keyed::store::{SegmentId, SegmentLen, SegmentRef};
@@ -105,7 +106,7 @@ pub fn read<'a>(bytes: &[u8], alloc: Alloc<'a>, ledger: &Ledger<'_>) -> Result<R
         AllocFailure::CapacityOverflow { .. } => "remote segment record capacity overflow",
         AllocFailure::Refused { .. } => "allocator refused the remote segment's records",
     } };
-    let records = { cap::Vec::try_with_capacity(run.chunks(ENTRY).len(), alloc) }
+    let records = { Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(run.chunks(ENTRY).len())) }.map_err(blaze_own::AllocFailure::from)
         .map_err(allocation)?;
     let mut records = LinearGuard::new(records, |v| v.drop_with(alloc));
     // The store checks each range independently. Bound total work as well, so

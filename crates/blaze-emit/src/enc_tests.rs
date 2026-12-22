@@ -9,9 +9,9 @@ mod spectre {
 
     fn decode_words<'a>(bytes: &[u8], alloc: Alloc<'a>) -> ScratchVecGuard<'a, u32> {
         assert_eq!(bytes.len() % 4, 0);
-        let mut out = scratch_vec(cap::Vec::with_capacity(bytes.len() / 4, alloc), alloc);
+        let mut out = scratch_vec(cap::Vec::with_capacity(bytes.len() / 4), alloc);
         for chunk in bytes.chunks_exact(4) {
-            out.0.push(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]), alloc);
+            out.0.push(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
         }
         out
     }

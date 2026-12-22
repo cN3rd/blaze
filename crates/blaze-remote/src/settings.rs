@@ -27,6 +27,7 @@
 //! Secrets are held as [`Secret`], whose Debug and Display are `<redacted>`. Nothing here
 //! prints a secret, and an error about one names the setting, never its value.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_cas::plain::Namespace;
@@ -209,9 +210,9 @@ pub(crate) fn read_form_list<'a, T: FromValue<Alloc<'a>>>(
     list: &Cursor<'_, '_, Alloc<'a>>, out: &mut cap::Vec<T>,
 ) -> Result<(), ShapeError<Alloc<'a>>> {
     let alloc = *list.alloc();
-    out.reserve_exact(list.list()?.len().min(32), alloc);
+    out.reserve_exact(list.list()?.len().min(32));
     list.each(|item| {
-        out.push(item.get()?, alloc);
+        out.push(item.get()?);
         Ok(())
     })
 }
@@ -334,11 +335,11 @@ pub(crate) fn joined<'a>(
     use std::os::unix::ffi::OsStrExt;
     let dir = dir.as_os_str().as_bytes();
     let mut out = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
-    out.extend_from_slice(dir, alloc);
+    out.extend_from_slice(dir);
     if !dir.is_empty() && !dir.ends_with(b"/") {
-        out.push(b'/', alloc);
+        out.push(b'/');
     }
-    out.extend_from_slice(file.as_bytes(), alloc);
+    out.extend_from_slice(file.as_bytes());
     out
 }
 

@@ -33,6 +33,7 @@
 #![deny(blaze::sans_io_core)]
 #![blaze::wire_codec_impl]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -362,11 +363,11 @@ impl<A: Allocator + Copy> WireSegmentEncoder<A> {
         self.tag_table.clear();
         self.record_stream.clear();
         self.record_ranges.clear();
-        self.keys_raw.try_reserve(count.saturating_mul(32), alloc)?;
-        self.tags_raw.try_reserve(count.saturating_mul(2), alloc)?;
-        self.lens_raw.try_reserve(count.saturating_mul(4), alloc)?;
-        self.record_stream.try_reserve(count, alloc)?;
-        self.record_ranges.try_reserve(count, alloc)?;
+        self.keys_raw.try_reserve(count.saturating_mul(32)).map_err(blaze_own::AllocFailure::from)?;
+        self.tags_raw.try_reserve(count.saturating_mul(2)).map_err(blaze_own::AllocFailure::from)?;
+        self.lens_raw.try_reserve(count.saturating_mul(4)).map_err(blaze_own::AllocFailure::from)?;
+        self.record_stream.try_reserve(count).map_err(blaze_own::AllocFailure::from)?;
+        self.record_ranges.try_reserve(count).map_err(blaze_own::AllocFailure::from)?;
 
         let mut expected_at = crate::wide(HEADER);
         let mut total_payload_bytes: usize = 0;
@@ -416,8 +417,8 @@ impl<A: Allocator + Copy> WireSegmentEncoder<A> {
             let key = usize::from(tag_val);
             if self.old_to_new.len() <= key {
                 let extra = key + 1 - self.old_to_new.len();
-                self.old_to_new.try_reserve(extra, alloc)?;
-                self.old_to_new.resize(key + 1, 0, alloc);
+                self.old_to_new.try_reserve(extra).map_err(blaze_own::AllocFailure::from)?;
+                self.old_to_new.resize(key + 1, 0);
             }
             let slot = self.old_to_new.as_mut_slice().get_mut(key)
                 .ok_or(WireSegmentError::Malformed { what: "missing tag slot", at: entry.at })?;
@@ -445,7 +446,7 @@ impl<A: Allocator + Copy> WireSegmentEncoder<A> {
         // Sort tag streams canonically by Tag ascending (rule 25) and remap `record_stream` indices.
         let stream_count = self.tag_table.len();
         self.perm.clear();
-        self.perm.try_reserve(stream_count, alloc)?;
+        self.perm.try_reserve(stream_count).map_err(blaze_own::AllocFailure::from)?;
         for i in 0..stream_count {
             self.perm.try_push(i, alloc).map_err(|r| r.why)?;
         }
@@ -453,10 +454,10 @@ impl<A: Allocator + Copy> WireSegmentEncoder<A> {
         self.perm.as_mut_slice().sort_unstable_by_key(|&old_idx| tag_table_slice.get(old_idx).map(|meta| meta.tag));
 
         self.sorted_tags.clear();
-        self.sorted_tags.try_reserve(stream_count, alloc)?;
+        self.sorted_tags.try_reserve(stream_count).map_err(blaze_own::AllocFailure::from)?;
         self.old_to_new.clear();
-        self.old_to_new.try_reserve(stream_count, alloc)?;
-        self.old_to_new.resize(stream_count, 0, alloc);
+        self.old_to_new.try_reserve(stream_count).map_err(blaze_own::AllocFailure::from)?;
+        self.old_to_new.resize(stream_count, 0);
 
         let mut group_offset: usize = 0;
         for (new_idx, &old_idx) in self.perm.as_slice().iter().enumerate() {
@@ -484,8 +485,8 @@ impl<A: Allocator + Copy> WireSegmentEncoder<A> {
 
         // Partition all payloads into contiguous homogeneous per-tag runs in ONE flat buffer.
         self.grouped.clear();
-        self.grouped.try_reserve(total_payload_bytes, alloc)?;
-        self.grouped.resize(total_payload_bytes, 0, alloc);
+        self.grouped.try_reserve(total_payload_bytes).map_err(blaze_own::AllocFailure::from)?;
+        self.grouped.resize(total_payload_bytes, 0);
         for (&old_slot, &(start, end)) in self.record_stream.as_slice().iter().zip(self.record_ranges.as_slice()) {
             let &new_slot = self.old_to_new.as_slice().get(usize::from(old_slot))
                 .ok_or(WireSegmentError::Malformed { what: "missing tag remapping", at: crate::wide(start) })?;
@@ -529,7 +530,7 @@ impl<A: Allocator + Copy> WireSegmentEncoder<A> {
 
         // Compress each homogeneous tag stream with schema-aware `BZWC01` and record its directory entry.
         self.dir_bytes.clear();
-        self.dir_bytes.try_reserve(stream_count.saturating_mul(STREAM_DIR_ENTRY), alloc)?;
+        self.dir_bytes.try_reserve(stream_count.saturating_mul(STREAM_DIR_ENTRY)).map_err(blaze_own::AllocFailure::from)?;
         self.stream_blobs.clear();
 
         for meta in self.sorted_tags.as_slice() {
@@ -686,7 +687,7 @@ fn decode_columns<'w, A: Allocator + Copy>(
         return Err(WireSegmentError::Malformed { what: "wire truncated inside stream directory", at: crate::wide(cursor) });
     }
 
-    let mut streams = LinearGuard::new(CapVec::<StreamDir>::try_with_capacity(stream_count, alloc)?, |v| v.drop_with(alloc));
+    let mut streams = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(CapVec::<StreamDir>::with_capacity(stream_count)).map_err(blaze_own::AllocFailure::from)?, |v| v.drop_with(alloc));
     let mut stream_wire_cursor = dir_end;
     let mut dir_record_sum: u64 = 0;
     let mut dir_raw_sum: u64 = 0;
@@ -743,11 +744,11 @@ fn decode_columns<'w, A: Allocator + Copy>(
     let mut lens_buf: Vec<u8, A> = Vec::try_with_capacity_in(expected_lens_bytes, backing)?;
     decode_column(backing, lens_codec, PayloadKind::SymbolIds, lens_wire, expected_lens_bytes, "lens", &mut lens_buf)?;
 
-    let mut record_stream = LinearGuard::new(CapVec::<u16>::try_with_capacity(count, alloc)?, |v| v.drop_with(alloc));
-    let mut seen_records = LinearGuard::new(CapVec::<u32>::try_with_capacity(stream_count, alloc)?, |v| v.drop_with(alloc));
-    seen_records.resize(stream_count, 0, alloc);
-    let mut seen_bytes = LinearGuard::new(CapVec::<u64>::try_with_capacity(stream_count, alloc)?, |v| v.drop_with(alloc));
-    seen_bytes.resize(stream_count, 0, alloc);
+    let mut record_stream = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(CapVec::<u16>::with_capacity(count)).map_err(blaze_own::AllocFailure::from)?, |v| v.drop_with(alloc));
+    let mut seen_records = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(CapVec::<u32>::with_capacity(stream_count)).map_err(blaze_own::AllocFailure::from)?, |v| v.drop_with(alloc));
+    seen_records.resize(stream_count, 0);
+    let mut seen_bytes = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(CapVec::<u64>::with_capacity(stream_count)).map_err(blaze_own::AllocFailure::from)?, |v| v.drop_with(alloc));
+    seen_bytes.resize(stream_count, 0);
 
     let mut at = crate::wide(HEADER);
     for i in 0..count {
@@ -789,7 +790,7 @@ fn decode_columns<'w, A: Allocator + Copy>(
     // Grow only after each compressed frame passes its length and digest checks.
     let mut decoded_streams = LinearGuard::new(CapVec::<u8>::new(), |v| v.drop_with(alloc));
     let mut stream_scratch: Vec<u8, A> = Vec::new_in(backing);
-    let mut stream_slices = LinearGuard::new(CapVec::<StreamSlice>::try_with_capacity(stream_count, alloc)?, |v| v.drop_with(alloc));
+    let mut stream_slices = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(CapVec::<StreamSlice>::with_capacity(stream_count)).map_err(blaze_own::AllocFailure::from)?, |v| v.drop_with(alloc));
     for dir in streams.as_slice() {
         let raw_usize = address(dir.raw_bytes, "tag stream raw bytes")?;
         let wire_usize = address(dir.wire_bytes, "tag stream wire bytes")?;
@@ -855,14 +856,14 @@ pub fn decode_wire_segment<A: Allocator + Copy>(
     out.try_extend_from_slice(&header(namespace))?;
 
     let mut index_buf = LinearGuard::new(
-        { let alloc = cx; CapVec::<u8>::try_with_capacity(count.saturating_mul(ENTRY), alloc) }?,
+        { let alloc = cx; Ok::<_, blaze_own::AllocFailure>(CapVec::<u8>::with_capacity(count.saturating_mul(ENTRY))) }.map_err(blaze_own::AllocFailure::from)?,
         |v| v.drop_with(cx),
     );
     let mut stream_pos = LinearGuard::new(
-        { let alloc = cx; CapVec::<usize>::try_with_capacity(stream_count, alloc) }?,
+        { let alloc = cx; Ok::<_, blaze_own::AllocFailure>(CapVec::<usize>::with_capacity(stream_count)) }.map_err(blaze_own::AllocFailure::from)?,
         |v| v.drop_with(cx),
     );
-    { let alloc = cx; stream_pos.resize(stream_count, 0, alloc) };
+    { let alloc = cx; stream_pos.resize(stream_count, 0) };
 
     for i in 0..count {
         let key_off = i.saturating_mul(32);
@@ -1020,18 +1021,18 @@ pub fn decode_wire_segment_verified<'w, A: Allocator + Copy>(
     absorb(&header(namespace));
 
     let mut index_buf = LinearGuard::new(
-        { let alloc = cx; CapVec::<u8>::try_with_capacity(count.saturating_mul(ENTRY), alloc) }?,
+        { let alloc = cx; Ok::<_, blaze_own::AllocFailure>(CapVec::<u8>::with_capacity(count.saturating_mul(ENTRY))) }.map_err(blaze_own::AllocFailure::from)?,
         |v| v.drop_with(cx),
     );
     let mut records = LinearGuard::new(
-        { let alloc = cx; CapVec::<VerifiedRecord>::try_with_capacity(count, alloc) }?,
+        { let alloc = cx; Ok::<_, blaze_own::AllocFailure>(CapVec::<VerifiedRecord>::with_capacity(count)) }.map_err(blaze_own::AllocFailure::from)?,
         |v| v.drop_with(cx),
     );
     let mut stream_pos = LinearGuard::new(
-        { let alloc = cx; CapVec::<usize>::try_with_capacity(stream_count, alloc) }?,
+        { let alloc = cx; Ok::<_, blaze_own::AllocFailure>(CapVec::<usize>::with_capacity(stream_count)) }.map_err(blaze_own::AllocFailure::from)?,
         |v| v.drop_with(cx),
     );
-    { let alloc = cx; stream_pos.resize(stream_count, 0, alloc) };
+    { let alloc = cx; stream_pos.resize(stream_count, 0) };
 
     let mut payload_at = crate::wide(HEADER);
     let align_usize = usize::try_from(ALIGN).unwrap_or(16);
@@ -1132,7 +1133,7 @@ pub(crate) mod tests {
         alloc: Alloc<'a>,
     ) -> LinearGuard<CapVec<u8>, impl FnOnce(CapVec<u8>) + use<'a>> {
         let mut refs = LinearGuard::new(
-            { CapVec::with_capacity(records.len(), alloc) },
+            { CapVec::with_capacity(records.len()) },
             |v| v.drop_with(alloc),
         );
         for (i, &(tag, payload)) in records.iter().enumerate() {
@@ -1140,11 +1141,11 @@ pub(crate) mod tests {
             seed[0..8].copy_from_slice(&crate::wide(i).to_le_bytes());
             seed[8..10].copy_from_slice(&tag.0.to_le_bytes());
             let key = ContentId::of("wire segment test key", &seed);
-            refs.push((RecordRef { key, tag }, payload), alloc);
+            refs.push((RecordRef { key, tag }, payload));
         }
         let mut raw = std::vec::Vec::new_in(alloc);
         seal_segment(Namespace::PUBLIC, refs.as_slice(), &mut raw).expect("seal segment");
-        LinearGuard::new({ CapVec::from_slice(&raw, alloc) }, move |v| v.drop_with(alloc))
+        LinearGuard::new({ <[_]>::to_vec(&raw) }, move |v| v.drop_with(alloc))
     }
 
     #[test]

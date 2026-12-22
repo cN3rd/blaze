@@ -16,6 +16,7 @@
 //! checks in a [`Ledger`] of its own, in the same arena. `std` is named only for the thread and
 //! its stack, and for `println!`.
 
+use blaze_own::cap::VecCompat;
 use blaze_cas::plain::Namespace;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::Tag;

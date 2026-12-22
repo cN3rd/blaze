@@ -18,6 +18,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use blaze_cas::plain::Namespace;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap};
 

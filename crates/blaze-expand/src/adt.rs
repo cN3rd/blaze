@@ -230,10 +230,10 @@ fn read_in<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> Result<Adt<'a>, No
     let mut adt = Adt {
         name,
         kind,
-        variants: guard(Vec::with_capacity(variant_cap.min(OUTPUT_BYTES / size_of::<Variant>()), alloc), alloc),
-        fields: guard(Vec::with_capacity(field_cap.min(OUTPUT_BYTES / size_of::<Field>()), alloc), alloc),
-        params: guard(Vec::with_capacity(param_cap.min(OUTPUT_BYTES / size_of::<Param>()), alloc), alloc),
-        predicates: guard(Vec::with_capacity(predicate_cap.min(OUTPUT_BYTES / size_of::<Range<usize>>()), alloc), alloc),
+        variants: guard(Vec::with_capacity(variant_cap.min(OUTPUT_BYTES / size_of::<Variant>())), alloc),
+        fields: guard(Vec::with_capacity(field_cap.min(OUTPUT_BYTES / size_of::<Field>())), alloc),
+        params: guard(Vec::with_capacity(param_cap.min(OUTPUT_BYTES / size_of::<Param>())), alloc),
+        predicates: guard(Vec::with_capacity(predicate_cap.min(OUTPUT_BYTES / size_of::<Range<usize>>())), alloc),
         assoc: guard(Vec::new(), alloc),
         packed,
         immovable,
@@ -242,19 +242,19 @@ fn read_in<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> Result<Adt<'a>, No
     if let Some(list) = tree.child(root, SyntaxKind::GENERIC_PARAM_LIST) {
         for param in tree.children(list) {
             if let Some(param) = r.param(param)? {
-                adt.params.0.push(param, alloc);
+                adt.params.0.push(param);
             }
         }
     }
     for clause in tree.children(root).filter(|&c| tree.kind(c) == SyntaxKind::WHERE_CLAUSE) {
         for predicate in tree.children(clause).filter(|&c| tree.kind(c) == SyntaxKind::WHERE_PRED) {
-            adt.predicates.0.push(tree.range(predicate), alloc);
+            adt.predicates.0.push(tree.range(predicate));
         }
     }
     match &mut adt.kind {
         AdtKind::Struct => {
             let fields = r.fields(root, &mut adt.fields.0, &adt.params.0, &mut adt.assoc.0, alloc)?;
-            adt.variants.0.push(Variant { name, kind: fields, fields: 0..adt.fields.0.len() }, alloc);
+            adt.variants.0.push(Variant { name, kind: fields, fields: 0..adt.fields.0.len() });
         }
         AdtKind::Union => {
             r.fields(root, &mut adt.fields.0, &adt.params.0, &mut adt.assoc.0, alloc)?;
@@ -268,7 +268,7 @@ fn read_in<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> Result<Adt<'a>, No
                 if default_variant.is_none() && r.is_default(variant) {
                     *default_variant = Some(adt.variants.0.len());
                 }
-                adt.variants.0.push(Variant { name, kind: fields, fields: start..adt.fields.0.len() }, alloc);
+                adt.variants.0.push(Variant { name, kind: fields, fields: start..adt.fields.0.len() });
             }
         }
     }
@@ -321,7 +321,7 @@ impl Reader<'_, '_> {
                 .other_child(field, &[SyntaxKind::ATTR, SyntaxKind::VISIBILITY, SyntaxKind::MUT_RESTRICTION, SyntaxKind::NAME, SyntaxKind::CONST_ARG])
                 .ok_or(NotAnAdt::Malformed)?;
             let defaulted = t.child(field, SyntaxKind::CONST_ARG).is_some();
-            fields.push(Field { name, index: fields.len() - first, ty: t.range(ty), defaulted }, alloc);
+            fields.push(Field { name, index: fields.len() - first, ty: t.range(ty), defaulted });
             self.assoc_types(ty, params, assoc, alloc);
         }
         Ok(kind)
@@ -433,7 +433,7 @@ impl Reader<'_, '_> {
             let first = t.child(path, SyntaxKind::PATH_SEGMENT).and_then(|segment| t.children(segment).next());
             let named = first.map_or(false, |f| t.kind(f) == SyntaxKind::NAME_REF && is_type_param(t.token(f)));
             if qualified && named {
-                assoc.push(t.range(node), alloc);
+                assoc.push(t.range(node));
             }
         }
     }

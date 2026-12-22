@@ -13,6 +13,7 @@
 //! tokens it has, a diagnostic's text is a whole `str` of its notes); a buffer that is not one
 //! this writes is a typed [`RecordError`] naming the column and the byte.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::mem::size_of;
 
@@ -254,7 +255,7 @@ impl<'a> Columns<'a> {
     }
 
     fn put(&mut self, column: RecordColumn, bytes: &[u8], alloc: Alloc<'_>) {
-        column.select(&mut self.columns).0.extend_from_slice(bytes, alloc);
+        column.select(&mut self.columns).0.extend_from_slice(bytes);
     }
 
     /// A text of the notes: its start and length.

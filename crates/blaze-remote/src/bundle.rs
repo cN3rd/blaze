@@ -91,8 +91,8 @@ pub(crate) fn checked_segments<'a>(segments: Vec<SegmentRef, Alloc<'a>>, alloc: 
 fn padded(out: &mut cap::Vec<u8>, text: &str, alloc: Alloc<'_>) {
     // All three names are held in FixedString<PART_MOST>.
     let end = out.len() + PART_MOST;
-    out.extend_from_slice(text.as_bytes(), alloc);
-    out.resize(end, 0, alloc);
+    out.extend_from_slice(text.as_bytes());
+    out.resize(end, 0);
 }
 
 fn unpadded(field: &[u8]) -> Option<&str> {
@@ -119,24 +119,24 @@ impl<'a> Bundle<'a> {
     fn encode_manifest(&self, signer: &Signer, sketch: bool, alloc: Alloc<'_>) -> Result<cap::Vec<u8>, Why> {
         let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         {
-            out.try_reserve_exact(HEADER + self.segments.len() * ROW + 96, alloc).map_err(Why::Allocation)?;
-            out.extend_from_slice(b"BLRB", alloc);
-            out.extend_from_slice(&1u32.to_le_bytes(), alloc);
-            out.extend_from_slice(&self.namespace.0.to_le_bytes(), alloc);
-            out.extend_from_slice(&self.issued.to_le_bytes(), alloc);
-            out.extend_from_slice(&self.keys_serial.to_le_bytes(), alloc);
+            out.try_reserve_exact(HEADER + self.segments.len() * ROW + 96).map_err(blaze_own::AllocFailure::from).map_err(Why::Allocation)?;
+            out.extend_from_slice(b"BLRB");
+            out.extend_from_slice(&1u32.to_le_bytes());
+            out.extend_from_slice(&self.namespace.0.to_le_bytes());
+            out.extend_from_slice(&self.issued.to_le_bytes());
+            out.extend_from_slice(&self.keys_serial.to_le_bytes());
             // Bounded limits the count to SEGMENTS_MOST. An overflow marker is invalid on decode.
-            out.extend_from_slice(&u32::try_from(self.segments.len()).unwrap_or(SEGMENTS_MOST_WIRE + 1).to_le_bytes(), alloc);
-            out.extend_from_slice(&(if sketch { SKETCH_FORMAT } else { 0 }).to_le_bytes(), alloc);
+            out.extend_from_slice(&u32::try_from(self.segments.len()).unwrap_or(SEGMENTS_MOST_WIRE + 1).to_le_bytes());
+            out.extend_from_slice(&(if sketch { SKETCH_FORMAT } else { 0 }).to_le_bytes());
             padded(&mut out, self.id.toolchain.as_str(), alloc);
             padded(&mut out, self.id.target.as_str(), alloc);
             padded(&mut out, self.id.cfg.as_str(), alloc);
             for segment in &self.segments {
-                out.extend_from_slice(&segment.encode(), alloc);
+                out.extend_from_slice(&segment.encode());
             }
-            out.extend_from_slice(&signer.public().0, alloc);
+            out.extend_from_slice(&signer.public().0);
             let signature = signer.sign(DOMAIN, &out, alloc);
-            out.extend_from_slice(&signature, alloc);
+            out.extend_from_slice(&signature);
         }
         Ok(LinearGuard::dismiss(out))
     }

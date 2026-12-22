@@ -32,6 +32,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_cas::plain::{Entry, Namespace};
@@ -616,7 +617,7 @@ impl<'a> Summary<'a> {
                 return Err(bad("its pages' first keys are not ascending", fences_at + crate::wide(page * FENCE)));
             }
         }
-        let fences = { cap::Vec::try_from_slice(fences, alloc).map_err(Refused::Allocation)? };
+        let fences = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(fences)).map_err(Refused::Allocation)? };
         Ok(Summary { filter, fences, alloc })
     }
 
@@ -761,7 +762,7 @@ pub fn decode_prefix<'a>(bytes: &[u8], most: u64, namespace: Namespace, check: &
         return Err(Refused::Malformed { object, what: "not the length its head and rows say", at: got });
     }
     let mut summaries = LinearGuard::new(
-        { cap::Vec::<Summary<'a>>::try_with_capacity(rows.len(), alloc).map_err(Refused::Allocation)? },
+        { Ok::<_, blaze_own::AllocFailure>(cap::Vec::<Summary<'a>>::with_capacity(rows.len())).map_err(blaze_own::AllocFailure::from).map_err(Refused::Allocation)? },
         |v| v.drop_with(alloc),
     );
     for row in rows.iter() {
@@ -769,7 +770,7 @@ pub fn decode_prefix<'a>(bytes: &[u8], most: u64, namespace: Namespace, check: &
         let Ok(len) = usize::try_from(row.summary_len) else { return Err(cut) };
         let end = at.checked_add(len).ok_or(cut)?;
         let summary = Summary::decode(bytes.get(at..end).ok_or(cut)?, row, alloc)?;
-        summaries.push(summary, alloc);
+        summaries.push(summary);
         at = end;
     }
     Ok(Prefixed { head, rows, summaries: LinearGuard::dismiss(summaries), alloc })

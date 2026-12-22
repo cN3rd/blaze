@@ -16,6 +16,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, AllocFailure, DropWith, FixedString, LinearGuard, String, cap, format_into, replace_linear};
 
 use crate::settings::Credentials;
@@ -201,7 +202,7 @@ pub fn sign<'a>(
     encode_into(&mut uri, bucket, false)?;
     uri.try_push('/')?;
     encode_into(&mut uri, name, true)?;
-    let mut pairs = LinearGuard::new({ cap::Vec::try_with_capacity(query.len(), alloc)? }, |v| v.drop_with(alloc));
+    let mut pairs = LinearGuard::new({ Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(query.len())).map_err(blaze_own::AllocFailure::from)? }, |v| v.drop_with(alloc));
     for (k, v) in query {
         pairs.try_push((encode(k, false, alloc)?, encode(v, false, alloc)?), alloc).map_err(|err| err.why)?;
     }
@@ -216,7 +217,7 @@ pub fn sign<'a>(
         canonical_query.try_push('=')?;
         canonical_query.try_push_str(v)?;
     }
-    let mut headers = LinearGuard::new({ cap::Vec::try_with_capacity(4 + extra.len(), alloc)? }, |v| v.drop_with(alloc));
+    let mut headers = LinearGuard::new({ Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(4 + extra.len())).map_err(blaze_own::AllocFailure::from)? }, |v| v.drop_with(alloc));
     let required = [("host", host), ("x-amz-content-sha256", payload), ("x-amz-date", date_time.as_str())];
     for (k, v) in required.into_iter().chain(extra.iter().copied()) {
         let mut key = String::try_from_str_in(k, alloc)?;

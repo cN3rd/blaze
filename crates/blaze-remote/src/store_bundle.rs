@@ -25,6 +25,7 @@
 #![blaze::wire_codec_impl]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -237,7 +238,7 @@ fn pack_store_bundle_impl<A: Allocator + Copy>(
     let storage = Erased::new(alloc);
     let cx = storage.handle();
     let mut unique = LinearGuard::new(
-        { let alloc = cx; CapVec::<(Described, usize)>::try_with_capacity(segments.len(), alloc) }?,
+        { let alloc = cx; Ok::<_, blaze_own::AllocFailure>(CapVec::<(Described, usize)>::with_capacity(segments.len())) }.map_err(blaze_own::AllocFailure::from)?,
         |v| v.drop_with(cx),
     );
     for (idx, &raw_seg) in segments.iter().enumerate() {
@@ -1385,7 +1386,7 @@ where
     let storage = Erased::new(alloc);
     let cx = storage.handle();
     let mut verified_all = LinearGuard::new(
-        { let alloc = cx; CapVec::<VerifiedWireSegment<'b, A>>::try_with_capacity(prefix.entries.len(), alloc) }?,
+        { let alloc = cx; Ok::<_, blaze_own::AllocFailure>(CapVec::<VerifiedWireSegment<'b, A>>::with_capacity(prefix.entries.len())) }.map_err(blaze_own::AllocFailure::from)?,
         |v| v.drop_with(cx),
     );
     let mut remaining = header.executable_len;
@@ -1411,7 +1412,8 @@ where
 
 #[cfg(test)]
 mod tests {
-    use blaze_cas::plain::{Namespace, check_segment};
+    use blaze_own::cap::VecCompat;
+use blaze_cas::plain::{Namespace, check_segment};
     use blaze_ids::ContentId;
     use blaze_keyed::kind::{CodeRecord, Kind as _, SpanTable, Tag};
     use blaze_own::{Alloc, Vec as OwnVec};
@@ -1925,7 +1927,7 @@ mod tests {
         count: usize,
         alloc: Alloc<'a>,
     ) -> (StoreBundleMeta<'static>, StoreBundleSummary, OwnVec<u8, Alloc<'a>>) {
-        let mut segs = LinearGuard::new({ CapVec::with_capacity(count, alloc) }, |v| v.drop_with(alloc));
+        let mut segs = LinearGuard::new({ CapVec::with_capacity(count) }, |v| v.drop_with(alloc));
         for i in 0..u32::try_from(count).expect("fixture count") {
             let mut spans = OwnVec::with_capacity_in(512, alloc);
             for j in 0..128u32 {
@@ -1938,9 +1940,9 @@ mod tests {
                 body.extend_from_slice(b" { pub fn item() {} }\n");
             }
             let segment = make_segment(&[(SpanTable::TAG, spans.as_slice()), (Tag(3), body.as_slice())], alloc);
-            segs.push(segment, alloc);
+            segs.push(segment);
         }
-        let mut refs = LinearGuard::new({ CapVec::with_capacity(count, alloc) }, |v| v.drop_with(alloc));
+        let mut refs = LinearGuard::new({ CapVec::with_capacity(count) }, |v| v.drop_with(alloc));
         refs.extend_from_iter(segs.iter().map(|s| s.as_slice()), alloc);
         let meta = StoreBundleMeta {
             namespace: Namespace::PUBLIC,

@@ -187,9 +187,9 @@ fn read_piece<'s, 'a>(
 
             let failed = |error: StreamError| AttrLiteralError::Expansion { index: at(open), error: error.into() };
             crate::limit::check_table::<Piece>(work.len(), args.0.len(), Table::Tokens).map_err(failed)?;
-            work.try_reserve(args.0.len(), alloc).map_err(|_| failed(StreamError::TooLarge { table: Table::Tokens }))?;
+            work.try_reserve(args.0.len()).map_err(|_| failed(StreamError::TooLarge { table: Table::Tokens }))?;
             for arg in args.0.iter().rev() {
-                work.push(Piece { start: arg.start, end: arg.end, depth: depth + 1, top: false }, alloc);
+                work.push(Piece { start: arg.start, end: arg.end, depth: depth + 1, top: false });
             }
 
             Ok(())

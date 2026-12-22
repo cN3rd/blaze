@@ -515,7 +515,7 @@ fn the_tickets_file_round_trips_and_refuses_what_it_is_not() {
     let cut = decode_tickets(&file.as_slice()[..file.len() - 1], 1_000, shared()).unwrap_err();
     assert_eq!(cut, TicketsRefused::Cut { ticket: TICKETS_KEPT - 1 });
     assert!(format_in!(alloc(), "{cut}").contains("cut short"));
-    { let alloc = scratch; file.push(0, alloc) };
+    { let alloc = scratch; file.push(0) };
     let trailing = decode_tickets(file.as_slice(), 1_000, shared()).unwrap_err();
     assert_eq!(trailing, TicketsRefused::Trailing { bytes: 1 });
     assert!(format_in!(alloc(), "{trailing}").contains("past its last ticket"));

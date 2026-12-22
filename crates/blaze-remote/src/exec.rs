@@ -36,6 +36,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_cas::plain::Namespace;
@@ -163,7 +164,7 @@ impl PartialEq for Batch<'_> {
 impl Eq for Batch<'_> {}
 
 fn buffer<'a, T>(len: usize, alloc: Alloc<'a>) -> Result<LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a>, AllocFailure> {
-    let items = { cap::Vec::try_with_capacity(len, alloc)? };
+    let items = { Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(len))? };
     Ok(LinearGuard::new(items, move |v: cap::Vec<T>| v.drop_with(alloc)))
 }
 
@@ -452,7 +453,7 @@ pub fn run<'a>(
     let mut made = LinearGuard::new(cap::Vec::new(), |v: cap::Vec<(RecordRef, cap::Vec<u8>)>| {
         v.drop_with_fn(alloc, |(_, bytes)| bytes.drop_with(alloc));
     });
-    made.try_reserve_exact(batch.actions.len(), alloc).map_err(RunError::Allocate)?;
+    made.try_reserve_exact(batch.actions.len()).map_err(blaze_own::AllocFailure::from).map_err(RunError::Allocate)?;
     let mut outcomes = buffer(batch.actions.len(), alloc).map_err(RunError::Allocate)?;
     let mut remaining = blaze_keyed::store::SEGMENT_MOST;
     for sent in batch.actions.iter() {

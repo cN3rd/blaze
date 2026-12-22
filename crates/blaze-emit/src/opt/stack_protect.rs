@@ -360,7 +360,7 @@ mod tests {
         assert_eq!(words.as_slice(), &[0xd53b_d050, 0xf940_1610, 0xf900_17f0]);
         assert!(relocs.is_empty());
         let at = must_some(emit_aarch64_epilogue_check(&mut words.0, &mut relocs.0, tls, 40, alloc));
-        words.0.push(enc::ret(), alloc);
+        words.0.push(enc::ret());
         must_some(finish_aarch64_canary_branches(&mut words.0, &mut relocs.0, &[at], alloc));
         assert_eq!(&words.as_slice()[3..], &[
             0xd53b_d050, 0xf940_1610, 0xf940_17f1, 0xca11_0210, 0xb400_0050,
