@@ -113,6 +113,8 @@
 #[cfg(test)]
 extern crate std;
 
+extern crate alloc;
+
 #[cfg(any(test, feature = "std"))]
 mod host {
     extern crate std;

@@ -64,7 +64,9 @@ use core::{
     },
 };
 
+mod compat;
 mod owned;
+pub use compat::{StringCompat, VecCompat};
 pub use owned::{Owned, OwnedBox, OwnedSoa, OwnedString, OwnedVec, Owner, OwnerAlloc, SharedOwned};
 pub use crate::MayDangleDropWith;
 
@@ -651,7 +653,7 @@ pub struct VecIdx<T, I: LenIdx> {
 }
 
 /// Canonical 3-word zero-stored-allocator vector (`size_of::<Vec<T>>() == 3 * size_of::<usize>()`).
-pub type Vec<T> = VecIdx<T, usize>;
+pub type Vec<T> = alloc::vec::Vec<T>;
 
 /// Compact 16-byte zero-stored-allocator vector (`u32` len/cap, up to `u32::MAX` elements).
 pub type CompactVec<T> = VecIdx<T, u32>;
@@ -1387,7 +1389,7 @@ pub struct StringIdx<I: LenIdx> {
 }
 
 /// Canonical 3-word zero-stored-allocator UTF-8 string (`size_of::<String>() == 3 * size_of::<usize>()`).
-pub type String = StringIdx<usize>;
+pub type String = alloc::string::String;
 
 /// Compact 16-byte zero-stored-allocator UTF-8 string (`u32` len/cap).
 pub type CompactString = StringIdx<u32>;
@@ -4190,13 +4192,17 @@ impl<T: Ord> Heap4<T> {
 
     #[inline]
     pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        Ok(Self { data: Vec::try_with_capacity(capacity, alloc)? })
+        let _ = alloc;
+        let mut data = Vec::new();
+        data.try_reserve(capacity)?;
+        Ok(Self { data })
     }
 
     #[inline]
     #[track_caller]
     pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
-        Self { data: Vec::with_capacity(capacity, alloc) }
+        let _ = alloc;
+        Self { data: Vec::with_capacity(capacity) }
     }
 
     #[inline(always)]
@@ -4217,13 +4223,15 @@ impl<T: Ord> Heap4<T> {
     #[inline]
     pub fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
-        self.data.try_reserve(additional, alloc)
+        let _ = alloc;
+        Ok(self.data.try_reserve(additional)?)
     }
 
     #[inline]
     #[track_caller]
     pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
-        self.data.reserve(additional, alloc);
+        let _ = alloc;
+        self.data.reserve(additional);
     }
 
     #[inline]
@@ -5664,13 +5672,15 @@ impl<'a> ByteCursor<'a> {
     #[inline(always)]
     pub fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
-        self.vec.try_reserve(additional, alloc)
+        let _ = alloc;
+        Ok(self.vec.try_reserve(additional)?)
     }
 
     #[inline(always)]
     #[track_caller]
     pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
-        self.vec.reserve(additional, alloc);
+        let _ = alloc;
+        self.vec.reserve(additional);
     }
 
     /// Appends a single byte if at least 1 spare byte is available without allocating.
@@ -5680,7 +5690,7 @@ impl<'a> ByteCursor<'a> {
             return false;
         }
         // SAFETY: The exclusive cursor has one spare slot at len, checked above.
-        unsafe { self.vec.raw.push_unchecked(byte) };
+        self.vec.push(byte);
         true
     }
 
@@ -5693,7 +5703,8 @@ impl<'a> ByteCursor<'a> {
     #[inline(always)]
     #[track_caller]
     pub fn push(&mut self, byte: u8, alloc: Alloc<'_>) {
-        self.vec.push(byte, alloc);
+        let _ = alloc;
+        self.vec.push(byte);
     }
 
     /// Appends `bytes` if enough spare capacity is already reserved without allocating.
@@ -5703,7 +5714,7 @@ impl<'a> ByteCursor<'a> {
             return false;
         }
         // SAFETY: N fits in the spare tail and the local array is disjoint from it.
-        unsafe { self.vec.raw.extend_from_slice_unchecked(&bytes) };
+        self.vec.extend_from_slice(&bytes);
         true
     }
 
@@ -5717,7 +5728,8 @@ impl<'a> ByteCursor<'a> {
     #[inline(always)]
     #[track_caller]
     pub fn write_slice(&mut self, src: &[u8], alloc: Alloc<'_>) {
-        self.vec.extend_from_slice(src, alloc);
+        let _ = alloc;
+        self.vec.extend_from_slice(src);
     }
 
     /// Appends `count` copies of `byte`, reserving from `using alloc: Alloc<'_>` if needed.
@@ -5749,7 +5761,7 @@ impl<'a> ByteCursor<'a> {
             // Publish those bytes before using them as a source in the next step.
             unsafe {
                 ptr::copy_nonoverlapping(base.add(src_start), base.add(cur_len), step);
-                self.vec.raw.len = cur_len + step;
+                self.vec.set_len(cur_len + step);
             }
             remaining -= step;
         }

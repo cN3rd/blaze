@@ -1,0 +1,207 @@
+//! Transitional (Phase 5, `docs/plan/design/allocator-model.md`): [`crate::cap::Vec`] and
+//! [`crate::cap::String`] are std's `Vec` and `String`, on the global heap. These are the
+//! arena-vector methods std lacks, kept so callers compile while codemods delete the
+//! allocator arguments they pass; the allocator argument is ignored. Each goes once no caller
+//! names it.
+
+use alloc::{collections::TryReserveError, string::String, vec::Vec};
+use core::any::type_name;
+
+use crate::{AllocFailure, DropWith, vec::Refused};
+
+impl From<TryReserveError> for AllocFailure {
+    fn from(_: TryReserveError) -> AllocFailure {
+        AllocFailure::CapacityOverflow { what: "std collection", len: 0, additional: 0 }
+    }
+}
+
+fn refused<T>(failure: TryReserveError, additional: usize) -> AllocFailure {
+    let _ = failure;
+    AllocFailure::CapacityOverflow { what: type_name::<T>(), len: 0, additional }
+}
+
+impl<T, C> DropWith<C> for Vec<T> {
+    #[inline]
+    fn drop_with(self, _: C) {}
+}
+
+impl<C> DropWith<C> for String {
+    #[inline]
+    fn drop_with(self, _: C) {}
+}
+
+/// The arena vector's methods std's `Vec` lacks (see the module).
+pub trait VecCompat<T> {
+    fn try_push<C>(&mut self, value: T, alloc: C) -> Result<(), Refused<T>>;
+    fn try_extend_from_slice<C>(&mut self, items: &[T], alloc: C) -> Result<(), AllocFailure>
+    where
+        T: Clone;
+    fn try_resize<C>(&mut self, len: usize, value: T, alloc: C) -> Result<(), AllocFailure>
+    where
+        T: Clone;
+    fn clear_and_free<C>(&mut self, alloc: C);
+    fn free<C>(self, alloc: C);
+    fn drop_in_bump(self);
+    fn drop_with_fn<C, F: FnMut(T)>(self, alloc: C, teardown: F);
+    fn drop_with_alloc_elems<C: Copy>(self, alloc: C)
+    where
+        T: DropWith<C>;
+    fn get_mut_at(&mut self, index: usize) -> Option<&mut T>;
+    fn remove_shift(&mut self, index: usize) -> T;
+    fn remove_swap(&mut self, index: usize) -> T;
+    fn insert_shift<C>(&mut self, index: usize, value: T, alloc: C);
+    fn try_insert_shift<C>(&mut self, index: usize, value: T, alloc: C) -> Result<(), Refused<T>>;
+    fn extend_from_iter<C, I: IntoIterator<Item = T>>(&mut self, iter: I, alloc: C);
+    fn try_extend_from_iter<C, I: IntoIterator<Item = T>>(&mut self, iter: I, alloc: C) -> Result<(), AllocFailure>;
+    fn dedup_with(&mut self, teardown: impl FnMut(T))
+    where
+        T: PartialEq;
+    fn clone_in<C>(&self, alloc: C) -> Self
+    where
+        T: Clone;
+}
+
+impl<T> VecCompat<T> for Vec<T> {
+    fn try_push<C>(&mut self, value: T, _: C) -> Result<(), Refused<T>> {
+        match self.try_reserve(1) {
+            Ok(()) => {
+                self.push(value);
+                Ok(())
+            }
+            Err(failure) => Err(Refused { value, why: refused::<T>(failure, 1) }),
+        }
+    }
+
+    fn try_extend_from_slice<C>(&mut self, items: &[T], _: C) -> Result<(), AllocFailure>
+    where
+        T: Clone,
+    {
+        self.try_reserve(items.len()).map_err(|failure| refused::<T>(failure, items.len()))?;
+        self.extend_from_slice(items);
+        Ok(())
+    }
+
+    fn try_resize<C>(&mut self, len: usize, value: T, _: C) -> Result<(), AllocFailure>
+    where
+        T: Clone,
+    {
+        let more = len.saturating_sub(self.len());
+        self.try_reserve(more).map_err(|failure| refused::<T>(failure, more))?;
+        self.resize(len, value);
+        Ok(())
+    }
+
+    fn clear_and_free<C>(&mut self, _: C) {
+        *self = Vec::new();
+    }
+
+    fn free<C>(self, _: C) {}
+
+    fn drop_in_bump(self) {}
+
+    fn drop_with_fn<C, F: FnMut(T)>(self, _: C, teardown: F) {
+        self.into_iter().for_each(teardown);
+    }
+
+    fn drop_with_alloc_elems<C: Copy>(self, alloc: C)
+    where
+        T: DropWith<C>,
+    {
+        for value in self {
+            value.drop_with(alloc);
+        }
+    }
+
+    fn get_mut_at(&mut self, index: usize) -> Option<&mut T> {
+        self.get_mut(index)
+    }
+
+    fn remove_shift(&mut self, index: usize) -> T {
+        self.remove(index)
+    }
+
+    fn remove_swap(&mut self, index: usize) -> T {
+        self.swap_remove(index)
+    }
+
+    fn insert_shift<C>(&mut self, index: usize, value: T, _: C) {
+        self.insert(index, value);
+    }
+
+    fn try_insert_shift<C>(&mut self, index: usize, value: T, _: C) -> Result<(), Refused<T>> {
+        match self.try_reserve(1) {
+            Ok(()) => {
+                self.insert(index, value);
+                Ok(())
+            }
+            Err(failure) => Err(Refused { value, why: refused::<T>(failure, 1) }),
+        }
+    }
+
+    fn extend_from_iter<C, I: IntoIterator<Item = T>>(&mut self, iter: I, _: C) {
+        self.extend(iter);
+    }
+
+    fn try_extend_from_iter<C, I: IntoIterator<Item = T>>(&mut self, iter: I, _: C) -> Result<(), AllocFailure> {
+        self.extend(iter);
+        Ok(())
+    }
+
+    fn dedup_with(&mut self, mut teardown: impl FnMut(T))
+    where
+        T: PartialEq,
+    {
+        let mut kept: Vec<T> = Vec::with_capacity(self.len());
+        for value in self.drain(..) {
+            if kept.last() == Some(&value) {
+                teardown(value);
+            } else {
+                kept.push(value);
+            }
+        }
+        *self = kept;
+    }
+
+    fn clone_in<C>(&self, _: C) -> Self
+    where
+        T: Clone,
+    {
+        self.clone()
+    }
+}
+
+/// The arena string's methods std's `String` lacks (see the module).
+pub trait StringCompat {
+    fn try_push_str<C>(&mut self, text: &str, alloc: C) -> Result<(), AllocFailure>;
+    fn try_push<C>(&mut self, ch: char, alloc: C) -> Result<(), AllocFailure>;
+    fn clear_and_free<C>(&mut self, alloc: C);
+    fn free<C>(self, alloc: C);
+    fn drop_in_bump(self);
+    fn clone_in<C>(&self, alloc: C) -> Self;
+}
+
+impl StringCompat for String {
+    fn try_push_str<C>(&mut self, text: &str, _: C) -> Result<(), AllocFailure> {
+        self.try_reserve(text.len()).map_err(|failure| refused::<u8>(failure, text.len()))?;
+        self.push_str(text);
+        Ok(())
+    }
+
+    fn try_push<C>(&mut self, ch: char, _: C) -> Result<(), AllocFailure> {
+        self.try_reserve(ch.len_utf8()).map_err(|failure| refused::<u8>(failure, ch.len_utf8()))?;
+        self.push(ch);
+        Ok(())
+    }
+
+    fn clear_and_free<C>(&mut self, _: C) {
+        *self = String::new();
+    }
+
+    fn free<C>(self, _: C) {}
+
+    fn drop_in_bump(self) {}
+
+    fn clone_in<C>(&self, _: C) -> Self {
+        self.clone()
+    }
+}
