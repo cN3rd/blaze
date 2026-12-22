@@ -155,7 +155,7 @@ fn placed(e: Emitted<'static>, tier: TierName) -> Result<Executable, Broke> {
 }
 
 fn free_reason(#[blaze::consumes] why: String) {
-    { let alloc = Alloc::global(); why.free(); }
+    drop(why);
 }
 
 /// A cap string with its teardown attached, suitable for generic ordered-map keys.
@@ -274,7 +274,7 @@ impl core::fmt::Write for ReasonWriter<'_> {
 
 fn reason_text(args: core::fmt::Arguments<'_>) -> String {
     let mut text = blaze_own::LinearGuard::new(String::new(), |text| {
-        { let alloc = Alloc::global(); text.free(); }
+        drop(text);
     });
     must_ok_msg(core::fmt::write(&mut ReasonWriter { text: &mut text, alloc: Alloc::global() }, args), "format reason");
     blaze_own::LinearGuard::dismiss(text)
@@ -411,7 +411,7 @@ fn sum_agrees_in_every_tier() {
                 Ok(want) => want,
                 Err(why) => {
                     let why = blaze_own::LinearGuard::new(why, |why| {
-                        { let alloc = Alloc::global(); why.free(); }
+                        drop(why);
                     });
                     panic!("the evaluator did not answer sum({n}): {}", why.as_str());
                 }

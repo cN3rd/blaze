@@ -53,7 +53,7 @@ impl core::fmt::Write for SymbolWriter<'_> {
 fn symbol(of: Outside) -> Symbol {
     let alloc = blaze_own::testing::heap().alloc();
     let mut text = blaze_own::LinearGuard::new(String::new(), |text| {
-        text.free();
+        drop(text);
     });
     must_ok_msg(core::fmt::write(&mut SymbolWriter { text: &mut text, alloc }, format_args!("{of:?}")), "format symbol");
     Symbol::of_name(text.as_str())
@@ -232,7 +232,7 @@ fn moving_the_untracked_caller_preserves_the_record() {
     };
     let alloc = Alloc::global();
     let mut moved = blaze_own::LinearGuard::new(String::new(), |text| {
-        text.free();
+        drop(text);
     });
     moved.push_str("\n\n\n");
     moved.push_str(CALLER);

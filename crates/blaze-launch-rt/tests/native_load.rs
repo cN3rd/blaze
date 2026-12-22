@@ -163,7 +163,7 @@ fn image(alloc: Alloc<'_>) -> Image<'static> {
         (Region::Zero, ZERO_AT, 16, 3),
     ];
     let mut regions = CapVec::new();
-    regions.extend_from_iter(rows.map(|(region, at, len, align_log2)| Placed { region, at, len, align_log2 }));
+    regions.extend(rows.map(|(region, at, len, align_log2)| Placed { region, at, len, align_log2 }));
     let mut bytes = CapVec::from_iter(core::iter::repeat_n(0u8, (ZERO_AT - START) as usize));
     put32(&mut bytes, START, MOV_W0_7);
     put32(&mut bytes, START + 4, RET);

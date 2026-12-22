@@ -1824,9 +1824,7 @@ fn missing_callee_capabilities_accept_alloc_but_not_clock() {
     let mut body = BodyBuf::new();
     let clock = body.bind("clock");
     let alloc = body.bind("alloc");
-    { let alloc = blaze_own::testing::heap().alloc();
-        body.params.0.extend_from_slice(&[clock, alloc]);
-    }
+    body.params.0.extend_from_slice(&[clock, alloc]);
     let call = body.call("hidden_factory", &[]);
     let y = body.bind("y");
     let root = body.block(&[let_stmt(y, call)], None);

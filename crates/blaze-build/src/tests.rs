@@ -3808,7 +3808,8 @@ fn a_fn_item_reified_is_called_through_its_address() {
     let x_e = callee.local(x);
     let root = callee.block(&[], Some(x_e));
     let mut g = PortableTys::new_in(blaze_own::testing::heap().alloc());
-    let _id = build_instance(&w, &callee, ItemKey(3), root, &[], &mut g).unwrap_or_else(|e| panic!("{e}"));
+    #[cfg_attr(not(target_arch = "aarch64"), allow(unused_variables))]
+    let id = build_instance(&w, &callee, ItemKey(3), root, &[], &mut g).unwrap_or_else(|e| panic!("{e}"));
     #[cfg(target_arch = "aarch64")]
     assert_eq!(Cast::<u64, u32>::truncate(run_native(&[(ItemKey(3), &id), (MAIN, &built)])), 5);
 }
@@ -4233,6 +4234,8 @@ fn an_overloaded_deref_calls_deref_with_the_place() {
     let r = callee.e(Expr::Ref { mutbl: Mutbl::Not, operand: inner });
     let root = callee.block(&[], Some(r));
     let mut g = PortableTys::new_in(blaze_own::testing::heap().alloc());
+    #[cfg_attr(not(target_arch = "aarch64"), allow(unused_variables))]
+    let deref = build_instance(&w, &callee, ItemKey(12), root, &[], &mut g).unwrap_or_else(|e| panic!("{e}"));
     let _deref = build_instance(&w, &callee, ItemKey(12), root, &[], &mut g).unwrap_or_else(|e| panic!("{e}"));
 
     let mut b = BodyBuf::new();
@@ -5118,6 +5121,8 @@ fn a_match_by_value_refuses_drop_impl_enums_and_handles_wide_enums() {
     let m = b.e(Expr::Match { scrutinee: xe, arms: List { start, len: 2 } });
     let root = b.block(&[Stmt::Let { pat: x, ty: Some(v_ty), init: Some(value), else_: None }, Stmt::Expr { expr: m, semi: true }], None);
     let mut ground = PortableTys::new_in(blaze_own::testing::heap().alloc());
+    #[cfg_attr(not(target_arch = "aarch64"), allow(unused_variables))]
+    let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("65-field enum move failed: {e}"));
     let _main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("65-field enum move failed: {e}"));
     #[cfg(target_arch = "aarch64")]
     {
@@ -5181,6 +5186,8 @@ fn a_match_by_value_refuses_drop_impl_enums_and_handles_wide_enums() {
     let m = b.e(Expr::Match { scrutinee: xe, arms: List { start, len: 2 } });
     let root = b.block(&[Stmt::Let { pat: x, ty: Some(we_ty), init: Some(value), else_: None }, Stmt::Expr { expr: m, semi: true }], None);
     let mut ground = PortableTys::new_in(blaze_own::testing::heap().alloc());
+    #[cfg_attr(not(target_arch = "aarch64"), allow(unused_variables))]
+    let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("80-field multi-variant enum failed: {e}"));
     let _main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("80-field multi-variant enum failed: {e}"));
     #[cfg(target_arch = "aarch64")]
     {
