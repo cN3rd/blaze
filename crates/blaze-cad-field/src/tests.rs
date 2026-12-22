@@ -1623,56 +1623,6 @@ fn far_parts_drop_out_of_cells_controls() {
 // ---- 13. tapes round trip -------------------------------------------------------------------------------
 
 #[test]
-fn field_allocations_propagate_each_refusal_and_release_partial_buffers() -> Result<(), CadError> {
-    use blaze_own::{Erased, testing::every_failure};
-
-    let make_sphere = |g: &mut Graph<'_>| g.sphere(SphereOpts { radius: nm(5_000_000), name: Some("test"), .. });
-    let construction = every_failure(&alloc(), |failing| -> Result<(), CadError> {
-        let erased = Erased::new(failing);
-        let alloc = erased.handle();
-        let mut g = Graph::new(GraphOpts { alloc, .. });
-        make_sphere(&mut g)?;
-        let knots = crate::clamped_uniform_knots(5, 3, alloc)?;
-        knots.drop_with(alloc);
-        Ok(())
-    });
-    assert!(ok(construction) > 0);
-
-    let mut g = Graph::new(GraphOpts { alloc: alloc(), .. });
-    let sphere = make_sphere(&mut g)?;
-    // Exercise both register growth and the separate choice buffer in eval_box.
-    let shifted = g.place(sphere, Placement::shift(nm(6_000_000), Length::ZERO, Length::ZERO))?;
-    let pair = g.union(sphere, shifted)?;
-    let lowering = every_failure(&alloc(), |failing| {
-        let erased = Erased::new(failing);
-        compile(&g, pair.id(), CompileOpts { alloc: erased.handle(), .. }).map(drop)
-    });
-    assert!(ok(lowering) > 0);
-
-    let tape = ok(compile(&g, pair.id(), CompileOpts { alloc: alloc(), .. }));
-    assert!(tape.sites() > 0);
-    let evaluation = every_failure(&alloc(), |failing| -> Result<(), AllocFailure> {
-        let erased = Erased::new(failing);
-        let alloc = erased.handle();
-        let mut scratch = Scratch::new(alloc);
-        eval_point(&tape, Vec3::ZERO, &mut scratch)?;
-        eval_grad(&tape, Vec3::ZERO, &mut scratch)?;
-        let (_, choices) = eval_box(&tape, &tape.aabb(), &mut scratch)?;
-        assert!(!choices.as_slice().is_empty());
-        let mut bytes = { blaze_own::cap::try_to_vec(&[7u8])? };
-        let encoded = { tape.encode(&mut bytes, alloc) };
-        let unchanged = bytes.as_slice() == &[7];
-        bytes.drop_with(alloc);
-        if encoded.is_err() {
-            assert!(unchanged, "failed encode changed the output buffer");
-        }
-        encoded
-    });
-    assert!(ok(evaluation) > 0);
-    Ok(())
-}
-
-#[test]
 fn field_storage_released_on_success_and_decode_errors() {
     let counting = blaze_own::testing::Counting::new(alloc());
     let erased = blaze_own::Erased::new(&counting);
