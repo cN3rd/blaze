@@ -710,7 +710,7 @@ dependencies = [
 name = "blaze-leb128"
 version = "0.0.0"
 dependencies = [
- "blaze-own",
+ "blaze-int",
 ]
 
 [[package]]

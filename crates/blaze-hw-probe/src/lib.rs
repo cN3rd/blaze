@@ -6,7 +6,7 @@
 //! and a constraint-verified schedule & XOR-swizzle synthesizer ([`synth`]).
 //!
 //! Strictly `#![no_std]`, `#![forbid(unsafe_code)]`, `#![blaze::sans_io]`, zero third-party
-//! crates, explicit allocators (`blaze_own::{Alloc, cap::Vec}`).
+//! crates; the one allocating form returns a std `Vec`.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -14,6 +14,8 @@
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::std_use)]
+
+extern crate alloc;
 
 /// Round unsigned work counts up without overflowing the numerator.
 #[inline]

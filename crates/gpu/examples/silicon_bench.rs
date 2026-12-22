@@ -494,20 +494,9 @@ fn synthesize_metal_schedules(
     let optimal = synthesize_schedule(spec, profile)
         .map_err(|e| format!("synthesize_schedule failed: {e}"))?;
 
-    // synth::enumerate_verified ranks every tile before truncation. Bound M/N/K
-    // choices, stages, DMA modes and consumer/producer warp counts respectively.
-    // Inline grows the newest vector in place. Keep its backing bytes off the stack.
+    // synth::enumerate_verified ranks every tile before truncation.
     const TOP_K: usize = 2048;
-    const RANKED: usize = (8usize * 8 * 6 * 4 * 2 * 4 * 3).next_power_of_two();
-    const BYTES: usize = RANKED * core::mem::size_of::<(u128, SynthesizedSchedule)>()
-        + TOP_K * core::mem::size_of::<SynthesizedSchedule>()
-        + core::mem::align_of::<(u128, SynthesizedSchedule)>();
-    static SCRATCH: std::sync::Mutex<Inline<BYTES>> = std::sync::Mutex::new(Inline::new());
-    let mut arena = SCRATCH.lock().map_err(|_| "schedule scratch lock poisoned")?;
-    arena.reset();
-    let erased = Erased::new(&*arena);
-    let alloc = erased.handle();
-    let top = { synthesize_top_k_schedules(spec, profile, TOP_K, alloc) }
+    let top = synthesize_top_k_schedules(spec, profile, TOP_K)
         .map_err(|e| format!("synthesize_top_k_schedules failed: {e}"))?;
 
     let dispatch_sched = if let Some((seq_len, head_dim)) = flash_attn_dims {
@@ -544,7 +533,6 @@ fn synthesize_metal_schedules(
             .find(|s| fits_mm(s, max_threads_per_tg.min(256)))
             .or_else(|| top.iter().copied().find(|s| fits_mm(s, max_threads_per_tg)))
     };
-    top.drop_with(alloc);
     let dispatch_sched = dispatch_sched.ok_or_else(|| {
         format!(
             "no synthesized schedule fits Metal limits (max_threads_per_tg={max_threads_per_tg}, max_tg_mem_bytes={max_tg_mem_bytes})"

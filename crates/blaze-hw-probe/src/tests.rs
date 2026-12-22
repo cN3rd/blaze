@@ -5,8 +5,6 @@
 //! 3. Loud refusal (`Err(SynthError::NoFeasibleSchedule)`) on impossible SRAM constraints.
 //! 4. Deterministic CPU calibration and schedule synthesis over the complete standard plan.
 
-use blaze_own::testing::{Counting, TestHeap};
-use blaze_own::{Alloc, DropWith, Erased, LinearGuard};
 
 use crate::probe::{
     DeviceMeta, ProbeError, ProbeKind, ProbeMeasurement, calibrate_profile,
@@ -468,7 +466,7 @@ fn synthesize_schedule_adapts_across_profiles_and_goals() {
     );
     assert!(sched_decode.bank_conflict_free);
 
-    // MinEnergy goal + top-K synthesis with leak-checked explicit allocator.
+    // MinEnergy goal + top-K synthesis.
     let energy_problem = ProblemSpec {
         m: 2048,
         n: 2048,
@@ -476,19 +474,11 @@ fn synthesize_schedule_adapts_across_profiles_and_goals() {
         elem_bytes: 2,
         goal: SynthGoal::MinEnergy,
     };
-    let counting = Counting::new(TestHeap);
-    let erased = Erased::new(&counting);
-    let alloc: Alloc<'_> = erased.handle();
-    {
-        let top_k = synthesize_top_k_schedules(energy_problem, &discrete_gpu, 4, alloc)
-            .expect("top-k energy schedules");
-        let top_k = LinearGuard::new(top_k, |v| v.drop_with(alloc));
-        assert!(!top_k.is_empty());
-        assert!(top_k.len() <= 4);
-        let best_direct = synthesize_schedule(energy_problem, &discrete_gpu).expect("best energy");
-        assert_eq!(top_k[0], best_direct);
-    }
-    counting.check().expect("zero allocator leaks in synthesize_top_k_schedules");
+    let top_k = synthesize_top_k_schedules(energy_problem, &discrete_gpu, 4).expect("top-k energy schedules");
+    assert!(!top_k.is_empty());
+    assert!(top_k.len() <= 4);
+    let best_direct = synthesize_schedule(energy_problem, &discrete_gpu).expect("best energy");
+    assert_eq!(top_k[0], best_direct);
 }
 
 /// Test 3: Impossible hardware constraints (e.g. `SharedSram` capacity = 256 bytes, too tiny
@@ -558,16 +548,9 @@ fn standard_cpu_probe_calibrates_and_synthesizes_schedule() {
     let plan = standard_probe_plan();
     assert_eq!(spec.probes, plan);
 
-    let counting = Counting::new(TestHeap);
-    let erased = Erased::new(&counting);
-    let alloc: Alloc<'_> = erased.handle();
-
     {
         const L1_BYTES: u64 = 128 * KIB;
-        let mut measurements = LinearGuard::new(
-            blaze_own::cap::Vec::with_capacity(plan.len(), alloc),
-            |v| v.drop_with(alloc),
-        );
+        let mut measurements = alloc::vec::Vec::with_capacity(plan.len());
         for kind in plan {
             let sample = match kind {
                 ProbeKind::LatencyLadder { working_set_bytes } => {
@@ -583,7 +566,7 @@ fn standard_cpu_probe_calibrates_and_synthesizes_schedule() {
                 ProbeKind::ComputeRoofline { flops_per_elem } => compute_probe(flops_per_elem, 1_500),
                 ProbeKind::LaunchOverhead => launch_probe(250),
             };
-            measurements.push(sample, alloc);
+            measurements.push(sample);
         }
         assert_eq!(measurements.len(), plan.len());
 
@@ -637,7 +620,6 @@ fn standard_cpu_probe_calibrates_and_synthesizes_schedule() {
         assert!(sched.est_time_ns > 0);
     }
 
-    counting.check().expect("zero allocator leaks during CPU probe");
 }
 
 fn calibrate_apple_m5_max_gpu_like() -> HardwareProfile {

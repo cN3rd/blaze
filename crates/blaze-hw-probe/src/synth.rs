@@ -8,7 +8,7 @@
 
 use core::fmt;
 
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+use alloc::vec::Vec;
 
 use crate::ceil_div;
 use crate::profile::{HardwareProfile, MemLevel, NeuralAccelerator};
@@ -159,25 +159,19 @@ pub fn synthesize_schedule(
 }
 
 /// Returns up to `top_k` constraint-verified schedules, sorted best-first.
-/// Release the result with the same allocator used for synthesis.
 pub fn synthesize_top_k_schedules(
     problem: ProblemSpec,
     profile: &HardwareProfile,
     top_k: usize,
-    alloc: Alloc<'_>,
 ) -> Result<Vec<SynthesizedSchedule>, SynthError> {
     let ctx = SynthContext::validate(problem, profile)?;
     if top_k == 0 {
         return Ok(Vec::new());
     }
 
-    // Keep scratch owned even if candidate growth or result allocation unwinds.
-    let mut ranked = LinearGuard::new(
-        Vec::<(u128, SynthesizedSchedule)>::new(),
-        move |rows| rows.drop_with(alloc),
-    );
+    let mut ranked = Vec::<(u128, SynthesizedSchedule)>::new();
     enumerate_verified(&ctx, |score, sched| {
-        ranked.push((score, sched), alloc);
+        ranked.push((score, sched));
     });
 
     if ranked.is_empty() {
@@ -187,11 +181,7 @@ pub fn synthesize_top_k_schedules(
     ranked.sort_unstable_by(|(sa, a), (sb, b)| compare_candidates(*sa, a, *sb, b));
     ranked.truncate(top_k);
 
-    let mut out = LinearGuard::new(Vec::with_capacity(ranked.len(), alloc), |v| v.drop_with(alloc));
-    for (_, sched) in ranked.iter().copied() {
-        out.push(sched, alloc);
-    }
-    Ok(LinearGuard::dismiss(out))
+    Ok(ranked.into_iter().map(|(_, sched)| sched).collect())
 }
 
 /// Simulates exact SRAM bank occupancy for a 2D tile (`tile_rows` rows of `row_bytes` bytes)

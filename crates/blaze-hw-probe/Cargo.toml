@@ -13,11 +13,6 @@ repository.workspace = true
 [lib]
 doctest = false
 
-[dependencies]
-blaze-own.workspace = true
-
-[dev-dependencies]
-blaze-own = { workspace = true, features = ["std", "testing"] }
 
 [lints]
 workspace = true
