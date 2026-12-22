@@ -142,7 +142,7 @@ impl<'a> TermRegistry<'a> {
         if !is_valid_symbol_name(name) {
             return Err(ApiError::InvalidField {
                 field: "name",
-                reason: str::to_owned("must be 1..=96 bytes matching [a-zA-Z0-9._:-]"),
+                reason: core::convert::identity::<&str>("must be 1..=96 bytes matching [a-zA-Z0-9._:-]").into(),
             });
         }
         validate_symbol_source(&source, alloc)?;
@@ -201,12 +201,12 @@ impl<'a> TermRegistry<'a> {
         let record = LinearGuard::new(record, |r| r.drop_with(storage));
         let old = existing.map_or(0, |(_, s)| protocol::symbol_bytes(s, alloc));
         let bytes = self.record_bytes.checked_sub(old).ok_or_else(|| ApiError::InvalidField {
-            field: "symbols", reason: str::to_owned("inconsistent symbol byte count"),
+            field: "symbols", reason: core::convert::identity::<&str>("inconsistent symbol byte count").into(),
         })?.saturating_add(protocol::symbol_bytes(&record, alloc));
         let count = self.symbols().len().saturating_add(usize::from(existing_idx.is_none()));
         validate_snapshot_size(record_rev, bytes, count, self.entities().len(), alloc)?;
         let missing = || ApiError::InvalidField {
-            field: "symbols", reason: str::to_owned("missing symbol slot"),
+            field: "symbols", reason: core::convert::identity::<&str>("missing symbol slot").into(),
         };
         let symbols = &mut self.records.symbols;
         let result = match existing_idx {
@@ -252,7 +252,7 @@ impl<'a> TermRegistry<'a> {
         if meta.id.id.is_empty() {
             return Err(ApiError::InvalidField {
                 field: "id",
-                reason: str::to_owned("entity id must not be empty"),
+                reason: core::convert::identity::<&str>("entity id must not be empty").into(),
             });
         }
 
@@ -278,12 +278,12 @@ impl<'a> TermRegistry<'a> {
         stored.revision = revision;
         let old = existing.map_or(0, |(_, e)| protocol::entity_bytes(e, alloc));
         let bytes = self.record_bytes.checked_sub(old).ok_or_else(|| ApiError::InvalidField {
-            field: "entities", reason: str::to_owned("inconsistent entity byte count"),
+            field: "entities", reason: core::convert::identity::<&str>("inconsistent entity byte count").into(),
         })?.saturating_add(protocol::entity_bytes(&stored, alloc));
         let count = self.entities().len().saturating_add(usize::from(existing_idx.is_none()));
         validate_snapshot_size(revision, bytes, self.symbols().len(), count, alloc)?;
         let missing = || ApiError::InvalidField {
-            field: "entities", reason: str::to_owned("missing entity slot"),
+            field: "entities", reason: core::convert::identity::<&str>("missing entity slot").into(),
         };
         let entities = &mut self.records.entities;
         let result = match existing_idx {
@@ -355,7 +355,7 @@ impl<'a> TermRegistry<'a> {
     fn next_revision(&self, alloc: Alloc<'_>) -> Result<u64, ApiError> {
         self.revision.checked_add(1).ok_or_else(|| ApiError::InvalidField {
             field: "revision",
-            reason: str::to_owned("registry revision exhausted"),
+            reason: core::convert::identity::<&str>("registry revision exhausted").into(),
         })
     }
 
@@ -431,12 +431,12 @@ fn validate_snapshot_size(
     let live = symbols.checked_add(entities).and_then(|n| u64::try_from(n).ok())
         .ok_or_else(|| ApiError::InvalidField {
             field: "revision",
-            reason: str::to_owned("live record count exceeds revision range"),
+            reason: core::convert::identity::<&str>("live record count exceeds revision range").into(),
         })?;
     if revision.checked_add(live).is_none() {
         return Err(ApiError::InvalidField {
             field: "revision",
-            reason: str::to_owned("insufficient revisions to remove all records"),
+            reason: core::convert::identity::<&str>("insufficient revisions to remove all records").into(),
         });
     }
     let commas = symbols.saturating_sub(1).saturating_add(entities.saturating_sub(1));
@@ -480,7 +480,7 @@ pub(crate) fn validate_symbol_source(
             if markup.as_str().trim().is_empty() {
                 return Err(ApiError::InvalidField {
                     field: "svg",
-                    reason: str::to_owned("svg markup must not be empty"),
+                    reason: core::convert::identity::<&str>("svg markup must not be empty").into(),
                 });
             }
             Ok(())
@@ -504,7 +504,7 @@ pub(crate) fn validate_symbol_source(
             if text.is_empty() {
                 return Err(ApiError::InvalidField {
                     field: "text",
-                    reason: str::to_owned("text symbol must not be empty"),
+                    reason: core::convert::identity::<&str>("text symbol must not be empty").into(),
                 });
             }
             Ok(())
@@ -529,7 +529,7 @@ pub(crate) fn validate_standard_base64(
     let [prefix @ .., a, b, c, d] = bytes else {
         return Err(ApiError::InvalidBase64 {
             field,
-            reason: str::to_owned("base64 payload must not be empty"),
+            reason: core::convert::identity::<&str>("base64 payload must not be empty").into(),
         });
     };
     let tail = [*a, *b, *c, *d];
@@ -568,24 +568,24 @@ pub(crate) fn resolve_entity_id(
         if let (EntityKind::File, Some(d), Some(i)) = (kind, dev, ino) {
             let mut buf = [0; 48];
             let expected = format_u64_pair(d, i, &mut buf).ok_or_else(|| ApiError::InvalidField {
-                field: "id", reason: str::to_owned("cannot format dev:ino"),
+                field: "id", reason: core::convert::identity::<&str>("cannot format dev:ino").into(),
             })?;
             if id.map_or(false, |raw| raw != expected) {
                 return Err(ApiError::InvalidField {
                     field: "id",
-                    reason: str::to_owned("provided id does not match dev:ino"),
+                    reason: core::convert::identity::<&str>("provided id does not match dev:ino").into(),
                 });
             }
             return Ok(EntityId { kind, id: blaze_own::cap::try_to_owned(expected).map_err(ApiError::Allocation)? });
         }
         return Err(ApiError::InvalidField {
             field: "dev",
-            reason: str::to_owned("dev and ino must occur together on file entities"),
+            reason: core::convert::identity::<&str>("dev and ino must occur together on file entities").into(),
         });
     }
     let raw = id.filter(|s| !s.is_empty()).ok_or_else(|| ApiError::InvalidField {
         field: "id",
-        reason: str::to_owned("missing or empty id"),
+        reason: core::convert::identity::<&str>("missing or empty id").into(),
     })?;
     Ok(EntityId { kind, id: blaze_own::cap::try_to_owned(raw).map_err(ApiError::Allocation)? })
 }

@@ -40,7 +40,7 @@ fn formatted(args: fmt::Arguments<'_>, alloc: Alloc<'_>) -> String {
     }
     let mut out = LinearGuard::new(String::new(), |s| s.drop_with(alloc));
     if fmt::write(&mut Sink(&mut out, alloc), args).is_err() {
-        return str::to_owned("terminal API diagnostic formatting failed");
+        return core::convert::identity::<&str>("terminal API diagnostic formatting failed").into();
     }
     LinearGuard::dismiss(out)
 }
@@ -128,14 +128,14 @@ pub struct EntityId {
 impl EntityId {
     /// Construct an entity id from a kind and identifier string.
     pub fn new(kind: EntityKind, id: &str, alloc: Alloc<'_>) -> Self {
-        Self { kind, id: str::to_owned(id) }
+        Self { kind, id: core::convert::identity::<&str>(id).into() }
     }
 
     /// Construct a `File` entity id formatted canonically as `"{dev}:{ino}"`.
     pub fn file(dev: u64, ino: u64, alloc: Alloc<'_>) -> Self {
         let mut buf = [0u8; 48];
         let id = match format_u64_pair(dev, ino, &mut buf) {
-            Some(key) => str::to_owned(key),
+            Some(key) => core::convert::identity::<&str>(key).into(),
             None => formatted(format_args!("{dev}:{ino}"), alloc),
         };
         Self { kind: EntityKind::File, id }

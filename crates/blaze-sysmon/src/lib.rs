@@ -78,7 +78,7 @@ impl RawGpuSample {
     /// Clones this GPU sample into `alloc`.
     pub fn clone_in(&self, alloc: Alloc<'_>) -> RawGpuSample {
         RawGpuSample {
-            model: str::to_owned(self.model.as_str()),
+            model: core::convert::identity::<&str>(self.model.as_str()).into(),
             core_count: self.core_count,
             device_util_pct: self.device_util_pct,
             renderer_util_pct: self.renderer_util_pct,
@@ -803,7 +803,7 @@ impl<'a> SysMonEngine<'a> {
         let state = &self.owner.0;
         if folder.is_empty() || state.computed_procs.is_empty() {
             return FolderProcSummary {
-                folder: str::to_owned(folder),
+                folder: core::convert::identity::<&str>(folder).into(),
                 entries,
                 total_cpu_pct: 0.0,
                 total_gpu_pct: 0.0,
@@ -898,7 +898,7 @@ impl<'a> SysMonEngine<'a> {
             };
             let parent_name = match by_pid.get(&proc.ppid) {
                 Some(parent) if proc.ppid != 0 && proc.ppid != proc.pid => {
-                    str::to_owned(parent.name.as_str())
+                    core::convert::identity::<&str>(parent.name.as_str()).into()
                 }
                 Some(_) | None => String::new(),
             };
@@ -990,15 +990,15 @@ impl<'a> SysMonEngine<'a> {
             entries.push(FolderProcEntry {
                 pid: proc.pid,
                 ppid: proc.ppid,
-                name: str::to_owned(proc.name.as_str()),
+                name: core::convert::identity::<&str>(proc.name.as_str()).into(),
                 parent_name,
-                cwd: str::to_owned(proc.cwd.as_str()),
-                rel_dir: str::to_owned(relative_subpath(proc.cwd.as_str(), folder)),
-                exe_path: str::to_owned(proc.exe_path.as_str()),
+                cwd: core::convert::identity::<&str>(proc.cwd.as_str()).into(),
+                rel_dir: core::convert::identity::<&str>(relative_subpath(proc.cwd.as_str(), folder)).into(),
+                exe_path: core::convert::identity::<&str>(proc.exe_path.as_str()).into(),
                 app_bundle_path: proc
                     .app_bundle_path
                     .as_ref()
-                    .map(|p| str::to_owned(p.as_str())),
+                    .map(|p| core::convert::identity::<&str>(p.as_str()).into()),
                 cpu_pct: proc.cpu_pct,
                 gpu_pct: proc.gpu_pct,
                 mem_bytes: proc.mem_bytes,
@@ -1008,7 +1008,7 @@ impl<'a> SysMonEngine<'a> {
                 via_descendant,
                 shell_pane,
                 origin_app_name,
-                origin_app_bundle_path: origin_app_bundle_path.map(|p| str::to_owned(p)),
+                origin_app_bundle_path: origin_app_bundle_path.map(|p| core::convert::identity::<&str>(p).into()),
                 origin_chain,
             });
         }
@@ -1037,12 +1037,12 @@ impl<'a> SysMonEngine<'a> {
         }
         let is_hot = total_cpu_pct >= HOT_CPU_PCT || total_gpu_pct >= HOT_GPU_PCT || any_entry_hot;
         let primary_name = match entries.first() {
-            Some(first) => str::to_owned(first.name.as_str()),
+            Some(first) => core::convert::identity::<&str>(first.name.as_str()).into(),
             None => String::new(),
         };
 
         FolderProcSummary {
-            folder: str::to_owned(folder),
+            folder: core::convert::identity::<&str>(folder).into(),
             entries,
             total_cpu_pct,
             total_gpu_pct,
@@ -1093,7 +1093,7 @@ impl MonitorState {
             alloc);
             if proc.app_bundle_path.is_none() {
                 if let Some(bundle) = extract_app_bundle_path(proc.exe_path.as_str()) {
-                    let path = str::to_owned(bundle);
+                    let path = core::convert::identity::<&str>(bundle).into();
                     replace_linear(&mut proc.app_bundle_path, Some(path)).drop_with(alloc);
                 }
             }
@@ -1286,13 +1286,13 @@ impl MonitorState {
                 ancestor_mask: 0,
                 child_count: 0,
                 tree_prefix: String::new(),
-                name: str::to_owned(proc.name.as_str()),
-                cwd: str::to_owned(proc.cwd.as_str()),
-                exe_path: str::to_owned(proc.exe_path.as_str()),
+                name: core::convert::identity::<&str>(proc.name.as_str()).into(),
+                cwd: core::convert::identity::<&str>(proc.cwd.as_str()).into(),
+                exe_path: core::convert::identity::<&str>(proc.exe_path.as_str()).into(),
                 app_bundle_path: proc
                     .app_bundle_path
                     .as_ref()
-                    .map(|p| str::to_owned(p.as_str())),
+                    .map(|p| core::convert::identity::<&str>(p.as_str()).into()),
                 cpu_pct: proc.cpu_pct,
                 subtree_cpu_pct: proc.cpu_pct,
                 gpu_pct: proc.gpu_pct,
@@ -1550,13 +1550,13 @@ impl MonitorState {
                 ancestor_mask,
                 child_count: node.descendants,
                 tree_prefix,
-                name: str::to_owned(proc.name.as_str()),
-                cwd: str::to_owned(proc.cwd.as_str()),
-                exe_path: str::to_owned(proc.exe_path.as_str()),
+                name: core::convert::identity::<&str>(proc.name.as_str()).into(),
+                cwd: core::convert::identity::<&str>(proc.cwd.as_str()).into(),
+                exe_path: core::convert::identity::<&str>(proc.exe_path.as_str()).into(),
                 app_bundle_path: proc
                     .app_bundle_path
                     .as_ref()
-                    .map(|p| str::to_owned(p.as_str())),
+                    .map(|p| core::convert::identity::<&str>(p.as_str()).into()),
                 cpu_pct: proc.cpu_pct,
                 subtree_cpu_pct: node.cpu,
                 gpu_pct: proc.gpu_pct,
@@ -1715,9 +1715,9 @@ mod tests {
             pid,
             ppid,
             uid: 501,
-            name: str::to_owned(name),
+            name: core::convert::identity::<&str>(name).into(),
             cwd: String::new(),
-            exe_path: str::to_owned(exe_path),
+            exe_path: core::convert::identity::<&str>(exe_path).into(),
             app_bundle_path: None,
             cpu_time_ns,
             gpu_time_ns,
@@ -1738,7 +1738,7 @@ mod tests {
         alloc: Alloc<'_>,
     ) -> RawGpuSample {
         RawGpuSample {
-            model: str::to_owned(model),
+            model: core::convert::identity::<&str>(model).into(),
             core_count: 16,
             device_util_pct: dev,
             renderer_util_pct: ren,

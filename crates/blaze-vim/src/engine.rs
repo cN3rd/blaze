@@ -133,11 +133,11 @@ impl History {
         if self.len == self.slots.len() && self.len < limit {
             // The ring cannot wrap before reaching the fixed limit.
             self.slots.reserve(1);
-            self.slots.push(UndoSnap { text: str::to_owned(text), cursor });
+            self.slots.push(UndoSnap { text: core::convert::identity::<&str>(text).into(), cursor });
         } else {
             let Some(i) = (self.first + self.len).checked_rem(self.slots.len()) else { return };
             let Some(slot) = self.slots.get_mut_at(i) else { return };
-            let next = UndoSnap { text: str::to_owned(text), cursor };
+            let next = UndoSnap { text: core::convert::identity::<&str>(text).into(), cursor };
             replace_linear(slot, next).drop_with(alloc);
         }
         if self.len == limit {

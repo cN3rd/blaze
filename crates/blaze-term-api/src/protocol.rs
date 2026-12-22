@@ -42,11 +42,11 @@ fn read_message<'a>(raw: &[u8], alloc: Alloc<'a>) -> Result<Value<Alloc<'a>>, Ap
                 Event::StartMap => maps.try_push((0usize, JsonText::new_in(alloc), true), alloc)
                     .map_err(|e| ApiError::Allocation(e.why))?,
                 Event::EndMap => {
-                    maps.pop().ok_or_else(|| ApiError::InvalidJson(str::to_owned("unmatched object end")))?;
+                    maps.pop().ok_or_else(|| ApiError::InvalidJson(core::convert::identity::<&str>("unmatched object end").into()))?;
                 }
                 Event::Key(key) => {
                     let (count, previous, sorted) = maps.last_mut()
-                        .ok_or_else(|| ApiError::InvalidJson(str::to_owned("key outside object")))?;
+                        .ok_or_else(|| ApiError::InvalidJson(core::convert::identity::<&str>("key outside object").into()))?;
                     let current = key.to_string_in(alloc);
                     *count = count.saturating_add(1);
                     *sorted &= previous.as_str() <= current.as_str();
@@ -63,7 +63,7 @@ fn read_message<'a>(raw: &[u8], alloc: Alloc<'a>) -> Result<Value<Alloc<'a>>, Ap
             }
         }
         if !maps.is_empty() {
-            return Err(ApiError::InvalidJson(str::to_owned("unterminated object")));
+            return Err(ApiError::InvalidJson(core::convert::identity::<&str>("unterminated object").into()));
         }
     }
     read_in(raw, json_limits(), alloc).map_err(invalid)
@@ -71,9 +71,9 @@ fn read_message<'a>(raw: &[u8], alloc: Alloc<'a>) -> Result<Value<Alloc<'a>>, Ap
 
 fn encode_json<'a>(val: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> String {
     match to_string_in(val, COMPACT_INSERTION, alloc) {
-        Ok(s) => str::to_owned(s.as_str()),
+        Ok(s) => core::convert::identity::<&str>(s.as_str()).into(),
         // Do not recurse into the failing encoder to report its own error.
-        Err(_) => str::to_owned(r#"{"ok":false,"error":"protocol JSON encoding failed","code":"invalid_json"}"#),
+        Err(_) => core::convert::identity::<&str>(r#"{"ok":false,"error":"protocol JSON encoding failed","code":"invalid_json"}"#).into(),
     }
 }
 
@@ -107,7 +107,7 @@ pub(crate) fn apply_json<'a>(
         }
     };
     let Some(map) = val.as_map() else {
-        let err = ApiError::InvalidJson(str::to_owned("top-level value must be an object"));
+        let err = ApiError::InvalidJson(core::convert::identity::<&str>("top-level value must be an object").into());
         return (encode_error(err, alloc), false);
     };
     apply_map(reg, map, meta, alloc)
@@ -131,7 +131,7 @@ pub(crate) fn apply_osc_7770<'a>(
     if trimmed.is_empty() {
         let err = ApiError::InvalidField {
             field: "payload",
-            reason: str::to_owned("OSC 7770 payload must not be empty"),
+            reason: core::convert::identity::<&str>("OSC 7770 payload must not be empty").into(),
         };
         return OscOutcome {
             mutated: false,
@@ -153,7 +153,7 @@ pub(crate) fn apply_osc_7770<'a>(
         };
         let Some(map) = val.into_map() else {
             let err =
-                ApiError::InvalidJson(str::to_owned("top-level value must be an object"));
+                ApiError::InvalidJson(core::convert::identity::<&str>("top-level value must be an object").into());
             return OscOutcome {
                 mutated: false,
                 reply_osc: None,
@@ -226,7 +226,7 @@ fn apply_map<'a>(
         "entity.unbind" => handle_entity_unbind(reg, map, alloc),
         "entity.get" => handle_entity_get(reg, map, alloc),
         "entity.list" => handle_entity_list(reg, map, alloc),
-        other => Err(ApiError::UnknownOp(str::to_owned(other))),
+        other => Err(ApiError::UnknownOp(core::convert::identity::<&str>(other).into())),
     };
 
     match result {
@@ -320,7 +320,7 @@ fn handle_symbol_get<'a>(
     let record = match (name, cp) {
         (Some(n), Some(_) | None) => reg.symbol_by_name(n).ok_or_else(|| ApiError::NotFound {
             kind: "symbol",
-            key: str::to_owned(n),
+            key: core::convert::identity::<&str>(n).into(),
         })?,
         (None, Some(c)) => reg.symbol_by_codepoint(c).ok_or_else(|| ApiError::NotFound {
             kind: "symbol",
@@ -329,14 +329,14 @@ fn handle_symbol_get<'a>(
         (None, None) => {
             return Err(ApiError::InvalidField {
                 field: "name",
-                reason: str::to_owned("provide `name` or `codepoint`"),
+                reason: core::convert::identity::<&str>("provide `name` or `codepoint`").into(),
             });
         }
     };
     if cp.map_or(false, |requested| requested != record.codepoint) {
         return Err(ApiError::InvalidField {
             field: "codepoint",
-            reason: str::to_owned("codepoint does not match the named symbol"),
+            reason: core::convert::identity::<&str>("codepoint does not match the named symbol").into(),
         });
     }
 
@@ -472,7 +472,7 @@ pub(crate) fn decode_snapshot<'a>(
     }
     let val = read_message(raw, alloc)?;
     let Some(root) = val.as_map() else {
-        return Err(ApiError::InvalidJson(str::to_owned("snapshot root must be an object")));
+        return Err(ApiError::InvalidJson(core::convert::identity::<&str>("snapshot root must be an object").into()));
     };
 
     let version = req_u64(root, "version", alloc)?;
@@ -487,7 +487,7 @@ pub(crate) fn decode_snapshot<'a>(
     let Some(symbols_val) = root.get("symbols").and_then(Value::as_list) else {
         return Err(ApiError::InvalidField {
             field: "symbols",
-            reason: str::to_owned("expected array of symbol objects"),
+            reason: core::convert::identity::<&str>("expected array of symbol objects").into(),
         });
     };
     if symbols_val.len() > MAX_SYMBOLS {
@@ -504,14 +504,14 @@ pub(crate) fn decode_snapshot<'a>(
         let Some(sym_map) = item.as_map() else {
             return Err(ApiError::InvalidField {
                 field: "symbols",
-                reason: str::to_owned("every symbol entry must be an object"),
+                reason: core::convert::identity::<&str>("every symbol entry must be an object").into(),
             });
         };
         let name = req_str(sym_map, "name", alloc)?;
         if !is_valid_symbol_name(name) {
             return Err(ApiError::InvalidField {
                 field: "name",
-                reason: str::to_owned("must be 1..=96 bytes matching [a-zA-Z0-9._:-]"),
+                reason: core::convert::identity::<&str>("must be 1..=96 bytes matching [a-zA-Z0-9._:-]").into(),
             });
         }
         if !names.try_insert(name, alloc).map_err(|e| ApiError::Allocation(e.why))? {
@@ -555,7 +555,7 @@ pub(crate) fn decode_snapshot<'a>(
     let Some(entities_val) = root.get("entities").and_then(Value::as_list) else {
         return Err(ApiError::InvalidField {
             field: "entities",
-            reason: str::to_owned("expected array of entity objects"),
+            reason: core::convert::identity::<&str>("expected array of entity objects").into(),
         });
     };
     if entities_val.len() > MAX_ENTITIES {
@@ -570,7 +570,7 @@ pub(crate) fn decode_snapshot<'a>(
         let Some(ent_map) = item.as_map() else {
             return Err(ApiError::InvalidField {
                 field: "entities",
-                reason: str::to_owned("every entity entry must be an object"),
+                reason: core::convert::identity::<&str>("every entity entry must be an object").into(),
             });
         };
         let ent_rev = req_u64(ent_map, "revision", alloc)?;
@@ -596,7 +596,7 @@ pub(crate) fn decode_snapshot<'a>(
         if rev == 0 || rev > revision || !revisions.try_insert(rev, alloc).map_err(|e| ApiError::Allocation(e.why))? {
             return Err(ApiError::InvalidField {
                 field: "revision",
-                reason: str::to_owned("record revisions must be unique and within 1..=registry revision"),
+                reason: core::convert::identity::<&str>("record revisions must be unique and within 1..=registry revision").into(),
             });
         }
     }
@@ -826,7 +826,7 @@ fn parse_attrs_map<'a>(
     let Some(attrs_map) = val.as_map() else {
         return Err(ApiError::InvalidField {
             field: "attrs",
-            reason: str::to_owned("expected object mapping string keys to string values"),
+            reason: core::convert::identity::<&str>("expected object mapping string keys to string values").into(),
         });
     };
     let reserve = attrs_map.len().min(crate::ATTR_RESERVE_LIMIT);
@@ -876,7 +876,7 @@ fn parse_compact_osc_kv<'a>(
         if key.is_empty() {
             return Err(ApiError::InvalidField {
                 field: "payload",
-                reason: str::to_owned("empty key in `key=value` segment"),
+                reason: core::convert::identity::<&str>("empty key in `key=value` segment").into(),
             });
         }
         if key == "op" {
@@ -899,7 +899,7 @@ fn parse_compact_osc_kv<'a>(
     if pairs.iter().zip(pairs.iter().skip(1)).any(|(a, b)| a.0 == b.0) {
         return Err(ApiError::InvalidField {
             field: "payload",
-            reason: str::to_owned("duplicate compact key or alias"),
+            reason: core::convert::identity::<&str>("duplicate compact key or alias").into(),
         });
     }
     let mut map = Map::new_in(alloc);
@@ -912,7 +912,7 @@ fn parse_compact_osc_kv<'a>(
             if attr_key.is_empty() {
                 return Err(ApiError::InvalidField {
                     field: "attrs",
-                    reason: str::to_owned("empty attribute key after `attr.`"),
+                    reason: core::convert::identity::<&str>("empty attribute key after `attr.`").into(),
                 });
             }
             insert_str(&mut attrs, attr_key, val, alloc);
@@ -957,7 +957,7 @@ fn parse_compact_osc_kv<'a>(
         if map.contains_key("attrs") {
             return Err(ApiError::InvalidField {
                 field: "attrs",
-                reason: str::to_owned("cannot combine attrs with attr.*"),
+                reason: core::convert::identity::<&str>("cannot combine attrs with attr.*").into(),
             });
         }
         map.insert(JsonText::from_str_in("attrs", alloc), Value::Map(attrs));
@@ -1009,7 +1009,7 @@ fn req_str<'a, 'm>(
         }),
         None => Err(ApiError::InvalidField {
             field,
-            reason: str::to_owned("missing required field"),
+            reason: core::convert::identity::<&str>("missing required field").into(),
         }),
     }
 }
@@ -1056,7 +1056,7 @@ fn req_u64<'a>(
         }),
         None => Err(ApiError::InvalidField {
             field,
-            reason: str::to_owned("missing required field"),
+            reason: core::convert::identity::<&str>("missing required field").into(),
         }),
     }
 }
@@ -1085,7 +1085,7 @@ fn req_codepoint<'a>(
         Some(cp) => Ok(cp),
         None => Err(ApiError::InvalidField {
             field,
-            reason: str::to_owned("missing required codepoint"),
+            reason: core::convert::identity::<&str>("missing required codepoint").into(),
         }),
     }
 }
@@ -1104,7 +1104,7 @@ fn opt_codepoint<'a>(
                 .and_then(|u| u32::try_from(u).ok())
                 .ok_or_else(|| ApiError::InvalidField {
                     field,
-                    reason: str::to_owned("codepoint integer out of u32 range"),
+                    reason: core::convert::identity::<&str>("codepoint integer out of u32 range").into(),
                 })?;
             Ok(Some(cp))
         }

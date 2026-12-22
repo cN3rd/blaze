@@ -128,7 +128,7 @@ pub fn parse_inline_markdown_in<'a>(
         let flush_plain = |out: &mut Vec<MdInline>| {
             out.reserve(2);
             if let Some(text) = input.get(plain..i).filter(|s| !s.is_empty()) {
-                out.push(MdInline::Text(str::to_owned(text)));
+                out.push(MdInline::Text(core::convert::identity::<&str>(text).into()));
             }
         };
         if let Some(&(_, middle, end)) = candidates.last().filter(|&&(start, _, _)| start == i) {
@@ -143,14 +143,14 @@ pub fn parse_inline_markdown_in<'a>(
                     continue;
                 };
                 flush_plain(&mut out);
-                out.push(MdInline::Code(str::to_owned(code)));
+                out.push(MdInline::Code(core::convert::identity::<&str>(code).into()));
                 i = end + width;
             } else if let (Some(label), Some(url)) =
                 (input.get(i + 1..middle), input.get(middle + 2..end))
             {
                 flush_plain(&mut out);
-                let label = LinearGuard::new(str::to_owned(label), move |s| s.drop_with(alloc));
-                let url = str::to_owned(url);
+                let label = LinearGuard::new(core::convert::identity::<&str>(label).into(), move |s| s.drop_with(alloc));
+                let url = core::convert::identity::<&str>(url).into();
                 out.push(MdInline::Link { label: LinearGuard::dismiss(label), url });
                 i = end + 1;
             } else {
@@ -176,7 +176,7 @@ pub fn parse_inline_markdown_in<'a>(
             {
                 if !inner.starts_with(char::is_whitespace) && !inner.ends_with(char::is_whitespace) {
                     flush_plain(&mut out);
-                    let text = str::to_owned(inner);
+                    let text = core::convert::identity::<&str>(inner).into();
                     out.push(if bold { MdInline::Bold(text) } else { MdInline::Italic(text) });
                     i = start + inner.len() + delimiter.len();
                     plain = i;
@@ -192,7 +192,7 @@ pub fn parse_inline_markdown_in<'a>(
     }
     if let Some(text) = input.get(plain..).filter(|s| !s.is_empty()) {
         out.reserve(1);
-        out.push(MdInline::Text(str::to_owned(text)));
+        out.push(MdInline::Text(core::convert::identity::<&str>(text).into()));
     }
     out
 }

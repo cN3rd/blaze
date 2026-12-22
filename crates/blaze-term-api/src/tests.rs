@@ -40,7 +40,7 @@ fn pua_auto_assign_explicit_conflict_out_of_range_and_update() {
                 "flame",
                 None,
                 1,
-                SymbolSource::Text { text: str::to_owned("🔥") },
+                SymbolSource::Text { text: core::convert::identity::<&str>("🔥").into() },
                 alloc,
             )
             .expect("register flame");
@@ -53,7 +53,7 @@ fn pua_auto_assign_explicit_conflict_out_of_range_and_update() {
                 "bolt",
                 None,
                 99, // clamped to 2
-                SymbolSource::Text { text: str::to_owned("⚡") },
+                SymbolSource::Text { text: core::convert::identity::<&str>("⚡").into() },
                 alloc,
             )
             .expect("register bolt");
@@ -67,7 +67,7 @@ fn pua_auto_assign_explicit_conflict_out_of_range_and_update() {
                 "star",
                 Some(0xE250),
                 0, // clamped to 1
-                SymbolSource::Text { text: str::to_owned("★") },
+                SymbolSource::Text { text: core::convert::identity::<&str>("★").into() },
                 alloc,
             )
             .expect("register star");
@@ -81,7 +81,7 @@ fn pua_auto_assign_explicit_conflict_out_of_range_and_update() {
                 "other",
                 Some(0xE250),
                 1,
-                SymbolSource::Text { text: str::to_owned("x") },
+                SymbolSource::Text { text: core::convert::identity::<&str>("x").into() },
                 alloc,
             )
             .unwrap_err();
@@ -94,7 +94,7 @@ fn pua_auto_assign_explicit_conflict_out_of_range_and_update() {
                 "low",
                 Some(PUA_START - 1),
                 1,
-                SymbolSource::Text { text: str::to_owned("x") },
+                SymbolSource::Text { text: core::convert::identity::<&str>("x").into() },
                 alloc,
             )
             .unwrap_err();
@@ -106,7 +106,7 @@ fn pua_auto_assign_explicit_conflict_out_of_range_and_update() {
                 "high",
                 Some(PUA_END + 1),
                 1,
-                SymbolSource::Text { text: str::to_owned("x") },
+                SymbolSource::Text { text: core::convert::identity::<&str>("x").into() },
                 alloc,
             )
             .unwrap_err();
@@ -119,7 +119,7 @@ fn pua_auto_assign_explicit_conflict_out_of_range_and_update() {
                 "star",
                 None,
                 2,
-                SymbolSource::Text { text: str::to_owned("🌟") },
+                SymbolSource::Text { text: core::convert::identity::<&str>("🌟").into() },
                 alloc,
             )
             .expect("update star");
@@ -134,7 +134,7 @@ fn pua_auto_assign_explicit_conflict_out_of_range_and_update() {
                 "star",
                 Some(0xE251),
                 2,
-                SymbolSource::Text { text: str::to_owned("🌟") },
+                SymbolSource::Text { text: core::convert::identity::<&str>("🌟").into() },
                 alloc,
             )
             .expect("move star");
@@ -150,7 +150,7 @@ fn pua_auto_assign_explicit_conflict_out_of_range_and_update() {
                 "spark",
                 None,
                 1,
-                SymbolSource::Text { text: str::to_owned("✨") },
+                SymbolSource::Text { text: core::convert::identity::<&str>("✨").into() },
                 alloc,
             )
             .expect("register spark");
@@ -164,7 +164,7 @@ fn pua_auto_assign_explicit_conflict_out_of_range_and_update() {
                     bad,
                     None,
                     1,
-                    SymbolSource::Text { text: str::to_owned("x") },
+                    SymbolSource::Text { text: core::convert::identity::<&str>("x").into() },
                     alloc,
                 )
                 .unwrap_err();
@@ -188,7 +188,7 @@ fn all_four_symbol_sources_and_base64_validation() {
             None,
             1,
             SymbolSource::Svg {
-                markup: str::to_owned("<svg viewBox=\"0 0 16 16\"><circle r=\"8\"/></svg>"),
+                markup: core::convert::identity::<&str>("<svg viewBox=\"0 0 16 16\"><circle r=\"8\"/></svg>").into(),
                 monochrome: true,
             },
             alloc,
@@ -200,8 +200,8 @@ fn all_four_symbol_sources_and_base64_validation() {
             None,
             1,
             SymbolSource::FontGlyph {
-                font_name: Some(str::to_owned("Symbols Nerd Font")),
-                font_data_b64: Some(str::to_owned(font_b64.as_str())),
+                font_name: Some(core::convert::identity::<&str>("Symbols Nerd Font").into()),
+                font_data_b64: Some(core::convert::identity::<&str>(font_b64.as_str()).into()),
                 codepoint: 0xE7A8,
                 tint: Some([0xDE, 0xA5, 0x84, 0xFF]),
             },
@@ -213,7 +213,7 @@ fn all_four_symbol_sources_and_base64_validation() {
             "badge_png",
             None,
             2,
-            SymbolSource::Png { data_b64: str::to_owned(png_b64.as_str()) },
+            SymbolSource::Png { data_b64: core::convert::identity::<&str>(png_b64.as_str()).into() },
             alloc,
         )
         .expect("png");
@@ -222,7 +222,7 @@ fn all_four_symbol_sources_and_base64_validation() {
             "emoji-fire",
             None,
             2,
-            SymbolSource::Text { text: str::to_owned("🔥") },
+            SymbolSource::Text { text: core::convert::identity::<&str>("🔥").into() },
             alloc,
         )
         .expect("text");
@@ -239,7 +239,7 @@ fn all_four_symbol_sources_and_base64_validation() {
                     "bad-png",
                     None,
                     1,
-                    SymbolSource::Png { data_b64: str::to_owned(bad_b64) },
+                    SymbolSource::Png { data_b64: core::convert::identity::<&str>(bad_b64).into() },
                     alloc,
                 )
                 .unwrap_err();
@@ -253,7 +253,7 @@ fn all_four_symbol_sources_and_base64_validation() {
                     1,
                     SymbolSource::FontGlyph {
                         font_name: None,
-                        font_data_b64: Some(str::to_owned(bad_b64)),
+                        font_data_b64: Some(core::convert::identity::<&str>(bad_b64).into()),
                         codepoint: 0xE7A8,
                         tint: None,
                     },
@@ -296,13 +296,13 @@ fn entity_id_file_lookup_compact_parse_and_hex_colors() {
 
         // Zero-alloc lookup via entity_file(dev, ino), including boundary u64 values.
         let mut meta = EntityMeta::new(LinearGuard::dismiss(file_id));
-        replace_linear(&mut meta.display_name, Some(str::to_owned("blaze"))).drop_with(alloc);
-        replace_linear(&mut meta.symbol, Some(str::to_owned("flame"))).drop_with(alloc);
+        replace_linear(&mut meta.display_name, Some(core::convert::identity::<&str>("blaze").into())).drop_with(alloc);
+        replace_linear(&mut meta.symbol, Some(core::convert::identity::<&str>("flame").into())).drop_with(alloc);
         meta.color = parse_hex_color("#ff8800");
         reg.bind_entity(meta, alloc).expect("bind file");
 
         let mut max_meta = EntityMeta::new(EntityId::file(0, u64::MAX, alloc));
-        replace_linear(&mut max_meta.display_name, Some(str::to_owned("edge"))).drop_with(alloc);
+        replace_linear(&mut max_meta.display_name, Some(core::convert::identity::<&str>("edge").into())).drop_with(alloc);
         reg.bind_entity(max_meta, alloc).expect("bind max file");
 
         let found = reg.entity_file(16777234, 9812345).expect("entity_file hit");
@@ -656,7 +656,7 @@ fn canonical_snapshot_exact_deterministic_roundtrip() {
             Some(0xE300),
             2,
             SymbolSource::Svg {
-                markup: str::to_owned("<svg><rect/></svg>"),
+                markup: core::convert::identity::<&str>("<svg><rect/></svg>").into(),
                 monochrome: false,
             },
             alloc,
@@ -667,30 +667,30 @@ fn canonical_snapshot_exact_deterministic_roundtrip() {
             None,
             1,
             SymbolSource::FontGlyph {
-                font_name: Some(str::to_owned("NerdFont")),
-                font_data_b64: Some(str::to_owned(font_b64.as_str())),
+                font_name: Some(core::convert::identity::<&str>("NerdFont").into()),
+                font_data_b64: Some(core::convert::identity::<&str>(font_b64.as_str()).into()),
                 codepoint: 0xE7A8,
                 tint: Some([0x10, 0x20, 0x30, 0x40]),
             },
             alloc,
         )
         .unwrap();
-        reg.register_symbol("mid", None, 1, SymbolSource::Png { data_b64: str::to_owned(png_b64.as_str()) }, alloc)
+        reg.register_symbol("mid", None, 1, SymbolSource::Png { data_b64: core::convert::identity::<&str>(png_b64.as_str()).into() }, alloc)
             .unwrap();
 
         let mut e_host = LinearGuard::new(EntityMeta::new(EntityId::new(EntityKind::Host, "hydra", alloc)), |m| m.drop_with(alloc));
         e_host.attrs.reserve(2);
-        replace_linear(&mut e_host.symbol, Some(str::to_owned("alpha"))).drop_with(alloc);
-        replace_linear(&mut e_host.display_name, Some(str::to_owned("Hydra"))).drop_with(alloc);
-        e_host.attrs.push((str::to_owned("z"), str::to_owned("last")));
-        e_host.attrs.push((str::to_owned("a"), str::to_owned("first")));
+        replace_linear(&mut e_host.symbol, Some(core::convert::identity::<&str>("alpha").into())).drop_with(alloc);
+        replace_linear(&mut e_host.display_name, Some(core::convert::identity::<&str>("Hydra").into())).drop_with(alloc);
+        e_host.attrs.push((core::convert::identity::<&str>("z").into(), core::convert::identity::<&str>("last").into()));
+        e_host.attrs.push((core::convert::identity::<&str>("a").into(), core::convert::identity::<&str>("first").into()));
         reg.bind_entity(LinearGuard::dismiss(e_host), alloc).unwrap();
 
         let mut e_file = EntityMeta::new(EntityId::file(99, 1234, alloc));
-        replace_linear(&mut e_file.symbol, Some(str::to_owned("zeta"))).drop_with(alloc);
+        replace_linear(&mut e_file.symbol, Some(core::convert::identity::<&str>("zeta").into())).drop_with(alloc);
         e_file.color = Some([0xFF, 0x00, 0xAA, 0xFF]);
-        replace_linear(&mut e_file.badge, Some(str::to_owned("main"))).drop_with(alloc);
-        replace_linear(&mut e_file.hint_path, Some(str::to_owned("/repo"))).drop_with(alloc);
+        replace_linear(&mut e_file.badge, Some(core::convert::identity::<&str>("main").into())).drop_with(alloc);
+        replace_linear(&mut e_file.hint_path, Some(core::convert::identity::<&str>("/repo").into())).drop_with(alloc);
         reg.bind_entity(e_file, alloc).unwrap();
 
         let snap1 = LinearGuard::new(reg.encode_snapshot(alloc), |s| s.drop_with(alloc));
@@ -740,7 +740,7 @@ fn binding_deduplicates_before_replacement_and_snapshot_failure() {
         let mut meta = LinearGuard::new(EntityMeta::new(EntityId::new(EntityKind::Host, "host", alloc)), |m| m.drop_with(alloc));
         meta.attrs.reserve(3);
         for (key, value) in [("b", "old"), ("a", "first"), ("b", "new")] {
-            meta.attrs.push((str::to_owned(key), str::to_owned(value)));
+            meta.attrs.push((core::convert::identity::<&str>(key).into(), core::convert::identity::<&str>(value).into()));
         }
         let stored = reg.bind_entity(LinearGuard::dismiss(meta), alloc).unwrap();
         assert_eq!(stored.attrs.len(), 2);
@@ -795,8 +795,8 @@ fn aggregate_snapshot_limit_is_atomic() {
         for _ in 0..MAX_MESSAGE_BYTES / 2 {
             half.push('a');
         }
-        reg.register_symbol("a", None, 1, SymbolSource::Text { text: str::to_owned(half.as_str()) }, alloc).unwrap();
-        let err = reg.register_symbol("b", None, 1, SymbolSource::Text { text: str::to_owned(half.as_str()) }, alloc).unwrap_err();
+        reg.register_symbol("a", None, 1, SymbolSource::Text { text: core::convert::identity::<&str>(half.as_str()).into() }, alloc).unwrap();
+        let err = reg.register_symbol("b", None, 1, SymbolSource::Text { text: core::convert::identity::<&str>(half.as_str()).into() }, alloc).unwrap_err();
         assert_eq!(err.code(), "too_large");
         err.drop_with(alloc);
         assert_eq!(reg.revision(), 1);
