@@ -127,7 +127,7 @@ impl Mute {
             "configure QUIC client",
         ).quic;
         let mut endpoint =
-            blaze_quic::Endpoint::new(EndpointConfig::default(), None, [0x42; 32], alloc());
+            blaze_quic::Endpoint::new(EndpointConfig::default(), None, [0x42; 32]);
         let now_unix_s = must_ok(crate::roots::wall_clock_unix_secs(), "read wall clock");
         let (handle, conn) = must_ok(
             endpoint.connect(Duration::ZERO, client, SERVER, "localhost", None, [0x43; 64], now_unix_s),
@@ -159,7 +159,7 @@ impl Peer for Mute {
     }
 
     fn transmit_to(&mut self, server: &mut Endpoint<'_>) -> bool {
-        let mut buf = blaze_quic::Buffer::new(alloc());
+        let mut buf = blaze_quic::Buffer::new();
         let Some(transmit) = self.conn.poll_transmit(self.now, 1, &mut buf) else { return false };
         let bytes = must_some(
             buf.as_slice().get(..transmit.size),

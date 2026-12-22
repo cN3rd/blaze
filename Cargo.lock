@@ -2138,7 +2138,6 @@ dependencies = [
 name = "blaze-quic"
 version = "0.0.0"
 dependencies = [
- "blaze-own",
  "blaze-pqc",
  "blaze-sha256",
  "blaze-tls",

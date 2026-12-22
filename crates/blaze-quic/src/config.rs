@@ -5,7 +5,7 @@
 use core::fmt;
 use core::time::Duration;
 
-use blaze_own::{Arc, SharedAlloc};
+use alloc::sync::Arc;
 use blaze_tls::{CertVerifier, TlsClientConfig, TlsServerConfig};
 
 use crate::varint::VARINT_MAX;
@@ -121,7 +121,7 @@ impl ServerConfig {
 /// Client-side QUIC configuration (TLS 1.3 client config + certificate verifier + transport limits).
 pub struct ClientConfig<'a> {
     pub tls: TlsClientConfig,
-    pub verifier: Arc<dyn CertVerifier + Send + Sync, SharedAlloc<'a>>,
+    pub verifier: Arc<dyn CertVerifier + Send + Sync + 'a>,
     pub transport: TransportConfig,
 }
 
@@ -129,7 +129,7 @@ impl<'a> ClientConfig<'a> {
     #[must_use]
     pub fn new(
         tls: TlsClientConfig,
-        verifier: Arc<dyn CertVerifier + Send + Sync, SharedAlloc<'a>>,
+        verifier: Arc<dyn CertVerifier + Send + Sync + 'a>,
         transport: TransportConfig,
     ) -> Self {
         Self { tls, verifier, transport }

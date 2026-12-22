@@ -1,8 +1,8 @@
 //! Blaze's native zero-third-party-dependency, `#![no_std]`, `#![forbid(unsafe_code)]`,
 //! `#![blaze::sans_io]` RFC 9000 / 9001 / 9002 / 9221 QUIC core.
 //!
-//! Built exclusively over Blaze's in-house cryptography and collections (`blaze-tls`,
-//! `blaze-pqc`, `blaze-sha256`, `blaze-own`) with zero ambient RNG, zero ambient clock,
+//! Built over Blaze's in-house cryptography (`blaze-tls`, `blaze-pqc`, `blaze-sha256`)
+//! and standard owned collections with zero ambient RNG, zero ambient clock,
 //! zero threads, and zero sockets.
 
 #![no_std]
@@ -11,6 +11,8 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core, blaze::std_use, blaze::implicit_allocator, blaze::process_static)]
 #![forbid(unsafe_code)]
+
+extern crate alloc;
 
 pub mod config;
 pub mod conn;

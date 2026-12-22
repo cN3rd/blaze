@@ -2,7 +2,7 @@
 
 #![blaze::sans_io]
 
-use blaze_own::SharedAlloc;
+use alloc::vec::Vec;
 use blaze_tls::{AEAD_TAG_LEN, MAX_QUIC_TRANSPORT_PARAMS_LEN, QuicPacketKeys};
 
 use crate::Buffer;
@@ -343,15 +343,15 @@ pub(crate) fn write_long_packet_with_token(
     out.try_reserve(total)?;
     let start = out.len();
     let encoded = (|| {
-        out.try_push(first)?;
-        out.try_extend_from_slice(&QUIC_VERSION_1.to_be_bytes())?;
-        out.try_push(dcid.wire_len())?;
-        out.try_extend_from_slice(dcid.as_bytes())?;
-        out.try_push(scid.wire_len())?;
-        out.try_extend_from_slice(scid.as_bytes())?;
+        out.push(first);
+        out.extend_from_slice(&QUIC_VERSION_1.to_be_bytes());
+        out.push(dcid.wire_len());
+        out.extend_from_slice(dcid.as_bytes());
+        out.push(scid.wire_len());
+        out.extend_from_slice(scid.as_bytes());
         if ty == LongPacketType::Initial {
             append_varint(out, token_len)?;
-            out.try_extend_from_slice(token)?;
+            out.extend_from_slice(token);
         }
         append_varint(out, length)?;
         seal_packet(out, start, pn, payload, pad_len, keys, 0x0f)
@@ -383,8 +383,8 @@ pub fn write_short_packet(
     let start = out.len();
     let first = 0x43 | if key_phase { 0x04 } else { 0x00 };
     let encoded = (|| {
-        out.try_push(first)?;
-        out.try_extend_from_slice(dcid.as_bytes())?;
+        out.push(first);
+        out.extend_from_slice(dcid.as_bytes());
         seal_packet(out, start, pn, payload, 0, keys, 0x1f)
     })();
     if encoded.is_err() {
@@ -406,11 +406,11 @@ fn seal_packet(
     let invalid = TransportErrorCode::INTERNAL_ERROR;
     let pn_start = out.len();
     // QUIC transmits only the low four bytes but authenticates with the entire PN.
-    out.try_extend_from_slice(pn.to_be_bytes().get(4..).ok_or(invalid)?)?;
+    out.extend_from_slice(pn.to_be_bytes().get(4..).ok_or(invalid)?);
     let payload_start = out.len();
-    out.try_extend_from_slice(payload)?;
+    out.extend_from_slice(payload);
     for _ in 0..pad_len {
-        out.try_push(0)?;
+        out.push(0);
     }
     if payload_start > out.len() {
         return Err(invalid.into());
@@ -418,7 +418,7 @@ fn seal_packet(
     let (prefix, body) = out.as_mut_slice().split_at_mut(payload_start);
     let tag = keys.try_seal_in_place(pn, prefix.get(start..).ok_or(invalid)?, body)
         .map_err(TransportFailure::Seal)?;
-    out.try_extend_from_slice(&tag)?;
+    out.extend_from_slice(&tag);
 
     let out = out.as_mut_slice();
     let sample = out.get(payload_start..).and_then(|bytes| bytes.get(..16)).ok_or(invalid)?;
@@ -960,17 +960,17 @@ pub const FRAME_DATAGRAM_LEN: u64 = 0x31;
 
 /// Decoded QUIC `ACK` frame ranges (inclusive `[start, end]` pairs, descending).
 #[derive(Debug)]
-pub struct AckFrame<'a> {
+pub struct AckFrame {
     pub largest: u64,
     pub delay: u64,
-    pub ranges: Buffer<'a, (u64, u64)>,
+    pub ranges: Vec<(u64, u64)>,
 }
 
 /// Decoded QUIC frame (RFC 9000 §19 + RFC 9221).
-pub enum Frame<'a, 'alloc> {
+pub enum Frame<'a> {
     Padding,
     Ping,
-    Ack(AckFrame<'alloc>),
+    Ack(AckFrame),
     ResetStream { id: StreamId, error_code: VarInt, final_size: u64 },
     StopSending { id: StreamId, error_code: VarInt },
     Crypto { offset: u64, data: &'a [u8] },
@@ -994,7 +994,7 @@ pub enum Frame<'a, 'alloc> {
 
 // NEW_TOKEN carries a bearer credential. CRYPTO and STREAM can carry
 // tickets and application secrets, so log metadata only for opaque data.
-impl core::fmt::Debug for Frame<'_, '_> {
+impl core::fmt::Debug for Frame<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Padding => f.write_str("Padding"),
@@ -1027,7 +1027,7 @@ impl core::fmt::Debug for Frame<'_, '_> {
     }
 }
 
-impl Frame<'_, '_> {
+impl Frame<'_> {
     /// Whether this frame is ack-eliciting (RFC 9000 §13.2.1: everything except PADDING, ACK, CONNECTION_CLOSE).
     #[inline]
     #[must_use]
@@ -1055,21 +1055,19 @@ fn frame_data_len(offset: u64, data: &[u8]) -> Result<u64, TransportFailure> {
 /// Decode one QUIC frame from `bytes`, returning `(frame, bytes_consumed)`.
 /// This interface reports the wire code. Use [`decode_frame_detailed`] to
 /// retain allocation and length conversion errors.
-pub fn decode_frame<'a, 'alloc>(
+pub fn decode_frame<'a>(
     bytes: &'a [u8],
-    alloc: SharedAlloc<'alloc>,
-) -> Result<(Frame<'a, 'alloc>, usize), TransportErrorCode> {
-    match decode_frame_detailed(bytes, alloc) {
+) -> Result<(Frame<'a>, usize), TransportErrorCode> {
+    match decode_frame_detailed(bytes) {
         Ok(decoded) => Ok(decoded),
         Err(failure) => Err(failure.code()),
     }
 }
 
 /// Decode one frame, preserving the cause of local failures alongside protocol errors.
-pub fn decode_frame_detailed<'a, 'alloc>(
+pub fn decode_frame_detailed<'a>(
     bytes: &'a [u8],
-    alloc: SharedAlloc<'alloc>,
-) -> Result<(Frame<'a, 'alloc>, usize), TransportFailure> {
+) -> Result<(Frame<'a>, usize), TransportFailure> {
     let mut pos = 0usize;
     if bytes.len() > MAX_UDP_PAYLOAD {
         return Err(TransportErrorCode::FRAME_ENCODING_ERROR.into());
@@ -1126,9 +1124,11 @@ pub fn decode_frame_detailed<'a, 'alloc>(
             }
             let count = needed / 2;
             let capacity = count.checked_add(1).ok_or(TransportErrorCode::FRAME_ENCODING_ERROR)?;
-            let mut ranges = Buffer::new(alloc);
-            ranges.try_reserve(capacity)?;
-            ranges.try_push((smallest, largest))?;
+            let mut ranges = Vec::new();
+            ranges.try_reserve(capacity).map_err(|_| crate::types::ReserveError {
+                bytes: capacity.saturating_mul(core::mem::size_of::<(u64, u64)>()),
+            })?;
+            ranges.push((smallest, largest));
             for _ in 0..range_count {
                 let gap = take_vi(&mut pos)?.into_inner();
                 let ack_len = take_vi(&mut pos)?.into_inner();
@@ -1137,7 +1137,7 @@ pub fn decode_frame_detailed<'a, 'alloc>(
                     smallest.checked_sub(gap_plus).ok_or(TransportErrorCode::FRAME_ENCODING_ERROR)?;
                 let range_start =
                     range_end.checked_sub(ack_len).ok_or(TransportErrorCode::FRAME_ENCODING_ERROR)?;
-                ranges.try_push((range_start, range_end))?;
+                ranges.push((range_start, range_end));
                 smallest = range_start;
             }
             if ty == FRAME_ACK_ECN {
@@ -1363,7 +1363,7 @@ impl Buffer<'_, u8> {
 fn append_varint(out: &mut Buffer<'_, u8>, vi: VarInt) -> Result<(), TransportFailure> {
     let mut buf = [0u8; 8];
     let n = vi.encode(&mut buf).ok_or(TransportErrorCode::INTERNAL_ERROR)?;
-    out.try_extend_from_slice(buf.get(..n).ok_or(TransportErrorCode::INTERNAL_ERROR)?)?;
+    out.extend_from_slice(buf.get(..n).ok_or(TransportErrorCode::INTERNAL_ERROR)?);
     Ok(())
 }
 
@@ -1372,7 +1372,7 @@ pub fn put_varint(out: &mut Buffer<'_, u8>, v: u64) -> Result<(), TransportFailu
     append_frame(out, &[v], &[])
 }
 
-// Roll back a partial frame if an integer is out of range or storage is unavailable.
+// Roll back a partial frame if an integer is out of range.
 fn append_frame(out: &mut Buffer<'_, u8>, fields: &[u64], data: &[u8]) -> Result<(), TransportFailure> {
     let invalid = TransportErrorCode::FRAME_ENCODING_ERROR;
     // Reject invalid fields and oversized frames before allocating any output.
@@ -1398,9 +1398,6 @@ fn append_frame(out: &mut Buffer<'_, u8>, fields: &[u64], data: &[u8]) -> Result
             return Err(error);
         }
     }
-    if let Err(error) = out.try_extend_from_slice(data) {
-        out.truncate(start);
-        return Err(error.into());
-    }
+    out.extend_from_slice(data);
     Ok(())
 }

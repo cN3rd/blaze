@@ -6,26 +6,23 @@ use core::fmt;
 use core::net::SocketAddr;
 use core::num::TryFromIntError;
 use core::time::Duration;
+use core::marker::PhantomData;
 
-use blaze_own::{AllocFailure, DropWith, LinearGuard, Refused, SharedAlloc, cap, replace_linear};
+use alloc::boxed::Box;
+use alloc::vec::Vec;
 use blaze_tls::QuicTicketData;
 
 use crate::varint::VarInt;
 
-/// Keep the shared grant with each independently owned QUIC buffer. Borrow its
-/// local capability only for growth and teardown so packets can cross threads.
+/// Independently owned QUIC buffer; debug output does not expose packet contents.
 pub struct Buffer<'a, T> {
-    values: cap::Vec<T>,
-    alloc: SharedAlloc<'a>,
+    values: Vec<T>,
+    marker: PhantomData<&'a ()>,
 }
 
 impl<'a, T> Buffer<'a, T> {
-    pub fn new(alloc: SharedAlloc<'a>) -> Self {
-        Self { values: cap::Vec::new(), alloc }
-    }
-
-    pub(crate) fn grant(&self) -> blaze_own::Alloc<'a> {
-        self.alloc.local()
+    pub fn new() -> Self {
+        Self { values: Vec::new(), marker: PhantomData }
     }
 
     pub fn as_slice(&self) -> &[T] {
@@ -53,33 +50,50 @@ impl<'a, T> Buffer<'a, T> {
     }
 
     pub(crate) fn remove_shift(&mut self, index: usize) -> T {
-        self.values.remove_shift(index)
+        self.values.remove(index)
     }
 
-    pub(crate) fn try_insert_shift(&mut self, index: usize, value: T) -> Result<(), Refused<T>> {
-        { let alloc = self.alloc.local(); self.values.try_insert_shift(index, value, alloc) }
+    pub(crate) fn insert_shift(&mut self, index: usize, value: T) {
+        self.values.insert(index, value);
     }
 
-    pub(crate) fn try_push(&mut self, value: T) -> Result<(), Refused<T>> {
-        { let alloc = self.alloc.local(); self.values.try_push(value, alloc) }
+    pub(crate) fn push(&mut self, value: T) {
+        self.values.push(value);
     }
 
-    pub fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        { let alloc = self.alloc.local(); self.values.try_reserve(additional, alloc) }
+    pub fn try_reserve(&mut self, additional: usize) -> Result<(), ReserveError> {
+        self.values.try_reserve(additional).map_err(|_| ReserveError {
+            bytes: additional.saturating_mul(core::mem::size_of::<T>()),
+        })
+    }
+
+    pub(crate) fn reserve(&mut self, additional: usize) {
+        self.values.reserve(additional);
     }
 }
 
 impl<T: Clone> Buffer<'_, T> {
-    pub fn try_extend_from_slice(&mut self, data: &[T]) -> Result<(), AllocFailure> {
-        { let alloc = self.alloc.local(); self.values.try_extend_from_slice(data, alloc) }
+    pub fn extend_from_slice(&mut self, data: &[T]) {
+        self.values.extend_from_slice(data);
     }
 }
 
-impl<T> Drop for Buffer<'_, T> {
-    fn drop(&mut self) {
-        replace_linear(&mut self.values, cap::Vec::new()).drop_with(self.alloc.local());
+impl<T> Default for Buffer<'_, T> {
+    fn default() -> Self { Self::new() }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ReserveError {
+    pub bytes: usize,
+}
+
+impl fmt::Display for ReserveError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "could not reserve {} wire bytes", self.bytes)
     }
 }
+
+impl core::error::Error for ReserveError {}
 
 impl<T: fmt::Debug> fmt::Debug for Buffer<'_, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -281,7 +295,7 @@ pub struct TransportErrorCode(pub u64);
 #[derive(Debug, PartialEq, Eq)]
 pub enum TransportFailure {
     Code(TransportErrorCode),
-    Allocation(AllocFailure),
+    Reserve(ReserveError),
     Seal(blaze_tls::RecordError),
     /// A frame length or offset exceeds the representable range.
     FrameLength(TryFromIntError),
@@ -296,7 +310,7 @@ impl TransportFailure {
         match self {
             Self::Code(code) => *code,
             Self::FrameLength(_) => TransportErrorCode::FRAME_ENCODING_ERROR,
-            Self::Allocation(_) | Self::Integer(_) | Self::Seal(_) => TransportErrorCode::INTERNAL_ERROR,
+            Self::Reserve(_) | Self::Integer(_) | Self::Seal(_) => TransportErrorCode::INTERNAL_ERROR,
         }
     }
 }
@@ -305,12 +319,8 @@ impl From<TransportErrorCode> for TransportFailure {
     fn from(code: TransportErrorCode) -> Self { Self::Code(code) }
 }
 
-impl From<AllocFailure> for TransportFailure {
-    fn from(error: AllocFailure) -> Self { Self::Allocation(error) }
-}
-
-impl<T> From<Refused<T>> for TransportFailure {
-    fn from(error: Refused<T>) -> Self { Self::Allocation(error.why) }
+impl From<ReserveError> for TransportFailure {
+    fn from(error: ReserveError) -> Self { Self::Reserve(error) }
 }
 
 impl From<TryFromIntError> for TransportFailure {
@@ -365,7 +375,33 @@ pub struct CloseReason {
 
 impl CloseReason {
     pub(crate) fn from_display(error: &dyn fmt::Display) -> Self {
-        Self::from_bytes(blaze_own::TextHead::<MAX_CLOSE_REASON_LEN>::shown(error).kept().as_bytes())
+        struct Sink {
+            reason: CloseReason,
+            cut: bool,
+        }
+        impl fmt::Write for Sink {
+            fn write_str(&mut self, text: &str) -> fmt::Result {
+                if self.cut {
+                    return Ok(());
+                }
+                let remaining = MAX_CLOSE_REASON_LEN.saturating_sub(self.reason.len);
+                let mut n = text.len().min(remaining);
+                while !text.is_char_boundary(n) {
+                    n -= 1;
+                }
+                let end = self.reason.len + n;
+                let dst = self.reason.bytes.get_mut(self.reason.len..end).ok_or(fmt::Error)?;
+                dst.copy_from_slice(text.as_bytes().get(..n).ok_or(fmt::Error)?);
+                self.reason.len = end;
+                self.cut = n < text.len();
+                Ok(())
+            }
+        }
+        let mut sink = Sink { reason: Self::empty(), cut: false };
+        if fmt::write(&mut sink, format_args!("{error}")).is_err() {
+            sink.cut = true;
+        }
+        sink.reason
     }
 
     #[must_use]
@@ -493,7 +529,7 @@ pub enum SendDatagramError {
     UnsupportedByPeer,
     TooLarge,
     Disabled,
-    Allocation(AllocFailure),
+    Reserve(ReserveError),
 }
 
 impl fmt::Display for SendDatagramError {
@@ -502,7 +538,7 @@ impl fmt::Display for SendDatagramError {
             Self::UnsupportedByPeer => f.write_str("peer does not support QUIC datagrams"),
             Self::TooLarge => f.write_str("datagram exceeds maximum frame size"),
             Self::Disabled => f.write_str("datagrams are disabled locally"),
-            Self::Allocation(e) => fmt::Display::fmt(e, f),
+            Self::Reserve(e) => fmt::Display::fmt(e, f),
         }
     }
 }
@@ -516,7 +552,7 @@ pub enum ConnectError {
     Tls(blaze_tls::TlsError),
     TooManyConnections,
     CachedParameters(TransportErrorCode),
-    Allocation(AllocFailure),
+    Reserve(ReserveError),
 }
 
 impl From<blaze_tls::TlsError> for ConnectError {
@@ -536,7 +572,7 @@ impl fmt::Display for ConnectError {
             Self::Tls(e) => fmt::Display::fmt(e, f),
             Self::TooManyConnections => f.write_str("endpoint connection limit reached"),
             Self::CachedParameters(code) => write!(f, "invalid cached QUIC parameters ({code})"),
-            Self::Allocation(e) => fmt::Display::fmt(e, f),
+            Self::Reserve(e) => fmt::Display::fmt(e, f),
         }
     }
 }
@@ -568,28 +604,22 @@ pub enum StreamEvent {
     Available { dir: Dir },
 }
 
-// TLS state can leave its constructor through a failed connection open, or
-// leave the connection entirely as a cached ticket. Keep its grant until drop.
 pub(crate) struct TlsBox<'a, T> {
-    storage: LinearGuard<(cap::Box<T>, SharedAlloc<'a>), for<'b> fn((cap::Box<T>, SharedAlloc<'b>))>,
+    storage: Box<T>,
+    marker: PhantomData<&'a ()>,
 }
 
 impl<'a, T> TlsBox<'a, T> {
-    pub(crate) fn try_new(value: T, alloc: SharedAlloc<'a>) -> Result<Self, AllocFailure> {
-        fn release<T>(#[blaze::consumes] (value, alloc): (cap::Box<T>, SharedAlloc<'_>)) {
-            value.drop_with(alloc.local());
-        }
-        let release: for<'b> fn((cap::Box<T>, SharedAlloc<'b>)) = release::<T>;
-        let value = { let alloc = alloc.local(); cap::Box::try_new(value, alloc) }.map_err(|e| e.why)?;
-        Ok(Self { storage: LinearGuard::new((value, alloc), release) })
+    pub(crate) fn new(value: T) -> Self {
+        Self { storage: Box::new(value), marker: PhantomData }
     }
 
     pub(crate) fn get(&self) -> &T {
-        &self.storage.0
+        &self.storage
     }
 
     pub(crate) fn get_mut(&mut self) -> &mut T {
-        &mut self.storage.0
+        &mut self.storage
     }
 }
 
@@ -597,8 +627,8 @@ impl<'a, T> TlsBox<'a, T> {
 pub struct SessionTicket<'a>(TlsBox<'a, QuicTicketData>);
 
 impl<'a> SessionTicket<'a> {
-    pub fn try_new(value: QuicTicketData, alloc: SharedAlloc<'a>) -> Result<Self, AllocFailure> {
-        TlsBox::try_new(value, alloc).map(Self)
+    pub fn new(value: QuicTicketData) -> Self {
+        Self(TlsBox::new(value))
     }
 
     pub fn data(&self) -> &QuicTicketData {

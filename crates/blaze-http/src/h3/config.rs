@@ -17,7 +17,7 @@
 use core::{fmt, time::Duration};
 use std::sync::{Arc as StdArc, OnceLock};
 
-use blaze_own::{Arc, FixedVec, SharedAlloc, String, Vec};
+use blaze_own::{FixedVec, SharedAlloc, String, Vec};
 use blaze_quic::{SessionTicket, TransportConfig};
 use blaze_tls::{
     CertVerifier, MAX_SERIALIZED_TICKET_LEN, OwnedPublicKey, QuicTicketData, ServerName,
@@ -278,8 +278,7 @@ impl<'a> Tickets<'a> {
         // Legacy tickets have no context. Treat them and tickets for a
         // different server or policy as expired, even for a 0-RTT request.
         if context == self.context(ticket.server_name.as_str()).as_slice() {
-            let boxed = SessionTicket::try_new(value, alloc).map_err(|why|
-                config_error(alloc, format_args!("cannot allocate HTTP/3 ticket: {why:?}")))?;
+            let boxed = SessionTicket::new(value);
             self.keep(ticket.server_name.as_str(), boxed, alloc)?;
         }
         Ok(())
@@ -301,20 +300,18 @@ impl<'a> Tickets<'a> {
 pub(crate) struct Client<'a> {
     pub(crate) quic: blaze_quic::ClientConfig<'a>,
     pub(crate) tickets: Tickets<'a>,
-    pinned: Option<PinCheck<'a>>,
+    pinned: Option<PinCheck>,
 }
 
-pub(super) type PinCheck<'a> = Arc<PinnedVerifier, SharedAlloc<'a>>;
+pub(super) type PinCheck = StdArc<PinnedVerifier>;
 
 impl<'a> Client<'a> {
     /// TLS can only return X509Error. Give each pinned connection its own
     /// verifier so concurrent handshakes never share a refusal.
-    pub(super) fn connection(&self) -> Result<(blaze_quic::ClientConfig<'a>, Option<PinCheck<'a>>), Error<'a>> {
+    pub(super) fn connection(&self) -> Result<(blaze_quic::ClientConfig<'a>, Option<PinCheck>), Error<'a>> {
         let mut config = self.quic.clone();
         let pinned = if let Some(template) = &self.pinned {
-            let alloc = *Arc::allocator(template);
-            let check = Arc::try_new_in(PinnedVerifier::new(&template.pins), alloc).map_err(|err|
-                config_error(alloc, format_args!("cannot allocate connection verifier: {:?}", err.why)))?;
+            let check = StdArc::new(PinnedVerifier::new(&template.pins));
             config.verifier = check.clone();
             Some(check)
         } else {
@@ -379,16 +376,14 @@ pub(crate) fn client<'a>(
         return Err(config_error(alloc, format_args!("client TLS refused the h3 ALPN")));
     }
     let mut pinned = None;
-    let verifier: Arc<dyn CertVerifier + Send + Sync, SharedAlloc<'a>> = match &config.trust {
+    let verifier: StdArc<dyn CertVerifier + Send + Sync> = match &config.trust {
         Trust::Pinned(pins) => {
-            let template = Arc::try_new_in(PinnedVerifier::new(pins), alloc).map_err(|err|
-                config_error(alloc, format_args!("cannot allocate pin verifier: {:?}", err.why)))?;
+            let template = StdArc::new(PinnedVerifier::new(pins));
             pinned = Some(template.clone());
             template
         }
         Trust::Roots(roots) => {
-            let verifier = Arc::try_new_in(RootsVerifier { roots: StdArc::clone(roots) }, alloc)
-                .map_err(|err| config_error(alloc, format_args!("cannot allocate root verifier: {:?}", err.why)))?;
+            let verifier = StdArc::new(RootsVerifier { roots: StdArc::clone(roots) });
             verifier
         }
     };

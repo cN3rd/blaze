@@ -5,7 +5,8 @@
 use core::net::SocketAddr;
 use core::time::Duration;
 
-use blaze_own::{BTreeMap, BTreeSet, SharedAlloc};
+use alloc::collections::{BTreeMap, BTreeSet};
+use core::marker::PhantomData;
 use blaze_tls::{HandshakeError, QuicTicketData, TlsError, derive_initial_keys};
 
 use crate::Buffer;
@@ -31,11 +32,11 @@ pub struct Endpoint<'a> {
     server_config: Option<ServerConfig>,
     cids: CidSequence,
     next_handle: usize,
-    cid_map: BTreeMap<ConnectionId, ConnectionHandle, SharedAlloc<'a>>,
-    handle_cids: BTreeMap<usize, HandleRoutes, SharedAlloc<'a>>,
-    reset_routes: BTreeMap<(SocketAddr, [u8; 32]), ConnectionHandle, SharedAlloc<'a>>,
-    seen_ticket_nonces: BTreeSet<[u8; 8], SharedAlloc<'a>>,
-    alloc: SharedAlloc<'a>,
+    cid_map: BTreeMap<ConnectionId, ConnectionHandle>,
+    handle_cids: BTreeMap<usize, HandleRoutes>,
+    reset_routes: BTreeMap<(SocketAddr, [u8; 32]), ConnectionHandle>,
+    seen_ticket_nonces: BTreeSet<[u8; 8]>,
+    marker: PhantomData<&'a ()>,
 }
 
 struct HandleRoutes {
@@ -76,18 +77,17 @@ impl<'a> Endpoint<'a> {
         config: EndpointConfig,
         server_config: Option<ServerConfig>,
         cid_seed: [u8; 32],
-        alloc: SharedAlloc<'a>,
     ) -> Self {
         Self {
             config,
             server_config,
             cids: CidSequence { seed: cid_seed, seq: 0 },
             next_handle: 0,
-            cid_map: BTreeMap::new_in(alloc),
-            handle_cids: BTreeMap::new_in(alloc),
-            reset_routes: BTreeMap::new_in(alloc),
-            seen_ticket_nonces: BTreeSet::new_in(alloc),
-            alloc,
+            cid_map: BTreeMap::new(),
+            handle_cids: BTreeMap::new(),
+            reset_routes: BTreeMap::new(),
+            seen_ticket_nonces: BTreeSet::new(),
+            marker: PhantomData,
         }
     }
 
@@ -96,7 +96,7 @@ impl<'a> Endpoint<'a> {
         self.server_config = server_config;
     }
 
-    fn alloc_handle(
+    fn register_handle(
         &mut self,
         remote: SocketAddr,
         local_cid: ConnectionId,
@@ -110,23 +110,12 @@ impl<'a> Endpoint<'a> {
         }
         let handle = ConnectionHandle(self.next_handle);
         let next = self.next_handle.checked_add(1)?;
-        if self.cid_map.try_insert(local_cid, handle).is_err() {
-            return None;
-        }
+        self.cid_map.insert(local_cid, handle);
         if let Some(orig) = orig_dcid {
-            if self.cid_map.try_insert(orig, handle).is_err() {
-                self.cid_map.remove(&local_cid);
-                return None;
-            }
+            self.cid_map.insert(orig, handle);
         }
         let routes = HandleRoutes { local: local_cid, original: orig_dcid, remote, reset_key: None };
-        if self.handle_cids.try_insert(handle.0, routes).is_err() {
-            self.cid_map.remove(&local_cid);
-            if let Some(orig) = orig_dcid {
-                self.cid_map.remove(&orig);
-            }
-            return None;
-        }
+        self.handle_cids.insert(handle.0, routes);
         self.next_handle = next;
         Some(handle)
     }
@@ -136,7 +125,7 @@ impl<'a> Endpoint<'a> {
             // Replay filter full: fail closed (reject 0-RTT rather than evicting active nonces).
             return false;
         }
-        matches!(self.seen_ticket_nonces.try_insert(nonce), Ok(true))
+        self.seen_ticket_nonces.insert(nonce)
     }
 
     /// Initiate a new outbound client QUIC connection to `remote`.
@@ -171,9 +160,8 @@ impl<'a> Endpoint<'a> {
             },
             server_name,
             ticket,
-            self.alloc,
         )?;
-        let handle = self.alloc_handle(remote, local_cid, None).ok_or(ConnectError::TooManyConnections)?;
+        let handle = self.register_handle(remote, local_cid, None).ok_or(ConnectError::TooManyConnections)?;
         Ok((handle, conn))
     }
 
@@ -194,11 +182,12 @@ impl<'a> Endpoint<'a> {
             Err(()) => None,
         };
         let copy_datagram = || {
-            let mut bytes = Buffer::new(self.alloc);
-            match bytes.try_extend_from_slice(datagram) {
-                Ok(()) => Some(bytes),
-                Err(_) => None,
+            let mut bytes = Buffer::new();
+            if bytes.try_reserve(datagram.len()).is_err() {
+                return None;
             }
+            bytes.extend_from_slice(datagram);
+            Some(bytes)
         };
         // A reset can be too short for header protection and has a random prefix.
         // Prefer normal CID routing. Connection verifies the full token after
@@ -295,7 +284,6 @@ impl<'a> Endpoint<'a> {
                 now_unix_secs,
             },
             server_cfg,
-            self.alloc,
         );
         let mut conn = match conn_res {
             Ok(c) => c,
@@ -342,7 +330,7 @@ impl<'a> Endpoint<'a> {
             }
         }
 
-        let handle = self.alloc_handle(incoming.remote, local_cid, Some(incoming.dcid)).ok_or_else(|| {
+        let handle = self.register_handle(incoming.remote, local_cid, Some(incoming.dcid)).ok_or_else(|| {
             // No connection or early data escaped this failed admission.
             if let Some(nonce) = consumed_nonce {
                 self.seen_ticket_nonces.remove(&nonce);
@@ -370,7 +358,7 @@ impl<'a> Endpoint<'a> {
         };
         let start = response_out.len();
         let keys = derive_initial_keys(incoming.dcid.as_bytes(), false);
-        let mut payload = Buffer::new(self.alloc);
+        let mut payload = Buffer::new();
         if payload.put_connection_close_transport(
             TransportErrorCode::CONNECTION_REFUSED,
             b"connection refused",
@@ -421,11 +409,10 @@ impl<'a> Endpoint<'a> {
                 let routes = self.handle_cids.get_mut(&handle.0)?;
                 let key = token.route_key();
                 let route = (routes.remote, key);
-                if routes.reset_key.is_some() || self.reset_routes.contains_key(&route)
-                    || self.reset_routes.try_insert(route, handle).is_err()
-                {
+                if routes.reset_key.is_some() || self.reset_routes.contains_key(&route) {
                     return Some(ConnectionEvent::ResetRouteFailed);
                 }
+                self.reset_routes.insert(route, handle);
                 routes.reset_key = Some(key);
                 None
             }
@@ -440,8 +427,7 @@ impl<'a> Endpoint<'a> {
 
 #[test]
 fn initial_refusal_spends_amplification_budget_once() {
-    let alloc = blaze_own::testing::heap().shared();
-    let mut endpoint = Endpoint::new(EndpointConfig::default(), None, [7; 32], alloc);
+    let mut endpoint = Endpoint::new(EndpointConfig::default(), None, [7; 32]);
     let remote = SocketAddr::from(([127, 0, 0, 1], 4433));
     // A syntactically valid Initial envelope suffices to exercise refusal
     // before authentication. Its 18-byte header leaves 1182 packet bytes.
@@ -453,7 +439,7 @@ fn initial_refusal_spends_amplification_budget_once() {
         panic!("expected an unrouted Initial");
     };
     assert_eq!(incoming.refusal_budget.get(), Some(3600));
-    let mut output = Buffer::new(alloc);
+    let mut output = Buffer::new();
     let tx = endpoint.refuse(&incoming, &mut output);
     assert!((1..=3600).contains(&tx.size));
     assert_eq!(output.len(), tx.size);

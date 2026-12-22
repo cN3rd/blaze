@@ -314,7 +314,7 @@ struct Conn<'a> {
     /// The endpoint's allocator: the connection's tables, buffers and errors are in it.
     alloc: SharedAlloc<'a>,
     quic: blaze_quic::Connection<'a>,
-    pin_check: Option<config::PinCheck<'a>>,
+    pin_check: Option<config::PinCheck>,
     handle: ConnectionHandle,
     peer: SocketAddr,
     server_name: cap::String,
@@ -550,7 +550,7 @@ impl<'a> Endpoint<'a> {
         let cid_seed = crate::roots::os_random::<32>().map_err(|why| {
             error(alloc, None, Step::Config, format_args!("OS random for QUIC endpoint failed: {why}"))
         })?;
-        let quic = blaze_quic::Endpoint::new(EndpointConfig::default(), server, cid_seed, alloc);
+        let quic = blaze_quic::Endpoint::new(EndpointConfig::default(), server, cid_seed);
         Ok(Endpoint {
             quic,
             serving,
@@ -655,7 +655,7 @@ impl<'a> Endpoint<'a> {
         {
             return;
         }
-        let mut buf = blaze_quic::Buffer::new(self.alloc);
+        let mut buf = blaze_quic::Buffer::new();
         match self.quic.handle(self.now, from, bytes) {
             Some(DatagramEvent::ConnectionEvent(handle, event)) => {
                 let Some(&id) = self.handles.get(&handle.0) else { return };
@@ -761,7 +761,7 @@ impl<'a> Endpoint<'a> {
         #[blaze::consumes] server_name: cap::String,
         side: Side,
         connect: Option<Connect<'a>>,
-        pin_check: Option<config::PinCheck<'a>>,
+        pin_check: Option<config::PinCheck>,
     ) -> Result<ConnId, Error<'a>> {
         let id = ConnId(self.next_conn);
         // All admissions checked can_connect before creating the QUIC handle.
@@ -842,7 +842,7 @@ impl<'a> Endpoint<'a> {
             // it before sleeping, even when no datagram could be produced.
             let was_closed = conn.quic.is_closed();
             while self.transmits.len() < MOST_TRANSMITS {
-                let mut buf = blaze_quic::Buffer::new(self.alloc);
+                let mut buf = blaze_quic::Buffer::new();
                 let Some(transmit) = conn.quic.poll_transmit(self.now, 1, &mut buf) else { break };
                 let Some(packet) = buf.as_slice().get(..transmit.size) else {
                     conn.fail(code::H3_DATAGRAM_ERROR, Step::Datagram,
