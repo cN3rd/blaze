@@ -2188,11 +2188,10 @@ fn pack_tier_ext_tsp(
         }
     }
     LinearGuard::dismiss(slot).free(alloc);
-    let packed = LinearGuard::new(crate::exttsp::order_functions_with_cap(&sizes, &hotness, &edges, page, alloc), move |v| v.drop_with(alloc));
+    let packed = crate::exttsp::order_functions_with_cap(&sizes, &hotness, &edges, page);
     for &index in packed.iter() {
         order.push(*layout_row(tier, to_idx(index), "tier member")?, alloc);
     }
-    LinearGuard::dismiss(packed).free(alloc);
     LinearGuard::dismiss(edges).free(alloc);
     LinearGuard::dismiss(hotness).free(alloc);
     LinearGuard::dismiss(sizes).free(alloc);
