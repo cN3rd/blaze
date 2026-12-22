@@ -4,7 +4,7 @@ use super::{Roots, pem};
 
 /// `der` as a PEM certificate block, its base64 cut at 64 columns.
 fn block(der: &[u8]) -> String {
-    let text = blaze_base64::STANDARD.encode_in(der, Global);
+    let text = blaze_base64::STANDARD.encode(der);
     let mut out = String::from("-----BEGIN CERTIFICATE-----\n");
     for line in text.as_bytes().chunks(64) {
         out.push_str(crate::ok(core::str::from_utf8(line)));

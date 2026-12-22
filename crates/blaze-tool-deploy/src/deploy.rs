@@ -935,7 +935,7 @@ pub(crate) fn encode_upload_request_in<'a>(
     for file in blobs {
         let hex_arr = file.digest.to_hex_array();
         let hex_str = digest_text(&hex_arr, DeployEndpoint::Upload, alloc)?;
-        let encoded = bstd::base64::STANDARD.encode_in(file.bytes.as_slice(), alloc);
+        let encoded = bstd::base64::STANDARD.encode(file.bytes.as_slice());
         w.event(&Event::StartMap).map_err(map_err)?;
         w.event(&Event::Key(JsonStr::plain("blake3"))).map_err(map_err)?;
         w.event(&Event::Text(JsonStr::plain(hex_str))).map_err(map_err)?;
@@ -3493,7 +3493,7 @@ mod tests {
                         panic!("invalid blob digest");
                     };
                     let Ok(decoded) = bstd::base64::STANDARD
-                        .decode_in(b64.as_str().as_bytes(), alloc) else {
+                        .decode(b64.as_str().as_bytes()) else {
                         panic!("valid base64 blob");
                     };
                     assert_eq!(blaze_blake3::hash(decoded.as_slice()), expected, "uploaded blob digest mismatch");

@@ -130,7 +130,7 @@ impl Credentials<'_> {
         // Reserve the exact encoded size before the infallible encoder runs.
         let mut value = String::try_with_capacity_in(total, alloc).map_err(TunnelWhy::Alloc)?;
         value.try_push_str("Basic ").map_err(TunnelWhy::Alloc)?;
-        blaze_base64::STANDARD.encode_append(pair.as_slice(), &mut value);
+        value.try_push_str(&blaze_base64::STANDARD.encode(pair.as_slice())).map_err(TunnelWhy::Alloc)?;
         Ok(value)
     }
 }

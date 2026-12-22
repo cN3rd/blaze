@@ -397,8 +397,8 @@ mod tests {
         assert_eq!(inflated.as_slice(), payload);
 
         // 5. `bstd::base64`: canonical RFC 4648 encode + decode
-        let encoded = into_std_string(base64::STANDARD.encode_in(payload, STD_HEAP));
-        let decoded = base64::STANDARD.decode_in(encoded.as_bytes(), STD_HEAP).expect("bstd::base64 decode");
+        let encoded = base64::STANDARD.encode(payload);
+        let decoded = base64::STANDARD.decode(encoded.as_bytes()).expect("bstd::base64 decode");
         assert_eq!(decoded.as_slice(), payload);
 
         // 6. `bstd::digest`: BLAKE3 + SHA-256 + HMAC-SHA256 + constant-time verify

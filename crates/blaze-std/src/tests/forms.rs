@@ -398,7 +398,7 @@ fn batteries_are_exposed_and_work_in_a_frame() {
     assert_eq!(tbl.row_count(), 2);
 
     // Facade re-exports: base64, json, cbor, toml, semver, compress, search, bitflags, tar
-    let b64 = crate::base64::STANDARD.encode_in(b"blaze", alloc);
+    let b64 = crate::base64::STANDARD.encode(b"blaze");
     assert_eq!(b64.as_str(), "YmxhemU=");
 
     let val = crate::json::read_in(b"{\"ok\":true}", crate::json::Limits::SHIPPED, alloc).expect("json");

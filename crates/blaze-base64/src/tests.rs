@@ -3,7 +3,8 @@
 
 use core::fmt::{self, Write as _};
 
-use blaze_own::{Alloc, String, Vec};
+use alloc::string::String;
+use alloc::vec::Vec;
 use blaze_sim::{Broken, Config, Expect, NoPlant, Plant, Planted, Tape, check, controls};
 
 use crate::{
@@ -11,20 +12,15 @@ use crate::{
     STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD,
 };
 
-/// The test's allocator (D102): the process heap's handle, never `Global`.
-fn heap() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
-
-type Text = String<Alloc<'static>>;
-type Bytes = Vec<u8, Alloc<'static>>;
+type Text = String;
+type Bytes = Vec<u8>;
 
 fn enc(engine: Engine, input: &[u8]) -> Text {
-    engine.encode_in(input, heap())
+    engine.encode(input)
 }
 
 fn dec(engine: Engine, input: &str) -> Result<Bytes, DecodeError> {
-    engine.decode_in(input.as_bytes(), heap())
+    engine.decode(input.as_bytes())
 }
 
 #[test]
@@ -137,15 +133,6 @@ fn strict_engines_reject_malformed_tails_after_a_complete_quantum() {
 }
 
 #[test]
-fn malformed_input_allocates_nothing() {
-    let alloc = blaze_own::testing::Counting::new(heap());
-    for text in [b"Zm9vZm!v", b"Zm9vZ=9v", b"Zm9vZh==", b"Zm9vZm9="] {
-        assert!(STANDARD.decode_in(text, &alloc).is_err());
-    }
-    assert_eq!(alloc.allocations(), 0);
-}
-
-#[test]
 fn every_refusal_names_its_offset() {
     // A padded engine needs a multiple of four; an unpadded one never one past a multiple.
     assert_eq!(dec(STANDARD, "Zg"), Err(DecodeError::Length { len: 2 }));
@@ -174,7 +161,7 @@ fn every_refusal_names_its_offset() {
     );
     assert_eq!(STANDARD.encode_into(b"foo", &mut small), Err(OutputTooSmall { need: 4, have: 2 }));
     // Every refusal's text names the offset.
-    let mut text = String::new_in(heap());
+    let mut text = String::new();
     write!(text, "{}", DecodeError::NotASymbol { at: 7, byte: b'!' }).unwrap();
     assert!(text.as_str().contains("offset 7") && text.as_str().contains("0x21"), "{text}");
 }
@@ -189,7 +176,7 @@ fn encode_append_pads_only_the_last_piece() {
     assert_eq!(STANDARD.padding(), Padding::Padded);
     // The bytes form appends the same symbols after what the vector held.
     for engine in ENGINES {
-        let mut bytes = blaze_own::Vec::new_in(heap());
+        let mut bytes = Vec::new();
         bytes.extend_from_slice(b"Basic ");
         engine.encode_append_bytes(&input, &mut bytes);
         assert_eq!(&bytes.as_slice()[..6], b"Basic ");
@@ -264,25 +251,25 @@ fn round_trip(tape: &Tape, plant: impl Planted<Base64Plant>) -> Result<(), Broke
     let n = engine
         .encode_into_planted(&bytes, &mut room, plant)
         .map_err(|small| {
-            let mut message = String::new_in(heap());
+            let mut message = String::new();
             write!(message, "the room for {} bytes is too small: {small}", bytes.len()).unwrap();
             Broken::Harness(message.as_str().into())
         })?;
     let text = &room[..n];
     if Some(n) != engine.encoded_len(bytes.len()) {
         let said = engine.encoded_len(bytes.len());
-        return Err(Broken::Oracle(TripBroken::Length { text: Vec::from_slice_in(text, heap()), said }));
+        return Err(Broken::Oracle(TripBroken::Length { text: text.to_vec(), said }));
     }
-    match engine.decode_in(text, heap()) {
+    match engine.decode(text) {
         Ok(back) if back.as_slice() == bytes.as_slice() => Ok(()),
         Ok(back) => Err(Broken::Oracle(TripBroken::Differs {
-            bytes: Vec::from_slice_in(bytes.as_slice(), heap()),
-            text: Vec::from_slice_in(text, heap()),
+            bytes: bytes.as_slice().to_vec(),
+            text: text.to_vec(),
             back,
         })),
         Err(error) => Err(Broken::Oracle(TripBroken::Refused {
-            bytes: Vec::from_slice_in(bytes.as_slice(), heap()),
-            text: Vec::from_slice_in(text, heap()),
+            bytes: bytes.as_slice().to_vec(),
+            text: text.to_vec(),
             error,
         })),
     }
@@ -305,14 +292,14 @@ fn a_text_that_decodes_is_the_canonical_one() {
     check(Config::cases(500), |tape| -> Result<(), Broken<TripBroken>> {
         let engine = *tape.one_of(&ENGINES, "engine");
         let text = tape.text_from("AQgw+/-_=", 0..=12, "text");
-        match engine.decode_in(text.as_bytes(), heap()) {
+        match engine.decode(text.as_bytes()) {
             Err(_) => Ok(()),
             Ok(bytes) => {
-                let again = engine.encode_in(bytes.as_slice(), heap());
+                let again = engine.encode(bytes.as_slice());
                 match again.as_str() == text.as_str() {
                     true => Ok(()),
                     false => Err(Broken::Oracle(TripBroken::NotCanonical {
-                        text: String::from_str_in(text.as_str(), heap()),
+                        text: String::from(text.as_str()),
                         again,
                     })),
                 }
@@ -326,7 +313,7 @@ fn a_text_that_decodes_is_the_canonical_one() {
 #[test]
 fn the_forgiving_reading_skips_whitespace_and_takes_padding_or_none() {
     let loose = |s: &[u8]| -> Result<Bytes, DecodeError> {
-        let mut v = Vec::from_slice_in(s, heap());
+        let mut v = s.to_vec();
         let n = STANDARD_FORGIVING.decode_in_place(v.as_mut_slice())?;
         v.truncate(n);
         Ok(v)

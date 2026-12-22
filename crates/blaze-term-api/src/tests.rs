@@ -179,8 +179,8 @@ fn all_four_symbol_sources_and_base64_validation() {
     {
         let mut reg = TermRegistry::new_in(alloc);
 
-        let png_b64 = blaze_base64::STANDARD.encode_in(b"\x89PNG\r\n\x1a\nfake-png-bytes", alloc);
-        let font_b64 = blaze_base64::STANDARD.encode_in(b"OTTO-fake-font-payload-1234567890", alloc);
+        let png_b64 = blaze_base64::STANDARD.encode(b"\x89PNG\r\n\x1a\nfake-png-bytes");
+        let font_b64 = blaze_base64::STANDARD.encode(b"OTTO-fake-font-payload-1234567890");
 
         reg.register_symbol(
             "logo.svg",
@@ -370,7 +370,7 @@ fn json_rpc_all_ops_and_error_paths() {
         assert_eq!(v.get("symbol").unwrap().get("codepoint").unwrap().as_u64(), Some(0xE200));
 
         // symbol.register (font_glyph with 0xE201 + base64 font)
-        let font_b64 = blaze_base64::STANDARD.encode_in(b"TTF-DATA", alloc);
+        let font_b64 = blaze_base64::STANDARD.encode(b"TTF-DATA");
         let font_req = blaze_own::text::format(alloc, format_args!(
             r##"{{"op":"symbol.register","name":"glyph","codepoint":"0xE201","kind":"font_glyph","font_name":"Mono","font_data_b64":"{}","glyph_codepoint":"U+F120","tint":"#aabbcc80"}}"##,
             font_b64.as_str()
@@ -382,7 +382,7 @@ fn json_rpc_all_ops_and_error_paths() {
         assert_eq!(v.get("symbol").unwrap().get("tint").unwrap().as_str(), Some("#aabbcc80"));
 
         // symbol.register (png)
-        let png_b64 = blaze_base64::STANDARD.encode_in(b"PNG-DATA", alloc);
+        let png_b64 = blaze_base64::STANDARD.encode(b"PNG-DATA");
         let png_req = blaze_own::text::format(alloc, format_args!(
             r#"{{"op":"symbol.register","name":"pic","kind":"png","data_b64":"{}"}}"#,
             png_b64.as_str()
@@ -646,8 +646,8 @@ fn canonical_snapshot_exact_deterministic_roundtrip() {
     {
         let mut reg = TermRegistry::new_in(alloc);
 
-        let png_b64 = blaze_base64::STANDARD.encode_in(b"\x89PNG-payload", alloc);
-        let font_b64 = blaze_base64::STANDARD.encode_in(b"OTTO-font", alloc);
+        let png_b64 = blaze_base64::STANDARD.encode(b"\x89PNG-payload");
+        let font_b64 = blaze_base64::STANDARD.encode(b"OTTO-font");
 
         // Insert symbols and entities out of alphabetical order.
         reg.register_symbol(
