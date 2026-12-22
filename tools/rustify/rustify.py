@@ -1957,6 +1957,8 @@ def own_edits(diagnostics):
                     continue
                 path = Path(os.path.normpath(span["file_name"]))
                 text = span["suggested_replacement"]
+                if not re.search(r"\b(?:Vec|String)Compat;", text):
+                    continue
                 if str(path).startswith("crates/blaze-own/"):
                     text = re.sub(r"\bblaze_own::cap::compat::", "crate::cap::", text)
                 name = re.search(r"(\w+);\s*$", text)

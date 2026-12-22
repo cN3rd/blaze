@@ -24,7 +24,6 @@
 
 use core::str::FromStr;
 use blaze_own::cap::VecCompat;
-use std::str::FromStr;
 use blaze_json::{Event as JsonEvent, Limits as JsonLimits, Reader as JsonReader};
 use blaze_own::cap::{String as CapString, Vec as CapVec};
 use blaze_own::{Alloc, DropWith, FixedString, Full, LinearGuard, String};

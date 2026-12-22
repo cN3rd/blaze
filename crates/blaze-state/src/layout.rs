@@ -704,10 +704,7 @@ impl<A: Allocator + Copy> RawStructLayout<A> {
     pub(crate) fn try_clone_in(&self, alloc: A) -> Result<Self, HotReloadRefused> {
         let erased = Erased::new(alloc);
         let storage = erased.handle();
-        let fields = LinearGuard::new(
-            { let alloc = storage; self.fields.try_clone_in(alloc) }?,
-            move |fields| fields.drop_with(storage),
-        );
+        let fields = LinearGuard::new(self.fields.clone(), move |fields| fields.drop_with(storage));
         let name = { let alloc = storage; Ok::<_, blaze_own::AllocFailure>(cap::String::from(self.name())) }?;
         Ok(Self {
             alloc,
