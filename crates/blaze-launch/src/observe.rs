@@ -41,6 +41,7 @@
 //! [`ObservePlant`] takes each safeguard out, and the simulation's oracle (`tests::observe`)
 //! catches each.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Erased, cap::Vec};
@@ -208,7 +209,7 @@ impl<A: Allocator + Copy, P: Planted<ObservePlant>> Observe<A, P> {
     pub fn ensure_slots(&mut self, slots: u32) {
         let want = crate::index(slots);
         if self.funcs.len() < want {
-            { let alloc = self.alloc.handle(); self.funcs.resize(want, Func::EMPTY, alloc); }
+            { let alloc = self.alloc.handle(); self.funcs.resize(want, Func::EMPTY); }
         }
     }
 
@@ -334,7 +335,7 @@ impl<A: Allocator + Copy, P: Planted<ObservePlant>> Observe<A, P> {
             if added.contains(&callee) {
                 continue;
             }
-            { let alloc = self.alloc.handle(); self.inlined.push(callee, alloc); }
+            { let alloc = self.alloc.handle(); self.inlined.push(callee); }
             count += 1;
             if self.func(callee).is_observed() {
                 deopt_refs += 1;

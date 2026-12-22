@@ -5771,7 +5771,11 @@ impl<'a> ByteCursor<'a> {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use core::mem::size_of;
+    use blaze_own::cap::compat::VecCompat;
+use blaze_own::cap::compat::StringCompat;
+use blaze_own::cap::compat::VecCompat;
+use core::str::FromStr;
+use core::mem::size_of;
 
     use crate::{
         Alloc, DropWith, Erased, FixedVec, Inline, Provide,
@@ -6035,18 +6039,18 @@ pub(crate) mod tests {
     }
 
     fn build_msg(alloc: Alloc<'_>) -> Vec<u8> {
-        let mut v = Vec::with_capacity(64, alloc);
-        v.push(1, alloc);
-        v.push(2, alloc);
-        v.extend_from_slice(&[3, 4, 5], alloc);
+        let mut v = Vec::with_capacity(64);
+        v.push(1);
+        v.push(2);
+        v.extend_from_slice(&[3, 4, 5]);
         v
     }
 
     fn build_greeting(who: &str, alloc: Alloc<'_>) -> String {
-        let mut s = String::with_capacity(16, alloc);
-        s.push_str("hello, ", alloc);
-        s.push_str(who, alloc);
-        s.push('!', alloc);
+        let mut s = String::with_capacity(16);
+        s.push_str("hello, ");
+        s.push_str(who);
+        s.push('!');
         s
     }
 
@@ -6057,14 +6061,14 @@ pub(crate) mod tests {
         let ok1 = v.as_slice() == [0, 1, 2, 3, 4, 5];
         let removed = v.remove_shift(1);
         let ok2 = v.as_slice() == [0, 2, 3, 4, 5];
-        v.resize(8, 9, alloc);
+        v.resize(8, 9);
         let ok3 = v.as_slice() == [0, 2, 3, 4, 5, 9, 9, 9];
         v.free(alloc);
         (ok0, ok1, ok2, ok3, removed)
     }
 
     fn run_vec_clone_roundtrip(alloc: Alloc<'_>) -> bool {
-        let v = Vec::from_slice(&[10u32, 20, 30], alloc);
+        let v = <[_]>::to_vec(&[10u32, 20, 30]);
         let ok = v.as_slice() == [10, 20, 30];
         v.free(alloc);
         ok
@@ -6089,7 +6093,7 @@ pub(crate) mod tests {
     fn run_inline_arena_growth(alloc: Alloc<'_>) -> (usize, u8, u8) {
         let mut v = build_msg(alloc);
         for i in 6u8..=40 {
-            v.push(i, alloc);
+            v.push(i);
         }
         let summary = (v.len(), v[0], v[39]);
         v.drop_in_bump();
@@ -6098,7 +6102,7 @@ pub(crate) mod tests {
 
     fn run_fallible_growth(alloc: Alloc<'_>) -> Result<usize, crate::AllocFailure> {
         let mut v = Vec::<u32>::new();
-        if let Err(why) = v.try_reserve_exact(4, alloc) {
+        if let Err(why) = v.try_reserve_exact(4) {
             v.free(alloc);
             return Err(why);
         }
@@ -6146,7 +6150,7 @@ pub(crate) mod tests {
 
             let mut values = Vec::<String>::new();
             for name in ["a", "a", "b", "b", "b", "a", "c", "c"] {
-                values.push(String::from_str(name, cx), cx);
+                values.push(String::from(name));
             }
             values.dedup_with(|value| value.drop_with(cx));
             assert_eq!(values.len(), 4);
@@ -6289,29 +6293,29 @@ pub(crate) mod tests {
     }
 
     fn build_nested_vec_u32(alloc: Alloc<'_>) -> VecIdx<VecIdx<u32, usize>, usize> {
-        let mut outer: Vec<Vec<u32>> = Vec::with_capacity(4, alloc);
+        let mut outer: Vec<Vec<u32>> = Vec::with_capacity(4);
         for row in 0..4u32 {
-            let mut inner: Vec<u32> = Vec::with_capacity(8, alloc);
+            let mut inner: Vec<u32> = Vec::with_capacity(8);
             for col in 0..=row {
-                inner.push(row * 10 + col, alloc);
+                inner.push(row * 10 + col);
             }
-            outer.push(inner, alloc);
+            outer.push(inner);
         }
         outer
     }
 
     fn build_nested_strings(alloc: Alloc<'_>) -> CompactVec<String> {
         let mut names: CompactVec<String> = CompactVec::with_capacity(3, alloc);
-        names.push(String::from_str("alpha", alloc), alloc);
-        names.push(String::from_str("beta", alloc), alloc);
-        names.push(String::from_str("gamma", alloc), alloc);
+        names.push(String::from("alpha"), alloc);
+        names.push(String::from("beta"), alloc);
+        names.push(String::from("gamma"), alloc);
         names
     }
 
     fn build_nested_boxes(alloc: Alloc<'_>) -> Vec<Box<u64>> {
         let mut items: Vec<Box<u64>> = Vec::new();
         for k in 1..=3u64 {
-            items.push(Box::new(k * 10, alloc), alloc);
+            items.push(Box::new(k * 10, alloc));
         }
         items
     }
@@ -6324,7 +6328,7 @@ pub(crate) mod tests {
     }
 
     fn run_box_of_vec_into_inner(alloc: Alloc<'_>) -> u32 {
-        let inner = Vec::from_slice(&[3u32, 6, 9], alloc);
+        let inner = <[_]>::to_vec(&[3u32, 6, 9]);
         let b = Box::new(inner, alloc);
         let sum: u32 = b.iter().copied().sum();
         b.into_inner(alloc).free(alloc);
@@ -6369,10 +6373,10 @@ pub(crate) mod tests {
     }
 
     fn run_custom_handles_drop_with_fn(registry: &mut HandleRegistry, alloc: Alloc<'_>) -> usize {
-        let mut handles: Vec<CustomLinearHandle> = Vec::with_capacity(4, alloc);
-        handles.push(CustomLinearHandle::new(10), alloc);
-        handles.push(CustomLinearHandle::new(20), alloc);
-        handles.push(CustomLinearHandle::new(30), alloc);
+        let mut handles: Vec<CustomLinearHandle> = Vec::with_capacity(4);
+        handles.push(CustomLinearHandle::new(10));
+        handles.push(CustomLinearHandle::new(20));
+        handles.push(CustomLinearHandle::new(30));
         let n = handles.len();
         handles.drop_with_fn(alloc, |elem| elem.drop_with(&mut *registry));
         n
@@ -7001,7 +7005,7 @@ pub(crate) mod tests {
         assert_eq!(h.peek(), Some(&5));
         let mut out = Vec::<u32>::new();
         while let Some(v) = h.pop() {
-            out.push(v, alloc);
+            out.push(v);
         }
         assert_eq!(out.as_slice(), &[5, 10, 15, 20, 25, 30, 35, 40]);
         out.free(alloc);
@@ -7039,7 +7043,7 @@ pub(crate) mod tests {
         segs.free(alloc);
 
         // ByteCursor over cap::Vec<u8>
-        let mut buf = Vec::<u8>::with_capacity(4, alloc);
+        let mut buf = Vec::<u8>::with_capacity(4);
         {
             let mut cur = crate::cap::ByteCursor::new(&mut buf);
             cur.write_slice(b"abc", alloc);

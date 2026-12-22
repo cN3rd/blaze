@@ -10,6 +10,8 @@
 //!   word boundaries, `and_with`, `blaze-sim` property tests)
 //! - Ordered removal and panic-safe teardown of nested capability vectors.
 
+use blaze_own::cap::compat::VecCompat;
+use core::str::FromStr;
 use core::{
     mem::size_of,
     sync::atomic::{AtomicUsize, Ordering::Relaxed},
@@ -132,7 +134,7 @@ fn cap_soa_reuses_slab_after_draining_linear_rows() {
     { let alloc = erased.handle();
         let mut table = cap::Soa::new();
         for i in 0..6u32 {
-            let mut s = cap::String::from_str("row-", alloc);
+            let mut s = cap::String::from("row-");
             s.push(char::from(b'0' + u8::try_from(i).unwrap()), alloc);
             table.push((i, s), alloc);
         }
@@ -144,7 +146,7 @@ fn cap_soa_reuses_slab_after_draining_linear_rows() {
         }
         assert_eq!(table.capacity(), cap_before);
         assert_eq!(counting.live(), 1);
-        table.push((10, cap::String::from_str("reused", alloc)), alloc);
+        table.push((10, cap::String::from("reused")), alloc);
         let (id, text) = table.pop().expect("one reused row");
         assert_eq!(id, 10);
         assert_eq!(text.as_str(), "reused");
@@ -644,7 +646,7 @@ fn cap_vec_remove_shift_and_unwind_teardown() {
     let erased = Erased::new(&counting);
     let handle = erased.handle();
     {
-        let mut v = cap::Vec::from_slice(&[10u32, 20, 30, 40, 50], handle);
+        let mut v = <[_]>::to_vec(&[10u32, 20, 30, 40, 50]);
         assert_eq!(v.remove_shift(1), 20);
         assert_eq!(v.as_slice(), &[10, 30, 40, 50]);
         assert_eq!(v.remove_shift(0), 10);
@@ -655,7 +657,7 @@ fn cap_vec_remove_shift_and_unwind_teardown() {
 
         let mut nested = cap::Vec::new();
         for name in ["one", "two", "three", "four"] {
-            nested.push(cap::String::from_str(name, handle), handle);
+            nested.push(handle);
         }
         let mut seen = 0usize;
         let panicked = catch_unwind(AssertUnwindSafe(|| {

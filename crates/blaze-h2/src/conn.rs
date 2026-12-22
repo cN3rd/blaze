@@ -36,6 +36,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, AllocFailure, DropWith, cap::VecDeque, planted::Planted, replace_linear};
 
 use crate::{
@@ -530,7 +531,7 @@ impl<'a> Connection<'a> {
         if end {
             stream.state = State::HalfClosedLocal;
         }
-        ({ let alloc = self.alloc; self.streams.vec_mut().try_reserve(1, alloc) })?;
+        ({ let alloc = self.alloc; self.streams.vec_mut().try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
         self.send_block(id, fields(), end)?;
         self.next_id = self.next_id.saturating_add(2);
         self.insert(stream)?;
@@ -637,7 +638,7 @@ impl<'a> Connection<'a> {
             if take > 0 || ends {
                 let additional = frame::framed_len(take, max_frame)?;
                 self.check_output(additional)?;
-                self.out.vec_mut().try_reserve(additional, alloc)?;
+                self.out.vec_mut().try_reserve(additional).map_err(blaze_own::AllocFailure::from)?;
             }
             let mut pieces = prefix.chunks(max_frame).peekable();
             while let Some(piece) = pieces.next() {
@@ -729,7 +730,7 @@ impl<'a> Connection<'a> {
         }
         self.check_output(HEADER_LEN + 8)?;
         { let alloc = self.alloc;
-            self.pings_out.vec_mut().try_reserve(1, alloc)?;
+            self.pings_out.vec_mut().try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             frame::write_ping(self.out.vec_mut(), data, false, alloc)?;
             self.pings_out.vec_mut().try_push((data, self.out.as_slice().len()), alloc)
                 .map_err(|refused| H2Error::Alloc(refused.why))?;

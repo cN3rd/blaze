@@ -19,6 +19,7 @@
 
 // The output buffers are the caller's ([`crate::sink::Bytes`]); the pool's own table is
 // blaze-own's.
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -173,9 +174,9 @@ fn intern(
             what: "pool hash table size overflow",
             value: crate::wide(next),
         })?;
-        slots.try_reserve_exact(capacity - slots.len(), handle).map_err(pool_allocation)?;
+        slots.try_reserve_exact(capacity - slots.len()).map_err(blaze_own::AllocFailure::from).map_err(pool_allocation)?;
         slots.clear();
-        slots.resize(capacity, NO_ENTRY, handle);
+        slots.resize(capacity, NO_ENTRY);
         for (i, e) in entries.iter().enumerate() {
             let slot = bucket(entries, slots, e.through, e.to);
             *slots.get_mut(slot).ok_or(invalid_slot)? = i;
@@ -234,7 +235,7 @@ pub fn pool<A: Allocator + Clone>(record: &Record<'_>, alloc: A) -> Result<Pool<
     {
         // Read each place once. The temporary tables expire before the pool moves.
         let mut functions = LinearGuard::new(
-            CapVec::try_with_capacity(record.places.len(), handle).map_err(pool_allocation)?,
+            Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(record.places.len())).map_err(blaze_own::AllocFailure::from).map_err(pool_allocation)?,
             |table| table.drop_with(handle),
         );
         functions.extend_from_iter(record.places.iter().map(|it| it == Place::Function), handle);
@@ -262,9 +263,9 @@ pub fn pool<A: Allocator + Clone>(record: &Record<'_>, alloc: A) -> Result<Pool<
                     refuse(&fixup, "pool extends past the address space", pool.len)
                 })?;
             }
-            pool.indices.try_reserve(ordinal + 1 - pool.indices.len(), handle).map_err(pool_allocation)?;
-            pool.indices.resize(ordinal, NO_ENTRY, handle);
-            pool.indices.push(index, handle);
+            pool.indices.try_reserve(ordinal + 1 - pool.indices.len()).map_err(blaze_own::AllocFailure::from).map_err(pool_allocation)?;
+            pool.indices.resize(ordinal, NO_ENTRY);
+            pool.indices.push(index);
         }
     }
     Ok(pool)

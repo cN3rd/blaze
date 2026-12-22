@@ -29,6 +29,7 @@
 //! [`crate::answers_file`]). A digest still `PENDING` reads here (the file is whole); it is the
 //! set ([`crate::BaseSet::from_row`]) that refuses it by name.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_data::Int;
@@ -148,7 +149,7 @@ impl<'t> Row<'t, '_> {
         let capacity = self.groups.iter().fold(0usize, |count, group| {
             count.saturating_add(group.programs.len()).min(MOST_PROGRAMS)
         });
-        let mut out = guard(Vec::<&str>::try_with_capacity(capacity, alloc)?, alloc);
+        let mut out = guard(Ok::<_, blaze_own::AllocFailure>(Vec::<&str>::with_capacity(capacity))?, alloc);
         for group in self.groups.iter() {
             out.try_extend_from_slice(group.programs.as_slice(), alloc)?;
         }

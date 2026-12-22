@@ -9,6 +9,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use crate::{len64, wide};
@@ -1506,7 +1507,7 @@ impl ComptimeTypeArena {
         args_start.checked_add(args_len).ok_or(TypeSynthesisError::AllocFailed)?;
         let saved_text = self.text.len();
         let saved_args = self.generic_args.len();
-        self.generic_args.try_reserve(args.len(), alloc)?;
+        self.generic_args.try_reserve(args.len()).map_err(blaze_own::AllocFailure::from)?;
         let ctor_span = self.intern_str(ctor_name, alloc)?;
         self.generic_args.try_extend_from_slice(args, alloc)?;
         let result = self.push_type(

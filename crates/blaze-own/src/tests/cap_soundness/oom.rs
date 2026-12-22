@@ -1,6 +1,7 @@
 //! Refuse each allocation in turn. Check the still-live prefix before the guard frees it.
 //! Each workload stays below the Miri sampling threshold.
 
+use blaze_own::cap::compat::VecCompat;
 use super::require_success;
 use crate::{
     AllocFailure, BrandedAlloc, DropWith, Erased, LinearGuard, cap,

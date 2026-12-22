@@ -16,6 +16,7 @@
 //! format. The reference vectors show agreement for what they cover; the check that closes the
 //! rest is the real archive (blaze-fetch's native input for CEF, its tree digest against the pin).
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::{Alloc, DropWith, LinearGuard, Vec, cap};
@@ -113,7 +114,7 @@ fn decode_with(
         assert!(step.consumed > 0 || step.produced > 0 || end == at, "a step made no progress");
         at += step.consumed;
         { let alloc = heap();
-            out.extend_from_slice(&piece[..step.produced], alloc);
+            out.extend_from_slice(&piece[..step.produced]);
         }
         if step.status != Status::OutputFull && at >= stream.len() {
             break;
@@ -154,7 +155,7 @@ fn text(n: usize, seed: u64) -> Bytes {
     { let alloc = heap();
         while d.len() < n {
             let [index, ..] = lcg(&mut x).to_le_bytes();
-            d.extend_from_slice(WORDS[usize::from(index % 8)], alloc);
+            d.extend_from_slice(WORDS[usize::from(index % 8)]);
         }
     }
     d.truncate(n);
@@ -427,7 +428,7 @@ fn round_trip(tape: &Tape, plant: impl Planted<Bzip2Plant>) -> Result<(), Broken
         let second = encode(&more, tape.int_in(1u8..=9, "second level"), 2, seed ^ 1, Fault::None);
         stream.extend_from_slice(&second);
         { let alloc = heap();
-            want.extend_from_slice(&more, alloc);
+            want.extend_from_slice(&more);
         }
     }
     let splits = tape.vec(0..=4, "input splits", |t| t.int_in(1usize..=70_000, "split"));

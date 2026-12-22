@@ -15,6 +15,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write};
 
 use blaze_own::{Alloc, BrandedAlloc, LinearGuard, cap::Vec};
@@ -553,7 +554,7 @@ fn walk_pred<'a>(
                 return Err(SmtEmitError::DepthExceeded { depth, limit });
             }
             let next = depth.checked_add(1).ok_or(SmtEmitError::DepthExceeded { depth, limit })?;
-            stack.try_reserve(6, alloc).map_err(|_| SmtEmitError::AllocFailure)?;
+            stack.try_reserve(6).map_err(|_| SmtEmitError::AllocFailure)?;
             match frame {
                 Text(text) => visit(Token::Text(text))?,
                 Predicate(id, _) => match ir.pred(id).map_err(map_verify_err)? {
@@ -561,8 +562,8 @@ fn walk_pred<'a>(
                     Pred::False => visit(Token::Text("false"))?,
                     Pred::Not(p) => {
                         visit(Token::Text("(not "))?;
-                        stack.push(Text(")"), alloc);
-                        stack.push(Predicate(p, next), alloc);
+                        stack.push(Text(")"));
+                        stack.push(Predicate(p, next));
                     }
                     p @ (Pred::And(a, b) | Pred::Or(a, b) | Pred::Implies(a, b)) => {
                         let op = if matches!(p, Pred::And(..)) {
@@ -573,10 +574,10 @@ fn walk_pred<'a>(
                             "(=> "
                         };
                         visit(Token::Text(op))?;
-                        stack.push(Text(")"), alloc);
-                        stack.push(Predicate(b, next), alloc);
-                        stack.push(Text(" "), alloc);
-                        stack.push(Predicate(a, next), alloc);
+                        stack.push(Text(")"));
+                        stack.push(Predicate(b, next));
+                        stack.push(Text(" "));
+                        stack.push(Predicate(a, next));
                     }
                     Pred::Cmp { op, lhs, rhs } => {
                         let symbol = match op {
@@ -588,20 +589,20 @@ fn walk_pred<'a>(
                             CmpOp::Ge => if bv { "(bvsge " } else { "(>= " },
                         };
                         visit(Token::Text(symbol))?;
-                        stack.push(Text(if op == CmpOp::Ne { "))" } else { ")" }), alloc);
+                        stack.push(Text(if op == CmpOp::Ne { "))" } else { ")" }));
                         if emit_terms && bv {
                             // Signed order on 65 bits covers both i64 and u64
                             // without treating bit 63 of an unsigned word as negative.
                             // Equality must use the same embedding as ordering.
                             let left = unsigned_bv_result(ir, lhs, next, scratch)?;
                             let right = unsigned_bv_result(ir, rhs, next, scratch)?;
-                            stack.push(BvOperand(rhs, next, right.or(left) == Some(true)), alloc);
-                            stack.push(Text(" "), alloc);
-                            stack.push(BvOperand(lhs, next, left.or(right) == Some(true)), alloc);
+                            stack.push(BvOperand(rhs, next, right.or(left) == Some(true)));
+                            stack.push(Text(" "));
+                            stack.push(BvOperand(lhs, next, left.or(right) == Some(true)));
                         } else {
-                            stack.push(Expression(rhs, next), alloc);
-                            stack.push(Text(" "), alloc);
-                            stack.push(Expression(lhs, next), alloc);
+                            stack.push(Expression(rhs, next));
+                            stack.push(Text(" "));
+                            stack.push(Expression(lhs, next));
                         }
                     }
                 },
@@ -611,8 +612,8 @@ fn walk_pred<'a>(
                     } else {
                         "((_ sign_extend 1) "
                     }))?;
-                    stack.push(Text(")"), alloc);
-                    stack.push(Expression(id, depth), alloc);
+                    stack.push(Text(")"));
+                    stack.push(Expression(id, depth));
                 }
                 Expression(id, _) => match ir.expr(id).map_err(map_verify_err)? {
                     Expr::Const(c) => {
@@ -627,8 +628,8 @@ fn walk_pred<'a>(
                     Expr::Len(v) => visit(Token::Len(v))?,
                     Expr::Neg(a) => {
                         visit(Token::Text(if bv { "(bvneg " } else { "(- " }))?;
-                        stack.push(Text(")"), alloc);
-                        stack.push(Expression(a, next), alloc);
+                        stack.push(Text(")"));
+                        stack.push(Expression(a, next));
                     }
                     e @ (Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b)) => {
                         let symbol = if matches!(e, Expr::Add(..)) {
@@ -640,10 +641,10 @@ fn walk_pred<'a>(
                             if bv { "(bvmul " } else { "(* " }
                         };
                         visit(Token::Text(symbol))?;
-                        stack.push(Text(")"), alloc);
-                        stack.push(Expression(b, next), alloc);
-                        stack.push(Text(" "), alloc);
-                        stack.push(Expression(a, next), alloc);
+                        stack.push(Text(")"));
+                        stack.push(Expression(b, next));
+                        stack.push(Text(" "));
+                        stack.push(Expression(a, next));
                     }
                     Expr::Bool(p) => {
                         visit(Token::Text("(ite "))?;
@@ -651,18 +652,17 @@ fn walk_pred<'a>(
                             " #x0000000000000001 #x0000000000000000)"
                         } else {
                             " 1 0)"
-                        }),
-                        alloc);
-                        stack.push(Predicate(p, next), alloc);
+                        }));
+                        stack.push(Predicate(p, next));
                     }
                     Expr::Ite { cond, then_expr, else_expr } => {
                         visit(Token::Text("(ite "))?;
-                        stack.push(Text(")"), alloc);
-                        stack.push(Expression(else_expr, next), alloc);
-                        stack.push(Text(" "), alloc);
-                        stack.push(Expression(then_expr, next), alloc);
-                        stack.push(Text(" "), alloc);
-                        stack.push(Predicate(cond, next), alloc);
+                        stack.push(Text(")"));
+                        stack.push(Expression(else_expr, next));
+                        stack.push(Text(" "));
+                        stack.push(Expression(then_expr, next));
+                        stack.push(Text(" "));
+                        stack.push(Predicate(cond, next));
                     }
                     Expr::App { func, args_start, args_len } => {
                         let args = ir.app_args(args_start, args_len);
@@ -674,7 +674,7 @@ fn walk_pred<'a>(
                         }
                         if !args.is_empty() {
                             visit(Token::Text("("))?;
-                            stack.push(Text(")"), alloc);
+                            stack.push(Text(")"));
                         }
                         let name = ir.func_name(func);
                         let builtin_arity = if name == "bvnot" { 1 } else { 2 };
@@ -713,10 +713,10 @@ fn walk_pred<'a>(
                             visit(Token::Function(func))?;
                         }
                         let slots = args.len().checked_mul(2).ok_or(SmtEmitError::AllocFailure)?;
-                        stack.try_reserve(slots, alloc).map_err(|_| SmtEmitError::AllocFailure)?;
+                        stack.try_reserve(slots).map_err(|_| SmtEmitError::AllocFailure)?;
                         for &arg in args.iter().rev() {
-                            stack.push(Expression(arg, next), alloc);
-                            stack.push(Text(" "), alloc);
+                            stack.push(Expression(arg, next));
+                            stack.push(Text(" "));
                         }
                     }
                 },

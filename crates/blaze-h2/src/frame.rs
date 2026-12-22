@@ -28,6 +28,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, AllocFailure};
 
@@ -290,7 +291,7 @@ pub fn write_data(out: &mut Vec<u8>, stream: StreamId, bytes: &[u8], end: bool, 
 {
     require_stream(stream)?;
     let len = payload_len(bytes.len())?;
-    out.try_reserve(framed_len(bytes.len(), usize::MAX)?, alloc)?;
+    out.try_reserve(framed_len(bytes.len(), usize::MAX)?)?;
     let flags = if end { flags::END_STREAM } else { 0 };
     write_header(out, len, FrameKind::Data, flags, stream, alloc)?;
     out.try_extend_from_slice(bytes, alloc)
@@ -309,7 +310,7 @@ pub fn write_headers(
 ) -> Result<(), AllocFailure> {
     require_stream(stream)?;
     let max = usize::try_from(max_frame.min(MOST_FRAME)).unwrap_or(usize::MAX);
-    out.try_reserve(framed_len(block.len(), max)?, alloc)?;
+    out.try_reserve(framed_len(block.len(), max)?)?;
     // framed_len rejects zero. Even an empty block needs one HEADERS frame.
     let mut pieces = block.chunks(max);
     let mut piece = pieces.next().unwrap_or_default();
@@ -335,7 +336,7 @@ pub fn write_settings(out: &mut Vec<u8>, entries: &[SettingEntry], alloc: Alloc<
         what: "HTTP/2 SETTINGS entries", len: 0, additional: entries.len(),
     })?;
     let len = payload_len(bytes)?;
-    out.try_reserve(framed_len(bytes, usize::MAX)?, alloc)?;
+    out.try_reserve(framed_len(bytes, usize::MAX)?)?;
     write_header(out, len, FrameKind::Settings, 0, StreamId::ZERO, alloc)?;
     for entry in entries {
         out.try_extend_from_slice(&entry.id.to_be_bytes(), alloc)?;
@@ -351,7 +352,7 @@ pub fn write_settings_ack(out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), All
 
 /// Appends a PING (section 6.7: 8 octets of opaque data).
 pub fn write_ping(out: &mut Vec<u8>, data: [u8; 8], ack: bool, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-    out.try_reserve(HEADER_LEN + 8, alloc)?;
+    out.try_reserve(HEADER_LEN + 8)?;
     write_header(out, 8, FrameKind::Ping, if ack { flags::ACK } else { 0 }, StreamId::ZERO, alloc)?;
     out.try_extend_from_slice(&data, alloc)
 }
@@ -359,7 +360,7 @@ pub fn write_ping(out: &mut Vec<u8>, data: [u8; 8], ack: bool, alloc: Alloc<'_>)
 /// Appends a GOAWAY with no debug data (section 6.8).
 pub fn write_goaway(out: &mut Vec<u8>, last: StreamId, code: ErrorCode, alloc: Alloc<'_>) -> Result<(), AllocFailure>
 {
-    out.try_reserve(HEADER_LEN + 8, alloc)?;
+    out.try_reserve(HEADER_LEN + 8)?;
     write_header(out, 8, FrameKind::GoAway, 0, StreamId::ZERO, alloc)?;
     out.try_extend_from_slice(&(last.0 & MAX_31).to_be_bytes(), alloc)?;
     out.try_extend_from_slice(&code.0.to_be_bytes(), alloc)
@@ -369,7 +370,7 @@ pub fn write_goaway(out: &mut Vec<u8>, last: StreamId, code: ErrorCode, alloc: A
 pub fn write_rst(out: &mut Vec<u8>, stream: StreamId, code: ErrorCode, alloc: Alloc<'_>) -> Result<(), AllocFailure>
 {
     require_stream(stream)?;
-    out.try_reserve(HEADER_LEN + 4, alloc)?;
+    out.try_reserve(HEADER_LEN + 4)?;
     write_header(out, 4, FrameKind::RstStream, 0, stream, alloc)?;
     out.try_extend_from_slice(&code.0.to_be_bytes(), alloc)
 }
@@ -385,7 +386,7 @@ pub fn write_window_update(out: &mut Vec<u8>, stream: StreamId, increment: u32, 
             additional: usize::try_from(increment).unwrap_or(usize::MAX),
         });
     }
-    out.try_reserve(HEADER_LEN + 4, alloc)?;
+    out.try_reserve(HEADER_LEN + 4)?;
     write_header(out, 4, FrameKind::WindowUpdate, 0, stream, alloc)?;
     out.try_extend_from_slice(&increment.to_be_bytes(), alloc)
 }
@@ -394,7 +395,7 @@ pub fn write_window_update(out: &mut Vec<u8>, stream: StreamId, increment: u32, 
 pub fn write_priority(out: &mut Vec<u8>, stream: StreamId, priority: Priority, alloc: Alloc<'_>) -> Result<(), AllocFailure>
 {
     require_stream(stream)?;
-    out.try_reserve(HEADER_LEN + 5, alloc)?;
+    out.try_reserve(HEADER_LEN + 5)?;
     write_header(out, 5, FrameKind::Priority, 0, stream, alloc)?;
     let word = (priority.depends_on.0 & MAX_31) | if priority.exclusive { 1 << 31 } else { 0 };
     out.try_extend_from_slice(&word.to_be_bytes(), alloc)?;

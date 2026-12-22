@@ -165,7 +165,7 @@ pub fn step_env(epoch: SourceDateEpoch) -> Result<[(&'static str, FixedString<20
 
 fn line(out: &mut String, op: &str, filter: &str, path: &str, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
     for part in ["(allow ", op, " (", filter, " \"", path, "\"))\n"] {
-        out.try_push_str(part, alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(part))?;
     }
     Ok(())
 }
@@ -296,7 +296,7 @@ pub fn answers_file<'t>(answers: &Answers<'t>, alloc: Alloc<'_>) -> Result<Strin
             return Err(BadAnswer::Invalid { key, value });
         }
         for part in [key, "=", value, "\n"] {
-            out.try_push_str(part, alloc).map_err(BadAnswer::Memory)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(part)).map_err(BadAnswer::Memory)?;
         }
     }
     Ok(LinearGuard::dismiss(out))

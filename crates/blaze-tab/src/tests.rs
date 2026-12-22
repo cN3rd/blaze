@@ -3,6 +3,8 @@
 //! commas, typed `FromValue`/`ToValue` API, adversarial error and depth tests, and a 50-item
 //! CI diagnostic byte-size comparison against compact JSON (`blaze-json`).
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_data::{Cursor, FromValue, Int, Map, ShapeError, ToValue, Value};
@@ -50,7 +52,7 @@ fn round_trip(v: &V) -> String<Alloc<'static>> {
     let text = ok(write(v, heap()));
     { let alloc = heap();
         let mut appended = cap::String::new();
-        appended.push_str("prefix:", alloc);
+        appended.push_str("prefix:");
         ok(crate::write_into(v, &mut appended, WriteOptions::COMPACT, alloc));
         assert_eq!(appended.as_str().strip_prefix("prefix:"), Some(text.as_str()));
         appended.free(alloc);
@@ -424,8 +426,7 @@ fn typed_api_round_trip_and_strict_errors() {
             message: String::from_str_in("mismatched types", a),
             code: Some(String::from_str_in("E0308", a)),
             suggestion: None,
-        },
-        alloc);
+        });
         list.push(Diagnostic {
             kind: String::from_str_in("warning", a),
             file: String::from_str_in("src/read.rs", a),
@@ -434,8 +435,7 @@ fn typed_api_round_trip_and_strict_errors() {
             message: String::from_str_in("unused variable", a),
             code: None,
             suggestion: Some(String::from_str_in("prefix with `_`", a)),
-        },
-        alloc);
+        });
 
         let compact = ok(write_typed(list.as_slice(), a));
         let pretty = ok(write_typed_pretty(list.as_slice(), alloc));

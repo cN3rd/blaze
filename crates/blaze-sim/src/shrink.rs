@@ -11,6 +11,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::ops::Range;
 
@@ -216,8 +217,8 @@ fn rebuild<'a>(
     alloc: Alloc<'_>,
 ) -> &'a mut [u64] {
     out.clear();
-    out.extend_from_slice(left, alloc);
-    out.extend_from_slice(right, alloc);
+    out.extend_from_slice(left);
+    out.extend_from_slice(right);
     out.as_mut_slice()
 }
 
@@ -475,7 +476,7 @@ impl<A: Allocator> ShrinkerIn<A> {
     fn take_spans<B: Allocator>(&mut self, record: &RecordIn<B>) {
         self.spans.clear();
         { let alloc = handle(&self.alloc);
-            self.spans.extend_from_slice(&record.spans, alloc);
+            self.spans.extend_from_slice(&record.spans);
         }
         self.spans.sort_unstable_by(|a, b| {
             let (a_len, b_len) = (a.end.saturating_sub(a.start), b.end.saturating_sub(b.start));

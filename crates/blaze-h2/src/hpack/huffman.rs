@@ -28,6 +28,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, AllocFailure};
 
@@ -144,7 +145,7 @@ pub fn encoded_len(input: &[u8]) -> usize {
 
 /// Appends `input` Huffman-coded to `out`, padded with the leading ones of EOS.
 pub fn encode(input: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-    out.try_reserve(encoded_len(input), alloc)?;
+    out.try_reserve(encoded_len(input))?;
     let mut acc: u64 = 0;
     let mut bits: u32 = 0;
     for &byte in input {

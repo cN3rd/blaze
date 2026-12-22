@@ -1920,22 +1920,22 @@ mod tests {
     use super::*;
 
     fn push_u16(out: &mut Vec<u8>, v: u16, alloc: Alloc<'_>) {
-        out.extend_from_slice(&v.to_le_bytes(), alloc);
+        out.extend_from_slice(&v.to_le_bytes());
     }
 
     fn push_u32(out: &mut Vec<u8>, v: u32, alloc: Alloc<'_>) {
-        out.extend_from_slice(&v.to_le_bytes(), alloc);
+        out.extend_from_slice(&v.to_le_bytes());
     }
 
     fn push_i16(out: &mut Vec<u8>, v: i16, alloc: Alloc<'_>) {
-        out.extend_from_slice(&v.to_le_bytes(), alloc);
+        out.extend_from_slice(&v.to_le_bytes());
     }
 
     fn push_name8(out: &mut Vec<u8>, s: &[u8], alloc: Alloc<'_>) {
         let mut buf = [0u8; 8];
         let n = if s.len() < 8 { s.len() } else { 8 };
         buf[..n].copy_from_slice(&s[..n]);
-        out.extend_from_slice(&buf, alloc);
+        out.extend_from_slice(&buf);
     }
 
     fn push_strtab_name(out: &mut Vec<u8>, offset: u32, alloc: Alloc<'_>) {
@@ -1968,10 +1968,10 @@ mod tests {
         hdr[48..58].copy_from_slice(&digits);
         hdr[58] = b'`';
         hdr[59] = b'\n';
-        out.extend_from_slice(&hdr, alloc);
-        out.extend_from_slice(payload, alloc);
+        out.extend_from_slice(&hdr);
+        out.extend_from_slice(payload);
         if (payload.len() & 1) != 0 {
-            out.push(b'\n', alloc);
+            out.push(b'\n');
         }
         Ok(())
     }
@@ -1989,9 +1989,9 @@ mod tests {
         let mut strtab = LinearGuard::new(Vec::<u8>::new(), move |bytes| bytes.drop_with(alloc));
         push_u32(&mut strtab, 0, alloc); // patched with final length
         let sec_name_off = u32::try_from(strtab.len()).map_err(|_| "fixture field overflow")?;
-        strtab.extend_from_slice(b".text$very_long_section_name\0", alloc);
+        strtab.extend_from_slice(b".text$very_long_section_name\0");
         let sym_name_off = u32::try_from(strtab.len()).map_err(|_| "fixture field overflow")?;
-        strtab.extend_from_slice(b"very_long_external_symbol_name\0", alloc);
+        strtab.extend_from_slice(b"very_long_external_symbol_name\0");
         let strtab_len = u32::try_from(strtab.len()).map_err(|_| "fixture field overflow")?;
         strtab[0..4].copy_from_slice(&strtab_len.to_le_bytes());
 
@@ -2062,8 +2062,8 @@ mod tests {
         push_u32(&mut out, IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | (4 << 20), alloc);
 
         // Raw data
-        out.extend_from_slice(&text_data, alloc);
-        out.extend_from_slice(&rdata, alloc);
+        out.extend_from_slice(&text_data);
+        out.extend_from_slice(&rdata);
 
         // Relocs
         for (va, sym, kind) in relocs {
@@ -2077,47 +2077,47 @@ mod tests {
         push_u32(&mut out, 0, alloc);
         push_i16(&mut out, 1, alloc);
         push_u16(&mut out, 0x20, alloc);
-        out.push(IMAGE_SYM_CLASS_EXTERNAL, alloc);
-        out.push(0, alloc);
+        out.push(IMAGE_SYM_CLASS_EXTERNAL);
+        out.push(0);
 
         // Symbol 1: long external symbol
         push_strtab_name(&mut out, sym_name_off, alloc);
         push_u32(&mut out, 0, alloc);
         push_i16(&mut out, IMAGE_SYM_UNDEFINED, alloc);
         push_u16(&mut out, 0, alloc);
-        out.push(IMAGE_SYM_CLASS_EXTERNAL, alloc);
-        out.push(0, alloc);
+        out.push(IMAGE_SYM_CLASS_EXTERNAL);
+        out.push(0);
 
         // Symbol 2: section def + 1 aux
         push_name8(&mut out, b".text", alloc);
         push_u32(&mut out, 0, alloc);
         push_i16(&mut out, 1, alloc);
         push_u16(&mut out, 0, alloc);
-        out.push(IMAGE_SYM_CLASS_STATIC, alloc);
-        out.push(1, alloc);
+        out.push(IMAGE_SYM_CLASS_STATIC);
+        out.push(1);
         // Symbol 3: aux SectionDef
         push_u32(&mut out, 64, alloc);
         push_u16(&mut out, 10, alloc);
         push_u16(&mut out, 0, alloc);
         push_u32(&mut out, 0x1234_5678, alloc);
         push_u16(&mut out, 1, alloc);
-        out.push(IMAGE_COMDAT_SELECT_ANY, alloc);
-        out.extend_from_slice(&[0u8; 3], alloc);
+        out.push(IMAGE_COMDAT_SELECT_ANY);
+        out.extend_from_slice(&[0u8; 3]);
 
         // Symbol 4: weak external + 1 aux
         push_name8(&mut out, b"weak_sym", alloc);
         push_u32(&mut out, 0, alloc);
         push_i16(&mut out, IMAGE_SYM_UNDEFINED, alloc);
         push_u16(&mut out, 0, alloc);
-        out.push(IMAGE_SYM_CLASS_WEAK_EXTERNAL, alloc);
-        out.push(1, alloc);
+        out.push(IMAGE_SYM_CLASS_WEAK_EXTERNAL);
+        out.push(1);
         // Symbol 5: aux WeakExternal
         push_u32(&mut out, 1, alloc);
         push_u32(&mut out, IMAGE_WEAK_EXTERN_SEARCH_ALIAS, alloc);
-        out.extend_from_slice(&[0u8; 10], alloc);
+        out.extend_from_slice(&[0u8; 10]);
 
         // String table
-        out.extend_from_slice(&strtab, alloc);
+        out.extend_from_slice(&strtab);
         Ok(out)
     }
 
@@ -2175,7 +2175,7 @@ mod tests {
         push_u16(&mut out, 0, alloc);
         push_u32(&mut out, IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_READ | (3 << 20), alloc);
 
-        out.extend_from_slice(&text, alloc);
+        out.extend_from_slice(&text);
         for (va, sym, kind) in relocs {
             push_u32(&mut out, va, alloc);
             push_u32(&mut out, sym, alloc);
@@ -2187,8 +2187,8 @@ mod tests {
         push_u32(&mut out, 0, alloc);
         push_i16(&mut out, 1, alloc);
         push_u16(&mut out, 0x20, alloc);
-        out.push(IMAGE_SYM_CLASS_EXTERNAL, alloc);
-        out.push(0, alloc);
+        out.push(IMAGE_SYM_CLASS_EXTERNAL);
+        out.push(0);
 
         // Minimal 4-byte empty string table
         push_u32(&mut out, 4, alloc);
@@ -2626,7 +2626,7 @@ mod tests {
                 alloc,
             );
 
-            out.extend_from_slice(&text, alloc);
+            out.extend_from_slice(&text);
             // Sentinel + 0xffff entries, the smallest valid extended table.
             push_u32(&mut out, at32(total), alloc);
             push_u32(&mut out, 0, alloc);
@@ -2640,7 +2640,7 @@ mod tests {
             push_u32(&mut out, 0, alloc);
             push_u16(&mut out, IMAGE_REL_AMD64_ADDR64, alloc);
             for _ in 3..total {
-                out.extend_from_slice(&[0u8; COFF_RELOC_LEN], alloc);
+                out.extend_from_slice(&[0u8; COFF_RELOC_LEN]);
             }
 
             // Symbol 0
@@ -2648,8 +2648,8 @@ mod tests {
             push_u32(&mut out, 0, alloc);
             push_i16(&mut out, 1, alloc);
             push_u16(&mut out, 0, alloc);
-            out.push(IMAGE_SYM_CLASS_EXTERNAL, alloc);
-            out.push(0, alloc);
+            out.push(IMAGE_SYM_CLASS_EXTERNAL);
+            out.push(0);
             push_u32(&mut out, 4, alloc);
 
             let coff = VerifiedCoff::verify(&out).map_err(|_| "valid extended reloc COFF")?;
@@ -2705,7 +2705,7 @@ mod tests {
         let alloc = erased.handle();
         {
             let mut lib = LinearGuard::new(Vec::<u8>::new(), move |bytes| bytes.drop_with(alloc));
-            lib.extend_from_slice(AR_GLOBAL_HEADER, alloc);
+            lib.extend_from_slice(AR_GLOBAL_HEADER);
             write_ar_member(&mut lib, b"//", b"a/\nbb/\n", alloc)?;
             let member = lib.len();
             let pad = member - 1;
@@ -2750,7 +2750,7 @@ mod tests {
             push_u16(&mut imp1, 42, alloc); // hint
             // type = Code (0), name_type = Name (1) => (1 << 2) | 0 = 4
             push_u16(&mut imp1, 4, alloc);
-            imp1.extend_from_slice(payload1, alloc);
+            imp1.extend_from_slice(payload1);
 
             let parsed1 = VerifiedShortImport::verify(&imp1).map_err(|_| "short import 1")?;
             assert!(parsed1.machine() == CoffMachine::Amd64);
@@ -2773,7 +2773,7 @@ mod tests {
             push_u16(&mut imp2, 7, alloc);
             // type = Data (1), name_type = NameUndecorate (3) => (3 << 2) | 1 = 13
             push_u16(&mut imp2, 13, alloc);
-            imp2.extend_from_slice(payload2, alloc);
+            imp2.extend_from_slice(payload2);
 
             let parsed2 = VerifiedShortImport::verify(&imp2).map_err(|_| "short import 2")?;
             assert!(parsed2.machine() == CoffMachine::Arm64);
@@ -2783,7 +2783,7 @@ mod tests {
             // Wrap both + an AMD64 COFF object inside a Windows `.lib` archive with dual `/` index + NUL `//` table.
             let obj = build_amd64_coff(alloc)?;
             let mut lib = LinearGuard::new(Vec::<u8>::new(), move |bytes| bytes.drop_with(alloc));
-            lib.extend_from_slice(AR_GLOBAL_HEADER, alloc);
+            lib.extend_from_slice(AR_GLOBAL_HEADER);
             write_ar_member(&mut lib, b"/", b"\0\0\0\0", alloc)?;
             write_ar_member(&mut lib, b"/", b"\0\0\0\0", alloc)?;
             write_ar_member(&mut lib, b"//", b"kernel32_exit_process_import.obj\0", alloc)?;

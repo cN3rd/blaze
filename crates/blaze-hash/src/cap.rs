@@ -3032,7 +3032,8 @@ pub mod shared {
 
 #[cfg(test)]
 mod tests {
-    use crate::tests::bounded;
+    use blaze_own::cap::VecCompat;
+use crate::tests::bounded;
     use core::{cell::Cell, mem::size_of};
 
     use blaze_own::{
@@ -3294,7 +3295,7 @@ mod tests {
                 // Exact insertion order preserved.
                 let mut seen = blaze_own::cap::Vec::<u32>::new();
                 for (&k, _) in map.iter() {
-                    seen.push(k, alloc);
+                    seen.push(k);
                 }
                 assert_eq!(seen.as_slice(), &[30, 10, 50, 20, 40]);
                 seen.free(alloc);
@@ -3303,7 +3304,7 @@ mod tests {
                 assert_eq!(map.shift_remove(&50), Some(500));
                 let mut after_shift = blaze_own::cap::Vec::<u32>::new();
                 for (&k, _) in map.iter() {
-                    after_shift.push(k, alloc);
+                    after_shift.push(k);
                 }
                 assert_eq!(after_shift.as_slice(), &[30, 10, 20, 40]);
                 after_shift.free(alloc);

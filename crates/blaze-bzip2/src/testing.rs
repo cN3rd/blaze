@@ -12,6 +12,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard, Vec, cap};
@@ -116,7 +117,7 @@ fn scratch<'a, T>(
     capacity: usize,
     storage: Alloc<'a>,
 ) -> Result<LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a>, AllocFailure> {
-    Ok(LinearGuard::new(cap::Vec::<T>::try_with_capacity(capacity, storage)?, move |v| v.drop_with(storage)))
+    Ok(LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(cap::Vec::<T>::with_capacity(capacity))?, move |v| v.drop_with(storage)))
 }
 
 /// SplitMix64's step: the selectors' draw.

@@ -2,6 +2,7 @@
 //!
 //! Zero recursion, zero `unsafe`, zero panics, zero integer `as` casts.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Alloc, DropWith, Erased, LinearGuard, Vec, cap, replace_linear};
@@ -649,7 +650,7 @@ fn parse_capture_name<'p, A: Allocator>(
     else {
         return Err(RegexError::new(open_offset, RegexErrorKind::InvalidCaptureName));
     };
-    capture_names.try_push_str(name, alloc).map_err(RegexError::alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(capture_names.push_str(name)).map_err(RegexError::alloc)?;
     named_captures
         .try_push(NamedCapture { group, name_start, name_len })
         .map_err(|r| RegexError::alloc(r.why))?;

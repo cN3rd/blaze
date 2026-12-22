@@ -194,7 +194,7 @@ impl<'a> Guest<'a> {
         }
         { let alloc = self.frames.1;
             self.frames.0.answer.clear();
-            self.frames.0.answer.extend_from_slice(body, alloc);
+            self.frames.0.answer.extend_from_slice(body);
         }
         self.phase = Phase::Answered(on);
         Ok(())

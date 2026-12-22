@@ -18,6 +18,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{CompactVec, Vec};
 use blaze_own::planted::{NoPlant, Planted};
 use blaze_own::{Alloc, BrandedAlloc, DropWith, LinearGuard, replace_linear};
@@ -1860,8 +1861,8 @@ impl<'a, 'id, 'alloc> SolverCtx<'a, 'id, 'alloc> {
         let mut dist = scratch_vec::<i128>(scratch);
         let mut scc = scratch_vec::<u32>(scratch);
         if { let alloc = scratch;
-            dist.try_reserve(n, alloc).is_err()
-                || scc.try_reserve(n, alloc).is_err()
+            dist.try_reserve(n).is_err()
+                || scc.try_reserve(n).is_err()
         } {
             return TaskOutcome::Unknown(UnknownReason::AllocFailure);
         }
@@ -1948,7 +1949,7 @@ impl<'a, 'id, 'alloc> SolverCtx<'a, 'id, 'alloc> {
 
         // Construct shifted candidate assignment `val[t] = dist[t] - dist[ZERO]`.
         let mut vals = scratch_vec::<i128>(scratch);
-        if ({ let alloc = scratch; vals.try_reserve(n, alloc) }).is_err() {
+        if ({ let alloc = scratch; vals.try_reserve(n) }).is_err() {
             return TaskOutcome::Unknown(UnknownReason::AllocFailure);
         }
         let Some(&zero_d) = dist.as_slice().get(ZERO_TERM.index()) else {
@@ -2143,8 +2144,8 @@ impl<'a, 'id, 'alloc> SolverCtx<'a, 'id, 'alloc> {
         // Build CSR adjacency for forward & reverse 0-slack edges.
         let mut fwd_deg = scratch_vec::<u32>(scratch);
         let mut rev_deg = scratch_vec::<u32>(scratch);
-        ({ let alloc = scratch; fwd_deg.try_reserve(slots, alloc) }).map_err(|_| UnknownReason::AllocFailure)?;
-        ({ let alloc = scratch; rev_deg.try_reserve(slots, alloc) }).map_err(|_| UnknownReason::AllocFailure)?;
+        ({ let alloc = scratch; fwd_deg.try_reserve(slots) }).map_err(|_| UnknownReason::AllocFailure)?;
+        ({ let alloc = scratch; rev_deg.try_reserve(slots) }).map_err(|_| UnknownReason::AllocFailure)?;
         let mut i = 0;
         while i <= n {
             ({ let alloc = scratch; fwd_deg.try_push(0, alloc) }).map_err(|_| UnknownReason::AllocFailure)?;
@@ -2179,8 +2180,8 @@ impl<'a, 'id, 'alloc> SolverCtx<'a, 'id, 'alloc> {
         let tight_count = usize::try_from(tight_count).map_err(|_| UnknownReason::AllocFailure)?;
         let mut fwd_adj = scratch_vec::<TermId>(scratch);
         let mut rev_adj = scratch_vec::<TermId>(scratch);
-        ({ let alloc = scratch; fwd_adj.try_reserve(tight_count, alloc) }).map_err(|_| UnknownReason::AllocFailure)?;
-        ({ let alloc = scratch; rev_adj.try_reserve(tight_count, alloc) }).map_err(|_| UnknownReason::AllocFailure)?;
+        ({ let alloc = scratch; fwd_adj.try_reserve(tight_count) }).map_err(|_| UnknownReason::AllocFailure)?;
+        ({ let alloc = scratch; rev_adj.try_reserve(tight_count) }).map_err(|_| UnknownReason::AllocFailure)?;
         let mut fill = 0;
         while fill < tight_count {
             ({ let alloc = scratch; fwd_adj.try_push(ZERO_TERM, alloc) }).map_err(|_| UnknownReason::AllocFailure)?;
@@ -2213,7 +2214,7 @@ impl<'a, 'id, 'alloc> SolverCtx<'a, 'id, 'alloc> {
 
         // Pass 1: iterative DFS on forward graph to compute finish order.
         let mut visited = scratch_vec::<u8>(scratch);
-        ({ let alloc = scratch; visited.try_reserve(n, alloc) }).map_err(|_| UnknownReason::AllocFailure)?;
+        ({ let alloc = scratch; visited.try_reserve(n) }).map_err(|_| UnknownReason::AllocFailure)?;
         let mut k = 0;
         while k < n {
             ({ let alloc = scratch; visited.try_push(0, alloc) }).map_err(|_| UnknownReason::AllocFailure)?;
@@ -2221,7 +2222,7 @@ impl<'a, 'id, 'alloc> SolverCtx<'a, 'id, 'alloc> {
         }
 
         let mut order = scratch_vec::<TermId>(scratch);
-        ({ let alloc = scratch; order.try_reserve(n, alloc) }).map_err(|_| UnknownReason::AllocFailure)?;
+        ({ let alloc = scratch; order.try_reserve(n) }).map_err(|_| UnknownReason::AllocFailure)?;
         let mut stack = scratch_vec::<(TermId, u32)>(scratch);
 
         let mut start = 0;
@@ -2469,8 +2470,8 @@ impl<'a, 'id, 'alloc> SolverCtx<'a, 'id, 'alloc> {
         let n = self.terms.len();
         let mut hi = scratch_vec::<Option<i128>>(scratch);
         let mut neg_lo = scratch_vec::<Option<i128>>(scratch);
-        ({ let alloc = scratch; hi.try_reserve(n, alloc) }).map_err(|_| UnknownReason::AllocFailure)?;
-        ({ let alloc = scratch; neg_lo.try_reserve(n, alloc) }).map_err(|_| UnknownReason::AllocFailure)?;
+        ({ let alloc = scratch; hi.try_reserve(n) }).map_err(|_| UnknownReason::AllocFailure)?;
+        ({ let alloc = scratch; neg_lo.try_reserve(n) }).map_err(|_| UnknownReason::AllocFailure)?;
         let mut i = 0;
         while i < n {
             ({ let alloc = scratch; hi.try_push(if i == ZERO_TERM.index() { Some(0) } else { None }, alloc) })
@@ -2526,7 +2527,7 @@ impl<'a, 'id, 'alloc> SolverCtx<'a, 'id, 'alloc> {
             r += 1;
         }
 
-        ({ let alloc = scratch; out.try_reserve(n, alloc) }).map_err(|_| UnknownReason::AllocFailure)?;
+        ({ let alloc = scratch; out.try_reserve(n) }).map_err(|_| UnknownReason::AllocFailure)?;
         for (&neg, &upper) in neg_lo.as_slice().iter().zip(hi.as_slice()) {
             let lo = neg.map(|nl| nl.checked_neg().ok_or(UnknownReason::WeightOverflow))
                 .transpose()?;
@@ -2737,7 +2738,7 @@ impl<'a, 'id, 'alloc> SolverCtx<'a, 'id, 'alloc> {
         // have finite bounds and all difference edges & disequalities & congruence hold.
         for use_hi in [true, false] {
             let mut vals = scratch_vec::<i128>(scratch);
-            if ({ let alloc = scratch; vals.try_reserve(n, alloc) }).is_err() {
+            if ({ let alloc = scratch; vals.try_reserve(n) }).is_err() {
                 return Some(TaskOutcome::Unknown(UnknownReason::AllocFailure));
             }
             let mut all_finite = true;

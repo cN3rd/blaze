@@ -3,6 +3,7 @@
 //! and a datetime to its RFC 3339 text (TOML's datetimes have no `Value` variant of their own;
 //! [`Item::as_datetime`] keeps the typed form for a caller that needs it).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_data::{ArrayBuilder, Build, Int, Map, Value};
@@ -82,7 +83,7 @@ impl Item<'_, '_, '_> {
                         };
                         let mut children = item.children();
                         if let Some(first) = children.next() {
-                            stack.push((item, children, container), alloc);
+                            stack.push((item, children, container));
                             item = first;
                             continue;
                         }
@@ -117,7 +118,7 @@ impl Item<'_, '_, '_> {
                         }
                     }
                     if let Some(next) = children.next() {
-                        stack.push((parent, children, container), alloc);
+                        stack.push((parent, children, container));
                         item = next;
                         break;
                     }

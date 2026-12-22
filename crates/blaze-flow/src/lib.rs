@@ -23,6 +23,7 @@
 // Shipped code names no `std::`/`alloc::` path; tests take Rust's std below.
 #![deny(blaze::std_use)]
 
+use blaze_own::cap::VecCompat;
 #[cfg(test)]
 extern crate std;
 
@@ -118,7 +119,7 @@ impl<T, A: Allocator> ScratchVec<T, A> {
     pub fn with_capacity_in(capacity: usize, alloc: A) -> Self {
         let mut out = Self::new_in(alloc);
         let erased = Erased::new(&out.alloc);
-        { let alloc = erased.handle(); out.values.reserve_exact(capacity, alloc); }
+        { let alloc = erased.handle(); out.values.reserve_exact(capacity); }
         out
     }
 
@@ -154,7 +155,7 @@ impl<T, A: Allocator> ScratchVec<T, A> {
 
     pub fn push(&mut self, value: T) {
         let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.values.push(value, alloc); }
+        { let alloc = erased.handle(); self.values.push(value); }
     }
 
     pub fn insert_shift(&mut self, index: usize, value: T) {
@@ -164,17 +165,17 @@ impl<T, A: Allocator> ScratchVec<T, A> {
 
     pub fn reserve(&mut self, additional: usize) {
         let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.values.reserve(additional, alloc); }
+        { let alloc = erased.handle(); self.values.reserve(additional); }
     }
 
     pub fn resize(&mut self, len: usize, value: T) where T: Clone {
         let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.values.resize(len, value, alloc); }
+        { let alloc = erased.handle(); self.values.resize(len, value); }
     }
 
     pub fn extend_from_slice(&mut self, slice: &[T]) where T: Clone {
         let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.values.extend_from_slice(slice, alloc); }
+        { let alloc = erased.handle(); self.values.extend_from_slice(slice); }
     }
 }
 

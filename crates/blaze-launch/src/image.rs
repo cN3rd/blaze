@@ -38,6 +38,7 @@
 // read and filled by the drivers (blaze-launch-rt drive.rs, records.rs, control.rs), so
 // `Image<A>` is a port with them (D170's vector seam). What `lay_in` uses on the way is in
 // the allocator its caller names.
+use blaze_own::cap::VecCompat;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::alloc::Allocator;
@@ -791,7 +792,7 @@ impl<'c> Layer<'_, '_, 'c> {
             addresses: CapVec::new(),
         };
         { let alloc = self.alloc;
-            if tables.bounds.try_reserve_exact(places, alloc).is_err() || tables.classes.try_reserve_exact(places, alloc).is_err() {
+            if tables.bounds.try_reserve_exact(places).is_err() || tables.classes.try_reserve_exact(places).is_err() {
                 return Err(ImageError::Count { what: "places", count: wide(places) });
             }
         }
@@ -828,8 +829,8 @@ impl<'c> Layer<'_, '_, 'c> {
                     (Bound::At(at), Class::Outside(outside))
                 }
             };
-            tables.bounds.push(bound, self.alloc);
-            tables.classes.push(class, self.alloc);
+            tables.bounds.push(bound);
+            tables.classes.push(class);
         }
         self.data_of(record, &mut tables)?;
         Ok(tables)
@@ -868,12 +869,12 @@ impl<'c> Layer<'_, '_, 'c> {
     /// Place any missing data and record every datum's address.
     fn data_of<'r>(&mut self, record: &Record<'r>, tables: &mut Places<'_>) -> Result<(), ImageError<'r>> {
         let Places { bounds, classes, addresses, .. } = tables;
-        if addresses.try_reserve_exact(record.data.len(), self.alloc).is_err() {
+        if addresses.try_reserve_exact(record.data.len()).is_err() {
             return Err(ImageError::Count { what: "data", count: wide(record.data.len()) });
         }
         for datum in record.data.iter() {
             if let Some((_, at)) = self.image.datums.iter().find(|it| it.0 == datum.id) {
-                addresses.push(self.bases.data + at, self.alloc);
+                addresses.push(self.bases.data + at);
                 continue;
             }
             let at = self.reserve(wide(datum.bytes.len()), u64::from(datum.align), record.name)?;
@@ -882,14 +883,14 @@ impl<'c> Layer<'_, '_, 'c> {
             write_at(&mut self.image.data, at, self.scratch, record.name)?;
             self.absolute(datum.fixups.iter(), at, classes, record.name)?;
             self.image.datums.push((datum.id, at));
-            addresses.push(self.bases.data + at, self.alloc);
+            addresses.push(self.bases.data + at);
         }
         Ok(())
     }
 
     fn statics<'r>(&mut self, records: &Records<'r>) -> Result<(), ImageError<'r>> {
         let defs = self.input.statics;
-        let reserved = { CapVec::try_with_capacity(defs.len(), self.alloc) };
+        let reserved = { Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(defs.len())) };
         let Ok(statics) = reserved else {
             return Err(ImageError::Count { what: "statics", count: wide(defs.len()) });
         };
@@ -942,7 +943,7 @@ impl<'c> Layer<'_, '_, 'c> {
             };
             let slot = self.image.statics.get_mut(number).ok_or(ImageError::StaticNoPlace { number: def.number })?;
             *slot = Some(location);
-            statics.push(record, self.alloc);
+            statics.push(record);
         }
         // Place precisely the records whose lengths were reserved above.
         for (def, record) in defs.iter().zip(statics.iter().copied()) {

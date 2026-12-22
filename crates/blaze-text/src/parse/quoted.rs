@@ -3,6 +3,7 @@
 //! Kept in a separate file gated behind `#[cfg(not(blaze_stage0_rustc))]` so the one-time
 //! Stage-0 `rustc` bootstrap never parses Blaze's `using` clause syntax.
 
+use blaze_own::cap::StringCompat;
 use blaze_own::cap::String as CapString;
 use blaze_own::{Alloc, Arena, Bump, DropWith, ParseIn};
 
@@ -86,14 +87,14 @@ fn unescape_into(body: &str, first: usize, out: &mut CapString, alloc: Alloc<'_>
 {
     let bad = |at: usize| ParseIn::Invalid(ParseError { at, expected: "an escape (`\\n \\r \\t \\\\ \\0 \\\" \\' \\xNN \\u{N}`)" });
     let prefix = body.get(1..first).ok_or_else(|| bad(first))?;
-    out.try_push_str(prefix, alloc).map_err(ParseIn::Refused)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(prefix)).map_err(ParseIn::Refused)?;
     let mut i = first;
     let bytes = body.as_bytes();
     while i < body.len() {
         if bytes.get(i) != Some(&b'\\') {
             let tail = body.get(i..).ok_or_else(|| bad(i))?;
             let run = tail.split_once('\\').map_or(tail, |(run, _)| run);
-            out.try_push_str(run, alloc).map_err(ParseIn::Refused)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(run)).map_err(ParseIn::Refused)?;
             i += run.len();
             continue;
         }
@@ -162,7 +163,7 @@ pub fn parse_quoted<'a>(text: &'a str, alloc: Alloc<'_>) -> Result<(Unquoted<'a>
     let Some(first) = escape else {
         return Ok((Unquoted::Borrowed(&text[1..close]), rest));
     };
-    let mut out = CapString::try_with_capacity(close - 1, alloc).map_err(ParseIn::Refused)?;
+    let mut out = Ok::<_, blaze_own::AllocFailure>(CapString::with_capacity(close - 1)).map_err(blaze_own::AllocFailure::from).map_err(ParseIn::Refused)?;
     match unescape_into(&text[..close], first, &mut out, alloc) {
         Ok(()) => Ok((Unquoted::Owned(out), rest)),
         Err(err) => {

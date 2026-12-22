@@ -2,6 +2,9 @@
 //! The placement tests count unexpected deallocations and resizes. String tests
 //! compare with std, including multibyte truncation and refusal.
 
+use blaze_own::cap::compat::VecCompat;
+use blaze_own::cap::compat::StringCompat;
+use blaze_own::cap::compat::VecCompat;
 use core::alloc::{Allocator, Layout};
 use std::{
     format,
@@ -199,11 +202,11 @@ fn arena_string_matches_std() {
                 for _ in 0..tape.index(40, "steps") {
                     let piece = PIECES[tape.index(PIECES.len(), "piece")];
                     if tape.coin("append") {
-                        ours.push_str(piece, alloc);
+                        ours.push_str(piece);
                         model.push_str(piece);
                     } else if tape.coin("character") {
                         let ch = piece.chars().next().unwrap_or('z');
-                        ours.push(ch, alloc);
+                        ours.push(ch);
                         model.push(ch);
                     } else {
                         let cuts: StdVec<usize> = model.char_indices().map(|(at, _)| at).chain([model.len()]).collect();
@@ -228,14 +231,14 @@ fn arena_string_refuses_a_piece_whole_and_checks_boundaries() {
     let inline = Inline::<8>::new();
     let erased = Erased::new(&inline);
     { let alloc = erased.handle();
-        let mut s = cap::String::with_capacity(8, alloc);
-        s.push_str("abcdef", alloc);
+        let mut s = cap::String::with_capacity(8);
+        s.push_str("abcdef");
         assert!(matches!(s.try_push_str("ghi", alloc), Err(AllocFailure::Refused { .. })));
         assert_eq!(s.as_str(), "abcdef", "the refused piece wrote nothing");
-        s.push('g', alloc);
+        s.push('g');
         assert_eq!(s.as_str(), "abcdefg");
         s.truncate(0);
-        s.push_str("日本", alloc);
+        s.push_str("日本");
         let caught = catch_unwind(AssertUnwindSafe(|| s.truncate(1)));
         assert!(caught.is_err(), "a cut inside a character panics");
         assert_eq!(s.as_str(), "日本");

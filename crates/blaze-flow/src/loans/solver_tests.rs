@@ -1,6 +1,7 @@
 // Test code (loans.rs declares it under `cfg(test)`), said here so the file alone reads as such.
 #![cfg(test)]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Inline, cap};
 
 use crate::{must_err, must_ok, must_some};
@@ -658,10 +659,10 @@ fn nested_chain_origins_scale_without_n5_blowup_and_stay_sound() {
     let alloc = crate::test_alloc();
     let mut edges = { crate::guarded(cap::Vec::new(), alloc) };
     for i in 0..l_count {
-        edges.push((crate::flow::Origin(i), crate::flow::Origin(l_count)), alloc);
+        edges.push((crate::flow::Origin(i), crate::flow::Origin(l_count)));
     }
     for j in 0..d_count - 1 {
-        edges.push((crate::flow::Origin(l_count + j), crate::flow::Origin(l_count + j + 1)), alloc);
+        edges.push((crate::flow::Origin(l_count + j), crate::flow::Origin(l_count + j + 1)));
     }
     let mut build_meter = Meter::new(LIMIT);
     must_ok(graph.build(&edges, &mut build_meter), "dead-bridge graph builds");
@@ -836,16 +837,16 @@ fn polonius_alpha_lazy_traversal_skips_unreachable_dead_region_point_pairs() {
     b.mentions(2, o_active);
 
     let alloc = crate::test_alloc();
-    let mut dead_origins = { crate::guarded(cap::Vec::with_capacity(crate::wide(DEAD_ORIGINS), alloc), alloc) };
+    let mut dead_origins = { crate::guarded(cap::Vec::with_capacity(crate::wide(DEAD_ORIGINS)), alloc) };
     for i in 0..DEAD_ORIGINS {
         let od = b.origin(false);
         b.mentions(4 + i, od);
-        dead_origins.push(od, alloc);
+        dead_origins.push(od);
     }
 
     let entry = b.block();
     let active_blk = b.block();
-    let mut dead_blks = { crate::guarded(cap::Vec::with_capacity(DEAD_BLOCKS, alloc), alloc) };
+    let mut dead_blks = { crate::guarded(cap::Vec::with_capacity(DEAD_BLOCKS), alloc) };
     dead_blks.extend_from_iter((0..DEAD_BLOCKS).map(|_| b.block()), alloc);
     let exit_blk = b.block();
 

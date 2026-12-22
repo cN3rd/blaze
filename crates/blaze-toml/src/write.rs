@@ -122,7 +122,7 @@ pub(super) struct TextSink<'s, 'a>(pub(super) &'s mut cap::String, pub(super) Al
 
 impl Put for TextSink<'_, '_> {
     fn put_str(&mut self, text: &str) {
-        { let alloc = self.1; self.0.push_str(text, alloc) }
+        { let alloc = self.1; self.0.push_str(text) }
     }
 }
 
@@ -474,7 +474,7 @@ pub fn write_document<A: Allocator, B: Allocator + Clone>(
         let mut stack = LinearGuard::new(Vec::new(), |v| v.drop_with(scratch));
         let root = Path { depth: 0 };
         plain(map, root, out, options, &mut steps, alloc)?;
-        stack.push(Table { map, next: 0, element: 0 }, alloc);
+        stack.push(Table { map, next: 0, element: 0 });
         while let Some((top, parents)) = stack.as_mut_slice().split_last_mut() {
             let table = *top;
             let Some((key, value)) = table.map.entry_at(table.next) else {
@@ -507,7 +507,7 @@ pub fn write_document<A: Allocator, B: Allocator + Clone>(
                     }
                 },
             };
-            steps.push(Step::Key(key), alloc);
+            steps.push(Step::Key(key));
             let header_due = match array {
                 true => true,
                 false => {
@@ -518,10 +518,10 @@ pub fn write_document<A: Allocator, B: Allocator + Clone>(
                 header(out, steps.as_slice(), array);
             }
             if array {
-                steps.push(Step::Index(table.element), alloc);
+                steps.push(Step::Index(table.element));
             }
             plain(child, path, out, options, &mut steps, alloc)?;
-            stack.push(Table { map: child, next: 0, element: 0 }, alloc);
+            stack.push(Table { map: child, next: 0, element: 0 });
         }
         Ok(())
     }
@@ -560,7 +560,7 @@ fn plain<'v, A: Allocator, B: Allocator + Clone>(
         if let Entry::Plain = entry(value, path.child(), options, 0) {
             write_key(key, out);
             out.push_str(" = ");
-            steps.push(Step::Key(key), alloc);
+            steps.push(Step::Key(key));
             let owner = out.allocator().clone();
             let written = inline(value, out, steps.as_slice(), owner);
             steps.pop();

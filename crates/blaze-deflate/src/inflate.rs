@@ -46,6 +46,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{
@@ -1034,7 +1035,7 @@ impl<A: Allocator, P: Planted<DeflatePlant>> PlantedInflate<A, P> {
         let (core, window) = { let alloc = storage.handle();
             match cap::Box::try_new(Core::new(limits, Path::Careful, plant), alloc) {
                 Err(refused) => (Err(Error::new(Format::Deflate, 0, Why::Alloc(refused.why))), cap::Vec::new()),
-                Ok(core) => match cap::Vec::try_from_elem(0u8, WINDOW, alloc) {
+                Ok(core) => match Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(0u8, WINDOW))) {
                     Ok(window) => (Ok(core), window),
                     Err(why) => {
                         core.free(alloc);

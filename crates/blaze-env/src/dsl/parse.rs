@@ -2,6 +2,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::StringCompat;
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use blaze_own::{Arena, LinearGuard, cap::String};
 

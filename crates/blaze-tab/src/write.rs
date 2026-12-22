@@ -5,6 +5,7 @@
 //! into homogeneous or sparse union-schema tables (`[[col1 col2]; [v1 v2] [v3 _]]`) according
 //! to [`TableMode`].
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -236,11 +237,11 @@ impl Output for CapOutput<'_, '_> {
     }
 
     fn push(&mut self, ch: char) {
-        { let alloc = self.alloc; self.text.push(ch, alloc) };
+        { let alloc = self.alloc; self.text.push(ch) };
     }
 
     fn push_str(&mut self, text: &str) {
-        { let alloc = self.alloc; self.text.push_str(text, alloc) };
+        { let alloc = self.alloc; self.text.push_str(text) };
     }
 
     fn push_hex(&mut self, bytes: &[u8]) {
@@ -300,7 +301,7 @@ fn render<'a, A: Allocator>(
                                 storage: alloc,
                                 what: WriteWhat::TooDeep { most: options.most_depth },
                             };
-                            error.path.push_str("[0]", alloc);
+                            error.path.push_str("[0]");
                             return Err(error);
                         }
                         out.push_str("[[");
@@ -311,11 +312,11 @@ fn render<'a, A: Allocator>(
                             write_key(col, out);
                         }
                         out.push_str("];");
-                        stack.push(WriteFrame::Table { items, cols, row: 0, col: 0, in_row: false }, alloc);
+                        stack.push(WriteFrame::Table { items, cols, row: 0, col: 0, in_row: false });
                         depth += 1;
                     } else {
                         out.push('[');
-                        stack.push(WriteFrame::List { items, next: 0 }, alloc);
+                        stack.push(WriteFrame::List { items, next: 0 });
                         depth += 1;
                     }
                 }
@@ -324,7 +325,7 @@ fn render<'a, A: Allocator>(
                         out.push_str("{}");
                     } else {
                         out.push('{');
-                        stack.push(WriteFrame::Map { map, next: 0 }, alloc);
+                        stack.push(WriteFrame::Map { map, next: 0 });
                         depth += 1;
                     }
                 }
@@ -528,9 +529,9 @@ fn detect_table<'v, 'a, A: Allocator>(
     if copied_keys > Limits::copied_key_budget(min_bytes) {
         return None;
     }
-    cols.cells.reserve(col_count.min(256), alloc);
+    cols.cells.reserve(col_count.min(256));
     for _ in 0..col_count {
-        cols.cells.push(("", None), alloc);
+        cols.cells.push(("", None));
     }
     for (sorted, (&name, position)) in cols.positions.iter_mut().enumerate() {
         if options.keys == KeyOrder::Sorted {

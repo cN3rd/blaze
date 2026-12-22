@@ -206,8 +206,8 @@ pub fn unwind_info(rows: &[Row], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<
     let len = s.len().map_err(AppendError::Index)?;
     let start = out.len();
     {
-        out.try_reserve(len, alloc).map_err(AppendError::Allocation)?;
-        if let Err(error) = emit_index(rows, s, |word| out.extend_from_slice(&word.to_le_bytes(), alloc)) {
+        out.try_reserve(len).map_err(blaze_own::AllocFailure::from).map_err(AppendError::Allocation)?;
+        if let Err(error) = emit_index(rows, s, |word| out.extend_from_slice(&word.to_le_bytes())) {
             out.truncate(start);
             return Err(AppendError::Index(error));
         }
@@ -662,10 +662,10 @@ pub fn eh_frame_hdr(eh_frame: &[u8], eh_frame_at: u64, hdr_at: u64, out: &mut Ve
     let header_error = |cause| match cause {
         AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. } => bad(hdr_at, 0),
     };
-    out.try_reserve(HDR_LEN, alloc).map_err(header_error)?;
-    out.extend_from_slice(&[1, DW_EH_PE_PCREL | DW_EH_PE_SDATA4, DW_EH_PE_UDATA4, DW_EH_PE_DATAREL | DW_EH_PE_SDATA4], alloc);
-    out.extend_from_slice(&ptr.to_le_bytes(), alloc);
-    out.extend_from_slice(&0u32.to_le_bytes(), alloc); // the count, set below
+    out.try_reserve(HDR_LEN).map_err(blaze_own::AllocFailure::from).map_err(header_error)?;
+    out.extend_from_slice(&[1, DW_EH_PE_PCREL | DW_EH_PE_SDATA4, DW_EH_PE_UDATA4, DW_EH_PE_DATAREL | DW_EH_PE_SDATA4]);
+    out.extend_from_slice(&ptr.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes()); // the count, set below
     let mut count = 0u32;
     if let Err(error) = each_fde(eh_frame, eh_frame_at, |at, initial| {
         let fde_at = eh_frame_at + at.widen_to::<u64>();
@@ -674,9 +674,9 @@ pub fn eh_frame_hdr(eh_frame: &[u8], eh_frame_at: u64, hdr_at: u64, out: &mut Ve
             return Err(bad(hdr_at, 0));
         }
         hdr_at.checked_add(header_size(count)).ok_or(bad(hdr_at, 0))?;
-        out.try_reserve(8, alloc).map_err(header_error)?;
-        out.extend_from_slice(&rel(initial, 0, fde_at)?.to_le_bytes(), alloc);
-        out.extend_from_slice(&rel(fde_at, 0, fde_at)?.to_le_bytes(), alloc);
+        out.try_reserve(8).map_err(blaze_own::AllocFailure::from).map_err(header_error)?;
+        out.extend_from_slice(&rel(initial, 0, fde_at)?.to_le_bytes());
+        out.extend_from_slice(&rel(fde_at, 0, fde_at)?.to_le_bytes());
         Ok(())
     }) {
         out.truncate(start);
@@ -701,7 +701,8 @@ pub fn eh_frame_hdr(eh_frame: &[u8], eh_frame_at: u64, hdr_at: u64, out: &mut Ve
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::Int;
+    use blaze_own::cap::VecCompat;
+use blaze_own::Int;
 
     use super::{Row, UnwindInfoError, Vec, eh_frame_hdr, eh_frame_hdr_len, unwind_info_len, write_unwind_info};
 
@@ -891,7 +892,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut out = Vec::new();
-            out.push(42, alloc);
+            out.push(42);
             assert!(eh_frame_hdr(&FRAME, 0, u64::MAX, &mut out, alloc).is_err());
             assert!(eh_frame_hdr(&FRAME, 0, 1 << 32, &mut out, alloc).is_err());
             assert!(eh_frame_hdr(&FRAME[..38], 0, 0, &mut out, alloc).is_err());

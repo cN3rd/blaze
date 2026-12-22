@@ -7,6 +7,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::ops::Deref;
 
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};

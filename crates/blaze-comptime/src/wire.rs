@@ -114,8 +114,8 @@ fn int_bits(n: i32) -> u64 {
 /// Opens a frame: its length is patched by [`close`].
 fn open(out: &mut Vec<u8>, body: usize, limits: WireLimits, alloc: Alloc<'_>) -> Result<usize, WireError> {
     let start = out.len();
-    out.reserve(frame_size(len64(body), start, limits)?, alloc);
-    out.extend_from_slice(&[0; 4], alloc);
+    out.reserve(frame_size(len64(body), start, limits)?);
+    out.extend_from_slice(&[0; 4]);
     Ok(start)
 }
 
@@ -148,12 +148,12 @@ fn maybe(out: &mut Vec<u8>, bytes: Option<&[u8]>, alloc: Alloc<'_>) {
 }
 
 fn field(out: &mut Vec<u8>, major: u8, n: u64, alloc: Alloc<'_>) {
-    out.extend_from_slice(Head::new(major, n).as_bytes(), alloc);
+    out.extend_from_slice(Head::new(major, n).as_bytes());
 }
 
 fn byte_string(out: &mut Vec<u8>, bytes: &[u8], alloc: Alloc<'_>) {
     field(out, major::BYTES, len64(bytes.len()), alloc);
-    out.extend_from_slice(bytes, alloc);
+    out.extend_from_slice(bytes);
 }
 
 fn cbor_bytes_len(bytes: &[u8]) -> usize {

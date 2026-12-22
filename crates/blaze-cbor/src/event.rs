@@ -4,6 +4,7 @@
 //! refuses an event that would (a key out of order is refused, not moved: a stream cannot be
 //! reordered, and choosing quietly is not this crate's).
 
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, cmp::Ordering, fmt};
 
 use blaze_data::Int;
@@ -502,7 +503,7 @@ impl<'o, A: Allocator, S: Allocator> Encoder<'o, A, S> {
         }
         let erased = Erased::new(&self.stack.storage);
         if matches!(event, Event::StartList { .. } | Event::StartMap { .. }) {
-            { let alloc = erased.handle(); self.stack.frames.reserve(1, alloc); }
+            { let alloc = erased.handle(); self.stack.frames.reserve(1); }
         }
         head.append(self.out, payload);
         if let Some(top) = self.stack.frames.as_mut_slice().last_mut() {
@@ -511,7 +512,7 @@ impl<'o, A: Allocator, S: Allocator> Encoder<'o, A, S> {
         if let Event::StartList { len } | Event::StartMap { len } = *event {
             let map = matches!(event, Event::StartMap { .. });
             { let alloc = erased.handle();
-                self.stack.frames.push(Frame::opened(len, map, self.out.len()), alloc);
+                self.stack.frames.push(Frame::opened(len, map, self.out.len()));
             }
         }
         self.written = Written::after(self.stack.frames.is_empty());

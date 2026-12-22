@@ -8,6 +8,8 @@
 //! - a planted bug of each kind is caught by its invariant (controls);
 //! - [`Mounts::resolve`] maps spellings to a root and a canonical path, and refuses an escape.
 
+use blaze_own::cap::VecCompat;
+use core::str::FromStr;
 use core::fmt;
 
 use blaze_own::cap::{String as CapString, Vec as CapVec};
@@ -343,26 +345,26 @@ fn roots_and_read_list_handle_more_than_255_roots_and_enforce_cap() {
 fn check_many_roots(alloc: Alloc<'_>) {
     let Ok(glob) = Glob::new("**") else { panic!("glob") };
     let globs = [glob];
-    let mut list = LinearGuard::new(CapVec::with_capacity(300, alloc), |v| v.drop_with(alloc));
-    let mut spellings = LinearGuard::new(CapVec::<CapString>::with_capacity(300, alloc), |v| v.drop_with_alloc_elems(alloc));
+    let mut list = LinearGuard::new(CapVec::with_capacity(300), |v| v.drop_with(alloc));
+    let mut spellings = LinearGuard::new(CapVec::<CapString>::with_capacity(300), |v| v.drop_with_alloc_elems(alloc));
     for idx in 0..298usize {
-        list.push(Root { name: "tree", kind: RootKind::Tree { tree: Digest([u8::try_from(idx & 0xff).unwrap_or(0); 32]) } }, alloc);
-        let mut s = CapString::with_capacity(13, alloc);
-        s.push_str("/sysroot/d", alloc);
+        list.push(Root { name: "tree", kind: RootKind::Tree { tree: Digest([u8::try_from(idx & 0xff).unwrap_or(0); 32]) } });
+        let mut s = CapString::with_capacity(13);
+        s.push_str("/sysroot/d");
         let digits = [
             b'0' + u8::try_from((idx / 100) % 10).unwrap_or(0),
             b'0' + u8::try_from((idx / 10) % 10).unwrap_or(0),
             b'0' + u8::try_from(idx % 10).unwrap_or(0),
         ];
         if let Ok(tail) = core::str::from_utf8(&digits) {
-            s.push_str(tail, alloc);
+            s.push_str(tail);
         }
-        spellings.push(s, alloc);
+        spellings.push(s);
     }
-    list.push(Root { name: "pkg", kind: RootKind::Package { globs: &globs } }, alloc);
-    spellings.push(CapString::from_str("/pkg", alloc), alloc);
-    list.push(Root { name: "out", kind: RootKind::Output }, alloc);
-    spellings.push(CapString::from_str("/out", alloc), alloc);
+    list.push(Root { name: "pkg", kind: RootKind::Package { globs: &globs } });
+    spellings.push(CapString::from("/pkg"));
+    list.push(Root { name: "out", kind: RootKind::Output });
+    spellings.push(CapString::from("/out"));
 
     let roots = match Roots::new(list.as_slice()) {
         Ok(roots) => roots,
@@ -380,10 +382,10 @@ fn check_many_roots(alloc: Alloc<'_>) {
     assert_ne!(roots_256.digest(), roots_257.digest());
     assert_ne!(roots_257.digest(), roots.digest());
 
-    let mut mount_list = LinearGuard::new(CapVec::with_capacity(spellings.len(), alloc), |v| v.drop_with(alloc));
+    let mut mount_list = LinearGuard::new(CapVec::with_capacity(spellings.len()), |v| v.drop_with(alloc));
     for (at, spelling) in spellings.iter().enumerate() {
         let Ok(id) = RootId::from_index(at) else { panic!("valid root id") };
-        mount_list.push(Mount { spelling: spelling.as_str().as_bytes(), root: id }, alloc);
+        mount_list.push(Mount { spelling: spelling.as_str().as_bytes(), root: id });
     }
     let mounts = match Mounts::new(mount_list.as_slice(), Some(b"/pkg"), &roots) {
         Ok(mounts) => mounts,
@@ -419,9 +421,9 @@ fn check_many_roots(alloc: Alloc<'_>) {
 
     // Negative control: MOST_ROOTS + 1 must fail cleanly with RootsError::TooMany.
     assert_eq!(RootId::from_index(crate::MOST_ROOTS), Err(crate::RootsError::TooMany { most: crate::MOST_ROOTS }));
-    let mut over = LinearGuard::new(CapVec::with_capacity(crate::MOST_ROOTS + 1, alloc), |v| v.drop_with(alloc));
+    let mut over = LinearGuard::new(CapVec::with_capacity(crate::MOST_ROOTS + 1), |v| v.drop_with(alloc));
     for _ in 0..=crate::MOST_ROOTS {
-        over.push(Root { name: "t", kind: RootKind::Tree { tree: Digest([0; 32]) } }, alloc);
+        over.push(Root { name: "t", kind: RootKind::Tree { tree: Digest([0; 32]) } });
     }
     assert_eq!(Roots::new(over.as_slice()), Err(crate::RootsError::TooMany { most: crate::MOST_ROOTS }));
 }

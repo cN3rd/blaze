@@ -94,7 +94,7 @@ pub fn alloc_bit_matrix(rows: usize, cols: usize, alloc: Alloc<'_>) -> Result<Ve
 }
 
 pub(crate) fn scratch_words(count: usize, alloc: Alloc<'_>) -> Result<Vec<u64>, Bound> {
-    Vec::try_from_elem(0, count, alloc).map_err(allocation_bound)
+    Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0, count))).map_err(allocation_bound)
 }
 
 fn allocation_bound(cause: AllocFailure) -> Bound {
@@ -222,7 +222,7 @@ pub fn solve_gen_kill_squaring(
     if edges.iter().any(|&(b, s)| b >= n || s >= n) {
         return Err(Bound::InvalidFlow { table: "gen/kill edge endpoint" });
     }
-    let mut facts = guarded(Vec::try_from_slice(gen_words, alloc).map_err(allocation_bound)?, alloc);
+    let mut facts = guarded(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(gen_words)).map_err(allocation_bound)?, alloc);
     let limit = squaring_limit(n);
     let mut squaring_steps = 0;
     if limit == 0 || !gen_words.iter().any(|&word| word != 0) {

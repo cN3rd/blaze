@@ -23,6 +23,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, AllocFailure, DropWith, cap::VecDeque, planted::Planted, replace_linear};
 
 use crate::Buffer;
@@ -262,7 +263,7 @@ impl<'a> Table<'a> {
         let at = self.end;
         let keep = self.bytes.as_slice().len();
         { let alloc = self.bytes.alloc();
-            self.bytes.vec_mut().try_reserve(additional, alloc)?;
+            self.bytes.vec_mut().try_reserve(additional)?;
             self.bytes.vec_mut().try_extend_from_slice(name, alloc)?;
             if let Err(failure) = self.bytes.vec_mut().try_extend_from_slice(value, alloc) {
                 self.bytes.vec_mut().truncate(keep);

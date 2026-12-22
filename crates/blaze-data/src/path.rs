@@ -7,6 +7,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::{cell::RefCell, fmt, fmt::Write as _};
 
@@ -208,7 +209,7 @@ impl<A: Allocator> Asked<A> {
         if self.index.insert(key) {
             let storage = Erased::new(self.index.allocator());
             { let alloc = storage.handle();
-                self.names.push(key, alloc);
+                self.names.push(key);
             }
         }
     }
@@ -274,7 +275,7 @@ impl<'v, 'p, A: Allocator + Clone> Cursor<'v, 'p, A> {
             let mut extra = cap::Vec::new();
             for (key, _) in map.iter() {
                 if !asked.contains(key) {
-                    extra.push(key, alloc);
+                    extra.push(key);
                 }
             }
             let result = if extra.is_empty() {

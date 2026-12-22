@@ -9,6 +9,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use crate::{len64, wide};
@@ -581,8 +582,8 @@ fn append_block(
             .map_err(|r| r.why)?;
     }
     explicit.as_mut_slice().sort_unstable();
-    out.items.try_reserve(added, alloc)?;
-    out.body_keys.try_reserve(added, alloc)?;
+    out.items.try_reserve(added).map_err(blaze_own::AllocFailure::from)?;
+    out.body_keys.try_reserve(added).map_err(blaze_own::AllocFailure::from)?;
     // Store each template body once, even when thousands of fields share it.
     type Parsed<'a> = ([IdentSegment<'a>; MAX_TEMPLATE_SEGMENTS], usize, TextSpan, [u8; 32]);
     let mut parsed_templates = LinearGuard::new(
@@ -654,8 +655,8 @@ fn append_block(
             let old = out.names.try_insert(slot, index, alloc).map_err(|r| r.why)?;
             debug_assert_eq!(old, None);
             // All slots were reserved before the first insertion.
-            out.items.push(item, alloc);
-            out.body_keys.push(*body_key, alloc);
+            out.items.push(item);
+            out.body_keys.push(*body_key);
         }
     }
 

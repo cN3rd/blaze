@@ -1,6 +1,7 @@
 //! Tests for explicit strict vs. lossy decoding, evolving schema round-tripping, finite version
 //! dispatch, per-item fault isolation, and `blaze-sim` property tests with planted-bug controls.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::{BTreeMap, String, cap, planted::Planted, text::format};
@@ -798,7 +799,7 @@ fn lossy_agrees(tape: &Tape, plant: impl Planted<LossyPlant>) -> Result<(), Brok
             (nested_opt_b, "nested.opt_b"),
         ] {
             if state != 2 {
-                want_defaulted.push(path, alloc);
+                want_defaulted.push(path);
             }
         }
         if !decoded.defaulted.iter().map(String::as_str).eq(want_defaulted.iter().copied()) {

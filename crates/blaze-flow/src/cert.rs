@@ -1391,43 +1391,43 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
     let local_len = matrix_len(num_points, lw_loc)?;
     let ol_stride = matrix_len(num_origins, lw_loan)?;
     let origin_len = matrix_len(num_points, ol_stride)?;
-    let mut uninit_bits = guarded(Vec::from_elem(0u64, place_len, alloc), alloc);
-    let mut live_loans_at_point = guarded(Vec::from_elem(0u64, loan_len, alloc), alloc);
-    let mut linear_live_at_point = guarded(Vec::from_elem(0u64, local_len, alloc), alloc);
-    let mut linear_mask = guarded(Vec::from_elem(0u64, lw_loc, alloc), alloc);
+    let mut uninit_bits = guarded(Vec::from_iter(core::iter::repeat_n(0u64, place_len)), alloc);
+    let mut live_loans_at_point = guarded(Vec::from_iter(core::iter::repeat_n(0u64, loan_len)), alloc);
+    let mut linear_live_at_point = guarded(Vec::from_iter(core::iter::repeat_n(0u64, local_len)), alloc);
+    let mut linear_mask = guarded(Vec::from_iter(core::iter::repeat_n(0u64, lw_loc)), alloc);
     for &l in linear_locals {
         if l.index() < num_locals {
             bit_put(&mut linear_mask, l.index(), true);
         }
     }
-    let mut live_locals_at_point = guarded(Vec::from_elem(0u64, local_len, alloc), alloc);
-    let mut active_loans_at_point = guarded(Vec::from_elem(0u64, loan_len, alloc), alloc);
-    let mut origin_loans_at_point = guarded(Vec::from_elem(0u64, origin_len, alloc), alloc);
-    let mut reachable_at_point = guarded(Vec::from_elem(0u64, lw_pt, alloc), alloc);
+    let mut live_locals_at_point = guarded(Vec::from_iter(core::iter::repeat_n(0u64, local_len)), alloc);
+    let mut active_loans_at_point = guarded(Vec::from_iter(core::iter::repeat_n(0u64, loan_len)), alloc);
+    let mut origin_loans_at_point = guarded(Vec::from_iter(core::iter::repeat_n(0u64, origin_len)), alloc);
+    let mut reachable_at_point = guarded(Vec::from_iter(core::iter::repeat_n(0u64, lw_pt)), alloc);
 
     // Pass 1: Reachability + DFS postorder from entry (reverse = RPO for 1-pass acyclic forward flow).
     let entry = flow.entry();
-    let mut postorder = guarded(Vec::<Stmt>::with_capacity(num_points, alloc), alloc);
-    let mut post_rank = guarded(Vec::from_elem(u32::MAX, num_points, alloc), alloc);
+    let mut postorder = guarded(Vec::<Stmt>::with_capacity(num_points), alloc);
+    let mut post_rank = guarded(Vec::from_iter(core::iter::repeat_n(u32::MAX, num_points)), alloc);
     {
         // Schedule each successor list once, in reverse stack order, even for wide switches.
-        let mut dfs = guarded(Vec::with_capacity(num_points, alloc), alloc);
-        dfs.push((entry, false), alloc);
+        let mut dfs = guarded(Vec::with_capacity(num_points), alloc);
+        dfs.push((entry, false));
         while let Some((s, exiting)) = dfs.pop() {
             if exiting {
                 post_rank[s.index()] = u32::try_from(postorder.len()).unwrap_or(u32::MAX);
-                postorder.push(s, alloc);
+                postorder.push(s);
                 continue;
             }
             if bit_get(&reachable_at_point, s.index()) {
                 continue;
             }
             bit_put(&mut reachable_at_point, s.index(), true);
-            dfs.push((s, true), alloc);
+            dfs.push((s, true));
             let start = dfs.len();
             flow.for_each_succ(s, |q| {
                 if q.index() < num_points && !bit_get(&reachable_at_point, q.index()) {
-                    dfs.push((q, false), alloc);
+                    dfs.push((q, false));
                 }
             });
             dfs[start..].reverse();
@@ -1437,7 +1437,7 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
     let mut worklist = BitWorklist::new_in(num_reach.max(1), alloc);
 
     // Precompute `places_by_local` CSR so Pass 2 prefix walks touch only places on one local.
-    let mut pl_off = guarded(Vec::<usize>::from_elem(0, num_locals + 1, alloc), alloc);
+    let mut pl_off = guarded(Vec::<usize>::from_iter(core::iter::repeat_n(0, num_locals + 1)), alloc);
     for row in &flow.places {
         let li = row.local.index();
         if li < num_locals {
@@ -1451,8 +1451,8 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
         pl_total += v;
     }
     pl_off[num_locals] = pl_total;
-    let mut pl_cur = guarded(Vec::from_slice(&pl_off[..num_locals], alloc), alloc);
-    let mut pl_entries = guarded(Vec::<Place>::from_elem(Place(0), pl_total, alloc), alloc);
+    let mut pl_cur = guarded(<[_]>::to_vec(&pl_off[..num_locals]), alloc);
+    let mut pl_entries = guarded(Vec::<Place>::from_iter(core::iter::repeat_n(Place(0), pl_total)), alloc);
     for (qi, row) in flow.places.iter().enumerate() {
         let li = row.local.index();
         if let (true, Ok(qu)) = (li < num_locals, u32::try_from(qi)) {
@@ -1482,8 +1482,8 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
         }
     }
 
-    let mut post_u = guarded(Vec::from_elem(0u64, lw_plc, alloc), alloc);
-    let mut post_lin = guarded(Vec::from_elem(0u64, lw_loc, alloc), alloc);
+    let mut post_u = guarded(Vec::from_iter(core::iter::repeat_n(0u64, lw_plc)), alloc);
+    let mut post_lin = guarded(Vec::from_iter(core::iter::repeat_n(0u64, lw_loc)), alloc);
 
     // Even an all-zero input can generate facts, e.g. StorageDead after the last initialization.
     for rank in 0..num_reach {
@@ -1551,7 +1551,7 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
     }
 
     // Pass 3: Backward local liveness fixed-point over reachable statements in postorder.
-    let mut pred_counts = guarded(Vec::from_elem(0usize, num_points + 1, alloc), alloc);
+    let mut pred_counts = guarded(Vec::from_iter(core::iter::repeat_n(0usize, num_points + 1)), alloc);
     for &s in postorder.as_slice() {
         flow.for_each_succ(s, |q| {
             if q.index() < num_points {
@@ -1573,8 +1573,8 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
         )?;
     }
     pred_counts[num_points] = total_edges;
-    let mut pred_cursor = guarded(Vec::from_slice(&pred_counts[..num_points], alloc), alloc);
-    let mut pred_list = guarded(Vec::from_elem(Stmt(0), total_edges, alloc), alloc);
+    let mut pred_cursor = guarded(<[_]>::to_vec(&pred_counts[..num_points]), alloc);
+    let mut pred_list = guarded(Vec::from_iter(core::iter::repeat_n(Stmt(0), total_edges)), alloc);
     for &s in postorder.as_slice() {
         flow.for_each_succ(s, |q| {
             if q.index() < num_points {
@@ -1601,7 +1601,7 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
             worklist.push(crate::wide(post_rank[si]));
         }
     }
-    let mut needed = guarded(Vec::from_elem(0u64, lw_loc, alloc), alloc);
+    let mut needed = guarded(Vec::from_iter(core::iter::repeat_n(0u64, lw_loc)), alloc);
     let bwd_limit = u64::try_from(num_points)
         .unwrap_or(u64::MAX)
         .saturating_mul(crate::count64(num_locals).saturating_add(2))
@@ -1638,7 +1638,7 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
     // Pass 4: Forward origin-loans, live-loans, and two-phase activation fixed-point in RPO.
     if num_loans > 0 && num_origins > 0 {
         // Precompute CSRs: `subsets_by_stmt`, `origins_by_local`, `loans_by_local`, and `placeholders`.
-        let mut sub_off = guarded(Vec::<usize>::from_elem(0, num_points + 1, alloc), alloc);
+        let mut sub_off = guarded(Vec::<usize>::from_iter(core::iter::repeat_n(0, num_points + 1)), alloc);
         for &(at, _, _) in &flow.subsets {
             if at.index() < num_points {
                 sub_off[at.index()] += 1;
@@ -1651,8 +1651,8 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
             sub_total += v;
         }
         sub_off[num_points] = sub_total;
-        let mut sub_cur = guarded(Vec::from_slice(&sub_off[..num_points], alloc), alloc);
-        let mut sub_entries = guarded(Vec::<(Origin, Origin)>::from_elem((Origin(0), Origin(0)), sub_total, alloc), alloc);
+        let mut sub_cur = guarded(<[_]>::to_vec(&sub_off[..num_points]), alloc);
+        let mut sub_entries = guarded(Vec::<(Origin, Origin)>::from_iter(core::iter::repeat_n((Origin(0), Origin(0)), sub_total)), alloc);
         for &(at, from, into) in &flow.subsets {
             if at.index() < num_points {
                 let pos = sub_cur[at.index()];
@@ -1661,7 +1661,7 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
             }
         }
 
-        let mut lo_off = guarded(Vec::<usize>::from_elem(0, num_locals + 1, alloc), alloc);
+        let mut lo_off = guarded(Vec::<usize>::from_iter(core::iter::repeat_n(0, num_locals + 1)), alloc);
         for &(l, _) in &flow.local_origins {
             if l.index() < num_locals {
                 lo_off[l.index()] += 1;
@@ -1674,8 +1674,8 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
             lo_total += v;
         }
         lo_off[num_locals] = lo_total;
-        let mut lo_cur = guarded(Vec::from_slice(&lo_off[..num_locals], alloc), alloc);
-        let mut lo_entries = guarded(Vec::<Origin>::from_elem(Origin(0), lo_total, alloc), alloc);
+        let mut lo_cur = guarded(<[_]>::to_vec(&lo_off[..num_locals]), alloc);
+        let mut lo_entries = guarded(Vec::<Origin>::from_iter(core::iter::repeat_n(Origin(0), lo_total)), alloc);
         for &(l, o) in &flow.local_origins {
             if l.index() < num_locals {
                 let pos = lo_cur[l.index()];
@@ -1684,7 +1684,7 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
             }
         }
 
-        let mut lbl_off = guarded(Vec::<usize>::from_elem(0, num_locals + 1, alloc), alloc);
+        let mut lbl_off = guarded(Vec::<usize>::from_iter(core::iter::repeat_n(0, num_locals + 1)), alloc);
         for row in &flow.loans {
             let li = flow.place(row.place).local.index();
             if li < num_locals {
@@ -1698,8 +1698,8 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
             lbl_total += v;
         }
         lbl_off[num_locals] = lbl_total;
-        let mut lbl_cur = guarded(Vec::from_slice(&lbl_off[..num_locals], alloc), alloc);
-        let mut lbl_entries = guarded(Vec::<Loan>::from_elem(Loan(0), lbl_total, alloc), alloc);
+        let mut lbl_cur = guarded(<[_]>::to_vec(&lbl_off[..num_locals]), alloc);
+        let mut lbl_entries = guarded(Vec::<Loan>::from_iter(core::iter::repeat_n(Loan(0), lbl_total)), alloc);
         for (i, row) in flow.loans.iter().enumerate() {
             let li = flow.place(row.place).local.index();
             if let (true, Ok(lu)) = (li < num_locals, u32::try_from(i)) {
@@ -1712,21 +1712,21 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
         let mut placeholders = guarded(Vec::<Origin>::new(), alloc);
         for (oi, &is_ph) in flow.placeholder.iter().enumerate() {
             if let (true, Ok(ou)) = (is_ph, u32::try_from(oi)) {
-                placeholders.push(Origin(ou), alloc);
+                placeholders.push(Origin(ou));
             }
         }
 
-        let mut post_ol = guarded(Vec::from_elem(0u64, ol_stride, alloc), alloc);
-        let mut post_act = guarded(Vec::from_elem(0u64, lw_loan, alloc), alloc);
-        let mut kill_mask = guarded(Vec::from_elem(0u64, lw_loan, alloc), alloc);
-        let mut live_for_q = guarded(Vec::from_elem(0u64, lw_loan, alloc), alloc);
-        let mut act_for_q = guarded(Vec::from_elem(0u64, lw_loan, alloc), alloc);
-        let mut live_q_gen = guarded(Vec::<u32>::from_elem(0u32, num_origins, alloc), alloc);
+        let mut post_ol = guarded(Vec::from_iter(core::iter::repeat_n(0u64, ol_stride)), alloc);
+        let mut post_act = guarded(Vec::from_iter(core::iter::repeat_n(0u64, lw_loan)), alloc);
+        let mut kill_mask = guarded(Vec::from_iter(core::iter::repeat_n(0u64, lw_loan)), alloc);
+        let mut live_for_q = guarded(Vec::from_iter(core::iter::repeat_n(0u64, lw_loan)), alloc);
+        let mut act_for_q = guarded(Vec::from_iter(core::iter::repeat_n(0u64, lw_loan)), alloc);
+        let mut live_q_gen = guarded(Vec::<u32>::from_iter(core::iter::repeat_n(0u32, num_origins)), alloc);
         let mut cur_gen = 0u32;
-        let mut mid_flags = guarded(Vec::<u8>::from_elem(0u8, num_origins, alloc), alloc);
-        let mut sub_head = guarded(Vec::<u32>::from_elem(u32::MAX, num_origins, alloc), alloc);
+        let mut mid_flags = guarded(Vec::<u8>::from_iter(core::iter::repeat_n(0u8, num_origins)), alloc);
+        let mut sub_head = guarded(Vec::<u32>::from_iter(core::iter::repeat_n(u32::MAX, num_origins)), alloc);
         let mut sub_next = guarded(Vec::<u32>::new(), alloc);
-        let mut sub_in_q = guarded(Vec::<u8>::from_elem(0u8, num_origins, alloc), alloc);
+        let mut sub_in_q = guarded(Vec::<u8>::from_iter(core::iter::repeat_n(0u8, num_origins)), alloc);
         let mut sub_q = guarded(Vec::<Origin>::new(), alloc);
 
         for &s in postorder.as_slice() {
@@ -1832,7 +1832,7 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
                 subset_closures = subset_closures.saturating_add(1);
             } else if !s_subs.is_empty() {
                 sub_next.clear();
-                sub_next.resize(s_subs.len(), u32::MAX, alloc);
+                sub_next.resize(s_subs.len(), u32::MAX);
                 sub_q.clear();
                 for (ei, &(from, into)) in s_subs.iter().enumerate() {
                     let fi = from.index();
@@ -1844,7 +1844,7 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
                             let f_off = fi * lw_loan;
                             if post_ol[f_off..f_off + lw_loan].iter().any(|&w| w != 0) {
                                 sub_in_q[fi] = 1;
-                                sub_q.push(from, alloc);
+                                sub_q.push(from);
                             }
                         }
                     }
@@ -1871,7 +1871,7 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
                         }
                         if grew && sub_head[ii] != u32::MAX && sub_in_q[ii] == 0 {
                             sub_in_q[ii] = 1;
-                            sub_q.push(into, alloc);
+                            sub_q.push(into);
                         }
                         ei = sub_next[crate::wide(ei)];
                     }

@@ -1,6 +1,7 @@
 //! Reuse the thread-local token ledger for per-instance clone/drop accounting.
 //! `panics` catches each injection with catch_unwind and AssertUnwindSafe.
 
+use blaze_own::cap::compat::VecCompat;
 use super::require_success;
 use crate::{
     BrandedAlloc, BucketCounts, DropWith, Erased, LinearGuard, cap,
@@ -58,7 +59,7 @@ fn clone_unwind_commits_only_successful_clones() {
     let erased = Erased::new(&counting);
     let cx = erased.handle();
     let source = [Token::new(1), Token::new(2), Token::new(3)];
-    let mut values = { cap::Vec::from_slice(&source, cx) };
+    let mut values = { <[_]>::to_vec(&source) };
     tokens::panic_on_clone(3);
     require_success(panics(|| {
         values.clone_in(cx).free(cx);
@@ -74,14 +75,14 @@ fn clone_unwind_commits_only_successful_clones() {
     require_success(tokens::check(8));
     tokens::panic_on_clone(4);
     require_success(panics(|| {
-        values.resize(10, Token::new(4), cx);
+        values.resize(10, Token::new(4));
     }));
     assert_eq!(values.len(), 5);
     require_success(tokens::check(8));
     values.drop_with(cx);
     tokens::panic_on_clone(5);
     require_success(panics(|| {
-        cap::Vec::from_elem(Token::new(5), 4, cx).free(cx);
+        cap::Vec::from_iter(core::iter::repeat_n(Token::new(5), 4)).free(cx);
     }));
     require_success(tokens::check(3));
     counting.assert_empty();
@@ -217,7 +218,7 @@ fn linear_guard_disarms_once_and_nested_drop_with_resumes() {
 
     let mut pairs = cap::Vec::new();
     for i in 0..4 {
-        pairs.push((cap::Box::new(Token::new(i), cx), cap::Box::new(Token::new(10 + i), cx)), cx);
+        pairs.push((cap::Box::new(Token::new(i), cx), cap::Box::new(Token::new(10 + i), cx)));
     }
     tokens::panic_on_drop(2);
     require_success(panics(|| pairs.drop_with_alloc_elems(cx)));

@@ -49,7 +49,7 @@ impl<'a> FromValue<Alloc<'a>> for Run<'a> {
                 Some(field) if !field.is_null() => { let alloc = *c.alloc();
                     let mut ids = cap::Vec::new();
                     for index in 0..field.list()?.len() {
-                        ids.push(field.index(index)?.get::<u64>()?, alloc);
+                        ids.push(field.index(index)?.get::<u64>()?);
                     }
                     Some(ids)
                 },
@@ -488,7 +488,7 @@ fn the_reader_streams_events() {
                     blaze_own::text::format(heap(), core::format_args!("{}:{:?}", item.at, item.event))
                 }
             };
-            seen.push(shown, alloc);
+            seen.push(shown);
         }
         assert_eq!(
             seen.as_slice(),

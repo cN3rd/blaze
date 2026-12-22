@@ -1,6 +1,7 @@
 //! Builders for the shapes today's JSON call sites use, typed reading's paths, and the map
 //! against a model with its planted-bug control.
 
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, fmt};
 
 use blaze_own::{Alloc, DropWith, LinearGuard, String, Vec, cap, planted::Planted, replace_linear, text::format};
@@ -182,7 +183,7 @@ impl FromValue<Heap> for Run {
                 if !field.is_null() {
                     field.each(|item| {
                         let id = item.get::<String<Heap>>()?;
-                        { let alloc = heap(); ids.push(id, alloc); }
+                        { let alloc = heap(); ids.push(id); }
                         Ok::<(), ShapeError<Heap>>(())
                     })?;
                 }
@@ -392,7 +393,7 @@ fn length_first_paths_follow_the_open_maps() {
             if let crate::Visit::Leaf(_) = visit {
                 let mut path = String::new_in(heap());
                 ok(walk.path_into(&mut path));
-                paths.push(path, alloc);
+                paths.push(path);
             }
         }
         assert_eq!(paths.as_slice(), &[text("a[0].b"), text("a[0].long"), text("last")]);
@@ -554,7 +555,7 @@ fn map_agrees(tape: &Tape, plant: impl Planted<DataPlant>) -> Result<(), Broken<
             } else {
                 map.insert_planted(text(key), Value::Int(Int::from_u64(n)), plant);
                 if slot.replace(n).is_none() {
-                    first_seen.push(key, alloc);
+                    first_seen.push(key);
                 }
             }
         }

@@ -48,9 +48,9 @@ fn test_text<'a>(a: Alloc<'a>) -> LinearGuard<String, impl FnOnce(String) + 'a> 
 fn repeat_char<'a>(ch: char, count: usize, a: Alloc<'a>) -> LinearGuard<String, impl FnOnce(String) + 'a> {
     let mut s = test_text(a);
     { let alloc = a;
-        s.reserve(count * ch.len_utf8(), alloc);
+        s.reserve(count * ch.len_utf8());
         for _ in 0..count {
-            s.push(ch, alloc);
+            s.push(ch);
         }
     };
     s
@@ -325,10 +325,10 @@ fn catastrophic_backtracking_proof_linear_time() {
     let mut pat = test_text(a);
     { let alloc = a;
         for _ in 0..25 {
-            pat.push_str("a?", alloc);
+            pat.push_str("a?");
         }
         for _ in 0..25 {
-            pat.push('a', alloc);
+            pat.push('a');
         }
     };
 
@@ -434,7 +434,7 @@ fn draw_from_pool<'a>(
     for _ in 0..count {
         let idx = usize::try_from(tape.below(pool_len, "frag")).unwrap_or(0);
         if let Some(frag) = pool.get(idx) {
-            { let alloc = a; out.push_str(frag, alloc) };
+            { let alloc = a; out.push_str(frag) };
         }
     }
     out
@@ -629,9 +629,9 @@ fn property_literals_match_substring_search_and_split_reconstructs() {
         let mut rebuilt = test_text(a);
         { let alloc = a;
             for (i, part) in parts.as_slice().iter().enumerate() {
-                rebuilt.push_str(part, alloc);
+                rebuilt.push_str(part);
                 if let Some(m) = all.get(i) {
-                    rebuilt.push_str(m.as_str(haystack.as_str()), alloc);
+                    rebuilt.push_str(m.as_str(haystack.as_str()));
                 }
             }
         };
@@ -731,7 +731,7 @@ fn the_oracle_catches_ignored_case_flag() {
             }
             let mut upper = test_text(a);
             for ch in base.as_str().chars() {
-                { let alloc = a; upper.push(ch.to_ascii_uppercase(), alloc) };
+                { let alloc = a; upper.push(ch.to_ascii_uppercase()) };
             }
             let pat = blaze_own::text::format(a, core::format_args!("(?i)^{}$", base.as_str()));
             let lim = RegexLimits::USUAL;
@@ -814,20 +814,20 @@ fn nested_alternations_observe_group_depth_before_expansion() {
     let mut pat = test_text(a);
     { let alloc = a;
         for _ in 0..crate::MAX_GROUP_DEPTH {
-            pat.push_str("(?:a|", alloc);
+            pat.push_str("(?:a|");
         }
-        pat.push_str("[[(]", alloc);
+        pat.push_str("[[(]");
         for _ in 0..crate::MAX_GROUP_DEPTH {
-            pat.push(')', alloc);
+            pat.push(')');
         }
     };
     let re = must_ok(Regex::compile(pat.as_str(), lim, a), "depth boundary");
     assert!(must_ok(re.is_full_match("(", lim.most_steps, a), "literal in class"));
     let mut outer = test_text(a);
     { let alloc = a;
-        outer.push_str("(?i:", alloc);
-        outer.push_str(pat.as_str(), alloc);
-        outer.push(')', alloc);
+        outer.push_str("(?i:");
+        outer.push_str(pat.as_str());
+        outer.push(')');
     };
     let err = must_err(Regex::compile(outer.as_str(), lim, a), "one level too deep");
     assert_eq!(err.offset, 4 + 5 * (crate::MAX_GROUP_DEPTH - 1));
@@ -955,7 +955,7 @@ fn irregular_failed_suffixes_report_effective_scan_limit() {
     // Alternating UTF-8 widths prevent the failed offsets from forming one run.
     let mut text = test_text(a);
     for _ in 0..512 {
-        { let alloc = a; text.push_str("aé", alloc) };
+        { let alloc = a; text.push_str("aé") };
     }
     let text = text.as_str();
     let limit = 32 * (text.len() + 1) * re.state_count();

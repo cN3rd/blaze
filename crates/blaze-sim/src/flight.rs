@@ -5,6 +5,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{DropWith, cap::Vec, replace_linear};
 
 use crate::tape::Tape;
@@ -72,7 +73,7 @@ impl<T> Flight<T> {
     #[blaze::nonblocking(trusted = "Vec::push uses usize RawParts for the in-memory queue and the test root for growth")]
     pub fn ask_at(&mut self, due: Nanos, answer: T) {
         { let alloc = crate::root_alloc();
-            self.waiting.push((due, answer), alloc);
+            self.waiting.push((due, answer));
         }
     }
 

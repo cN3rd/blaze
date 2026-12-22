@@ -154,7 +154,7 @@ impl core::error::Error for WrongMachine<'_> {}
 fn concat(parts: &[&str], alloc: Alloc<'_>) -> Result<String, AllocFailure> {
     let mut out = guard(String::new(), alloc);
     for part in parts {
-        out.try_push_str(part, alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(part))?;
     }
     Ok(LinearGuard::dismiss(out))
 }

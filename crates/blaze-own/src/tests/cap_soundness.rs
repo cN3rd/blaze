@@ -1,5 +1,6 @@
 //! Exercise zero-byte ownership and alignment before and after storage moves.
 
+use blaze_own::cap::compat::VecCompat;
 use core::{
     fmt::Debug,
     mem::{align_of, size_of},
@@ -184,7 +185,7 @@ fn cap_width_and_byte_limits_refuse_before_allocating() {
         // This many Wide elements fit in usize bytes but exceed isize::MAX.
         let too_many = (usize::MAX / 2) / size_of::<Wide>() + 1;
         let mut v = cap::Vec::<Wide>::new();
-        assert!(v.try_reserve_exact(too_many, alloc).is_err());
+        assert!(v.try_reserve_exact(too_many).is_err());
         v.free(alloc);
         let mut raw = cap::RawBuf::<Wide>::new();
         assert!(raw.try_reserve_exact(0, too_many, alloc).is_err());

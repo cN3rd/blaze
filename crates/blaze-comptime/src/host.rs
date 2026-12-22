@@ -24,6 +24,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::planted::{NoPlant, Planted};
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
@@ -347,7 +348,7 @@ impl<'a> Facts<'a> {
             return Err(Full::Text { most: limits.most_text });
         }
         { let alloc = self.table.1;
-            self.table.0.text.extend_from_slice(name, alloc);
+            self.table.0.text.extend_from_slice(name);
             self.table.0.rows.insert_shift(pos, Row { kind, at, len, value }, alloc);
         }
         Ok(())
@@ -412,8 +413,8 @@ impl<'a> Findings<'a> {
             return;
         }
         { let alloc = self.table.1;
-            self.table.0.text.extend_from_slice(name, alloc);
-            self.table.0.rows.push(Row { kind: (call, grant), at, len, value: None }, alloc);
+            self.table.0.text.extend_from_slice(name);
+            self.table.0.rows.push(Row { kind: (call, grant), at, len, value: None });
         }
     }
 
@@ -776,7 +777,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                 };
                 // The stream: BLAKE3's extendable output keyed by the seed, over no input.
                 self.work.0.spare.clear();
-                self.work.0.spare.resize(wide(len), 0, alloc);
+                self.work.0.spare.resize(wide(len), 0);
                 let mut xof = blaze_blake3::Hasher::new_keyed(&grants.seed.0).finalize_xof();
                 xof.set_position(self.random_at);
                 xof.fill(&mut self.work.0.spare);
@@ -803,7 +804,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                     let mut parts = [(0, 0); 4];
                     for (at, part) in [program, args.as_bytes(), env.as_bytes(), cwd].into_iter().enumerate() {
                         parts[at] = (len32(self.work.0.scratch.len()), len32(part.len()));
-                        self.work.0.scratch.extend_from_slice(part, alloc);
+                        self.work.0.scratch.extend_from_slice(part);
                     }
                     self.pending = Some(Pending::Spawn { parts });
                     self.out = Some(Out::Spawn { parts });
@@ -813,7 +814,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
             // The two bridge methods that reach the world must come as `TrackEnv`/`TrackPath`.
             Call::Bridge { method, args } if is_macro && method > 1 => {
                 self.work.0.scratch.clear();
-                self.work.0.scratch.extend_from_slice(args, alloc);
+                self.work.0.scratch.extend_from_slice(args);
                 self.pending = Some(Pending::Bridge);
                 self.out = Some(Out::Bridge { method });
                 self.state = HostState::Answering;
@@ -823,7 +824,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                     return self.crashed(Crash::Output { most: grants.output.most_out });
                 }
                 self.buffers.0.output.clear();
-                self.buffers.0.output.extend_from_slice(output, alloc);
+                self.buffers.0.output.extend_from_slice(output);
                 self.finished();
             }
             Call::Exit { code } if is_macro => self.crashed(Crash::Exited { code }),
@@ -989,8 +990,8 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         let work = &mut self.work.0;
         work.spare.clear();
         for (at, len) in parts {
-            work.spare.extend_from_slice(&len.to_le_bytes(), alloc);
-            work.spare.extend_from_slice(&work.scratch[wide(at)..wide(at) + wide(len)], alloc);
+            work.spare.extend_from_slice(&len.to_le_bytes());
+            work.spare.extend_from_slice(&work.scratch[wide(at)..wide(at) + wide(len)]);
         }
         let mut h = blaze_blake3::Hasher::new_derive_key("blaze-comptime command answer 1");
         h.update(&status.to_le_bytes()).update(&len64(stdout.len()).to_le_bytes()).update(stdout).update(stderr);
@@ -1012,7 +1013,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                 if self.buffers.0.output.len().checked_add(bytes.len()).is_none_or(|n| n > wide(most)) {
                     return self.crashed(Crash::Output { most });
                 }
-                self.buffers.0.output.extend_from_slice(bytes, alloc);
+                self.buffers.0.output.extend_from_slice(bytes);
             }
             Stream::Err => {
                 let log = &mut self.buffers.0.log;
@@ -1021,7 +1022,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                     log.clear();
                 } else if bytes.len() >= most {
                     log.clear();
-                    log.extend_from_slice(&bytes[bytes.len() - most..], alloc);
+                    log.extend_from_slice(&bytes[bytes.len() - most..]);
                 } else {
                     let keep = most - bytes.len();
                     if log.len() > keep {
@@ -1029,7 +1030,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                         log.copy_within(discard.., 0);
                         log.truncate(keep);
                     }
-                    log.extend_from_slice(bytes, alloc);
+                    log.extend_from_slice(bytes);
                 }
             }
         }
@@ -1114,7 +1115,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                     let data = &mut self.buffers.0.files[at].data;
                     if data.len() < end_usize {
                         let growth = len64(end_usize - data.len());
-                        data.resize(end_usize, 0, alloc);
+                        data.resize(end_usize, 0);
                         self.out_bytes += growth;
                     }
                     data[end_usize - bytes.len()..end_usize].copy_from_slice(bytes);
@@ -1127,7 +1128,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                 self.prepare_write(at, len, false, caps, alloc).map(|at| {
                     let data = &mut self.buffers.0.files[at].data;
                     let cur = len64(data.len());
-                    data.resize(len_usize, 0, alloc);
+                    data.resize(len_usize, 0);
                     if len >= cur {
                         self.out_bytes += len - cur;
                     } else {
@@ -1184,7 +1185,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                 }
                 let data = &mut self.buffers.0.files[at].data;
                 let more = target.saturating_sub(data.len());
-                data.try_reserve(more, alloc).map_err(output_allocation_error)?;
+                data.try_reserve(more).map_err(blaze_own::AllocFailure::from).map_err(output_allocation_error)?;
                 Ok(at)
             }
             None if self.work.0.scratch.is_empty() => Err(SysError::IsADir),
@@ -1220,10 +1221,10 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         };
         // Reserve before transferring a linear path into the table. A failed
         // insert cannot release the nested buffer on its own.
-        self.buffers.0.files.try_reserve(1, alloc).map_err(output_allocation_error)?;
+        self.buffers.0.files.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(output_allocation_error)?;
         // The path allocation may fail or unwind before the table owns the data.
-        let data = guard(Vec::try_with_capacity(capacity, alloc).map_err(output_allocation_error)?, alloc);
-        let path = Vec::try_from_slice(&self.work.0.scratch, alloc).map_err(output_allocation_error)?;
+        let data = guard(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(capacity)).map_err(blaze_own::AllocFailure::from).map_err(output_allocation_error)?, alloc);
+        let path = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&self.work.0.scratch)).map_err(output_allocation_error)?;
         let (data, _) = LinearGuard::dismiss(data);
         self.buffers.0.files.insert_shift(pos, OutFile { path, data, dir }, alloc);
         Ok(pos)
@@ -1271,7 +1272,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                         if rest.len() > room {
                             return Err(SysError::TooLarge);
                         }
-                        file.path.try_reserve(growth, alloc).map_err(output_allocation_error)?;
+                        file.path.try_reserve(growth).map_err(blaze_own::AllocFailure::from).map_err(output_allocation_error)?;
                     }
                 }
             }
@@ -1290,7 +1291,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
             let old = file.path.len();
             let new = target.len() + rest.len();
             if new > old {
-                file.path.resize(new, 0, alloc);
+                file.path.resize(new, 0);
             }
             file.path.copy_within(from.len()..old, target.len());
             file.path.truncate(new);
@@ -1320,7 +1321,7 @@ fn resolve(
     let mut relative = blaze_own::Vec::new_in(alloc);
     let root = mounts.resolve(path, most, &mut relative)?;
     out.clear();
-    out.extend_from_slice(&relative, alloc);
+    out.extend_from_slice(&relative);
     Ok(root)
 }
 
@@ -1339,17 +1340,17 @@ fn admitted_names<'n>(
             continue;
         }
         child.clear();
-        child.extend_from_slice(rel.as_str().as_bytes(), alloc);
+        child.extend_from_slice(rel.as_str().as_bytes());
         if !rel.is_root() {
-            child.push(b'/', alloc);
+            child.push(b'/');
         }
-        child.extend_from_slice(name.as_bytes(), alloc);
+        child.extend_from_slice(name.as_bytes());
         let admitted = match RelPath::from_bytes(child.as_slice(), u32::MAX) {
             Ok(path) => ignore_globs || root.admits_file(path) || root.admits_dir(path),
             Err(_) => false,
         };
         if admitted {
-            kept.push(name, alloc);
+            kept.push(name);
         }
     }
 }
@@ -1390,9 +1391,9 @@ fn append_word(out: &mut Vec<u8>, wire: WireLimits, parts: &[&[u8]], alloc: Allo
         return false;
     }
     for part in parts {
-        out.extend_from_slice(part, alloc);
+        out.extend_from_slice(part);
     }
-    out.push(0, alloc);
+    out.push(0);
     true
 }
 

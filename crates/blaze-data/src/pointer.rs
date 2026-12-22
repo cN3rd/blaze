@@ -17,6 +17,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cmp::Ordering;
 use core::fmt;
@@ -612,7 +613,7 @@ fn merge_frame<A: Allocator + Copy>(
     // Keep the patch keys in place for lookup until the partition is complete.
     // Each active frame owns a suffix until its child starts.
     let pending_start = pending.len();
-    pending.try_reserve(patch.len().min(INITIAL_ITEMS), alloc)?;
+    pending.try_reserve(patch.len().min(INITIAL_ITEMS)).map_err(blaze_own::AllocFailure::from)?;
     for (_, value) in patch.values_mut() {
         let patch_val = core::mem::replace(value, Value::Null);
         pending.try_push((String::new_in(storage), patch_val, Value::Null), alloc)

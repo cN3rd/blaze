@@ -25,6 +25,8 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 #[cfg(test)]
 mod tests;
 
@@ -88,7 +90,7 @@ trait ParseError: From<PatternError> {
 
 impl ParseError for PatternError {
     fn push<T>(out: &mut cap::Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), Self> {
-        out.push(value, alloc);
+        out.push(value);
         Ok(())
     }
 }
@@ -187,9 +189,9 @@ impl<A: Allocator + Clone> Clone for Pattern<'_, A> {
         let erased = Erased::new(&copy.storage);
         { let alloc = erased.handle();
             for token in self.tokens.as_slice() {
-                copy.tokens.push(token.clone(), alloc);
+                copy.tokens.push(token.clone());
             }
-            copy.classes.extend_from_slice(self.classes.as_slice(), alloc);
+            copy.classes.extend_from_slice(self.classes.as_slice());
         };
         copy.meta = self.meta;
         copy
@@ -309,7 +311,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
     /// Fixed ends and patterns with at most one star token need no scratch allocation.
     pub fn matches(&self, text: &str) -> bool {
         match self.match_with(text, |a, n, value| {
-            Ok::<_, core::convert::Infallible>({ let alloc = a; cap::Vec::from_elem(value, n, alloc) })
+            Ok::<_, core::convert::Infallible>({ let alloc = a; cap::Vec::from_iter(core::iter::repeat_n(value, n)) })
         }) {
             Ok(found) => found,
             Err(never) => match never {},
@@ -317,7 +319,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
     }
 
     fn try_matches(&self, text: &str) -> Result<bool, AllocFailure> {
-        self.match_with(text, |a, n, value| { let alloc = a; cap::Vec::try_from_elem(value, n, alloc) })
+        self.match_with(text, |a, n, value| { let alloc = a; Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(value, n))) })
     }
 
     fn match_with<E>(
@@ -576,9 +578,9 @@ impl WalkPath {
         if parent.len > self.drive_len && !self.text.ends_with(is_separator) {
             self.text.try_push('/', alloc)?;
         }
-        self.text.try_push_str(name, alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(self.text.push_str(name))?;
         if let Some(edges) = &mut self.edges {
-            let key = (parent.id, cap::String::try_from_str(name, alloc)?);
+            let key = (parent.id, Ok::<_, blaze_own::AllocFailure>(cap::String::from(name))?);
             if let Some(id) = edges.get(&key) {
                 self.id = *id;
                 key.1.free(alloc);
@@ -644,7 +646,7 @@ pub fn glob_in<T: Tree>(
     let require_dir = pattern.chars().next_back().is_some_and(is_separator);
 
     let path = WalkPath {
-        text: cap::String::try_from_str(scope_str, alloc)?,
+        text: Ok::<_, blaze_own::AllocFailure>(cap::String::from(scope_str))?,
         drive_len,
         id: 0,
         edges: overlapping.then(cap::BTreeMap::new),
@@ -658,8 +660,8 @@ pub fn glob_in<T: Tree>(
         if let Some((at, dir)) = step.take() {
             if at == parts.len() {
                 if !require_dir || dir {
-                    out.try_reserve(1, alloc)?;
-                    out.push(GlobEntry { path: cap::String::try_from_str(&path.text, alloc)?, status: Ok(()) }, alloc);
+                    out.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+                    out.push(GlobEntry { path: Ok::<_, blaze_own::AllocFailure>(cap::String::from(&path.text))?, status: Ok(()) });
                 }
             } else if let Some(part) = parts.get(at) {
                 let parent = if path.text.as_str() == "." { Prefix { len: 0, id: 0 } } else { path.prefix() };
@@ -679,14 +681,14 @@ pub fn glob_in<T: Tree>(
                         match tree.list(path.text.as_str(), alloc) {
                             Ok(names) => {
                                 let mut names = LinearGuard::new(names, move |v| v.drop_with_alloc_elems(alloc));
-                                todo.try_reserve(names.len(), alloc)?;
+                                todo.try_reserve(names.len()).map_err(blaze_own::AllocFailure::from)?;
                                 while let Some(entry) = names.pop() {
                                     // A listing may include self and parent. Never let
                                     // an active globstar follow either back up the tree.
                                     if let "" | "." | ".." = entry.name.as_str() {
                                         entry.drop_with(alloc);
                                     } else {
-                                        todo.push(Todo { parent, entry, at, visit: Visit::Match }, alloc);
+                                        todo.push(Todo { parent, entry, at, visit: Visit::Match });
                                     }
                                 }
                                 // The zero-depth branch of ** matches the next
@@ -695,25 +697,23 @@ pub fn glob_in<T: Tree>(
                                 if let Some(dot) = parts.get(dot_at).filter(|candidate| candidate.leading_dot()) {
                                     for special in [".", ".."] {
                                         if dot.try_matches(special)? {
-                                            todo.try_reserve(1, alloc)?;
+                                            todo.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
                                             todo.push(Todo {
                                                 parent: path.prefix(),
-                                                entry: DirEntry { name: cap::String::try_from_str(special, alloc)?, dir: true },
+                                                entry: DirEntry { name: Ok::<_, blaze_own::AllocFailure>(cap::String::from(special))?, dir: true },
                                                 at: dot_at + 1,
                                                 visit: Visit::Expand,
-                                            },
-                                            alloc);
+                                            });
                                         }
                                     }
                                 }
                             }
                             Err(error) => {
-                                out.try_reserve(1, alloc)?;
+                                out.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
                                 out.push(GlobEntry {
-                                    path: cap::String::try_from_str(&path.text, alloc)?,
+                                    path: Ok::<_, blaze_own::AllocFailure>(cap::String::from(&path.text))?,
                                     status: Err(error),
-                                },
-                                alloc);
+                                });
                             }
                         }
                     }
@@ -735,12 +735,12 @@ pub fn glob_in<T: Tree>(
                         None => false,
                     };
                     if entry.dir {
-                        todo.push(Todo { parent, entry: LinearGuard::dismiss(entry), at, visit: Visit::Expand }, alloc);
+                        todo.push(Todo { parent, entry: LinearGuard::dismiss(entry), at, visit: Visit::Expand });
                     }
                     if at + 1 == parts.len() {
                         if dir {
-                            out.try_reserve(1, alloc)?;
-                            out.push(GlobEntry { path: cap::String::try_from_str(&path.text, alloc)?, status: Ok(()) }, alloc);
+                            out.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+                            out.push(GlobEntry { path: Ok::<_, blaze_own::AllocFailure>(cap::String::from(&path.text))?, status: Ok(()) });
                         }
                     } else if matches_next {
                         step = Some((at + 2, dir));

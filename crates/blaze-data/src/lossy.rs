@@ -15,6 +15,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, cell::RefCell, fmt};
 
 use blaze_own::{
@@ -111,7 +112,7 @@ impl<T, A: Allocator> Decoded<T, A> {
         let storage = Erased::new(output);
         { let alloc = storage.handle();
             let mut stack = cap::Vec::<(&Map<A>, usize, usize)>::new();
-            stack.push((&self.unknown, 0, 0), alloc);
+            stack.push((&self.unknown, 0, 0));
             while let Some((map, idx, saved_len)) = stack.as_mut_slice().last_mut() {
                 if let Some((key, val)) = map.entry_at(*idx) {
                     *idx += 1;
@@ -123,7 +124,7 @@ impl<T, A: Allocator> Decoded<T, A> {
                     }
                     if let Value::Map(sub) = val {
                         if !sub.is_empty() {
-                            stack.push((sub, 0, before_len), alloc);
+                            stack.push((sub, 0, before_len));
                             continue;
                         }
                     }
@@ -373,19 +374,19 @@ impl<'f, 'v, 'p, A: Allocator + Clone> LossyFields<'f, 'v, 'p, A> {
                 if !state.asked.contains(key) {
                     if !plant.has(LossyPlant::DropUnknownFields) {
                         let entry = (String::from_str_in(key, output.clone()), val.copy_in(output.clone()));
-                        pending.push(entry, alloc);
+                        pending.push(entry);
                     }
                 } else if let Some(child) = state.metadata.unknown.get_mut(key) {
                     let moved = core::mem::replace(child, Value::Null);
                     let name = String::from_str_in(key, output.clone());
-                    pending.push((name, moved), alloc);
+                    pending.push((name, moved));
                 }
             }
             // Preserve any nested unknown entry merged under a key not directly in `self.map`.
             for (key, val) in state.metadata.unknown.iter() {
                 if !self.map.contains_key(key) {
                     let entry = (String::from_str_in(key, output.clone()), val.copy_in(output.clone()));
-                    pending.push(entry, alloc);
+                    pending.push(entry);
                 }
             }
             unknown.append_disjoint(&mut pending);
@@ -454,7 +455,7 @@ pub fn merge_unknown_into_planted<A: Allocator + Clone>(
     let storage = Erased::new(output);
     { let alloc = storage.handle();
         let mut stack = cap::Vec::<(&mut Map<A>, &Map<A>)>::new();
-        stack.push((map, unknown), alloc);
+        stack.push((map, unknown));
         // append_disjoint drains this buffer, so every level can reuse its capacity.
         let mut pending = cap::Vec::new();
         while let Some((dst, src)) = stack.pop() {
@@ -462,7 +463,7 @@ pub fn merge_unknown_into_planted<A: Allocator + Clone>(
             for (key, src_val) in src.iter() {
                 if !dst.contains_key(key) {
                     let entry = (String::from_str_in(key, output.clone()), src_val.copy_in(output.clone()));
-                    pending.push(entry, alloc);
+                    pending.push(entry);
                 } else if plant.has(LossyPlant::OverwriteOnMerge)
                     && !matches!((dst.get(key), src_val), (Some(Value::Map(_)), Value::Map(_)))
                 {
@@ -478,7 +479,7 @@ pub fn merge_unknown_into_planted<A: Allocator + Clone>(
                 if let Value::Map(dst_child) = dst_val {
                     if let Some(Value::Map(src_child)) = src.get(key) {
                         if !src_child.is_empty() {
-                            stack.push((dst_child, src_child), alloc);
+                            stack.push((dst_child, src_child));
                         }
                     }
                 }

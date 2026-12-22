@@ -2,6 +2,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, BrandedAlloc, FixedString, TextHead, LinearGuard, cap::Vec};
 
 use crate::ir::{

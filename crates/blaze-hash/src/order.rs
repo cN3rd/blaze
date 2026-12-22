@@ -29,6 +29,7 @@
 //! insert appends; iteration is a walk of a vector. [`OrderMap::with_capacity_in`] makes two
 //! allocations (the entries, the table) and none after while the map stays within it.
 
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, fmt, ops::Index};
 
 use blaze_own::{AllocFailure, Erased, cap::Vec};
@@ -145,7 +146,7 @@ impl<K, V, S, A: Allocator + Clone> OrderMap<K, V, S, A> {
         check_room(0, capacity);
         let table = RawTable::with_capacity_in(capacity, opts.alloc);
         let erased = Erased::new(table.allocator());
-        let entries = { let alloc = erased.handle(); Vec::with_capacity(capacity, alloc) };
+        let entries = { let alloc = erased.handle(); Vec::with_capacity(capacity) };
         OrderMap { entries, table, hasher: opts.hasher }
     }
 }
@@ -236,7 +237,7 @@ impl<K, V, S, A: Allocator + Clone> OrderMap<K, V, S, A> {
             |entries, &at| linked(entries.get(u32_usize(at))).hash,
             |entries, allocator| {
                 let erased = Erased::new(allocator);
-                { let alloc = erased.handle(); entries.try_reserve(additional, alloc) }
+                { let alloc = erased.handle(); entries.try_reserve(additional).map_err(blaze_own::AllocFailure::from) }
             },
         ) {
             crate::raw::fail(failure);
@@ -422,7 +423,7 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator + Clone> OrderMap<K, V, S, A> {
         let index = held(at);
         table.insert_unique(hash, index, |&it| linked(entries.get(u32_usize(it))).hash);
         let erased = Erased::new(table.allocator());
-        { let alloc = erased.handle(); entries.push(Slot { hash, key, value }, alloc); }
+        { let alloc = erased.handle(); entries.push(Slot { hash, key, value }); }
         at
     }
 

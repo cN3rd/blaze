@@ -16,6 +16,9 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 
+use blaze_own::cap::VecCompat;
+use blaze_own::cap::StringCompat;
+use std::str::FromStr;
 use std::{
     alloc::{AllocError, Allocator, Global, Layout},
     cell::Cell,
@@ -298,12 +301,12 @@ fn fast_paths() {
         row(
             "cap::Vec from_slice, u32",
             best(|| per_value(|| {
-                let copy = cap::Vec::from_slice(black_box(&words), alloc);
+                let copy = <[_]>::to_vec(black_box(&words));
                 black_box(copy.as_slice());
                 copy.free(alloc);
             })),
             best(|| per_value(|| {
-                let copy = cap::Vec::from_slice(black_box(&plain_words), alloc);
+                let copy = <[_]>::to_vec(black_box(&plain_words));
                 black_box(copy.as_slice());
                 copy.free(alloc);
             })),
@@ -312,14 +315,14 @@ fn fast_paths() {
         row(
             "cap::String copy vs push, ASCII",
             best(|| per_value(|| {
-                let copy = cap::String::from_str(black_box(text), alloc);
+                let copy = cap::String::from(black_box(text));
                 black_box(copy.as_str());
                 copy.free(alloc);
             })),
             best(|| per_value(|| {
-                let mut copy = cap::String::with_capacity(VALUES, alloc);
+                let mut copy = cap::String::with_capacity(VALUES);
                 for ch in black_box(text).chars() {
-                    copy.push(ch, alloc);
+                    copy.push(ch);
                 }
                 black_box(copy.as_str());
                 copy.free(alloc);

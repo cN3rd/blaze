@@ -169,7 +169,7 @@ fn path_verdicts(flow: &Air, st: &Inits<Alloc<'static>>, found: &[MoveFinding]) 
         }
     }
 
-    let mut states = { crate::guarded(Vec::from_slice(&[(flow.entry(), initial)], alloc), alloc) };
+    let mut states = { crate::guarded(<[_]>::to_vec(&[(flow.entry(), initial)]), alloc) };
     let mut cursor = 0;
     while let Some(&(s, mask)) = states.get(cursor) {
         cursor += 1;
@@ -194,7 +194,7 @@ fn path_verdicts(flow: &Air, st: &Inits<Alloc<'static>>, found: &[MoveFinding]) 
         };
         flow.for_each_succ(s, |succ| {
             if !states.contains(&(succ, next)) {
-                states.push((succ, next), alloc);
+                states.push((succ, next));
             }
         });
     }
@@ -233,7 +233,7 @@ fn path_verdicts(flow: &Air, st: &Inits<Alloc<'static>>, found: &[MoveFinding]) 
                     kind: MoveFindingKind::UseOfMoved,
                     span: row.span,
                 };
-                expected.push(finding, alloc);
+                expected.push(finding);
             }
         };
         if let Some((place, _)) = flow.raw_address(s) {

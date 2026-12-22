@@ -10,6 +10,7 @@
 //!
 //! Positions in errors (`at`) are offsets in the file's bytes unless a variant says otherwise.
 
+use blaze_own::cap::VecCompat;
 use core::ops::Range;
 
 use blaze_own::cap::Vec;

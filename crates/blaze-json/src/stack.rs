@@ -2,6 +2,7 @@
 //! usual text allocates nothing for nesting, and the rest in the caller's allocator, so any
 //! depth limit is held without recursion and in memory linear in the depth (a bit a level).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Erased, cap::Vec, replace_linear};
@@ -45,7 +46,7 @@ impl<S: Allocator> Stack<S> {
                 if spilled == self.spill.len() {
                     let storage = Erased::new(&self.storage);
                     { let alloc = storage.handle();
-                        self.spill.push(0, alloc);
+                        self.spill.push(0);
                     }
                 }
                 self.spill.get_mut_at(spilled)?

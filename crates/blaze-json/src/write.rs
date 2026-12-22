@@ -152,7 +152,7 @@ struct Output<'o, 'a> {
 
 impl Put for Output<'_, '_> {
     fn put_str(&mut self, text: &str) {
-        { let alloc = self.alloc; self.text.push_str(text, alloc) };
+        { let alloc = self.alloc; self.text.push_str(text) };
     }
 }
 

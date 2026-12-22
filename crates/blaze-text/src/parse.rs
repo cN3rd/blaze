@@ -18,6 +18,7 @@
 //!   one below the least subnormal is zero, as IEEE rounding says.
 //! - `char` is the text's first character, raw.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, ParseIn, cap::Vec};
 
 use crate::float::parse::{EXP_CLAMP, Number};

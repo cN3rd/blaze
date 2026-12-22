@@ -200,7 +200,8 @@ pub fn with_nested_region<R>(
 
 #[cfg(test)]
 mod tests {
-    use std::panic;
+    use std::str::FromStr;
+use std::panic;
 
     use blaze_own::{DropWith, cap};
 
@@ -224,13 +225,13 @@ mod tests {
             let inner_sum = outer.nested(|inner| {
                 { let alloc = inner.alloc();
                     let bump = inner.bump();
-                    let mut v = cap::Vec::with_capacity(64, alloc);
+                    let mut v = cap::Vec::with_capacity(64);
                     for i in 0..64u64 {
-                        v.push(i, alloc);
+                        v.push(i);
                     }
                     let sum = v.iter().sum::<u64>();
                     v.drop_with(bump);
-                    let txt = cap::String::from_str("nested-scratch", alloc);
+                    let txt = cap::String::from("nested-scratch");
                     let matches = txt.as_str() == "nested-scratch";
                     txt.drop_with(bump);
                     assert!(matches);
@@ -319,8 +320,8 @@ mod tests {
         let sum = with_nested_region(&mut frame, |inner| {
             { let alloc = inner.alloc();
                 let bump = inner.bump();
-                let mut v = cap::Vec::with_capacity(32, alloc);
-                v.extend_from_slice(&[5u64, 15, 25], alloc);
+                let mut v = cap::Vec::with_capacity(32);
+                v.extend_from_slice(&[5u64, 15, 25]);
                 let sum = v.iter().sum::<u64>();
                 v.drop_with(bump);
                 assert!(inner.used() > before);
@@ -419,13 +420,13 @@ mod tests {
         let total = with_region(&mut frame, 0, |r| {
             let arena = r.arena();
             { let alloc = arena.alloc();
-                let mut v = cap::Vec::with_capacity(64, alloc);
+                let mut v = cap::Vec::with_capacity(64);
                 for i in 0..64u64 {
-                    v.push(i, alloc);
+                    v.push(i);
                 }
                 let sum = v.iter().copied().sum::<u64>();
                 v.drop_with(arena);
-                let mut s = cap::String::from_str("region:", alloc);
+                let mut s = cap::String::from("region:");
                 let appended = s.try_push_str("arena", alloc);
                 let matches = s.as_str() == "region:arena";
                 s.drop_with(arena);

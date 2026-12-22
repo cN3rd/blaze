@@ -7,6 +7,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{
@@ -461,7 +462,7 @@ fn write_section<T: Copy + Ord>(
     if slice.len() > MAX_RULES_PER_SECTION {
         return Err(ManifestError::TooManyRules);
     }
-    let mut section = Scratch(Vec::try_from_slice(slice, alloc)?, alloc);
+    let mut section = Scratch(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(slice))?, alloc);
     section.0.sort_unstable();
     section.0.dedup();
     let count = section.0.len();

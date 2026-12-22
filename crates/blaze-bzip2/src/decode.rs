@@ -37,6 +37,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{
@@ -649,19 +650,19 @@ impl<A: Allocator + Clone, P: Planted<Bzip2Plant>> PlantedDecoder<A, P> {
         let storage = Erased::new(&self.storage);
         { let alloc = storage.handle();
             if self.tt.len() < need {
-                self.tt.try_reserve_exact(need - self.tt.len(), alloc).map_err(Why::Alloc)?;
-                self.tt.resize(need, 0, alloc);
+                self.tt.try_reserve_exact(need - self.tt.len()).map_err(blaze_own::AllocFailure::from).map_err(Why::Alloc)?;
+                self.tt.resize(need, 0);
             }
             let selectors = usize::from(MAX_SELECTORS);
             if self.selectors.len() < selectors {
-                self.selectors.try_reserve_exact(selectors - self.selectors.len(), alloc).map_err(Why::Alloc)?;
-                self.selectors.resize(selectors, 0, alloc);
+                self.selectors.try_reserve_exact(selectors - self.selectors.len()).map_err(blaze_own::AllocFailure::from).map_err(Why::Alloc)?;
+                self.selectors.resize(selectors, 0);
             }
             if self.huffman.len() < MAX_TABLES {
-                self.huffman.try_reserve_exact(MAX_TABLES - self.huffman.len(), alloc).map_err(Why::Alloc)?;
+                self.huffman.try_reserve_exact(MAX_TABLES - self.huffman.len()).map_err(blaze_own::AllocFailure::from).map_err(Why::Alloc)?;
                 // Bounded: six tables, each pushed into the room just reserved.
                 while self.huffman.len() < MAX_TABLES {
-                    self.huffman.push(Table::EMPTY, alloc);
+                    self.huffman.push(Table::EMPTY);
                 }
             }
         }

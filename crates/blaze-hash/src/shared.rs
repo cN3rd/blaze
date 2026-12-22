@@ -213,9 +213,9 @@ fn boxed_array<T, A: Allocator>(len: usize, allocator: A, mut make: impl FnMut()
     let erased = Erased::new(&allocator);
     let handle = erased.handle();
     let (ptr, count, _) = { let alloc = handle;
-        let mut values = crate::DropGuard::new(Vec::<T>::with_capacity(len, alloc), |values| values.drop_with(handle));
+        let mut values = crate::DropGuard::new(Vec::<T>::with_capacity(len), |values| values.drop_with(handle));
         for _ in 0..len {
-            values.push(make(), alloc);
+            values.push(make());
         }
         crate::DropGuard::dismiss(values).into_raw_parts()
     };

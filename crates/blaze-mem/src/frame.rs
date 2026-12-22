@@ -2955,7 +2955,8 @@ const _: () = assert!(mem::size_of::<Marker>() <= 2 * mem::size_of::<usize>() + 
 
 #[cfg(test)]
 mod tests {
-    use std::panic;
+    use blaze_own::cap::VecCompat;
+use std::panic;
 
     use super::{
         Abandoned, CHUNK, Describe, FRAME_RESERVE, Frame, HEADER, LOWEST, Layout, Ordering,
@@ -3237,7 +3238,7 @@ mod tests {
         let shared_arena = shared.arena();
         { let alloc = shared_arena.alloc();
             let mut s = cap::String::new();
-            let appended = s.try_push_str("shared", alloc);
+            let appended = Ok::<_, blaze_own::AllocFailure>(s.push_str("shared"));
             let matches = s.as_str() == "shared";
             s.drop_with(shared_arena);
             ok(appended);

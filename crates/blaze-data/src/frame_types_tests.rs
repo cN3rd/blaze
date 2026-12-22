@@ -1,5 +1,7 @@
 //! Compare capability containers with their slice, text and map representations.
 
+use blaze_own::cap::VecCompat;
+use core::str::FromStr;
 use blaze_own::{DropWith, LinearGuard, cap, testing};
 
 use crate::ToValue;
@@ -10,7 +12,7 @@ fn a_cap_vec_writes_what_a_slice_writes() {
         let alloc = arena.alloc();
         {
             let items: [u32; 4] = [3, 0, u32::MAX, 7];
-            let new = cap::Vec::from_slice(&items, alloc);
+            let new = <[_]>::to_vec(&items);
             let expected = items.as_slice().to_value(alloc);
             assert_eq!(ToValue::to_value(&new, alloc), expected);
             new.free(alloc);
@@ -30,7 +32,7 @@ fn a_cap_string_writes_what_a_str_writes() {
     testing::with_arena(|arena| {
         let alloc = arena.alloc();
         for text in ["", "a", "naïve \u{1f525} text"] {
-            let new = cap::String::from_str(text, alloc);
+            let new = cap::String::from(text);
             let expected = text.to_value(alloc);
             assert_eq!(ToValue::to_value(&new, alloc), expected, "{text:?}");
             new.free(alloc);
@@ -56,7 +58,7 @@ fn a_box_writes_what_its_value_writes() {
                 },
             );
             let empty = ToValue::to_value(&*list, alloc);
-            list.extend_from_slice(&[1i64, -2], alloc);
+            list.extend_from_slice(&[1i64, -2]);
             assert!(empty.as_list().is_some_and(|items| items.is_empty()));
             assert_eq!(ToValue::to_value(&*list, alloc), [1i64, -2].to_value(alloc));
         }
@@ -97,7 +99,7 @@ fn a_flat_map_writes_a_map_in_key_order() {
             let expected = [("a", 1u32), ("b", 2), ("c", 3)].map(|(k, v)| (k, v.to_value(alloc)));
             assert!(new.as_map().is_some_and(|m| m.iter().eq(expected.iter().map(|(k, v)| (*k, v)))));
             let value = {
-                let key = cap::String::from_str("k", alloc);
+                let key = cap::String::from("k");
                 let mut keyed = cap::FlatMap::new();
                 assert_eq!(keyed.insert(key.as_str(), true, alloc), None);
                 let value = ToValue::to_value(&keyed, alloc);

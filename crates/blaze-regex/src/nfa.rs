@@ -3,6 +3,7 @@
 //! Guaranteed `O(n * m)` worst-case runtime (no backtracking), zero recursion, zero `unsafe`,
 //! zero panics, zero integer `as` casts, and zero `.clone()`.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cmp::Ordering;
 
@@ -725,7 +726,7 @@ impl<S: Allocator> PikeVmScratch<S> {
         let mut captures = super::Captures { storage: alloc, groups: Vec::new() };
         let erased = Erased::new(&captures.storage);
         { let alloc = erased.handle();
-            captures.groups.try_reserve_exact(num_groups.min(crate::INITIAL_ITEMS), alloc)
+            captures.groups.try_reserve_exact(num_groups.min(crate::INITIAL_ITEMS)).map_err(blaze_own::AllocFailure::from)
                 .map_err(RegexError::alloc)?;
             for g in 0..num_groups {
                 let base = g.checked_mul(2);
@@ -1157,7 +1158,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
     drop(frames);
     Ok(Nfa {
         storage,
-        ranges: Vec::try_from_slice(ast.ranges.as_slice(), alloc).map_err(RegexError::alloc)?,
+        ranges: Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(ast.ranges.as_slice())).map_err(RegexError::alloc)?,
         states: LinearGuard::dismiss(states),
         start,
         num_groups: ast.num_groups,
@@ -1180,7 +1181,7 @@ fn plan_nodes<A: Allocator>(
     alloc: Alloc<'_>,
 ) -> Result<(), RegexError> {
     let invalid = RegexError::new(0, RegexErrorKind::InvalidQuantifier);
-    plan.try_reserve_exact(ast.nodes.len().min(crate::INITIAL_ITEMS), alloc).map_err(RegexError::alloc)?;
+    plan.try_reserve_exact(ast.nodes.len().min(crate::INITIAL_ITEMS)).map_err(blaze_own::AllocFailure::from).map_err(RegexError::alloc)?;
     for index in 0..ast.nodes.len() {
         let node = *ast.nodes.get(index).ok_or(invalid)?;
         let child = |id: NodeId| {
@@ -1391,7 +1392,7 @@ fn try_fill_vec<T: Copy, A: Allocator>(
 ) -> Result<(), RegexError> {
     let erased = Erased::new(storage);
     { let alloc = erased.handle();
-        out.try_reserve_exact(len.min(crate::INITIAL_ITEMS), alloc).map_err(RegexError::alloc)?;
+        out.try_reserve_exact(len.min(crate::INITIAL_ITEMS)).map_err(blaze_own::AllocFailure::from).map_err(RegexError::alloc)?;
         for _ in 0..len {
             out.try_push(value, alloc).map_err(|r| RegexError::alloc(r.why))?;
         }
