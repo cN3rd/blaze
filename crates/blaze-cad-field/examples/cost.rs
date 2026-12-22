@@ -9,6 +9,7 @@
 #![feature(default_field_values, register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 
+use blaze_own::cap::VecCompat;
 use std::time::{Duration, Instant};
 
 use blaze_cad_field::{
@@ -44,7 +45,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let n = 1u32 << 16;
     let len = usize::try_from(n)?;
     let column = || {
-        let values = { Vec::try_from_elem(0.0, len, alloc)? };
+        let values = { blaze_own::cap::try_from_elem(0.0, len)? };
         Ok::<_, AllocFailure>(LinearGuard::new(values, move |v: Vec<f64>| v.drop_with(alloc)))
     };
     let (mut xs, mut ys, mut zs, mut out) = (column()?, column()?, column()?, column()?);

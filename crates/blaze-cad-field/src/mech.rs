@@ -10,6 +10,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::f64::consts::PI;
 
 use blaze_own::planted::Planted;

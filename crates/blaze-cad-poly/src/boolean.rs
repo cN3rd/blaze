@@ -10,6 +10,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_int::idx;
 use blaze_math::abs;
 use blaze_own::cap::CompactVec;
@@ -170,14 +171,14 @@ fn build_bvh<T>(
         return Err(PolyError::InvalidParameter);
     }
     {
-        let mut indices: CompactVec<u32> = CompactVec::try_with_capacity(n, alloc)?;
+        let mut indices: CompactVec<u32> = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from)?;
         // A split has at least five items, so each child gets at least two.
         // With L leaves we have 2L - 1 <= n nodes, including the singleton case.
-        let mut nodes: CompactVec<BvhNode> = match CompactVec::try_with_capacity(n, alloc) {
+        let mut nodes: CompactVec<BvhNode> = match <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n) {
             Ok(v) => v,
             Err(e) => {
                 indices.free(alloc);
-                return Err(PolyError::Alloc(e));
+                return Err(PolyError::Alloc(blaze_own::AllocFailure::from(e)));
             }
         };
         let mut work: CompactVec<(u32, usize, usize)> = CompactVec::new();
@@ -186,7 +187,7 @@ fn build_bvh<T>(
                 return Ok(());
             }
             // At most one pending sibling per median split, plus the current node.
-            work.try_reserve_exact(33, alloc)?;
+            work.try_reserve_exact(33).map_err(blaze_own::AllocFailure::from)?;
             for i in 0..n {
                 push_cap(&mut indices, u32_len(i), alloc)?;
             }
@@ -314,7 +315,7 @@ fn extract_work_tris(mesh: &PolyMesh, default_tag: FaceTag, alloc: Alloc<'_>) ->
     }
     check_solid(mesh, alloc)?;
     {
-        let mut out: CompactVec<WorkTri> = CompactVec::try_with_capacity(triangle_count, alloc)?;
+        let mut out: CompactVec<WorkTri> = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(triangle_count).map_err(blaze_own::AllocFailure::from)?;
         let mut f_tris: CompactVec<[u32; 3]> = CompactVec::new();
         let mut f = 0u32;
         while f < fc {
@@ -478,12 +479,12 @@ fn split_tri_against_cutters(
         }
 
         // Flat polygon list storage: `polys_pts` + `polys_ends`.
-        let mut cur_pts: CompactVec<[f64; 3]> = CompactVec::try_with_capacity(32, alloc)?;
-        let mut cur_ends: CompactVec<u32> = match CompactVec::try_with_capacity(8, alloc) {
+        let mut cur_pts: CompactVec<[f64; 3]> = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(32).map_err(blaze_own::AllocFailure::from)?;
+        let mut cur_ends: CompactVec<u32> = match <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(8) {
             Ok(v) => v,
             Err(e) => {
                 cur_pts.free(alloc);
-                return Err(PolyError::Alloc(e));
+                return Err(PolyError::Alloc(blaze_own::AllocFailure::from(e)));
             }
         };
         let [a, b, c] = tri.p;
@@ -828,9 +829,9 @@ fn assemble_watertight_mesh(
         let mut tris: CompactVec<([u32; 3], FaceMeta)> = CompactVec::new();
         let welded = (|| -> Result<(), PolyError> {
             let n_corners = n_raw.checked_mul(3).ok_or(PolyError::InvalidParameter)?;
-            corner_pts.try_reserve_exact(n_corners, alloc)?;
-            order.try_reserve_exact(n_corners, alloc)?;
-            parent.try_reserve_exact(n_corners, alloc)?;
+            corner_pts.try_reserve_exact(n_corners).map_err(blaze_own::AllocFailure::from)?;
+            order.try_reserve_exact(n_corners).map_err(blaze_own::AllocFailure::from)?;
+            parent.try_reserve_exact(n_corners).map_err(blaze_own::AllocFailure::from)?;
             for &(tri, _) in raw_tris {
                 for point in tri {
                     let ci = u32_len(corner_pts.len());
@@ -899,7 +900,7 @@ fn assemble_watertight_mesh(
             joined?;
 
             // Assign compact welded vertex IDs in deterministic position order.
-            root_to_vid.try_reserve_exact(n_corners, alloc)?;
+            root_to_vid.try_reserve_exact(n_corners).map_err(blaze_own::AllocFailure::from)?;
             for _ in 0..n_corners {
                 push_cap(&mut root_to_vid, u32::MAX, alloc)?;
             }
@@ -912,7 +913,7 @@ fn assemble_watertight_mesh(
                 }
             }
 
-            tris.try_reserve_exact(n_raw, alloc)?;
+            tris.try_reserve_exact(n_raw).map_err(blaze_own::AllocFailure::from)?;
             for (ti, &(_, mut meta)) in raw_tris.iter().enumerate() {
                 let mut vertex = |i: usize| {
                     let r = dsu_find(parent.as_mut_slice(), u32_len(ti * 3 + i))?;
@@ -954,7 +955,7 @@ fn assemble_watertight_mesh(
             }
 
             // Compact unused vertices and build the final mesh.
-            remap.try_reserve_exact(welded_pts.len(), alloc)?;
+            remap.try_reserve_exact(welded_pts.len()).map_err(blaze_own::AllocFailure::from)?;
             for _ in 0..welded_pts.len() {
                 push_cap(&mut remap, u32::MAX, alloc)?;
             }
@@ -1003,8 +1004,8 @@ fn dedup_and_drop_twins(tris: &mut CompactVec<([u32; 3], FaceMeta)>, scratch: Al
         let mut keys = CompactVec::new();
         let mut keep = CompactVec::new();
         let result = (|| -> Result<(), PolyError> {
-            keys.try_reserve_exact(n, alloc)?;
-            keep.try_reserve_exact(n, alloc)?;
+            keys.try_reserve_exact(n).map_err(blaze_own::AllocFailure::from)?;
+            keep.try_reserve_exact(n).map_err(blaze_own::AllocFailure::from)?;
             for (i, &(mut vertices, _)) in tris.as_slice().iter().enumerate() {
                 vertices.sort_unstable();
                 push_cap(&mut keys, (vertices, u32_len(i)), alloc)?;
@@ -1040,7 +1041,7 @@ fn resolve_tjunctions_pass(
     }
 
     { let alloc = scratch;
-        let mut boxes = CompactVec::try_with_capacity(nt, alloc)?;
+        let mut boxes = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(nt).map_err(blaze_own::AllocFailure::from)?;
         let built = (|| -> Result<Bvh, PolyError> {
             for &(t, _) in tris.as_slice() {
                 let (lo, hi) = tri_aabb(triangle_items(verts, t)?);
@@ -1056,11 +1057,11 @@ fn resolve_tjunctions_pass(
         let mut active = CompactVec::new();
         let mut candidates = CompactVec::new();
         let detected = (|| -> Result<(), PolyError> {
-            best.try_reserve_exact(nt, alloc)?;
+            best.try_reserve_exact(nt).map_err(blaze_own::AllocFailure::from)?;
             for _ in 0..nt {
                 push_cap(&mut best, (2.0, u32::MAX, u8::MAX), alloc)?;
             }
-            active.try_reserve_exact(verts.len(), alloc)?;
+            active.try_reserve_exact(verts.len()).map_err(blaze_own::AllocFailure::from)?;
             for _ in 0..verts.len() {
                 push_cap(&mut active, false, alloc)?;
             }
@@ -1119,7 +1120,7 @@ fn resolve_tjunctions_pass(
             if count > MAX_CSG_TRIS {
                 return Err(PolyError::InvalidParameter);
             }
-            next_tris.try_reserve_exact(count, alloc)?;
+            next_tris.try_reserve_exact(count).map_err(blaze_own::AllocFailure::from)?;
             for (&(t, meta), &(_, sv, slot)) in tris.as_slice().iter().zip(best.as_slice()) {
                 let [a, b, c] = t;
                 let [a, b, c] = match slot {

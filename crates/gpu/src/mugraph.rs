@@ -1,6 +1,7 @@
 //! Tensor graph rewrites and finite-field equivalence checks.
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith, LinearGuard, replace_linear};
 
@@ -231,11 +232,11 @@ impl MuGraph {
     }
 
     fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), MuGraphError> {
-        let Ok(()) = self.ops.try_reserve(additional, alloc)
-            .and_then(|()| self.shapes.try_reserve(additional, alloc))
-            .and_then(|()| self.levels.try_reserve(additional, alloc))
-            .and_then(|()| self.layouts.try_reserve(additional, alloc))
-            .and_then(|()| self.degrees.try_reserve(additional, alloc))
+        let Ok(()) = self.ops.try_reserve(additional)
+            .and_then(|()| self.shapes.try_reserve(additional))
+            .and_then(|()| self.levels.try_reserve(additional))
+            .and_then(|()| self.layouts.try_reserve(additional))
+            .and_then(|()| self.degrees.try_reserve(additional))
         else {
             return Err(MuGraphError::Allocation);
         };
@@ -331,11 +332,11 @@ impl MuGraph {
         }
         let degree = self.node_degree(op);
         self.reserve(1, alloc)?;
-        self.ops.push(op, alloc);
-        self.shapes.push(shape, alloc);
-        self.levels.push(level, alloc);
-        self.layouts.push(layout, alloc);
-        self.degrees.push(degree, alloc);
+        self.ops.push(op);
+        self.shapes.push(shape);
+        self.levels.push(level);
+        self.layouts.push(layout);
+        self.degrees.push(degree);
         Ok(id)
     }
 
@@ -603,7 +604,7 @@ impl TensorArithmetic for FieldTrial {
 }
 
 fn filled<T: Copy>(count: usize, value: T, alloc: Alloc<'_>) -> Result<Vec<T>, MuGraphError> {
-    Vec::try_from_elem(value, count, alloc).map_err(|_| MuGraphError::Allocation)
+    blaze_own::cap::try_from_elem(value, count).map_err(|_| MuGraphError::Allocation)
 }
 
 fn live_nodes(graph: &MuGraph, output: NodeId, alloc: Alloc<'_>) -> Result<Vec<bool>, MuGraphError>

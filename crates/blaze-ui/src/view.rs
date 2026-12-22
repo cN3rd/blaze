@@ -6,6 +6,7 @@
 //! with [`LayoutStyle`], [`PaintStyle`], and text/vector data stored directly as ECS components.
 //! Zero external state, zero hardcoded pixel positions, zero `unsafe`, zero recursion.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_ecs::{ChildOf, Entity, World};
@@ -195,7 +196,7 @@ impl<'w, 'a, A: Allocator + Copy + 'static> ViewScope<'w, 'a, A> {
         }
         let w = advance.max(0.0);
         let storage = Erased::new(self.alloc);
-        let glyphs = { let alloc = storage.handle(); Vec::try_from_slice(glyphs, alloc) }?;
+        let glyphs = { let alloc = storage.handle(); blaze_own::cap::try_to_vec(glyphs) }?;
         let shaped = ShapedText { alloc: self.alloc, glyphs, size, adv_em };
         let ent = self.spawn_entity(LayoutStyle::default(), WidgetKind::Label, alloc)?;
         self.world.set(ent, shaped, alloc)?;

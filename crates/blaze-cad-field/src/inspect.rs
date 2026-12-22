@@ -7,6 +7,7 @@
 //! - [`section`]: the field on a plane, as a tape over the plane's coordinates.
 //! - [`ray`]: the first crossing along a ray, by sphere tracing with a stated stopping rule.
 
+use blaze_own::cap::VecCompat;
 use blaze_math::{Aabb3, Interval, Vec3, next_down, next_up};
 use blaze_own::{Alloc, cap::Vec};
 

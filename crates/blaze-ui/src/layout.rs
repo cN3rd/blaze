@@ -7,6 +7,7 @@
 //!   [`ScrollOffset`], registers rounded GPU clip regions in [`DrawList`], and writes
 //!   [`ComputedRect`] back onto every visible UI entity.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_ecs::{Entity, World};

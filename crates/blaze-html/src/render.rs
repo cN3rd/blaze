@@ -1,6 +1,8 @@
 //! Sans-IO HTML-to-visual-blocks renderer: lowers a [`Document`] into layout-ready
 //! [`RenderBlock`]s using an explicit stack worklist (zero recursion, zero IO, bounded output).
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BrandedVec, String, Vec};
 use blaze_own::{Alloc, AllocFailure, BrandedAlloc, DropWith, LinearGuard};
 
@@ -330,8 +332,8 @@ fn render_document_scoped(
                                     doc.resolve_img(id)
                                 };
                                 if let Some(choice) = choice {
-                                    let src = LinearGuard::new(String::try_from_str(choice.src, alloc)?, |s| s.drop_with(alloc));
-                                    let alt = String::try_from_str(choice.alt, alloc)?;
+                                    let src = LinearGuard::new(blaze_own::cap::try_to_owned(choice.src)?, |s| s.drop_with(alloc));
+                                    let alt = blaze_own::cap::try_to_owned(choice.alt)?;
                                     crate::push_owned(&mut blocks, RenderBlock::Image {
                                         src: LinearGuard::dismiss(src),
                                         alt,
@@ -651,7 +653,7 @@ fn flush_spans(
         FlushTarget::Bullet(indent, number) => {
             let marker = match number {
                 Some(n) => format_ordered_marker(n, alloc)?,
-                None => String::try_from_str("•", alloc)?,
+                None => blaze_own::cap::try_to_owned("•")?,
             };
             RenderBlock::Bullet { indent, marker, spans: LinearGuard::dismiss(taken) }
         }
@@ -676,7 +678,7 @@ fn trim_span_edges(spans: &mut Vec<RenderSpan>, alloc: Alloc<'_>) -> Result<(), 
         if !first.style.code && !first.style.kbd {
             let rest = first.text.as_str().trim_start();
             if rest.len() < first.text.len() {
-                let shifted = String::try_from_str(rest, alloc)?;
+                let shifted = blaze_own::cap::try_to_owned(rest)?;
                 blaze_own::replace_linear(&mut first.text, shifted).drop_with(alloc);
             }
         }
@@ -723,7 +725,7 @@ fn append_collapsed_text(
 ) -> Result<(), AllocFailure> {
     // A single ancestor's URL can otherwise be compared and cloned for every styled run.
     let href = href.filter(|url| url.len() <= 8 * 1024 && crate::href::safe_href(url) == *url);
-    let mut buf = LinearGuard::new(String::try_with_capacity(raw.len().min(4096), alloc)?, |s| s.drop_with(alloc));
+    let mut buf = LinearGuard::new(<String as blaze_own::cap::TryAlloc>::try_reserved(raw.len().min(4096))?, |s| s.drop_with(alloc));
     let mut prev_ws = spans
         .last()
         .map_or(false, |s| s.text.as_str().ends_with(' '));
@@ -754,7 +756,7 @@ fn append_collapsed_text(
         }
     }
     let href = match href {
-        Some(url) => Some(String::try_from_str(url, alloc)?),
+        Some(url) => Some(blaze_own::cap::try_to_owned(url)?),
         None => None,
     };
     crate::push_owned(spans, RenderSpan { text: LinearGuard::dismiss(buf), style, href }, alloc)
@@ -776,7 +778,7 @@ fn collect_pre_code(
             continue;
         };
         match &node.kind {
-            NodeKind::Text(t) => code.try_push_str(t.as_str(), alloc)?,
+            NodeKind::Text(t) => Ok::<_, blaze_own::AllocFailure>(code.push_str(t.as_str()))?,
             NodeKind::Element { tag, .. } => {
                 if tag.is_non_visual() {
                     continue;
@@ -787,7 +789,7 @@ fn collect_pre_code(
                             .strip_prefix("language-")
                             .or_else(|| word.strip_prefix("lang-"))
                         {
-                            lang.try_push_str(rest, alloc)?;
+                            Ok::<_, blaze_own::AllocFailure>(lang.push_str(rest))?;
                             break;
                         }
                     }
@@ -803,7 +805,7 @@ fn collect_pre_code(
     if trimmed.len() == code.len() {
         return Ok((LinearGuard::dismiss(lang), LinearGuard::dismiss(code)));
     }
-    let out = String::try_from_str(trimmed, alloc)?;
+    let out = blaze_own::cap::try_to_owned(trimmed)?;
     Ok((LinearGuard::dismiss(lang), out))
 }
 
@@ -992,9 +994,9 @@ fn format_ordered_marker(n: u32, alloc: Alloc<'_>) -> Result<String, AllocFailur
             val /= 10;
         }
     }
-    let mut out = LinearGuard::new(String::try_with_capacity(14, alloc)?, |s| s.drop_with(alloc));
+    let mut out = LinearGuard::new(<String as blaze_own::cap::TryAlloc>::try_reserved(14)?, |s| s.drop_with(alloc));
     if let Some(slice) = digits.get(idx..).and_then(|s| core::str::from_utf8(s).ok()) {
-        out.try_push_str(slice, alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(slice))?;
     }
     out.try_push('.', alloc)?;
     Ok(LinearGuard::dismiss(out))

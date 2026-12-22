@@ -3,6 +3,7 @@
 //! Mutates real ECS interaction tags (`Hovered`, `Active`, `Focused`) directly on `World<'a>`
 //! and emits typed [`UiEvent`]s for application logic.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_ecs::{Entity, World};

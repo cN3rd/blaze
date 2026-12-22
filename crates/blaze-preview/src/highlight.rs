@@ -2,6 +2,7 @@
 //! spans for Rust, TypeScript/JS, Python, Go, C/C++, Shell, Nix, TOML, JSON, YAML, SQL, Lean,
 //! and Flecs with zero regexes and zero OS calls.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, Refused};
 
@@ -156,10 +157,10 @@ fn push_span(spans: &mut Vec<CodeSpan>, text: &str, kind: TokenKind, alloc: Allo
     }
     if let Some(last) = spans.get_mut_at(spans.len().saturating_sub(1)) {
         if last.kind == kind {
-            return last.text.try_push_str(text, alloc);
+            return Ok::<_, blaze_own::AllocFailure>(last.text.push_str(text));
         }
     }
-    let text = String::try_from_str(text, alloc)?;
+    let text = blaze_own::cap::try_to_owned(text)?;
     append_owned(spans, CodeSpan { text, kind }, alloc)
 }
 

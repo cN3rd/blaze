@@ -43,6 +43,7 @@
 //! not change when a part far away grows. [`Tape::decode`] checks every byte before the tape is
 //! used.
 
+use blaze_own::cap::VecCompat;
 use blaze_blake3::Hasher;
 use blaze_hash::cap::Map;
 use blaze_math::{Aabb3, Vec3};
@@ -855,7 +856,7 @@ fn finish<'a>(
         // summary level uses at most 1/8 of its disjoint u32-sized rows.
         let b1_start = grid_blocks.len();
         let b1_len = bx * by * bz;
-        grid_blocks.try_reserve(b1_len, alloc).map_err(FinishError::Alloc)?;
+        grid_blocks.try_reserve(b1_len).map_err(blaze_own::AllocFailure::from).map_err(FinishError::Alloc)?;
         for _ in 0..b1_len {
             grid_blocks.try_push([f64::INFINITY, f64::NEG_INFINITY], alloc).map_err(|err| FinishError::Alloc(err.why))?;
         }
@@ -876,7 +877,7 @@ fn finish<'a>(
         let [sx, sy, sz] = b1.map(blocks_per_axis);
         let b2_start = grid_blocks.len();
         let b2_len = sx * sy * sz;
-        grid_blocks.try_reserve(b2_len, alloc).map_err(FinishError::Alloc)?;
+        grid_blocks.try_reserve(b2_len).map_err(blaze_own::AllocFailure::from).map_err(FinishError::Alloc)?;
         for _ in 0..b2_len {
             grid_blocks.try_push([f64::INFINITY, f64::NEG_INFINITY], alloc).map_err(|err| FinishError::Alloc(err.why))?;
         }

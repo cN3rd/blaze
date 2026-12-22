@@ -5,6 +5,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap, replace_linear};
 
 use crate::{item, slot};
@@ -55,11 +56,11 @@ impl<'a, T> V<'a, T> {
     }
 
     pub(crate) fn try_with_capacity_in(len: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        Ok(Self { data: cap::Vec::try_with_capacity(len, alloc)?, alloc })
+        Ok(Self { data: <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len)?, alloc })
     }
 
     pub(crate) fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        self.data.try_reserve(additional, self.alloc)
+        self.data.try_reserve(additional).map_err(blaze_own::AllocFailure::from)
     }
 
     pub(crate) fn as_slice(&self) -> &[T] {
@@ -115,12 +116,12 @@ pub(crate) fn filled<T: Copy>(len: usize, value: T, alloc: Alloc<'_>) -> Result<
         return Err(AllocFailure::CapacityOverflow { what: "mesh scratch column", len, additional: 0 });
     }
     {
-        Ok(V { data: cap::Vec::try_from_elem(value, len, alloc)?, alloc })
+        Ok(V { data: blaze_own::cap::try_from_elem(value, len)?, alloc })
     }
 }
 
 pub(crate) fn scratch_copy<'a, T: Copy>(src: &[T], alloc: Alloc<'a>) -> Result<V<'a, T>, AllocFailure> {
-    Ok(V { data: cap::Vec::try_from_slice(src, alloc)?, alloc })
+    Ok(V { data: blaze_own::cap::try_to_vec(src)?, alloc })
 }
 
 /// `src` appended.

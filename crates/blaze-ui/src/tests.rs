@@ -7,6 +7,7 @@
 //! - Binary-tree ECS docking (split, drag-to-dock, maximize, prune)
 //! - End-to-end self-hosting `WorkbenchApp` frame rendering & live self-inspection
 
+use blaze_own::cap::VecCompat;
 use core::fmt::Write as _;
 
 use blaze_ecs::IncrementalCount;
@@ -457,7 +458,7 @@ fn incremental_3000_rows_sparse_edit_noop_hover_reactive_and_boundary() -> Resul
         let unread = &mut count.0;
         let mut rows = guard(Vec::new(), alloc);
         let rows = &mut rows.0;
-        rows.try_reserve_exact(3000, alloc)?;
+        rows.try_reserve_exact(3000).map_err(blaze_own::AllocFailure::from)?;
         let mut name_buf = FixedString::<8>::new();
         let mut lbl_buf = FixedString::<16>::new();
         for i in 0u32..3000u32 {
@@ -621,7 +622,7 @@ fn virtual_list_100k_rows_fixed_and_variable_heights() -> Result<(), UiError> {
         // 2. Variable-height Fenwick VirtualList over 10,000 rows (heights 20..59px).
         let mut heights = guard(Vec::new(), alloc);
         let heights = &mut heights.0;
-        heights.try_reserve_exact(10_000, alloc)?;
+        heights.try_reserve_exact(10_000).map_err(blaze_own::AllocFailure::from)?;
         let mut expected_total = 0.0f32;
         for i in 0u32..10_000u32 {
             let h = 20.0 + f32::from(u16::try_from(i % 40).unwrap_or(0));

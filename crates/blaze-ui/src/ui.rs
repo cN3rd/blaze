@@ -2,6 +2,7 @@
 //! [`ReactiveGraph`], `IsA` [`StylePrefabs`], incremental [`LayoutEngine`], [`DockWorkspace`],
 //! [`InputState`], and retained [`DrawList`] with $O(\Delta)$ GPU slab patching.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_ecs::guarded::{CapStringWriter, dismiss_in, guard, guard_in};
@@ -37,7 +38,7 @@ pub(crate) fn spawn_ordered<'a>(world: &mut World<'a>, name: &str, order: u32, a
         return Ok(world.spawn_named(name, alloc)?);
     }
     // Reserve the separator and all ten decimal digits of a u32.
-    let mut unique = String::try_with_capacity(name.len().saturating_add(11), alloc)?;
+    let mut unique = <String as blaze_own::cap::TryAlloc>::try_reserved(name.len().saturating_add(11)).map_err(blaze_own::AllocFailure::from)?;
     let result = write_text(&mut unique, format_args!("{name}#{order}"), alloc)
         .and_then(|()| world.spawn_named(unique.as_str(), alloc).map_err(UiError::from));
     unique.drop_with(alloc);
@@ -405,8 +406,8 @@ impl<'a, A: Allocator + Copy + 'static> UiContext<'a, A> {
 {
         let mut scratch = String::new();
         let storage = Erased::new(self.alloc);
-        let reserved = { let alloc = storage.handle(); self.bindings.try_reserve(1, alloc) };
-        let result = reserved.map_err(UiError::Alloc)
+        let reserved = { let alloc = storage.handle(); self.bindings.try_reserve(1) };
+        let result = reserved.map_err(blaze_own::AllocFailure::from).map_err(UiError::Alloc)
             .and_then(|()| self.apply_binding(entity, memo, &mut scratch, alloc));
         scratch.drop_with(alloc);
         if let Err(err) = result {
@@ -439,7 +440,7 @@ impl<'a, A: Allocator + Copy + 'static> UiContext<'a, A> {
             BindingMemo::Label(m) | BindingMemo::SubText(m) => {
                 if let Some(text) = self.reactive.get_memo(m, alloc)? {
                     scratch.clear();
-                    scratch.try_push_str(text.as_str(), alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(scratch.push_str(text.as_str()))?;
                     if matches!(memo, BindingMemo::Label(_)) {
                         self.set_label_text(entity, scratch.as_str(), alloc)?;
                     } else {
@@ -839,7 +840,7 @@ impl<'a, A: Allocator + Copy + 'static> UiContext<'a, A> {
     /// Drain all semantic [`UiEvent`]s produced since the last call.
     pub fn drain_events(&mut self, out: &mut Vec<UiEvent>, alloc: Alloc<'_>) -> Result<(), UiError>
 {
-        out.try_reserve(self.input.events.len().saturating_sub(out.len()), alloc)?;
+        out.try_reserve(self.input.events.len().saturating_sub(out.len())).map_err(blaze_own::AllocFailure::from)?;
         out.clear();
         out.try_extend_from_slice(self.input.events.as_slice(), alloc)?;
         self.input.events.clear();

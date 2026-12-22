@@ -6,6 +6,8 @@
 //! `<code>`, `<a href="...">`, `<br>`, `<table>`, `<details>`, HTML comments & entities) to
 //! `blaze-html` for direct GPU rendering.
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_html::{
     ColorScheme, HtmlLimits, InlineStyle, RenderBlock, RenderSpan, RenderTable, TextAlign,
     decode_entities, render_html, safe_href,
@@ -269,7 +271,7 @@ fn parse_blocks(
                     if count > 0 {
                         body.try_push('\n', alloc)?;
                     }
-                    body.try_push_str(code_line, alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(body.push_str(code_line))?;
                     count = count.saturating_add(1);
                 }
             }
@@ -291,7 +293,7 @@ fn parse_blocks(
                 if !first {
                     html_chunk.try_push('\n', alloc)?;
                 }
-                html_chunk.try_push_str(line, alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(html_chunk.push_str(line))?;
                 depth = depth.saturating_add(tag_balance_delta(lt, open_tag));
                 idx = idx.saturating_add(1);
                 first = false;
@@ -361,8 +363,8 @@ fn parse_blocks(
         // 6. Standalone Markdown image (`![alt](src)`)
         if let Some((alt, img_src)) = parse_standalone_md_image(trimmed) {
             let url = if preview_destination(img_src) { img_src } else { "#" };
-            let src = LinearGuard::new(String::try_from_str(url, alloc)?, |s| s.drop_with(alloc));
-            let alt = String::try_from_str(alt, alloc)?;
+            let src = LinearGuard::new(blaze_own::cap::try_to_owned(url)?, |s| s.drop_with(alloc));
+            let alt = blaze_own::cap::try_to_owned(alt)?;
             append_owned(blocks, MdBlock::Image {
                 src: LinearGuard::dismiss(src),
                 alt,
@@ -382,7 +384,7 @@ fn parse_blocks(
                 Some((kind, rem)) => (Some(kind), rem),
                 None => (None, first_trimmed),
             };
-            let mut joined = LinearGuard::new(String::try_from_str(first_body, alloc)?, |s| s.drop_with(alloc));
+            let mut joined = LinearGuard::new(blaze_own::cap::try_to_owned(first_body)?, |s| s.drop_with(alloc));
             idx = idx.saturating_add(1);
             while idx < total {
                 let nxt = raw_lines.get(idx).copied().unwrap_or("").trim();
@@ -427,7 +429,7 @@ fn parse_blocks(
             } else {
                 ("•", rest_t.trim())
             };
-            let mut body = LinearGuard::new(String::try_from_str(initial_text, alloc)?, |s| s.drop_with(alloc));
+            let mut body = LinearGuard::new(blaze_own::cap::try_to_owned(initial_text)?, |s| s.drop_with(alloc));
             idx = idx.saturating_add(1);
             while idx < total {
                 let nxt_raw = raw_lines.get(idx).copied().unwrap_or("");
@@ -443,7 +445,7 @@ fn parse_blocks(
                 idx = idx.saturating_add(1);
             }
             let indent = u8::try_from((leading_spaces / 2).min(4)).unwrap_or(0);
-            let marker = LinearGuard::new(String::try_from_str(marker_str, alloc)?, |s| s.drop_with(alloc));
+            let marker = LinearGuard::new(blaze_own::cap::try_to_owned(marker_str)?, |s| s.drop_with(alloc));
             let spans = parse_inline(body.as_str(), alloc)?;
             append_owned(blocks, MdBlock::Bullet { indent, marker: LinearGuard::dismiss(marker), spans }, alloc)?;
             continue;
@@ -457,7 +459,7 @@ fn parse_blocks(
         {
             let marker = trimmed.get(..=digits).unwrap_or("1.");
             let rest = trimmed.get(digits.saturating_add(2)..).unwrap_or("").trim();
-            let mut body = LinearGuard::new(String::try_from_str(rest, alloc)?, |s| s.drop_with(alloc));
+            let mut body = LinearGuard::new(blaze_own::cap::try_to_owned(rest)?, |s| s.drop_with(alloc));
             idx = idx.saturating_add(1);
             while idx < total {
                 let nxt = raw_lines.get(idx).copied().unwrap_or("").trim();
@@ -471,14 +473,14 @@ fn parse_blocks(
                 idx = idx.saturating_add(1);
             }
             let indent = u8::try_from((leading_spaces / 2).min(4)).unwrap_or(0);
-            let marker = LinearGuard::new(String::try_from_str(marker, alloc)?, |s| s.drop_with(alloc));
+            let marker = LinearGuard::new(blaze_own::cap::try_to_owned(marker)?, |s| s.drop_with(alloc));
             let spans = parse_inline(body.as_str(), alloc)?;
             append_owned(blocks, MdBlock::Bullet { indent, marker: LinearGuard::dismiss(marker), spans }, alloc)?;
             continue;
         }
 
         // 10. Soft-wrapped paragraph (join consecutive prose lines cleanly, splitting on `<br>`).
-        let mut para = LinearGuard::new(String::try_from_str(trimmed, alloc)?, |s| s.drop_with(alloc));
+        let mut para = LinearGuard::new(blaze_own::cap::try_to_owned(trimmed)?, |s| s.drop_with(alloc));
         idx = idx.saturating_add(1);
         while idx < total {
             let nxt = raw_lines.get(idx).copied().unwrap_or("").trim();
@@ -564,7 +566,7 @@ fn strip_html_comments(src: &str, out: &mut String, alloc: Alloc<'_>) -> Result<
     let mut rest = src;
     while let Some(pos) = rest.find("<!--") {
         if let Some(before) = rest.get(..pos) {
-            out.try_push_str(before, alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(before))?;
         }
         let after = rest.get(pos.saturating_add(4)..).unwrap_or("");
         if let Some(end) = after.find("-->") {
@@ -574,7 +576,7 @@ fn strip_html_comments(src: &str, out: &mut String, alloc: Alloc<'_>) -> Result<
             break;
         }
     }
-    out.try_push_str(rest, alloc)
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(rest))
 }
 
 // The drain visits owners in reverse. Exchange disjoint pairs without passing
@@ -592,7 +594,7 @@ fn push_code_fence(
     code: &str,
     alloc: Alloc<'_>,
 ) -> Result<(), AllocFailure> {
-    let lang = LinearGuard::new(String::try_from_str(label, alloc)?, |s| s.drop_with(alloc));
+    let lang = LinearGuard::new(blaze_own::cap::try_to_owned(label)?, |s| s.drop_with(alloc));
     let lines = match highlight_code(code, label, 48, alloc) {
         Ok(lines) => lines,
         Err(Refused { value, why }) => {
@@ -612,7 +614,7 @@ fn lower_html_blocks(
     // Each materialized input block produces at most one output block.
     let additional = raw.len().min(max_blocks.saturating_sub(out.len()));
     let mut raw = LinearGuard::new(raw, |v| v.drop_with_alloc_elems(alloc));
-    out.try_reserve(additional, alloc)?;
+    out.try_reserve(additional)?;
     reverse_owners(raw.as_mut_slice());
     while out.len() < max_blocks {
         let Some(blk) = raw.pop() else { break };
@@ -629,7 +631,7 @@ fn lower_html_blocks(
                     src
                 } else {
                     src.free(alloc);
-                    String::try_from_str("#", alloc)?
+                    blaze_own::cap::try_to_owned("#")?
                 };
                 MdBlock::Image { src, alt: LinearGuard::dismiss(alt), width, height, align }
             }
@@ -689,7 +691,7 @@ fn lower_spans(
 ) -> Result<Vec<MdSpan>, AllocFailure> {
     let mut raw = LinearGuard::new(raw, |v| v.drop_with_alloc_elems(alloc));
     let mut out = LinearGuard::new(Vec::<MdSpan>::new(), |v| v.drop_with_alloc_elems(alloc));
-    out.try_reserve(raw.len(), alloc)?;
+    out.try_reserve(raw.len())?;
     while let Some(RenderSpan { text, style, href }) = raw.pop() {
         let href = if href.as_deref().map_or(false, |url| !preview_destination(url)) {
             href.drop_with(alloc);
@@ -714,7 +716,7 @@ fn lower_cells(
     let mut row = LinearGuard::new(Vec::<Vec<MdSpan>>::new(), |v| {
         v.drop_with_fn(alloc, |cell| cell.drop_with_alloc_elems(alloc));
     });
-    row.try_reserve(cells.len(), alloc)?;
+    row.try_reserve(cells.len())?;
     while let Some(cell) = cells.pop() {
         if let Err(Refused { value, why }) = row.try_push(lower_spans(cell, alloc)?, alloc) {
             value.drop_with_alloc_elems(alloc);
@@ -734,7 +736,7 @@ fn lower_table(#[blaze::consumes] raw: RenderTable, alloc: Alloc<'_>) -> Result<
         MdTable { headers, alignments, rows: Vec::new() },
         |t| t.drop_with(alloc),
     );
-    table.rows.try_reserve(raw.rows.len(), alloc)?;
+    table.rows.try_reserve(raw.rows.len())?;
     while let Some(row) = raw.rows.pop() {
         table.push_row(lower_cells(row, alloc)?, alloc)?;
     }
@@ -947,7 +949,7 @@ fn parse_pipe_row(
     let mut row = LinearGuard::new(Vec::<Vec<MdSpan>>::new(), |v| {
         v.drop_with_fn(alloc, |cell| cell.drop_with_alloc_elems(alloc));
     });
-    row.try_reserve(cells.len(), alloc)?;
+    row.try_reserve(cells.len())?;
     for cell in cells.iter() {
         if let Err(Refused { value, why }) = row.try_push(parse_pipe_cell(cell, alloc)?, alloc) {
             value.drop_with_alloc_elems(alloc);
@@ -963,7 +965,7 @@ fn parse_pipe_cell(cell: &str, alloc: Alloc<'_>) -> Result<Vec<MdSpan>, AllocFai
     }
     // Decode interior pipes before parsing styles, including inline code.
     let mut decoded = LinearGuard::new(
-        String::try_with_capacity(cell.len().min(4096), alloc)?,
+        <String as blaze_own::cap::TryAlloc>::try_reserved(cell.len().min(4096))?,
         |s| s.drop_with(alloc),
     );
     let mut rest = cell;
@@ -971,11 +973,11 @@ fn parse_pipe_cell(cell: &str, alloc: Alloc<'_>) -> Result<Vec<MdSpan>, AllocFai
         let prefix = before.trim_end_matches('\\');
         let pairs = before.len().saturating_sub(prefix.len()) / 2;
         let end = prefix.len().saturating_add(pairs);
-        decoded.try_push_str(before.get(..end).unwrap_or(before), alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(decoded.push_str(before.get(..end).unwrap_or(before)))?;
         decoded.try_push('|', alloc)?;
         rest = after;
     }
-    decoded.try_push_str(rest, alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(decoded.push_str(rest))?;
     parse_inline(decoded.as_str(), alloc)
 }
 
@@ -996,7 +998,7 @@ fn table_header<'s>(
         return Ok(None);
     }
     let mut aligns = LinearGuard::new(
-        Vec::<TextAlign>::try_with_capacity(cells.len().min(256), alloc)?,
+        <Vec::<TextAlign> as blaze_own::cap::TryAlloc>::try_reserved(cells.len().min(256))?,
         |v| v.drop_with(alloc),
     );
     for &c in cells.iter() {
@@ -1071,9 +1073,9 @@ fn push_md_span(
             return last.text.try_push_str(text, alloc);
         }
     }
-    let text = LinearGuard::new(String::try_from_str(text, alloc)?, |s| s.drop_with(alloc));
+    let text = LinearGuard::new(blaze_own::cap::try_to_owned(text)?, |s| s.drop_with(alloc));
     let href = match href {
-        Some(url) => Some(String::try_from_str(url, alloc)?),
+        Some(url) => Some(blaze_own::cap::try_to_owned(url)?),
         None => None,
     };
     let span = MdSpan { text: LinearGuard::dismiss(text), style, href };

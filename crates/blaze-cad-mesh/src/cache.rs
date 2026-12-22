@@ -21,6 +21,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, AllocFailure};
 
 use crate::{item, slot};

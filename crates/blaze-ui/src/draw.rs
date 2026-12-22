@@ -5,6 +5,7 @@
 //! - `rects` / `overlay_rects`: `Vec<RectInst>` (80B SDF rounded rects + borders + lines + circles + shadows)
 //! - `glyphs` / `overlay_glyphs`: `Vec<GlyphInst>` (64B instanced HiDPI atlas glyphs)
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::cap::Vec;
@@ -256,8 +257,8 @@ impl<A: Allocator + Copy> DrawList<A> {
         let viewport = checked_viewport(width, height, dpr, time)?;
         let storage = Erased::new(self.clip_stack.alloc);
         { let alloc = storage.handle();
-            self.clips.try_reserve(1usize.saturating_sub(self.clips.len()), alloc)?;
-            self.clip_stack.ids.try_reserve(1usize.saturating_sub(self.clip_stack.ids.len()), alloc)?;
+            self.clips.try_reserve(1usize.saturating_sub(self.clips.len())).map_err(blaze_own::AllocFailure::from)?;
+            self.clip_stack.ids.try_reserve(1usize.saturating_sub(self.clip_stack.ids.len())).map_err(blaze_own::AllocFailure::from)?;
         }
         self.viewport = viewport;
         let [w, h] = self.viewport.size;
@@ -312,8 +313,8 @@ impl<A: Allocator + Copy> DrawList<A> {
         };
         let storage = Erased::new(self.clip_stack.alloc);
         { let alloc = storage.handle();
-            rects.try_reserve(blaze_int::idx(rect_slack), alloc)?;
-            glyphs.try_reserve(blaze_int::idx(glyph_slack), alloc)?;
+            rects.try_reserve(blaze_int::idx(rect_slack)).map_err(blaze_own::AllocFailure::from)?;
+            glyphs.try_reserve(blaze_int::idx(glyph_slack)).map_err(blaze_own::AllocFailure::from)?;
             for _ in 0..rect_slack {
                 rects.try_push(culled_rect_inst(), alloc).map_err(|r| UiError::Alloc(r.why))?;
             }
@@ -371,10 +372,10 @@ impl<A: Allocator + Copy> DrawList<A> {
         };
         let storage = Erased::new(self.clip_stack.alloc);
         if slot.rect_len.max(new_r_len) > 0 {
-            ({ let alloc = storage.handle(); r_patches.try_reserve(1, alloc) })?;
+            ({ let alloc = storage.handle(); r_patches.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
         }
         if slot.glyph_len.max(new_g_len) > 0 {
-            ({ let alloc = storage.handle(); g_patches.try_reserve(1, alloc) })?;
+            ({ let alloc = storage.handle(); g_patches.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
         }
         if let Some(patch) = patch_instances(r_dst, slot.rect_start, slot.rect_len, new_rects, culled_rect_inst()) {
             ({ let alloc = storage.handle(); r_patches.try_push(patch, alloc) }).map_err(|r| UiError::Alloc(r.why))?;

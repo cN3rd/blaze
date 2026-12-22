@@ -6,6 +6,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_blake3::Hasher;
 use blaze_cad_mesh::{
     CheckOpts, MaterialRole, Mesh, MeshLimits, PartId, Proof, Soup, Twins, WeldOpts, Welded, check,
@@ -319,15 +320,15 @@ impl PolyMesh {
     /// Deep-clones this mesh into `alloc`.
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Result<Self, PolyError> {
         {
-            let vertices = CompactVec::try_from_slice(self.vertices.as_slice(), alloc)?;
-            let face_verts = match CompactVec::try_from_slice(self.face_verts.as_slice(), alloc) {
+            let vertices = blaze_own::cap::try_to_vec(self.vertices.as_slice())?;
+            let face_verts = match blaze_own::cap::try_to_vec(self.face_verts.as_slice()) {
                 Ok(v) => v,
                 Err(e) => {
                     vertices.free(alloc);
                     return Err(PolyError::Alloc(e));
                 }
             };
-            let face_ends = match CompactVec::try_from_slice(self.face_ends.as_slice(), alloc) {
+            let face_ends = match blaze_own::cap::try_to_vec(self.face_ends.as_slice()) {
                 Ok(v) => v,
                 Err(e) => {
                     vertices.free(alloc);
@@ -335,7 +336,7 @@ impl PolyMesh {
                     return Err(PolyError::Alloc(e));
                 }
             };
-            let face_meta = match CompactVec::try_from_slice(self.face_meta.as_slice(), alloc) {
+            let face_meta = match blaze_own::cap::try_to_vec(self.face_meta.as_slice()) {
                 Ok(v) => v,
                 Err(e) => {
                     vertices.free(alloc);
@@ -475,8 +476,8 @@ impl PolyMesh {
         let old_faces = self.face_ends.len();
         let old_len = self.face_verts.len();
         {
-            if let Err(e) = self.face_verts.try_reserve(verts.len(), alloc) {
-                return Err(PolyError::Alloc(e));
+            if let Err(e) = self.face_verts.try_reserve(verts.len()) {
+                return Err(PolyError::Alloc(blaze_own::AllocFailure::from(e)));
             }
             for &v in verts {
                 if let Err(e) = push_cap(&mut self.face_verts, v, alloc) {
@@ -575,7 +576,7 @@ impl PolyMesh {
     pub fn build_adjacency(&self, alloc: Alloc<'_>) -> Result<EdgeAdjacency, PolyError> {
         let total_corners = self.face_verts.len();
         {
-            let mut halves: CompactVec<HalfEdge> = CompactVec::try_with_capacity(total_corners, alloc)?;
+            let mut halves: CompactVec<HalfEdge> = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_corners).map_err(blaze_own::AllocFailure::from)?;
             for f in 0..self.face_count() {
                 let fv = self.face_vertices(f);
                 let targets = fv.iter().cycle().skip(1);
@@ -606,11 +607,11 @@ impl PolyMesh {
                     .then_with(|| a.slot.cmp(&b.slot))
             });
 
-            let mut edges: CompactVec<PolyEdge> = match CompactVec::try_with_capacity(halves.len() / 2 + 1, alloc) {
+            let mut edges: CompactVec<PolyEdge> = match <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(halves.len() / 2 + 1) {
                 Ok(v) => v,
                 Err(e) => {
                     halves.free(alloc);
-                    return Err(PolyError::Alloc(e));
+                    return Err(PolyError::Alloc(blaze_own::AllocFailure::from(e)));
                 }
             };
 
@@ -682,15 +683,15 @@ impl PolyMesh {
             let mut parent = CompactVec::new();
             let mut links = CompactVec::new();
             let topology = (|| -> Result<(u32, u32, u32), PolyError> {
-                v_used.try_reserve_exact(idx(vc), alloc)?;
+                v_used.try_reserve_exact(idx(vc)).map_err(blaze_own::AllocFailure::from)?;
                 for _ in 0..vc {
                     push_cap(&mut v_used, 0u8, alloc)?;
                 }
-                parent.try_reserve_exact(idx(fc), alloc)?;
+                parent.try_reserve_exact(idx(fc)).map_err(blaze_own::AllocFailure::from)?;
                 for face in 0..fc {
                     push_cap(&mut parent, face, alloc)?;
                 }
-                links.try_reserve_exact(self.face_verts.len(), alloc)?;
+                links.try_reserve_exact(self.face_verts.len()).map_err(blaze_own::AllocFailure::from)?;
                 for corner in 0..u32_len(self.face_verts.len()) {
                     push_cap(&mut links, corner, alloc)?;
                 }
@@ -854,9 +855,9 @@ impl PolyMesh {
                 SoupBuffers { corners: CompactVec::new(), parts: CompactVec::new(), roles: CompactVec::new() },
                 |buffers| buffers.drop_with(alloc),
             );
-            soup.corners.try_reserve_exact(capacity, alloc)?;
-            soup.parts.try_reserve_exact(capacity, alloc)?;
-            soup.roles.try_reserve_exact(capacity, alloc)?;
+            soup.corners.try_reserve_exact(capacity).map_err(blaze_own::AllocFailure::from)?;
+            soup.parts.try_reserve_exact(capacity).map_err(blaze_own::AllocFailure::from)?;
+            soup.roles.try_reserve_exact(capacity).map_err(blaze_own::AllocFailure::from)?;
             let mut f_tris = LinearGuard::new(CompactVec::<[u32; 3]>::new(), |v| v.drop_with(scratch));
             for (f, &meta) in (0..fc).zip(self.face_metas()) {
                 f_tris.clear();
@@ -1063,8 +1064,8 @@ pub fn prism_poly(radius: Length, height: Length, sides: u32, alloc: Alloc<'_>) 
         let result = (|| -> Result<(), PolyError> {
             mesh.add_regular_ring(r, -hz, sides, alloc)?;
             mesh.add_regular_ring(r, hz, sides, alloc)?;
-            bottom.try_reserve_exact(idx(sides), alloc)?;
-            top.try_reserve_exact(idx(sides), alloc)?;
+            bottom.try_reserve_exact(idx(sides)).map_err(blaze_own::AllocFailure::from)?;
+            top.try_reserve_exact(idx(sides)).map_err(blaze_own::AllocFailure::from)?;
             for k in 0..sides {
                 push_cap(&mut bottom, sides - 1 - k, alloc)?;
                 push_cap(&mut top, sides + k, alloc)?;
@@ -1111,7 +1112,7 @@ pub fn cone_poly(
         mesh.add_regular_ring(radius, z, segments, alloc)?;
         let lineage = mesh.alloc_lineage()?;
         {
-            let mut ring = CompactVec::try_with_capacity(idx(segments), alloc)?;
+            let mut ring = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(idx(segments)).map_err(blaze_own::AllocFailure::from)?;
             for k in 0..segments {
                 let id = if tag == FaceTag::BOTTOM { segments - 1 - k } else { segments + k };
                 if let Err(e) = push_cap(&mut ring, id, alloc) {
@@ -1175,9 +1176,9 @@ pub fn extrude_polygon_2d(
         let mut local_tris = CompactVec::new();
 
         let prepared = (|| -> Result<(), PolyError> {
-            all_pts2.try_reserve_exact(total_pts, alloc)?;
-            bot_ids.try_reserve_exact(total_pts, alloc)?;
-            top_ids.try_reserve_exact(total_pts, alloc)?;
+            all_pts2.try_reserve_exact(total_pts).map_err(blaze_own::AllocFailure::from)?;
+            bot_ids.try_reserve_exact(total_pts).map_err(blaze_own::AllocFailure::from)?;
+            top_ids.try_reserve_exact(total_pts).map_err(blaze_own::AllocFailure::from)?;
 
             // Outer CCW and holes CW give the same outward quad winding on every wall.
             let mut append_loop = |points: &[[f64; 2]], forward: bool| -> Result<(), PolyError> {
@@ -1192,7 +1193,7 @@ pub fn extrude_polygon_2d(
                 Ok(())
             };
             append_loop(outer, outer_ccw)?;
-            hole_ranges.try_reserve_exact(holes.len(), alloc)?;
+            hole_ranges.try_reserve_exact(holes.len()).map_err(blaze_own::AllocFailure::from)?;
             let mut start = outer_len;
             for hole in holes {
                 let area = signed_area2(hole);
@@ -1220,7 +1221,7 @@ pub fn extrude_polygon_2d(
             }
 
             if holes.is_empty() {
-                let mut bot_face = CompactVec::try_with_capacity(outer_len, alloc)?;
+                let mut bot_face = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(outer_len).map_err(blaze_own::AllocFailure::from)?;
                 for &id in bot_ids.as_slice().iter().rev() {
                     if let Err(e) = push_cap(&mut bot_face, id, alloc) {
                         bot_face.free(alloc);
@@ -1233,7 +1234,7 @@ pub fn extrude_polygon_2d(
             }
 
             // Use local point IDs to mirror one triangulation across both caps.
-            let mut local_indices = CompactVec::try_with_capacity(total_pts, alloc)?;
+            let mut local_indices = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_pts).map_err(blaze_own::AllocFailure::from)?;
             for k in 0..total_pts {
                 if let Err(e) = push_cap(&mut local_indices, k, alloc) {
                     local_indices.free(alloc);
@@ -1244,13 +1245,13 @@ pub fn extrude_polygon_2d(
             let mut hole_slices = CompactVec::new();
             let mut self_u32 = CompactVec::new();
             let result = (|| -> Result<(), PolyError> {
-                hole_slices.try_reserve_exact(holes.len(), alloc)?;
+                hole_slices.try_reserve_exact(holes.len()).map_err(blaze_own::AllocFailure::from)?;
                 for &(start, len) in hole_ranges.as_slice() {
                     let ring = indices.get(start..start + len).ok_or(PolyError::InvalidVertexIndex)?;
                     push_cap(&mut hole_slices, ring, alloc)?;
                 }
-                local_tris.try_reserve_exact(cap_triangles, alloc)?;
-                self_u32.try_reserve_exact(total_pts, alloc)?;
+                local_tris.try_reserve_exact(cap_triangles).map_err(blaze_own::AllocFailure::from)?;
+                self_u32.try_reserve_exact(total_pts).map_err(blaze_own::AllocFailure::from)?;
                 for i in 0..total_pts {
                     push_cap(&mut self_u32, u32_len(i), alloc)?;
                 }

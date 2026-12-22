@@ -22,6 +22,8 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::cap::{String, Vec};
@@ -32,13 +34,13 @@ fn formatted(args: fmt::Arguments<'_>, alloc: Alloc<'_>) -> String {
     struct Sink<'s, 'a>(&'s mut String, Alloc<'a>);
     impl fmt::Write for Sink<'_, '_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
-            { let alloc = self.1; self.0.push_str(text, alloc) }
+            { let alloc = self.1; self.0.push_str(text) }
             Ok(())
         }
     }
     let mut out = LinearGuard::new(String::new(), |s| s.drop_with(alloc));
     if fmt::write(&mut Sink(&mut out, alloc), args).is_err() {
-        return String::from_str("terminal API diagnostic formatting failed", alloc);
+        return str::to_owned("terminal API diagnostic formatting failed");
     }
     LinearGuard::dismiss(out)
 }
@@ -126,14 +128,14 @@ pub struct EntityId {
 impl EntityId {
     /// Construct an entity id from a kind and identifier string.
     pub fn new(kind: EntityKind, id: &str, alloc: Alloc<'_>) -> Self {
-        Self { kind, id: String::from_str(id, alloc) }
+        Self { kind, id: str::to_owned(id) }
     }
 
     /// Construct a `File` entity id formatted canonically as `"{dev}:{ino}"`.
     pub fn file(dev: u64, ino: u64, alloc: Alloc<'_>) -> Self {
         let mut buf = [0u8; 48];
         let id = match format_u64_pair(dev, ino, &mut buf) {
-            Some(key) => String::from_str(key, alloc),
+            Some(key) => str::to_owned(key),
             None => formatted(format_args!("{dev}:{ino}"), alloc),
         };
         Self { kind: EntityKind::File, id }
@@ -157,12 +159,12 @@ impl EntityId {
             return Ok(None);
         }
         let Some(kind) = EntityKind::from_str(kind_s) else { return Ok(None) };
-        Ok(Some(Self { kind, id: String::try_from_str(rest, alloc)? }))
+        Ok(Some(Self { kind, id: blaze_own::cap::try_to_owned(rest)? }))
     }
 
     /// Deep-clone this entity id into `alloc`.
     pub fn try_clone_in(&self, alloc: Alloc<'_>) -> Result<EntityId, AllocFailure> {
-        Ok(EntityId { kind: self.kind, id: String::try_from_str(self.id.as_str(), alloc)? })
+        Ok(EntityId { kind: self.kind, id: blaze_own::cap::try_to_owned(self.id.as_str())? })
     }
 }
 
@@ -203,15 +205,15 @@ impl SymbolSource {
     pub fn try_clone_in(&self, alloc: Alloc<'_>) -> Result<SymbolSource, AllocFailure> {
         Ok(match self {
             Self::Svg { markup, monochrome } => SymbolSource::Svg {
-                markup: String::try_from_str(markup.as_str(), alloc)?,
+                markup: blaze_own::cap::try_to_owned(markup.as_str())?,
                 monochrome: *monochrome,
             },
             Self::FontGlyph { font_name, font_data_b64, codepoint, tint } => {
                 let name = LinearGuard::new(
-                    font_name.as_deref().map(|s| String::try_from_str(s, alloc)).transpose()?,
+                    font_name.as_deref().map(|s| blaze_own::cap::try_to_owned(s)).transpose()?,
                     |s| s.drop_with(alloc),
                 );
-                let data = font_data_b64.as_deref().map(|s| String::try_from_str(s, alloc)).transpose()?;
+                let data = font_data_b64.as_deref().map(|s| blaze_own::cap::try_to_owned(s)).transpose()?;
                 SymbolSource::FontGlyph {
                     font_name: LinearGuard::dismiss(name),
                     font_data_b64: data,
@@ -220,10 +222,10 @@ impl SymbolSource {
                 }
             }
             Self::Png { data_b64 } => {
-                SymbolSource::Png { data_b64: String::try_from_str(data_b64.as_str(), alloc)? }
+                SymbolSource::Png { data_b64: blaze_own::cap::try_to_owned(data_b64.as_str())? }
             }
             Self::Text { text } => {
-                SymbolSource::Text { text: String::try_from_str(text.as_str(), alloc)? }
+                SymbolSource::Text { text: blaze_own::cap::try_to_owned(text.as_str())? }
             }
         })
     }
@@ -243,7 +245,7 @@ pub struct SymbolRecord {
 impl SymbolRecord {
     /// Deep-clone this symbol record into `alloc`.
     pub fn try_clone_in(&self, alloc: Alloc<'_>) -> Result<SymbolRecord, AllocFailure> {
-        let name = LinearGuard::new(String::try_from_str(self.name.as_str(), alloc)?, |s| s.drop_with(alloc));
+        let name = LinearGuard::new(blaze_own::cap::try_to_owned(self.name.as_str())?, |s| s.drop_with(alloc));
         let source = self.source.try_clone_in(alloc)?;
         Ok(SymbolRecord {
             name: LinearGuard::dismiss(name),
@@ -292,14 +294,14 @@ impl EntityMeta {
     /// Deep-clone this entity metadata into `alloc`.
     pub fn try_clone_in(&self, alloc: Alloc<'_>) -> Result<EntityMeta, AllocFailure> {
         let mut copy = LinearGuard::new(Self::new(self.id.try_clone_in(alloc)?), |m| m.drop_with(alloc));
-        copy.attrs.try_reserve_exact(self.attrs.len(), alloc)?;
+        copy.attrs.try_reserve_exact(self.attrs.len())?;
         for (k, v) in self.attrs.iter() {
-            let key = LinearGuard::new(String::try_from_str(k.as_str(), alloc)?, |s| s.drop_with(alloc));
-            let value = String::try_from_str(v.as_str(), alloc)?;
-            copy.attrs.push((LinearGuard::dismiss(key), value), alloc);
+            let key = LinearGuard::new(blaze_own::cap::try_to_owned(k.as_str())?, |s| s.drop_with(alloc));
+            let value = blaze_own::cap::try_to_owned(v.as_str())?;
+            copy.attrs.push((LinearGuard::dismiss(key), value));
         }
         let clone_text = |text: &Option<String>| {
-            text.as_deref().map(|s| String::try_from_str(s, alloc)).transpose()
+            text.as_deref().map(|s| blaze_own::cap::try_to_owned(s)).transpose()
         };
         replace_linear(&mut copy.symbol, clone_text(&self.symbol)?).drop_with(alloc);
         replace_linear(&mut copy.display_name, clone_text(&self.display_name)?).drop_with(alloc);
@@ -527,22 +529,22 @@ pub fn parse_hex_color(s: &str) -> Option<[u8; 4]> {
 
 /// Format RGBA bytes as `"#rrggbb"` (when alpha is `0xFF`) or `"#rrggbbaa"` (otherwise).
 pub fn format_hex_color(rgba: [u8; 4], alloc: Alloc<'_>) -> String {
-    let mut out = String::with_capacity(9, alloc);
-    out.push('#', alloc);
+    let mut out = String::with_capacity(9);
+    out.push('#');
     let [r, g, b, alpha] = rgba;
     if alpha == 0xff {
-        out.push_str(blaze_hex::encode_array_str(&[r, g, b], &mut [0; 6]), alloc);
+        out.push_str(blaze_hex::encode_array_str(&[r, g, b], &mut [0; 6]));
     } else {
-        out.push_str(blaze_hex::encode_array_str(&rgba, &mut [0; 8]), alloc);
+        out.push_str(blaze_hex::encode_array_str(&rgba, &mut [0; 8]));
     }
     out
 }
 
 /// Wrap a JSON payload in an OSC 7770 ST-terminated escape sequence: `\x1b]7770;<json>\x1b\\`.
 pub fn encode_osc_7770_json(json: &str, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
-    let out = String::try_with_capacity(json.len().saturating_add(12).min(MAX_MESSAGE_BYTES), alloc)?;
+    let out = <String as blaze_own::cap::TryAlloc>::try_reserved(json.len().saturating_add(12).min(MAX_MESSAGE_BYTES))?;
     let mut out = LinearGuard::new(out, |s| s.drop_with(alloc));
-    out.try_push_str("\x1b]7770;", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("\x1b]7770;"))?;
     // Keep the body ASCII so even a byte-oriented terminal cannot see a
     // UTF-8 continuation byte as an 8-bit ST. JSON escapes use UTF-16 units.
     for unit in json.encode_utf16() {
@@ -553,14 +555,14 @@ pub fn encode_osc_7770_json(json: &str, alloc: Alloc<'_>) -> Result<String, Allo
                 out.try_push(char::from(ascii), alloc)?;
             }
             _ => {
-                out.try_push_str("\\u", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("\\u"))?;
                 for digit in blaze_hex::encode_u16(unit) {
                     out.try_push(char::from(digit), alloc)?;
                 }
             }
         }
     }
-    out.try_push_str("\x1b\\", alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str("\x1b\\"))?;
     Ok(LinearGuard::dismiss(out))
 }
 

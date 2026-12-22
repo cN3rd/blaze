@@ -5,6 +5,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_int::idx;
 use blaze_math::abs;
 use blaze_own::cap::CompactVec;
@@ -341,7 +342,7 @@ fn collect_selection<T: Copy>(
         return Err(PolyError::InvalidParameter);
     }
     {
-        let values = CompactVec::<T>::try_with_capacity(idx(count), alloc)?;
+        let values = <CompactVec::<T> as blaze_own::cap::TryAlloc>::try_reserved(idx(count)).map_err(blaze_own::AllocFailure::from)?;
         let mut out = LinearGuard::new(values, |v| v.drop_with(alloc));
         for i in 0..count {
             if let Some(value) = emit(i, matches(i)?) {

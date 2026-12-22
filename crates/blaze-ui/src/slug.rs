@@ -11,6 +11,7 @@
 //!   headers, vertical band `(count, list_off)` headers, then curve slot indices into `curves`
 //!   sorted descending by max extent along the ray for early-exit ray termination.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_int::idx;
@@ -175,7 +176,7 @@ pub fn cubic_quads<'a>(
     };
 
     let mut out = blaze_ecs::guarded::guard(Vec::<[[f64; 2]; 3]>::new(), alloc);
-    ({ out.0.try_reserve_exact(n, alloc) })?;
+    ({ out.0.try_reserve_exact(n) }).map_err(blaze_own::AllocFailure::from)?;
     let nf = f64::from(u32::try_from(n).unwrap_or(1));
     let mut rest = c;
     for i in 0..n {
@@ -261,7 +262,7 @@ impl<A: Allocator + Copy> PathBuilder<A> {
     pub fn cubic_to(&mut self, c1: [f64; 2], c2: [f64; 2], p: [f64; 2]) -> Result<(), UiError> {
         let storage = Erased::new(self.alloc);
         let quads = cubic_quads([self.at, c1, c2, p], TOLERANCE, storage.handle())?;
-        ({ let alloc = storage.handle(); self.cur.try_reserve(quads.0.len(), alloc) })?;
+        ({ let alloc = storage.handle(); self.cur.try_reserve(quads.0.len()) }).map_err(blaze_own::AllocFailure::from)?;
         let before = self.cur.len();
         let mut pending = LinearGuard::new(&mut self.cur, |cur| cur.truncate(before));
         for &[a, b, c] in quads.0.as_slice() {
@@ -277,7 +278,7 @@ impl<A: Allocator + Copy> PathBuilder<A> {
     pub fn close(&mut self) -> Result<(), UiError> {
         if !self.cur.is_empty() {
             let storage = Erased::new(self.alloc);
-            ({ let alloc = storage.handle(); self.done.try_reserve(1, alloc) })?;
+            ({ let alloc = storage.handle(); self.done.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
             self.line_to(self.start)?;
             let finished = blaze_own::replace_linear(&mut self.cur, Vec::new());
             let pushed = { let alloc = storage.handle(); self.done.try_push(finished, alloc) };
@@ -403,7 +404,7 @@ pub fn pack_outline_into<A: Allocator + Copy>(
     let cx = storage.handle();
     let mut bands = LinearGuard::new(Vec::<Vec<u32>>::new(), |v| v.drop_with_alloc_elems(cx));
     {
-        bands.try_reserve(n * 2, cx)?;
+        bands.try_reserve(n * 2).map_err(blaze_own::AllocFailure::from)?;
         for _ in 0..n * 2 {
             if let Err(r) = bands.try_push(Vec::new(), cx) {
                 r.value.drop_with(cx);
@@ -425,8 +426,8 @@ pub fn pack_outline_into<A: Allocator + Copy>(
     band_base.checked_add(words).ok_or(UiError::CapacityExceeded)?;
     // Reserve both buffers before appending any part of the glyph.
     { let alloc = cx;
-        curves_out.try_reserve(idx(slots), alloc)?;
-        bands_out.try_reserve(idx(words), alloc)?;
+        curves_out.try_reserve(idx(slots)).map_err(blaze_own::AllocFailure::from)?;
+        bands_out.try_reserve(idx(words)).map_err(blaze_own::AllocFailure::from)?;
         for q in outline.curves.as_slice() {
             let [[ax, ay], [bx, by], [cx, cy]] = q.0;
             curves_out
@@ -667,7 +668,7 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
         let cx = storage.handle();
         let mut table = Self::empty_in(alloc);
         let instances = &mut table.instances;
-        ({ instances.try_reserve_exact(inst_count, cx) })?;
+        ({ instances.try_reserve_exact(inst_count) }).map_err(blaze_own::AllocFailure::from)?;
         let mut max_map_end: usize = 0;
         for i in 0..inst_count {
             let base = inst_at.saturating_add(i.saturating_mul(BZG1_INSTANCE_WORDS));
@@ -702,7 +703,7 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
             return Err(UiError::InvalidGlyphTable);
         }
         let cmap = &mut table.cmap;
-        ({ cmap.try_reserve_exact(max_map_end, cx) })?;
+        ({ cmap.try_reserve_exact(max_map_end) }).map_err(blaze_own::AllocFailure::from)?;
         // Instances can share a map. Index ordering breaks once so overlapping
         // ranges cannot force repeated scans of the same entries.
         let mut breaks = LinearGuard::new(Vec::<usize>::new(), |v| v.drop_with(cx));
@@ -730,7 +731,7 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
         let glyphs = &mut table.glyphs;
         let curves = &mut table.curves;
         let bands = &mut table.bands;
-        ({ glyphs.try_reserve_exact(glyph_count, cx) })?;
+        ({ glyphs.try_reserve_exact(glyph_count) }).map_err(blaze_own::AllocFailure::from)?;
         // Index directly by the u16 relative texel. A glyph stamp avoids
         // rescanning previous references or clearing the table per glyph.
         let mut rel_to_slot = LinearGuard::new(Vec::<(usize, u32)>::new(), |v| v.drop_with(cx));

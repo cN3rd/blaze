@@ -14,6 +14,7 @@
 //! frames costs `O(n f)` probes. Nested repeats can multiply frames even when constant
 //! folding collapses the resulting instructions, so the walk also budgets expansions.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::cap::Map;
 use blaze_math::{Aabb3, Affine3, Mat3, Vec3};
 use blaze_own::planted::Planted;

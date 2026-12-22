@@ -15,6 +15,7 @@
 //! - [`eval_grad`] gives the value and the gradient by forward differentiation of the same
 //!   ops (a kink takes the side the point form takes).
 
+use blaze_own::cap::VecCompat;
 use core::simd::Simd;
 
 use blaze_math::{Aabb3, Interval, Real, Vec3, next_down, next_up};
@@ -540,7 +541,7 @@ pub(crate) fn eval_box_each<'s>(
     s.choices.clear();
     { let alloc = s.alloc;
         ensure(&mut s.boxes, t.regs, Interval::point(0.0), alloc)?;
-        s.choices.try_reserve(idx(t.sites), alloc)?;
+        s.choices.try_reserve(idx(t.sites))?;
     }
     let inward = plant.has(CadPlant::IntervalNotOutward);
     let alloc = s.alloc;

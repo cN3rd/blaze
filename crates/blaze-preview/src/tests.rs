@@ -1,3 +1,4 @@
+use blaze_own::cap::VecCompat;
 use core::fmt::Write;
 
 use blaze_own::{DropWith, FixedString, LinearGuard, cap::String, testing::heap};
@@ -18,7 +19,7 @@ fn repeated(unit: &str) -> LinearGuard<String, fn(String)> {
     });
     { let alloc = heap().alloc();
         for _ in 0..4096 {
-            text.try_push_str(unit, alloc).expect("fixture allocation");
+            Ok::<_, blaze_own::AllocFailure>(text.push_str(unit)).expect("fixture allocation");
         }
     };
     text
@@ -337,7 +338,7 @@ fn unmatched_openers_preserve_text_and_allow_other_inline_styles() {
         let mut text = repeated(opener);
         let prefix_len = text.len();
         let result = {
-            text.try_push_str("<strong>λ</strong>", heap).expect("fixture allocation");
+            Ok::<_, blaze_own::AllocFailure>(text.push_str("<strong>λ</strong>")).expect("fixture allocation");
             crate::markdown::parse_inline(text.as_str(), heap)
         };
         let raw = result.expect("inline text allocation");
@@ -391,7 +392,7 @@ fn toml_dependency_cells_bound_retained_capacity() {
         "[dependencies]\na = { path = \"", long.as_str(),
         "\" }\nb = { version = \"", long.as_str(), "\" }",
     ] {
-        text.try_push_str(part, heap).expect("manifest fixture allocation");
+        Ok::<_, blaze_own::AllocFailure>(text.push_str(part)).expect("manifest fixture allocation");
     }
     let size = u64::try_from(text.len()).expect("fixture length");
     for (width, path, version) in [(0, "", ""), (3, "pa…", "λλ…"), (8, "path: λ…", "λλλλλλλ…")] {

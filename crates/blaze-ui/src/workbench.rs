@@ -9,6 +9,8 @@
 //!   `(Inspects, target)` on the Inspector pane so you can inspect and live-edit the UI's own
 //!   relational ECS entities at 120 FPS.
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt::Write as _;
 
@@ -910,7 +912,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
 
                 // Copy strings before mutating `self.ui`.
                 lower_scratch.clear();
-                lower_scratch.try_push_str(name, alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(lower_scratch.push_str(name))?;
                 row_name.clear();
                 write!(row_name, "TreeRow{row_idx}")?;
 
@@ -951,7 +953,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
             return Ok(());
         }
 
-        let mut scratch = guard(String::try_from_str(self.ui.world.entity_name(target).unwrap_or("Entity"), alloc)?, alloc);
+        let mut scratch = guard(blaze_own::cap::try_to_owned(self.ui.world.entity_name(target).unwrap_or("Entity"))?, alloc);
         let buf = &mut scratch.0;
         let kind_str = self
             .ui

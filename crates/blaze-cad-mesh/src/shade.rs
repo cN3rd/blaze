@@ -14,6 +14,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, AllocFailure, cap::Vec};
 
 use crate::check::corner_pair;

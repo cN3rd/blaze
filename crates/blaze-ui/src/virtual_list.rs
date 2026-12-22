@@ -6,6 +6,7 @@
 //!   total even for 100,000 items), recycling them via equality-guarded updates with zero entity
 //!   spawn/despawn churn while scrolling!
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_ecs::Entity;
@@ -109,8 +110,8 @@ impl<A: Allocator + Copy + 'static> VirtualList<A> {
         let storage = Erased::new(alloc);
         { let alloc = storage.handle();
             let rows = &mut list.rows;
-            rows.heights.try_reserve_exact(n, alloc)?;
-            rows.fenwick.try_reserve_exact(n.saturating_add(1), alloc)?;
+            rows.heights.try_reserve_exact(n).map_err(blaze_own::AllocFailure::from)?;
+            rows.fenwick.try_reserve_exact(n.saturating_add(1)).map_err(blaze_own::AllocFailure::from)?;
             rows.fenwick.try_push(0.0, alloc).map_err(|r| UiError::Alloc(r.why))?;
             for &h in row_heights {
                 let clamped = h.max(8.0).min(f32::MAX);
@@ -262,9 +263,9 @@ impl<A: Allocator + Copy + 'static> VirtualList<A> {
         // Keep the previous bindings intact until both buffers can hold the new pool.
         let row_storage = Erased::new(self.rows.alloc);
         { let alloc = row_storage.handle();
-            self.pool.try_reserve_exact(pool_size.saturating_sub(self.pool.len()), alloc)?;
+            self.pool.try_reserve_exact(pool_size.saturating_sub(self.pool.len())).map_err(blaze_own::AllocFailure::from)?;
             let bound = &mut self.rows.bound_item;
-            bound.try_reserve_exact(pool_size.saturating_sub(bound.len()), alloc)?;
+            bound.try_reserve_exact(pool_size.saturating_sub(bound.len())).map_err(blaze_own::AllocFailure::from)?;
         }
         self.action_base = action_base;
         self.pool.clear();

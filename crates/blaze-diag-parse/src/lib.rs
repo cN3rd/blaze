@@ -21,6 +21,7 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 #[cfg(test)]
 extern crate std;
 
@@ -83,16 +84,16 @@ pub fn parse_inline_markdown_in<'a>(
                 continue;
             }
             if ticks.len() <= width {
-                ticks.resize(width + 1, n, alloc);
+                ticks.resize(width + 1, n);
             }
             if let Some(slot) = ticks.get_mut(width) {
                 let end = core::mem::replace(slot, start);
                 if end != n {
-                    candidates.push((start, width, end), alloc);
+                    candidates.push((start, width, end));
                 }
             }
         } else if has_links && ch == ')' {
-            closes.push(i, alloc);
+            closes.push(i);
         } else if has_links && ch == '(' {
             // Match nested URL parentheses before the enclosing destination.
             url_end = closes.pop();
@@ -104,7 +105,7 @@ pub fn parse_inline_markdown_in<'a>(
             // Only the nearest opening bracket belongs to this label.
             if let Some((split, end)) = link.take() {
                 if i + 1 < split {
-                    candidates.push((i, split, end), alloc);
+                    candidates.push((i, split, end));
                 }
             }
         } else if ch.is_whitespace() {
@@ -125,9 +126,9 @@ pub fn parse_inline_markdown_in<'a>(
             candidates.truncate(keep);
         }
         let flush_plain = |out: &mut Vec<MdInline>| {
-            out.reserve(2, alloc);
+            out.reserve(2);
             if let Some(text) = input.get(plain..i).filter(|s| !s.is_empty()) {
-                out.push(MdInline::Text(String::from_str(text, alloc)), alloc);
+                out.push(MdInline::Text(str::to_owned(text)));
             }
         };
         if let Some(&(_, middle, end)) = candidates.last().filter(|&&(start, _, _)| start == i) {
@@ -142,15 +143,15 @@ pub fn parse_inline_markdown_in<'a>(
                     continue;
                 };
                 flush_plain(&mut out);
-                out.push(MdInline::Code(String::from_str(code, alloc)), alloc);
+                out.push(MdInline::Code(str::to_owned(code)));
                 i = end + width;
             } else if let (Some(label), Some(url)) =
                 (input.get(i + 1..middle), input.get(middle + 2..end))
             {
                 flush_plain(&mut out);
-                let label = LinearGuard::new(String::from_str(label, alloc), move |s| s.drop_with(alloc));
-                let url = String::from_str(url, alloc);
-                out.push(MdInline::Link { label: LinearGuard::dismiss(label), url }, alloc);
+                let label = LinearGuard::new(str::to_owned(label), move |s| s.drop_with(alloc));
+                let url = str::to_owned(url);
+                out.push(MdInline::Link { label: LinearGuard::dismiss(label), url });
                 i = end + 1;
             } else {
                 i += 1;
@@ -175,8 +176,8 @@ pub fn parse_inline_markdown_in<'a>(
             {
                 if !inner.starts_with(char::is_whitespace) && !inner.ends_with(char::is_whitespace) {
                     flush_plain(&mut out);
-                    let text = String::from_str(inner, alloc);
-                    out.push(if bold { MdInline::Bold(text) } else { MdInline::Italic(text) }, alloc);
+                    let text = str::to_owned(inner);
+                    out.push(if bold { MdInline::Bold(text) } else { MdInline::Italic(text) });
                     i = start + inner.len() + delimiter.len();
                     plain = i;
                     continue;
@@ -190,8 +191,8 @@ pub fn parse_inline_markdown_in<'a>(
         i += 1;
     }
     if let Some(text) = input.get(plain..).filter(|s| !s.is_empty()) {
-        out.reserve(1, alloc);
-        out.push(MdInline::Text(String::from_str(text, alloc)), alloc);
+        out.reserve(1);
+        out.push(MdInline::Text(str::to_owned(text)));
     }
     out
 }

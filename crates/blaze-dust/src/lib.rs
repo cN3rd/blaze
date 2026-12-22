@@ -16,6 +16,8 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeSet, String, Vec};
 use blaze_own::{Alloc, DropWith, FixedString, LinearGuard, replace_linear, take_option};
 
@@ -147,7 +149,7 @@ impl DustMachine {
             scan.progress.done = true;
             return scan;
         }
-        let Ok(path) = String::try_from_str(root_path, alloc) else {
+        let Ok(path) = blaze_own::cap::try_to_owned(root_path) else {
             scan.progress.capped = true;
             scan.progress.done = true;
             return scan;
@@ -247,13 +249,13 @@ impl DustMachine {
                     self.progress.capped = true;
                     return true;
                 }
-                let Ok(mut child) = String::try_with_capacity(len, alloc) else {
+                let Ok(mut child) = <String as blaze_own::cap::TryAlloc>::try_reserved(len) else {
                     self.progress.capped = true;
                     return true;
                 };
-                if child.try_push_str(cur.path.as_str(), alloc).is_err()
+                if Ok::<_, blaze_own::AllocFailure>(child.push_str(cur.path.as_str())).is_err()
                     || (separator && child.try_push('/', alloc).is_err())
-                    || child.try_push_str(entry.name, alloc).is_err()
+                    || Ok::<_, blaze_own::AllocFailure>(child.push_str(entry.name)).is_err()
                 {
                     child.drop_with(alloc);
                     self.progress.capped = true;
@@ -424,7 +426,7 @@ pub fn format_iec_bytes_in<'a>(
         write!(out, "{whole}.{frac} {suffix}")
     };
     let text = if written.is_ok() { out.as_str() } else { "?" };
-    let result = match String::try_from_str(text, alloc) {
+    let result = match blaze_own::cap::try_to_owned(text) {
         Ok(formatted) => formatted,
         Err(_) => String::new(),
     };

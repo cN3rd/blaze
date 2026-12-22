@@ -7,6 +7,7 @@
 //! - Maximizing / restoring any pane to full viewport.
 //! - Splitting side-by-side or closing tabs with automatic empty-leaf pruning.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_ecs::{ChildOf, Entity, World};

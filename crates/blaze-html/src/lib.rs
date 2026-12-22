@@ -19,6 +19,7 @@
 #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, AllocFailure, DropWith, cap::Vec};
 
 // A failed push returns the still-owned element, outside the guarded vector.

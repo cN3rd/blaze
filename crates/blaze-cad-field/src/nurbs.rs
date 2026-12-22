@@ -7,6 +7,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_math::Vec3;
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 use blaze_units::Length;
@@ -285,7 +286,7 @@ pub fn clamped_uniform_knots<'a>(
     let Ok(interior) = u32::try_from(num_ctrl - degree) else {
         return Err(bad("num_ctrl", Value::Count(crate::wide(num_ctrl)), "span count fits in u32"));
     };
-    let mut knots = { Vec::try_with_capacity(m, alloc)? };
+    let mut knots = { <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(m).map_err(blaze_own::AllocFailure::from)? };
     let values = (0..=degree).map(|_| 0.0)
         .chain((1..interior).map(|step| f64::from(step) / f64::from(interior)))
         .chain((0..=degree).map(|_| 1.0));

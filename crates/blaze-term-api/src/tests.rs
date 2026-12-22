@@ -1,3 +1,4 @@
+use blaze_own::cap::StringCompat;
 use blaze_data::Value;
 use blaze_json::{Limits, read_in};
 use blaze_own::cap::{String, Vec};
@@ -39,7 +40,7 @@ fn pua_auto_assign_explicit_conflict_out_of_range_and_update() {
                 "flame",
                 None,
                 1,
-                SymbolSource::Text { text: String::from_str("🔥", alloc) },
+                SymbolSource::Text { text: str::to_owned("🔥") },
                 alloc,
             )
             .expect("register flame");
@@ -52,7 +53,7 @@ fn pua_auto_assign_explicit_conflict_out_of_range_and_update() {
                 "bolt",
                 None,
                 99, // clamped to 2
-                SymbolSource::Text { text: String::from_str("⚡", alloc) },
+                SymbolSource::Text { text: str::to_owned("⚡") },
                 alloc,
             )
             .expect("register bolt");
@@ -66,7 +67,7 @@ fn pua_auto_assign_explicit_conflict_out_of_range_and_update() {
                 "star",
                 Some(0xE250),
                 0, // clamped to 1
-                SymbolSource::Text { text: String::from_str("★", alloc) },
+                SymbolSource::Text { text: str::to_owned("★") },
                 alloc,
             )
             .expect("register star");
@@ -80,7 +81,7 @@ fn pua_auto_assign_explicit_conflict_out_of_range_and_update() {
                 "other",
                 Some(0xE250),
                 1,
-                SymbolSource::Text { text: String::from_str("x", alloc) },
+                SymbolSource::Text { text: str::to_owned("x") },
                 alloc,
             )
             .unwrap_err();
@@ -93,7 +94,7 @@ fn pua_auto_assign_explicit_conflict_out_of_range_and_update() {
                 "low",
                 Some(PUA_START - 1),
                 1,
-                SymbolSource::Text { text: String::from_str("x", alloc) },
+                SymbolSource::Text { text: str::to_owned("x") },
                 alloc,
             )
             .unwrap_err();
@@ -105,7 +106,7 @@ fn pua_auto_assign_explicit_conflict_out_of_range_and_update() {
                 "high",
                 Some(PUA_END + 1),
                 1,
-                SymbolSource::Text { text: String::from_str("x", alloc) },
+                SymbolSource::Text { text: str::to_owned("x") },
                 alloc,
             )
             .unwrap_err();
@@ -118,7 +119,7 @@ fn pua_auto_assign_explicit_conflict_out_of_range_and_update() {
                 "star",
                 None,
                 2,
-                SymbolSource::Text { text: String::from_str("🌟", alloc) },
+                SymbolSource::Text { text: str::to_owned("🌟") },
                 alloc,
             )
             .expect("update star");
@@ -133,7 +134,7 @@ fn pua_auto_assign_explicit_conflict_out_of_range_and_update() {
                 "star",
                 Some(0xE251),
                 2,
-                SymbolSource::Text { text: String::from_str("🌟", alloc) },
+                SymbolSource::Text { text: str::to_owned("🌟") },
                 alloc,
             )
             .expect("move star");
@@ -149,7 +150,7 @@ fn pua_auto_assign_explicit_conflict_out_of_range_and_update() {
                 "spark",
                 None,
                 1,
-                SymbolSource::Text { text: String::from_str("✨", alloc) },
+                SymbolSource::Text { text: str::to_owned("✨") },
                 alloc,
             )
             .expect("register spark");
@@ -163,7 +164,7 @@ fn pua_auto_assign_explicit_conflict_out_of_range_and_update() {
                     bad,
                     None,
                     1,
-                    SymbolSource::Text { text: String::from_str("x", alloc) },
+                    SymbolSource::Text { text: str::to_owned("x") },
                     alloc,
                 )
                 .unwrap_err();
@@ -187,7 +188,7 @@ fn all_four_symbol_sources_and_base64_validation() {
             None,
             1,
             SymbolSource::Svg {
-                markup: String::from_str("<svg viewBox=\"0 0 16 16\"><circle r=\"8\"/></svg>", alloc),
+                markup: str::to_owned("<svg viewBox=\"0 0 16 16\"><circle r=\"8\"/></svg>"),
                 monochrome: true,
             },
             alloc,
@@ -199,8 +200,8 @@ fn all_four_symbol_sources_and_base64_validation() {
             None,
             1,
             SymbolSource::FontGlyph {
-                font_name: Some(String::from_str("Symbols Nerd Font", alloc)),
-                font_data_b64: Some(String::from_str(font_b64.as_str(), alloc)),
+                font_name: Some(str::to_owned("Symbols Nerd Font")),
+                font_data_b64: Some(str::to_owned(font_b64.as_str())),
                 codepoint: 0xE7A8,
                 tint: Some([0xDE, 0xA5, 0x84, 0xFF]),
             },
@@ -212,7 +213,7 @@ fn all_four_symbol_sources_and_base64_validation() {
             "badge_png",
             None,
             2,
-            SymbolSource::Png { data_b64: String::from_str(png_b64.as_str(), alloc) },
+            SymbolSource::Png { data_b64: str::to_owned(png_b64.as_str()) },
             alloc,
         )
         .expect("png");
@@ -221,7 +222,7 @@ fn all_four_symbol_sources_and_base64_validation() {
             "emoji-fire",
             None,
             2,
-            SymbolSource::Text { text: String::from_str("🔥", alloc) },
+            SymbolSource::Text { text: str::to_owned("🔥") },
             alloc,
         )
         .expect("text");
@@ -238,7 +239,7 @@ fn all_four_symbol_sources_and_base64_validation() {
                     "bad-png",
                     None,
                     1,
-                    SymbolSource::Png { data_b64: String::from_str(bad_b64, alloc) },
+                    SymbolSource::Png { data_b64: str::to_owned(bad_b64) },
                     alloc,
                 )
                 .unwrap_err();
@@ -252,7 +253,7 @@ fn all_four_symbol_sources_and_base64_validation() {
                     1,
                     SymbolSource::FontGlyph {
                         font_name: None,
-                        font_data_b64: Some(String::from_str(bad_b64, alloc)),
+                        font_data_b64: Some(str::to_owned(bad_b64)),
                         codepoint: 0xE7A8,
                         tint: None,
                     },
@@ -295,13 +296,13 @@ fn entity_id_file_lookup_compact_parse_and_hex_colors() {
 
         // Zero-alloc lookup via entity_file(dev, ino), including boundary u64 values.
         let mut meta = EntityMeta::new(LinearGuard::dismiss(file_id));
-        replace_linear(&mut meta.display_name, Some(String::from_str("blaze", alloc))).drop_with(alloc);
-        replace_linear(&mut meta.symbol, Some(String::from_str("flame", alloc))).drop_with(alloc);
+        replace_linear(&mut meta.display_name, Some(str::to_owned("blaze"))).drop_with(alloc);
+        replace_linear(&mut meta.symbol, Some(str::to_owned("flame"))).drop_with(alloc);
         meta.color = parse_hex_color("#ff8800");
         reg.bind_entity(meta, alloc).expect("bind file");
 
         let mut max_meta = EntityMeta::new(EntityId::file(0, u64::MAX, alloc));
-        replace_linear(&mut max_meta.display_name, Some(String::from_str("edge", alloc))).drop_with(alloc);
+        replace_linear(&mut max_meta.display_name, Some(str::to_owned("edge"))).drop_with(alloc);
         reg.bind_entity(max_meta, alloc).expect("bind max file");
 
         let found = reg.entity_file(16777234, 9812345).expect("entity_file hit");
@@ -355,7 +356,7 @@ fn json_rpc_all_ops_and_error_paths() {
         assert_eq!(sym.get("codepoint_hex").unwrap().as_str(), Some("U+E100"));
         let expected_utf8 = char::from_u32(PUA_START).unwrap();
         let mut expected_str = String::new();
-        expected_str.push(expected_utf8, alloc);
+        expected_str.push(expected_utf8);
         assert_eq!(sym.get("utf8").unwrap().as_str(), Some(expected_str.as_str()));
         expected_str.free(alloc);
 
@@ -561,8 +562,8 @@ fn json_rpc_all_ops_and_error_paths() {
 
         // TooLarge check
         let (resp, mutated) = {
-            let mut oversized = LinearGuard::new(Vec::with_capacity(MAX_MESSAGE_BYTES + 1, alloc), |v| v.drop_with(alloc));
-            oversized.resize(MAX_MESSAGE_BYTES + 1, b' ', alloc);
+            let mut oversized = LinearGuard::new(Vec::with_capacity(MAX_MESSAGE_BYTES + 1), |v| v.drop_with(alloc));
+            oversized.resize(MAX_MESSAGE_BYTES + 1, b' ');
             reg.apply_json(oversized.as_slice(), TEST_META, alloc)
         };
         assert!(!mutated);
@@ -655,7 +656,7 @@ fn canonical_snapshot_exact_deterministic_roundtrip() {
             Some(0xE300),
             2,
             SymbolSource::Svg {
-                markup: String::from_str("<svg><rect/></svg>", alloc),
+                markup: str::to_owned("<svg><rect/></svg>"),
                 monochrome: false,
             },
             alloc,
@@ -666,30 +667,30 @@ fn canonical_snapshot_exact_deterministic_roundtrip() {
             None,
             1,
             SymbolSource::FontGlyph {
-                font_name: Some(String::from_str("NerdFont", alloc)),
-                font_data_b64: Some(String::from_str(font_b64.as_str(), alloc)),
+                font_name: Some(str::to_owned("NerdFont")),
+                font_data_b64: Some(str::to_owned(font_b64.as_str())),
                 codepoint: 0xE7A8,
                 tint: Some([0x10, 0x20, 0x30, 0x40]),
             },
             alloc,
         )
         .unwrap();
-        reg.register_symbol("mid", None, 1, SymbolSource::Png { data_b64: String::from_str(png_b64.as_str(), alloc) }, alloc)
+        reg.register_symbol("mid", None, 1, SymbolSource::Png { data_b64: str::to_owned(png_b64.as_str()) }, alloc)
             .unwrap();
 
         let mut e_host = LinearGuard::new(EntityMeta::new(EntityId::new(EntityKind::Host, "hydra", alloc)), |m| m.drop_with(alloc));
-        e_host.attrs.reserve(2, alloc);
-        replace_linear(&mut e_host.symbol, Some(String::from_str("alpha", alloc))).drop_with(alloc);
-        replace_linear(&mut e_host.display_name, Some(String::from_str("Hydra", alloc))).drop_with(alloc);
-        e_host.attrs.push((String::from_str("z", alloc), String::from_str("last", alloc)), alloc);
-        e_host.attrs.push((String::from_str("a", alloc), String::from_str("first", alloc)), alloc);
+        e_host.attrs.reserve(2);
+        replace_linear(&mut e_host.symbol, Some(str::to_owned("alpha"))).drop_with(alloc);
+        replace_linear(&mut e_host.display_name, Some(str::to_owned("Hydra"))).drop_with(alloc);
+        e_host.attrs.push((str::to_owned("z"), str::to_owned("last")));
+        e_host.attrs.push((str::to_owned("a"), str::to_owned("first")));
         reg.bind_entity(LinearGuard::dismiss(e_host), alloc).unwrap();
 
         let mut e_file = EntityMeta::new(EntityId::file(99, 1234, alloc));
-        replace_linear(&mut e_file.symbol, Some(String::from_str("zeta", alloc))).drop_with(alloc);
+        replace_linear(&mut e_file.symbol, Some(str::to_owned("zeta"))).drop_with(alloc);
         e_file.color = Some([0xFF, 0x00, 0xAA, 0xFF]);
-        replace_linear(&mut e_file.badge, Some(String::from_str("main", alloc))).drop_with(alloc);
-        replace_linear(&mut e_file.hint_path, Some(String::from_str("/repo", alloc))).drop_with(alloc);
+        replace_linear(&mut e_file.badge, Some(str::to_owned("main"))).drop_with(alloc);
+        replace_linear(&mut e_file.hint_path, Some(str::to_owned("/repo"))).drop_with(alloc);
         reg.bind_entity(e_file, alloc).unwrap();
 
         let snap1 = LinearGuard::new(reg.encode_snapshot(alloc), |s| s.drop_with(alloc));
@@ -737,9 +738,9 @@ fn binding_deduplicates_before_replacement_and_snapshot_failure() {
     {
         let mut reg = TermRegistry::new_in(alloc);
         let mut meta = LinearGuard::new(EntityMeta::new(EntityId::new(EntityKind::Host, "host", alloc)), |m| m.drop_with(alloc));
-        meta.attrs.reserve(3, alloc);
+        meta.attrs.reserve(3);
         for (key, value) in [("b", "old"), ("a", "first"), ("b", "new")] {
-            meta.attrs.push((String::from_str(key, alloc), String::from_str(value, alloc)), alloc);
+            meta.attrs.push((str::to_owned(key), str::to_owned(value)));
         }
         let stored = reg.bind_entity(LinearGuard::dismiss(meta), alloc).unwrap();
         assert_eq!(stored.attrs.len(), 2);
@@ -790,12 +791,12 @@ fn aggregate_snapshot_limit_is_atomic() {
     let alloc = test_alloc();
     {
         let mut reg = TermRegistry::new_in(alloc);
-        let mut half = String::with_capacity(MAX_MESSAGE_BYTES / 2, alloc);
+        let mut half = String::with_capacity(MAX_MESSAGE_BYTES / 2);
         for _ in 0..MAX_MESSAGE_BYTES / 2 {
-            half.push('a', alloc);
+            half.push('a');
         }
-        reg.register_symbol("a", None, 1, SymbolSource::Text { text: String::from_str(half.as_str(), alloc) }, alloc).unwrap();
-        let err = reg.register_symbol("b", None, 1, SymbolSource::Text { text: String::from_str(half.as_str(), alloc) }, alloc).unwrap_err();
+        reg.register_symbol("a", None, 1, SymbolSource::Text { text: str::to_owned(half.as_str()) }, alloc).unwrap();
+        let err = reg.register_symbol("b", None, 1, SymbolSource::Text { text: str::to_owned(half.as_str()) }, alloc).unwrap_err();
         assert_eq!(err.code(), "too_large");
         err.drop_with(alloc);
         assert_eq!(reg.revision(), 1);

@@ -17,6 +17,7 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::cap::{String, Vec};
@@ -117,8 +118,8 @@ pub struct NamedDesc {
 
 impl NamedDesc {
     fn new(name: &str, desc: &str, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        let name = LinearGuard::new(String::try_from_str(name, alloc)?, |s| s.drop_with(alloc));
-        let desc = String::try_from_str(desc, alloc)?;
+        let name = LinearGuard::new(blaze_own::cap::try_to_owned(name)?, |s| s.drop_with(alloc));
+        let desc = blaze_own::cap::try_to_owned(desc)?;
         Ok(Self { name: LinearGuard::dismiss(name), desc })
     }
 }
@@ -169,7 +170,7 @@ pub struct RejectedValue<'a> {
 
 impl<'a> RejectedValue<'a> {
     fn new(value: &str, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        Ok(Self { text: String::try_from_str(value, alloc)?, alloc })
+        Ok(Self { text: blaze_own::cap::try_to_owned(value)?, alloc })
     }
 
     pub fn as_str(&self) -> &str {
@@ -390,12 +391,12 @@ impl<'a> UserConfig<'a> {
                         }
                         if let Some(rule) = parse_symbol_rule(entry, alloc)? {
                             let rule = LinearGuard::new(rule, |r| r.drop_with(alloc));
-                            rules.try_reserve(1, alloc)?;
-                            let mut key = String::try_from_str(entry.key(), alloc)?;
+                            rules.try_reserve(1)?;
+                            let mut key = blaze_own::cap::try_to_owned(entry.key())?;
                             if hosts {
                                 key.as_mut_str().make_ascii_lowercase();
                             }
-                            rules.push((key, LinearGuard::dismiss(rule)), alloc);
+                            rules.push((key, LinearGuard::dismiss(rule)));
                         }
                     }
                 }
@@ -405,8 +406,8 @@ impl<'a> UserConfig<'a> {
                             let key = entry.key().trim();
                             let value = text.trim();
                             if rule_key(entry.key()) && !value.is_empty() {
-                                cfg.abbreviations.entries.try_reserve(1, alloc)?;
-                                cfg.abbreviations.entries.push(NamedDesc::new(key, value, alloc)?, alloc);
+                                cfg.abbreviations.entries.try_reserve(1)?;
+                                cfg.abbreviations.entries.push(NamedDesc::new(key, value, alloc)?);
                             }
                         }
                     }
@@ -461,8 +462,8 @@ impl<'a> UserConfig<'a> {
                     for entry in v.children() {
                         if let Some(spec) = parse_completion_override(entry, alloc)? {
                             let spec = LinearGuard::new(spec, |s| s.drop_with(alloc));
-                            cfg.completions.try_reserve(1, alloc)?;
-                            cfg.completions.push(LinearGuard::dismiss(spec), alloc);
+                            cfg.completions.try_reserve(1)?;
+                            cfg.completions.push(LinearGuard::dismiss(spec));
                         }
                     }
                 }
@@ -563,10 +564,10 @@ fn parse_symbol_rule(v: Item<'_, '_, '_>, alloc: Alloc<'_>) -> Result<Option<Sym
     }
     let mut rule = LinearGuard::new(SymbolRule::empty(), |r| r.drop_with(alloc));
     if let Some(s) = symbol {
-        replace_linear(&mut rule.symbol, Some(String::try_from_str(s, alloc)?)).drop_with(alloc);
+        replace_linear(&mut rule.symbol, Some(blaze_own::cap::try_to_owned(s)?)).drop_with(alloc);
     }
     if let Some(s) = label {
-        replace_linear(&mut rule.label, Some(String::try_from_str(s, alloc)?)).drop_with(alloc);
+        replace_linear(&mut rule.label, Some(blaze_own::cap::try_to_owned(s)?)).drop_with(alloc);
     }
     Ok(Some(LinearGuard::dismiss(rule)))
 }
@@ -603,15 +604,15 @@ fn parse_completion_override(v: Item<'_, '_, '_>, alloc: Alloc<'_>) -> Result<Op
                 }) {
                     continue;
                 }
-                target.try_reserve(1, alloc)?;
-                target.push(NamedDesc::new(name, text.trim(), alloc)?, alloc);
+                target.try_reserve(1)?;
+                target.push(NamedDesc::new(name, text.trim(), alloc)?);
             }
         }
     }
     if spec.flags.is_empty() && spec.subcommands.is_empty() {
         return Ok(None);
     }
-    spec.command.try_push_str(v.key().trim(), alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(spec.command.push_str(v.key().trim()))?;
     Ok(Some(LinearGuard::dismiss(spec)))
 }
 
@@ -768,10 +769,10 @@ mod tests {
         {
             let mut key = String::new();
             for _ in 0..1024 {
-                key.push_str("👋", alloc);
+                key.push_str("👋");
             }
             assert!(rule_key(key.as_str()));
-            key.push_str("a", alloc);
+            key.push_str("a");
             assert!(!rule_key(key.as_str()));
             key.drop_with(alloc);
         }

@@ -4,6 +4,7 @@
 //! bounded undo/redo stacks, bounded counts, unnamed register + paste, Visual / VisualLine
 //! modes, and `.` dot-repeat.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, DropWith, LinearGuard, replace_linear, swap_linear};
 
@@ -60,7 +61,7 @@ impl Register {
     fn set(&mut self, text: &str, kind: MotionKind, alloc: Alloc<'_>) {
         self.text.clear();
         // An empty line is a pasteable linewise register, even at EOF.
-        self.text.push_str(if kind == MotionKind::Linewise && text.is_empty() { "\n" } else { text }, alloc);
+        self.text.push_str(if kind == MotionKind::Linewise && text.is_empty() { "\n" } else { text });
         self.kind = kind;
     }
 }
@@ -131,12 +132,12 @@ impl History {
         }
         if self.len == self.slots.len() && self.len < limit {
             // The ring cannot wrap before reaching the fixed limit.
-            self.slots.reserve(1, alloc);
-            self.slots.push(UndoSnap { text: String::from_str(text, alloc), cursor }, alloc);
+            self.slots.reserve(1);
+            self.slots.push(UndoSnap { text: str::to_owned(text), cursor });
         } else {
             let Some(i) = (self.first + self.len).checked_rem(self.slots.len()) else { return };
             let Some(slot) = self.slots.get_mut_at(i) else { return };
-            let next = UndoSnap { text: String::from_str(text, alloc), cursor };
+            let next = UndoSnap { text: str::to_owned(text), cursor };
             replace_linear(slot, next).drop_with(alloc);
         }
         if self.len == limit {
@@ -434,7 +435,7 @@ impl<'a> VimMachine<'a> {
             return;
         }
         self.storage.recording_keys.clear();
-        { let alloc = self.storage.alloc; self.storage.recording_keys.push(first, alloc); }
+        { let alloc = self.storage.alloc; self.storage.recording_keys.push(first); }
         self.is_recording = true;
     }
 
@@ -446,7 +447,7 @@ impl<'a> VimMachine<'a> {
                 self.storage.last_dot.clear();
                 return;
             }
-            { let alloc = self.storage.alloc; self.storage.recording_keys.push(ev, alloc); }
+            { let alloc = self.storage.alloc; self.storage.recording_keys.push(ev); }
         }
     }
 
@@ -653,11 +654,11 @@ impl<'a> VimMachine<'a> {
                         let alloc = self.storage.alloc;
                         {
                             let mut rep = LinearGuard::new(
-                                String::with_capacity(bytes.min(MAX_INITIAL_EDIT_BYTES), alloc),
+                                String::with_capacity(bytes.min(MAX_INITIAL_EDIT_BYTES)),
                                 move |s| s.drop_with(alloc),
                             );
                             for _ in 0..chars_replaced {
-                                rep.push(ch, alloc);
+                                rep.push(ch);
                             }
                             buf.replace_range(self.cursor, end, rep.as_str());
                             let last = prev_char(buf.text(), self.cursor + rep.len());
@@ -1193,13 +1194,13 @@ impl<'a> VimMachine<'a> {
                         let next = line_bounds(text, end + 1);
                         cursor = first.end + joined.len();
                         if cursor > first.start {
-                            joined.push(' ', alloc);
+                            joined.push(' ');
                         }
                         let Some(line) = text.get(first_non_blank(text, next.start)..next.end) else {
                             self.cancel_recording();
                             return Outcome::Handled { mutated: false, yanked: false };
                         };
-                        joined.push_str(line, alloc);
+                        joined.push_str(line);
                         end = next.end;
                     }
                     buf.replace_range(first.end, end, joined.as_str());
@@ -1272,11 +1273,11 @@ impl<'a> VimMachine<'a> {
             }
             for &digit in digits.iter().take(len).rev() {
                 { let alloc = self.storage.alloc;
-                    self.storage.recording_keys.push(KeyEvent::char(char::from(b'0' + digit)), alloc);
+                    self.storage.recording_keys.push(KeyEvent::char(char::from(b'0' + digit)));
                 }
             }
         }
-        { let alloc = self.storage.alloc; self.storage.recording_keys.push(op_key, alloc); }
+        { let alloc = self.storage.alloc; self.storage.recording_keys.push(op_key); }
         self.is_recording = true;
     }
 
@@ -1459,7 +1460,7 @@ impl<'a> VimMachine<'a> {
                     let outcome = self.apply_operator(Operator::Yank, span, sel_kind, buf);
                     if final_empty {
                         { let alloc = self.storage.alloc;
-                            self.storage.register.text.push('\n', alloc);
+                            self.storage.register.text.push('\n');
                         }
                     }
                     return outcome;
@@ -1518,7 +1519,7 @@ impl<'a> VimMachine<'a> {
                     let mut paste = LinearGuard::new(paste, move |text| text.drop_with(alloc));
                     self.storage.register.set(selected, sel_kind, alloc);
                     if linewise && !separator && selected.ends_with('\n') {
-                        self.storage.register.text.push('\n', alloc);
+                        self.storage.register.text.push('\n');
                     }
                     paste.truncate(paste_len);
                     buf.replace_range(span.start, end, paste.as_str());
@@ -1838,20 +1839,20 @@ impl<'a> VimMachine<'a> {
                 let alloc = self.storage.alloc;
                 {
                     let mut out = LinearGuard::new(
-                        String::with_capacity(slice.len().min(MAX_INITIAL_EDIT_BYTES), alloc),
+                        String::with_capacity(slice.len().min(MAX_INITIAL_EDIT_BYTES)),
                         move |s| s.drop_with(alloc),
                     );
                     for ch in slice.chars() {
                         if op == Operator::Lowercase || (op == Operator::ToggleCase && ch.is_uppercase()) {
                             for lower in ch.to_lowercase() {
-                                out.push(lower, alloc);
+                                out.push(lower);
                             }
                         } else if op == Operator::Uppercase || ch.is_lowercase() {
                             for upper in ch.to_uppercase() {
-                                out.push(upper, alloc);
+                                out.push(upper);
                             }
                         } else {
-                            out.push(ch, alloc);
+                            out.push(ch);
                         }
                     }
                     buf.replace_range(span.start, span.end, out.as_str());
@@ -1872,26 +1873,26 @@ impl<'a> VimMachine<'a> {
                 {
                     let bytes = slice.len().saturating_add(16);
                     let mut out = LinearGuard::new(
-                        String::with_capacity(bytes.min(MAX_INITIAL_EDIT_BYTES), alloc),
+                        String::with_capacity(bytes.min(MAX_INITIAL_EDIT_BYTES)),
                         move |s| s.drop_with(alloc),
                     );
                     for (i, line) in slice.split('\n').enumerate() {
                         if i > 0 {
-                            out.push('\n', alloc);
+                            out.push('\n');
                         }
                         if op == Operator::Indent {
                             if !line.is_empty() {
-                                out.push_str("  ", alloc);
+                                out.push_str("  ");
                             }
-                            out.push_str(line, alloc);
+                            out.push_str(line);
                         } else if let Some(rest) = line.strip_prefix("  ") {
-                            out.push_str(rest, alloc);
+                            out.push_str(rest);
                         } else if let Some(rest) = line.strip_prefix('\t') {
-                            out.push_str(rest, alloc);
+                            out.push_str(rest);
                         } else if let Some(rest) = line.strip_prefix(' ') {
-                            out.push_str(rest, alloc);
+                            out.push_str(rest);
                         } else {
-                            out.push_str(line, alloc);
+                            out.push_str(line);
                         }
                     }
                     buf.replace_range(ls, le, out.as_str());
@@ -1925,14 +1926,14 @@ impl<'a> VimMachine<'a> {
         let alloc = self.storage.alloc;
         {
             let mut payload = LinearGuard::new(
-                String::with_capacity(capacity.min(MAX_INITIAL_EDIT_BYTES), alloc),
+                String::with_capacity(capacity.min(MAX_INITIAL_EDIT_BYTES)),
                 move |s| s.drop_with(alloc),
             );
 
             match reg_kind {
                 MotionKind::Charwise => {
                     for _ in 0..count {
-                        payload.push_str(single, alloc);
+                        payload.push_str(single);
                     }
                     let lb = line_bounds(buf.text(), self.cursor);
                     let pos = if after && self.cursor < lb.end {
@@ -1951,15 +1952,15 @@ impl<'a> VimMachine<'a> {
                     let lb = line_bounds(buf.text(), self.cursor);
                     if after {
                         for _ in 0..count {
-                            payload.push('\n', alloc);
-                            payload.push_str(body, alloc);
+                            payload.push('\n');
+                            payload.push_str(body);
                         }
                         buf.replace_range(lb.end, lb.end, payload.as_str());
                         self.cursor = first_non_blank(buf.text(), lb.end + 1);
                     } else {
                         for _ in 0..count {
-                            payload.push_str(body, alloc);
-                            payload.push('\n', alloc);
+                            payload.push_str(body);
+                            payload.push('\n');
                         }
                         buf.replace_range(lb.start, lb.start, payload.as_str());
                         self.cursor = first_non_blank(buf.text(), lb.start);

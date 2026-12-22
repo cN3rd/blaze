@@ -2,6 +2,7 @@
 //! handling, implicit tag closing, attribute queries, alignment extraction, and dark/light
 //! `<picture>` source selection.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BrandedVec, String, Vec};
 use blaze_own::{Alloc, AllocFailure, BrandedAlloc, DropWith, LinearGuard};
 
@@ -636,7 +637,7 @@ fn parse_html_scoped(
                 }
                 // Script and style are raw text. Title and textarea still decode references.
                 let decoded = if matches!(open.last(), Some(&(_, Tag::Script | Tag::Style))) {
-                    String::try_from_str(raw, alloc)?
+                    blaze_own::cap::try_to_owned(raw)?
                 } else {
                     decode_entities(raw, alloc)?
                 };
@@ -669,13 +670,13 @@ fn parse_html_scoped(
                     break;
                 };
                 for raw_attr in attrs.iter() {
-                    let mut lname = LinearGuard::new(String::try_from_str(raw_attr.name, alloc)?, |s| s.drop_with(alloc));
+                    let mut lname = LinearGuard::new(blaze_own::cap::try_to_owned(raw_attr.name)?, |s| s.drop_with(alloc));
                     lname.as_mut_str().make_ascii_lowercase();
                     let val = decode_entities(raw_attr.value, alloc)?;
                     crate::push_owned(&mut doc.attrs, Attr { name: LinearGuard::dismiss(lname), value: val }, alloc)?;
                 }
                 drop(attrs);
-                let mut tag_name = String::try_from_str(name, alloc)?;
+                let mut tag_name = blaze_own::cap::try_to_owned(name)?;
                 tag_name.as_mut_str().make_ascii_lowercase();
 
                 let parent = open.last().map_or(NodeId::ROOT, |&(id, _)| id);

@@ -10,6 +10,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::planted::Planted;
 use blaze_units::{Angle, Length};
 

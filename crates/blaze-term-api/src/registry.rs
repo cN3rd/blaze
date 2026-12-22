@@ -1,5 +1,6 @@
 //! Sans-IO [`TermRegistry`] state machine for PUA symbols and entity metadata.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, replace_linear};
 
@@ -56,13 +57,13 @@ impl TermRegistry<'_> {
         copy.revision = self.revision;
         copy.record_bytes = self.record_bytes;
         { let alloc = self.records.alloc;
-            copy.records.symbols.try_reserve_exact(self.records.symbols.len(), alloc)?;
-            copy.records.entities.try_reserve_exact(self.records.entities.len(), alloc)?;
+            copy.records.symbols.try_reserve_exact(self.records.symbols.len())?;
+            copy.records.entities.try_reserve_exact(self.records.entities.len())?;
             for symbol in self.records.symbols.iter() {
-                copy.records.symbols.push(symbol.try_clone_in(alloc)?, alloc);
+                copy.records.symbols.push(symbol.try_clone_in(alloc)?);
             }
             for entity in self.records.entities.iter() {
-                copy.records.entities.push(entity.try_clone_in(alloc)?, alloc);
+                copy.records.entities.push(entity.try_clone_in(alloc)?);
             }
         }
         Ok(copy)
@@ -141,7 +142,7 @@ impl<'a> TermRegistry<'a> {
         if !is_valid_symbol_name(name) {
             return Err(ApiError::InvalidField {
                 field: "name",
-                reason: String::from_str("must be 1..=96 bytes matching [a-zA-Z0-9._:-]", alloc),
+                reason: str::to_owned("must be 1..=96 bytes matching [a-zA-Z0-9._:-]"),
             });
         }
         validate_symbol_source(&source, alloc)?;
@@ -165,7 +166,7 @@ impl<'a> TermRegistry<'a> {
                     if Some(owner_idx) != existing_idx {
                         return Err(ApiError::CodepointInUse {
                             codepoint: cp,
-                            owner: String::try_from_str(owner.name.as_str(), alloc).map_err(ApiError::Allocation)?,
+                            owner: blaze_own::cap::try_to_owned(owner.name.as_str()).map_err(ApiError::Allocation)?,
                         });
                     }
                 }
@@ -182,7 +183,7 @@ impl<'a> TermRegistry<'a> {
 
         let record_rev = self.next_revision(alloc)?;
         let storage = self.records.alloc;
-        let name = { String::try_from_str(name, storage) }.map_err(ApiError::Allocation)?;
+        let name = { blaze_own::cap::try_to_owned(name) }.map_err(ApiError::Allocation)?;
         let name = LinearGuard::new(name, |s| s.drop_with(storage));
         let source = if alloc.same(storage) {
             LinearGuard::dismiss(source)
@@ -200,12 +201,12 @@ impl<'a> TermRegistry<'a> {
         let record = LinearGuard::new(record, |r| r.drop_with(storage));
         let old = existing.map_or(0, |(_, s)| protocol::symbol_bytes(s, alloc));
         let bytes = self.record_bytes.checked_sub(old).ok_or_else(|| ApiError::InvalidField {
-            field: "symbols", reason: String::from_str("inconsistent symbol byte count", alloc),
+            field: "symbols", reason: str::to_owned("inconsistent symbol byte count"),
         })?.saturating_add(protocol::symbol_bytes(&record, alloc));
         let count = self.symbols().len().saturating_add(usize::from(existing_idx.is_none()));
         validate_snapshot_size(record_rev, bytes, count, self.entities().len(), alloc)?;
         let missing = || ApiError::InvalidField {
-            field: "symbols", reason: String::from_str("missing symbol slot", alloc),
+            field: "symbols", reason: str::to_owned("missing symbol slot"),
         };
         let symbols = &mut self.records.symbols;
         let result = match existing_idx {
@@ -215,8 +216,8 @@ impl<'a> TermRegistry<'a> {
                 &*slot
             }
             None => {
-                ({ symbols.try_reserve(1, storage) }).map_err(ApiError::Allocation)?;
-                symbols.push(LinearGuard::dismiss(record), storage);
+                ({ symbols.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(ApiError::Allocation)?;
+                symbols.push(LinearGuard::dismiss(record));
                 symbols.last().ok_or_else(missing)?
             }
         };
@@ -251,7 +252,7 @@ impl<'a> TermRegistry<'a> {
         if meta.id.id.is_empty() {
             return Err(ApiError::InvalidField {
                 field: "id",
-                reason: String::from_str("entity id must not be empty", alloc),
+                reason: str::to_owned("entity id must not be empty"),
             });
         }
 
@@ -277,12 +278,12 @@ impl<'a> TermRegistry<'a> {
         stored.revision = revision;
         let old = existing.map_or(0, |(_, e)| protocol::entity_bytes(e, alloc));
         let bytes = self.record_bytes.checked_sub(old).ok_or_else(|| ApiError::InvalidField {
-            field: "entities", reason: String::from_str("inconsistent entity byte count", alloc),
+            field: "entities", reason: str::to_owned("inconsistent entity byte count"),
         })?.saturating_add(protocol::entity_bytes(&stored, alloc));
         let count = self.entities().len().saturating_add(usize::from(existing_idx.is_none()));
         validate_snapshot_size(revision, bytes, self.symbols().len(), count, alloc)?;
         let missing = || ApiError::InvalidField {
-            field: "entities", reason: String::from_str("missing entity slot", alloc),
+            field: "entities", reason: str::to_owned("missing entity slot"),
         };
         let entities = &mut self.records.entities;
         let result = match existing_idx {
@@ -292,8 +293,8 @@ impl<'a> TermRegistry<'a> {
                 &*slot
             }
             None => {
-                ({ entities.try_reserve(1, storage) }).map_err(ApiError::Allocation)?;
-                entities.push(LinearGuard::dismiss(stored), storage);
+                ({ entities.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(ApiError::Allocation)?;
+                entities.push(LinearGuard::dismiss(stored));
                 entities.last().ok_or_else(missing)?
             }
         };
@@ -354,7 +355,7 @@ impl<'a> TermRegistry<'a> {
     fn next_revision(&self, alloc: Alloc<'_>) -> Result<u64, ApiError> {
         self.revision.checked_add(1).ok_or_else(|| ApiError::InvalidField {
             field: "revision",
-            reason: String::from_str("registry revision exhausted", alloc),
+            reason: str::to_owned("registry revision exhausted"),
         })
     }
 
@@ -430,12 +431,12 @@ fn validate_snapshot_size(
     let live = symbols.checked_add(entities).and_then(|n| u64::try_from(n).ok())
         .ok_or_else(|| ApiError::InvalidField {
             field: "revision",
-            reason: String::from_str("live record count exceeds revision range", alloc),
+            reason: str::to_owned("live record count exceeds revision range"),
         })?;
     if revision.checked_add(live).is_none() {
         return Err(ApiError::InvalidField {
             field: "revision",
-            reason: String::from_str("insufficient revisions to remove all records", alloc),
+            reason: str::to_owned("insufficient revisions to remove all records"),
         });
     }
     let commas = symbols.saturating_sub(1).saturating_add(entities.saturating_sub(1));
@@ -452,19 +453,19 @@ fn normalize_attrs(attrs: &mut Vec<(String, String)>, alloc: Alloc<'_>) -> Resul
         return Ok(());
     }
     // Reserve before moving pairs, then drop the references before their backing buffer.
-    let output = LinearGuard::new(Vec::try_with_capacity(attrs.len(), alloc)?, |v| v.drop_with_alloc_elems(alloc));
-    let order = Vec::try_with_capacity(attrs.len(), alloc)?;
+    let output = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(attrs.len())?, |v| v.drop_with_alloc_elems(alloc));
+    let order = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(attrs.len())?;
     let mut input = LinearGuard::new(replace_linear(attrs, LinearGuard::dismiss(output)), |v| {
         v.drop_with_alloc_elems(alloc)
     });
     let mut order = LinearGuard::new(order, |v| v.drop_with(alloc));
     for entry in input.iter_mut().enumerate() {
-        order.push(entry, alloc);
+        order.push(entry);
     }
     order.sort_unstable_by(|(i, a), (j, b)| a.0.cmp(&b.0).then_with(|| j.cmp(i)));
     for (_, pair) in order.iter_mut() {
         if attrs.last().map_or(true, |last| last.0 != pair.0) {
-            attrs.push(replace_linear(*pair, (String::new(), String::new())), alloc);
+            attrs.push(replace_linear(*pair, (String::new(), String::new())));
         }
     }
     Ok(())
@@ -479,7 +480,7 @@ pub(crate) fn validate_symbol_source(
             if markup.as_str().trim().is_empty() {
                 return Err(ApiError::InvalidField {
                     field: "svg",
-                    reason: String::from_str("svg markup must not be empty", alloc),
+                    reason: str::to_owned("svg markup must not be empty"),
                 });
             }
             Ok(())
@@ -503,7 +504,7 @@ pub(crate) fn validate_symbol_source(
             if text.is_empty() {
                 return Err(ApiError::InvalidField {
                     field: "text",
-                    reason: String::from_str("text symbol must not be empty", alloc),
+                    reason: str::to_owned("text symbol must not be empty"),
                 });
             }
             Ok(())
@@ -528,7 +529,7 @@ pub(crate) fn validate_standard_base64(
     let [prefix @ .., a, b, c, d] = bytes else {
         return Err(ApiError::InvalidBase64 {
             field,
-            reason: String::from_str("base64 payload must not be empty", alloc),
+            reason: str::to_owned("base64 payload must not be empty"),
         });
     };
     let tail = [*a, *b, *c, *d];
@@ -567,24 +568,24 @@ pub(crate) fn resolve_entity_id(
         if let (EntityKind::File, Some(d), Some(i)) = (kind, dev, ino) {
             let mut buf = [0; 48];
             let expected = format_u64_pair(d, i, &mut buf).ok_or_else(|| ApiError::InvalidField {
-                field: "id", reason: String::from_str("cannot format dev:ino", alloc),
+                field: "id", reason: str::to_owned("cannot format dev:ino"),
             })?;
             if id.map_or(false, |raw| raw != expected) {
                 return Err(ApiError::InvalidField {
                     field: "id",
-                    reason: String::from_str("provided id does not match dev:ino", alloc),
+                    reason: str::to_owned("provided id does not match dev:ino"),
                 });
             }
-            return Ok(EntityId { kind, id: String::try_from_str(expected, alloc).map_err(ApiError::Allocation)? });
+            return Ok(EntityId { kind, id: blaze_own::cap::try_to_owned(expected).map_err(ApiError::Allocation)? });
         }
         return Err(ApiError::InvalidField {
             field: "dev",
-            reason: String::from_str("dev and ino must occur together on file entities", alloc),
+            reason: str::to_owned("dev and ino must occur together on file entities"),
         });
     }
     let raw = id.filter(|s| !s.is_empty()).ok_or_else(|| ApiError::InvalidField {
         field: "id",
-        reason: String::from_str("missing or empty id", alloc),
+        reason: str::to_owned("missing or empty id"),
     })?;
-    Ok(EntityId { kind, id: String::try_from_str(raw, alloc).map_err(ApiError::Allocation)? })
+    Ok(EntityId { kind, id: blaze_own::cap::try_to_owned(raw).map_err(ApiError::Allocation)? })
 }

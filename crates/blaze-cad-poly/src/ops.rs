@@ -8,6 +8,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_int::idx;
 use blaze_math::{abs, cos, sin, sqrt};
 use blaze_own::cap::CompactVec;
@@ -95,7 +96,7 @@ pub fn extrude_faces(
     let result = (|| -> Result<(), PolyError> {
         let op = out.alloc_op()?;
         v_role.try_resize(idx(vc), 0, scratch)?;
-        top_map.try_reserve_exact(idx(vc), scratch)?;
+        top_map.try_reserve_exact(idx(vc)).map_err(blaze_own::AllocFailure::from)?;
         // Bit 0 marks selected faces, bit 1 unselected faces and open boundaries.
         for f in 0..fc {
             let bit = if item(&fmask, idx(f))? != 0 { 1u8 } else { 2u8 };
@@ -392,14 +393,14 @@ pub fn bevel_edges(
             if strips > MAX_MESH_ITEMS / 4 {
                 return Err(PolyError::InvalidParameter);
             }
-            face_corner_start.try_reserve_exact(idx(fc) + 1, alloc)?;
+            face_corner_start.try_reserve_exact(idx(fc) + 1).map_err(blaze_own::AllocFailure::from)?;
             let mut total_corners = 0u32;
             for f in 0..fc {
                 push_cap(&mut face_corner_start, total_corners, alloc)?;
                 total_corners += u32_len(mesh.face_vertices(f).len());
             }
             push_cap(&mut face_corner_start, total_corners, alloc)?;
-            vcorners.try_reserve_exact(idx(total_corners), alloc)?;
+            vcorners.try_reserve_exact(idx(total_corners)).map_err(blaze_own::AllocFailure::from)?;
             // Adjacency omits zero-length steps between repeated vertex IDs.
             let edge_id = |a, b| adj.find_edge(a, b).ok_or(PolyError::DegenerateFace);
             for f in 0..fc {
@@ -426,14 +427,14 @@ pub fn bevel_edges(
             vcorners.sort_unstable_by(|a, b| a.v.cmp(&b.v).then_with(|| a.face.cmp(&b.face)).then_with(|| a.slot.cmp(&b.slot)));
 
             // A corner maps to a vertex or a slice of extra vertices at bevel endpoints.
-            corner_vid.try_reserve_exact(idx(total_corners), alloc)?;
+            corner_vid.try_reserve_exact(idx(total_corners)).map_err(blaze_own::AllocFailure::from)?;
             corner_vid.try_resize(idx(total_corners), u32::MAX, alloc)?;
-            extra_range.try_reserve_exact(idx(total_corners), alloc)?;
+            extra_range.try_reserve_exact(idx(total_corners)).map_err(blaze_own::AllocFailure::from)?;
             extra_range.try_resize(idx(total_corners), (0, 0), alloc)?;
 
             // Endpoint profile offsets in arc_verts, ordered from f_fwd to f_bwd.
             for offsets in [&mut edge_arc_v0, &mut edge_arc_v1] {
-                offsets.try_reserve_exact(idx(ec), alloc)?;
+                offsets.try_reserve_exact(idx(ec)).map_err(blaze_own::AllocFailure::from)?;
                 offsets.try_resize(idx(ec), u32::MAX, alloc)?;
             }
             Ok(())
@@ -1048,11 +1049,11 @@ pub fn creases_from_selector(
     let emask = edge_mask(mesh, adj, selector, alloc)?;
     let ec = adj.edge_count();
     {
-        let mut out: CompactVec<EdgeCrease> = match CompactVec::try_with_capacity(idx(ec), alloc) {
+        let mut out: CompactVec<EdgeCrease> = match <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(idx(ec)) {
             Ok(v) => v,
             Err(e) => {
                 emask.free(alloc);
-                return Err(PolyError::Alloc(e));
+                return Err(PolyError::Alloc(blaze_own::AllocFailure::from(e)));
             }
         };
         for (pe, &selected) in adj.edges().iter().zip(emask.as_slice()) {
@@ -1118,7 +1119,7 @@ fn subsurf_one_level(
                 *weight = c.weight;
             }
         }
-        face_pts.try_reserve_exact(idx(fc), scratch)?;
+        face_pts.try_reserve_exact(idx(fc)).map_err(blaze_own::AllocFailure::from)?;
         sums.try_resize(idx(vc), VertexSums::default(), scratch)?;
         for f in 0..fc {
             let fp = mesh.face_centroid(f);
@@ -1131,7 +1132,7 @@ fn subsurf_one_level(
         }
 
         // Each face slot and edge contributes once, bounded by MAX_MESH_ITEMS.
-        edge_pts.try_reserve_exact(idx(ec), scratch)?;
+        edge_pts.try_reserve_exact(idx(ec)).map_err(blaze_own::AllocFailure::from)?;
         for (e, pe) in adj.edges().iter().enumerate() {
             let p0 = item(mesh.vertices(), idx(pe.v0))?;
             let p1 = item(mesh.vertices(), idx(pe.v1))?;
@@ -1381,8 +1382,8 @@ pub fn bisect_mesh(
     // Signed distance per original vertex (`<= EPS` kept, `> EPS` discarded).
     let mut dists = LinearGuard::new(CompactVec::<f64>::new(), |v| v.drop_with(scratch));
     let mut keep_map = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(scratch));
-    dists.try_reserve_exact(idx(vc), scratch)?;
-    keep_map.try_reserve_exact(idx(vc), scratch)?;
+    dists.try_reserve_exact(idx(vc)).map_err(blaze_own::AllocFailure::from)?;
+    keep_map.try_reserve_exact(idx(vc)).map_err(blaze_own::AllocFailure::from)?;
     for &p in mesh.vertices() {
         let d = dot(sub(p, plane_origin), n_unit);
         if !d.is_finite() {
@@ -1421,7 +1422,7 @@ pub fn bisect_mesh(
     let adj = LinearGuard::new(mesh.build_adjacency(scratch)?, |a| a.drop_with(scratch));
     let ec = adj.edge_count();
     let mut edge_cut_vid: CompactVec<u32> = {
-        CompactVec::try_with_capacity(idx(ec), scratch)?
+        <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(idx(ec)).map_err(blaze_own::AllocFailure::from)?
     };
     let mut clipped: CompactVec<u32> = CompactVec::new();
     let mut tris_buf: CompactVec<[u32; 3]> = CompactVec::new();
@@ -1710,12 +1711,12 @@ fn cap_planar_boundaries(
             let start = if i == 0 { 0 } else { idx(item(&loop_ends, i - 1)?) };
             Ok(start..idx(item(&loop_ends, i)?))
         };
-        pts2.try_reserve_exact(total_lv, scratch)?;
+        pts2.try_reserve_exact(total_lv).map_err(blaze_own::AllocFailure::from)?;
         for &vid in loop_verts.as_slice() {
             let rel = sub(item(mesh.vertices(), idx(vid))?, plane_origin);
             push_cap(&mut pts2, [dot(rel, u_ax), dot(rel, v_ax)], scratch)?;
         }
-        loop_area.try_reserve_exact(num_loops, scratch)?;
+        loop_area.try_reserve_exact(num_loops).map_err(blaze_own::AllocFailure::from)?;
         for i in 0..num_loops {
             let ring = pts2.as_slice().get(bounds(i)?).ok_or(PolyError::NonManifoldEdge)?;
             let area = signed_area2(ring);
@@ -1732,7 +1733,7 @@ fn cap_planar_boundaries(
                 return Err(PolyError::InvalidParameter);
             }
             // Assign holes to the smallest containing outer loop.
-            hole_owner.try_reserve_exact(num_loops, scratch)?;
+            hole_owner.try_reserve_exact(num_loops).map_err(blaze_own::AllocFailure::from)?;
             for (i, &area) in loop_area.as_slice().iter().enumerate() {
                 let mut owner = usize::MAX;
                 if area < 0.0 {
@@ -1753,7 +1754,7 @@ fn cap_planar_boundaries(
                 }
                 push_cap(&mut hole_owner, owner, scratch)?;
             }
-            local_idx.try_reserve_exact(total_lv, scratch)?;
+            local_idx.try_reserve_exact(total_lv).map_err(blaze_own::AllocFailure::from)?;
             for i in 0..total_lv {
                 push_cap(&mut local_idx, i, scratch)?;
             }

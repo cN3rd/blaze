@@ -6,6 +6,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, AllocFailure, DropWith, cap::Vec, replace_linear};
 
 use crate::check::{CheckOpts, Defect, Proof, check};
@@ -267,7 +268,7 @@ impl<T> MeshColumnMut<'_, T> {
 
 impl<T: Copy> MeshColumnMut<'_, T> {
     pub fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        self.data.try_reserve(additional, self.alloc)
+        self.data.try_reserve(additional).map_err(blaze_own::AllocFailure::from)
     }
 
     pub fn try_push(&mut self, value: T) -> Result<(), AllocFailure> {
