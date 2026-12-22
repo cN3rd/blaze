@@ -24,8 +24,8 @@ cargo +nightly-2026-12-18 build -p blaze-cli --bin blaze -p blaze-launcher
 ```
 
 `blaze` needs `blaze-launcher` beside it to run tests. To run anything, blaze needs the toolchain
-shelf whose digest is in `crates/blaze-toolchain/PINNED`. The shelf embeds the workspace crates
-beneath bstd, so a source change there changes the digest. Cut it locally with
+shelf whose digest is in `crates/blaze-toolchain/PINNED`. The shelf holds Rust's core, alloc, std,
+proc_macro and their dependencies, not bstd or its workspace dependencies. Cut it locally with
 
 ```sh
 cargo +nightly-2026-12-18 build -p scripts-release --bin toolchain_cut

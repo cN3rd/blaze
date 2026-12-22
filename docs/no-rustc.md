@@ -80,7 +80,7 @@ anything blaze compiles.
 `scripts/src/bin/lint_ratchet.rs` (`suite: "rustcsites"`, the gate's `rustc sites` row) scans every file under `crates/`
 for places that start rustc, rustdoc, cargo or rustup or read which one to start, and holds them
 at **hard zero** (no ratchet file exists; any place fails). Zero places remain under `crates/`:
-`crates/blaze-bstd-convert/src/tests.rs` and `crates/blaze-std/tests/refusals.rs` now invoke `blaze`,
+`crates/blaze-std/tests/refusals.rs` invokes `blaze`,
 and `crates/blaze-proc-macro` loads native modules through its own host. A missing
 module fails by name without calling rustc (step J).
 

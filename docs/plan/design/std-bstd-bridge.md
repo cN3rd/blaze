@@ -1,11 +1,15 @@
 ---
-status: plan
+status: superseded
 summary: "One core, dual front door (the Bun arc for Rust): one #![no_std] zero-third-party-dep battery core shared by ordinary Rust editions (std) and edition blaze-2026.11 (bstd), thin bstd::bridge adapters (StdHeap), a single declarative battery registry driving blaze::prefer_bstd_battery and LLM-first diagnostics, and a 4-stage progressive migration ladder."
 date: 2026-12-03
 phase: partial
-built: [crates/blaze-std, crates/blaze-std/src/bridge.rs, crates/blaze-unit-graph/src/implicit.rs, crates/edition/src/lib.rs, crates/blaze-lint, crates/blaze-lint-defs/src/ready.rs, crates/blaze-lint-defs/src/batteries.rs, crates/blaze-lint/src/rules/prefer_bstd_battery.rs, crates/blaze-bstd-convert/src/catalog.rs, crates/blaze-bstd-convert, crates/blaze-codemod]
+built: [crates/blaze-std, crates/blaze-std/src/bridge.rs, crates/blaze-unit-graph/src/implicit.rs, crates/edition/src/lib.rs, crates/blaze-lint, crates/blaze-lint-defs/src/ready.rs, crates/blaze-lint-defs/src/batteries.rs, crates/blaze-lint/src/rules/prefer_bstd_battery.rs, crates/blaze-codemod]
 ---
 # std and bstd: one core, dual front door
+
+This plan predates the retirement of Blaze editions. Every unit now uses Rust's `std`;
+`bstd` is an explicit dependency, not a bundled toolchain crate. Its converter was removed.
+The stages and implementation status below are historical, not current instructions.
 
 ## Problem and north star: the Bun arc for Rust
 
@@ -54,8 +58,7 @@ Both front doors execute the exact same audited `#![no_std]` code.
     `alloc_in_loop`, `compile_in_loop`, `collect_then_iter`, `fmt_idiom`, `string_dispatch`).
   - The battery registry (`crates/blaze-lint-defs/src/batteries.rs`) and lex-time lint
     (`crates/blaze-lint/src/rules/prefer_bstd_battery.rs`) for imports and qualified paths.
-  - The converter catalog (`crates/blaze-bstd-convert/src/catalog.rs`)
-    and automated converter/codemod crates (`crates/blaze-bstd-convert`, `crates/blaze-codemod`).
+  - An automated converter, since retired, and `crates/blaze-codemod`.
   - The opt-in `std-bridge` module (`crates/blaze-std/src/bridge.rs`) for ordinary Rust.
 - **Not built:**
   - Battery checks for `Cargo.toml` dependency declarations and the structured `tab`/JSON
@@ -187,7 +190,7 @@ one source of truth.
 
 ### Single declarative registry (`crates/blaze-lint-defs/src/batteries.rs`)
 
-Alongside the converter catalog in `crates/blaze-bstd-convert/src/catalog.rs`, a single `#![no_std]`
+Alongside the now-retired converter catalog, a single `#![no_std]`
 const table in `crates/blaze-lint-defs/src/batteries.rs` declares every replaceable third-party
 crate and deprecated `std` pattern:
 
@@ -254,9 +257,8 @@ Every workspace moves at its own pace with zero flag-day rewrites:
 
 ### Automated rewriter (`blaze codemod std-to-bstd`)
 
-The Stage 2 to Stage 3 migration uses `crates/blaze-bstd-convert/src/catalog.rs` as the single
-source of truth for converter mappings. The planned driver combines `crates/blaze-bstd-convert`,
-`crates/blaze-codemod`, and `astlog` to handle these kinds of rewrites:
+The proposed Stage 2 to Stage 3 migration used a converter catalog, since retired.
+The historical driver design combined `crates/blaze-codemod` and `astlog`:
 
 - **`rename` & `add-arg`** handle local rewrites such as `std::mem::swap` → `core::mem::swap`.
   Port owned buffers to [`cap::Vec<T>`](using-alloc-unification.md) and thread
@@ -274,8 +276,8 @@ source of truth for converter mappings. The planned driver combines `crates/blaz
 | 1 | `#![no_std]` battery core (`bstd::*` across formats, compression, crypto, search, protocols, data, CLI, Git, sim) | **Built** (continuously grown via dogfooding) | `crates/blaze-std` and `blaze-*` leaf crates |
 | 2 | Edition dispatch (`std_crate() == "bstd"`) & toolchain `Sysroot.bstd` model | **Built** | `crates/edition/src/lib.rs`, `crates/blaze-unit-graph/src/implicit.rs` |
 | 3 | Modernization lints & `blaze::std_use` readiness switches | **Built** | `crates/blaze-lint`, `crates/blaze-lint-defs/src/ready.rs` |
-| 4 | Converter catalog & native converter | **Built** | `crates/blaze-bstd-convert/src/catalog.rs`, `crates/blaze-bstd-convert`, `crates/blaze-codemod` |
+| 4 | Converter catalog & native converter | **Retired** | `crates/blaze-codemod` remains |
 | 5 | Declarative battery registry and `blaze::prefer_bstd_battery` lex-time lint for Rust source | **Built** | `crates/blaze-lint-defs/src/batteries.rs`, `crates/blaze-lint/src/rules/prefer_bstd_battery.rs` |
 | 6 | Opt-in `bstd::bridge` for ordinary Rust | Built | `crates/blaze-std/src/bridge.rs` |
 | 7 | Compiler-bundled `bstd` exposed in ordinary Rust editions' extern prelude + toolchain shipping (S5d) | **Next** | `crates/blaze-unit-graph/src/implicit.rs`, `crates/blaze-toolchain` |
-| 8 | `blaze codemod std-to-bstd` CLI subcommand over the converter catalog + `astlog` | **Planned** | unifies `crates/blaze-bstd-convert` into `blaze codemod` |
+| 8 | `blaze codemod std-to-bstd` CLI subcommand over the converter catalog + `astlog` | **Superseded** | converter retired |

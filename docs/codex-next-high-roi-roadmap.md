@@ -283,13 +283,13 @@ crates/blaze-cli/src/tests/engine_answer_columns_tests.rs
 - `crates/blaze-lint/src/rules/core_assert_eq.rs:27-28` and `crates/blaze-lint/src/rules/core_assert_eq.rs:39` — lint diagnostics recommend the macro spellings (388 matching lines across 33 Rust files under `crates/`, 390 across 34 repo-wide including guidance/test strings in `scripts/src/bin/lint_ratchet.rs:250`, plus external macro callers outside Lane 10 across `blaze-cas`, `blaze-cli`, `blaze-cli-source`, `blaze-cli-spec`, `blaze-ladder`, `blaze-launcher`, `blaze-proc-macro`, `blaze-silicon`, and `blaze-tool-prove`).
 - `crates/blaze-std/src/path.rs:174`, `crates/blaze-std/src/path.rs:188`, and `crates/blaze-std/src/path.rs:201` — `check_literal`, `CheckedLiteral::new`, and `path!`.
 - `crates/blaze-std/src/env.rs:150`, `crates/blaze-std/src/env.rs:167-168`, `crates/blaze-std/src/env.rs:179`, `crates/blaze-std/src/env.rs:225`, and `crates/blaze-std/src/env.rs:475` — `EnvVar::parse`, `EnvVar::to_var_name` (allocating owned `VarName`), `EnvVar::new`, `var!`, and `Env::get` (which already borrows `&VarName` and is `#[blaze::noalloc]`).
-- `crates/blaze-bstd-convert/src/rewrite/rules.rs:694` and `crates/blaze-bstd-convert/src/rewrite/rules.rs:877-892` — migration rewriter emits `env.get(&bstd::var!(...))`.
+- The retired migration rewriter emitted `env.get(&bstd::var!(...))`.
 - `crates/edition/src/lib.rs:93-95` — `denies_macros` enforces macro-free code in `blaze-2026.11`.
 - Remaining 2 definitions in `crates/blaze-std/src`: `crates/blaze-std/src/entry.rs:377` (`main!`) and `crates/blaze-std/src/simtest.rs:195` (`test!`) — `crates/blaze-scope/src/task/lower.rs:563` handles native test normalization and `crates/blaze-scope/src/task/lower.rs:3888-3890` bypasses implicit attribute expansion for native `using` `main` signatures (plain `main` still receives implicit attribute expansion), so those two require a separate caller-migration audit.
 
-**Root cause.** `bstd` is four small macros away from zero utility macros, yet both the linter (`core_assert_eq`) and the migration tool (`blaze-bstd-convert`) actively emit the legacy macro forms, and converting validated borrowed `EnvVar` into owned `VarName` at `env.rs:167-168` forces unnecessary allocation before calling `Env::get`.
+**Root cause.** `bstd` is four small macros away from zero utility macros, yet the linter (`core_assert_eq`) recommends legacy macro forms, and converting validated borrowed `EnvVar` into owned `VarName` at `env.rs:167-168` forces unnecessary allocation before calling `Env::get`.
 
-**2040 fix.** (1) Add ordinary generic reflected assertion functions taking borrowed operands, caller tracking, and an optional lazy message closure, and update `core_assert_eq` diagnostics simultaneously (deleting `__bstd_test_assert_eq!`/`ne!` in a dedicated mechanical follow-up wave once external callers across `blaze-cas`, `blaze-cli`, `blaze-cli-source`, `blaze-cli-spec`, `blaze-ladder`, `blaze-launcher`, `blaze-proc-macro`, `blaze-silicon`, and `blaze-tool-prove` plus guidance/test strings in `scripts/src/bin/lint_ratchet.rs` are updated). (2) Accept borrowed validated path/env-var references directly on read-only lookup APIs with comptime `?` discharge for literals and typed errors for dynamic input, deleting `path!` and `var!` directly and updating `blaze-bstd-convert` to emit zero `bstd::var!` calls.
+**2040 fix.** (1) Add ordinary generic reflected assertion functions taking borrowed operands, caller tracking, and an optional lazy message closure, and update `core_assert_eq` diagnostics simultaneously (deleting `__bstd_test_assert_eq!`/`ne!` in a dedicated mechanical follow-up wave once external callers across `blaze-cas`, `blaze-cli`, `blaze-cli-source`, `blaze-cli-spec`, `blaze-ladder`, `blaze-launcher`, `blaze-proc-macro`, `blaze-silicon`, and `blaze-tool-prove` plus guidance/test strings in `scripts/src/bin/lint_ratchet.rs` are updated). (2) Accept borrowed validated path/env-var references directly on read-only lookup APIs with comptime `?` discharge for literals and typed errors for dynamic input, deleting `path!` and `var!` directly.
 
 **Parallel worker lane spec (exclusive ownership)**
 ```text
@@ -303,15 +303,12 @@ crates/blaze-std/src/tests/names.rs
 crates/blaze-lint/src/rules/core_assert_eq.rs
 crates/blaze-lint/src/tests.rs
 crates/blaze-lint-defs/src/lints.rs
-crates/blaze-bstd-convert/src/rewrite/mod.rs
-crates/blaze-bstd-convert/src/rewrite/rules.rs
-crates/blaze-bstd-convert/src/tests.rs
 crates/blaze-proc-macro/src/record.rs
 crates/blaze-consteval/examples/census.rs
 crates/blaze-cli/src/pkg_selector.rs
 ```
 
-**Verification oracle.** Preserve `equal_values_pass_and_differing_ones_pass_assert_ne`, `a_message_is_evaluated_only_on_failure`, `unequal_values_print_both_sides_with_no_debug_impl`, `crates/blaze-std/src/tests/names.rs:53` (`literals_are_checked_as_the_crate_compiles`), `crates/blaze-std/src/env.rs:667` (`env_var_literal_and_parsers_agree`), and `crates/blaze-bstd-convert/src/tests.rs:802`. Assert single evaluation, zero success-path message evaluation, allocation-free borrowed env lookup (without `to_var_name`), and zero emitted `bstd::var!` calls.
+**Verification oracle.** Preserve `equal_values_pass_and_differing_ones_pass_assert_ne`, `a_message_is_evaluated_only_on_failure`, `unequal_values_print_both_sides_with_no_debug_impl`, `crates/blaze-std/src/tests/names.rs:53` (`literals_are_checked_as_the_crate_compiles`) and `crates/blaze-std/src/env.rs:667` (`env_var_literal_and_parsers_agree`). Assert single evaluation, zero success-path message evaluation and allocation-free borrowed env lookup (without `to_var_name`).
 
 ---
 
