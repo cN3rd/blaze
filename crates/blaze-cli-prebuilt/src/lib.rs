@@ -23,6 +23,7 @@
 #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 #[cfg(test)]
 extern crate std;
 
@@ -529,7 +530,7 @@ pub fn encode_prebuilt_envelope<'a>(
         u32::try_from(payload.len()).map_err(|_| StreamDriverError::InvalidPrebuiltEnvelope)?;
 
     let mut out = guard(
-        CapVec::try_with_capacity(1024usize.saturating_add(payload.len()), alloc)
+        Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(1024usize.saturating_add(payload.len())))
             .map_err(|_| StreamDriverError::AllocFailure)?,
         alloc,
     );
@@ -1125,7 +1126,7 @@ fn encode_monorepo_index<'a>(
     let entries = index.entries();
     let count = u32::try_from(entries.len()).map_err(|_| StreamDriverError::InvalidMonorepoIndex)?;
     let mut out = guard(
-        CapVec::try_with_capacity(BZMI_HEADER_BYTES + BZMI_TRAILER_BYTES, alloc)
+        Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(BZMI_HEADER_BYTES + BZMI_TRAILER_BYTES))
             .map_err(|_| StreamDriverError::AllocFailure)?,
         alloc,
     );
@@ -2827,7 +2828,7 @@ pub fn emit_stream_bundle_to_dir(
         let mut slots = { Scratch::new(alloc) };
         let mut profiles = { Scratch::new(alloc) };
         let mut weights = { Scratch::new(alloc) };
-        slots.try_reserve_exact(slot_count, alloc).map_err(|_| StreamDriverError::AllocFailure)?;
+        slots.try_reserve_exact(slot_count).map_err(|_| StreamDriverError::AllocFailure)?;
         if !pgo_weights_hint.is_empty() {
             weights.try_resize(slot_count, 0u64, alloc).map_err(|_| StreamDriverError::AllocFailure)?;
             for hint in pgo_weights_hint {

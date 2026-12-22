@@ -1005,7 +1005,7 @@ use blaze_code::record::Symbol;
         for (region, at, len, align_log2) in rows {
             regions.push(Placed { region, at, len, align_log2 });
         }
-        let mut bytes = Vec::from_elem(0, 0xC040 - 0x4000, alloc);
+        let mut bytes = Vec::from_iter(core::iter::repeat_n(0, 0xC040 - 0x4000));
         put32(&mut bytes, 0x00, RET);
         put32(&mut bytes, 0x04, RET);
         put32(&mut bytes, 0x08, 4); // minimal CIE with a zero id
@@ -1022,35 +1022,31 @@ use blaze_code::record::Symbol;
             bytes,
             file_start: START,
             end: 0xC050,
-            fixups: Vec::from_slice(&[
+            fixups: <[_]>::to_vec(&[
                 Fixup { at: 0x8000, to: FixTo::Import { index: 0, addend: 0 } },
                 Fixup { at: 0xC020, to: first },
                 Fixup { at: 0xC028, to: FixTo::Import { index: 1, addend: 8 } },
                 Fixup { at: 0xC038, to: FixTo::rebase(0x4004) },
-            ],
-            alloc),
+            ]),
             tls: Vec::new(),
-            imports: Vec::from_slice(&[
+            imports: <[_]>::to_vec(&[
                 Import { name: b"_puts", weak: false },
                 Import { name: b"_weak_hook", weak: true },
-            ],
-            alloc),
-            exports: Vec::from_slice(&[
+            ]),
+            exports: <[_]>::to_vec(&[
                 (b"___blaze_native_v1".as_slice(), 0xC000),
                 (b"_c_entry".as_slice(), 0x4000),
-            ],
-            alloc),
-            words: Vec::from_slice(&[b"_rust_six".as_slice()], alloc),
+            ]),
+            words: <[_]>::to_vec(&[b"_rust_six".as_slice()]),
             inits: 1,
             descriptor_at: 0xC000,
             libraries,
-            unwind: Vec::from_slice(&[
+            unwind: <[_]>::to_vec(&[
                 Row { start: 0x4000, length: 4, encoding: 0x0400_0000, personality: Some(0x8000), lsda: Some(0x4008) },
                 Row { start: 0x4004, length: 4, encoding: 0x0300_0000 | 8, personality: None, lsda: None },
-            ],
-            alloc),
-            frames: Vec::from_slice(&[Frame { at: 0x4010, len: 24, start: 0x4004, range: 4 }], alloc),
-            eh_pointers: Vec::from_slice(&[EhPointer { at: 0x4018, width: 4, to: 0x4004, minus: 0x4018 }], alloc),
+            ]),
+            frames: <[_]>::to_vec(&[Frame { at: 0x4010, len: 24, start: 0x4004, range: 4 }]),
+            eh_pointers: <[_]>::to_vec(&[EhPointer { at: 0x4018, width: 4, to: 0x4004, minus: 0x4018 }]),
         }
     }
 

@@ -5,6 +5,7 @@
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use blaze_tool_repl::{CliError, Phases, repl_command};
 use blaze_tool_rt::guarded::Scratch;
 use blaze_tool_rt::sibling::normalize_tool_argv;

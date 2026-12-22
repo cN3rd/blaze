@@ -1,6 +1,7 @@
 //! Pure sans-IO `git`-style sibling tool resolution, `MissingTool` error model, `FixBox`
 //! renderer, and transparent argv forwarding shared by lean core `blaze` and sibling tool binaries.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::cap::{BTreeSet, String};
@@ -230,17 +231,17 @@ fn parent_dir(exe_path: &str, sep: char) -> Option<&str> {
 fn join_path(out: &mut String, dir: &str, parts: &[&str], sep: char, suffix: &str, alloc: Alloc<'_>)
 {
     out.clear();
-    out.push_str(dir.trim_end_matches(['/', sep]), alloc);
+    out.push_str(dir.trim_end_matches(['/', sep]));
     if out.is_empty() && dir.starts_with(['/', sep]) {
-        out.push(sep, alloc);
+        out.push(sep);
     }
     for part in parts {
         if !out.is_empty() && !out.as_str().ends_with(['/', sep]) {
-            out.push(sep, alloc);
+            out.push(sep);
         }
-        out.push_str(part, alloc);
+        out.push_str(part);
     }
-    out.push_str(suffix, alloc);
+    out.push_str(suffix);
 }
 
 /// Computes the deterministic candidate paths for `binary_name` (plus `exe_suffix`, e.g. `""` on
@@ -301,7 +302,7 @@ pub fn candidate_paths<'a>(
             let mut path = guard(String::new(), alloc);
             join_path(&mut path.0, dir, parts, sep, exe_suffix, alloc);
             if !paths.as_slice().iter().any(|seen| seen.as_str() == path.as_str()) {
-                paths.push(path, alloc);
+                paths.push(path);
             }
         }
         let preferred = paths.len();
@@ -314,7 +315,7 @@ pub fn candidate_paths<'a>(
                 let mut path = guard(String::new(), alloc);
                 join_path(&mut path.0, dir, parts, sep, exe_suffix, alloc);
                 if !paths.as_slice().iter().take(preferred).any(|p| p.as_str() == path.as_str()) {
-                    paths.push(path, alloc);
+                    paths.push(path);
                 }
             }
         }
@@ -483,11 +484,11 @@ pub fn normalize_tool_argv<'a, 'b>(
     {
         let prefix = if already_has_sub { 1 } else { 2 };
         let mut out = Scratch::with_capacity(tail.len().saturating_add(prefix), alloc);
-        out.push("blaze", alloc);
+        out.push("blaze");
         if !already_has_sub {
-            out.push(default_sub, alloc);
+            out.push(default_sub);
         }
-        out.extend_from_slice(tail, alloc);
+        out.extend_from_slice(tail);
         out
     }
 }

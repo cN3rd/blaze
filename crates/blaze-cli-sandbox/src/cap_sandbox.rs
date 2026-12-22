@@ -20,6 +20,7 @@
 //!
 //! Zero `as` casts, zero `stored_alloc_adts`, zero `unsafe`.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_cap::{

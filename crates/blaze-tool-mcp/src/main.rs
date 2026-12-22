@@ -12,6 +12,8 @@
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_api::{ARequest, AResponse, Response, ResponseError, decode_response_json, encode_request_json};
 use blaze_data::ToValue;
 use blaze_mcp::{
@@ -92,7 +94,7 @@ fn read_bounded_line(
         oversized |= keep < len;
         let chunk = available.get(..keep)
             .ok_or(CliError::Text { what: "MCP frame chunk exceeds input buffer" })?;
-        out.extend_from_slice(chunk, alloc);
+        out.extend_from_slice(chunk);
         reader.consume(len);
         if newline.is_some() {
             if unsupported_header {
@@ -194,7 +196,7 @@ fn run_over_reader(
     let mut owns_workspace = false;
     let outcome: Result<Status, CliError> = BrandedAlloc::scope(raw_alloc, |brand_alloc| { let alloc = raw_alloc;
         let mut core = McpCore::new();
-        let session = blaze_own::cap::String::from_str(session_rel.0.as_str(), alloc);
+        let session = blaze_own::cap::String::from(session_rel.0.as_str());
         let mut repl = LinearGuard::new(
             ReplDriver::new(guarded::guard(session, raw_alloc), raw_alloc),
             |r: ReplDriver<'_, '_>| {
@@ -418,7 +420,8 @@ fn main() -> Exit {
 
 #[cfg(test)]
 mod tests {
-    use super::{
+    use blaze_own::cap::StringCompat;
+use super::{
         BufReader, BufReaderOpts, CliError, Cx, Frame, Io, MAX_MESSAGE_BYTES, McpCore,
         Response, Step, ToolInput, decode_sibling_reply, guarded, read_bounded_line,
     };
@@ -442,11 +445,11 @@ mod tests {
         let alloc = heap.alloc();
         let (cx, input) = {
             let mut bytes = guarded::Scratch::new(alloc);
-            bytes.resize(MAX_MESSAGE_BYTES, b' ', alloc);
-            bytes.extend_from_slice(b"\r\n", alloc);
+            bytes.resize(MAX_MESSAGE_BYTES, b' ');
+            bytes.extend_from_slice(b"\r\n");
             let padded_len = bytes.len() + MAX_MESSAGE_BYTES;
-            bytes.resize(padded_len, b' ', alloc);
-            bytes.extend_from_slice(b"\rX\n{}\n  cOntent-lEngth : 2\r\n{}", alloc);
+            bytes.resize(padded_len, b' ');
+            bytes.extend_from_slice(b"\rX\n{}\n  cOntent-lEngth : 2\r\n{}");
             scripted_input(bytes.as_slice())
         }?;
         let mut buf = [0; 257];
@@ -474,11 +477,11 @@ mod tests {
         let alloc = heap.alloc();
         let (cx, input) = {
             let mut bytes = guarded::Scratch::new(alloc);
-            bytes.resize(MAX_MESSAGE_BYTES, b' ', alloc);
-            bytes.extend_from_slice(b"Content-Length: 2\r\n", alloc);
+            bytes.resize(MAX_MESSAGE_BYTES, b' ');
+            bytes.extend_from_slice(b"Content-Length: 2\r\n");
             let padded_len = bytes.len() + 2 * MAX_MESSAGE_BYTES;
-            bytes.resize(padded_len, b' ', alloc);
-            bytes.extend_from_slice(b"{}\n", alloc);
+            bytes.resize(padded_len, b' ');
+            bytes.extend_from_slice(b"{}\n");
             scripted_input(bytes.as_slice())
         }?;
         let mut buf = [0; 8192];
@@ -567,7 +570,7 @@ mod tests {
                         assert_eq!(index, 1, "only the initialized notification is silent");
                     }
                     Step::Reply(r) => {
-                        replies.push(guarded::guard(r, alloc), alloc);
+                        replies.push(guarded::guard(r, alloc));
                         assert!(matches!(index, 0 | 2), "unexpected immediate reply");
                     }
                     Step::CallEval { id, code, .. } => {

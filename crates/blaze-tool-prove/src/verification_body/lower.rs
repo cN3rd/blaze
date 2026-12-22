@@ -1,5 +1,6 @@
 //! Resolve declarations before bodies so both spec and lemma references may point forward.
 
+use blaze_own::cap::VecCompat;
 use super::{
     BvWidth, FnMode, VerificationError as Error, VerificationExpr as Expr, VerificationModule,
     VerificationParam, VerificationPred as Pred, VerificationSort as Sort, VerificationStmt as Stmt,

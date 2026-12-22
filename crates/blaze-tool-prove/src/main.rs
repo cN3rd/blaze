@@ -5,6 +5,7 @@
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 pub mod prove_command;
 pub mod verification_body;
 
@@ -58,7 +59,7 @@ impl CliError {
     ) -> Self {
         let reason = blaze_own::text::format(frame, format_args!("{error}"));
         let storage = Alloc::from(diagnostics);
-        let saved = { let alloc = storage; blaze_own::cap::String::try_from_str(reason.as_str(), alloc) };
+        let saved = { let alloc = storage; Ok::<_, blaze_own::AllocFailure>(blaze_own::cap::String::from(reason.as_str())) };
         match saved {
             Ok(text) => Self::Layout(guard(text, storage)),
             Err(source) => Self::LayoutAllocation { reason: blaze_own::TextHead::of(reason.as_str()), source },
@@ -190,11 +191,11 @@ pub(crate) mod units {
         }
         let Some(first) = parts.next() else { return Ok("") };
         { let alloc = Alloc::of(frame);
-            let mut joined = guard(String::with_capacity(manifest_path.len().min(4096), alloc), alloc);
-            joined.0.push_str(first, alloc);
+            let mut joined = guard(String::with_capacity(manifest_path.len().min(4096)), alloc);
+            joined.0.push_str(first);
             for part in parts {
-                joined.0.push('/', alloc);
-                joined.0.push_str(part, alloc);
+                joined.0.push('/');
+                joined.0.push_str(part);
             }
             Ok(&*frame.alloc_str(joined.as_str()))
         }
@@ -233,7 +234,7 @@ pub(crate) mod sweep {
                 continue;
             }
             let is_dir = matches!(listed.kind(idx), EntryKind::Dir);
-            { let alloc = Alloc::of(frame); entries.push(Entry { name: &*frame.alloc_str(name), is_dir }, alloc) };
+            { let alloc = Alloc::of(frame); entries.push(Entry { name: &*frame.alloc_str(name), is_dir }) };
         }
         Ok(Some(entries))
     }
@@ -399,7 +400,7 @@ fn run_check_hook(
                 let pkg = iter
                     .next()
                     .ok_or(CliError::Usage("--check-hook: -p requires a package name"))?;
-                { let alloc = Alloc::of(frame); packages.push(pkg, alloc) };
+                { let alloc = Alloc::of(frame); packages.push(pkg) };
             }
             "--explicit" => explicit = true,
             "--view" => {

@@ -2629,8 +2629,8 @@ use core::fmt::Write as _;
 
         // Data items in BOTH `__DATA_CONST` (ReadOnly) and `__DATA` (Writable) with pointer fixups
         // across multiple 16 KiB pages so per-segment chained fixups run across multiple segments.
-        let ro_bytes = LinearGuard::new(CapVec::from_elem(0u8, 32 * 1024, alloc), |v| v.free(alloc));
-        let rw_bytes = LinearGuard::new(CapVec::from_elem(0u8, 32 * 1024, alloc), |v| v.free(alloc));
+        let ro_bytes = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0u8, 32 * 1024)), |v| v.free(alloc));
+        let rw_bytes = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0u8, 32 * 1024)), |v| v.free(alloc));
         let ro_words: [DataWord; 4] = [0, 8192, 16384, 24576].map(|at| DataWord {
             at,
             target: Some(Target { space: Space::Func, symbol: main_sym }),
@@ -2826,7 +2826,7 @@ use core::fmt::Write as _;
 
         // Repoint the function-starts table into the signature. A patch must
         // refuse this image even though the CodeDirectory itself is unchanged.
-        let mut overlap = LinearGuard::new(CapVec::from_slice(base_img.as_slice(), alloc), |v| v.free(alloc));
+        let mut overlap = LinearGuard::new(<[_]>::to_vec(base_img.as_slice()), |v| v.free(alloc));
         let parsed = inspect_macho_for_patch(&overlap, base_laid.text_at, base_laid.text_len_bytes())?;
         let mut dylib = 32usize;
         for _ in 0..bytes::get32(&overlap, 16) {
@@ -2872,7 +2872,7 @@ use core::fmt::Write as _;
         let delta_plan = LinearGuard::new(delta_plan, |v| v.free(alloc));
         assert_eq!(delta_plan.patches_len(), 1, "only the 1 edited function should be patched");
 
-        let mut patched_img = LinearGuard::new(CapVec::from_slice(base_img.as_slice(), alloc), |v| v.free(alloc));
+        let mut patched_img = LinearGuard::new(<[_]>::to_vec(base_img.as_slice()), |v| v.free(alloc));
         let outcome = try_patch_macho_in_place(patched_img.as_mut_slice(), &delta_plan, Some(&seed), alloc)?;
         match outcome {
             PatchOutcome::Patched { patched_fns, rehashed_pages } => {
@@ -2918,7 +2918,7 @@ use core::fmt::Write as _;
         for chunk in pbytes[usize::try_from(pslot.code_len)?..].chunks_exact(4) {
             assert_eq!(chunk, &0xD503_201Fu32.to_le_bytes());
         }
-        let mut shrunk_img = LinearGuard::new(CapVec::from_slice(base_img.as_slice(), alloc), |v| v.free(alloc));
+        let mut shrunk_img = LinearGuard::new(<[_]>::to_vec(base_img.as_slice()), |v| v.free(alloc));
         let shrunk_outcome = try_patch_macho_in_place(shrunk_img.as_mut_slice(), &shrunk_plan, None, alloc)?;
         match shrunk_outcome {
             PatchOutcome::Patched { patched_fns, rehashed_pages } => {
@@ -2936,7 +2936,7 @@ use core::fmt::Write as _;
             PatchOutcome::NeedFullLink { reason: PatchSkipReason::MissingExistingImage }
         );
         // 3b. Bad magic -> HeaderOrLoadCommandMismatch
-        let mut bad_hdr = LinearGuard::new(CapVec::from_slice(base_img.as_slice(), alloc), |v| v.free(alloc));
+        let mut bad_hdr = LinearGuard::new(<[_]>::to_vec(base_img.as_slice()), |v| v.free(alloc));
         bad_hdr[0] ^= 0xFF;
         assert_eq!(
             try_patch_macho_in_place(bad_hdr.as_mut_slice(), &delta_plan, None, alloc)?,
@@ -2973,7 +2973,7 @@ use core::fmt::Write as _;
             PatchSkipReason::DataOrSymtabChanged
         );
         // 3f. Corrupted CodeDirectory magic -> SignatureMissing
-        let mut bad_sig = LinearGuard::new(CapVec::from_slice(base_img.as_slice(), alloc), |v| v.free(alloc));
+        let mut bad_sig = LinearGuard::new(<[_]>::to_vec(base_img.as_slice()), |v| v.free(alloc));
         // Locate SuperBlob magic `0xFADE_0CC0` at the tail and corrupt it.
         let sb_magic = sign::SUPER_BLOB.to_be_bytes();
         let sb_pos = bad_sig

@@ -2,6 +2,7 @@
 
 #![blaze::host_glue]
 
+use blaze_own::cap::VecCompat;
 use core::convert::Infallible;
 use core::fmt;
 

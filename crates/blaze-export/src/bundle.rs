@@ -539,7 +539,7 @@ mod tests {
         let linkoff = usize::try_from(macho::PAGE)?;
         let old_limit = linkoff + 16;
         let old_signature_len = usize::try_from(sign::len("launcher", usize_to_u64(old_limit)))?;
-        let bytes = { Vec::from_elem(0u8, old_limit + old_signature_len, alloc) };
+        let bytes = { Vec::from_iter(core::iter::repeat_n(0u8, old_limit + old_signature_len)) };
         let mut launcher = LinearGuard::new(bytes, move |v| v.drop_with(alloc));
         bytes::set32(&mut launcher, 0, macho::MH_MAGIC_64);
         bytes::set32(&mut launcher, 4, macho::CPU_TYPE_ARM64);
@@ -569,7 +569,7 @@ mod tests {
         must_ok(signed, "sign launcher");
         assert_eq!(must_ok(locate_bytes(&launcher, false), "inspect launcher"), None);
 
-        let payload = { Vec::from_elem(0x51u8, linkoff + 1, alloc) };
+        let payload = { Vec::from_iter(core::iter::repeat_n(0x51u8, linkoff + 1)) };
         let payload = LinearGuard::new(payload, move |v| v.drop_with(alloc));
         bytes::set64(&mut launcher, link_cmd + 24, 0);
         assert!(matches!(locate_bytes(&launcher, true), Err(LocateError::Format(BundleError::MachoCommands))));

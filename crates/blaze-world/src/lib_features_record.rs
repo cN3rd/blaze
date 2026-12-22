@@ -31,6 +31,7 @@
 //! after its last name or is of another version is [`FeatureRecordError`], naming the record
 //! and the byte: never a quiet walk again (rule 3).
 
+use blaze_own::cap::VecCompat;
 use core::{cell::Cell, fmt};
 
 use blaze_build_script::guarded::GuardedVec;
@@ -138,7 +139,7 @@ impl FeatureRecords for FeatureMemory<'_> {
         match self.held.entry(key.0) {
             Entry::Vacant(slot) => {
                 // Tree growth can unwind. Commit the bytes only once the slot exists.
-                let mut incoming = crate::Scoped::new({ Vec::from_slice(bytes, alloc) }, alloc);
+                let mut incoming = crate::Scoped::new({ <[_]>::to_vec(bytes) }, alloc);
                 blaze_own::swap_linear(slot.insert(Vec::new()), &mut *incoming);
                 Ok(())
             }
@@ -173,12 +174,12 @@ pub fn phases<'a>(world: &World<'_>, side: Side, alloc: Alloc<'a>) -> GuardedVec
     let mut out = GuardedVec::new_in(alloc);
     let mut seen = crate::Scoped::new(Vec::new(), alloc);
     let mut stack = crate::Scoped::new(Vec::new(), alloc);
-    seen.resize(world.crates.len(), false, alloc);
+    seen.resize(world.crates.len(), false);
     for needs in [Needs::Core, Needs::Std] {
         let Some(root) = world.crates.iter().position(|krate| toolchain_of(krate, side) && krate.input.name == needs.krate()) else { continue };
         let mut crates = GuardedVec::new_in(alloc);
         stack.clear();
-        stack.push(root, alloc);
+        stack.push(root);
         while let Some(at) = stack.pop() {
             let (Some(mark), Some(krate)) = (seen.get_mut(at), world.crates.get(at)) else {
                 // Preserve the broken edge for features_key to refuse before scanning.
@@ -293,33 +294,33 @@ fn write_features_key<'w>(
     world: &World<'w>, phases: &[Phase<'_>], triple: &str, tool: ContentId, bytes: &mut Vec<u8>,
     alloc: Alloc<'_>,
 ) -> Result<ContentId, FeatureKeyError<'w>> {
-    bytes.extend_from_slice(&tool.0, alloc);
+    bytes.extend_from_slice(&tool.0);
     part(bytes, triple.as_bytes(), alloc);
     // A presence byte per row and a zero terminator delimit each variable table.
     // A literal separator alone could also be a tree index followed by digest bytes.
     for (at, origin) in world.texts.origins().iter().enumerate() {
         if let PackOrigin::Shelf { digest } = origin {
-            bytes.push(1, alloc);
-            bytes.extend_from_slice(&crate::len_bytes(at + 1), alloc);
-            bytes.extend_from_slice(digest, alloc);
+            bytes.push(1);
+            bytes.extend_from_slice(&crate::len_bytes(at + 1));
+            bytes.extend_from_slice(digest);
         }
     }
-    bytes.push(0, alloc);
+    bytes.push(0);
     for (tree, path, text) in world.texts.corrected() {
         let origin = crate::index(*tree).checked_sub(1).and_then(|at| world.texts.origins().get(at));
         if !matches!(origin, Some(PackOrigin::Shelf { .. })) {
             continue;
         }
-        bytes.push(1, alloc);
-        bytes.extend_from_slice(&tree.to_le_bytes(), alloc);
+        bytes.push(1);
+        bytes.extend_from_slice(&tree.to_le_bytes());
         part(bytes, path.as_bytes(), alloc);
-        bytes.extend_from_slice(&ContentId::of(CORRECTED_DOMAIN, text.as_bytes()).0, alloc);
+        bytes.extend_from_slice(&ContentId::of(CORRECTED_DOMAIN, text.as_bytes()).0);
     }
-    bytes.push(0, alloc);
-    bytes.extend_from_slice(&crate::len_bytes(phases.len()), alloc);
+    bytes.push(0);
+    bytes.extend_from_slice(&crate::len_bytes(phases.len()));
     for phase in phases {
         part(bytes, phase.needs.krate().as_bytes(), alloc);
-        bytes.extend_from_slice(&crate::len_bytes(phase.crates.len()), alloc);
+        bytes.extend_from_slice(&crate::len_bytes(phase.crates.len()));
         for &at in phase.crates.iter() {
             let krate = phase.krate(world, at)?;
             let input = &krate.input;
@@ -327,18 +328,18 @@ fn write_features_key<'w>(
                 return Err(FeatureKeyError::NotOnShelf { krate: input.name, root: input.root });
             }
             part(bytes, input.root.as_bytes(), alloc);
-            bytes.extend_from_slice(&crate::len_bytes(input.cfg.len()), alloc);
+            bytes.extend_from_slice(&crate::len_bytes(input.cfg.len()));
             for (name, value) in input.cfg {
                 part(bytes, name.as_bytes(), alloc);
                 match value {
-                    None => bytes.push(0, alloc),
+                    None => bytes.push(0),
                     Some(value) => {
-                        bytes.push(1, alloc);
+                        bytes.push(1);
                         part(bytes, value.as_bytes(), alloc);
                     }
                 }
             }
-            bytes.extend_from_slice(&crate::len_bytes(input.features.len()), alloc);
+            bytes.extend_from_slice(&crate::len_bytes(input.features.len()));
             for feature in input.features {
                 part(bytes, feature.as_bytes(), alloc);
             }
@@ -349,8 +350,8 @@ fn write_features_key<'w>(
 
 /// A length-prefixed part, so `("ab", "c")` and `("a", "bc")` are two keys.
 fn part(bytes: &mut Vec<u8>, part: &[u8], alloc: Alloc<'_>) {
-    bytes.extend_from_slice(&crate::len_bytes(part.len()), alloc);
-    bytes.extend_from_slice(part, alloc);
+    bytes.extend_from_slice(&crate::len_bytes(part.len()));
+    bytes.extend_from_slice(part);
 }
 
 /// Why a library-features record is not read (or not written): the record's key, the byte,

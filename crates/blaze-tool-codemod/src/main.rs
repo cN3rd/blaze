@@ -5,6 +5,7 @@
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 mod codemod_command;
 
 use core::fmt;

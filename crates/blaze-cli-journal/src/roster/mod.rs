@@ -30,6 +30,7 @@
 //! length, and a binary is far longer than the 64 KiB read); roster entries themselves are
 //! read with `read_sized` at the length their listing gave.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, AllocFailure};
 use blaze_tool_rt::guarded::Scratch;
 use bstd::cx::Cx;
@@ -298,8 +299,8 @@ fn live_with<'a>(
         return Err(RosterError::TooMany { found });
     }
     {
-        out.rows.try_reserve(found, alloc).map_err(RosterError::OutOfMemory)?;
-        out.path_ends.try_reserve(found, alloc).map_err(RosterError::OutOfMemory)?;
+        out.rows.try_reserve(found).map_err(blaze_own::AllocFailure::from).map_err(RosterError::OutOfMemory)?;
+        out.path_ends.try_reserve(found).map_err(blaze_own::AllocFailure::from).map_err(RosterError::OutOfMemory)?;
     }
     let mut held = Bytes::new_in(cx.frame(), "a roster entry");
     let mut head = Bytes::new_in(cx.frame(), "a binary's first 64 KiB");
@@ -338,8 +339,8 @@ fn live_with<'a>(
             out.path_bytes.try_extend_from_slice(entry.path.as_bytes(), alloc).map_err(RosterError::OutOfMemory)?;
             let len = out.path_bytes.len();
             let end = u32::try_from(len).map_err(|why| RosterError::Length { field: "combined paths", len, why })?;
-            out.path_ends.push(end, alloc);
-            out.rows.push(Row { name, build_id: entry.id, day: entry.day, state }, alloc);
+            out.path_ends.push(end);
+            out.rows.push(Row { name, build_id: entry.id, day: entry.day, state });
         }
     }
     Ok(out)

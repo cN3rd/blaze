@@ -18,6 +18,8 @@
 //!   header shared verbatim with `library/std` via [`wire`].
 //! - [`load_grants_spec_with`]: sans-IO loader over caller-supplied readers.
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write as _};
 
 use blaze_hash::cap::OrderSet;
@@ -507,7 +509,7 @@ impl<'a> GrantSpec<'a> {
         };
 
         if self.all {
-            let all = { String::try_from_str("1:all", alloc).map_err(|_| GrantSpecError::Alloc)? };
+            let all = { Ok::<_, blaze_own::AllocFailure>(String::from("1:all")).map_err(|_| GrantSpecError::Alloc)? };
             return Ok(guard(all, alloc));
         }
 
@@ -922,7 +924,7 @@ impl<'a> GrantList<'a> {
                 limit,
             });
         }
-        let owned = { let alloc = self.0.1; String::try_from_str(value, alloc).map_err(|_| GrantSpecError::Alloc)? };
+        let owned = { let alloc = self.0.1; Ok::<_, blaze_own::AllocFailure>(String::from(value)).map_err(|_| GrantSpecError::Alloc)? };
         self.insert_new(owned)
     }
 
@@ -1391,7 +1393,7 @@ impl<'src, 'a> JsonParser<'src, 'a> {
                         });
                     }
                     { let alloc = self.alloc;
-                        out.0.try_push_str(tail, alloc).map_err(|_| GrantSpecError::Alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(out.0.push_str(tail)).map_err(|_| GrantSpecError::Alloc)?;
                     }
                     self.pos += 1;
                     return Ok(out);
@@ -1405,7 +1407,7 @@ impl<'src, 'a> JsonParser<'src, 'a> {
                         });
                     }
                     { let alloc = self.alloc;
-                        out.0.try_push_str(prefix, alloc).map_err(|_| GrantSpecError::Alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(out.0.push_str(prefix)).map_err(|_| GrantSpecError::Alloc)?;
                     }
                     self.pos += 1;
                     let ch = self.parse_escape()?;
@@ -1717,7 +1719,7 @@ impl<'w, 'a> TryStringWriter<'w, 'a> {
 
 impl fmt::Write for TryStringWriter<'_, '_> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        let pushed = { let alloc = self.out.1; self.out.0.try_push_str(s, alloc) };
+        let pushed = { let alloc = self.out.1; Ok::<_, blaze_own::AllocFailure>(self.out.0.push_str(s)) };
         if pushed.is_err() {
             self.oom = true;
             return Err(fmt::Error);
@@ -2214,7 +2216,7 @@ mod tests {
             alloc(),
             |path, a| {
                 assert_eq!(path, "policy.json");
-                let text = { let alloc = a; String::from_str(r#"{"proc": ["git"]}"#, alloc) };
+                let text = { let alloc = a; String::from(r#"{"proc": ["git"]}"#) };
                 Ok::<_, &'static str>(guard(text, a))
             },
             |_| Err("stdin should not be read"),
@@ -2229,7 +2231,7 @@ mod tests {
             alloc(),
             |_, _| Err::<Guarded<'static, String>, &'static str>("file should not be read"),
             |a| {
-                let text = { let alloc = a; String::from_str(r#"{"time": true}"#, alloc) };
+                let text = { let alloc = a; String::from(r#"{"time": true}"#) };
                 Ok(guard(text, a))
             },
         )?;

@@ -300,7 +300,7 @@ impl QueryStdin for HostQueryStdin<'_> {
         let text = core::str::from_utf8(bytes.as_slice()).map_err(|err| CliError::UsageText(format_usage_text(
             &format_args!("blaze query: stdin expression is not valid UTF-8: {err}"),
         )))?;
-        out.push_str(text, alloc);
+        out.push_str(text);
         Ok(())
     }
 }
@@ -371,16 +371,16 @@ fn sanitize_single_line<'a>(raw: &str, alloc: Alloc<'a>) -> Option<Guarded<'a, C
     if has_unsafe_control(raw) {
         return None;
     }
-    let mut out = guard(CapString::with_capacity(raw.len().min(MAX_ERROR_BODY_BYTES), alloc), alloc);
+    let mut out = guard(CapString::with_capacity(raw.len().min(MAX_ERROR_BODY_BYTES)), alloc);
     let mut prev_ws = false;
     for ch in raw.chars() {
         if matches!(ch, '\r' | '\n' | '\t' | '\u{2028}' | '\u{2029}') {
             if !prev_ws && !out.0.is_empty() {
-                out.0.push(' ', alloc);
+                out.0.push(' ');
                 prev_ws = true;
             }
         } else {
-            out.0.push(ch, alloc);
+            out.0.push(ch);
             prev_ws = false;
         }
     }
@@ -615,7 +615,7 @@ fn parse_server_error<'a>(
                         Field::Error
                             if !decoded.chars().any(|ch| ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}')) =>
                         {
-                            code = Some(guard(CapString::from_str(decoded.as_str(), alloc), alloc));
+                            code = Some(guard(CapString::from(decoded.as_str()), alloc));
                         }
                         Field::Detail => {
                             detail = sanitize_single_line(decoded.as_str(), alloc);
@@ -656,22 +656,22 @@ fn format_http_error<'a>(
     let msg = &mut rendered.0;
     match (status, code) {
         (401, Some(_) | None) => {
-            msg.push_str("blaze query: authentication failed (HTTP 401", alloc);
+            msg.push_str("blaze query: authentication failed (HTTP 401");
             if let Some(code) = code {
                 format_into(msg, format_args!(" {code}"), alloc);
             }
-            msg.push(')', alloc);
+            msg.push(')');
             if let Some(detail) = detail {
                 format_into(msg, format_args!(": {detail}"), alloc);
             }
-            msg.push_str(". Run blaze login --org '<ORG>' --url '<CODE_DB_URL>' --token '<TOKEN>' or refresh BLAZE_TOKEN.", alloc);
+            msg.push_str(". Run blaze login --org '<ORG>' --url '<CODE_DB_URL>' --token '<TOKEN>' or refresh BLAZE_TOKEN.");
         }
         (403, Some("InsufficientScope")) => {
-            msg.push_str("blaze query: forbidden (HTTP 403 InsufficientScope)", alloc);
+            msg.push_str("blaze query: forbidden (HTTP 403 InsufficientScope)");
             if let Some(detail) = detail {
                 format_into(msg, format_args!(": {detail}"), alloc);
             }
-            msg.push_str(". Write operations require a token with Scope::Deploy; re-authenticate with a deploy-scoped token or run a read-only query.", alloc);
+            msg.push_str(". Write operations require a token with Scope::Deploy; re-authenticate with a deploy-scoped token or run a read-only query.");
         }
         (403, Some("CrossTenantAccessDenied")) => {
             format_into(
@@ -682,21 +682,21 @@ fn format_http_error<'a>(
             if let Some(detail) = detail {
                 format_into(msg, format_args!(": {detail}"), alloc);
             }
-            msg.push_str(". Your token is not authorized for this organization; verify BLAZE_CODE_DB_URL or run blaze login for the target org.", alloc);
+            msg.push_str(". Your token is not authorized for this organization; verify BLAZE_CODE_DB_URL or run blaze login for the target org.");
         }
         (403, Some(_) | None) => {
-            msg.push_str("blaze query: access denied (HTTP 403", alloc);
+            msg.push_str("blaze query: access denied (HTTP 403");
             if let Some(code) = code {
                 format_into(msg, format_args!(" {code}"), alloc);
             }
-            msg.push(')', alloc);
+            msg.push(')');
             if let Some(detail) = detail {
                 format_into(msg, format_args!(": {detail}"), alloc);
             }
-            msg.push_str(". Verify your organization and token scopes with blaze login.", alloc);
+            msg.push_str(". Verify your organization and token scopes with blaze login.");
         }
         (422, Some("FuelExhausted")) => {
-            msg.push_str("blaze query: query exceeded deterministic execution fuel (HTTP 422 FuelExhausted)", alloc);
+            msg.push_str("blaze query: query exceeded deterministic execution fuel (HTTP 422 FuelExhausted)");
             if let Some(detail) = detail {
                 format_into(msg, format_args!(": {detail}"), alloc);
             }
@@ -707,18 +707,18 @@ fn format_http_error<'a>(
             );
         }
         (422, Some("ExecRowLimitExceeded")) => {
-            msg.push_str("blaze query: query exceeded maximum result rows (HTTP 422 ExecRowLimitExceeded)", alloc);
+            msg.push_str("blaze query: query exceeded maximum result rows (HTTP 422 ExecRowLimitExceeded)");
             if let Some(detail) = detail {
                 format_into(msg, format_args!(": {detail}"), alloc);
             }
-            msg.push_str(". Filter or cap rows with .where(...) or .take(N).", alloc);
+            msg.push_str(". Filter or cap rows with .where(...) or .take(N).");
         }
         (422, Some(_) | None) => {
-            msg.push_str("blaze query: query rejected (HTTP 422", alloc);
+            msg.push_str("blaze query: query rejected (HTTP 422");
             if let Some(code) = code {
                 format_into(msg, format_args!(" {code}"), alloc);
             }
-            msg.push(')', alloc);
+            msg.push(')');
             if let Some(detail) = detail {
                 format_into(msg, format_args!(": {detail}"), alloc);
             }
@@ -785,7 +785,7 @@ fn read_script_file(
     let text = core::str::from_utf8(bytes.as_slice()).map_err(|err| CliError::UsageText(format_usage_text(
         &format_args!("blaze query: script file is not valid UTF-8: {err}"),
     )))?;
-    out.push_str(text, alloc);
+    out.push_str(text);
     Ok(())
 }
 

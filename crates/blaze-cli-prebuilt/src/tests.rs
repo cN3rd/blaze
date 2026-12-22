@@ -1,3 +1,4 @@
+use blaze_own::cap::VecCompat;
 use super::{
     Alloc, ArtifactKind, AttestedBuildManifest, AttestedManifestInput, BootStreamSession,
     BrandedAlloc, ByteRange, CapVec, ChunkSource, Descriptor, DropWith, EntryKind,

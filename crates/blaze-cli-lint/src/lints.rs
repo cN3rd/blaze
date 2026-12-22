@@ -578,7 +578,7 @@ pub fn parts_with_bindings<K: UnitKey>(
     }
     let mut scopes = {
         let mut scopes = Scratch::with_capacity(count, alloc);
-        scopes.resize(count, root_scope, alloc);
+        scopes.resize(count, root_scope);
         scopes
     };
     let variants = if marked.runs(Rule::VariantCount) && file_may_have_variant_count(text) {
@@ -891,7 +891,7 @@ fn segment_may_have_variant_count_site(
             | blaze_lex::TokenKind::Tilde | blaze_lex::TokenKind::Question
             | blaze_lex::TokenKind::Dollar | blaze_lex::TokenKind::Unknown => SiteG::Other,
         };
-        toks.push(SiteTok { start, end, g }, alloc);
+        toks.push(SiteTok { start, end, g });
     }
     if !has_int {
         return false;
@@ -1078,7 +1078,7 @@ fn prepare_units<'a>(
     let mut jobs = Scratch::with_capacity(asked.len(), alloc);
     for (task, (name, place)) in asked.iter().enumerate() {
         if let Some(unit) = unit_at(items, chain_of, file, *name, *place) {
-            jobs.push((unit, task), alloc);
+            jobs.push((unit, task));
         }
     }
     jobs.sort_unstable();
@@ -1097,7 +1097,7 @@ fn prepare_units<'a>(
         let mut ancestors = Scratch::new(alloc);
         let mut needed = Scratch::with_capacity(jobs.len().saturating_add(4), alloc);
         for &(unit, _) in jobs.iter() {
-            needed.push(unit, alloc);
+            needed.push(unit);
             let mut up = Units::parent_of(items, unit);
             let mut hops = 0usize;
             while let Some(parent) = up {
@@ -1105,8 +1105,8 @@ fn prepare_units<'a>(
                 if hops > items.len().saturating_add(1) {
                     return Err(SparseLintError::Unplanned);
                 }
-                ancestors.push(parent, alloc);
-                needed.push(parent, alloc);
+                ancestors.push(parent);
+                needed.push(parent);
                 up = Units::parent_of(items, parent);
             }
         }
@@ -1115,7 +1115,7 @@ fn prepare_units<'a>(
         needed.sort_unstable();
         dedup_sorted(&mut needed);
         let mut scopes = Scratch::with_capacity(needed.len(), alloc);
-        scopes.resize(needed.len(), None, alloc);
+        scopes.resize(needed.len(), None);
         if needed.first() == Some(&0) {
             scopes[0] = Some(root_scope);
         }
@@ -1137,8 +1137,8 @@ fn prepare_units<'a>(
             parent_children.clear();
             let mut children = blaze_lint::ChildHoles::of(items, parent);
             for (entry, hole) in children.by_ref() {
-                parent_holes.push(hole, alloc);
-                parent_children.push(entry + 1, alloc);
+                parent_holes.push(hole);
+                parent_children.push(entry + 1);
             }
             if children.bad.is_some() {
                 return Err(SparseLintError::Unplanned);
@@ -1173,7 +1173,7 @@ fn prepare_units<'a>(
             let from = u32::try_from(holes.len()).map_err(|_| SparseLintError::Unplanned)?;
             let mut children = blaze_lint::ChildHoles::of(items, unit);
             for (_, hole) in children.by_ref() {
-                holes.push(hole, alloc);
+                holes.push(hole);
             }
             if children.bad.is_some() {
                 return Err(SparseLintError::Unplanned);
@@ -1188,7 +1188,7 @@ fn prepare_units<'a>(
                 text,
                 reads_bindings,
             );
-            lone.push((unit, Lone { name, plan, scope, imports: blaze_lint::Run::default() }), alloc);
+            lone.push((unit, Lone { name, plan, scope, imports: blaze_lint::Run::default() }));
         }
         (lone, UnitHoles::Sparse(holes))
     } else {
@@ -1196,12 +1196,12 @@ fn prepare_units<'a>(
         let units = Units::plan(items, text.len(), alloc).map_err(|_| SparseLintError::Unplanned)?;
         let count = units.list.len();
         let mut scopes = Scratch::with_capacity(count, alloc);
-        scopes.resize(count, None, alloc);
+        scopes.resize(count, None);
         if let Some(slot) = scopes.first_mut() {
             *slot = Some(root_scope);
         }
         let mut walked = Scratch::with_capacity(count, alloc);
-        walked.resize(count, false, alloc);
+        walked.resize(count, false);
         let mut findings = Findings::new_in(alloc);
         let mut stack = Scratch::new(alloc);
         let mut scratch = blaze_lint::Scratch::new_in(alloc);
@@ -1212,7 +1212,7 @@ fn prepare_units<'a>(
                 if walked.get(parent).copied().unwrap_or(false) {
                     break;
                 }
-                stack.push(parent, alloc);
+                stack.push(parent);
                 up = Units::parent_of(items, parent);
             }
             while let Some(parent) = stack.pop() {
@@ -1248,7 +1248,7 @@ fn prepare_units<'a>(
                 text,
                 reads_bindings,
             );
-            lone.push((unit, Lone { name, plan, scope, imports: blaze_lint::Run::default() }), alloc);
+            lone.push((unit, Lone { name, plan, scope, imports: blaze_lint::Run::default() }));
         }
         (lone, UnitHoles::Dense(units.holes))
     };
@@ -1311,12 +1311,12 @@ fn prepare_units<'a>(
                 msg.clear();
                 blaze_lint::show_message(rules, text, &found, finding, &mut msg);
                 let start = import_bytes.len();
-                import_bytes.extend_from_slice(msg.as_bytes(), alloc);
+                import_bytes.extend_from_slice(msg.as_bytes());
                 let middle = import_bytes.len();
                 let range = encode_finding(&found, finding, Span::new(base, end), |chunk| {
-                    import_bytes.extend_from_slice(chunk, alloc);
+                    import_bytes.extend_from_slice(chunk);
                 }).map_err(SparseLintError::Payload)?;
-                imports.push(ImportRow { range, words: start..middle, fixes: middle..import_bytes.len() }, alloc);
+                imports.push(ImportRow { range, words: start..middle, fixes: middle..import_bytes.len() });
             }
             one.imports = blaze_lint::Run { from, to: u32::try_from(imports.len()).map_err(|_| SparseLintError::Unlinted)? };
             previous = Some((*unit, one.imports));
@@ -1403,7 +1403,7 @@ pub fn lint_units_in<S: Split, A: Allocator + Copy + Send + Sync, R: RecordSink<
     let mut answers = {
         let mut answers = Scratch::with_capacity(asked.len(), alloc);
         for _ in asked {
-            answers.push(None, alloc);
+            answers.push(None);
         }
         answers
     };
@@ -1505,7 +1505,7 @@ pub fn lint_units_sparse<S: Split, A: Allocator + Copy + Send + Sync>(
     let mut answers = {
         let mut answers = Scratch::with_capacity(asked.len(), alloc);
         for _ in asked {
-            answers.push(None, alloc);
+            answers.push(None);
         }
         answers
     };
@@ -1551,7 +1551,7 @@ pub fn lint_units_sparse<S: Split, A: Allocator + Copy + Send + Sync>(
     }
     counts.units_linted += u64::try_from(linted).unwrap_or(u64::MAX);
     for answer in answers.iter_mut() {
-        did.push(answer.take().ok_or(Why::Refused { what: "a `Lint` part whose file holds no unit of its name at its place", rule: "blaze-cli lints.rs, lint_units_sparse" }), alloc);
+        did.push(answer.take().ok_or(Why::Refused { what: "a `Lint` part whose file holds no unit of its name at its place", rule: "blaze-cli lints.rs, lint_units_sparse" }));
     }
     Ok(())
 }
@@ -1601,7 +1601,7 @@ fn lint_batch_sparse<A: Allocator + Copy>(
         }
         fix_tmp.clear();
         payload(&findings, list, imports, |bytes| {
-            fix_tmp.extend_from_slice(bytes, alloc);
+            fix_tmp.extend_from_slice(bytes);
         }).map_err(SparseLintError::Payload)?;
         let mut fixes = Vec::with_capacity_in(fix_tmp.len(), out_alloc);
         fixes.extend_from_slice(&fix_tmp);
@@ -2108,7 +2108,7 @@ mod tests {
             let none = RuleSet::only(&[]);
             let count = units.list.len();
             let mut scopes = Scratch::with_capacity(count, alloc);
-            scopes.resize(count, file_scope_in(marks, path, text), alloc);
+            scopes.resize(count, file_scope_in(marks, path, text));
             let variants = marked.runs(Rule::VariantCount).then(|| Variants::gather(text, alloc).unwrap_or_else(|error| panic!("gather: {error:?}")));
             let mut findings = Findings::new_in(alloc);
             let mut scratch = blaze_lint::Scratch::new_in(alloc);
@@ -2128,10 +2128,10 @@ mod tests {
                     h.update(&source.0).update(&whole.0);
                     source = h.finish();
                 }
-                out.push(Part { name: unit_name(file, outline, at, text, item_chain), locate: Locate::Source(source), place: units.list[at].base }, alloc);
+                out.push(Part { name: unit_name(file, outline, at, text, item_chain), locate: Locate::Source(source), place: units.list[at].base });
             }
             let whole = file_part(file, &out).unwrap_or_else(|| panic!("lint file part"));
-            out.push(whole, alloc);
+            out.push(whole);
             out
         }
 

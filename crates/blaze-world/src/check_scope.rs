@@ -69,6 +69,7 @@
 //! own scope (blaze-cli body_types.rs `prepare`, every crate whose root reaches the file), and
 //! its read list names each owner's `CrateScope` by that key, so the side is in what it reads.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, AllocFailure};
 
@@ -79,7 +80,7 @@ use crate::{Scoped, Side, World};
 // during traversal. All the vectors in a walk share its single allocator.
 impl<'a, T> Scoped<'a, T> {
     fn try_with_capacity(count: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        Ok(Self::new(Vec::try_with_capacity(count, alloc)?, alloc))
+        Ok(Self::new(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(count))?, alloc))
     }
 }
 
@@ -301,7 +302,7 @@ fn walk<'n, 'a, G: CrateGraph<'n>>(graph: &G, owner: usize, no_core: bool, alloc
     let mut order: Scoped<'a, usize> = Scoped::try_with_capacity(n, alloc).map_err(memory)?;
     let missing = |krate| ScopeError::NoSuchCrate { krate, crates: n };
     *seen.get_mut(owner).ok_or_else(|| missing(owner))? = Some(Seen::Owner);
-    order.push(owner, alloc);
+    order.push(owner);
     // The target side's sysroot, which the extern prelude adds (unless `#![no_core]`); the
     // macro side's toolchain crates are the owner's own dependencies in the list.
     if !no_core && side == Side::Target {
@@ -309,7 +310,7 @@ fn walk<'n, 'a, G: CrateGraph<'n>>(graph: &G, owner: usize, no_core: bool, alloc
             let mark = seen.get_mut(at).ok_or_else(|| missing(at))?;
             if mark.is_none() {
                 *mark = Some(seen_as(graph, owner, owner, at, side)?);
-                order.push(at, alloc);
+                order.push(at);
             }
         }
     }
@@ -323,7 +324,7 @@ fn walk<'n, 'a, G: CrateGraph<'n>>(graph: &G, owner: usize, no_core: bool, alloc
             let mark = seen.get_mut(dep).ok_or_else(|| missing(dep))?;
             if mark.is_none() {
                 *mark = Some(seen_as(graph, owner, at, dep, side)?);
-                order.push(dep, alloc);
+                order.push(dep);
             }
         }
     }
@@ -332,7 +333,7 @@ fn walk<'n, 'a, G: CrateGraph<'n>>(graph: &G, owner: usize, no_core: bool, alloc
     let mut readers: Scoped<'a, (usize, Seen)> = Scoped::try_with_capacity(order.as_slice().len(), alloc).map_err(memory)?;
     for at in order.as_slice().iter().copied() {
         let how = seen.as_slice().get(at).copied().flatten().ok_or_else(|| missing(at))?;
-        readers.push((at, how), alloc);
+        readers.push((at, how));
     }
     Ok(CheckScope { readers: Readers::Owned(readers), side, no_core })
 }
@@ -373,7 +374,7 @@ impl<'n, 'a> WorkspaceScopes<'n, 'a> {
             let side = match closure.reach_owner(graph, owner, &mut reached, alloc) {
                 Ok(side) => side,
                 Err(error) => {
-                    scopes.push([Err(error), Err(error)], alloc);
+                    scopes.push([Err(error), Err(error)]);
                     continue;
                 }
             };
@@ -382,7 +383,7 @@ impl<'n, 'a> WorkspaceScopes<'n, 'a> {
             if side == Side::Target {
                 for root in sysroot.into_iter().flatten().filter(|&root| root != owner) {
                     let Some(added) = closure.extend(root, &mut reached, alloc) else {
-                        scopes.push([Err(ScopeError::NoSuchCrate { krate: root, crates: count }), without], alloc);
+                        scopes.push([Err(ScopeError::NoSuchCrate { krate: root, crates: count }), without]);
                         continue 'owners;
                     };
                     changed |= added;
@@ -393,7 +394,7 @@ impl<'n, 'a> WorkspaceScopes<'n, 'a> {
             } else {
                 without.clone()
             };
-            scopes.push([with, without], alloc);
+            scopes.push([with, without]);
         }
         Ok(Self {
             readers,
@@ -493,7 +494,7 @@ impl<'a> WordSet<'a> {
             return Some(false);
         }
         if old == 0 {
-            self.touched.push(word, alloc);
+            self.touched.push(word);
         }
         *slot = old | bits;
         Some(true)
@@ -545,7 +546,7 @@ impl<'a> DependencyClosure<'a> {
         let mut edges = Scoped::try_with_capacity(0, alloc)?;
         let mut incoming = Scoped::try_with_capacity(0, alloc)?;
         let mut ends = Scoped::try_with_capacity(boundaries, alloc)?;
-        ends.push(0, alloc);
+        ends.push(0);
         for from in 0..count {
             let terminal = graph.proc_macro(from);
             for to in graph.deps(from) {
@@ -557,17 +558,17 @@ impl<'a> DependencyClosure<'a> {
                     incoming.try_push((to, from), alloc).map_err(|refused| refused.why)?;
                 }
             }
-            ends.push(edges.as_slice().len(), alloc);
+            ends.push(edges.as_slice().len());
         }
         incoming.sort_unstable();
         let mut back_ends = Scoped::try_with_capacity(boundaries, alloc)?;
-        back_ends.push(0, alloc);
+        back_ends.push(0);
         let mut back = 0;
         for to in 0..count {
             while matches!(incoming.as_slice().get(back), Some(edge) if edge.0 == to) {
                 back += 1;
             }
-            back_ends.push(back, alloc);
+            back_ends.push(back);
         }
 
         // Kosaraju's first pass: iterative postorder, without recursion on long dependency chains.
@@ -579,11 +580,11 @@ impl<'a> DependencyClosure<'a> {
             if core::mem::replace(mark, true) {
                 continue;
             }
-            stack.push((root, start), alloc);
+            stack.push((root, start));
             while let Some((at, next)) = stack.last_mut() {
                 let Some(&end) = ends.as_slice().get(*at + 1) else { return Ok(Err(*at)) };
                 if graph.proc_macro(*at) || *next == end {
-                    finish.push(*at, alloc);
+                    finish.push(*at);
                     stack.pop();
                     continue;
                 }
@@ -592,7 +593,7 @@ impl<'a> DependencyClosure<'a> {
                 let Some(mark) = seen.get_mut(dep) else { return Ok(Err(dep)) };
                 if !core::mem::replace(mark, true) {
                     let Some(&start) = ends.as_slice().get(dep) else { return Ok(Err(dep)) };
-                    stack.push((dep, start), alloc);
+                    stack.push((dep, start));
                 }
             }
         }
@@ -602,7 +603,7 @@ impl<'a> DependencyClosure<'a> {
         let mut components = filled(count, usize::MAX, alloc)?;
         let mut members = Scoped::try_with_capacity(count, alloc)?;
         let mut component_ends = Scoped::try_with_capacity(boundaries, alloc)?;
-        component_ends.push(0, alloc);
+        component_ends.push(0);
         for &root in finish.as_slice().iter().rev() {
             let Some(root_component) = components.get_mut(root) else { return Ok(Err(root)) };
             if *root_component != usize::MAX {
@@ -611,7 +612,7 @@ impl<'a> DependencyClosure<'a> {
             let component = component_ends.as_slice().len() - 1;
             let mut next = members.as_slice().len();
             *root_component = component;
-            members.push(root, alloc);
+            members.push(root);
             while let Some(&at) = members.as_slice().get(next) {
                 next += 1;
                 let Some(parents) = segment(incoming.as_slice(), back_ends.as_slice(), at) else { return Ok(Err(at)) };
@@ -619,11 +620,11 @@ impl<'a> DependencyClosure<'a> {
                     let Some(found) = components.get_mut(from) else { return Ok(Err(from)) };
                     if *found == usize::MAX {
                         *found = component;
-                        members.push(from, alloc);
+                        members.push(from);
                     }
                 }
             }
-            component_ends.push(members.as_slice().len(), alloc);
+            component_ends.push(members.as_slice().len());
         }
         let components_count = component_ends.as_slice().len() - 1;
         let mut bits = Scoped::try_with_capacity(0, alloc)?;
@@ -644,7 +645,7 @@ impl<'a> DependencyClosure<'a> {
             }
             for &at in group {
                 #[cfg(test)]
-                order.push(at, alloc);
+                order.push(at);
                 if row.add(at / 64, 1 << (at % 64), alloc).is_none() {
                     return Ok(Err(at));
                 }

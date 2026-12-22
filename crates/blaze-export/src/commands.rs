@@ -464,7 +464,8 @@ impl<'n> Commands<'n> {
 /// one byte short of the need, in every build.
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
+    use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, cap::Vec};
 
     use super::{Command, Commands, CommandsError, HEADER, Header, Section, Segment, segment_size, usize_to_u64};
@@ -592,7 +593,7 @@ use blaze_own::{Alloc, cap::Vec};
             let Ok(name) = core::str::from_utf8(&repeated) else {
                 panic!("expected a UTF-8 install name");
             };
-            let install = blaze_own::cap::String::from_str(name, alloc);
+            let install = blaze_own::cap::String::from(name);
             let with = macho::command_room(Some(core::slice::from_ref(&install)));
             let extra = if cfg!(feature = "native") { segment_size(2) + segment_size(8) } else { 0 };
             assert_eq!(with - none, extra + 24 + 304);

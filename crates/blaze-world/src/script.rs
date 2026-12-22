@@ -9,6 +9,7 @@
 //! checked once ([`OutputsRef::open`]); a unit given two is a refusal, never a choice between
 //! them (rule 21).
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_build_script::outputs::{OutputsRef, RecordError};
@@ -24,7 +25,7 @@ use blaze_unit_graph::UnitId;
 pub fn joined<'w>(input: &CrateInput<'w>, outputs: OutputsRef<'w>, alloc: Bump<'w>) -> CrateInput<'w> {
     let mut cfg = crate::Scoped::new(Vec::new(), alloc.alloc());
     { let alloc = alloc.alloc();
-        cfg.extend_from_slice(input.cfg, alloc);
+        cfg.extend_from_slice(input.cfg);
         cfg.extend_from_iter(outputs.cfgs(), alloc);
     }
     cfg.sort_unstable();
@@ -41,8 +42,8 @@ pub fn joined<'w>(input: &CrateInput<'w>, outputs: OutputsRef<'w>, alloc: Bump<'
 pub fn script_subject(package: &str, version: &str, side: crate::Side, features: &[&str], alloc: Alloc<'_>) -> blaze_id::ContentId {
     let mut bytes = crate::Scoped::new(Vec::new(), alloc);
     let mut put = |part: &[u8]| {
-        bytes.extend_from_slice(&crate::len_bytes(part.len()), alloc);
-        bytes.extend_from_slice(part, alloc);
+        bytes.extend_from_slice(&crate::len_bytes(part.len()));
+        bytes.extend_from_slice(part);
     };
     put(package.as_bytes());
     put(version.as_bytes());
@@ -93,7 +94,7 @@ impl<'w> ScriptRecords<'w> {
         let mut served = crate::Scoped::new(Vec::new(), alloc);
         for (unit, bytes) in records {
             let outputs = OutputsRef::open(bytes).map_err(|why| ScriptRecordsError::NotARecord { unit, why })?;
-            served.push(Served { unit, outputs }, alloc);
+            served.push(Served { unit, outputs });
         }
         served.sort_unstable_by_key(|s| s.unit);
         for (a, b) in served.iter().zip(served.iter().skip(1)) {

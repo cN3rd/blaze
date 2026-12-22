@@ -358,7 +358,7 @@ fn unit_dep_packages<'a>(graph: &blaze_unit_graph::UnitGraph<'_>, unit: &Unit<'_
                 continue;
             }
             seen_units.set(id.index(), true);
-            stack.push(id, alloc);
+            stack.push(id);
         }
         Some(())
     };
@@ -366,7 +366,7 @@ fn unit_dep_packages<'a>(graph: &blaze_unit_graph::UnitGraph<'_>, unit: &Unit<'_
     let mut deps = UnitDependencies { packages: crate::Scoped::new(cap::Vec::new(), alloc) };
     while let Some(uid) = stack.pop() {
         let u = graph.units.get(uid.index())?;
-        deps.packages.push(u.package, alloc);
+        deps.packages.push(u.package);
         enqueue(u, stack)?;
     }
     Some(deps)
@@ -494,7 +494,7 @@ pub fn register_macro_crates_with_probes<'u, A: core::alloc::Allocator + Copy>(
     let scratch = Erased::new(alloc);
     let cap = scratch.handle();
     let slots = { let alloc = cap;
-        cap::Vec::try_from_elem(None::<PathPin>, lock.packages.len(), alloc)
+        Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(None::<PathPin>, lock.packages.len())))
     };
     let slots = slots.map_err(|error| ProcsError::Store {
         at: modules.to_path_buf(),
@@ -571,7 +571,7 @@ fn needs_dep_probes<'a>(graph: &blaze_unit_graph::UnitGraph<'_>, root: &Unit<'_>
             let index = dep.unit.index();
             if !seen.get(index)? && matches!(graph.units.get(index)?.kind, UnitKind::Lib | UnitKind::ProcMacro) {
                 seen.set(index, true);
-                stack.push(index, alloc);
+                stack.push(index);
             }
         }
         Some(false)

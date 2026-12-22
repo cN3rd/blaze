@@ -182,7 +182,7 @@ mod tests {
         for i in 0..COUNT {
             distinct_ids.push(ContentId::of("distinct enum owner", &i.to_le_bytes()).0);
         }
-        let mut scratch = { guard(Vec::with_capacity(id_col_bound(COUNT), alloc), alloc) };
+        let mut scratch = { guard(Vec::with_capacity(id_col_bound(COUNT)), alloc) };
         let scratch_ptr = scratch.0.as_ptr();
         let scratch_cap = scratch.0.capacity();
         let mut col_out: RecordBytes<'_> = RecordBytes::with_capacity_in(id_col_bound(COUNT), alloc);

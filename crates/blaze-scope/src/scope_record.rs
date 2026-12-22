@@ -1476,15 +1476,15 @@ mod bzcs_v12_export_bloom_tests {
             assert_eq!(record.bloom, actual);
             assert_eq!(record.bloom, expected);
         };
-        scope.globs.push(GlobEdge { source: Def::module(key("sub")), vis: Visibility::Restricted(root), expansion: 0 }, alloc);
-        scope.macro_exports.push(TextualDef { name: "made", def: key("made"), expansion: 1, shapes: crate::MacroShapes::FN_LIKE }, alloc);
+        scope.globs.push(GlobEdge { source: Def::module(key("sub")), vis: Visibility::Restricted(root), expansion: 0 });
+        scope.macro_exports.push(TextualDef { name: "made", def: key("made"), expansion: 1, shapes: crate::MacroShapes::FN_LIKE });
         check(scope, name_bloom_bits(Namespace::Macros, "made"));
         scope.globs[0].vis = Visibility::Restricted(key("ancestor"));
         check(scope, u128::MAX);
         scope.globs.clear();
         for why in [blaze_surface::RefusedWhy::BuildScriptOutputs, blaze_surface::RefusedWhy::UnknownEnv, blaze_surface::RefusedWhy::Expansion] {
             scope.errors.clear();
-            scope.errors.push(ScopeError::Refused { call: key("call"), name: "made", why }, alloc);
+            scope.errors.push(ScopeError::Refused { call: key("call"), name: "made", why });
             check(scope, u128::MAX);
         }
     }
@@ -1518,8 +1518,7 @@ mod bzcs_v12_export_bloom_tests {
                         ns,
                         name,
                         binding: Binding { def, vis, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
-                    },
-                    alloc);
+                    });
                     if is_pub {
                         exported.push((ns, name));
                     }
@@ -1528,7 +1527,7 @@ mod bzcs_v12_export_bloom_tests {
             sb_root.bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));
             let has_glob = tape.bool("glob");
             if has_glob {
-                sb_root.globs.push(GlobEdge { source: Def::module(sub), vis: Visibility::Public, expansion: 0 }, alloc);
+                sb_root.globs.push(GlobEdge { source: Def::module(sub), vis: Visibility::Public, expansion: 0 });
             }
             let root_scope = sb_root.write(alloc).map_err(|e| Broke::Oracle(std::format!("write scope: {e:?}")))?;
             let root_scope = encoded(root, sb_root, root_scope);
@@ -1599,8 +1598,7 @@ mod bzcs_v12_export_bloom_tests {
                 expansion: 0,
                 state: BindingState::Determined,
             },
-        },
-        alloc);
+        });
         let scope = sb.0.write(alloc).expect("write scope");
         let mods = [Module { key: root, scope: &scope, chain: None }];
         let parts = Parts {

@@ -523,7 +523,7 @@ fn scan_segz_dir<'a>(
     let mut index = { let alloc = frame.arena().alloc(); SegzIndex::new(alloc) };
     let mut worklist: Scratch<'a, (Option<Path>, u8)> = { let alloc = frame.arena().alloc();
         let mut worklist = Scratch::new(alloc);
-        worklist.push((None, 0), alloc);
+        worklist.push((None, 0));
         worklist
     };
     while let Some((prefix, depth)) = worklist.pop() {
@@ -546,7 +546,7 @@ fn scan_segz_dir<'a>(
             let Ok(Some(meta)) = dir.stat(cx, &rel) else { continue };
             if meta.dir {
                 if depth < SEGZ_SCAN_DEPTH_MOST {
-                    { let alloc = frame.arena().alloc(); worklist.push((Some(rel), depth + 1), alloc); }
+                    { let alloc = frame.arena().alloc(); worklist.push((Some(rel), depth + 1)); }
                 }
                 continue;
             }
@@ -560,7 +560,7 @@ fn scan_segz_dir<'a>(
                 let digest = ContentId(bytes);
                 if got == WIRE_HEADER && check_bzs1_public_header(&hdr, digest) {
                     { let alloc = frame.arena().alloc();
-                        index.push((digest, SegzEntry { path: rel, len: meta.len, kind: SegzKind::PreEncoded }), alloc);
+                        index.push((digest, SegzEntry { path: rel, len: meta.len, kind: SegzKind::PreEncoded }));
                     }
                 }
                 continue;
@@ -581,7 +581,7 @@ fn scan_segz_dir<'a>(
                 if let Ok(desc) = check_segment(buf.as_slice()) {
                     if desc.namespace == Namespace::PUBLIC && desc.digest == digest {
                         { let alloc = frame.arena().alloc();
-                            index.push((digest, SegzEntry { path: rel, len: meta.len, kind: SegzKind::RawBlps }), alloc);
+                            index.push((digest, SegzEntry { path: rel, len: meta.len, kind: SegzKind::RawBlps }));
                         }
                     }
                 }
@@ -645,7 +645,7 @@ fn scan_cargo_cache<'a>(
             }
             let digest = sha256(buf.as_slice());
             let len = u64::try_from(buf.as_slice().len()).unwrap_or(meta.len);
-            { let alloc = frame.arena().alloc(); index.push((digest, CrateEntry { path: rel_path, len }), alloc); }
+            { let alloc = frame.arena().alloc(); index.push((digest, CrateEntry { path: rel_path, len })); }
         }
     }
     index.as_mut_slice().sort_by_key(|(k, _)| *k);
@@ -1589,7 +1589,7 @@ fn serve_loop_with_cache(
                 Ok(())
             });
             match spawned_res {
-                Ok(task) => { let alloc = cx.frame().arena().alloc(); worker_tasks.push(task, alloc); },
+                Ok(task) => { let alloc = cx.frame().arena().alloc(); worker_tasks.push(task); },
                 // Fewer workers serve (none: the accept loop serves inline), counted.
                 Err(_) => {
                     counts.workers_failed.fetch_add(1, Ordering::Relaxed);

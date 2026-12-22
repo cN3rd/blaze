@@ -1050,7 +1050,7 @@ fn the_macro_use_prelude_reads_the_dependencys_exports() {
     let root = w.root(1, Edition::E2021);
     let dep = w.root(2, Edition::E2021);
     let mac = w.rules_with(dep, "mac", true);
-    { let alloc = Alloc::global(); w.cr(dep).macro_exports.push(("mac", mac, crate::MacroShapes::FN_LIKE), alloc); };
+    { let alloc = Alloc::global(); w.cr(dep).macro_exports.push(("mac", mac, crate::MacroShapes::FN_LIKE)); };
     w.dep(root, "e", dep);
     w.cr(root).macro_use.push_all(dep);
     let call = w.call(root, "mac", crate::CallShape::FnLike);
@@ -1361,7 +1361,7 @@ fn a_use_of_crate_alone_binds_the_root() {
 fn a_tool_attribute_is_inert() {
     let mut w = World::new();
     let root = w.root(1, Edition::E2021);
-    { let alloc = Alloc::global(); w.cr(root).tools.push("rustfmt", alloc); };
+    { let alloc = Alloc::global(); w.cr(root).tools.push("rustfmt"); };
     w.call_on(root, "rustfmt::skip", crate::CallShape::Attr, Some(0));
     assert_eq!(written_errors(&w, root, CellPlant::None), "[]", "a tool attribute is no call");
     let bad = written_errors(&w, root, CellPlant::ToolAttrIsACall);
@@ -1539,8 +1539,7 @@ fn u32_depth_does_not_saturate_at_u16_max() {
         role: blaze_surface::CallRole::Call,
         item: None,
         pos: 0,
-    },
-    alloc);
+    });
 
     // At parent depth 65_535, the new fragment's depth is 65_536 -> deep under limit 65_536.
     let deep_frag = c.read_fragment(c.root, &decls.0, Some((parent, 0))).expect("read_fragment at 65536");
@@ -2078,8 +2077,8 @@ fn a_blocks_call_reads_its_modules_named_import_before_the_prelude() {
         let dep = w.root(2, Edition::E2021);
         let format = w.rules_with(dep, "format", true);
         let other = w.rules_with(dep, "other", true);
-        { let alloc = Alloc::global(); w.cr(dep).macro_exports.push(("format", format, crate::MacroShapes::FN_LIKE), alloc); };
-        { let alloc = Alloc::global(); w.cr(dep).macro_exports.push(("other", other, crate::MacroShapes::FN_LIKE), alloc); };
+        { let alloc = Alloc::global(); w.cr(dep).macro_exports.push(("format", format, crate::MacroShapes::FN_LIKE)); };
+        { let alloc = Alloc::global(); w.cr(dep).macro_exports.push(("other", other, crate::MacroShapes::FN_LIKE)); };
         w.dep(root, "e", dep);
         w.cr(root).macro_use.push_all(dep);
         if renamed {
@@ -2192,8 +2191,8 @@ fn a_blocks_call_with_unrelated_glob_reads_its_modules_named_import_before_the_p
         let dep = w.root(2, Edition::E2021);
         let std_assert = w.rules_with(dep, "assert_eq", true);
         let pretty_assert = w.rules_with(dep, "pretty_assert_eq", true);
-        { let alloc = Alloc::global(); w.cr(dep).macro_exports.push(("assert_eq", std_assert, crate::MacroShapes::FN_LIKE), alloc); };
-        { let alloc = Alloc::global(); w.cr(dep).macro_exports.push(("pretty_assert_eq", pretty_assert, crate::MacroShapes::FN_LIKE), alloc); };
+        { let alloc = Alloc::global(); w.cr(dep).macro_exports.push(("assert_eq", std_assert, crate::MacroShapes::FN_LIKE)); };
+        { let alloc = Alloc::global(); w.cr(dep).macro_exports.push(("pretty_assert_eq", pretty_assert, crate::MacroShapes::FN_LIKE)); };
         w.dep(root, "e", dep);
         w.cr(root).macro_use.push_all(dep);
         w.use_as(root, "e::pretty_assert_eq", "assert_eq", V::Priv);
@@ -2218,8 +2217,8 @@ fn a_blocks_call_with_unrelated_glob_reads_its_modules_named_import_before_the_p
         let dep = w.root(2, Edition::E2021);
         let std_assert = w.rules_with(dep, "assert_eq", true);
         let pretty_assert = w.rules_with(dep, "pretty_assert_eq", true);
-        { let alloc = Alloc::global(); w.cr(dep).macro_exports.push(("assert_eq", std_assert, crate::MacroShapes::FN_LIKE), alloc); };
-        { let alloc = Alloc::global(); w.cr(dep).macro_exports.push(("pretty_assert_eq", pretty_assert, crate::MacroShapes::FN_LIKE), alloc); };
+        { let alloc = Alloc::global(); w.cr(dep).macro_exports.push(("assert_eq", std_assert, crate::MacroShapes::FN_LIKE)); };
+        { let alloc = Alloc::global(); w.cr(dep).macro_exports.push(("pretty_assert_eq", pretty_assert, crate::MacroShapes::FN_LIKE)); };
         w.dep(root, "e", dep);
         w.cr(root).macro_use.push_all(dep);
         w.use_as(root, "e::pretty_assert_eq", "assert_eq", V::Priv);
@@ -2241,8 +2240,8 @@ fn a_blocks_call_with_unrelated_glob_reads_its_modules_named_import_before_the_p
         let dep = w.root(2, Edition::E2021);
         let std_assert = w.rules_with(dep, "assert_eq", true);
         let pretty_assert = w.rules_with(dep, "pretty_assert_eq", true);
-        { let alloc = Alloc::global(); w.cr(dep).macro_exports.push(("assert_eq", std_assert, crate::MacroShapes::FN_LIKE), alloc); };
-        { let alloc = Alloc::global(); w.cr(dep).macro_exports.push(("pretty_assert_eq", pretty_assert, crate::MacroShapes::FN_LIKE), alloc); };
+        { let alloc = Alloc::global(); w.cr(dep).macro_exports.push(("assert_eq", std_assert, crate::MacroShapes::FN_LIKE)); };
+        { let alloc = Alloc::global(); w.cr(dep).macro_exports.push(("pretty_assert_eq", pretty_assert, crate::MacroShapes::FN_LIKE)); };
         w.dep(root, "e", dep);
         w.cr(root).macro_use.push_all(dep);
 
@@ -2283,7 +2282,7 @@ fn macro2_at_dep_root_is_excluded_from_macro_use_prelude() {
         V::Pub,
     );
     let std_legacy = w.rules_with(std_like, "legacy_mac", true);
-    { let alloc = Alloc::global(); w.cr(std_like).macro_exports.push(("legacy_mac", std_legacy, crate::MacroShapes::FN_LIKE), alloc); };
+    { let alloc = Alloc::global(); w.cr(std_like).macro_exports.push(("legacy_mac", std_legacy, crate::MacroShapes::FN_LIKE)); };
     let std_prelude = w.module(std_like, "prelude", V::Pub);
     let std_cfg_select = w.item(
         std_prelude,
@@ -2296,8 +2295,8 @@ fn macro2_at_dep_root_is_excluded_from_macro_use_prelude() {
     // other crate: legacy `assert_matches` and `legacy_mac`.
     let other_assert_matches = w.rules_with(other, "assert_matches", true);
     let other_legacy = w.rules_with(other, "legacy_mac", true);
-    { let alloc = Alloc::global(); w.cr(other).macro_exports.push(("assert_matches", other_assert_matches, crate::MacroShapes::FN_LIKE), alloc); };
-    { let alloc = Alloc::global(); w.cr(other).macro_exports.push(("legacy_mac", other_legacy, crate::MacroShapes::FN_LIKE), alloc); };
+    { let alloc = Alloc::global(); w.cr(other).macro_exports.push(("assert_matches", other_assert_matches, crate::MacroShapes::FN_LIKE)); };
+    { let alloc = Alloc::global(); w.cr(other).macro_exports.push(("legacy_mac", other_legacy, crate::MacroShapes::FN_LIKE)); };
 
     w.dep(root, "other", other);
     w.dep(root, "std_like", std_like);
@@ -2462,7 +2461,7 @@ fn macro_expanded_macro_use_extern_crate_wakes_calls_forward_and_backward() {
     let root = w.root(1, Edition::E2021);
     let dep = w.root(2, Edition::E2021);
     let mac = w.rules_with(dep, "doctest", true);
-    { let alloc = Alloc::global(); w.cr(dep).macro_exports.push(("doctest", mac, crate::MacroShapes::FN_LIKE), alloc); };
+    { let alloc = Alloc::global(); w.cr(dep).macro_exports.push(("doctest", mac, crate::MacroShapes::FN_LIKE)); };
     w.dep(root, "doc_comment", dep);
 
     let sub = w.module(root, "sub", V::Pub);
@@ -2545,8 +2544,8 @@ fn macro_expanded_macro_use_outer_shadowing_order_and_allowlist_forward_and_back
         let prelude_dup = w.item(prelude, "dup", Namespace::Macros, crate::DefKind::Macro(crate::MacroShapes::FN_LIKE), V::Pub);
         let dep2_dup = w.rules_with(dep2, "dup", true);
         let dep2_excluded = w.rules_with(dep2, "excluded", true);
-        { let alloc = Alloc::global(); w.cr(dep2).macro_exports.push(("dup", dep2_dup, crate::MacroShapes::FN_LIKE), alloc); };
-        { let alloc = Alloc::global(); w.cr(dep2).macro_exports.push(("excluded", dep2_excluded, crate::MacroShapes::FN_LIKE), alloc); };
+        { let alloc = Alloc::global(); w.cr(dep2).macro_exports.push(("dup", dep2_dup, crate::MacroShapes::FN_LIKE)); };
+        { let alloc = Alloc::global(); w.cr(dep2).macro_exports.push(("excluded", dep2_excluded, crate::MacroShapes::FN_LIKE)); };
         w.dep(root, "dep2", dep2);
         w.cr(root).head.prelude = Some(prelude);
 
@@ -2587,8 +2586,8 @@ fn macro_expanded_macro_use_outer_shadowing_order_and_allowlist_forward_and_back
         let dep2 = w.root(3, Edition::E2021);
         let dep1_dup = w.rules_with(dep1, "dup", true);
         let dep2_dup = w.rules_with(dep2, "dup", true);
-        { let alloc = Alloc::global(); w.cr(dep1).macro_exports.push(("dup", dep1_dup, crate::MacroShapes::FN_LIKE), alloc); };
-        { let alloc = Alloc::global(); w.cr(dep2).macro_exports.push(("dup", dep2_dup, crate::MacroShapes::FN_LIKE), alloc); };
+        { let alloc = Alloc::global(); w.cr(dep1).macro_exports.push(("dup", dep1_dup, crate::MacroShapes::FN_LIKE)); };
+        { let alloc = Alloc::global(); w.cr(dep2).macro_exports.push(("dup", dep2_dup, crate::MacroShapes::FN_LIKE)); };
         w.dep(root, "dep1", dep1);
         w.dep(root, "dep2", dep2);
         // Root-text `#[macro_use] extern crate dep2;` is preloaded in `CrateRoot` AND present in root decls after `emit_dep1!`.
@@ -2627,8 +2626,8 @@ fn macro_expanded_macro_use_outer_shadowing_order_and_allowlist_forward_and_back
         let dep2 = w.root(3, Edition::E2021);
         let dep1_dup = w.rules_with(dep1, "dup", true);
         let dep2_dup = w.rules_with(dep2, "dup", true);
-        { let alloc = Alloc::global(); w.cr(dep1).macro_exports.push(("dup", dep1_dup, crate::MacroShapes::FN_LIKE), alloc); };
-        { let alloc = Alloc::global(); w.cr(dep2).macro_exports.push(("dup", dep2_dup, crate::MacroShapes::FN_LIKE), alloc); };
+        { let alloc = Alloc::global(); w.cr(dep1).macro_exports.push(("dup", dep1_dup, crate::MacroShapes::FN_LIKE)); };
+        { let alloc = Alloc::global(); w.cr(dep2).macro_exports.push(("dup", dep2_dup, crate::MacroShapes::FN_LIKE)); };
         w.dep(root, "dep1", dep1);
         w.dep(root, "dep2", dep2);
 
@@ -2673,7 +2672,7 @@ fn macro_expanded_macro_use_outer_shadowing_order_and_allowlist_forward_and_back
         let prelude_emit = w.item(prelude, "emit", Namespace::Macros, crate::DefKind::Macro(crate::MacroShapes::FN_LIKE), V::Pub);
         let prelude_dup = w.item(prelude, "dup", Namespace::Macros, crate::DefKind::Macro(crate::MacroShapes::FN_LIKE), V::Pub);
         let dep2_dup = w.rules_with(dep2, "dup", true);
-        { let alloc = Alloc::global(); w.cr(dep2).macro_exports.push(("dup", dep2_dup, crate::MacroShapes::FN_LIKE), alloc); };
+        { let alloc = Alloc::global(); w.cr(dep2).macro_exports.push(("dup", dep2_dup, crate::MacroShapes::FN_LIKE)); };
         w.dep(root, "dep2", dep2);
         w.cr(root).head.prelude = Some(prelude);
 
@@ -2708,7 +2707,7 @@ fn macro_expanded_macro_use_outer_shadowing_order_and_allowlist_forward_and_back
         let _prelude_emit = w.item(prelude, "emit", Namespace::Macros, crate::DefKind::Macro(crate::MacroShapes::FN_LIKE), V::Pub);
         let _prelude_dup = w.item(prelude, "dup", Namespace::Macros, crate::DefKind::Macro(crate::MacroShapes::FN_LIKE), V::Pub);
         let dep2_dup = w.rules_with(dep2, "dup", true);
-        { let alloc = Alloc::global(); w.cr(dep2).macro_exports.push(("dup", dep2_dup, crate::MacroShapes::FN_LIKE), alloc); };
+        { let alloc = Alloc::global(); w.cr(dep2).macro_exports.push(("dup", dep2_dup, crate::MacroShapes::FN_LIKE)); };
         w.dep(root, "dep2", dep2);
         w.cr(root).head.prelude = Some(prelude);
 

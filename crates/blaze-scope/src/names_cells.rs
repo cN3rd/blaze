@@ -3025,7 +3025,8 @@ fn diff_modules<'b>(
 
 #[cfg(test)]
 mod interface_tests {
-    use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, diff_module_scope, mod_export_bloom, name_bloom_bits};
+    use blaze_own::cap::VecCompat;
+use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, diff_module_scope, mod_export_bloom, name_bloom_bits};
     use crate::guarded::guard;
     use crate::names_record::NamesRecordError;
     use crate::resolve::aligned;
@@ -3056,7 +3057,7 @@ mod interface_tests {
             binding: Binding { def, vis, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
         }),
         alloc);
-        sb.globs.extend_from_slice(globs, alloc);
+        sb.globs.extend_from_slice(globs);
         sb.bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));
         sb.globs.sort_unstable();
         sb.write(alloc).map_err(NamesRecordError::Write)
@@ -3172,8 +3173,7 @@ mod interface_tests {
             site: blaze_surface::UseSite { expansion: None, index: 0 },
             def,
             vis: parent,
-        },
-        alloc);
+        });
         let bytes = anon.0.write(alloc).map_err(NamesRecordError::Write)?;
         let c = read_scope(module, &bytes, bump)?;
         assert_eq!(diff_module_exports(module, None, None, Some(&a), Some(&c)), (true, 0));
@@ -3223,14 +3223,12 @@ mod interface_tests {
             ns: Namespace::Values,
             name: "alpha",
             binding: Binding { def: fn_a, vis: Visibility::Public, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
-        },
-        alloc);
+        });
         sb_refused.0.errors.push(blaze_surface::ScopeError::Refused {
             call: key("mac_call"),
             name: "my_mac",
             why: RefusedWhy::Expansion,
-        },
-        alloc);
+        });
         let s_refused = sb_refused.0.write(alloc).map_err(NamesRecordError::Write)?;
 
         let v_base = read_scope(m, &s_base, bump)?;

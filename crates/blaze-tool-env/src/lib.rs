@@ -11,6 +11,7 @@
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use blaze_env::{
     AppliedEnvState, ArtifactVerifyInput, CandidateArtifact,
     CapProfile, DefaultChange, DotfileChange, EnvCacheKey, EnvDeltaOpts,
@@ -69,7 +70,7 @@ impl Put for EnvText<'_> {
         // Put cannot return errors. Keep the first failure until the caller reads the text.
         if self.status.is_ok() {
             { let alloc = self.buffer.1;
-                self.status = self.buffer.0.try_push_str(text, alloc);
+                self.status = Ok::<_, blaze_own::AllocFailure>(self.buffer.0.push_str(text));
             }
         }
     }

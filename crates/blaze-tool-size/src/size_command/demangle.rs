@@ -38,7 +38,7 @@ fn decode(name: &str, out: &mut String, alloc: Alloc<'_>) {
         }
     }
     out.truncate(0);
-    out.push_str(name, alloc);
+    out.push_str(name);
 }
 
 fn decimal(input: &mut &str) -> Option<usize> {
@@ -76,7 +76,7 @@ fn legacy(mut input: &str, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
             break;
         }
         if !out.is_empty() {
-            out.push_str("::", alloc);
+            out.push_str("::");
         }
         rust |= legacy_part(part, out, alloc)?;
     }
@@ -90,7 +90,7 @@ fn legacy_part(part: &str, out: &mut String, alloc: Alloc<'_>) -> Option<bool> {
     let mut escaped = false;
     while let Some(first) = rest.chars().next() {
         if let Some(tail) = rest.strip_prefix("..") {
-            out.push_str("::", alloc);
+            out.push_str("::");
             rest = tail;
             escaped = true;
         } else if let Some(escape) = rest.strip_prefix('$') {
@@ -117,14 +117,14 @@ fn legacy_part(part: &str, out: &mut String, alloc: Alloc<'_>) -> Option<bool> {
                     c
                 }
             };
-            out.push(value, alloc);
+            out.push(value);
             rest = tail;
             escaped = true;
         } else {
             if !(first.is_ascii_alphanumeric() || matches!(first, '_' | '.')) {
                 return None;
             }
-            out.push(first, alloc);
+            out.push(first);
             rest = rest.get(first.len_utf8()..)?;
         }
     }
@@ -166,21 +166,21 @@ fn v0_path(full: &str, input: &mut &str, out: &mut String, depth: usize, alloc: 
             v0_path(full, input, out, depth - 1, alloc)?;
             let index = disambiguator(input)?;
             let (name, unicode) = identifier(input)?;
-            out.push_str("::", alloc);
+            out.push_str("::");
             if namespace.is_ascii_lowercase() {
                 if name.is_empty() {
                     return None;
                 }
                 return push_identifier(out, name, unicode, alloc);
             }
-            out.push('{', alloc);
+            out.push('{');
             match namespace {
-                b'C' => out.push_str("closure", alloc),
-                b'S' => out.push_str("shim", alloc),
-                _ => out.push(char::from(namespace), alloc),
+                b'C' => out.push_str("closure"),
+                b'S' => out.push_str("shim"),
+                _ => out.push(char::from(namespace)),
             }
             if !name.is_empty() {
-                out.push(':', alloc);
+                out.push(':');
                 push_identifier(out, name, unicode, alloc)?;
             }
             format_into(out, format_args!("#{index}}}"), alloc);
@@ -239,7 +239,7 @@ fn push_identifier(out: &mut String, name: &str, unicode: bool, alloc: Alloc<'_>
     if unicode {
         punycode(name, out, alloc)?;
     } else {
-        out.push_str(name, alloc);
+        out.push_str(name);
     }
     Some(())
 }
@@ -295,7 +295,7 @@ fn punycode(name: &str, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
         index += 1;
     }
     for &c in chars.get(..len)? {
-        out.push(c, alloc);
+        out.push(c);
     }
     Some(())
 }

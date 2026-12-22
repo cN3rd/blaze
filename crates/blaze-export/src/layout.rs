@@ -6935,7 +6935,7 @@ use blaze_code::record::{Space, Symbol, Target, Word};
     fn naive_dfs_pages(members: &[Member<'_>], entry: Symbol, hot_syms: &[Symbol], text_at: u64, alloc: Alloc<'_>) -> TestResult<usize> {
         let n = members.len();
         let find = |s: Symbol| members.iter().position(|m| m.symbol == s);
-        let mut visited = LinearGuard::new(super::CapVec::from_elem(false, n, alloc), move |v| v.drop_with(alloc));
+        let mut visited = LinearGuard::new(super::CapVec::from_iter(core::iter::repeat_n(false, n)), move |v| v.drop_with(alloc));
         let mut order = LinearGuard::new(super::CapVec::with_capacity(n), move |v| v.drop_with(alloc));
         let mut stack = LinearGuard::new(super::CapVec::new(), move |v| v.drop_with(alloc));
         let entry_idx = find(entry).ok_or("missing entry")?;

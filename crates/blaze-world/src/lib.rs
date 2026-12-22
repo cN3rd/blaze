@@ -35,6 +35,7 @@
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 
+use blaze_own::cap::VecCompat;
 #[cfg(any(test, feature = "std"))]
 extern crate std;
 
@@ -834,7 +835,7 @@ fn correct_pack<'w>(
             version: &unit.version,
             why: "source correction predicate count overflow",
         })?;
-        corrected.push((tree, bump.alloc_str(&path_of(file)), bump.alloc_str(fixed.text.as_str())), alloc);
+        corrected.push((tree, bump.alloc_str(&path_of(file)), bump.alloc_str(fixed.text.as_str())));
     }
     used.push(Corrected {
         package: &unit.name,

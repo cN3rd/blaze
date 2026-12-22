@@ -2010,7 +2010,7 @@ fn make_synthetic_export_records(
         records.push((syms[i], encoded(&sealed, alloc).into_vec()));
         name.clear();
         write!(&mut name, "bench::m{}::fn_{i}", i % 32)?;
-        names.push((syms[i], CapString::from_str(name.as_str(), alloc)));
+        names.push((syms[i], CapString::from(name.as_str())));
     }
     Ok((records, names))
 }
@@ -2283,7 +2283,7 @@ fn par_prefix_sum_matches_sequential_exact() -> TestResult {
         }
         for workers in [1usize, 4, 8] {
             let runner = ThreadExportRunner::new_forced(workers);
-            let mut got = guard(blaze_own::cap::Vec::from_elem(0u64, len, alloc));
+            let mut got = guard(blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0u64, len)));
             let total = crate::par::parallel_prefix_sum_u64(values.as_slice(), got.as_mut_slice(), &runner, alloc)?;
             assert_eq!(total, acc, "prefix sum total mismatch at len={len}, workers={workers}");
             assert_eq!(got.as_slice(), expected.as_slice(), "prefix sum offsets mismatch at len={len}, workers={workers}");
@@ -2357,7 +2357,7 @@ fn make_synthetic_x86_64_records(
         records.push((syms[i], encoded(&sealed, alloc).into_vec()));
         scratch.clear();
         write!(&mut scratch, "x64::m{}::fn_{i}", i % 32)?;
-        names.push((syms[i], CapString::from_str(scratch.as_str(), alloc)));
+        names.push((syms[i], CapString::from(scratch.as_str())));
     }
     Ok((records, names))
 }
@@ -2367,7 +2367,7 @@ fn assert_padded_sink_determinism(program: &RecordsProgramIn<'_>, platform: Plat
     let mut baseline = None;
     for (workers, shuffled) in [(1, false), (4, false), (8, false), (1, true), (4, true), (8, true)] {
         let mut functions = {
-            LinearGuard::new(CapVec::from_slice(program.functions, alloc), move |v| v.drop_with(alloc))
+            LinearGuard::new(<[_]>::to_vec(program.functions), move |v| v.drop_with(alloc))
         };
         if shuffled {
             functions.reverse();
@@ -2458,7 +2458,7 @@ fn mold_parallel_linker_bit_identical_macho_arm64_elf_arm64_and_elf_x86_64() -> 
         let (mut records, owned_names) = make_synthetic_export_records(1_200, 128, alloc)?;
         // Make every 10th function (for i >= 20) an exact ICF duplicate of `i - 10` (same code & callee).
         for i in (20..1_200).step_by(10) {
-            let dup = CapVec::from_slice(records[i - 10].1.as_slice(), alloc);
+            let dup = <[_]>::to_vec(records[i - 10].1.as_slice());
             replace_linear(&mut records[i].1, dup).free(alloc);
         }
         let mut funcs = guard(CapVec::with_capacity(records.len()));
@@ -3667,7 +3667,7 @@ fn export_par_macho_delta_patches_in_place_resigns_touched_pages_and_refuses_ove
         let mut edited_recs = LinearGuard::new(CapVec::with_capacity(base_recs.len()), |rows| rows.drop_with_alloc_elems(alloc));
         for (i, b) in base_recs.iter().enumerate() {
             let bytes = if i == target_idx { edited_rec.as_slice() } else { b.as_slice() };
-            edited_recs.push(CapVec::from_slice(bytes, alloc), alloc);
+            edited_recs.push(<[_]>::to_vec(bytes));
         }
         let edited_fns = guard(build_funcs(syms.as_slice(), edited_recs.as_slice(), alloc));
         let edited_prog = RecordsProgramIn { functions: edited_fns.as_slice(), ..base_prog };
@@ -4665,15 +4665,15 @@ fn cdsort_beats_single_edge_c3_and_enforces_chain_len_bound() -> TestResult {
         // `page_cap`, then orders surviving chains by descending `weight / bytes`.
         let naive_single_edge_c3 = |sizes: &[u64], edges: &[(usize, usize, u32)], text_at: u64, page_cap: u64| -> CapVec<(usize, u64, u64)> {
             let n = sizes.len();
-            let mut in_calls = CapVec::from_elem(0u64, n, alloc);
+            let mut in_calls = CapVec::from_iter(core::iter::repeat_n(0u64, n));
             for &(_, v, mult) in edges {
                 in_calls[v] += u64::from(mult);
             }
             let node_weight = collect_vec(in_calls.iter().map(|&c| 1 + c * 4), alloc);
 
             // Iterative DFS preorder from entry node 0 in call-site order.
-            let mut dfs_pre = CapVec::from_elem(u32::MAX, n, alloc);
-            let mut stack = CapVec::from_slice(&[0usize], alloc);
+            let mut dfs_pre = CapVec::from_iter(core::iter::repeat_n(u32::MAX, n));
+            let mut stack = <[_]>::to_vec(&[0usize]);
             let mut next_pre = 0u32;
             while let Some(u) = stack.pop() {
                 if dfs_pre[u] != u32::MAX {
@@ -4683,7 +4683,7 @@ fn cdsort_beats_single_edge_c3_and_enforces_chain_len_bound() -> TestResult {
                 next_pre += 1;
                 for &(_, v, _) in edges.iter().rev().filter(|&&(src, _, _)| src == u) {
                     if dfs_pre[v] == u32::MAX {
-                        stack.push(v, alloc);
+                        stack.push(v);
                     }
                 }
             }
@@ -4705,14 +4705,14 @@ fn cdsort_beats_single_edge_c3_and_enforces_chain_len_bound() -> TestResult {
 
             let mut chains = CapVec::with_capacity(n);
             for i in 0..n {
-                chains.push(CapVec::from_slice(&[i], alloc), alloc);
+                chains.push(<[_]>::to_vec(&[i]));
             }
-            let mut chain_bytes = CapVec::from_slice(sizes, alloc);
+            let mut chain_bytes = <[_]>::to_vec(sizes);
             let mut chain_weight = node_weight;
             let mut chain_rank = dfs_pre;
-            let mut alive = CapVec::from_elem(true, n, alloc);
+            let mut alive = CapVec::from_iter(core::iter::repeat_n(true, n));
             let mut chain_of = collect_vec(0..n, alloc);
-            let mut off_in_chain = CapVec::from_elem(0u64, n, alloc);
+            let mut off_in_chain = CapVec::from_iter(core::iter::repeat_n(0u64, n));
 
             for &(_, _, _, u, v) in ranked_edges.iter() {
                 let ca = chain_of[u];
@@ -4730,7 +4730,7 @@ fn cdsort_beats_single_edge_c3_and_enforces_chain_len_bound() -> TestResult {
                     chain_of[node] = dst;
                     off_in_chain[node] += base;
                 }
-                chains[dst].extend_from_slice(&moved, alloc);
+                chains[dst].extend_from_slice(&moved);
                 moved.free(alloc);
                 let src_bytes = chain_bytes[src];
                 let src_weight = chain_weight[src];

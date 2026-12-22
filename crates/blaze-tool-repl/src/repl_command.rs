@@ -18,6 +18,8 @@
 //!     directly (zero ANSI, zero verbose repeated-key JSON).
 //!   - Interactive TTY `blaze repl` renders a clean aligned human table over the exact same rows.
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::time::Duration;
 
 use blaze_api::{BuildSpec, CheckSpec, DiagnosticSeverity, TestSpec};
@@ -128,7 +130,7 @@ pub fn load_workspace_catalog(
         root_has_bin,
         alloc,
     ) {
-        records.push(rec, alloc);
+        records.push(rec);
     }
 
     for dir_name in member_dirs.as_slice() {
@@ -150,7 +152,7 @@ pub fn load_workspace_catalog(
                 has_bin,
                 alloc,
             ) {
-                records.push(rec, alloc);
+                records.push(rec);
             }
         }
     }
@@ -160,7 +162,7 @@ pub fn load_workspace_catalog(
     let mut duplicates = CompactVec::new();
     for (i, record) in records.iter().enumerate() {
         if !seen.insert(record.name.as_str(), alloc) {
-            duplicates.push(i, alloc);
+            duplicates.push(i);
         }
     }
     seen.free(alloc);
@@ -208,21 +210,18 @@ impl PipelineHost for CliPipelineHost<'_> {
         alloc: Alloc<'_>,
     ) -> Result<CompactVec<CompactString>, CompactString> {
         if self.cx.is_simulated() {
-            return Err(CompactString::from_str("`.changed()` requires a real git checkout", alloc));
+            return Err(CompactString::from("`.changed()` requires a real git checkout"));
         }
         if git_ref.is_some_and(|name| {
             name.is_empty() || name.starts_with('-') || name.len() > 4096 || name.contains('\0')
         }) {
-            return Err(CompactString::from_str(
-                "invalid git ref for `.changed(ref)` (expected 1–4096 bytes, no NUL or leading dash)",
-                alloc,
-            ));
+            return Err(CompactString::from("invalid git ref for `.changed(ref)` (expected 1–4096 bytes, no NUL or leading dash)"));
         }
         let ws_dir = guard(resolve_workspace_root(self.cx, self.env, alloc).map_err(|err| pipeline_error(err, alloc))?, alloc);
         let path = blaze_tool_rt::cli_util::env_var(self.env, "PATH")
             .map_err(|err| pipeline_error(err, alloc))?
             .filter(|path| !path.is_empty())
-            .ok_or_else(|| CompactString::from_str("PATH is required to locate git", alloc))?;
+            .ok_or_else(|| CompactString::from("PATH is required to locate git"))?;
         let status_out = run_git_bounded(
             self.cx,
             ws_dir.0.as_str(),
@@ -318,10 +317,10 @@ impl PipelineHost for CliPipelineHost<'_> {
         alloc: Alloc<'_>,
     ) -> Result<CompactVec<AbPairObs>, CompactString> {
         if self.cx.is_simulated() {
-            return Err(CompactString::from_str("`runs.ab(...)` requires a real host to execute interleaved revisions", alloc));
+            return Err(CompactString::from("`runs.ab(...)` requires a real host to execute interleaved revisions"));
         }
         if req.rev_a.as_str().starts_with('-') || req.rev_b.as_str().starts_with('-') {
-            return Err(CompactString::from_str("`runs.ab(...)` revision names must not start with `-`", alloc));
+            return Err(CompactString::from("`runs.ab(...)` revision names must not start with `-`"));
         }
         let ws_dir = guard(resolve_workspace_root(self.cx, self.env, alloc).map_err(|err| pipeline_error(err, alloc))?, alloc);
         let schedule = interleaved_schedule_in(req.pairs, req.seed, alloc);
@@ -376,7 +375,7 @@ impl PipelineHost for CliPipelineHost<'_> {
             } else {
                 (second_ms, first_ms)
             };
-            obs.push(AbPairObs { pair_index, order_ab, a_wall_ms, b_wall_ms }, alloc);
+            obs.push(AbPairObs { pair_index, order_ab, a_wall_ms, b_wall_ms });
         }
 
         schedule.free(alloc);
@@ -394,8 +393,8 @@ impl CliPipelineHost<'_> {
         let mut final_argv: Scratch<'_, &str> = Scratch::new(alloc);
         let insert_at = argv_owned.iter().position(|w| w.as_ref() == "--").unwrap_or(argv_owned.len());
         final_argv.extend_from_iter(argv_owned.iter().take(insert_at).map(|w| w.as_ref()), alloc);
-        final_argv.push("--color", alloc);
-        final_argv.push("never", alloc);
+        final_argv.push("--color");
+        final_argv.push("never");
         final_argv.extend_from_iter(argv_owned.iter().skip(insert_at).map(|w| w.as_ref()), alloc);
 
         let started = self.phases.now();
@@ -412,7 +411,7 @@ impl CliPipelineHost<'_> {
                 ActionExecution {
                     ok,
                     exit_code: out.exit_code,
-                    summary: CompactString::from_str(summary_src, alloc),
+                    summary: CompactString::from(summary_src),
                     wall_ms,
                 }
             }
@@ -428,16 +427,16 @@ fn changed_paths(status: &str, diff: &str, alloc: Alloc<'_>) -> Result<CompactVe
     for (mut text, has_status) in [(status, true), (diff, false)] {
         while !text.is_empty() {
             let (record, rest) = text.split_once('\0')
-                .ok_or_else(|| CompactString::from_str("unterminated git path record", alloc))?;
+                .ok_or_else(|| CompactString::from("unterminated git path record"))?;
             let path = if has_status {
                 record.get(2..).and_then(|s| s.strip_prefix(' '))
             } else {
                 Some(record)
-            }.filter(|s| !s.is_empty()).ok_or_else(|| CompactString::from_str("invalid git path record", alloc))?;
+            }.filter(|s| !s.is_empty()).ok_or_else(|| CompactString::from("invalid git path record"))?;
             if paths.len() >= MAX_GIT_PATHS {
-                return Err(CompactString::from_str("git path record limit exceeded", alloc));
+                return Err(CompactString::from("git path record limit exceeded"));
             }
-            paths.push(path, alloc);
+            paths.push(path);
             text = rest;
         }
     }
@@ -445,7 +444,7 @@ fn changed_paths(status: &str, diff: &str, alloc: Alloc<'_>) -> Result<CompactVe
     paths.dedup();
     let mut out = CompactVec::new();
     for &path in paths.iter() {
-        out.push(CompactString::from_str(path, alloc), alloc);
+        out.push(CompactString::from(path));
     }
     Ok(out)
 }
@@ -465,7 +464,7 @@ fn changed_paths_preserve_git_framing() {
         }
         let mut repeated = guard(String::new(), alloc);
         for _ in 0..=MAX_GIT_PATHS {
-            repeated.0.push_str("x\0", alloc);
+            repeated.0.push_str("x\0");
         }
         for (status, diff) in [(" M truncated", ""), ("", repeated.as_str())] {
             match changed_paths(status, diff, alloc) {
@@ -504,11 +503,11 @@ fn run_ab_single_command(
     let spawner = host.spawner().map_err(|err| pipeline_error(err, alloc))?;
     let args = ["-c", cmd];
     let mut env_pairs = Scratch::with_capacity(5, alloc);
-    env_pairs.push(("BLAZE_AB_REV", rev), alloc);
-    env_pairs.push(("BLAZE_AB_SIDE", side), alloc);
+    env_pairs.push(("BLAZE_AB_REV", rev));
+    env_pairs.push(("BLAZE_AB_SIDE", side));
     for key in ["PATH", "HOME", "BLAZE_HOME"] {
         if let Some(val) = blaze_tool_rt::cli_util::env_var(host_env, key).map_err(|err| pipeline_error(err, alloc))? {
-            env_pairs.push((key, val), alloc);
+            env_pairs.push((key, val));
         }
     }
     let spec = bstd::procs::RunSpec {
@@ -532,33 +531,33 @@ fn run_ab_single_command(
         Ok(bstd::procs::Waited::Ended(exit)) => exit,
         Ok(bstd::procs::Waited::Running(still)) => {
             still.kill().map_err(|err| pipeline_error(err, alloc))?;
-            return Err(CompactString::from_str("`runs.ab(...)` single run timed out after 120s", alloc));
+            return Err(CompactString::from("`runs.ab(...)` single run timed out after 120s"));
         }
         Err(err) => return Err(pipeline_error(err, alloc)),
     };
     let elapsed_ms = Duration::from_nanos(phases.since(started)).as_secs_f64() * 1_000.0;
     if exit != bstd::procs::Exit::Exited(0) {
-        let mut msg = CompactString::from_str("`runs.ab(...)` command exited non-zero for rev `", alloc);
-        msg.push_str(rev, alloc);
-        msg.push('`', alloc);
+        let mut msg = CompactString::from("`runs.ab(...)` command exited non-zero for rev `");
+        msg.push_str(rev);
+        msg.push('`');
         return Err(msg);
     }
     Ok(elapsed_ms)
 }
 
 fn pipeline_error(err: impl core::fmt::Display, alloc: Alloc<'_>) -> CompactString {
-    CompactString::from_str(crate::format_usage_text(&err).as_str(), alloc)
+    CompactString::from(crate::format_usage_text(&err).as_str())
 }
 
 fn resolve_workspace_root(cx: &Cx, env: Option<&Env>, alloc: Alloc<'_>) -> Result<String, CliError> {
     if cx.is_simulated() {
         let pwd = blaze_tool_rt::cli_util::env_var(env, "PWD")
             .map_err(|err| CliError::UsageText(crate::format_usage_text(&err)))?;
-        return Ok(String::from_str(pwd.filter(|s| !s.is_empty()).unwrap_or("."), alloc));
+        return Ok(String::from(pwd.filter(|s| !s.is_empty()).unwrap_or(".")));
     }
     let cwd = std::env::current_dir().map_err(|err| CliError::UsageText(crate::format_usage_text(&err)))?;
     let root = cwd.to_str().ok_or(CliError::Usage("workspace path is not UTF-8"))?;
-    Ok(String::from_str(root, alloc))
+    Ok(String::from(root))
 }
 
 fn run_git_bounded(
@@ -591,22 +590,22 @@ fn run_git_bounded(
     // Drain both pipes in bounded turns so a full stderr cannot stall stdout.
     // A linked Run kills and reaps its process group if dropped on a read error.
     let (Some(stdout), Some(stderr)) = (pipes.stdout, pipes.stderr) else {
-        return Err(CompactString::from_str("missing git output pipe", alloc));
+        return Err(CompactString::from("missing git output pipe"));
     };
     let mut streams = [(Some(stdout), &mut stdout_buf), (Some(stderr), &mut stderr_buf)];
     while streams.iter().any(|(pipe, _)| pipe.is_some()) {
         for (pipe, buf) in &mut streams {
             let Some(open) = pipe.as_ref() else { continue };
             if clock.now().deadline() >= deadline {
-                return Err(CompactString::from_str("`git` timed out after 5s reading output", alloc));
+                return Err(CompactString::from("`git` timed out after 5s reading output"));
             }
             let slice = clock.after(Duration::from_millis(2)).min(deadline);
             match open.read(&mut chunk, slice).map_err(|err| pipeline_error(err, alloc))? {
                 bstd::procs::Read::Bytes(n) => {
                     if buf.len().saturating_add(n) > MAX_GIT_OUTPUT_BYTES {
-                        return Err(CompactString::from_str("`git` output exceeded 4 MiB limit", alloc));
+                        return Err(CompactString::from("`git` output exceeded 4 MiB limit"));
                     }
-                    let bytes = chunk.get(..n).ok_or_else(|| CompactString::from_str("invalid git pipe read length", alloc))?;
+                    let bytes = chunk.get(..n).ok_or_else(|| CompactString::from("invalid git pipe read length"))?;
                     buf.try_extend(bytes).map_err(|err| pipeline_error(err, alloc))?;
                 }
                 bstd::procs::Read::Closed => *pipe = None,
@@ -619,7 +618,7 @@ fn run_git_bounded(
         Ok(bstd::procs::Waited::Ended(exit)) => exit,
         Ok(bstd::procs::Waited::Running(still)) => {
             still.kill().map_err(|err| pipeline_error(err, alloc))?;
-            return Err(CompactString::from_str("`git` timed out after 5s", alloc));
+            return Err(CompactString::from("`git` timed out after 5s"));
         }
         Err(err) => return Err(pipeline_error(err, alloc)),
     };
@@ -627,16 +626,16 @@ fn run_git_bounded(
         let detail = core::str::from_utf8(stderr_buf.as_slice())
             .map_err(|err| pipeline_error(format_args!("`git` failed with invalid UTF-8 on stderr: {err}"), alloc))?
             .trim();
-        let mut msg = CompactString::from_str("`git` failed", alloc);
+        let mut msg = CompactString::from("`git` failed");
         if !detail.is_empty() {
-            msg.push_str(": ", alloc);
-            msg.push_str(detail, alloc);
+            msg.push_str(": ");
+            msg.push_str(detail);
         }
         return Err(msg);
     }
     let out_str = core::str::from_utf8(stdout_buf.as_slice())
         .map_err(|err| pipeline_error(format_args!("`git` stdout was not valid UTF-8: {err}"), alloc))?;
-    Ok(CompactString::from_str(out_str, alloc))
+    Ok(CompactString::from(out_str))
 }
 
 fn run_git_diff_names(
@@ -662,7 +661,7 @@ fn run_git_diff_names(
     let resolved_oid = oid_out.as_str().trim();
     if !matches!(resolved_oid.len(), 40 | 64) || !resolved_oid.bytes().all(|b| b.is_ascii_hexdigit()) {
         oid_out.free(alloc);
-        return Err(CompactString::from_str("invalid resolved git commit OID", alloc));
+        return Err(CompactString::from("invalid resolved git commit OID"));
     }
     let diff_res = run_git_bounded(
         cx,
@@ -722,16 +721,15 @@ pub fn eval_pipeline_in_process(
         }
         Err(err) => {
             let blaze_repl::PipelineError { message } = err;
-            let mut diags = CompactVec::with_capacity(1, alloc);
+            let mut diags = CompactVec::with_capacity(1);
             diags.push(EvalDiagnostic {
                 severity: DiagnosticSeverity::Error,
-                code: Some(CompactString::from_str("pipeline", alloc)),
+                code: Some(CompactString::from("pipeline")),
                 message,
                 file: None,
                 line: None,
                 column: None,
-            },
-            alloc);
+            });
             EvalResponse {
                 ok: false,
                 turn,
@@ -754,7 +752,7 @@ fn session_home<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Option<crate::guarded::Guarded<'a, String>>, CliError> {
     if let Some(path) = crate::host::blaze_home(env)? {
-        return Ok(Some({ guard(String::from_str(path.trim_end_matches('/'), alloc), alloc) }));
+        return Ok(Some({ guard(String::from(path.trim_end_matches('/')), alloc) }));
     }
     Ok(crate::user_home(env)?.map(|home| {
         crate::guarded::format_scratch(alloc, format_args!("{}/{}", home.trim_end_matches('/'), crate::store::HOME_FOLDER))
@@ -1018,7 +1016,7 @@ fn try_spawn_session_worker(
     let mut vars = Scratch::with_capacity(3, alloc);
     for key in ["HOME", "BLAZE_HOME", "PATH"] {
         match blaze_tool_rt::cli_util::env_var(env, key) {
-            Ok(Some(value)) => vars.push((key, value), alloc),
+            Ok(Some(value)) => vars.push((key, value)),
             Ok(None) => {}
             Err(err) => {
                 bstd::error::ignored(err, Ignore::SpawnWorkerEnv);
@@ -1345,7 +1343,7 @@ fn eval_in_named_session(
         // 1. Fast warm path: try connecting to an already-running private 0600 Unix socket daemon.
         let req = LinearGuard::new(
             SessionRequest::Eval {
-                code: CompactString::from_str(code, alloc),
+                code: CompactString::from(code),
                 reset,
                 edition,
                 format,
@@ -1596,7 +1594,7 @@ fn serve_session_worker(
                                     resp.drop_with(raw_alloc);
                                     let msg = crate::guarded::format_scratch(raw_alloc, format_args!("failed saving session snapshot: {err}"));
                                     bstd::error::ignored(err, Ignore::SaidInSessionReply);
-                                    SessionReply::Error(CompactString::from_str(msg.as_str(), alloc))
+                                    SessionReply::Error(CompactString::from(msg.as_str()))
                                 } else {
                                     SessionReply::Eval(resp)
                                 }
@@ -1611,7 +1609,7 @@ fn serve_session_worker(
                                     shutdown = Some(Status::FAILED);
                                     let msg = crate::guarded::format_scratch(raw_alloc, format_args!("failed saving reset snapshot: {err}"));
                                     bstd::error::ignored(err, Ignore::SaidInSessionReply);
-                                    SessionReply::Error(CompactString::from_str(msg.as_str(), alloc))
+                                    SessionReply::Error(CompactString::from(msg.as_str()))
                                 } else {
                                     SessionReply::Eval(reset_response(alloc))
                                 }
@@ -1622,7 +1620,7 @@ fn serve_session_worker(
                                         turn: repl.turn(), bindings, items, idle_secs,
                                     },
                                     (Err(_), _) | (Ok(_), Err(_)) => SessionReply::Error(
-                                        CompactString::from_str("session counts exceed the wire format", alloc),
+                                        CompactString::from("session counts exceed the wire format"),
                                     ),
                                 }
                             }
@@ -1636,7 +1634,7 @@ fn serve_session_worker(
                                         shutdown = Some(Status::FAILED);
                                         let msg = crate::guarded::format_scratch(raw_alloc, format_args!("failed saving session on close: {err}"));
                                         bstd::error::ignored(err, Ignore::SaidInSessionReply);
-                                        SessionReply::Error(CompactString::from_str(msg.as_str(), alloc))
+                                        SessionReply::Error(CompactString::from(msg.as_str()))
                                     }
                                 }
                             }
@@ -1752,9 +1750,9 @@ impl<'a> CellBalance<'a> {
                     '(' | '[' | '{' if self.closers.len() >= Self::MAX_DEPTH => {
                         return Err("REPL delimiter nesting limit exceeded");
                     }
-                    '(' => self.closers.push(')', alloc),
-                    '[' => self.closers.push(']', alloc),
-                    '{' => self.closers.push('}', alloc),
+                    '(' => self.closers.push(')'),
+                    '[' => self.closers.push(']'),
+                    '{' => self.closers.push('}'),
                     ')' | ']' | '}' => {
                         if self.closers.pop() != Some(c) {
                             // Submit mismatches for diagnostics without consuming another cell.
@@ -2000,9 +1998,9 @@ fn list_sessions(
 
     { let alloc = raw_alloc;
         let cols = ["session", "status", "turn", "bindings", "items", "snapshot"];
-        let mut columns = CompactVec::with_capacity(cols.len(), alloc);
+        let mut columns = CompactVec::with_capacity(cols.len());
         for c in cols {
-            columns.push(CompactString::from_str(c, alloc), alloc);
+            columns.push(CompactString::from(c));
         }
         let mut rows = CompactVec::new();
         for (&name, &has_snap) in names.0.iter() {
@@ -2050,14 +2048,14 @@ fn list_sessions(
                     ("unreachable", 0, 0, 0)
                 }
             };
-            let mut row = CompactVec::with_capacity(6, alloc);
-            row.push(CellValue::Text(CompactString::from_str(name, alloc)), alloc);
-            row.push(CellValue::Text(CompactString::from_str(status, alloc)), alloc);
-            row.push(CellValue::Int(turn), alloc);
-            row.push(CellValue::Int(bindings), alloc);
-            row.push(CellValue::Int(items), alloc);
-            row.push(CellValue::Bool(has_snap), alloc);
-            rows.push(row, alloc);
+            let mut row = CompactVec::with_capacity(6);
+            row.push(CellValue::Text(CompactString::from(name)));
+            row.push(CellValue::Text(CompactString::from(status)));
+            row.push(CellValue::Int(turn));
+            row.push(CellValue::Int(bindings));
+            row.push(CellValue::Int(items));
+            row.push(CellValue::Bool(has_snap));
+            rows.push(row);
         }
 
         let tbl = TableValue::new(columns, rows);
@@ -2142,7 +2140,7 @@ fn close_session(
 
 fn reset_response(alloc: Alloc<'_>) -> EvalResponse {
     EvalResponse::ok(
-        0, Some(CompactString::from_str("session reset", alloc)),
+        0, Some(CompactString::from("session reset")),
         CompactString::new(), CompactString::new(), 0,
     )
 }

@@ -358,7 +358,7 @@ impl<'a> ServerUrl<'a> {
         }
         let socket = origin.at().socket_addr();
         Ok(Self {
-            base: { guard(CapString::from_str(trimmed, alloc), alloc) },
+            base: { guard(CapString::from(trimmed), alloc) },
             scheme,
             is_ip_host: socket.is_some(),
             loopback: socket.is_some_and(|addr| addr.ip().is_loopback())
@@ -407,7 +407,7 @@ impl<'a> DeployToken<'a> {
                 why: "deploy auth token must contain only visible ASCII characters (no whitespace or control bytes)",
             });
         }
-        let inner = { guard(CapString::from_str(raw, alloc), alloc) };
+        let inner = { guard(CapString::from(raw), alloc) };
         Ok(Self { inner })
     }
 
@@ -483,7 +483,7 @@ pub(crate) enum DeployError<'a> {
 }
 
 fn diagnostic<'a>(alloc: Alloc<'a>, s: &str) -> Guarded<'a, CapString> {
-    guard(CapString::from_str(s, alloc), alloc)
+    guard(CapString::from(s), alloc)
 }
 
 impl fmt::Display for DeployError<'_> {
@@ -689,7 +689,7 @@ impl<'a> DeploySnapshot<'a> {
                 });
             }
             let digest = FileDigest::hash_bytes(bytes.as_slice());
-            files.push(SnapshotFile { path, digest, size, bytes }, alloc);
+            files.push(SnapshotFile { path, digest, size, bytes });
         }
 
         files.sort_unstable_by(|a, b| a.path.0.as_str().as_bytes().cmp(b.path.0.as_str().as_bytes()));
@@ -743,7 +743,7 @@ pub(crate) fn parse_package_name_from_cargo_toml<'a>(
             .get("package")
             .and_then(|pkg| pkg.get("name"))
             .and_then(|name| name.as_str())
-            .map(|name| { guard(CapString::from_str(name, alloc), alloc) })
+            .map(|name| { guard(CapString::from(name), alloc) })
     })
     .map_err(|err| DeployError::InvalidManifestToml {
         why: format_scratch(alloc, format_args!("{err}")),
@@ -848,7 +848,7 @@ pub(crate) fn plan_upload_delta<'a, 's, 'data>(
             if !*found {
                 *found = true;
                 synced_bytes += file.size;
-                unique_blobs.push(file, alloc);
+                unique_blobs.push(file);
             }
         }
     }
@@ -866,7 +866,7 @@ pub(crate) fn plan_upload_delta<'a, 's, 'data>(
 
 fn copy_bytes<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Scratch<'a, u8> {
     let mut copy = Scratch::new(alloc);
-    copy.extend_from_slice(bytes, alloc);
+    copy.extend_from_slice(bytes);
     copy
 }
 
@@ -1085,7 +1085,7 @@ fn response_string<'a>(
             });
         }
     }
-    Ok({ guard(CapString::from_str(text, alloc), alloc) })
+    Ok({ guard(CapString::from(text), alloc) })
 }
 
 fn response_count<'a>(
@@ -1152,7 +1152,7 @@ pub(crate) fn decode_negotiate_response_in<'a>(
             endpoint: DeployEndpoint::Negotiate,
             detail: format_scratch(alloc, format_args!("negotiate `missing[{idx}]` is not a valid 64-char lowercase BLAKE3 hex digest: {err}")),
         })?;
-        out.push(digest, alloc);
+        out.push(digest);
     }
     Ok(out)
 }
@@ -1767,7 +1767,7 @@ pub(crate) fn decode_services_response_in<'a>(
             epoch: req_u64("epoch")?,
             deploys: req_u64("deploys")?,
         };
-        services.push(entry, alloc);
+        services.push(entry);
     }
     services.sort_unstable_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
     let stats = if let Some(value) = map.get("stats").filter(|value| !value.is_null()) {
@@ -1814,14 +1814,14 @@ pub(crate) fn format_services_status_in<'a>(
                 short_hash(svc.code_hash.as_str()),
             ),
         );
-        lines.push(line, alloc);
+        lines.push(line);
     }
     if matched == 0 {
         let empty_line = match filter {
             Some(app) => format_scratch(alloc, format_args!("no active service named `{}`", app.as_str())),
             None => format_scratch(alloc, format_args!("no active services")),
         };
-        lines.push(empty_line, alloc);
+        lines.push(empty_line);
     }
     if let Some(st) = resp.stats {
         let stats_line = format_scratch(
@@ -1831,7 +1831,7 @@ pub(crate) fn format_services_status_in<'a>(
                 st.turns, st.turn_p50_us, st.turn_p99_us, st.missed_50ms_deadlines
             ),
         );
-        lines.push(stats_line, alloc);
+        lines.push(stats_line);
     }
     lines
 }
@@ -1959,7 +1959,7 @@ fn read_project_snapshot<'a>(
                         max: MAX_DEPLOY_FILE_BYTES,
                     });
                 }
-                { paths.push(path, alloc); }
+                { paths.push(path); }
             }
             EntryKind::Link | EntryKind::Other | EntryKind::Gone | EntryKind::Unknown => {
                 if !is_root || matches!(name, "Cargo.toml" | "Cargo.lock" | "build.rs" | "src" | "crates") {
@@ -1994,7 +1994,7 @@ fn read_project_snapshot<'a>(
             });
         }
         {
-            raw_entries.push((guard(CapString::from_str(rel.as_str(), alloc), alloc), bytes), alloc);
+            raw_entries.push((guard(CapString::from(rel.as_str()), alloc), bytes));
         }
     }
 
@@ -2046,7 +2046,7 @@ fn read_target<'a, 'p>(
             }
             let entry = if ext == "rs" { "src/main.rs" } else { "src/main.bl" };
             let mut entries = { Scratch::with_capacity(1, alloc) };
-            entries.push((guard(CapString::from_str(entry, alloc), alloc), bytes), alloc);
+            entries.push((guard(CapString::from(entry), alloc), bytes));
             return Ok(DeployTarget::Source {
                 snapshot: DeploySnapshot::from_entries_in(entries, alloc)?,
                 fallback_name: stem,
@@ -2522,7 +2522,7 @@ pub(crate) fn command(
             if reason.as_str().chars().any(char::is_control) {
                 let mut clean = guard(CapString::new(), alloc);
                 for ch in reason.as_str().chars().filter(|ch| !ch.is_control()) {
-                    clean.0.push(ch, alloc);
+                    clean.0.push(ch);
                 }
                 *reason = clean;
             }
@@ -2538,9 +2538,9 @@ pub(crate) fn command(
                 let mut safe = guard(CapString::new(), alloc);
                 for (index, part) in line.split(secret.inner.as_str()).enumerate() {
                     if index != 0 {
-                        safe.0.push_str("<redacted>", alloc);
+                        safe.0.push_str("<redacted>");
                     }
-                    safe.0.push_str(part, alloc);
+                    safe.0.push_str(part);
                 }
                 out.line(cx, safe.as_str())?;
                 return Ok(());
@@ -2906,10 +2906,10 @@ mod tests {
         let raw_entries = {
             let mut raw = Scratch::with_capacity(entries.len(), alloc);
             for &(path, body) in entries {
-                let path = guard(CapString::from_str(path, alloc), alloc);
+                let path = guard(CapString::from(path), alloc);
                 let mut bytes = Scratch::with_capacity(body.len(), alloc);
-                bytes.extend_from_slice(body, alloc);
-                raw.push((path, bytes), alloc);
+                bytes.extend_from_slice(body);
+                raw.push((path, bytes));
             }
             raw
         };
@@ -3052,15 +3052,15 @@ mod tests {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let mut list = {
-            let mut list = guard(CapString::from_str("[0", alloc), alloc);
+            let mut list = guard(CapString::from("[0"), alloc);
             for _ in 1..MAX_RESPONSE_ITEMS {
-                list.0.push_str(",0", alloc);
+                list.0.push_str(",0");
             }
             list
         };
         let at_limit = format_scratch(alloc, format_args!("{list}]"));
         assert!(read_response_in(at_limit.as_bytes(), alloc).is_ok());
-        list.0.push_str(",0]", alloc);
+        list.0.push_str(",0]");
         assert!(read_response_in(list.as_bytes(), alloc).is_err());
         assert!(read_response_in(b"[[[[[[[[[]]]]]]]]]", alloc).is_err());
         assert!(read_response_in(b"[[1,2],[3,4]]", alloc).is_ok());
@@ -3383,7 +3383,7 @@ mod tests {
             assert!(raw.len() < 16 * 1024, "oversized mock headers");
             let Ok(n) = stream.read(&mut chunk) else { panic!("mock request read") };
             assert_ne!(n, 0, "truncated mock request");
-            raw.extend_from_slice(&chunk[..n], alloc);
+            raw.extend_from_slice(&chunk[..n]);
             if let Some(pos) = raw.as_slice().windows(4).position(|w| w == b"\r\n\r\n") {
                 assert!(pos + 4 <= 16 * 1024, "oversized mock headers");
                 header_end = Some(pos + 4);
@@ -3406,7 +3406,7 @@ mod tests {
         while raw.len() < end {
             let Ok(n) = stream.read(&mut chunk) else { panic!("mock request read") };
             assert_ne!(n, 0, "truncated mock request");
-            raw.extend_from_slice(&chunk[..n], alloc);
+            raw.extend_from_slice(&chunk[..n]);
         }
 
         let Ok(head) = core::str::from_utf8(&raw.as_slice()[..body_start]) else { panic!("valid mock request head") };
@@ -3465,11 +3465,11 @@ mod tests {
                     };
                     if !st.blobs.contains_key(&digest) {
                         if !list.is_empty() {
-                            list.0.push(',', alloc);
+                            list.0.push(',');
                         }
-                        list.0.push('"', alloc);
-                        list.0.push_str(hex.as_str(), alloc);
-                        list.0.push('"', alloc);
+                        list.0.push('"');
+                        list.0.push_str(hex.as_str());
+                        list.0.push('"');
                     }
                 }
                 ("200 OK", format_scratch(alloc, format_args!(r#"{{"missing":[{list}]}}"#)))
@@ -3660,8 +3660,8 @@ mod tests {
             let alloc = heap.alloc();
             let argv_words = {
                 let mut words = crate::guarded::Scratch::with_capacity(4 + extra_args.len(), alloc);
-                words.extend_from_slice(&["blaze", "deploy", "--server", server_url.as_str()], alloc);
-                words.extend_from_slice(extra_args, alloc);
+                words.extend_from_slice(&["blaze", "deploy", "--server", server_url.as_str()]);
+                words.extend_from_slice(extra_args);
                 words
             };
             let arg_list = ArgList::from_slices_in(argv_words.as_slice(), heap.shared());
@@ -3855,7 +3855,7 @@ mod tests {
                     assert!(raw.len() < 16 * 1024, "oversized mock headers");
                     let Ok(n) = stream.read(&mut chunk) else { panic!("mock request read") };
                     assert_ne!(n, 0, "truncated mock request");
-                    raw.extend_from_slice(&chunk[..n], alloc);
+                    raw.extend_from_slice(&chunk[..n]);
                     if let Some(pos) = raw.as_slice().windows(4).position(|w| w == b"\r\n\r\n") {
                         assert!(pos + 4 <= 16 * 1024, "oversized mock headers");
                         header_end = Some(pos + 4);
@@ -3882,7 +3882,7 @@ mod tests {
                 while raw.len() < end {
                     let Ok(n) = stream.read(&mut chunk) else { panic!("mock request read") };
                     assert_ne!(n, 0, "truncated mock request");
-                    raw.extend_from_slice(&chunk[..n], alloc);
+                    raw.extend_from_slice(&chunk[..n]);
                 }
 
                 let Ok(head) = core::str::from_utf8(&raw.as_slice()[..body_start]) else { panic!("valid mock request head") };

@@ -599,7 +599,7 @@ fn x86_64_planted_bugs_are_caught_by_elf_checker() -> crate::TestResult {
     );
 
     // Control 3: Corrupted PT_INTERP path (swap `/lib64/ld-linux-x86-64.so.2` -> `/lib/ld-linux-aarch64.so.1`).
-    let mut bad_interp = guard_bytes({ CapVec::from_slice(&clean, alloc) });
+    let mut bad_interp = guard_bytes({ <[_]>::to_vec(&clean) });
     let needle = b"/lib64/ld-linux-x86-64.so.2";
     let at = bad_interp.windows(needle.len()).position(|w| w == needle).ok_or("missing interpreter in clean x86-64 ELF")?;
     bad_interp[at..at + 6].copy_from_slice(b"/lib32");

@@ -14,6 +14,7 @@
 //! - `--apply` (atomically publish rewritten files via `FileLock::publish_synced`; dry-run otherwise)
 //! - `--json` (emit deterministic JSON summary and hunks)
 
+use blaze_own::cap::VecCompat;
 use blaze_cli_spec::blaze_app::BLAZE_APP;
 use blaze_codemod::{
     RuleKind, StringMatch, apply_rule_to_file, format_plan_json_into,
@@ -129,7 +130,7 @@ pub(crate) fn command(
     let mut candidates = { let alloc = heap_alloc; Scratch::new(alloc) };
     let (dir, prefix) = match scope {
         TargetScope::SingleFile { dir, rel, display_prefix } => {
-            { let alloc = heap_alloc; candidates.push(rel, alloc); }
+            { let alloc = heap_alloc; candidates.push(rel); }
             (dir, display_prefix)
         }
         TargetScope::Walk { dir, start, display_prefix } => {
@@ -150,9 +151,9 @@ pub(crate) fn command(
         let display = match prefix {
             Some(pre) => {
                 { let alloc = heap_alloc;
-                    joined.0.push_str(pre, alloc);
-                    joined.0.push('/', alloc);
-                    joined.0.push_str(rel.as_str(), alloc);
+                    joined.0.push_str(pre);
+                    joined.0.push('/');
+                    joined.0.push_str(rel.as_str());
                 }
                 joined.as_str()
             }
@@ -184,16 +185,16 @@ pub(crate) fn command(
             }
             if apply {
                 if src == plan.rewritten.as_str() {
-                    { let alloc = heap_alloc; sources.push(None, alloc); }
+                    { let alloc = heap_alloc; sources.push(None); }
                 } else if original.mode & 0o111 != 0 {
                     return Err(CliError::UsageText(crate::format_usage_text(&format_args!(
                         "`blaze codemod`: cannot preserve executable mode on `{display}`"
                     ))));
                 } else {
-                    { let alloc = heap_alloc; sources.push(Some((rel.clone(), original, blake3(src.as_bytes()))), alloc); }
+                    { let alloc = heap_alloc; sources.push(Some((rel.clone(), original, blake3(src.as_bytes())))); }
                 }
             }
-            { let alloc = heap_alloc; plans.push(plan, alloc); }
+            { let alloc = heap_alloc; plans.push(plan); }
         }
     }
 
@@ -438,7 +439,7 @@ fn collect_rs_files(
                         "`blaze codemod`: `{name}` exceeds {MAX_FILE_BYTES}-byte safety cap"
                     ))));
                 }
-                out.push(path, alloc);
+                out.push(path);
             }
             EntryKind::Link | EntryKind::Other => {}
             EntryKind::Gone | EntryKind::Unknown => {

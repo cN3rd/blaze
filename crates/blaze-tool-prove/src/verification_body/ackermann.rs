@@ -166,7 +166,7 @@ impl<'a> Lower<'_, '_, 'a> {
                 }
                 let mut args = Scratch::with_capacity(expected.min(4096), alloc);
                 for &arg in actual {
-                    args.push(self.expr(arg, child, alloc)?, alloc);
+                    args.push(self.expr(arg, child, alloc)?);
                 }
                 self.application(func, args, u32::from(args_len), alloc)?
             }
@@ -249,7 +249,7 @@ impl<'a> Lower<'_, '_, 'a> {
             let axiom = self.builder.pred_implies(same, equal);
             self.builder.add_assume(axiom);
         }
-        calls.push(Application { args, result }, alloc);
+        calls.push(Application { args, result });
         let _ = self.calls.0.insert(func, calls, alloc);
         Ok(result)
     }
@@ -334,7 +334,7 @@ pub fn prove_verify_pred_bv_lrat<'id, 'a>(
             }
             let mut signed = { Scratch::with_capacity(ce.bv_values.len().min(4096), alloc) };
             for _ in ce.bv_values.as_slice() {
-                signed.push(width.signed, alloc);
+                signed.push(width.signed);
             }
             ObligationReport {
                 counterexample: Some(format_bv_counterexample(&ce, Some(signed.as_slice()), alloc)),

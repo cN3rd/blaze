@@ -3,6 +3,7 @@
 //! `x/./y` name `x` and `x/y`; `.`, `./` and no argument name the start directory; a root or a
 //! `..` is refused with the path as it was written.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Alloc, AllocFailure, Erased, cap::String};
@@ -43,9 +44,9 @@ pub fn checkout<A: Allocator>(raw: Option<&str>, alloc: A) -> Result<Checkout, P
     { let alloc = erased.handle();
         for part in raw.split('/').filter(|part| !part.is_empty() && *part != ".") {
             if !canonical.is_empty() {
-                canonical.0.push('/', alloc);
+                canonical.0.push('/');
             }
-            canonical.0.push_str(part, alloc);
+            canonical.0.push_str(part);
         }
     }
     if canonical.is_empty() {
@@ -96,9 +97,9 @@ pub fn file_location(cx: &Cx, fs: &Fs, raw: &str, alloc: Alloc<'_>) -> Result<(D
             remaining = remaining.checked_sub(1)
                 .ok_or(CliError::Usage("file path exceeds 128 components"))?;
             if !normalized.is_empty() {
-                normalized.0.push('/', alloc);
+                normalized.0.push('/');
             }
-            normalized.0.push_str(part, alloc);
+            normalized.0.push_str(part);
         }
         normalized
     };

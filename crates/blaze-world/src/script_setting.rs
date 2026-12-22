@@ -20,6 +20,7 @@
 //! A question none answers is the runtime's refusal naming the triple
 //! (`SpawnRefusal::CannotAnswerYet`).
 
+use blaze_own::cap::VecCompat;
 use core::convert::Infallible;
 use core::fmt;
 
@@ -52,7 +53,7 @@ pub fn pinned_table<'a, 's>(triple: &str, shipped: impl Iterator<Item = &'s str>
             let mut known = crate::Scoped::new(Vec::new(), alloc);
             for row in TEMPO {
                 if row.needs.iter().all(|needed| shipped.clone().any(|name| name == *needed)) {
-                    known.push(*row, alloc);
+                    known.push(*row);
                 }
             }
             blaze_build_script::probe::pinned_rows(triple, &known, alloc)
@@ -188,7 +189,7 @@ pub(crate) fn scan_phases<'w, 'a>(
 ) -> Result<crate::Scoped<'a, PhaseListing<'w, 'a>>, FeatureTableError<'w, 'a, Infallible>> {
     let texts = ShelfTexts::new(&world.texts);
     let mut features = LibFeatures::new(LibFeaturesOpts { alloc });
-    let mut out = crate::Scoped::new({ Vec::with_capacity(phases.len(), alloc) }, alloc);
+    let mut out = crate::Scoped::new({ Vec::with_capacity(phases.len()) }, alloc);
     let mut atoms = crate::Scoped::new(Vec::new(), alloc);
     for phase in phases {
         for &at in phase.crates.iter() {
@@ -202,7 +203,7 @@ pub(crate) fn scan_phases<'w, 'a>(
                 continue;
             }
             atoms.clear();
-            atoms.extend_from_slice(krate.input.cfg, alloc);
+            atoms.extend_from_slice(krate.input.cfg);
             atoms.extend_from_iter(krate.input.features.iter().map(|feature| ("feature", Some(*feature))), alloc);
             let cfg = blaze_scope::task::Cfg::from_atoms(&atoms, alloc);
             let scan = features.scan(&texts, at, krate.input.root, &cfg);
@@ -218,7 +219,7 @@ pub(crate) fn scan_phases<'w, 'a>(
             declared: GuardedVec::from_slice_in(&listed.declared, alloc),
             mentioned: GuardedVec::from_slice_in(&listed.mentioned, alloc),
         };
-        out.push(listing, alloc);
+        out.push(listing);
     }
     Ok(out)
 }

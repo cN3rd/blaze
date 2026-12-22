@@ -424,7 +424,7 @@ fn run_interactive_tui(
 
         let erased = Erased::new(cx.frame());
         let alloc = erased.handle();
-        let mut frame_buf = { guard(String::with_capacity(16 * 1024, alloc), alloc) };
+        let mut frame_buf = { guard(String::with_capacity(16 * 1024), alloc) };
         let mut scratch = Frame::with_reserve(256 * 1024, bstd::mem::Tag::Other)
             .map_err(|err| CliError::context("blaze top: cannot allocate scratch frame", err))?;
 

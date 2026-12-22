@@ -20,6 +20,7 @@
 //! and 10,000 lookups take no allocator at all; the control decode allocates per table. The
 //! floor (rule 67) is printed, one line: `SCOPE RECORD IN PLACE: ...`.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use std::format;
 use std::string::String;
@@ -163,7 +164,7 @@ fn scope_bytes(module: ItemKey, entries: &[(Namespace, &str, Binding)], globs: &
     let s = &mut storage.0;
     { let alloc = g;
         s.bindings.extend_from_iter(entries.iter().map(|&(ns, name, binding)| ScopeEntry { ns, name, binding }), alloc);
-        s.globs.extend_from_slice(globs, alloc);
+        s.globs.extend_from_slice(globs);
     }
     s.bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));
     s.globs.sort_unstable();

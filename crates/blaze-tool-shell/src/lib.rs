@@ -8,6 +8,7 @@
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::time::Duration;
 
 use blaze_build_script::served::{InPackage, in_package};
@@ -293,7 +294,7 @@ struct RenderText<'a> {
 impl core::fmt::Write for RenderText<'_> {
     fn write_str(&mut self, text: &str) -> core::fmt::Result {
         { let alloc = self.text.1;
-            self.text.0.try_push_str(text, alloc).map_err(|err| {
+            Ok::<_, blaze_own::AllocFailure>(self.text.0.push_str(text)).map_err(|err| {
                 self.failure = Some(err);
                 core::fmt::Error
             })
@@ -516,7 +517,7 @@ fn man(
         let target_label = if install {
             let home = require_home(env, "`blaze man --install`", heap)?;
             let mut dir = xdg_home(env, home, "XDG_DATA_HOME", "/.local/share", erased.handle())?;
-            { let alloc = erased.handle(); dir.0.push_str("/man/man1", alloc); }
+            { let alloc = erased.handle(); dir.0.push_str("/man/man1"); }
             dir
         } else {
             format_scratch(erased.handle(), format_args!("{}", out_dir.unwrap_or(".")))
@@ -1118,7 +1119,7 @@ fn collect_cached_github_prefix<'a>(
             }
             if starts_with_ignore_ascii_case(cand.value.as_str(), prefix.as_str()) {
                 if !out.as_slice().iter().rev().take(added).any(|prior| prior.value.as_str() == cand.value.as_str()) {
-                    out.push(cand, alloc);
+                    out.push(cand);
                     added += 1;
                 }
             }
@@ -1246,7 +1247,7 @@ fn fetch_github_candidates_live<'a>(
             let sep = if desc.is_empty() { "" } else { " · " };
             let room = MAX_DESC_BYTES.saturating_sub(desc.0.len()).saturating_sub(sep.len());
             if !item.doc.is_empty() && room >= '…'.len_utf8() {
-                desc.0.push_str(sep, alloc);
+                desc.0.push_str(sep);
                 push_truncated_str(&mut desc, item.doc.as_str(), room);
             }
             match Candidate::with_group_in(value.as_str(), desc.as_str(), "github", alloc) {
@@ -1260,13 +1261,13 @@ fn fetch_github_candidates_live<'a>(
 
 fn push_truncated_str(dst: &mut Guarded<'_, Text>, text: &str, max_bytes: usize) {
     if text.len() <= max_bytes {
-        { let alloc = dst.1; dst.0.push_str(text, alloc); }
+        { let alloc = dst.1; dst.0.push_str(text); }
         return;
     }
     let Some(budget) = max_bytes.checked_sub('…'.len_utf8()) else { return };
     { let alloc = dst.1;
-        dst.0.push_str(bstd::safety::truncate_utf8(text, budget), alloc);
-        dst.0.push('…', alloc);
+        dst.0.push_str(bstd::safety::truncate_utf8(text, budget));
+        dst.0.push('…');
     }
 }
 
@@ -1375,7 +1376,7 @@ fn collect_member_dirs<'a>(
     let mut patterns = { Scratch::new(alloc) };
     for pattern in members.children().filter_map(normalize) {
         if !pattern.is_empty() {
-            patterns.push(pattern, alloc);
+            patterns.push(pattern);
         }
     }
     patterns.as_mut_slice().sort_unstable();
@@ -1383,7 +1384,7 @@ fn collect_member_dirs<'a>(
     let mut excluded = { Scratch::new(alloc) };
     if let Some(exclude) = workspace.get("exclude").filter(|v| v.is_array()) {
         for path in exclude.children().filter_map(normalize) {
-            excluded.push(path, alloc);
+            excluded.push(path);
         }
         excluded.as_mut_slice().sort_unstable();
     }
@@ -1408,11 +1409,11 @@ fn collect_member_dirs<'a>(
                 let sep = if parent.is_empty() { "" } else { "/" };
                 let member = format_scratch(alloc, format_args!("{parent}{sep}{}", entries.name(i)));
                 if excluded.as_slice().binary_search(&member.as_str()).is_err() {
-                    dirs.push(member, alloc);
+                    dirs.push(member);
                 }
             }
         } else if !pattern.contains(['*', '?', '[']) && excluded.as_slice().binary_search(&pattern).is_err() {
-            dirs.push(format_scratch(alloc, format_args!("{pattern}")), alloc);
+            dirs.push(format_scratch(alloc, format_args!("{pattern}")));
         }
     }
     dirs.as_mut_slice().sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
@@ -1464,7 +1465,7 @@ fn push_grouped<'a>(
 ) {
     match Candidate::with_group_in(name, description, group, alloc) {
         Ok(candidate) => {
-            out.push(candidate, alloc);
+            out.push(candidate);
         }
         Err(err) => bstd::error::ignored(err, Ignore::WorkspaceScanIo),
     }
@@ -1569,7 +1570,7 @@ fn resolve_workspace_bins<'a>(
         if name.starts_with(query) && workspace_target(name) && has_main(cx, &root, src.as_str()) {
             push_grouped(out, name, "default binary", "bins", alloc);
         }
-        { src.0.push_str("/bin", alloc); }
+        { src.0.push_str("/bin"); }
         let Some(entries) = workspace_entries(cx, &root, src.as_str()) else { return };
         for i in 0..entries.len().min(MAX_DIRECTORY_ENTRIES) {
             if out.len() >= limit {
@@ -1797,7 +1798,7 @@ mod tests {
             let alloc = heap.alloc();
             let mut line = guard(Text::new(), alloc);
             for _ in 0..count {
-                line.0.push_str(chunk, alloc);
+                line.0.push_str(chunk);
             }
             let io = sim_with(&["blaze", "__complete", "--line", line.as_str()], &[]);
             drop(line);
@@ -1811,12 +1812,12 @@ mod tests {
         }
         let alloc = heap.alloc();
         let mut path = guard(Text::new(), alloc);
-        path.0.push_str("a", alloc);
+        path.0.push_str("a");
         for _ in 1..super::MAX_PATH_DEPTH {
-            path.0.push_str("/a", alloc);
+            path.0.push_str("/a");
         }
         let at_limit = super::bounded_path(path.as_str());
-        path.0.push_str("/a", alloc);
+        path.0.push_str("/a");
         let past_limit = super::bounded_path(path.as_str());
         drop(path);
         assert!(at_limit);

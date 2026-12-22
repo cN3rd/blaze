@@ -43,6 +43,7 @@
 //! off reads nothing and reports nothing, as rustc's. The same seam as a module found at both
 //! its places (work.rs `MODULE_AT_BOTH`): the file's situation is its record.
 
+use blaze_own::cap::VecCompat;
 use blaze_drive::record::DATA_FILE;
 use blaze_ids::ContentId;
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};

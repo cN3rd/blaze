@@ -18,6 +18,7 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 
+use blaze_own::cap::VecCompat;
 use core::cell::RefCell;
 use core::num::NonZeroUsize;
 use std::time::Instant;
@@ -71,7 +72,7 @@ impl SourceTexts<'static> for Loaded {
                     std::process::exit(1);
                 });
                 // Linear, once a file: about 1,500 files on the untimed first walk.
-                files.insert_shift(place, (String::from_str(path, self.alloc), text), self.alloc);
+                files.insert_shift(place, (String::from(path), text), self.alloc);
                 Some(text)
             }
         }

@@ -25,7 +25,7 @@ fn alloc() -> Alloc<'static> {
 }
 
 fn snapshot(bytes: &[u8]) -> TestBytes {
-    guard_bytes({ let alloc = alloc(); CapVec::from_slice(bytes, alloc) })
+    guard_bytes({ let alloc = alloc(); <[_]>::to_vec(bytes) })
 }
 
 fn symbols() -> [Symbol; 3] {
