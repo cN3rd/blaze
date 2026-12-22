@@ -1,5 +1,6 @@
 //! Project typed AIR into move analysis for drops and linear consumption.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use crate::lower_lir::{
@@ -338,7 +339,7 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy>(
             }
             let parent = *places.get(parent.index()).ok_or_else(|| error("missing parent drop place"))?;
             let child = *places.get(index).ok_or_else(|| error("missing child drop place"))?;
-            { let alloc = cx; children.push((parent, child, pid), alloc); }
+            { let alloc = cx; children.push((parent, child, pid)); }
         }
     }
     children.sort_unstable_by_key(|&(parent, child, _)| (parent.0, child.0));
@@ -349,12 +350,12 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy>(
         previous.replace(key) != Some(key)
     });
     let mut modified = scratch(Vec::new(), cx);
-    { let alloc = cx; modified.resize(flow.places.len(), false, alloc); }
+    { let alloc = cx; modified.resize(flow.places.len(), false); }
     for (&path, &changed) in places.iter().zip(changed) {
         *modified.get_mut(path.index()).ok_or_else(|| error("missing modified drop path"))? |= changed;
     }
     let mut split = scratch(Vec::new(), cx);
-    { let alloc = cx; split.resize(flow.places.len(), false, alloc); }
+    { let alloc = cx; split.resize(flow.places.len(), false); }
     for &(parent, child, _) in children.iter().rev() {
         if !matches!(flow.place(child).proj, Some(FlowProj::Deref)) {
             let changed = *modified.get(child.index()).ok_or_else(|| error("missing modified child"))?
@@ -363,7 +364,7 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy>(
         }
     }
     let mut shapes = scratch(Vec::new(), cx);
-    { let alloc = cx; shapes.resize(view.tys.len(), None, alloc); }
+    { let alloc = cx; shapes.resize(view.tys.len(), None); }
     let mut variants = scratch(Vec::new(), cx);
     for (row, path) in view.places.iter().zip(places) {
         let shape = shapes.get_mut(row.ty.index()).ok_or_else(|| error("missing drop shape"))?;
@@ -377,7 +378,7 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy>(
             let start = variants.len();
             for index in 0..members.len() {
                 let variant = Variant::inhabited(layouts, id, index, 1).map_err(error)?;
-                { let alloc = cx; variants.push(variant, alloc); }
+                { let alloc = cx; variants.push(variant); }
             }
             *shape = Some(Shape::Enum(table_range(start, variants.len()).map_err(error)?));
             continue;
@@ -408,7 +409,7 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy>(
                         let index = u32::try_from(index).map_err(|_| error("enum variant index exceeds u32"))?;
                         let fields = usize::try_from(variant.fields.len).map_err(|_| error("enum field count exceeds usize"))?;
                         let variant = Variant::inhabited(layouts, id, index, fields).map_err(error)?;
-                        { let alloc = cx; variants.push(variant, alloc); }
+                        { let alloc = cx; variants.push(variant); }
                     }
                     Some(Shape::Enum(table_range(start, variants.len()).map_err(error)?))
                 }
@@ -417,7 +418,7 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy>(
         };
     }
     let mut flagged = scratch(Vec::new(), cx);
-    { let alloc = cx; flagged.resize(flow.places.len(), None, alloc); }
+    { let alloc = cx; flagged.resize(flow.places.len(), None); }
     obligations.sort_unstable_by_key(|row| row.statement);
     for row in obligations {
         let obligation = LinearObligation {
@@ -425,7 +426,7 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy>(
             place: row.place,
             kind: row.kind,
         };
-        { let alloc = cx; analysis.obligations.push(obligation, alloc); }
+        { let alloc = cx; analysis.obligations.push(obligation); }
         let error = |what| BuildError::AirDrop { statement: row.statement, what };
         let block = flow.stmt_block.get(row.flow.index()).ok_or_else(|| error("missing drop block"))?;
         let place = view.places.get(row.place.index()).ok_or_else(|| error("missing drop place"))?;
@@ -478,17 +479,17 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy>(
             }
             State::Init | State::Uninit | State::Unsupported(_) | State::LinearViolation(_) => {}
         }
-        { let alloc = cx; analysis.states.push(state, alloc); }
+        { let alloc = cx; analysis.states.push(state); }
     }
     if flagged.iter().any(Option::is_some) {
         let mut ranges = scratch(Vec::new(), cx);
-        { let alloc = cx; ranges.resize(flow.places.len(), Range::EMPTY, alloc); }
+        { let alloc = cx; ranges.resize(flow.places.len(), Range::EMPTY); }
         let mut pending = scratch(Vec::new(), cx);
         // A preorder puts a place's own flag first and keeps its subtree contiguous.
         let locals = u32::try_from(view.locals.len()).map_err(|_| error("drop local count exceeds u32"))?;
         let roots = (0..locals).map(|idx| flow.local_place(FlowLocal(idx)));
         for root_place in roots.chain(env_local) {
-            { let alloc = cx; pending.push((root_place, false), alloc); }
+            { let alloc = cx; pending.push((root_place, false)); }
             while let Some((path, exiting)) = pending.pop() {
                 let range = ranges.get_mut(path.index()).ok_or_else(|| error("missing drop flag range"))?;
                 let cursor = u32::try_from(analysis.flags.len()).map_err(|_| error("drop flag count exceeds u32"))?;
@@ -497,17 +498,17 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy>(
                 } else {
                     range.start = cursor;
                     if let Some(place) = *flagged.get(path.index()).ok_or_else(|| error("missing drop flag"))? {
-                        { let alloc = cx; analysis.flags.push(place, alloc); }
+                        { let alloc = cx; analysis.flags.push(place); }
                     }
-                    { let alloc = cx; pending.push((path, true), alloc); }
+                    { let alloc = cx; pending.push((path, true)); }
                     for &(_, child, _) in children_of(&children, path).map_err(error)?.iter().rev() {
-                        { let alloc = cx; pending.push((child, false), alloc); }
+                        { let alloc = cx; pending.push((child, false)); }
                     }
                 }
             }
         }
         for path in places {
-            { let alloc = cx; analysis.affected.push(*ranges.get(path.index()).ok_or_else(|| error("missing affected range"))?, alloc); }
+            { let alloc = cx; analysis.affected.push(*ranges.get(path.index()).ok_or_else(|| error("missing affected range"))?); }
         }
     }
     Ok(analysis)
@@ -644,8 +645,7 @@ impl<A: Allocator + Copy> DropAt<'_, A> {
                     statement,
                     place,
                     definitely_unconsumed,
-                },
-                alloc);
+                });
                 return Ok(State::LinearViolation(row));
             }
         }
@@ -669,7 +669,7 @@ impl<A: Allocator + Copy> DropAt<'_, A> {
 
     fn save_steps(analysis: &mut DropAnalysis<A>, steps: &[DropStep], alloc: Alloc<'_>) -> Result<Range, &'static str> {
         let start = analysis.steps.len();
-        analysis.steps.extend_from_slice(steps, alloc);
+        analysis.steps.extend_from_slice(steps);
         table_range(start, analysis.steps.len())
     }
 
@@ -684,9 +684,9 @@ impl<A: Allocator + Copy> DropAt<'_, A> {
         match kind {
             DropKind::Nothing if whole
                 || !self.inits.drop_may_run(self.flow, self.stmt, path) => {}
-            DropKind::Static => steps.push(DropStep::Field(DropField { place, flagged: false }), alloc),
+            DropKind::Static => steps.push(DropStep::Field(DropField { place, flagged: false })),
             DropKind::Flag if whole => {
-                steps.push(DropStep::Field(DropField { place, flagged: true }), alloc);
+                steps.push(DropStep::Field(DropField { place, flagged: true }));
             }
             DropKind::Nothing | DropKind::Flag | DropKind::Open => self.collect_open(place, kind, steps, analysis, alloc)?,
         }
@@ -709,7 +709,7 @@ impl<A: Allocator + Copy> DropAt<'_, A> {
             Some(Shape::Box) => {
                 #[cfg(test)]
                 if self.planted == crate::Planted::MovedBoxDroppedWhole {
-                    steps.push(DropStep::Field(field), alloc);
+                    steps.push(DropStep::Field(field));
                     return Ok(());
                 }
                 let [(_, contents, original)] = children else {
@@ -725,7 +725,7 @@ impl<A: Allocator + Copy> DropAt<'_, A> {
                 if self.planted == crate::Planted::MovedBoxNotFreed {
                     return Ok(());
                 }
-                steps.push(DropStep::BoxFree(field), alloc);
+                steps.push(DropStep::BoxFree(field));
             }
             Some(Shape::Enum(range)) => {
                 if kind == DropKind::Nothing {
@@ -747,8 +747,8 @@ impl<A: Allocator + Copy> DropAt<'_, A> {
                         let (variant_kind, _, _) = self.kind(original, ObligationKind::DropGlue)?;
                         if !*self.split.get(downcast.index()).ok_or("missing split variant")? {
                             match variant_kind {
-                                DropKind::Static => branch.push(DropStep::Field(DropField { place, flagged: false }), alloc),
-                                DropKind::Flag => branch.push(DropStep::Field(DropField { place: original, flagged: true }), alloc),
+                                DropKind::Static => branch.push(DropStep::Field(DropField { place, flagged: false })),
+                                DropKind::Flag => branch.push(DropStep::Field(DropField { place: original, flagged: true })),
                                 DropKind::Nothing => {}
                                 DropKind::Open => {
                                     return Err("an untouched enum variant with a partial payload");
@@ -769,22 +769,21 @@ impl<A: Allocator + Copy> DropAt<'_, A> {
                     } else {
                         // This variant had no projected moves. Its drop glue can
                         // consume the whole enum on this discriminant edge.
-                        branch.push(DropStep::Field(DropField { place, flagged: false }), alloc);
+                        branch.push(DropStep::Field(DropField { place, flagged: false }));
                     }
                     if !branch.is_empty() {
                         arms.push(VariantDrop {
                             discriminant: variant.discriminant,
                             steps: Self::save_steps(analysis, &branch, alloc)?,
-                        },
-                        alloc);
+                        });
                         branch.clear();
                     }
                 }
                 if !arms.is_empty() {
                     let start = analysis.variants.len();
-                    analysis.variants.extend_from_slice(&arms, alloc);
+                    analysis.variants.extend_from_slice(&arms);
                     let variants = table_range(start, analysis.variants.len())?;
-                    steps.push(DropStep::Match { field, variants }, alloc);
+                    steps.push(DropStep::Match { field, variants });
                 }
             }
             Some(Shape::Destructor) => return Ok(()),
@@ -852,11 +851,11 @@ impl<A: Allocator + Copy> DropAt<'_, A> {
         let children = children_of(self.children, path)?;
         let mut fields = scratch(Vec::new(), alloc);
         u32::try_from(types.len()).map_err(|_| "partial drop field count exceeds u32")?;
-        fields.try_reserve_exact(types.len(), alloc).map_err(|cause| match cause {
+        fields.try_reserve_exact(types.len()).map_err(|cause| match cause {
             AllocFailure::CapacityOverflow { .. } => "partial drop field table exceeds allocation size limit",
             AllocFailure::Refused { .. } => "allocator refused partial drop field table",
         })?;
-        fields.resize(types.len(), None, alloc);
+        fields.resize(types.len(), None);
         for &(_, child, original) in children {
             if let Some(field) = self.flow.place(child).proj.and_then(&index) {
                 let field = usize::try_from(field).map_err(|_| "partial drop field index exceeds usize")?;
@@ -875,7 +874,7 @@ impl<A: Allocator + Copy> DropAt<'_, A> {
             } else if initialized {
                 // A missing projection could only have been initialized or moved with its owner.
                 let field = u32::try_from(index).map_err(|_| "partial drop field index exceeds u32")?;
-                steps.push(DropStep::Untouched { owner, projection: DropProjection { variant, field } }, alloc);
+                steps.push(DropStep::Untouched { owner, projection: DropProjection { variant, field } });
             }
         }
         Ok(())
@@ -1006,13 +1005,13 @@ impl<'a, 's, A: Allocator + Copy> Projection<'a, 's, A> {
                     }
                 }
             };
-            { let alloc = cx; places.0.push(place, alloc); }
-            { let alloc = cx; ambiguous.0.push(aliases, alloc); }
+            { let alloc = cx; places.0.push(place); }
+            { let alloc = cx; ambiguous.0.push(aliases); }
         }
         let mut uncertain = guard(Vec::new(), cx);
-        { let alloc = cx; uncertain.0.resize(view.locals.len(), None, alloc); }
+        { let alloc = cx; uncertain.0.resize(view.locals.len(), None); }
         let mut changed = guard(Vec::new(), cx);
-        { let alloc = cx; changed.0.resize(view.places.len(), false, alloc); }
+        { let alloc = cx; changed.0.resize(view.places.len(), false); }
         Ok(Self {
             view,
             entry: FlowBlock(0),
@@ -1075,7 +1074,7 @@ impl<'a, 's, A: Allocator + Copy> Projection<'a, 's, A> {
 
     fn push_operand(&mut self, operand: Operand) -> Result<(), &'static str> {
         let operand = self.operand(operand)?;
-        { let alloc = self.operands.1; self.operands.0.push(operand, alloc); }
+        { let alloc = self.operands.1; self.operands.0.push(operand); }
         Ok(())
     }
 
@@ -1288,7 +1287,7 @@ impl<'a, 's, A: Allocator + Copy> Projection<'a, 's, A> {
                     return Ok(());
                 }
                 { let alloc = self.obligations.1;
-                    self.obligations.0.push(ObligationRow { statement, flow, place, kind: obligation }, alloc);
+                    self.obligations.0.push(ObligationRow { statement, flow, place, kind: obligation });
                 }
                 self.finish_edge(Some(next), unwind, span);
             }
@@ -1335,10 +1334,10 @@ impl<'a, 's, A: Allocator + Copy> Projection<'a, 's, A> {
                 self.builder.assign(self.scratch, operand, span);
                 self.targets.0.clear();
                 let otherwise = self.target(otherwise);
-                { let alloc = self.targets.1; self.targets.0.push(otherwise, alloc); }
+                { let alloc = self.targets.1; self.targets.0.push(otherwise); }
                 for case in self.view.cases.get(cases.range()).ok_or("invalid switch case range")? {
                     let target = self.target(case.target);
-                    { let alloc = self.targets.1; self.targets.0.push(target, alloc); }
+                    { let alloc = self.targets.1; self.targets.0.push(target); }
                 }
                 self.builder.switch(self.scratch, &self.targets.0, span);
             }
@@ -1440,11 +1439,10 @@ mod tests {
         let local = Local(local_index);
         body.locals.push(LocalDecl {
             ty, kind, mutable: true, drop_context: None, region_alloc: false,
-        },
-        alloc);
+        });
         let Ok(place_index) = u32::try_from(body.places.len()) else { panic!("place index exceeds u32") };
         let place = PlaceId(place_index);
-        body.places.push(Place { local, parent: None, projection: None, ty }, alloc);
+        body.places.push(Place { local, parent: None, projection: None, ty });
         place
     }
 
@@ -1452,14 +1450,13 @@ mod tests {
 {
         let Ok(start) = u32::try_from(body.statements.len()) else { panic!("block start exceeds u32") };
         for &kind in statements {
-            body.statements.push(Statement { kind, span: Span::default() }, alloc);
+            body.statements.push(Statement { kind, span: Span::default() });
         }
         let Ok(end) = u32::try_from(body.statements.len()) else { panic!("block end exceeds u32") };
         body.blocks.push(BlockDecl {
             stmts: Range { start, end },
             kind: BlockKind::Normal,
-        },
-        alloc);
+        });
         start
     }
 
@@ -1488,7 +1485,7 @@ mod tests {
             add_local(&mut body, out, LocalKind::Temp(1), alloc);
             let linear_local = body.places[linear.index()].local;
 
-            body.cases.push(SwitchCase { value: 0, target: Block(1) }, alloc);
+            body.cases.push(SwitchCase { value: 0, target: Block(1) });
             let entry = add_block(&mut body, &[StmtKind::SwitchInt {
                 on: Operand::Copy(selector),
                 cases: Range { start: 0, end: 1 },
@@ -1715,8 +1712,7 @@ mod tests {
                 let field = PlaceId(index);
                 body.places.push(Place {
                     local: Local(1), parent: Some(owner), projection: Some(Proj::Field(0)), ty: int,
-                },
-                alloc);
+                });
                 let read = if moved {
                     StmtKind::MovePlace { dest: ret, place: field }
                 } else {

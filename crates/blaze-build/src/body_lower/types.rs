@@ -134,7 +134,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 let id = if self.work.0.pending_types.is_empty() {
                     self.air.0.tys.push_const(ty, bits, alloc)
                 } else {
-                    self.work.0.pending_types.push(PendingType::Const { ty, ground }, alloc);
+                    self.work.0.pending_types.push(PendingType::Const { ty, ground });
                     AirTy(ix(self.ground_types.len())?)
                 };
                 self.ground_types.push(ground);
@@ -172,7 +172,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let air = if self.work.0.pending_types.is_empty() && type_items(&mut ty).is_none() {
             self.air.0.tys.push(ty, alloc)
         } else {
-            self.work.0.pending_types.push(PendingType::Node(ty), alloc);
+            self.work.0.pending_types.push(PendingType::Node(ty));
             AirTy(ix(self.ground_types.len())?)
         };
         self.ground_types.push(ground);
@@ -188,7 +188,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         for index in 0..self.ground_list(list)?.len() {
             let ty = *self.ground_list(list)?.get(index).ok_or(malformed("a ground AIR type list element"))?;
             let child = self.convert_type(ty, depth, alloc)?;
-            self.work.0.type_children.push(child, alloc);
+            self.work.0.type_children.push(child);
         }
         let children = self.work.0.type_children.get(mark..).ok_or(malformed("a nested AIR type list"))?;
         let range = self.air.0.tys.push_list(children, alloc);
@@ -225,8 +225,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             0,
             kind,
             0,
-        ),
-        alloc);
+        ));
         Ok(id)
     }
 
@@ -257,7 +256,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     fn canonicalize_refs(&mut self, alloc: Alloc<'a>) -> Result<(), BuildError> {
         self.air.0.refs.sort_unstable_by_key(|row| row.fingerprint().0);
         let mut remap = super::scratch(Vec::new(), alloc);
-        remap.resize(self.refs.len(), ItemId(0), alloc);
+        remap.resize(self.refs.len(), ItemId(0));
         for (now, row) in self.air.0.refs.iter().enumerate() {
             let key = ItemKey(row.fingerprint().0);
             let old = self

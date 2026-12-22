@@ -28,6 +28,7 @@
 //! The image is one writable block: immutable statics in read-only pages is a later hardening,
 //! not a meaning (writing an immutable static is UB already).
 
+use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 use core::alloc::Allocator;
 use core::fmt;
@@ -272,9 +273,9 @@ impl<A: Allocator + Copy> StaticImage<A> {
         let scratch = erased.handle();
         let mut order = crate::guarded::scratch(CapVec::new(), scratch);
         { let alloc = scratch;
-            order.try_reserve_exact(statics.len(), alloc).map_err(DataError::Memory)?;
+            order.try_reserve_exact(statics.len()).map_err(blaze_own::AllocFailure::from).map_err(DataError::Memory)?;
             for row in statics {
-                order.push(row, alloc);
+                order.push(row);
             }
         }
         order.sort_unstable_by_key(|row| row.0);

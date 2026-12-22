@@ -31,7 +31,7 @@ pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: All
     impl fmt::Write for Writer<'_, '_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
             { let alloc = self.1;
-                self.0.push_str(text, alloc);
+                self.0.push_str(text);
             }
             Ok(())
         }

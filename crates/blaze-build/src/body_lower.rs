@@ -390,8 +390,8 @@ pub(crate) fn lower_ready_coroutine<A: Allocator + Copy>(
                 field.place_ty(checked).ok_or(malformed("a coroutine's captured place type"))?;
             let referent = cx.check_type(ty, alloc)?;
             let wrapped = cx.capture_type(field, referent, alloc)?;
-            stored.push(cx.ground_row(wrapped)?, alloc);
-            referents.push((field, wrapped, referent), alloc);
+            stored.push(cx.ground_row(wrapped)?);
+            referents.push((field, wrapped, referent));
         }
         let env_list = cx
             .subst
@@ -430,10 +430,10 @@ pub(crate) fn lower_ready_coroutine<A: Allocator + Copy>(
                 cx.bind(capture.base, referent)?;
             }
             if capture.how == CaptureKind::ByValue && capture.is_whole() {
-                cx.work.0.upvar_identities.push((field, Identity::Binding(capture.base)), alloc);
+                cx.work.0.upvar_identities.push((field, Identity::Binding(capture.base)));
             }
-            cx.work.0.capture_fields.push(capture, alloc);
-            cx.work.0.captures.push(closure::CapturePlace { field, referent }, alloc);
+            cx.work.0.capture_fields.push(capture);
+            cx.work.0.captures.push(closure::CapturePlace { field, referent });
         }
         cx.prepare_captures(expr, closure::CaptureReceiver::Coroutine, closure::OwnerAlloc::CheckedParams, alloc)?;
         let resume_entry = cx.current.take();
@@ -549,10 +549,9 @@ mod local_gate {
             mutable,
             drop_context: None,
             region_alloc: false,
-        },
-        alloc);
-        air.places.push(Place { local, parent: None, projection: None, ty }, alloc);
-        roots.push(Some(place), alloc);
+        });
+        air.places.push(Place { local, parent: None, projection: None, ty });
+        roots.push(Some(place));
         Ok(place)
     }
 
@@ -1002,7 +1001,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         arena: Alloc<'a>,
     ) -> Self {
         let bindings = { let alloc = arena;
-            CapVec::from_elem(None, body.pats.len(), alloc)
+            CapVec::from_iter(core::iter::repeat_n(None, body.pats.len()))
         };
         Self {
             body,
@@ -1146,7 +1145,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         } else {
             None
         };
-        let mut parameters = scratch(CapVec::with_capacity(self.body.params.len(), alloc), alloc);
+        let mut parameters = scratch(CapVec::with_capacity(self.body.params.len()), alloc);
         let mut tuple = None;
         let mut param = 0u32;
         for (i, ty) in sig.call_inputs().enumerate() {
@@ -1167,22 +1166,22 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
                     param = param.checked_add(1).ok_or(malformed("an AIR parameter index past u32"))?;
                     if !naked {
                         let value = self.consume(place)?;
-                        self.expr_scratch.0.operands.push(value, alloc);
+                        self.expr_scratch.0.operands.push(value);
                     }
                 }
                 if !naked {
                     tuple = Some((i, ty, self.commit_operands(mark, alloc)?));
                 }
-                parameters.push(None, alloc);
+                parameters.push(None);
             } else {
-                parameters.push(Some(self.declare_param(param_ty, param, true, alloc)?), alloc);
+                parameters.push(Some(self.declare_param(param_ty, param, true, alloc)?));
                 param = param.checked_add(1).ok_or(malformed("an AIR parameter index past u32"))?;
             }
         }
         if let Some(&pat) = self.body.params.get(parameters.len()) {
             let ty = *self.checked.pat_ty.get(pat.ix()).ok_or(malformed("a variadic parameter type"))?;
             let ty = AbiParamTy::from_variadic_pat(self.check_type(ty, alloc)?);
-            parameters.push(Some(self.declare_param(ty, param, true, alloc)?), alloc);
+            parameters.push(Some(self.declare_param(ty, param, true, alloc)?));
         }
         if naked {
             return self.lower_into(self.body.root, ret, alloc);
@@ -1255,20 +1254,20 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
                 if at == NO_STMT {
                     return Err(malformed("an AIR statement column past u32"));
                 }
-                self.air.0.statements.push(Statement { kind: StmtKind::Unreachable, span: Span::default() }, alloc);
-                work.stmt_next.push(NO_STMT, alloc);
+                self.air.0.statements.push(Statement { kind: StmtKind::Unreachable, span: Span::default() });
+                work.stmt_next.push(NO_STMT);
                 at
             };
             while at != NO_STMT {
                 if at != end && stmt_order.is_none() {
-                    let mut order = scratch(CapVec::with_capacity(work.stmt_next.len(), alloc), alloc);
+                    let mut order = scratch(CapVec::with_capacity(work.stmt_next.len()), alloc);
                     for previous in 0..end {
-                        order.push(previous, alloc);
+                        order.push(previous);
                     }
                     stmt_order = Some(order);
                 }
                 if let Some(order) = &mut stmt_order {
-                    order.push(at, alloc);
+                    order.push(at);
                 }
                 // Loan declarations refer to the logical statement position.
                 let pos = usize::try_from(at).map_err(|_| malformed("an AIR statement index"))?;
@@ -1285,7 +1284,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
                 }
                 at = *work.stmt_next.get(pos).ok_or(malformed("an AIR statement link"))?;
             }
-            self.air.0.blocks.push(BlockDecl { stmts: Range { start, end }, kind: block.kind }, alloc);
+            self.air.0.blocks.push(BlockDecl { stmts: Range { start, end }, kind: block.kind });
         }
         if idx(end) != work.stmt_next.len() {
             return Err(malformed("unlinked AIR statements"));
@@ -1529,15 +1528,15 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         alloc: Alloc<'a>,
     ) -> Result<PlaceId, BuildError> {
         let place = local_gate::param(&mut self.air.0, &mut self.facts.0.root_places, ty, index, mutable, alloc)?;
-        self.work.0.provider_writes.push(Some(place), alloc);
+        self.work.0.provider_writes.push(Some(place));
         let region = self.active_alloc_region();
-        self.work.0.local_decl_regions.push(region, alloc);
+        self.work.0.local_decl_regions.push(region);
         if self.is_reference(place)? {
             self.set_referent(place, RefTarget::External(self.entry_alloc_region))?;
         }
         if self.track_identities {
-            self.work.0.local_identities.push(None, alloc);
-            self.work.0.local_exprs.push(None, alloc);
+            self.work.0.local_identities.push(None);
+            self.work.0.local_exprs.push(None);
         }
         Ok(place)
     }
@@ -1584,12 +1583,12 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         alloc: Alloc<'a>,
     ) -> Result<PlaceId, BuildError> {
         let place = local_gate::non_param(&mut self.air.0, &mut self.facts.0.root_places, ty, kind, mutable, alloc)?;
-        self.work.0.provider_writes.push(None, alloc);
+        self.work.0.provider_writes.push(None);
         let region = self.active_alloc_region();
-        self.work.0.local_decl_regions.push(region, alloc);
+        self.work.0.local_decl_regions.push(region);
         if self.track_identities {
-            self.work.0.local_identities.push(identity, alloc);
-            self.work.0.local_exprs.push(expr_id, alloc);
+            self.work.0.local_identities.push(identity);
+            self.work.0.local_exprs.push(expr_id);
         }
         Ok(place)
     }
@@ -1654,7 +1653,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         let bit = idx % 64;
         if word >= self.work.0.field_expanded_words.len() {
             { let alloc = self.air.1;
-                self.work.0.field_expanded_words.resize(word + 1, 0, alloc);
+                self.work.0.field_expanded_words.resize(word + 1, 0);
             }
         }
         let slot = self.work.0.field_expanded_words.get_mut(word)
@@ -1694,10 +1693,9 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
             parent: Some(base),
             projection: Some(projection),
             ty,
-        },
-        alloc);
+        });
         let proj_idx = self.work.0.proj_places.len();
-        self.work.0.proj_places.push(place, alloc);
+        self.work.0.proj_places.push(place);
         let places = &self.air.0.places;
         self.proj_slots.record_push(&self.work.0.proj_places, proj_idx, hash, |&pid| {
             match places.get(pid.index()).and_then(|p| p.parent.zip(p.projection)) {
@@ -1714,10 +1712,10 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
             // this slot has storage for its own ambiguous target.
             self.set_referent(place, RefTarget::Ambiguous)?;
             let fields = &mut self.work.0.reference_fields;
-            fields.resize(place.index(), None, alloc);
+            fields.resize(place.index(), None);
             let head = fields.get_mut(root.index()).ok_or(malformed("an AIR reference field root"))?;
             let previous = head.replace(place);
-            fields.push(previous, alloc);
+            fields.push(previous);
         }
         Ok(place)
     }
@@ -1793,7 +1791,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
             return;
         }
         { let alloc = self.air.1;
-            writes.push(LoopWrite { loop_id: target.loop_id, block, place }, alloc);
+            writes.push(LoopWrite { loop_id: target.loop_id, block, place });
         }
     }
 
@@ -1807,7 +1805,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
                 return Ok(());
             }
             let len = place.index().checked_add(1).ok_or(malformed("an AIR provider index overflow"))?;
-            { let alloc = self.air.1; regions.resize(len, None, alloc); }
+            { let alloc = self.air.1; regions.resize(len, None); }
         }
         *regions.get_mut(place.index()).ok_or(malformed("a missing AIR provider"))? = region;
         Ok(())
@@ -2009,8 +2007,8 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         self.set_provider_region(source, Some(region))?;
         self.set_provider_region(place, Some(region))?;
         { let alloc = self.air.1;
-            self.work.0.scoped_regions.push(region, alloc);
-            self.work.0.alloc_scopes.push(AllocScope { region, source, place, live_index }, alloc);
+            self.work.0.scoped_regions.push(region);
+            self.work.0.alloc_scopes.push(AllocScope { region, source, place, live_index });
         }
         Ok(region)
     }
@@ -2054,7 +2052,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         if origins.len() <= place.index() {
             let len = place.index().checked_add(1).ok_or(malformed("an AIR origin index overflow"))?;
             { let alloc = self.air.1;
-                origins.resize(len, OriginRegion::Unwritten, alloc);
+                origins.resize(len, OriginRegion::Unwritten);
             }
         }
         *origins.get_mut(place.index()).ok_or(malformed("a missing AIR origin"))? = joined;
@@ -2124,7 +2122,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
 
     fn unresolved_drop(&mut self, place: PlaceId, reason: DropRefusal) -> DropAction {
         { let alloc = self.air.1;
-            self.work.0.unresolved.push((place, reason), alloc);
+            self.work.0.unresolved.push((place, reason));
         }
         DropAction::Unresolved
     }
@@ -2305,7 +2303,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         }
         self.remember_drop(place, drop)?;
         { let alloc = self.air.1;
-            self.work.0.live.push(Live { place, drop, storage, cleanup: None, super_block: None }, alloc);
+            self.work.0.live.push(Live { place, drop, storage, cleanup: None, super_block: None });
         }
         Ok(())
     }
@@ -2314,7 +2312,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         { let alloc = self.air.1;
             let actions = &mut self.work.0.scheduled;
             if actions.len() <= place.index() {
-                actions.resize(place.index().checked_add(1).ok_or(malformed("an AIR place index overflow"))?, None, alloc);
+                actions.resize(place.index().checked_add(1).ok_or(malformed("an AIR place index overflow"))?, None);
             }
             *actions.get_mut(place.index()).ok_or(malformed("a scheduled AIR place"))? = Some(drop);
         }
@@ -2343,8 +2341,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         { let alloc = self.air.1;
             self.work.0.blocks.push(PendingBlock {
                 kind, first: None, last: None, incoming: false, incoming_goto: false,
-            },
-            alloc);
+            });
         }
         Ok(id)
     }
@@ -2397,8 +2394,8 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         let arena = self.air.1;
         let work = &mut self.work.0;
         { let alloc = arena;
-            self.air.0.statements.push(Statement { kind, span }, alloc);
-            work.stmt_next.push(NO_STMT, alloc);
+            self.air.0.statements.push(Statement { kind, span });
+            work.stmt_next.push(NO_STMT);
         }
         let pending = work.blocks.get_mut(block.index()).ok_or(malformed("an AIR block index"))?;
         if let Some(last) = pending.last {
@@ -2420,7 +2417,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
     fn constant(&mut self, ty: AirTy, kind: ConstKind, alloc: Alloc<'a>) -> Result<Operand, BuildError>
     {
         let id = ConstId(ix(self.air.0.consts.len())?);
-        self.air.0.consts.push(ConstDecl { ty, kind }, alloc);
+        self.air.0.consts.push(ConstDecl { ty, kind });
         Ok(Operand::Const(id))
     }
 
@@ -2433,7 +2430,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         alloc: Alloc<'a>,
     ) -> Result<u32, BuildError> {
         let loan = ix(self.air.0.loans.len())?;
-        self.air.0.loans.push(LoanDecl { place, kind, origin: loan, statement: 0 }, alloc);
+        self.air.0.loans.push(LoanDecl { place, kind, origin: loan, statement: 0 });
         self.emit(StmtKind::BorrowPlace { dest, place, kind, loan }, span)?;
         Ok(loan)
     }
@@ -2441,14 +2438,14 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
     fn ops(&mut self, ops: &[Operand], alloc: Alloc<'a>) -> Result<Range, BuildError>
     {
         let start = ix(self.air.0.operands.len())?;
-        self.air.0.operands.extend_from_slice(ops, alloc);
+        self.air.0.operands.extend_from_slice(ops);
         Ok(Range { start, end: ix(self.air.0.operands.len())? })
     }
 
     fn callee(&mut self, row: Callee, target: CalleeTarget, alloc: Alloc<'a>) -> Result<CalleeId, BuildError>
 {
         let id = CalleeId(ix(self.air.0.callees.len())?);
-        self.air.0.callees.push(row, alloc);
+        self.air.0.callees.push(row);
         self.callees.push(target);
         Ok(id)
     }

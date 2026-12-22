@@ -1825,7 +1825,8 @@ fn path_utf8<'a>(path: &Path, shared: SharedAlloc<'static>, alloc: Alloc<'a>) ->
 
 #[cfg(test)]
 mod tests {
-    use crate::TestValue as _;
+    use bstd::cap::VecCompat;
+use crate::TestValue as _;
     #[cfg(target_os = "linux")]
     use std::path::Path;
     #[cfg(target_os = "linux")]
@@ -2296,13 +2297,13 @@ mod tests {
         // `InvalidEnv` when `SOURCE_DATE_EPOCH` is valid or absent).
         let bad_clock = {
             let mut env_nz = super::Scratch::new(alloc);
-            env_nz.push(("SOURCE_DATE_EPOCH", "1700000000"), alloc);
+            env_nz.push(("SOURCE_DATE_EPOCH", "1700000000"));
             assert_eq!(resolve_source_date_epoch(&mut env_nz, alloc), super::ClockSpec::Fixed { unix_secs: 1_700_000_000 });
             let mut env_default = super::Scratch::new(alloc);
             assert_eq!(resolve_source_date_epoch(&mut env_default, alloc), super::ClockSpec::Fixed { unix_secs: 0 });
             assert_eq!(env_default.len(), 1);
             let mut env_bad = super::Scratch::new(alloc);
-            env_bad.push(("SOURCE_DATE_EPOCH", "not-a-num"), alloc);
+            env_bad.push(("SOURCE_DATE_EPOCH", "not-a-num"));
             let clock = resolve_source_date_epoch(&mut env_bad, alloc);
             assert_eq!(clock, super::ClockSpec::InvalidEnv);
             assert_eq!(env_bad[0].1, "not-a-num", "invalid SOURCE_DATE_EPOCH must be preserved for Clang");
@@ -2341,7 +2342,7 @@ mod tests {
         // so it resolves to `ClockSpec::InvalidEnv` and reaches Clang instead of `ClockNotInEnv`.
         let lz_clock = {
             let mut env_lz = super::Scratch::new(alloc);
-            env_lz.push(("SOURCE_DATE_EPOCH", "01"), alloc);
+            env_lz.push(("SOURCE_DATE_EPOCH", "01"));
             resolve_source_date_epoch(&mut env_lz, alloc)
         };
         assert_eq!(lz_clock, super::ClockSpec::InvalidEnv);
@@ -2897,9 +2898,9 @@ mod tests {
                             core.on_spawn_failed(first);
                         } else {
                             {
-                                workers.push(first, alloc);
+                                workers.push(first);
                                 while let Some(extra) = core.take_spawnable() {
-                                    workers.push(extra, alloc);
+                                    workers.push(extra);
                                 }
                             }
                         }
@@ -2964,7 +2965,7 @@ mod tests {
             // Recover any items queued during earlier transient spawn failures once OS thread
             // spawn succeeds again (`take_spawnable`).
             while let Some(item) = core.take_spawnable() {
-                workers.push(item, alloc);
+                workers.push(item);
             }
             // Drain all remaining non-wedged workers and verify every non-wedged item was reaped
             // even while permanently wedged mounts remain blocked in their own workers.
@@ -4090,7 +4091,7 @@ mod tests {
                 let mut bytes = crate::guarded::Scratch::new(alloc);
                 for j in 0..48usize {
                     let s = std::format!("libprobe_sim_{idx}_{j:02}.so.1\0");
-                    bytes.extend_from_slice(s.as_bytes(), alloc);
+                    bytes.extend_from_slice(s.as_bytes());
                 }
                 bytes
             };
@@ -4241,7 +4242,7 @@ mod tests {
                     let mut bytes = crate::guarded::Scratch::new(alloc);
                     for j in 0..32u32 {
                         let s = std::format!("libsim_{idx}_{j:02}.so.1\0");
-                        bytes.extend_from_slice(s.as_bytes(), alloc);
+                        bytes.extend_from_slice(s.as_bytes());
                     }
                     bytes
                 };

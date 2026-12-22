@@ -33,17 +33,17 @@ fn build_main(tracked_main: bool) -> Result<Built<Global>, String> {
     w.func(1, "main", &[U32], U32);
     w.func(3, "callee", &[U32], U32);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.tracked.0.push(CALLEE, alloc);
+        w.tracked.0.push(CALLEE);
     }
     if tracked_main {
         { let alloc = blaze_own::testing::heap().alloc();
-            w.tracked.0.push(MAIN, alloc);
+            w.tracked.0.push(MAIN);
         }
     }
     let mut b = BodyBuf::new();
     let x = b.bind("x");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.push(x, alloc);
+        b.params.0.push(x);
     }
     let x_e = b.local(x);
     let root = b.call("callee", &[x_e]);
@@ -101,7 +101,7 @@ fn build_shim(tracked: bool, site: bool) -> Result<Built<Global>, String> {
     w.func(3, "callee", &[U32], U32);
     if tracked {
         { let alloc = blaze_own::testing::heap().alloc();
-            w.tracked.0.push(CALLEE, alloc);
+            w.tracked.0.push(CALLEE);
         }
     }
     w.fn_trait_method = Some(CALL_MUT);
@@ -175,7 +175,7 @@ fn build_reify(tracked: bool, site: bool) -> Result<Built<blaze_own::Alloc<'stat
     w.func(3, "callee", &[U32], U32);
     if tracked {
         { let alloc = blaze_own::testing::heap().alloc();
-            w.tracked.0.push(CALLEE, alloc);
+            w.tracked.0.push(CALLEE);
         }
     }
     w.def_site = site.then_some(CALLEE_DEF_SITE);
@@ -202,13 +202,13 @@ fn reifying_a_tracked_fn_references_its_reify_shim() {
         w.func(3, "callee", &[U32], U32);
         if tracked {
             { let alloc = blaze_own::testing::heap().alloc();
-                w.tracked.0.push(CALLEE, alloc);
+                w.tracked.0.push(CALLEE);
             }
         }
         let mut b = BodyBuf::new();
         let x = b.bind("x");
         { let alloc = blaze_own::testing::heap().alloc();
-            b.params.0.push(x, alloc);
+            b.params.0.push(x);
         }
         let u32_t = match b.types.intern(U32) {
             Ok(value) => value,
@@ -305,7 +305,7 @@ fn a_reify_shim_passes_its_fns_own_definition_site() {
     let Ok(data_count) = u32::try_from(view.datas.len()) else { panic!("fixture index") };
     for d in (0..data_count).map(blaze_lir::func::DataId) {
         if !view.data_positions_of(d).is_empty() {
-            rows.0.push(d, alloc);
+            rows.0.push(d);
         }
     }
     assert_eq!(rows.0.len(), 1, "one `Location` row: {text}");
@@ -329,7 +329,7 @@ fn a_reify_shim_passes_its_fns_own_definition_site() {
     let pair = PNode::Adt(ItemKey(25), List::EMPTY);
     w.generic_func(3, "gen_callee", 1, &[PNode::Param(0)], PNode::Param(0));
     { let alloc = blaze_own::testing::heap().alloc();
-        w.tracked.0.push(CALLEE, alloc);
+        w.tracked.0.push(CALLEE);
     }
     w.def_site = Some(CALLEE_DEF_SITE);
     let mut ground = PortableTys::new_in(alloc);
@@ -447,7 +447,7 @@ fn drop_glue_passes_def_site_to_tracked_drop_impl() {
         w.func(G_DROP.0, "g_drop", &[g_ref], UNIT);
         if tracked {
             { let alloc = blaze_own::testing::heap().alloc();
-                w.tracked.0.push(G_DROP, alloc);
+                w.tracked.0.push(G_DROP);
             }
         }
         w.def_site = site.then_some(DROP_SITE);
@@ -455,7 +455,7 @@ fn drop_glue_passes_def_site_to_tracked_drop_impl() {
         let mut gb = BodyBuf::new();
         let p = gb.bind("p");
         { let alloc = blaze_own::testing::heap().alloc();
-            gb.params.0.push(p, alloc);
+            gb.params.0.push(p);
         }
         let root = gb.block(&[], None);
         let view = gb.view(DROP_IN_PLACE, root);
@@ -487,7 +487,7 @@ fn drop_glue_passes_def_site_to_tracked_drop_impl() {
     let Ok(data_count) = u32::try_from(view.datas.len()) else { panic!("fixture index") };
     for d in (0..data_count).map(blaze_lir::func::DataId) {
         if !view.data_positions_of(d).is_empty() {
-            rows.0.push(d, alloc);
+            rows.0.push(d);
         }
     }
     assert_eq!(rows.0.len(), 1, "one `Location` row: {text}");
@@ -525,8 +525,8 @@ fn drop_glue_passes_def_site_to_tracked_drop_impl() {
     let wrap_node = PNode::Adt(ItemKey(28), List::EMPTY);
     w.func(1, "main", &[g_node], UNIT);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.tracked.0.push(DROP_IN_PLACE, alloc);
-        w.tracked.0.push(G_DROP, alloc);
+        w.tracked.0.push(DROP_IN_PLACE);
+        w.tracked.0.push(G_DROP);
     }
     w.def_site = Some(DROP_SITE);
 
@@ -534,7 +534,7 @@ fn drop_glue_passes_def_site_to_tracked_drop_impl() {
     let mut gb = BodyBuf::new();
     let p = gb.bind("p");
     { let alloc = blaze_own::testing::heap().alloc();
-        gb.params.0.push(p, alloc);
+        gb.params.0.push(p);
     }
     let groot = gb.block(&[], None);
     let gview = gb.view(DROP_IN_PLACE, groot);
@@ -566,7 +566,7 @@ fn drop_glue_passes_def_site_to_tracked_drop_impl() {
     let mut mb = BodyBuf::new();
     let x = mb.bind("x");
     { let alloc = blaze_own::testing::heap().alloc();
-        mb.params.0.push(x, alloc);
+        mb.params.0.push(x);
     }
     let mroot = mb.block(&[], None);
     let mview = mb.view(MAIN, mroot);

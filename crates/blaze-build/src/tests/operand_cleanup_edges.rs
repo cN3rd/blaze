@@ -379,7 +379,7 @@ fn operand_cleanup_a_waiting_borrow_is_not_dropped() {
     let mut b = BodyBuf::new();
     let v = b.bind("v");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.push(v, alloc);
+        b.params.0.push(v);
     }
     let ve = b.local(v);
     let fc = b.call("f", &[]);
@@ -425,7 +425,7 @@ fn literal_world(panic: crate::Panic) -> (TestWorld, PNode, PNode) {
     let g = g_world(&mut w);
     w.strukt(K_KEY, "K", &[("x", I32)]);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.drops.0.push((ItemKey(K_KEY), H_DROP), alloc);
+        w.drops.0.push((ItemKey(K_KEY), H_DROP));
     }
     let k = PNode::Adt(ItemKey(K_KEY), List::EMPTY);
     w.strukt(S_KEY, "S", &[("g", g), ("k", k), ("n", I32)]);
@@ -446,7 +446,7 @@ fn struct_lit(b: &mut BodyBuf, name: &str, fields: &[(&str, ExprId)], base: Opti
     let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture index") };
     for &(n, expr) in fields {
         { let alloc = blaze_own::testing::heap().alloc();
-            b.field_inits.0.push(FieldInit { name: Name::of(n), expr }, alloc);
+            b.field_inits.0.push(FieldInit { name: Name::of(n), expr });
         }
     }
     let base = match base {

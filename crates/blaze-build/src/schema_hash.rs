@@ -31,6 +31,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_ids::Hasher;
@@ -346,7 +347,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                 let field_count = usize::try_from(vinfo.field_count)
                     .map_err(|_| SchemaHashError::WalkLimitExceeded { limit: MAX_TY_WALK })?;
                 check_budget(field_count, committed)?;
-                work.0.try_reserve(field_count, alloc).map_err(SchemaHashError::Alloc)?;
+                work.0.try_reserve(field_count).map_err(blaze_own::AllocFailure::from).map_err(SchemaHashError::Alloc)?;
                 for field in (0..vinfo.field_count).rev() {
                     try_push(&mut work.0, Work::VisitField { adt, args, variant, field }, alloc)?;
                 }
@@ -404,7 +405,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         h.update(&[TAG_TUPLE]);
                         h.update(&u64_len(elems.len())?.to_le_bytes());
                         check_budget(elems.len(), committed)?;
-                        work.0.try_reserve(elems.len(), alloc).map_err(SchemaHashError::Alloc)?;
+                        work.0.try_reserve(elems.len()).map_err(blaze_own::AllocFailure::from).map_err(SchemaHashError::Alloc)?;
                         for &elem in elems.iter().rev() {
                             try_push(&mut work.0, Work::VisitTy(elem), alloc)?;
                         }
@@ -426,13 +427,13 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                             check_budget(field_tys.len(), committed)?;
                             record_buf.0.clear();
                             record_buf.0
-                                .try_reserve(field_tys.len(), alloc)
+                                .try_reserve(field_tys.len()).map_err(blaze_own::AllocFailure::from)
                                 .map_err(SchemaHashError::Alloc)?;
                             for (&name, &fty) in names.iter().zip(field_tys.iter()) {
                                 try_push(&mut record_buf.0, (name, fty), alloc)?;
                             }
                             record_buf.0.sort_unstable_by_key(|&(name, _)| name);
-                            work.0.try_reserve(record_buf.0.len(), alloc)
+                            work.0.try_reserve(record_buf.0.len()).map_err(blaze_own::AllocFailure::from)
                                 .map_err(SchemaHashError::Alloc)?;
                             for &(name, fty) in record_buf.0.iter().rev() {
                                 try_push(&mut work.0, Work::VisitRecordField { name, ty: fty }, alloc)?;
@@ -447,7 +448,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         h.update(&[TAG_STRUCTURAL_UNION]);
                         h.update(&u64_len(members.len())?.to_le_bytes());
                         check_budget(members.len(), committed)?;
-                        work.0.try_reserve(members.len(), alloc).map_err(SchemaHashError::Alloc)?;
+                        work.0.try_reserve(members.len()).map_err(blaze_own::AllocFailure::from).map_err(SchemaHashError::Alloc)?;
                         for &member in members.iter().rev() {
                             try_push(&mut work.0, Work::VisitTy(member), alloc)?;
                         }
@@ -550,7 +551,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         let mut path_result = Ok(());
                         facts.item_path(adt, &mut |piece| {
                             if path_result.is_ok() {
-                                path_result = path_buf.0.try_push_str(piece, alloc);
+                                path_result = Ok::<_, blaze_own::AllocFailure>(path_buf.0.push_str(piece));
                             }
                         })?;
                         path_result.map_err(SchemaHashError::Alloc)?;
@@ -570,7 +571,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         check_budget(pending, committed)?;
 
                         try_push(&mut active_adts.0, ty, alloc)?;
-                        work.0.try_reserve(pending.saturating_add(1), alloc)
+                        work.0.try_reserve(pending.saturating_add(1)).map_err(blaze_own::AllocFailure::from)
                             .map_err(SchemaHashError::Alloc)?;
                         try_push(&mut work.0, Work::EndAdt, alloc)?;
                         for variant in (0..info.variant_count).rev() {
@@ -818,7 +819,7 @@ mod tests {
 
     fn append<T>(items: &mut Guarded<'_, Vec<T>>, #[blaze::consumes] value: T) {
         { let alloc = items.1;
-            items.0.push(value, alloc);
+            items.0.push(value);
         }
     }
 

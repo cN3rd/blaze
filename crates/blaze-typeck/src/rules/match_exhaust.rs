@@ -2314,7 +2314,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
 #[cfg(test)]
 mod tests {
-    use crate::tests::{present, success};
+    use blaze_own::cap::VecCompat;
+use crate::tests::{present, success};
     use super::{Domain, MAX_DEPTH, MAX_SLICE_LEN_CHECK, RankedRange};
     use blaze_own::testing::heap;
     use crate::body::{Lit, Pat};

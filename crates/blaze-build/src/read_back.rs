@@ -23,6 +23,7 @@
 
 #![blaze::host_glue]
 
+use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 use core::alloc::Allocator;
 
@@ -161,7 +162,7 @@ pub fn read_back<A: Allocator + Clone>(
     let mut at = crate::guarded::scratch(CapVec::new(), arena);
     let mut end = 0u64;
     let too_large = || ReadBackError::Record { why: "an image too large for host storage" };
-    ({ let alloc = arena; at.try_reserve_exact(record.allocs.len(), alloc) }).map_err(ReadBackError::Allocation)?;
+    ({ let alloc = arena; at.try_reserve_exact(record.allocs.len()) }).map_err(blaze_own::AllocFailure::from).map_err(ReadBackError::Allocation)?;
     let host_size = |n: u64| usize::try_from(n).map_err(|_| too_large());
     let limit = u64::try_from(isize::MAX).map_err(|_| too_large())? - 32;
     for a in record.allocs.iter() {
@@ -170,7 +171,7 @@ pub fn read_back<A: Allocator + Clone>(
         }
         let mask = 1u64.checked_shl(u32::from(a.align)).ok_or_else(too_large)? - 1;
         let start = end.checked_add(mask).ok_or_else(too_large)? & !mask;
-        { let alloc = arena; at.push(start, alloc); }
+        { let alloc = arena; at.push(start); }
         let len = u64::try_from(a.bytes.len()).map_err(|_| too_large())?;
         end = start.checked_add(len).filter(|&n| n <= limit).ok_or_else(too_large)?;
     }
@@ -178,7 +179,7 @@ pub fn read_back<A: Allocator + Clone>(
     let end = host_size(end)?;
     let word_count = end / 16 + usize::from(end % 16 != 0) + 1;
     { let alloc = arena;
-        words.try_reserve_exact(word_count, alloc).map_err(ReadBackError::Allocation)?;
+        words.try_reserve_exact(word_count).map_err(blaze_own::AllocFailure::from).map_err(ReadBackError::Allocation)?;
         words.try_resize(word_count, 0u128, alloc).map_err(ReadBackError::Allocation)?;
     }
     let buf = blaze_own::pod::as_bytes_slice_mut(words.as_mut_slice()).get_mut(..end).ok_or_else(too_large)?;

@@ -122,32 +122,32 @@ fn normalize_rounds(
                 let args = if changed { remap_list(ground, args, &reached, &mapped, &mut list, alloc)? } else { args };
                 if child_dirty {
                     met = true;
-                    mapped.push(ground.intern(PNode::Alias { trait_, name, args }).map_err(full)?, alloc);
-                    dirty.push(true, alloc);
+                    mapped.push(ground.intern(PNode::Alias { trait_, name, args }).map_err(full)?);
+                    dirty.push(true);
                 } else if !changed && irreducible.get(PTy(at)).is_some() {
-                    mapped.push(PTy(at), alloc);
-                    dirty.push(false, alloc);
+                    mapped.push(PTy(at));
+                    dirty.push(false);
                 } else {
                     list.clear();
-                    list.extend_from_slice(ground.view().list(args).map_err(past)?, alloc);
+                    list.extend_from_slice(ground.view().list(args).map_err(past)?);
                     match facts.normalize(trait_, name, &list, ground)? {
                         NormStep::Reduced(normalized) => {
-                            mapped.push(normalized, alloc);
+                            mapped.push(normalized);
                             met = true;
-                            dirty.push(true, alloc);
+                            dirty.push(true);
                         }
                         NormStep::Irreducible(kept) => {
-                            mapped.push(kept, alloc);
-                            dirty.push(false, alloc);
+                            mapped.push(kept);
+                            dirty.push(false);
                             irreducible.set(kept, ());
                         }
                     }
                 }
                 continue;
             }
-            dirty.push(child_dirty, alloc);
+            dirty.push(child_dirty);
             if !changed {
-                mapped.push(PTy(at), alloc);
+                mapped.push(PTy(at));
                 continue;
             }
             let m = |t: PTy| -> Result<PTy, BuildError> {
@@ -186,7 +186,7 @@ fn normalize_rounds(
                     return Err(BuildError::Malformed { what: "unexpected changed child during type normalization" });
                 }
             };
-            mapped.push(ground.intern(new).map_err(full)?, alloc);
+            mapped.push(ground.intern(new).map_err(full)?);
         }
         top = *mapped.last().ok_or(BuildError::Malformed { what: "a type index past the ground table" })?;
         if !met {
@@ -208,7 +208,7 @@ fn remap_list(
 ) -> Result<List, BuildError> {
     list.clear();
     for &t in ground.view().list(l).map_err(past)? {
-        list.push(*mapped.get(crate::instance::reach_index(reached, t)?).ok_or_else(|| past(()))?, alloc);
+        list.push(*mapped.get(crate::instance::reach_index(reached, t)?).ok_or_else(|| past(()))?);
     }
     ground.intern_list(list).map_err(full)
 }

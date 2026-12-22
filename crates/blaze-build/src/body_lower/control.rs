@@ -1,3 +1,4 @@
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_typeck::typed_body::{
@@ -118,8 +119,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 loop_id: 0, expr, dest, head: None, backedge: false, exit, mark, defer_mark,
                 local_mark: self.air.0.locals.len(),
                 alloc_scope_mark: scoped_region_mark,
-            },
-            alloc);
+            });
         }
         let list = self
             .body
@@ -200,7 +200,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             Stmt::Item => Ok(()),
             Stmt::Expr { expr, .. } => {
                 if let Expr::Defer(cleanup) = self.expr(expr)? {
-                    self.work.0.defers.push(cleanup, alloc);
+                    self.work.0.defers.push(cleanup);
                     return Ok(());
                 }
                 let mark = self.work.0.live.len();
@@ -396,8 +396,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             self.begin(failure)?;
             self.exit_scope(mark, defers, span, alloc)?;
             let bad_scope = || malformed("a let-else scope outside its enclosing block");
-            let success_locals = scratch(Vec::from_slice(self.work.0.live.get(mark..).ok_or_else(bad_scope)?, alloc), alloc);
-            let success_defers = scratch(Vec::from_slice(self.work.0.defers.get(defers..).ok_or_else(bad_scope)?, alloc), alloc);
+            let success_locals = scratch(<[_]>::to_vec(self.work.0.live.get(mark..).ok_or_else(bad_scope)?), alloc);
+            let success_defers = scratch(<[_]>::to_vec(self.work.0.defers.get(defers..).ok_or_else(bad_scope)?), alloc);
             self.work.0.live.truncate(mark);
             self.work.0.defers.truncate(defers);
             self.in_control(|cx| { cx.discard(otherwise, alloc) })?;
@@ -406,8 +406,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             }
             self.work.0.live.truncate(mark);
             self.work.0.defers.truncate(defers);
-            self.work.0.live.extend_from_slice(&success_locals, alloc);
-            self.work.0.defers.extend_from_slice(&success_defers, alloc);
+            self.work.0.live.extend_from_slice(&success_locals);
+            self.work.0.defers.extend_from_slice(&success_defers);
             self.begin(matched)?;
         } else if choice.is_empty() {
             self.bind_pattern(pat, source, alloc)?;
@@ -445,7 +445,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     fn extended_temps(&self, expr: ExprId, extend_place: bool, alloc: Alloc<'a>) -> Result<Guarded<'a, Vec<ExprId>>, BuildError> {
         let mut extended = guard(Vec::new(), alloc);
         let mut visit = |expr| {
-            extended.0.push(expr, alloc);
+            extended.0.push(expr);
             false
         };
         if extend_place {
@@ -486,13 +486,13 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let temps = self.work.0.live.get(start..end).ok_or(malformed("an initializer scope"))?;
         for entry in temps {
             if is_extended(entry)? {
-                entries.push(*entry, alloc);
+                entries.push(*entry);
             }
         }
         let first_short = start + entries.len();
         for entry in temps {
             if !is_extended(entry)? {
-                entries.push(*entry, alloc);
+                entries.push(*entry);
             }
         }
         let scope = self.work.0.live.get_mut(start..).ok_or(malformed("an initializer scope"))?;
@@ -523,7 +523,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             // The merged prefix includes earlier arms' conditional entries.
             // A cleanup cached in this arm would skip those entries on unwind.
             entry.cleanup = None;
-            joined.push(entry, alloc);
+            joined.push(entry);
         }
         Ok(())
     }
@@ -663,7 +663,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         self.work.0.defers.truncate(defers);
         if self.has_jump(join)? {
             self.begin(join)?;
-            self.work.0.live.extend_from_slice(&joined, alloc);
+            self.work.0.live.extend_from_slice(&joined);
         } else {
             self.work.0.live.truncate(mark);
         }
@@ -720,8 +720,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             local_mark: self.air.0.locals.len(),
             alloc_scope_mark: scoped_region_mark,
             exit, mark: live_mark, defer_mark,
-        },
-        alloc);
+        });
         self.emit(StmtKind::Goto(head), span)?;
         self.begin(head)?;
         self.discard(body, alloc)?;
@@ -916,7 +915,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             self.begin(join)?;
             // Only the arms introduce temporary scopes. The enclosing expression
             // may still use a borrow of the scrutinee after the match returns.
-            self.work.0.live.extend_from_slice(&joined, alloc);
+            self.work.0.live.extend_from_slice(&joined);
         } else {
             self.work.0.live.truncate(outer);
             self.work.0.defers.truncate(outer_defers);
@@ -937,7 +936,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let mut slots = IndexSlots::new_in(self.backing);
         let mut visited = scratch(Vec::<(PatId, bool)>::new(), alloc);
         let mut work = scratch(Vec::new(), alloc);
-        work.push(Work::Enter(root), alloc);
+        work.push(Work::Enter(root));
         while let Some(step) = work.pop() {
             let pat = match step {
                 Work::Enter(pat) => pat,
@@ -956,20 +955,20 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 continue;
             }
             let i = visited.len();
-            visited.push((pat, true), alloc);
+            visited.push((pat, true));
             slots.record_push(&visited, i, hash, |&(id, _)| u64::from(id.0));
-            work.push(Work::Exit(i), alloc);
+            work.push(Work::Exit(i));
             match visit(pat, form)? {
                 PatternChildren::Skip => continue,
                 PatternChildren::Selected(child) => {
-                    work.push(Work::Enter(child), alloc);
+                    work.push(Work::Enter(child));
                     continue;
                 }
                 PatternChildren::All => {}
             }
             match form {
                 Pat::Bind { sub, .. } => work.extend_from_iter(sub.map(Work::Enter), alloc),
-                Pat::Ref { inner, .. } => work.push(Work::Enter(inner), alloc),
+                Pat::Ref { inner, .. } => work.push(Work::Enter(inner)),
                 Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. }
                 | Pat::Slice { elems, .. } | Pat::Or { alts: elems } => {
                     let pats = self.body.pat_lists.get(list_range(elems)?)
@@ -1004,7 +1003,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             if let Pat::Or { alts } = form {
                 if seen == choice.len() {
                     let count = usize::try_from(alts.len).map_err(|_| malformed("an AIR or-pattern count"))?;
-                    choice.push((pat, 0, count), alloc);
+                    choice.push((pat, 0, count));
                 }
                 seen += 1;
                 return Ok(PatternChildren::Selected(self.chosen_pattern(pat, choice)?));
@@ -1047,7 +1046,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let mut bindings = guard(Vec::new(), alloc);
         self.walk_pattern(root, |pat, form| {
             if let Pat::Bind { name, .. } = form {
-                bindings.0.push((name, pat), alloc);
+                bindings.0.push((name, pat));
             } else if matches!(form, Pat::Or { .. }) {
                 if let Some(choice) = choice {
                     return Ok(PatternChildren::Selected(self.chosen_pattern(pat, choice)?));
@@ -1121,7 +1120,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         alloc: Alloc<'a>,
     ) -> Result<(), BuildError> {
         let start = ix(self.air.0.cases.len())?;
-        self.air.0.cases.push(SwitchCase { value, target }, alloc);
+        self.air.0.cases.push(SwitchCase { value, target });
         let cases = Range { start, end: ix(self.air.0.cases.len())? };
         self.emit(StmtKind::SwitchInt { on, cases, otherwise }, span)
     }
@@ -1905,7 +1904,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     return Err(malformed("a reference pattern of non-reference type"));
                 };
                 let ty = self.air_type(pointee, alloc)?;
-                out.0.push((inner, self.project(source, Proj::Deref, ty, alloc)?), alloc);
+                out.0.push((inner, self.project(source, Proj::Deref, ty, alloc)?));
             }
             Pat::Tuple { elems, rest } | Pat::TupleStruct { elems, rest, .. } => {
                 let node = self.node(ty)?;
@@ -1942,7 +1941,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     // i < elems.len, so the shifted index is strictly below count.
                     let index = if rest.map_or(false, |rest| i >= rest) { skipped + i } else { i };
                     let ty = self.field_type(ty, variant, index, alloc)?;
-                    out.0.push((child, self.project(src, Proj::Field(index), ty, alloc)?), alloc);
+                    out.0.push((child, self.project(src, Proj::Field(index), ty, alloc)?));
                 }
             }
             Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
@@ -1955,7 +1954,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                         .record_names(schema)
                         .ok_or(malformed("record pattern names"))?;
                     let mut copied = scratch(Vec::new(), alloc);
-                    copied.extend_from_slice(names, alloc);
+                    copied.extend_from_slice(names);
                     (0, copied)
                 } else if let PNode::Adt(item, _) = node {
                     let (_, variant) =
@@ -1990,7 +1989,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                         .ok_or(malformed("a named pattern field"))?;
                     let index = ix(index)?;
                     let ty = self.field_type(ty, variant, index, alloc)?;
-                    out.0.push((field.pat, self.project(src, Proj::Field(index), ty, alloc)?), alloc);
+                    out.0.push((field.pat, self.project(src, Proj::Field(index), ty, alloc)?));
                 }
             }
             Pat::Slice { elems, rest } => {
@@ -2014,7 +2013,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                         if self.pat(child)? != Pat::Wild {
                             let ty = self.pattern_type(child, alloc)?.air_ty();
                             let proj = Proj::Subslice { from: j, to: elems.len - j - 1, from_end: true };
-                            out.0.push((child, self.project(source, proj, ty, alloc)?), alloc);
+                            out.0.push((child, self.project(source, proj, ty, alloc)?));
                         }
                         continue;
                     }
@@ -2028,8 +2027,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                             item,
                             alloc,
                         )?,
-                    ),
-                    alloc);
+                    ));
                 }
             }
             Pat::Path(_) => {}

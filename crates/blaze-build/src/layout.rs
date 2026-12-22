@@ -99,6 +99,7 @@
 //!
 //! The walk over types uses a work stack: no recursion on the input.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -423,13 +424,13 @@ pub fn closure_facts(
         return Err(malformed);
     }
     let identity = from.list(args).map_err(BuildError::Erasure)?;
-    let mut params = { let alloc = scratch; scratch_vec(CapVec::with_capacity(identity.len(), alloc), scratch) };
+    let mut params = { let alloc = scratch; scratch_vec(CapVec::with_capacity(identity.len()), scratch) };
     for (index, &arg) in identity.iter().enumerate() {
         let node = from.node(arg).map_err(BuildError::Erasure)?;
         if !matches!(node, PNode::Param(i) | PNode::ConstParam(i) if crate::u32_to_usize(i) == index) {
             return Err(malformed);
         }
-        { let alloc = scratch; params.push(out.intern(node).map_err(BuildError::Erasure)?, alloc); }
+        { let alloc = scratch; params.push(out.intern(node).map_err(BuildError::Erasure)?); }
     }
     let sig = crate::copy_written(checked.types.view(), sig, &params, body, out, scratch)?;
     let env = environment(body, checked, e, &params, out, scratch)?;
@@ -495,7 +496,7 @@ pub(crate) fn environment_by<R: blaze_typeck::EnvRule>(
     let mut fields = scratch_vec(CapVec::new(), scratch);
     for f in checked.env_fields_by::<R>(e) {
         if let Some(stored) = f.stored {
-            { let alloc = scratch; fields.push(crate::copy_written(from, stored, params, body, out, scratch)?, alloc); }
+            { let alloc = scratch; fields.push(crate::copy_written(from, stored, params, body, out, scratch)?); }
             continue;
         }
         let lt = *checked.local_ty.get(f.base.ix()).ok_or(BuildError::Malformed { what: "a captured binding without a type" })?;
@@ -505,7 +506,7 @@ pub(crate) fn environment_by<R: blaze_typeck::EnvRule>(
             blaze_typeck::CaptureKind::ByMutRef => out.intern(PNode::Ref(blaze_typeck::Mutbl::Mut, t)).map_err(BuildError::Erasure)?,
             blaze_typeck::CaptureKind::ByValue => t,
         };
-        { let alloc = scratch; fields.push(ty, alloc); }
+        { let alloc = scratch; fields.push(ty); }
     }
     let l = out.intern_list(&fields).map_err(BuildError::Erasure)?;
     out.intern(PNode::Tuple(l)).map_err(BuildError::Erasure)
@@ -2167,7 +2168,7 @@ impl<A: Allocator + Clone> Layouts<A> {
         let id = u32::try_from(self.rows.len()).map_err(|_| Refusal::TooLarge)?;
         if id == NONE { return Err(Refusal::TooLarge); }
         let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.rows.push(l, alloc); }
+        { let alloc = erased.handle(); self.rows.push(l); }
         Ok(LayoutId(id))
     }
 
@@ -2176,7 +2177,7 @@ impl<A: Allocator + Clone> Layouts<A> {
     fn push_variant(&mut self, row: Layout) -> Result<(), Refusal> {
         let id = self.push(row)?;
         let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.variant_rows.push(id, alloc); }
+        { let alloc = erased.handle(); self.variant_rows.push(id); }
         Ok(())
     }
 
@@ -2188,7 +2189,7 @@ impl<A: Allocator + Clone> Layouts<A> {
         }
         let mut todo = { let alloc = cx.scratch;
             let mut todo = guard(CapVec::new(), cx.scratch);
-            todo.0.push((ty, None), alloc);
+            todo.0.push((ty, None));
             todo
         };
         let walked = self.of_stack(&mut todo.0, cx);
@@ -2220,7 +2221,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                     self.by_ty.set(t, LayoutState::Busy);
                     let first = parts.0.len();
                     let scratch = cx.scratch;
-                    self.parts(t, cx, |p| { let alloc = scratch; parts.0.push(p, alloc) }).map_err(err)?;
+                    self.parts(t, cx, |p| { let alloc = scratch; parts.0.push(p) }).map_err(err)?;
                     (first, first, false)
                 }
             };
@@ -2236,7 +2237,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                 // Resume on this child to pick up its pointer information once it is laid out.
                 frame.1 = Some((first, next, has_ptrs));
                 { let alloc = cx.scratch;
-                    todo.push((p, None), alloc);
+                    todo.push((p, None));
                 }
                 continue;
             }
@@ -2274,7 +2275,7 @@ impl<A: Allocator + Clone> Layouts<A> {
         let mut todo = guard(CapVec::new(), scratch);
         let mut seen = crate::instance::PtyMap::new_in(scratch);
         { let alloc = scratch;
-            todo.0.push(ty, alloc);
+            todo.0.push(ty);
         }
         while let Some(t) = todo.0.pop() {
             if seen.get(t).is_some() {
@@ -2290,7 +2291,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                     return Ok(true);
                 }
             }
-            self.parts(t, cx, |p| { let alloc = scratch; todo.0.push(p, alloc) }).map_err(|why| LayoutError { ty: t, why })?;
+            self.parts(t, cx, |p| { let alloc = scratch; todo.0.push(p) }).map_err(|why| LayoutError { ty: t, why })?;
         }
         Ok(false)
     }
@@ -2303,7 +2304,7 @@ impl<A: Allocator + Clone> Layouts<A> {
         alloc: Alloc<'_>,
     ) -> Result<(), LayoutError> {
         let from = out.len();
-        self.parts(ty, cx, |p| { out.push(p, alloc) }).map_err(|why| LayoutError { ty, why })?;
+        self.parts(ty, cx, |p| { out.push(p) }).map_err(|why| LayoutError { ty, why })?;
         for &field in out.iter().skip(from) {
             self.of(field, cx)?;
         }
@@ -2358,7 +2359,7 @@ impl<A: Allocator + Clone> Layouts<A> {
 
         let scratch = cx.scratch;
         let mut field_tys = guard(CapVec::new(), scratch);
-        self.parts(ty, cx, |p| { let alloc = scratch; field_tys.0.push(p, alloc) }).map_err(|why| LayoutError { ty, why })?;
+        self.parts(ty, cx, |p| { let alloc = scratch; field_tys.0.push(p) }).map_err(|why| LayoutError { ty, why })?;
 
         let mut row_bytes = 0u64;
         let max_size = self.checked_target().map_err(|why| LayoutError { ty, why })?.max_size();
@@ -2388,8 +2389,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                 elem_size: flay.size,
                 elem_align: flay.align,
                 is_zst,
-            },
-            alloc);
+            });
         }
         let column_count = u32::try_from(field_tys.0.len())
             .map_err(|_| LayoutError { ty, why: Refusal::TooLarge })?;
@@ -2415,7 +2415,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                 let c = facts.closure(owner, ordinal).ok_or(Refusal::NoClosure { owner, ordinal })?;
                 let args = view.list(l).map_err(Refusal::checked_type)?;
                 let args = { let alloc = cx.scratch;
-                    crate::guarded::guard(blaze_own::cap::Vec::from_slice(args, alloc), cx.scratch)
+                    crate::guarded::guard(<[_]>::to_vec(args), cx.scratch)
                 };
                 out(ground(c.types, c.env, args.0.as_slice(), cx.ground, cx.scratch, facts).map_err(Refusal::Ground)?);
             }
@@ -2427,7 +2427,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                 let c = facts.coroutine(of.owner, of.ordinal).ok_or(Refusal::NoCoroutine { owner: of.owner, ordinal: of.ordinal })?;
                 let args = view.list(of.owner_args).map_err(Refusal::checked_type)?;
                 let args = { let alloc = cx.scratch;
-                    crate::guarded::guard(blaze_own::cap::Vec::from_slice(args, alloc), cx.scratch)
+                    crate::guarded::guard(<[_]>::to_vec(args), cx.scratch)
                 };
                 out(ground(c.types, c.env, args.0.as_slice(), cx.ground, cx.scratch, facts).map_err(Refusal::Ground)?);
             }
@@ -2436,7 +2436,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                 let adt = facts.adt(key).ok_or(Refusal::NoAdt(key))?;
                 let args = view.list(l).map_err(Refusal::checked_type)?;
                 let args = { let alloc = cx.scratch;
-                    guard(CapVec::from_slice(args, alloc), cx.scratch)
+                    guard(<[_]>::to_vec(args), cx.scratch)
                 };
                 if crate::u32_to_usize(adt.generics) != args.0.len() {
                     return Err(Refusal::Malformed("an ADT type whose argument count is not its generic count"));
@@ -2669,7 +2669,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                     };
                     let (first, _) = column_span(self.offsets.len(), 2)?;
                     let erased = Erased::new(&self.alloc);
-                    { let alloc = erased.handle(); self.offsets.extend_from_slice(&[0, ptr_bytes], alloc); }
+                    { let alloc = erased.handle(); self.offsets.extend_from_slice(&[0, ptr_bytes]); }
                     Layout {
                         ty: t,
                         call_ty: t,
@@ -2925,7 +2925,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                     }
                     let Some(last) = fields.last() else { return Ok(PointeeLayout::Sized) };
                     let args = { let alloc = cx.scratch;
-                        guard(CapVec::from_slice(args, alloc), cx.scratch)
+                        guard(<[_]>::to_vec(args), cx.scratch)
                     };
                     let field = variant.fields.start + (variant.fields.len - 1);
                     let named = |error| Refusal::FieldGround { adt: key, field, name: last.name, error };
@@ -2949,13 +2949,13 @@ impl<A: Allocator + Clone> Layouts<A> {
     /// up to the alignment; an unsized one's is its tail's offset, unrounded.
     fn univariant(&mut self, parts: &[PTy], order: Order, attrs: ReprAttrs, start: u64, min_align: u8, fix_last: bool, scratch: Alloc<'_>) -> Result<Uni, Refusal> {
         let (first, len) = column_span(self.offsets.len(), parts.len())?;
-        let mut place = { let alloc = scratch; scratch_vec(CapVec::with_capacity(parts.len(), alloc), scratch) };
+        let mut place = { let alloc = scratch; scratch_vec(CapVec::with_capacity(parts.len()), scratch) };
         for (i, &p) in (0..len).zip(parts) {
             let id = self.done(p).ok_or(Refusal::Malformed("a field not laid out"))?;
             if self.get(id).tail != Tail::Sized && i + 1 != len {
                 return Err(Refusal::Malformed("an unsized field that is not the last"));
             }
-            { let alloc = scratch; place.push((i, id), alloc); }
+            { let alloc = scratch; place.push((i, id)); }
         }
         let field_align = |l: &Layout| match attrs.packed {
             Some(pack) => l.align.min(pack),
@@ -2978,7 +2978,7 @@ impl<A: Allocator + Clone> Layouts<A> {
             Order::Increasing => prefix.sort_by_key(|&(_, id)| field_align(self.get(id))),
         }
         let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.offsets.resize(crate::u32_to_usize(first + len), 0, alloc); }
+        { let alloc = erased.handle(); self.offsets.resize(crate::u32_to_usize(first + len), 0); }
         let mut at = start;
         let max_size = self.checked_target()?.max_size();
         let mut align = min_align;
@@ -3001,7 +3001,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                         return Err(Refusal::Unsupported("a trait object (`dyn`) at the end of more than eight nested structs"));
                     }
                     let erased = Erased::new(&self.alloc);
-                    { let alloc = erased.handle(); self.dyn_inner.push((first, id), alloc); }
+                    { let alloc = erased.handle(); self.dyn_inner.push((first, id)); }
                 }
                 if attrs.packed.is_some() {
                     // The Reference, `[layout.repr.alignment.packed-fields]`: the vtable's
@@ -3169,7 +3169,7 @@ impl<A: Allocator + Clone> Layouts<A> {
     fn bit_packed_struct(&mut self, parts: &[PTy], attrs: ReprAttrs, cx: &LayoutCx<'_, '_>) -> Result<Uni, Refusal> {
         let (first, len) = column_span(self.offsets.len(), parts.len())?;
         let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.offsets.resize(crate::u32_to_usize(first + len), 0, alloc); }
+        { let alloc = erased.handle(); self.offsets.resize(crate::u32_to_usize(first + len), 0); }
         let ptr_bits = self.ptr_bytes() * 8;
         let view = cx.ground.view();
         let mut bit_cursor: u32 = 0;
@@ -3207,7 +3207,7 @@ impl<A: Allocator + Clone> Layouts<A> {
             *offset = u64::from(bit_cursor / 8);
             let span = BitFieldSpan { bit_offset: bit_cursor, bit_width, signed };
             bit_cursor = bit_cursor.checked_add(u32::from(bit_width)).ok_or(Refusal::TooLarge)?;
-            { let alloc = erased.handle(); self.bit_fields.push((slot, span), alloc); }
+            { let alloc = erased.handle(); self.bit_fields.push((slot, span)); }
         }
         let raw_bytes = u64::from(bit_cursor.checked_add(7).ok_or(Refusal::TooLarge)? / 8);
         let align = attrs.align.unwrap_or(0);
@@ -3251,7 +3251,7 @@ impl<A: Allocator + Clone> Layouts<A> {
         }
         let (first, len) = column_span(self.offsets.len(), fields.len())?;
         let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.offsets.resize(crate::u32_to_usize(first + len), 0, alloc); }
+        { let alloc = erased.handle(); self.offsets.resize(crate::u32_to_usize(first + len), 0); }
         // A wrapper of a struct ending in a trait object is one more level of it (`dyn_chain`).
         if inner.map_or(false, |l| l.tail == Tail::Dyn && !matches!(l.fields, Fields::Struct { len: 0, .. })) {
             let &last = fields.last().ok_or(Refusal::Malformed("a transparent dyn wrapper without a field"))?;
@@ -3260,7 +3260,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                 return Err(Refusal::Unsupported("a trait object (`dyn`) at the end of more than eight nested structs"));
             }
             let erased = Erased::new(&self.alloc);
-            { let alloc = erased.handle(); self.dyn_inner.push((first, id), alloc); }
+            { let alloc = erased.handle(); self.dyn_inner.push((first, id)); }
         }
         Ok(match inner {
             Some(l) => Uni {
@@ -3314,7 +3314,7 @@ impl<A: Allocator + Clone> Layouts<A> {
             let erased = Erased::new(&self.alloc);
             { let alloc = erased.handle();
                 for v in 0..count {
-                    self.discrs.push(next(v)?, alloc);
+                    self.discrs.push(next(v)?);
                 }
             }
         }
@@ -3430,7 +3430,7 @@ impl<A: Allocator + Clone> Layouts<A> {
         let discr_first = discrs.0;
         // repr(Rust): rustc's `layout_of_enum` (crates/rustc_abi/src/layout.rs, the pinned
         // toolchain's), each step named there. Each variant alone, as a struct.
-        let mut probes = { let alloc = scratch; scratch_vec(CapVec::with_capacity(n, alloc), scratch) };
+        let mut probes = { let alloc = scratch; scratch_vec(CapVec::with_capacity(n), scratch) };
         let mark = self.mark();
         for v in 0..n {
             let fs = fields_of(v)?;
@@ -3448,8 +3448,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                 probes.push(Probe {
                     size: u.size, align: u.align, niche: u.niche, uninhabited: u.uninhabited, absent,
                     scalar: u.scalar, pair: u.pair, tail: u.tail, thin_data_ptr: u.thin_data_ptr,
-                },
-                alloc);
+                });
             }
         }
         let present_count = probes.iter().filter(|p| !p.absent).count();
@@ -3475,7 +3474,7 @@ impl<A: Allocator + Clone> Layouts<A> {
             // uninhabited field (`necessary_discriminants`; the others are never built): the
             // smallest integer of at least 8 bits holding `min(0, ..)..=max(0, ..)` of them, signed
             // when one is negative (`discr_range_of_repr`).
-            let mut values = { let alloc = scratch; scratch_vec(CapVec::with_capacity(n, alloc), scratch) };
+            let mut values = { let alloc = scratch; scratch_vec(CapVec::with_capacity(n), scratch) };
             let (mut lo, mut hi) = (0i128, 0i128);
             for (v, p) in probes.iter().enumerate() {
                 if !p.uninhabited {
@@ -3483,7 +3482,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                     let d = *self.discrs.get(slot).ok_or(Refusal::Malformed("a discriminant past its column"))?;
                     lo = lo.min(d);
                     hi = hi.max(d);
-                    { let alloc = scratch; values.push(u128::from_le_bytes(d.to_le_bytes()), alloc); }
+                    { let alloc = scratch; values.push(u128::from_le_bytes(d.to_le_bytes())); }
                 }
             }
             let min_prim = fit_int(lo, hi);
@@ -3611,17 +3610,17 @@ impl<A: Allocator + Clone> Layouts<A> {
         if niche_end > largest_probe.size {
             return Err(Refusal::Malformed("an enum niche outside its payload"));
         }
-        let mut shift = { let alloc = scratch; scratch_vec(CapVec::with_capacity(n, alloc), scratch) };
+        let mut shift = { let alloc = scratch; scratch_vec(CapVec::with_capacity(n), scratch) };
         for (v, p) in probes.iter().enumerate() {
             if v == largest || p.size <= niche.offset {
-                { let alloc = scratch; shift.push(0, alloc); }
+                { let alloc = scratch; shift.push(0); }
                 continue;
             }
             let at = align_up(niche_end, p.align)?;
             if at.checked_add(p.size).map_or(true, |end| end > size) {
                 return tbi_or_tagged(self);
             }
-            { let alloc = scratch; shift.push(at, alloc); }
+            { let alloc = scratch; shift.push(at); }
         }
         let enum_niche = Niche::of(niche.offset, reserved, self.ptr_bytes());
         // The smaller layout; at equal sizes the one with the larger niche; else the tagged one.
@@ -3758,7 +3757,7 @@ impl<A: Allocator + Clone> Layouts<A> {
         scratch: Alloc<'_>,
     ) -> Result<LayoutId, Refusal> {
         let tag_align = tag.prim.align();
-        let mut unis = { let alloc = scratch; scratch_vec(CapVec::with_capacity(n, alloc), scratch) };
+        let mut unis = { let alloc = scratch; scratch_vec(CapVec::with_capacity(n), scratch) };
         let mut size = 0u64;
         let mut align = tag_align;
         let mut uninhabited = true;
@@ -3767,7 +3766,7 @@ impl<A: Allocator + Clone> Layouts<A> {
             size = size.max(u.size);
             align = align.max(u.align);
             uninhabited &= u.uninhabited;
-            { let alloc = scratch; unis.push(u, alloc); }
+            { let alloc = scratch; unis.push(u); }
         }
         if let Some(raise) = attrs.align {
             align = align.max(raise);

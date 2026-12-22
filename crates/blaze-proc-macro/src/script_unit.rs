@@ -1883,7 +1883,8 @@ pub fn outputs_by_served<'a>(
 
 #[cfg(test)]
 mod tests {
-    use crate::TestValue as _;
+    use bstd::cap::VecCompat;
+use crate::TestValue as _;
     use std::{env, fs, process};
 
     use blaze_build_script::{Given, Outputs, env::PackageFacts, instr::OutputLimits};
@@ -2591,7 +2592,7 @@ mod tests {
     }
 
     fn push_lock_id(out: &mut crate::guarded::Scratch<'_, LockId>, id: LockId, alloc: blaze_own::Alloc<'_>) {
-        out.push(id, alloc);
+        out.push(id);
     }
 
     #[test]
@@ -2843,10 +2844,10 @@ mod tests {
         let wire = {
             let mut wire = crate::guarded::Scratch::new(alloc);
             for (p, b) in &entries {
-                wire.extend_from_slice(p.as_bytes(), alloc);
-                wire.push(0, alloc);
-                wire.extend_from_slice(&u64::try_from(b.len()).required("file length").to_le_bytes(), alloc);
-                wire.extend_from_slice(b, alloc);
+                wire.extend_from_slice(p.as_bytes());
+                wire.push(0);
+                wire.extend_from_slice(&u64::try_from(b.len()).required("file length").to_le_bytes());
+                wire.extend_from_slice(b);
             }
             wire
         };

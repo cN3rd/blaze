@@ -1,6 +1,7 @@
 //! Lower checked Rust AIR to verified, target-layout LIR.
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use crate::layout::{PtrBytes, TargetLayout};
@@ -229,9 +230,9 @@ impl UnionStageBLayout {
         if count > 65_536 {
             return Err(StageBError::Layout { ty });
         }
-        let mut fields = LinearGuard::new(Vec::with_capacity(count, alloc), |v: Vec<FieldLayout>| v.drop_with(alloc));
-        let mut variants = LinearGuard::new(Vec::with_capacity(count, alloc), |v: Vec<core::ops::Range<usize>>| v.drop_with(alloc));
-        let mut tags = LinearGuard::new(Vec::with_capacity(count, alloc), |v: Vec<u128>| v.drop_with(alloc));
+        let mut fields = LinearGuard::new(Vec::with_capacity(count), |v: Vec<FieldLayout>| v.drop_with(alloc));
+        let mut variants = LinearGuard::new(Vec::with_capacity(count), |v: Vec<core::ops::Range<usize>>| v.drop_with(alloc));
+        let mut tags = LinearGuard::new(Vec::with_capacity(count), |v: Vec<u128>| v.drop_with(alloc));
 
         if count == 0 {
             return Ok(Self {
@@ -247,13 +248,13 @@ impl UnionStageBLayout {
 
         let mut max_payload_size = 0u64;
         let mut max_payload_align = 1u64;
-        let mut member_ids = LinearGuard::new(Vec::with_capacity(count, alloc), |v: Vec<AirTy>| v.drop_with(alloc));
+        let mut member_ids = LinearGuard::new(Vec::with_capacity(count), |v: Vec<AirTy>| v.drop_with(alloc));
         for member in members {
             let (m_size, m_align) = member_layout(member)?;
             align_log(m_align, ty)?;
             max_payload_size = max_payload_size.max(m_size);
             max_payload_align = max_payload_align.max(m_align);
-            member_ids.push(member, alloc);
+            member_ids.push(member);
         }
 
         if count == 1 {
@@ -262,7 +263,7 @@ impl UnionStageBLayout {
                 .checked_add(mask)
                 .ok_or(StageBError::Layout { ty })?
                 & !mask;
-            fields.push(FieldLayout::byte(Some(member_ids[0]), 0), alloc);
+            fields.push(FieldLayout::byte(Some(member_ids[0]), 0));
             return Ok(Self {
                 size,
                 align: max_payload_align,
@@ -291,9 +292,9 @@ impl UnionStageBLayout {
         let size = raw_size.checked_add(align_mask).ok_or(StageBError::Layout { ty })? & !align_mask;
 
         for (index, &member) in member_ids.iter().enumerate() {
-            fields.push(FieldLayout::byte(Some(member), payload_offset), alloc);
-            variants.push(index..index + 1, alloc);
-            tags.push(Cast::<usize, u128>::widen(index), alloc);
+            fields.push(FieldLayout::byte(Some(member), payload_offset));
+            variants.push(index..index + 1);
+            tags.push(Cast::<usize, u128>::widen(index));
         }
         Ok(Self {
             size,
@@ -345,8 +346,8 @@ impl UnionStageBLayout {
             return Err(StageBError::Layout { ty });
         }
         let fields = LinearGuard::new(Vec::new(), |v: Vec<FieldLayout>| v.drop_with(alloc));
-        let mut variants = LinearGuard::new(Vec::with_capacity(variant_count, alloc), |v: Vec<core::ops::Range<usize>>| v.drop_with(alloc));
-        let mut tags = LinearGuard::new(Vec::with_capacity(variant_count, alloc), |v: Vec<u128>| v.drop_with(alloc));
+        let mut variants = LinearGuard::new(Vec::with_capacity(variant_count), |v: Vec<core::ops::Range<usize>>| v.drop_with(alloc));
+        let mut tags = LinearGuard::new(Vec::with_capacity(variant_count), |v: Vec<u128>| v.drop_with(alloc));
 
         if variant_count <= 1 {
             return Ok(Self {
@@ -366,11 +367,11 @@ impl UnionStageBLayout {
             (2u64, 2u64, Ty::I16)
         };
         for index in 0..variant_count {
-            variants.push(0..0, alloc);
+            variants.push(0..0);
             let Ok(disc) = u128::try_from(index) else {
                 return Err(StageBError::Layout { ty });
             };
-            tags.push(disc, alloc);
+            tags.push(disc);
         }
         Ok(Self {
             size,
@@ -1238,8 +1239,8 @@ fn blocks_after_elision(
     alloc: Alloc<'_>,
 ) -> Result<Vec<DropBlock>, StageBError> {
     let allocation = StageBError::allocation(0, "drop cleanup reachability");
-    let mut seen = scratch(Vec::try_from_elem(DropBlock::Unreachable, view.blocks.len(), alloc).map_err(allocation)?, alloc);
-    let mut pending = scratch(Vec::try_with_capacity(view.blocks.len(), alloc).map_err(allocation)?, alloc);
+    let mut seen = scratch(Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(DropBlock::Unreachable, view.blocks.len()))).map_err(allocation)?, alloc);
+    let mut pending = scratch(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(view.blocks.len())).map_err(blaze_own::AllocFailure::from).map_err(allocation)?, alloc);
     let mut invalid = false;
     let mut visit = |target: u32, fold: bool, pending: &mut Vec<usize>| {
         if let Some(mark) = seen.get_mut(idx(target)) {
@@ -1249,7 +1250,7 @@ fn blocks_after_elision(
                 } else {
                     DropBlock::Separate
                 };
-                pending.push(idx(target), alloc);
+                pending.push(idx(target));
             } else {
                 *mark = DropBlock::Separate;
             }
@@ -1309,7 +1310,7 @@ fn blocks_after_elision(
                 break current;
             }
             *mark = DropBlock::Visiting;
-            pending.push(current, alloc);
+            pending.push(current);
             current = next.index();
         };
         while let Some(index) = pending.pop() {
@@ -1338,7 +1339,7 @@ fn compute_block_liveness(
         return Ok(Vec::new());
     }
     let allocation = StageBError::allocation(0, "SSA liveness allocation");
-    let mut local_to_ssa = scratch(Vec::try_from_elem(NO_SSA, view.locals.len(), alloc).map_err(allocation)?, alloc);
+    let mut local_to_ssa = scratch(Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(NO_SSA, view.locals.len()))).map_err(allocation)?, alloc);
     for (ssa_idx, &local_idx) in ssa_locals.iter().enumerate() {
         let slot = local_to_ssa.get_mut(idx(local_idx))
             .ok_or(StageBError::Unsupported { statement: 0, operation: "SSA local" })?;
@@ -1348,9 +1349,9 @@ fn compute_block_liveness(
     let total_words = num_blocks.checked_mul(words)
         .filter(|&n| n <= (usize::MAX >> 1) / core::mem::size_of::<u64>())
         .ok_or(StageBError::Unsupported { statement: 0, operation: "SSA bitset size" })?;
-    let mut use_bits = scratch(Vec::try_from_elem(0u64, total_words, alloc).map_err(allocation)?, alloc);
-    let mut def_bits = scratch(Vec::try_from_elem(0u64, total_words, alloc).map_err(allocation)?, alloc);
-    let mut resume_kill = scratch(Vec::try_from_elem(NO_SSA, num_blocks, alloc).map_err(allocation)?, alloc);
+    let mut use_bits = scratch(Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0u64, total_words))).map_err(allocation)?, alloc);
+    let mut def_bits = scratch(Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0u64, total_words))).map_err(allocation)?, alloc);
+    let mut resume_kill = scratch(Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(NO_SSA, num_blocks))).map_err(allocation)?, alloc);
 
     #[inline]
     fn bit_word(bits: &mut [u64], base: usize, ssa_idx: u32) -> Result<&mut u64, StageBError> {
@@ -1600,7 +1601,7 @@ fn compute_block_liveness(
 
     let offsets_len = num_blocks.checked_add(1)
         .ok_or(StageBError::Unsupported { statement: 0, operation: "predecessor count" })?;
-    let mut pred_offsets = scratch(Vec::try_from_elem(0u32, offsets_len, alloc).map_err(allocation)?, alloc);
+    let mut pred_offsets = scratch(Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0u32, offsets_len))).map_err(allocation)?, alloc);
     // Each offset is a prefix of the edge count. Bound both the u32 prefix
     // sum and the byte size of the eventual predecessor allocation.
     let edge_limit = idx(u32::MAX).min((usize::MAX >> 1) / core::mem::size_of::<(u32, u32)>());
@@ -1629,10 +1630,10 @@ fn compute_block_liveness(
     }
     // A normal return defines its destination. An unwind edge from the same
     // statement carries the old value, so keep the kill on the edge.
-    let mut pred_edges = scratch(Vec::try_from_elem((0u32, NO_SSA), total_edges, alloc).map_err(allocation)?, alloc);
+    let mut pred_edges = scratch(Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n((0u32, NO_SSA), total_edges))).map_err(allocation)?, alloc);
     let edge_error = || StageBError::Unsupported { statement: 0, operation: "SSA predecessor edge" };
     let starts = pred_offsets.get(..num_blocks).ok_or_else(edge_error)?;
-    let mut cursor = scratch(Vec::try_from_slice(starts, alloc).map_err(allocation)?, alloc);
+    let mut cursor = scratch(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(starts)).map_err(allocation)?, alloc);
     for (b, block) in view.blocks.iter().enumerate() {
         let pred = u32::try_from(b)
             .map_err(|_| StageBError::Unsupported { statement: 0, operation: "predecessor block" })?;
@@ -1658,9 +1659,9 @@ fn compute_block_liveness(
     // Propagate new bits to predecessors. Pulling all successors each time
     // one changes rescans a wide switch once per arm. Reuse the use sets
     // as pending deltas: a nonzero word has exactly one worklist entry.
-    let mut live_in = scratch(Vec::try_from_slice(use_bits.as_slice(), alloc).map_err(allocation)?, alloc);
+    let mut live_in = scratch(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(use_bits.as_slice())).map_err(allocation)?, alloc);
     let mut pending = use_bits;
-    let mut worklist = scratch(Vec::try_with_capacity(num_blocks, alloc).map_err(allocation)?, alloc);
+    let mut worklist = scratch(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(num_blocks)).map_err(blaze_own::AllocFailure::from).map_err(allocation)?, alloc);
     for (index, &bits) in pending.iter().enumerate() {
         if bits != 0 {
             worklist.try_push(index, alloc).map_err(|refused| allocation(refused.why))?;
@@ -1859,7 +1860,7 @@ fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(
         return Err(StageBError::Unsupported { statement: 0, operation: "pointer width" });
     });
     let mut locals = scratch(
-        Vec::try_from_elem(LocalState::default(), view.locals.len(), alloc)
+        Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(LocalState::default(), view.locals.len())))
             .map_err(StageBError::allocation(0, "local state allocation"))?,
         alloc,
     );
@@ -1986,19 +1987,19 @@ fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(
             return Err(StageBError::Unsupported { statement: 0, operation: "drop flag range" });
         }
         let affected = scratch(
-            Vec::try_from_slice(flags.affected, alloc)
+            Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(flags.affected))
                 .map_err(StageBError::allocation(0, "drop range allocation"))?,
             alloc,
         );
         let places = scratch(
-            Vec::try_from_slice(flags.places, alloc)
+            Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(flags.places))
                 .map_err(StageBError::allocation(0, "drop place allocation"))?,
             alloc,
         );
         (affected, places)
     };
     let mut drop_slots = scratch(
-        Vec::try_with_capacity(flag_places.len(), alloc)
+        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(flag_places.len())).map_err(blaze_own::AllocFailure::from)
             .map_err(StageBError::allocation(0, "drop slot allocation"))?,
         alloc,
     );
@@ -2010,10 +2011,10 @@ fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(
         let slot = builder.slot(1, 0, SlotKind::Temp);
         if let Some(names) = slot_names.as_deref_mut().filter(|_| has_region) {
             if let Some(offset) = cx.coroutine_drop_flag_offset(place) {
-                names.push(SlotName { slot, offset }, alloc);
+                names.push(SlotName { slot, offset });
             }
         }
-        drop_slots.push((slot, initialized), alloc);
+        drop_slots.push((slot, initialized));
     }
     let placement = scratch(if skipped.is_empty() {
         Vec::new()
@@ -2022,13 +2023,13 @@ fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(
     }, alloc);
     let mut has_landing = skipped.is_empty() && (drop_cleanup || hints.has_landing == Some(true));
     let mut blocks = scratch(
-        Vec::try_with_capacity(view.blocks.len(), alloc)
+        Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(view.blocks.len())).map_err(blaze_own::AllocFailure::from)
             .map_err(StageBError::allocation(0, "block allocation"))?,
         alloc,
     );
     for (index, block) in view.blocks.iter().enumerate() {
         if placement.get(index).map_or(false, |p| *p != DropBlock::Separate) {
-            blocks.push(None, alloc);
+            blocks.push(None);
             continue;
         }
         let kind = match block.kind {
@@ -2040,7 +2041,7 @@ fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(
         let entry = builder.create_block(kind);
         let body = if kind.is_landing() { builder.create_block(BlockKind::Normal) } else { entry };
         has_landing |= kind.is_landing();
-        blocks.push(Some(Blocks { entry, body }), alloc);
+        blocks.push(Some(Blocks { entry, body }));
     }
     let mut call_params = scratch(Vec::new(), alloc);
     let mut call_args = scratch(Vec::new(), alloc);
@@ -2292,7 +2293,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         if self.plan.is_some() {
             self.builder.slot_live(slot);
             { let alloc = self.scratch_alloc;
-                self.stmt_temps.push(slot, alloc);
+                self.stmt_temps.push(slot);
             }
         }
         slot
@@ -2357,11 +2358,11 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
             .count();
         let param_capacity = param_locals.checked_mul(4).and_then(|n| n.checked_add(2))
             .ok_or_else(|| self.unsupported("entry parameter count"))?;
-        let mut params = scratch(Vec::try_with_capacity(param_capacity, alloc)
+        let mut params = scratch(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(param_capacity)).map_err(blaze_own::AllocFailure::from)
             .map_err(StageBError::allocation(self.statement, "entry parameter allocation"))?, alloc);
-        let mut arguments = scratch(Vec::try_with_capacity(param_locals, alloc)
+        let mut arguments = scratch(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(param_locals)).map_err(blaze_own::AllocFailure::from)
             .map_err(StageBError::allocation(self.statement, "entry argument allocation"))?, alloc);
-        let mut ssa_candidates = scratch(Vec::try_with_capacity(self.view.locals.len(), alloc)
+        let mut ssa_candidates = scratch(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(self.view.locals.len())).map_err(blaze_own::AllocFailure::from)
             .map_err(StageBError::allocation(self.statement, "SSA candidate allocation"))?, alloc);
         let mut registers = CAbiRegisters::default();
         let mut va_list = None;
@@ -2380,7 +2381,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
             if abi.c_abi {
                 registers.note_hidden_param(param);
             }
-            params.push(param, alloc);
+            params.push(param);
         }
         if throw_storage {
             let size = u32::from(self.target.ptr_bytes.bytes());
@@ -2433,7 +2434,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 let has_region = self.plan.map_or(false, |plan| plan.region.is_some());
                 if let Some(names) = self.slot_names.as_deref_mut().filter(|_| has_region) {
                     if let Some(offset) = self.cx.coroutine_slot_offset(local_id) {
-                        names.push(SlotName { slot, offset }, alloc);
+                        names.push(SlotName { slot, offset });
                     }
                 }
                 self.stats.address_taken_locals += u32::from(state.address_taken);
@@ -2446,7 +2447,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 } else {
                     let size = u32::try_from(layout.size).map_err(|_| StageBError::Layout { ty: local.ty })?;
                     let kind = if matches!(local.kind, LocalKind::Var(_)) { SlotKind::Named } else { SlotKind::Temp };
-                    ssa_candidates.push((local_index, size, layout.align_log, kind), alloc);
+                    ssa_candidates.push((local_index, size, layout.align_log, kind));
                 }
             }
             if let LocalKind::Param(ordinal) = local.kind {
@@ -2470,12 +2471,12 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                     false
                 };
                 if pad_gpr {
-                    params.push(Param::of(Ty::I64), alloc);
+                    params.push(Param::of(Ty::I64));
                 }
                 for param in pass.registers(false).into_iter().filter(|param| !param.ty.is_none()) {
-                    params.push(param, alloc);
+                    params.push(param);
                 }
-                arguments.push((id, pass, pad_gpr), alloc);
+                arguments.push((id, pass, pad_gpr));
             }
         }
         let num_blocks = self.view.blocks.len();
@@ -2508,10 +2509,10 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 self.stats.ssa_promoted_locals += candidate_count;
                 (Vec::new(), Vec::new(), 0)
             } else {
-                let mut ssa_locals = scratch(Vec::try_with_capacity(ssa_candidates.len(), alloc)
+                let mut ssa_locals = scratch(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(ssa_candidates.len())).map_err(blaze_own::AllocFailure::from)
                     .map_err(StageBError::allocation(self.statement, "SSA local allocation"))?, alloc);
                 for &(index, _, _, _) in ssa_candidates.iter() {
-                    ssa_locals.push(index, alloc);
+                    ssa_locals.push(index);
                 }
                 let computed = scratch(
                     compute_block_liveness(self.view, self.skipped, ssa_locals.as_slice(), liveness_return_local, &mut self.stats, alloc)?,
@@ -2607,7 +2608,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                     self.return_address = Some(self.builder.param(Ty::PTR));
                 }
                 // Emit all block parameters before any instructions in the entry.
-                let mut received = scratch(Vec::try_with_capacity(arguments.len(), alloc)
+                let mut received = scratch(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(arguments.len())).map_err(blaze_own::AllocFailure::from)
                     .map_err(StageBError::allocation(self.statement, "entry register allocation"))?, alloc);
                 for (index, &(_, pass, pad_gpr)) in arguments.iter().enumerate() {
                     if caller_location_at == Some(index) {
@@ -2619,7 +2620,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                     let words = pass.registers(false).map(|param| {
                         if param.ty.is_none() { ZST } else { self.builder.param(param.ty) }
                     });
-                    received.push(words, alloc);
+                    received.push(words);
                 }
                 if caller_location_at == Some(arguments.len()) {
                     self.caller_location = Some(self.builder.param(Ty::PTR));
@@ -3685,7 +3686,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         liveness.try_for_each_live_in(target.index(), |local_idx| {
             let value = self.local_value(local_idx)
                 .ok_or_else(|| self.unsupported("missing live-in SSA local value"))?;
-            self.edge_args.push(value, alloc);
+            self.edge_args.push(value);
             Ok(())
         })
     }
@@ -4017,11 +4018,11 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 let tagged = idx(first_tagged)..=idx(last_tagged);
                 let physical = values.get(tagged.clone()).ok_or(StageBError::Layout { ty: air_ty })?;
                 let logical = discriminants.get(tagged).ok_or(StageBError::Layout { ty: air_ty })?;
-                let mut comparisons = scratch(Vec::try_with_capacity(physical.len(), alloc)
+                let mut comparisons = scratch(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(physical.len())).map_err(blaze_own::AllocFailure::from)
                     .map_err(StageBError::allocation(self.statement, "niche comparison allocation"))?, alloc);
                 for (index, (&bits, &value)) in (first_tagged..=last_tagged).zip(physical.iter().zip(logical)) {
                     if index != data_variant {
-                        comparisons.push((bits, value), alloc);
+                        comparisons.push((bits, value));
                     }
                 }
                 (offset, ty, false, Some((default, comparisons)))
@@ -4078,16 +4079,16 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
             | AggregateKind::Coroutine => None,
         };
         let variant_index = variant.map(|(variant, _)| variant);
-        let fields = scratch(Vec::try_from_slice(variant.map_or(layout.fields, |(_, fields)| fields), alloc)
+        let fields = scratch(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(variant.map_or(layout.fields, |(_, fields)| fields)))
             .map_err(StageBError::allocation(self.statement, "aggregate field allocation"))?, alloc);
         let operands = self.operand_range(operands)?;
         if fields.len() != operands.len() {
             return Err(StageBError::Layout { ty });
         }
-        let mut values = scratch(Vec::try_with_capacity(operands.len(), alloc)
+        let mut values = scratch(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(operands.len())).map_err(blaze_own::AllocFailure::from)
             .map_err(StageBError::allocation(self.statement, "aggregate operand allocation"))?, alloc);
         for &operand in operands {
-            values.push(self.capture_value(operand)?, alloc);
+            values.push(self.capture_value(operand)?);
         }
         let addr = self.address(dest)?;
         if fields.iter().any(|f| f.bit.is_some()) {
@@ -4148,7 +4149,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         let source_pointer = plan.source_pointer;
         let dest_pointer = plan.dest_pointer;
         let metadata = plan.metadata;
-        let copies = scratch(Vec::try_from_slice(plan.copies, alloc)
+        let copies = scratch(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(plan.copies))
             .map_err(StageBError::allocation(self.statement, "unsize copy allocation"))?, alloc);
         let source_ptr = if let Some(Ty::PTR) = scalar {
             source
@@ -4510,7 +4511,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         let LayoutKind::Closure { entry_offset } = layout.kind else {
             return Err(StageBError::Layout { ty });
         };
-        let fields = scratch(Vec::try_from_slice(layout.fields, alloc)
+        let fields = scratch(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(layout.fields))
             .map_err(StageBError::allocation(self.statement, "closure field allocation"))?, alloc);
         let captures = self.operand_range(captures)?;
         if captures.len() != fields.len() {
@@ -4519,10 +4520,10 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         let WitnessPlan::Monomorphic { reference, .. } = self.cx.witness_for(callee, self.tys) else {
             return Err(StageBError::Witness { callee });
         };
-        let mut values = scratch(Vec::try_with_capacity(captures.len(), alloc)
+        let mut values = scratch(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(captures.len())).map_err(blaze_own::AllocFailure::from)
             .map_err(StageBError::allocation(self.statement, "closure capture allocation"))?, alloc);
         for &operand in captures {
-            values.push(self.capture_value(operand)?, alloc);
+            values.push(self.capture_value(operand)?);
         }
         let reference = self.builder.reference(RefKind::Func, reference);
         let entry = self.builder.func_addr(reference);
@@ -4538,7 +4539,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
     fn call_target(&mut self, target: Target, conv: Conv, unwind: Option<Block>, alloc: Alloc<'_>) {
         self.call_params.clear();
         for &value in self.call_args.iter() {
-            self.call_params.push(Param::of(self.builder.ty(value)), alloc);
+            self.call_params.push(Param::of(self.builder.ty(value)));
         }
         let sig = self.builder.sig(conv, Variadic::No, self.call_params.as_slice(), &[]);
         self.call_with_sig(target, sig, unwind);
@@ -4574,7 +4575,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
             .and_then(|len| len.checked_add(regular.len()))
             .ok_or_else(|| self.unsupported("intrinsic input count"))?;
         self.intrinsic_inputs.clear();
-        self.intrinsic_inputs.reserve(total_inputs, alloc);
+        self.intrinsic_inputs.reserve(total_inputs);
         for &arg in witnesses.iter().chain(using).chain(regular) {
             let ty = self.operand_ty(arg)?;
             let kind = self.local_layout(ty)?.ty;
@@ -4584,7 +4585,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 Some(_) => IntrinsicValue::Scalar(value),
                 None => IntrinsicValue::At(value),
             };
-            self.intrinsic_inputs.push((ty, value), alloc);
+            self.intrinsic_inputs.push((ty, value));
         }
         let result = dest.map(|place| self.place(place).map(|row| row.ty)).transpose()?;
         let out = self.cx.intrinsic(&mut self.builder, StageBIntrinsic {
@@ -4676,7 +4677,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
             let meta_offset = offset.checked_add(word).ok_or(StageBError::Layout { ty })?;
             let indirect = match plan.indirect {
                 Some(layout) => {
-                    let copies = scratch(Vec::try_from_slice(plan.copies, alloc)
+                    let copies = scratch(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(plan.copies))
                         .map_err(StageBError::allocation(self.statement, "receiver copy allocation"))?, alloc);
                     let pointer_end = layout.pointer_offset.checked_add(self.target.ptr_bytes.bytes_u64())
                         .ok_or(StageBError::Layout { ty })?;
@@ -4834,8 +4835,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 indirect = Some(address);
                 address
             };
-            self.call_params.push(param, alloc);
-            self.call_args.push(address, alloc);
+            self.call_params.push(param);
+            self.call_args.push(address);
         }
         for (index, &arg) in regular.iter().chain(using.iter()).enumerate() {
             if index == 0 {
@@ -4843,8 +4844,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                     if abi.c_abi {
                         registers.note_ptr_param();
                     }
-                    self.call_params.push(Param::of(Ty::PTR), alloc);
-                    self.call_args.push(data, alloc);
+                    self.call_params.push(Param::of(Ty::PTR));
+                    self.call_args.push(data);
                     continue;
                 }
             }
@@ -4855,7 +4856,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 {
                     return Err(self.unsupported("C variadic argument without default promotion"));
                 }
-                self.call_args.push(value, alloc);
+                self.call_args.push(value);
                 continue;
             }
             let ty = self.operand_ty(arg)?;
@@ -4871,8 +4872,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 match registers.advance(pass, self.target.ptr_bits()).map_err(|msg| self.unsupported(msg))? {
                     CAbiGprAction::Direct => {}
                     CAbiGprAction::PadX7ThenSpill => {
-                        self.call_params.push(Param::of(Ty::I64), alloc);
-                        self.call_args.push(self.builder.iconst(Ty::I64, 0), alloc);
+                        self.call_params.push(Param::of(Ty::I64));
+                        self.call_args.push(self.builder.iconst(Ty::I64, 0));
                     }
                 }
             }
@@ -4886,8 +4887,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 return Err(self.unsupported("tracked dynamic method"));
             }
             let location = self.caller_location_argument()?;
-            self.call_params.push(Param::of(Ty::PTR), alloc);
-            self.call_args.push(location, alloc);
+            self.call_params.push(Param::of(Ty::PTR));
+            self.call_args.push(location);
         }
         if pass_witnesses {
             for &arg in witnesses {
@@ -4895,8 +4896,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 if value == ZST || !self.builder.ty(value).is_ptr() {
                     return Err(StageBError::Witness { callee });
                 }
-                self.call_params.push(Param::of(Ty::PTR), alloc);
-                self.call_args.push(value, alloc);
+                self.call_params.push(Param::of(Ty::PTR));
+                self.call_args.push(value);
             }
         } else {
             for &arg in witnesses {
@@ -4984,7 +4985,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
             DropStep::BoxFree(_) => {
                 self.set_drop_flags(place, false)?;
                 let base = self.address(place)?;
-                let calls = scratch(Vec::try_from_slice(self.cx.box_drop_calls(ty)?, alloc)
+                let calls = scratch(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(self.cx.box_drop_calls(ty)?))
                     .map_err(StageBError::allocation(self.statement, "box drop call allocation"))?, alloc);
                 self.drop_chain(&calls, unwind, |this, call, unwind| {
                     this.drop_at_offset(base, call, unwind.landing, alloc)
@@ -5003,12 +5004,12 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                     .ok_or_else(|| self.unsupported("drop variant range"))?;
                 let after = self.builder.create_block(BlockKind::Normal);
                 let mut cases: LinearGuard<Vec<(u128, To<'_>)>, _> = scratch(
-                    Vec::try_with_capacity(variants.len(), alloc)
+                    Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(variants.len())).map_err(blaze_own::AllocFailure::from)
                         .map_err(StageBError::allocation(self.statement, "drop case allocation"))?,
                     alloc,
                 );
                 for variant in variants {
-                    cases.push((variant.discriminant, (self.builder.create_block(BlockKind::Normal), &[])), alloc);
+                    cases.push((variant.discriminant, (self.builder.create_block(BlockKind::Normal), &[])));
                 }
                 self.builder.switch(tag, (after, &[]), &cases);
                 // Each descent uses a distinct variant on this path. Sibling
@@ -5043,10 +5044,10 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         let data = self.add_offset(base, call.offset);
         let reference = self.builder.reference(RefKind::Func, call.target.reference);
         self.call_args.clear();
-        self.call_args.push(data, alloc);
+        self.call_args.push(data);
         if call.target.tracks_caller {
             let location = self.caller_location_argument()?;
-            self.call_args.push(location, alloc);
+            self.call_args.push(location);
         }
         self.call_target(Target::Direct(reference), call.target.conv, unwind, alloc);
         Ok(())
@@ -5081,14 +5082,14 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         } else {
             let PlaceAddress { data, metadata } = self.place_address(place)?;
             for value in [Some(data), metadata].into_iter().flatten() {
-                self.call_args.push(value, alloc);
-                self.call_params.push(Param::of(self.builder.ty(value)), alloc);
+                self.call_args.push(value);
+                self.call_params.push(Param::of(self.builder.ty(value)));
             }
         }
         if target.tracks_caller {
             let location = self.caller_location_argument()?;
-            self.call_args.push(location, alloc);
-            self.call_params.push(Param::of(Ty::PTR), alloc);
+            self.call_args.push(location);
+            self.call_params.push(Param::of(Ty::PTR));
         }
         let sig = self.builder.sig(target.conv, Variadic::No, self.call_params.as_slice(), &[]);
         self.call_with_sig(Target::Direct(reference), sig, unwind);
@@ -5121,14 +5122,13 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
             }
             return Ok(());
         }
-        let mut suffix = scratch(Vec::try_with_capacity(steps.len() - 1, alloc)
+        let mut suffix = scratch(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(steps.len() - 1)).map_err(blaze_own::AllocFailure::from)
             .map_err(StageBError::allocation(self.statement, "drop suffix allocation"))?, alloc);
         for _ in 1..steps.len() {
             suffix.push((
                 self.builder.create_block(BlockKind::Cleanup),
                 self.builder.create_block(BlockKind::Normal),
-            ),
-            alloc);
+            ));
         }
         for (i, &step) in steps.iter().enumerate() {
             let handler = suffix.get(i).map_or(unwind, |&(landing, body)| DropUnwind {
@@ -5207,11 +5207,11 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
             }
             DropState::Partial(plan) => {
                 let root = plan.root;
-                let steps = scratch(Vec::try_from_slice(plan.steps, alloc)
+                let steps = scratch(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(plan.steps))
                     .map_err(StageBError::allocation(self.statement, "drop step allocation"))?, alloc);
-                let variants = scratch(Vec::try_from_slice(plan.variants, alloc)
+                let variants = scratch(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(plan.variants))
                     .map_err(StageBError::allocation(self.statement, "drop variant allocation"))?, alloc);
-                let mut active = scratch(Vec::try_from_elem(false, variants.len(), alloc)
+                let mut active = scratch(Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(false, variants.len())))
                     .map_err(StageBError::allocation(self.statement, "drop activity allocation"))?, alloc);
                 let plan = DropPlan { root, steps: &steps, variants: &variants };
                 self.drop_steps(plan, root, context, handler, active.as_mut_slice(), alloc)?;
@@ -5247,12 +5247,12 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         self.call_args.clear();
         for &operand in msg_operands {
             let value = self.operand(operand)?;
-            if value != ZST { self.call_args.push(value, alloc); }
+            if value != ZST { self.call_args.push(value); }
         }
         let target = self.cx.assert_target(self.statement)?;
         if target.tracks_caller {
             let location = self.caller_location_argument()?;
-            self.call_args.push(location, alloc);
+            self.call_args.push(location);
         }
         let reference = self.builder.reference(RefKind::Func, target.reference);
         let unwind = self.unwind_block(unwind)?;
@@ -5283,7 +5283,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
             let value = if ty.is_vector() {
                 self.load_mem(ty, value, 0)
             } else { value };
-            self.call_args.push(value, alloc);
+            self.call_args.push(value);
         }
         let destinations = self.view.asm_outputs.get(outputs.range())
             .ok_or_else(|| self.unsupported("assembly output range"))?;
@@ -5292,7 +5292,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
             let output = dest.map(|place| {
                 self.asm_register_type(self.place(place)?.ty)
             }).transpose()?;
-            self.asm_outputs.push(output, alloc);
+            self.asm_outputs.push(output);
         }
         let result = self.cx.inline_asm(&mut self.builder, StageBAsm {
             tables: self.view.lir,
@@ -5423,7 +5423,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                     .ok_or_else(|| self.unsupported("switch case range"))?;
                 self.edge_args.clear();
                 self.case_ranges.clear();
-                self.case_ranges.try_reserve(cases_slice.len(), alloc)
+                self.case_ranges.try_reserve(cases_slice.len()).map_err(blaze_own::AllocFailure::from)
                     .map_err(StageBError::allocation(self.statement, "switch case range allocation"))?;
                 self.append_edge_args(otherwise, liveness, alloc)?;
                 let default_end = self.edge_args.len();
@@ -5431,7 +5431,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                     let body = self.block(case.target)?.body;
                     let start = self.edge_args.len();
                     self.append_edge_args(case.target, liveness, alloc)?;
-                    self.case_ranges.push((case.value, body, start..self.edge_args.len()), alloc);
+                    self.case_ranges.push((case.value, body, start..self.edge_args.len()));
                 }
                 self.end_stmt_temps();
                 // To borrows the completed pool only for this switch. Keep the
@@ -5446,11 +5446,11 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                     }
                     slots
                 } else {
-                    large.try_reserve(cases_slice.len(), alloc)
+                    large.try_reserve(cases_slice.len()).map_err(blaze_own::AllocFailure::from)
                         .map_err(StageBError::allocation(self.statement, "switch target allocation"))?;
                     for (value, body, range) in self.case_ranges.iter() {
                         let args = pool.get(range.clone()).ok_or_else(|| self.unsupported("switch edge range"))?;
-                        large.push((*value, (*body, args)), alloc);
+                        large.push((*value, (*body, args)));
                     }
                     large.as_slice()
                 };
@@ -5526,10 +5526,10 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                         // The machine state can carry the flag bytes as SSA values.
                         // End their stack slots before suspension to keep the state relocatable.
                         self.saved_flags.clear();
-                        self.saved_flags.reserve(self.drop_slots.len(), alloc);
+                        self.saved_flags.reserve(self.drop_slots.len());
                         for &(slot, _) in self.drop_slots {
                             let value = self.load_drop_flag(slot);
-                            self.saved_flags.push(value, alloc);
+                            self.saved_flags.push(value);
                             self.builder.slot_dead(slot);
                         }
                         self.end_stmt_temps();
@@ -5711,23 +5711,21 @@ mod tests {
         let local = Local(fixture_index(builder.locals.len()));
         builder.locals.push(LocalDecl {
             ty, kind, mutable: true, drop_context: None, region_alloc: false,
-        },
-        alloc);
+        });
         let place = PlaceId(fixture_index(builder.places.len()));
-        builder.places.push(Place { local, parent: None, projection: None, ty }, alloc);
+        builder.places.push(Place { local, parent: None, projection: None, ty });
         place
     }
 
     fn add_statement(builder: &mut AirBodyBuilder, kind: StmtKind, alloc: Alloc<'_>) {
-        builder.statements.push(Statement { kind, span: Span::default() }, alloc);
+        builder.statements.push(Statement { kind, span: Span::default() });
     }
 
     fn end_block(builder: &mut AirBodyBuilder, start: u32, alloc: Alloc<'_>) {
         builder.blocks.push(BlockDecl {
             stmts: Range { start, end: fixture_index(builder.statements.len()) },
             kind: AirBlockKind::Normal,
-        },
-        alloc);
+        });
     }
 
     fn trace_drops(
@@ -5799,13 +5797,12 @@ mod tests {
                 let place = PlaceId(fixture_index(body.places.len()));
                 body.places.push(Place {
                     local: Local(4), parent: Some(aggregate), projection: Some(Proj::Field(fixture_index(index))), ty,
-                },
-                alloc);
+                });
                 if index < 2 || (index == 2 && include_third) {
                     live[live_len] = DropStep::Field(DropField { place, flagged: false });
                     live_len += 1;
                     let value = ConstId(fixture_index(body.consts.len()));
-                    body.consts.push(ConstDecl { ty, kind: ConstKind::Scalar { bits: Cast::<usize, u128>::widen(index) + 1 } }, alloc);
+                    body.consts.push(ConstDecl { ty, kind: ConstKind::Scalar { bits: Cast::<usize, u128>::widen(index) + 1 } });
                     add_statement(&mut body, StmtKind::Assign { dest: place, value: Value::Use(Operand::Const(value)) }, alloc);
                 }
             }
@@ -5896,7 +5893,7 @@ mod tests {
             add_local(&mut body, scalar, LocalKind::Param(1), alloc);
             let start = u32::from(shared);
             if shared {
-                body.cases.push(blaze_typeck::typed_body::SwitchCase { value: 1, target: AirBlock(1) }, alloc);
+                body.cases.push(blaze_typeck::typed_body::SwitchCase { value: 1, target: AirBlock(1) });
                 add_statement(&mut body, StmtKind::SwitchInt {
                     on: Operand::Copy(value), cases: Range { start: 0, end: 1 }, otherwise: AirBlock(2),
                 },
@@ -5914,8 +5911,7 @@ mod tests {
             add_statement(&mut body, StmtKind::Resume, alloc);
             body.blocks.push(BlockDecl {
                 stmts: Range { start: start + 2, end: start + 3 }, kind: AirBlockKind::Cleanup,
-            },
-            alloc);
+            });
             let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
             let Ok(checked) = body.verify() else { panic!("invalid contextual drop fixture") };
             let mut facts = DropFacts {
@@ -6239,26 +6235,24 @@ mod tests {
                 for kind in [blaze_typeck::typed_body::ref_kind::ADT, blaze_typeck::typed_body::ref_kind::FN] {
                     body.refs.push(RefEntry {
                         key: [u32::from(kind), 0, 0, 0], name_start: 0, name_end: 0, arity: 0, kind, flags: 0,
-                    },
-                    alloc);
+                    });
                 }
-                body.callees.push(Callee::FnItem { item: ItemId(1), args: EMPTY }, alloc);
+                body.callees.push(Callee::FnItem { item: ItemId(1), args: EMPTY });
                 let ret = add_local(&mut body, word, LocalKind::Return, alloc);
                 let count = prefix + pairs + u32::from(pairs == 1);
                 for i in 0..count {
                     let ty = if (prefix..prefix + pairs).contains(&i) { pair } else { word };
                     let place = add_local(&mut body, ty, LocalKind::Param(i), alloc);
-                    body.operands.push(Operand::Copy(place), alloc);
+                    body.operands.push(Operand::Copy(place));
                     if ty == pair {
                         for field in 0..2 {
                             let dest = PlaceId(fixture_index(body.places.len()));
                             body.places.push(Place {
                                 local: Local(i + 1), parent: Some(place), projection: Some(Proj::Field(field)), ty: word,
-                            },
-                            alloc);
+                            });
                             let index = (i - prefix) * 2 + field;
                             let bits = u128::from(index + 1) * 100;
-                            body.consts.push(ConstDecl { ty: word, kind: ConstKind::Scalar { bits } }, alloc);
+                            body.consts.push(ConstDecl { ty: word, kind: ConstKind::Scalar { bits } });
                             add_statement(&mut body, StmtKind::Assign {
                                 dest, value: Value::Binary {
                                     op: BinOp::Add, lhs: Operand::Copy(dest), rhs: Operand::Const(ConstId(index)),
@@ -6334,16 +6328,15 @@ mod tests {
             } else {
                 body.refs.push(RefEntry {
                     key: [0; 4], name_start: 0, name_end: 0, arity: 0, kind: 0, flags: 0,
-                },
-                alloc);
+                });
                 (
                     Callee::FnItem { item: ItemId(0), args: EMPTY },
                     WitnessPlan::Monomorphic { reference: 0, pass_witnesses: false, conv: Conv::C },
                     Op::TailCall,
                 )
             };
-            body.callees.push(callee, alloc);
-            body.operands.push(Operand::Copy(arg), alloc);
+            body.callees.push(callee);
+            body.operands.push(Operand::Copy(arg));
             add_statement(&mut body, StmtKind::TailCall { callee: CalleeId(0), args: Range { start: 0, end: 1 } }, alloc);
             end_block(&mut body, 0, alloc);
             let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
@@ -6449,14 +6442,13 @@ mod tests {
                 Place { local: Local(1), parent: Some(whole), projection: Some(Proj::Subslice { from: 1, to: 1, from_end: true }), ty: slice },
                 Place { local: Local(2), parent: Some(borrowed), projection: Some(Proj::Deref), ty: slice },
                 Place { local: Local(2), parent: Some(reborrowed), projection: Some(Proj::ConstIndex { offset: 1, min_length: 1, from_end: true }), ty: byte },
-            ],
-            alloc);
-            body.data.extend_from_slice(b"abyz", alloc);
-            body.consts.push(ConstDecl { ty: reference, kind: ConstKind::Bytes(Range { start: 0, end: 4 }) }, alloc);
+            ]);
+            body.data.extend_from_slice(b"abyz");
+            body.consts.push(ConstDecl { ty: reference, kind: ConstKind::Bytes(Range { start: 0, end: 4 }) });
             add_statement(&mut body, StmtKind::Assign { dest: source, value: Value::Use(Operand::Const(ConstId(0))) }, alloc);
             let kind = blaze_typeck::typed_body::BorrowKind::Shared;
             body.origins = 1;
-            body.loans.push(blaze_typeck::typed_body::LoanDecl { place: middle, kind, origin: 0, statement: 1 }, alloc);
+            body.loans.push(blaze_typeck::typed_body::LoanDecl { place: middle, kind, origin: 0, statement: 1 });
             add_statement(&mut body, StmtKind::BorrowPlace { dest: borrowed, place: middle, kind, loan: 0 }, alloc);
             add_statement(&mut body, StmtKind::Assign { dest: length, value: Value::Len(reborrowed) }, alloc);
             add_statement(&mut body, StmtKind::Assign {
@@ -6504,14 +6496,13 @@ mod tests {
             let mut body = AirBodyBuilder::new(types);
             body.refs.push(RefEntry {
                 key: [0; 4], name_start: 0, name_end: 0, arity: 0, kind: 0, flags: 0,
-            },
-            alloc);
+            });
             let result = add_local(&mut body, byte, LocalKind::Return, alloc);
             let place = add_local(&mut body, enum_ty, LocalKind::Var(0), alloc);
             let mut operands = EMPTY;
             if variant == 1 {
-                body.consts.push(ConstDecl { ty: byte, kind: ConstKind::Scalar { bits: u128::from(payload) } }, alloc);
-                body.operands.push(Operand::Const(ConstId(0)), alloc);
+                body.consts.push(ConstDecl { ty: byte, kind: ConstKind::Scalar { bits: u128::from(payload) } });
+                body.operands.push(Operand::Const(ConstId(0)));
                 operands.end = 1;
             }
             add_statement(&mut body, StmtKind::Assign {
@@ -6639,8 +6630,8 @@ mod tests {
             let ret = add_local(&mut body, int, LocalKind::Return, alloc);
             let table = add_local(&mut body, table, LocalKind::Param(0), alloc);
             let witness = Operand::Copy(table);
-            body.operands.push(witness, alloc);
-            body.callees.push(Callee::WitnessMethod { witness, method: 0 }, alloc);
+            body.operands.push(witness);
+            body.callees.push(Callee::WitnessMethod { witness, method: 0 });
             add_statement(&mut body, StmtKind::CallPoly {
                 callee: CalleeId(0), witness_args: Range { start: 0, end: 1 }, using_args: EMPTY, args: EMPTY,
                 dest: Some(ret), next: Some(AirBlock(1)), unwind: Unwind::Unreachable,
@@ -6733,8 +6724,7 @@ mod tests {
             let mut body = AirBodyBuilder::new(types);
             body.refs.push(RefEntry {
                 key: [0; 4], name_start: 0, name_end: 0, arity: 0, kind: 0, flags: 0,
-            },
-            alloc);
+            });
             let ret = add_local(&mut body, int, LocalKind::Return, alloc);
             let first = add_local(&mut body, int, LocalKind::Param(0), alloc);
             let second = add_local(&mut body, int, LocalKind::Param(1), alloc);
@@ -6742,14 +6732,13 @@ mod tests {
             for index in 0..2 {
                 body.places.push(Place {
                     local: Local(3), parent: Some(env), projection: Some(Proj::Field(index)), ty: int,
-                },
-                alloc);
+                });
             }
-            body.operands.extend_from_slice(&[Operand::Copy(first), Operand::Copy(second)], alloc);
+            body.operands.extend_from_slice(&[Operand::Copy(first), Operand::Copy(second)]);
             if plant.has(DispatchPlant::SwappedCaptures) {
                 body.operands.swap(0, 1);
             }
-            body.callees.push(Callee::FnItem { item: ItemId(0), args: EMPTY }, alloc);
+            body.callees.push(Callee::FnItem { item: ItemId(0), args: EMPTY });
             add_statement(&mut body, StmtKind::MakeClosure {
                 dest: env, callee: CalleeId(0), captures: Range { start: 0, end: 2 }, kind,
             },
@@ -6810,8 +6799,7 @@ mod tests {
             body.consts.push(ConstDecl {
                 ty: int,
                 kind: ConstKind::Scalar { bits: u128::from(tape.below(1024, "spilled local")) },
-            },
-            alloc);
+            });
             let use_kept = Value::Use(Operand::Copy(kept));
             add_statement(&mut body, StmtKind::Assign { dest: kept, value: Value::Use(Operand::Const(ConstId(0))) }, alloc);
             add_statement(&mut body, StmtKind::Suspend { kind: SuspendKind::Await, resume: AirBlock(1), drop: AirBlock(3) }, alloc);
@@ -6924,17 +6912,15 @@ mod tests {
             body.refs.push(RefEntry {
                 key: [1, 0, 0, 0], name_start: 0, name_end: 0, arity: 0,
                 kind: blaze_typeck::typed_body::ref_kind::ADT, flags: 0,
-            },
-            alloc);
+            });
             let sum = add_local(&mut body, word, LocalKind::Return, alloc);
             let record = add_local(&mut body, wide, LocalKind::Var(0), alloc);
             let first = fixture_index(body.places.len());
             for index in 0..N {
                 body.places.push(Place {
                     local: Local(1), parent: Some(record), projection: Some(Proj::Field(index)), ty: word,
-                },
-                alloc);
-                body.consts.push(ConstDecl { ty: word, kind: ConstKind::Scalar { bits: u128::from(index + 1) } }, alloc);
+                });
+                body.consts.push(ConstDecl { ty: word, kind: ConstKind::Scalar { bits: u128::from(index + 1) } });
                 add_statement(&mut body, StmtKind::Assign {
                     dest: PlaceId(first + index), value: Value::Use(Operand::Const(ConstId(index))),
                 },
@@ -7062,8 +7048,7 @@ mod tests {
                 arity: 0,
                 kind: blaze_typeck::typed_body::ref_kind::ADT,
                 flags: 0,
-            },
-            alloc);
+            });
 
             // fn test() -> u32:
             //   let mut h = Header { version: 4u4, ihl: 5u4, dscp: 46u6, ecn: 1u2 };
@@ -7080,13 +7065,13 @@ mod tests {
             let acc3 = add_local(&mut body, u32_ty, LocalKind::Temp(6), alloc);
 
             let p_version = PlaceId(fixture_index(body.places.len()));
-            body.places.push(Place { local: Local(1), parent: Some(h), projection: Some(Proj::Field(0)), ty: u4 }, alloc);
+            body.places.push(Place { local: Local(1), parent: Some(h), projection: Some(Proj::Field(0)), ty: u4 });
             let p_ihl = PlaceId(fixture_index(body.places.len()));
-            body.places.push(Place { local: Local(1), parent: Some(h), projection: Some(Proj::Field(1)), ty: u4 }, alloc);
+            body.places.push(Place { local: Local(1), parent: Some(h), projection: Some(Proj::Field(1)), ty: u4 });
             let p_dscp = PlaceId(fixture_index(body.places.len()));
-            body.places.push(Place { local: Local(1), parent: Some(h), projection: Some(Proj::Field(2)), ty: u6 }, alloc);
+            body.places.push(Place { local: Local(1), parent: Some(h), projection: Some(Proj::Field(2)), ty: u6 });
             let p_ecn = PlaceId(fixture_index(body.places.len()));
-            body.places.push(Place { local: Local(1), parent: Some(h), projection: Some(Proj::Field(3)), ty: u2 }, alloc);
+            body.places.push(Place { local: Local(1), parent: Some(h), projection: Some(Proj::Field(3)), ty: u2 });
 
             // Constants: 4u4, 5u4, 46u6, 1u2, 3u2, 12u32, 8u32, 2u32
             body.consts.extend_from_slice(&[
@@ -7098,8 +7083,7 @@ mod tests {
                 ConstDecl { ty: u32_ty, kind: ConstKind::Scalar { bits: 12 } },
                 ConstDecl { ty: u32_ty, kind: ConstKind::Scalar { bits: 8 } },
                 ConstDecl { ty: u32_ty, kind: ConstKind::Scalar { bits: 2 } },
-            ],
-            alloc);
+            ]);
             let start = fixture_index(body.operands.len());
             let agg_ops = Range { start, end: start + 4 };
             body.operands.extend_from_slice(&[
@@ -7107,8 +7091,7 @@ mod tests {
                 Operand::Const(ConstId(1)),
                 Operand::Const(ConstId(2)),
                 Operand::Const(ConstId(3)),
-            ],
-            alloc);
+            ]);
             add_statement(&mut body, StmtKind::Assign {
                 dest: h,
                 value: Value::Aggregate { kind: AggregateKind::Adt(0), ty: header_ty, operands: agg_ops },
@@ -7251,7 +7234,7 @@ mod tests {
             let param = add_local(&mut body, u32_ty, LocalKind::Param(0), alloc);
             let narrow = add_local(&mut body, i5_ty, LocalKind::Temp(0), alloc);
             let sum = add_local(&mut body, i5_ty, LocalKind::Temp(1), alloc);
-            body.consts.push(ConstDecl { ty: i5_ty, kind: ConstKind::Scalar { bits: 1 } }, alloc);
+            body.consts.push(ConstDecl { ty: i5_ty, kind: ConstKind::Scalar { bits: 1 } });
             add_statement(&mut body, StmtKind::Assign {
                 dest: narrow,
                 value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(param), ty: i5_ty },
@@ -7298,7 +7281,7 @@ mod tests {
             let param = add_local(&mut body, u32_ty, LocalKind::Param(0), alloc);
             let narrow = add_local(&mut body, u5_ty, LocalKind::Temp(0), alloc);
             let sum = add_local(&mut body, u5_ty, LocalKind::Temp(1), alloc);
-            body.consts.push(ConstDecl { ty: u5_ty, kind: ConstKind::Scalar { bits: 1 } }, alloc);
+            body.consts.push(ConstDecl { ty: u5_ty, kind: ConstKind::Scalar { bits: 1 } });
             add_statement(&mut body, StmtKind::Assign {
                 dest: narrow,
                 value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(param), ty: u5_ty },
@@ -7353,12 +7336,11 @@ mod tests {
                 arity: 0,
                 kind: blaze_typeck::typed_body::ref_kind::ADT,
                 flags: 0,
-            },
-            alloc);
+            });
             let ret = add_local(&mut body, ptr_u6, LocalKind::Return, alloc);
             let h = add_local(&mut body, header_ty, LocalKind::Var(0), alloc);
             let p_dscp = PlaceId(fixture_index(body.places.len()));
-            body.places.push(Place { local: Local(1), parent: Some(h), projection: Some(Proj::Field(2)), ty: u6 }, alloc);
+            body.places.push(Place { local: Local(1), parent: Some(h), projection: Some(Proj::Field(2)), ty: u6 });
             add_statement(&mut body, StmtKind::Assign {
                 dest: ret,
                 value: Value::RawAddress { place: p_dscp, mutable: false },
@@ -7496,9 +7478,9 @@ mod tests {
             assert_eq!(lay_ba.payload_offset, lay_ab.payload_offset);
 
             // 257-member union upgrades compact discriminant tag from `u8` (`Ty::I8`) to `u16` (`Ty::I16`).
-            let mut wide_members = LinearGuard::new(Vec::with_capacity(257, alloc), |v: Vec<AirTy>| v.drop_with(alloc));
+            let mut wide_members = LinearGuard::new(Vec::with_capacity(257), |v: Vec<AirTy>| v.drop_with(alloc));
             for _ in 0..257 {
-                wide_members.push(u8_ty, alloc);
+                wide_members.push(u8_ty);
             }
             let wide_list = types.push_list(wide_members.as_slice(), alloc);
             let u_wide = types.push(PortableTy::Union(wide_list), alloc);
@@ -7532,25 +7514,22 @@ mod tests {
                 parent: Some(slot),
                 projection: Some(Proj::Downcast(1)),
                 ty: u_ab,
-            },
-            alloc);
+            });
             let pay_field = PlaceId(fixture_index(body.places.len()));
             body.places.push(Place {
                 local: Local(1),
                 parent: Some(down),
                 projection: Some(Proj::Field(0)),
                 ty: u8_ty,
-            },
-            alloc);
+            });
 
             body.consts.extend_from_slice(&[
                 ConstDecl { ty: u8_ty, kind: ConstKind::Scalar { bits: 0x5A } },
                 ConstDecl { ty: u64_ty, kind: ConstKind::Scalar { bits: 8 } },
-            ],
-            alloc);
+            ]);
             let start = fixture_index(body.operands.len());
             let ops = Range { start, end: start + 1 };
-            body.operands.push(Operand::Const(ConstId(0)), alloc);
+            body.operands.push(Operand::Const(ConstId(0)));
             add_statement(&mut body, StmtKind::Assign {
                 dest: slot,
                 value: Value::Aggregate { kind: AggregateKind::Adt(1), ty: u_ab, operands: ops },
@@ -7710,12 +7689,12 @@ mod tests {
                 types.push(PortableTy::Usize, alloc)
             };
             let mut body = AirBodyBuilder::new(types);
-            body.refs.push(RefEntry::new(blaze_ids::Fingerprint(1), EMPTY, 0, ref_kind::STATIC, 0), alloc);
+            body.refs.push(RefEntry::new(blaze_ids::Fingerprint(1), EMPTY, 0, ref_kind::STATIC, 0));
             if expected == Op::Store {
-                body.refs.push(RefEntry::new(blaze_ids::Fingerprint(2), EMPTY, 0, ref_kind::ADT, 0), alloc);
+                body.refs.push(RefEntry::new(blaze_ids::Fingerprint(2), EMPTY, 0, ref_kind::ADT, 0));
             }
             let ret = add_local(&mut body, ty, LocalKind::Return, alloc);
-            body.consts.push(ConstDecl { ty, kind: ConstKind::StaticAddr(ItemId(0)) }, alloc);
+            body.consts.push(ConstDecl { ty, kind: ConstKind::StaticAddr(ItemId(0)) });
             add_statement(&mut body, StmtKind::Assign {
                 dest: ret, value: Value::Use(Operand::Const(ConstId(0))),
             },
@@ -7763,7 +7742,7 @@ mod tests {
             let ret = add_local(&mut body, int, LocalKind::Return, alloc);
             let input = add_local(&mut body, int, LocalKind::Param(0), alloc);
             let temp = add_local(&mut body, int, LocalKind::Temp(0), alloc);
-            body.consts.push(ConstDecl { ty: int, kind: ConstKind::Scalar { bits: 1 } }, alloc);
+            body.consts.push(ConstDecl { ty: int, kind: ConstKind::Scalar { bits: 1 } });
             let one = Operand::Const(ConstId(0));
 
             // Put dispatch last. The return keeps input live through every fallthrough
@@ -7774,8 +7753,7 @@ mod tests {
             for arm in 1..EXIT {
                 body.cases.push(blaze_typeck::typed_body::SwitchCase {
                     value: u128::from(arm), target: AirBlock(arm),
-                },
-                alloc);
+                });
                 let start = fixture_index(body.statements.len());
                 add_statement(&mut body, StmtKind::Assign { dest: temp, value: Value::Use(one) }, alloc);
                 for rhs in [one, one, one, Operand::Copy(temp)] {
@@ -7843,9 +7821,8 @@ mod tests {
                 ConstDecl { ty: int, kind: ConstKind::Scalar { bits: 0 } },
                 ConstDecl { ty: int, kind: ConstKind::Scalar { bits: 1 } },
                 ConstDecl { ty: int, kind: ConstKind::Scalar { bits: 7 } },
-            ],
-            alloc);
-            body.cases.push(blaze_typeck::typed_body::SwitchCase { value: 1, target: AirBlock(2) }, alloc);
+            ]);
+            body.cases.push(blaze_typeck::typed_body::SwitchCase { value: 1, target: AirBlock(2) });
 
             // Block 0 (entry): initialize 8 entry-only temps + loop state, jump to header.
             for place in dead {
@@ -7945,15 +7922,15 @@ mod tests {
             // Reorder the entire loop, including each terminator. Compare every
             // LIR column, including switch edges with different live-in sets.
             let mut direct = checked.as_lowering().view();
-            let mut physical = scratch(Vec::with_capacity(direct.stmt_len(), alloc), alloc);
-            let mut order = scratch(Vec::with_capacity(direct.stmt_len(), alloc), alloc);
+            let mut physical = scratch(Vec::with_capacity(direct.stmt_len()), alloc);
+            let mut order = scratch(Vec::with_capacity(direct.stmt_len()), alloc);
             for i in (0..direct.stmt_len()).rev() {
-                physical.push(*direct.statement_at(i), alloc);
-                order.push(fixture_index(i), alloc);
+                physical.push(*direct.statement_at(i));
+                order.push(fixture_index(i));
             }
-            let mut roots = scratch(Vec::with_capacity(direct.locals.len(), alloc), alloc);
+            let mut roots = scratch(Vec::with_capacity(direct.locals.len()), alloc);
             for i in 0..direct.locals.len() {
-                roots.push(Some(PlaceId(fixture_index(i))), alloc);
+                roots.push(Some(PlaceId(fixture_index(i))));
             }
             direct.statements = physical.as_slice();
             direct.stmt_order = Some(order.as_slice());
@@ -8041,32 +8018,28 @@ mod tests {
                 parent: Some(arr),
                 projection: Some(Proj::ConstIndex { offset: 0, min_length: 4, from_end: false }),
                 ty: int,
-            },
-            alloc);
+            });
             let p_elem_idx = PlaceId(fixture_index(body.places.len()));
             body.places.push(Place {
                 local: Local(3),
                 parent: Some(arr),
                 projection: Some(Proj::Index(Local(1))),
                 ty: int,
-            },
-            alloc);
+            });
             let p_deref_ptr = PlaceId(fixture_index(body.places.len()));
             body.places.push(Place {
                 local: Local(4),
                 parent: Some(ptr),
                 projection: Some(Proj::Deref),
                 ty: int,
-            },
-            alloc);
+            });
 
             body.consts.extend_from_slice(&[
                 ConstDecl { ty: int, kind: ConstKind::Scalar { bits: 0 } },
                 ConstDecl { ty: word, kind: ConstKind::Scalar { bits: 4 } },
                 ConstDecl { ty: int, kind: ConstKind::Scalar { bits: 100 } },
                 ConstDecl { ty: int, kind: ConstKind::Scalar { bits: 11 } },
-            ],
-            alloc);
+            ]);
 
             // Block 0: initialize array, take raw ptr to arr[0], assign dead temps, jump to Block 1.
             add_statement(&mut body, StmtKind::Assign {
@@ -8156,12 +8129,11 @@ mod tests {
             let mut body = AirBodyBuilder::new(types);
             body.refs.push(RefEntry {
                 key: [0; 4], name_start: 0, name_end: 0, arity: 0, kind: 0, flags: 0,
-            },
-            alloc);
+            });
             let ret = add_local(&mut body, int, LocalKind::Return, alloc);
             let x = add_local(&mut body, int, LocalKind::Var(0), alloc);
-            body.consts.push(ConstDecl { ty: int, kind: ConstKind::Scalar { bits: 7 } }, alloc);
-            body.callees.push(Callee::FnItem { item: ItemId(0), args: EMPTY }, alloc);
+            body.consts.push(ConstDecl { ty: int, kind: ConstKind::Scalar { bits: 7 } });
+            body.callees.push(Callee::FnItem { item: ItemId(0), args: EMPTY });
 
             // Block 0: initialize `x = 7`, jump to Block 1.
             add_statement(&mut body, StmtKind::Assign {
@@ -8207,8 +8179,7 @@ mod tests {
             body.blocks.push(BlockDecl {
                 stmts: Range { start: b3_start, end: fixture_index(body.statements.len()) },
                 kind: AirBlockKind::Cleanup,
-            },
-            alloc);
+            });
 
             let body = LinearGuard::new(body.finish(), |b| b.drop_with(alloc));
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };

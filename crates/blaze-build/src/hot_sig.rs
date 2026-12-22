@@ -27,6 +27,7 @@
 #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_ids::Hasher;
@@ -557,7 +558,7 @@ pub fn fn_sig_hash_typed(
     }
 
     let mut using_sorted = {
-        scratch(Vec::try_from_slice(desc.using_params, alloc).map_err(HotSigError::Alloc)?, alloc)
+        scratch(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(desc.using_params)).map_err(HotSigError::Alloc)?, alloc)
     };
     using_sorted.as_mut_slice().sort_unstable_by(|a, b| {
         a.type_hash
@@ -676,7 +677,7 @@ fn hash_abi_type_inner<F: SchemaFacts>(
                 if elems.len() > remaining {
                     return Err(HotSigError::WalkLimitExceeded { limit: MAX_SIG_WALK });
                 }
-                work.try_reserve(elems.len(), alloc).map_err(HotSigError::Alloc)?;
+                work.try_reserve(elems.len()).map_err(blaze_own::AllocFailure::from).map_err(HotSigError::Alloc)?;
                 for &e in elems.iter().rev() {
                     work.try_push(e, alloc).map_err(|err| HotSigError::Alloc(err.why))?;
                 }
@@ -692,7 +693,7 @@ fn hash_abi_type_inner<F: SchemaFacts>(
                 if args.len() > remaining {
                     return Err(HotSigError::WalkLimitExceeded { limit: MAX_SIG_WALK });
                 }
-                work.try_reserve(args.len(), alloc).map_err(HotSigError::Alloc)?;
+                work.try_reserve(args.len()).map_err(blaze_own::AllocFailure::from).map_err(HotSigError::Alloc)?;
                 for &a in args.iter().rev() {
                     work.try_push(a, alloc).map_err(|err| HotSigError::Alloc(err.why))?;
                 }
@@ -711,7 +712,7 @@ fn hash_abi_type_inner<F: SchemaFacts>(
                 if elems.len() > remaining {
                     return Err(HotSigError::WalkLimitExceeded { limit: MAX_SIG_WALK });
                 }
-                work.try_reserve(elems.len(), alloc).map_err(HotSigError::Alloc)?;
+                work.try_reserve(elems.len()).map_err(blaze_own::AllocFailure::from).map_err(HotSigError::Alloc)?;
                 for &e in elems.iter().rev() {
                     work.try_push(e, alloc).map_err(|err| HotSigError::Alloc(err.why))?;
                 }
@@ -760,7 +761,7 @@ pub fn fn_sig_hash_from_ptys<F: SchemaFacts>(
     alloc: Alloc<'_>,
 ) -> Result<FnSigHash, HotSigError> {
     let mut typed_params = {
-        scratch(Vec::try_with_capacity(params.len(), alloc).map_err(HotSigError::Alloc)?, alloc)
+        scratch(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(params.len())).map_err(blaze_own::AllocFailure::from).map_err(HotSigError::Alloc)?, alloc)
     };
     for &p in params {
         let type_hash = hash_abi_type(facts, tys, p, alloc)?;
@@ -775,7 +776,7 @@ pub fn fn_sig_hash_from_ptys<F: SchemaFacts>(
     let typed_ret = TypedParamAbi { type_hash: ret_hash, size: ret_size, align: ret_align, pass: ret_pass };
 
     let mut typed_using = {
-        scratch(Vec::try_with_capacity(using_params.len(), alloc).map_err(HotSigError::Alloc)?, alloc)
+        scratch(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(using_params.len())).map_err(blaze_own::AllocFailure::from).map_err(HotSigError::Alloc)?, alloc)
     };
     for &(u_ty, mutability, non_escaping) in using_params {
         let type_hash = hash_abi_type(facts, tys, u_ty, alloc)?;

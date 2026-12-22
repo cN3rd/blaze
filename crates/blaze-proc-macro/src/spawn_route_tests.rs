@@ -323,8 +323,8 @@ impl Executor for Model {
         *self.seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(request.key(alloc));
         let refused = |what: &str| {
             SpawnRefused::Refused {
-                program: cap::String::from_str("perl", alloc),
-                what: cap::String::from_str(what, alloc),
+                program: cap::String::from("perl"),
+                what: cap::String::from(what),
             }
         };
         // The script the tool runs is read through the request's grant.
@@ -332,11 +332,11 @@ impl Executor for Model {
             return Err(refused("the model found no /workspace/gen.pl through its files"));
         }
         let mut bytes = cap::Vec::new();
-        bytes.extend_from_slice(b"ret\n", alloc);
+        bytes.extend_from_slice(b"ret\n");
         let mut written = cap::Vec::new();
-        written.push(Written { path: cap::String::from_str("/out/x.S", alloc), bytes: Some(bytes) }, alloc);
+        written.push(Written { path: cap::String::from("/out/x.S"), bytes: Some(bytes) });
         let mut stdout = cap::Vec::new();
-        stdout.extend_from_slice(b"cargo:rustc-cfg=from_child\n", alloc);
+        stdout.extend_from_slice(b"cargo:rustc-cfg=from_child\n");
         SpawnAnswer::new(Status::Code(0), stdout, cap::Vec::new(), written, cap::Vec::new(), alloc)
             .map_err(|why| refused(&format!("the model's answer: {:?}", guard(why, alloc))))
     }
@@ -384,11 +384,11 @@ impl Executor for Counting<'_> {
     fn answer(&self, _request: &SpawnRequest, _files: &dyn Files, alloc: Alloc<'_>) -> Result<SpawnAnswer, SpawnRefused> {
         self.calls.fetch_add(1, Ordering::Relaxed);
         let mut stdout = cap::Vec::new();
-        stdout.extend_from_slice(b"23.1.4\n", alloc);
+        stdout.extend_from_slice(b"23.1.4\n");
         SpawnAnswer::new(Status::Code(0), stdout, cap::Vec::new(), cap::Vec::new(), cap::Vec::new(), alloc).map_err(|why| {
             SpawnRefused::Refused {
-                program: cap::String::from_str("cc", alloc),
-                what: cap::String::from_str(&format!("the counting answer: {:?}", guard(why, alloc)), alloc),
+                program: cap::String::from("cc"),
+                what: cap::String::from(&format!("the counting answer: {:?}", guard(why, alloc))),
             }
         })
     }
@@ -414,7 +414,7 @@ fn recorded_answers_a_second_time_without_the_inner_executor() {
     let calls = AtomicU32::new(0);
     let recorded = Recorded { inner: Counting { calls: &calls }, records: &records };
     let bytes = {
-        let text = |value: &str| { cap::String::from_str(value, alloc) };
+        let text = |value: &str| { cap::String::from(value) };
         let request = SpawnRequest::new(
             ContentId([1; 32]),
             Personality::Xnu,

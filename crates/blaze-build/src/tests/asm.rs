@@ -15,6 +15,7 @@
 //! `quanta_cntvct` prints
 //! `asm "mrs {0}, cntvct_el0": one out(reg) output of i64, options [nomem nostack], returned via t`.
 
+use blaze_own::cap::VecCompat;
 use blaze_code::record::Symbol;
 use blaze_emit::{Isa, Named, Names, Os, Outside, emit_record};
 use blaze_lir::func::{AsmOperandKind, AsmPieceRec, AsmRec};
@@ -61,7 +62,7 @@ fn cntvct() -> Built<Global> {
     let zero = b.int(0, Some(IntSuffix::Uint(UintTy::U64)));
     let place = b.local(t);
     { let alloc = blaze_own::testing::heap().alloc();
-        b.asm_operands.0.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Class { first: 16, len: 3 }), expr: place, out_expr: None }, alloc);
+        b.asm_operands.0.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Class { first: 16, len: 3 }), expr: place, out_expr: None });
     }
     let options = fixture_ok(u16::try_from(blaze_lir::func::AsmRec::NOMEM | blaze_lir::func::AsmRec::NOSTACK), "asm options");
     let asm = b.e(Expr::Asm {
@@ -139,8 +140,8 @@ fn x86_64_asm_builds_with_a_discarded_general_register() {
     let place = b.local(t);
     let discard = b.e(Expr::Underscore);
     { let alloc = blaze_own::testing::heap().alloc();
-        b.asm_operands.0.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Class { first: 9, len: 3 }), expr: place, out_expr: None }, alloc);
-        b.asm_operands.0.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Explicit { first: 12, len: 3 }), expr: discard, out_expr: None }, alloc);
+        b.asm_operands.0.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Class { first: 9, len: 3 }), expr: place, out_expr: None });
+        b.asm_operands.0.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Explicit { first: 12, len: 3 }), expr: discard, out_expr: None });
     }
     let asm = b.e(Expr::Asm {
         pieces: List { start: 0, len: 3 },
@@ -182,7 +183,7 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     w.func(1, "resolver", &[U64, U64], U64);
     w.func(2, "target", &[U64, U64], U64);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.naked.0.push(MAIN, alloc);
+        w.naked.0.push(MAIN);
     }
 
     let mut b = BodyBuf::new();
@@ -207,7 +208,7 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     let path = b.path("target");
     let target_expr = b.e(Expr::Path(path));
     { let alloc = blaze_own::testing::heap().alloc();
-        b.asm_operands.0.push(TcOperand { kind: AsmKind::Sym, reg: None, expr: target_expr, out_expr: None }, alloc);
+        b.asm_operands.0.push(TcOperand { kind: AsmKind::Sym, reg: None, expr: target_expr, out_expr: None });
     }
     let naked_opts = fixture_ok(u16::try_from(AsmRec::NAKED | AsmRec::NORETURN), "asm options");
     let asm = b.e(Expr::Asm {
@@ -261,7 +262,7 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     }
     b_ctrl.asm_text = "nop";
     { let alloc = blaze_own::testing::heap().alloc();
-        b_ctrl.asm_pieces.0.push(TcPiece::Text { first: 0, len: 3 }, alloc);
+        b_ctrl.asm_pieces.0.push(TcPiece::Text { first: 0, len: 3 });
     }
     let safe_asm = b_ctrl.e(Expr::Asm {
         pieces: List { start: 0, len: 1 },

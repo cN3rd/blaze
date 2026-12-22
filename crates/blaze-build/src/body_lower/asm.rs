@@ -1,3 +1,4 @@
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_typeck::typed_body::{
@@ -60,17 +61,17 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 AsmKind::InLateOut => AsmOperandKind::InLateOut,
                 AsmKind::Sym => AsmOperandKind::Sym,
                 AsmKind::Const => {
-                    template_operands.push(Err(self.asm_const(operand.expr, alloc)?), alloc);
+                    template_operands.push(Err(self.asm_const(operand.expr, alloc)?));
                     continue;
                 }
                 AsmKind::Label => return Err(self.unsupported(expr, "AIR assembly label operands")),
             };
-            template_operands.push(Ok(index), alloc);
+            template_operands.push(Ok(index));
             let input = operand.expr;
             if kind.takes() && (!kind.gives() || operand.out_expr.is_some()) {
                 let value = self.operand(input, alloc)?;
                 let arg = self.freeze(value, input, alloc)?;
-                self.expr_scratch.0.operands.push(arg, alloc);
+                self.expr_scratch.0.operands.push(arg);
             }
             if kind.gives() {
                 let output = operand.out_expr.unwrap_or(input);
@@ -83,9 +84,9 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 if kind.takes() && operand.out_expr.is_none() {
                     let place = place.ok_or(malformed("an AIR inout operand without a place"))?;
                     let arg = self.freeze(Operand::Copy(place), input, alloc)?;
-                    self.expr_scratch.0.operands.push(arg, alloc);
+                    self.expr_scratch.0.operands.push(arg);
                 }
-                outputs.push(place, alloc);
+                outputs.push(place);
             }
             let aux = if kind == AsmOperandKind::Sym { self.asm_sym(input, alloc)? } else { 0 };
             let (class, first, len) = match operand.reg {
@@ -95,7 +96,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 None => return Err(malformed("an AIR assembly operand without a register")),
             };
             let reg_first = ix(self.air.0.lir.asm_text.len())?;
-            self.air.0.lir.asm_text.extend_from_slice(text_range(first, len)?, alloc);
+            self.air.0.lir.asm_text.extend_from_slice(text_range(first, len)?);
             registers.push(AsmOperandRec {
                 reg_first,
                 reg_len: len,
@@ -105,20 +106,19 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     .map_err(|_| malformed("an AIR assembly operand kind past u8"))?,
                 class,
                 pad: [0; 2],
-            },
-            alloc);
+            });
         }
         let pieces_first = ix(self.air.0.lir.asm_pieces.len())?;
         for piece in pieces {
             let rec = match *piece {
                 AsmPiece::Text { first, len } => {
                     let start = ix(self.air.0.lir.asm_text.len())?;
-                    self.air.0.lir.asm_text.extend_from_slice(text_range(first, len)?, alloc);
+                    self.air.0.lir.asm_text.extend_from_slice(text_range(first, len)?);
                     AsmPieceRec { kind: AsmPieceRec::TEXT, a: start, b: len }
                 }
                 AsmPiece::Line => {
                     let start = ix(self.air.0.lir.asm_text.len())?;
-                    self.air.0.lir.asm_text.push(b'\n', alloc);
+                    self.air.0.lir.asm_text.push(b'\n');
                     AsmPieceRec { kind: AsmPieceRec::TEXT, a: start, b: 1 }
                 }
                 AsmPiece::Operand { index, modifier } => {
@@ -135,19 +135,19 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     }
                 }
             };
-            self.air.0.lir.asm_pieces.push(rec, alloc);
+            self.air.0.lir.asm_pieces.push(rec);
         }
         let clobbers_first = ix(self.air.0.lir.asm_text.len())?;
         for (i, &(first, len)) in clobbers.iter().enumerate() {
             if i != 0 {
-                self.air.0.lir.asm_text.push(b',', alloc);
+                self.air.0.lir.asm_text.push(b',');
             }
-            self.air.0.lir.asm_text.extend_from_slice(text_range(first, len)?, alloc);
+            self.air.0.lir.asm_text.extend_from_slice(text_range(first, len)?);
         }
         let asm = ix(self.air.0.lir.asms.len())?;
         let clobbers_len = ix(self.air.0.lir.asm_text.len())? - clobbers_first;
         let operands_first = ix(self.air.0.lir.asm_operands.len())?;
-        self.air.0.lir.asm_operands.extend_from_slice(&registers, alloc);
+        self.air.0.lir.asm_operands.extend_from_slice(&registers);
         self.air.0.lir.asms.push(AsmRec {
             pieces_first,
             pieces_len: ix(pieces.len())?,
@@ -156,8 +156,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             options,
             clobbers_first,
             clobbers_len,
-        },
-        alloc);
+        });
         let operands = self.commit_operands(mark, alloc)?;
         let next = if options & AsmRec::NORETURN == 0 {
             Some(self.block(BlockKind::Normal)?)
@@ -171,7 +170,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             Unwind::Unreachable
         };
         let outputs_first = ix(self.air.0.asm_outputs.len())?;
-        self.air.0.asm_outputs.extend_from_slice(&outputs, alloc);
+        self.air.0.asm_outputs.extend_from_slice(&outputs);
         let outputs = Range { start: outputs_first, end: ix(self.air.0.asm_outputs.len())? };
         self.emit(StmtKind::InlineAsm { asm, arch, operands, outputs, next, unwind }, span)?;
         if let Some(next) = next {
@@ -249,7 +248,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let reference = ix(self.air.0.lir.refs.len())?;
         let kind = ix(RefKind::ALL.iter().position(|&row| row == kind)
             .ok_or(malformed("an AIR assembly reference kind"))?)?;
-        self.air.0.lir.refs.push(RefRec { kind, place }, alloc);
+        self.air.0.lir.refs.push(RefRec { kind, place });
         Ok(reference)
     }
 

@@ -1108,7 +1108,8 @@ mod lock_tests;
 
 #[cfg(test)]
 mod header_tests {
-    #[cfg(feature = "runtime")]
+    use bstd::cap::VecCompat;
+#[cfg(feature = "runtime")]
     use blaze_unit_graph::scratch as graph_column;
     use std::{env, fs, process};
     #[cfg(unix)]
@@ -1609,10 +1610,10 @@ mod header_tests {
         let wire = {
             let mut wire = crate::guarded::Scratch::new(alloc);
             for (path, bytes) in &expected_entries {
-                wire.extend_from_slice(path.as_bytes(), alloc);
-                wire.push(0, alloc);
-                wire.extend_from_slice(&u64::try_from(bytes.len()).required("fixture byte count").to_le_bytes(), alloc);
-                wire.extend_from_slice(bytes, alloc);
+                wire.extend_from_slice(path.as_bytes());
+                wire.push(0);
+                wire.extend_from_slice(&u64::try_from(bytes.len()).required("fixture byte count").to_le_bytes());
+                wire.extend_from_slice(bytes);
             }
             wire
         };
@@ -1657,10 +1658,10 @@ mod header_tests {
         let wire = {
             let mut wire = crate::guarded::Scratch::new(alloc);
             for (rel, bytes) in [(&b"bad_\xfe.rs"[..], &b"fe-bytes"[..]), (&b"bad_\xff.rs"[..], &b"ff-bytes"[..])] {
-                wire.extend_from_slice(rel, alloc);
-                wire.push(0, alloc);
-                wire.extend_from_slice(&u64::try_from(bytes.len()).required("fixture byte count").to_le_bytes(), alloc);
-                wire.extend_from_slice(bytes, alloc);
+                wire.extend_from_slice(rel);
+                wire.push(0);
+                wire.extend_from_slice(&u64::try_from(bytes.len()).required("fixture byte count").to_le_bytes());
+                wire.extend_from_slice(bytes);
             }
             wire
         };

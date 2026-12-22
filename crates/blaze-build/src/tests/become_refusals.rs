@@ -2,6 +2,7 @@
 //! call of emits `tail_call`; any other is refused by name as `BuildError::Become`, never built
 //! as a call and a return (which keeps the caller's frame across the call).
 
+use blaze_own::cap::VecCompat;
 use super::{
     BodyBuf, BuildError, Built, Expr, ExprId, Global, I32, ItemKey, MAIN, PNode,
     PortableTys, Subst, test_adts, TestWorld, U32, UintTy, fixture_ok,
@@ -190,7 +191,7 @@ fn compatible_memory_arg_and_sret_passthrough_become_emits_tail_call() {
     let mut b = BodyBuf::new();
     let px = b.bind("x");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.push(px, alloc);
+        b.params.0.push(px);
     }
     let x = b.local(px);
     let call = b.call("f", &[x]);
@@ -217,8 +218,8 @@ fn reordered_ref_arg_forwarding_succeeds_with_best_fit() {
     let p_big = b.bind("big");
     let p_small = b.bind("small");
     { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.push(p_big, alloc);
-        b.params.0.push(p_small, alloc);
+        b.params.0.push(p_big);
+        b.params.0.push(p_small);
     }
     let e_small = b.local(p_small);
     let e_big = b.local(p_big);
@@ -249,7 +250,7 @@ fn stacked_tail_call_args_reuse_caller_incoming_stack_area_and_refuse_overflow()
         for _ in 0..n_in {
             let p = b.bind("a");
             { let alloc = blaze_own::testing::heap().alloc();
-                b.params.0.push(p, alloc);
+                b.params.0.push(p);
             }
             params.push(p);
         }
@@ -290,7 +291,7 @@ fn incompatible_return_abi_is_still_refused_loudly() {
     w.func(1, "main", &[], pair16);
     w.func(7, "c_fn", &[], pair16);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.c_abi.0.push(ItemKey(7), alloc);
+        w.c_abi.0.push(ItemKey(7));
     }
     let mut b = BodyBuf::new();
     let call = b.call("c_fn", &[]);

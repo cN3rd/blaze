@@ -15,6 +15,7 @@
 //! - Code: function count, 16-byte entries, concatenated code/relocation pairs.
 //!   Function ordinals are independent of item ordinals.
 
+use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, b3};
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, AllocFailure, LinearGuard};
@@ -310,9 +311,9 @@ impl RelocWorldWriter<'_> {
         let pilots = grow(out, self.symbols.len().checked_mul(20).ok_or(TooLarge)?, alloc)?;
         let keys = base + 16 + self.items.len() * 12;
         let order = keys + self.items.len() * 32;
-        let mut ids = scratch(CapVec::try_with_capacity(self.items.len(), alloc).map_err(RelocError::Allocation)?, alloc);
+        let mut ids = scratch(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(self.items.len())).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
         for (i, entry) in self.items.iter().enumerate() {
-            ids.push(narrow(i)?, alloc);
+            ids.push(narrow(i)?);
             write_word(out, base + 16 + i * 12, entry.kind_vis_flags)?;
             let at = keys + i * 32;
             write_at(out, at, &entry.head.key.0.to_le_bytes())?;
@@ -335,15 +336,15 @@ impl RelocWorldWriter<'_> {
         if n == 0 {
             return Ok(());
         }
-        let mut members = scratch(CapVec::try_with_capacity(n, alloc).map_err(RelocError::Allocation)?, alloc);
-        let mut groups = scratch(CapVec::try_with_capacity(n, alloc).map_err(RelocError::Allocation)?, alloc);
-        let mut owners = scratch(CapVec::try_with_capacity(n, alloc).map_err(RelocError::Allocation)?, alloc);
-        owners.resize(n, u32::MAX, alloc);
+        let mut members = scratch(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(n)).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
+        let mut groups = scratch(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(n)).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
+        let mut owners = scratch(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(n)).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
+        owners.resize(n, u32::MAX);
         for (i, symbol) in self.symbols.iter().enumerate() {
             if u32_to_usize(symbol.item.0) >= self.items.len() {
                 return Err(InvalidTable("symbol item"));
             }
-            members.push((0u64, narrow(i)?), alloc);
+            members.push((0u64, narrow(i)?));
         }
         // Place the largest buckets first. A singleton takes the next unused
         // literal slot. Thus the last free slot never needs a random search.
@@ -385,7 +386,7 @@ impl RelocWorldWriter<'_> {
                     previous = hash;
                     end += 1;
                 }
-                groups.push((core::cmp::Reverse(narrow(end - start)?), narrow(start)?), alloc);
+                groups.push((core::cmp::Reverse(narrow(end - start)?), narrow(start)?));
                 start = end;
             }
             groups.sort_unstable();
@@ -558,13 +559,13 @@ impl RelocWorldWriter<'_> {
         if Impls.table_len(count, 0) > u64::from(u32::MAX) {
             return Err(TooLarge);
         }
-        let mut ids = scratch(CapVec::try_with_capacity(self.impls.len(), alloc).map_err(RelocError::Allocation)?, alloc);
+        let mut ids = scratch(Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(self.impls.len())).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
         ids.extend_from_iter(0..count, alloc);
         ids.sort_unstable_by_key(|&id| (self.impl_key(id), id));
         let groups = super::key_runs(&ids, |&id| self.impl_key(id)).count();
         let len = self.encoded_len(narrow(groups)?)?;
-        out.try_reserve_exact(len, alloc).map_err(RelocError::Allocation)?;
-        out.resize(HEADER_SIZE, 0, alloc);
+        out.try_reserve_exact(len).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?;
+        out.resize(HEADER_SIZE, 0);
         write_at(out, 0, &MAGIC)?;
         write_word(out, 8, VERSION)?;
         write_at(out, 16, &self.compiler_id)?;
@@ -1182,7 +1183,7 @@ pub(super) mod tests {
         let bytes = fixture();
         let heap = Alloc::global();
         let mut reused = scratch(CapVec::new(), heap);
-        { let alloc = heap; reused.resize(bytes.len() + 9, 0xff, alloc); }
+        { let alloc = heap; reused.resize(bytes.len() + 9, 0xff); }
         assert_eq!(writer().write_to(&mut reused, heap), Ok(()));
         assert_eq!(bytes.as_slice(), reused.as_slice());
         let alloc = blaze_own::testing::FailAt::never(Global);

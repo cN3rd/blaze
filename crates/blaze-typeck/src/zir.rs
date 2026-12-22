@@ -4137,18 +4137,18 @@ mod record_ops_tests {
         // visited types while keeping fewer than 64 pending at every step.
         for (nested, leaves, complete) in [(0, 64, true), (0, 65, false), (16, 15, true), (16, 16, false)] {
             let mut src = cap::String::new();
-            src.push_str("type A = (", alloc);
+            src.push_str("type A = (");
             for _ in 0..nested {
-                src.push_str("(", alloc);
+                src.push_str("(");
                 for _ in 0..30 {
-                    src.push_str("u8,", alloc);
+                    src.push_str("u8,");
                 }
-                src.push_str("),", alloc);
+                src.push_str("),");
             }
             for _ in 0..leaves {
-                src.push_str("u8,", alloc);
+                src.push_str("u8,");
             }
-            src.push_str(");", alloc);
+            src.push_str(");");
             let result = alias_regions(src.as_str(), &mut [Name(0); 1]);
             src.drop_with(alloc);
             assert_eq!(result.is_ok(), complete, "{nested} tuples and {leaves} leaves");
@@ -4181,7 +4181,7 @@ mod record_ops_tests {
         }
 
         fn define_alias(&mut self, name: &str, ty: PTy) {
-            { let alloc = self.alloc; self.aliases.push((Name::of(name), ty), alloc); }
+            { let alloc = self.alloc; self.aliases.push((Name::of(name), ty)); }
         }
 
         fn lower_alias_sig(&mut self, src: &str, tys: &mut PortableTys<'_>) -> Result<PTy, Refused> {
@@ -4253,8 +4253,8 @@ mod record_ops_tests {
             if !self.field_names.iter().any(|(nm, _, _)| *nm == name) {
                 { let alloc = self.alloc;
                     let start = self.text.len();
-                    self.text.push_str(text, alloc);
-                    self.field_names.push((name, start, self.text.len()), alloc);
+                    self.text.push_str(text);
+                    self.field_names.push((name, start, self.text.len()));
                 }
             }
         }

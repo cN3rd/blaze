@@ -51,13 +51,13 @@ fn encode_text(text: &str, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(),
         }
         let (piece, tail) = rest.split_at(cut);
         if piece.len() <= SHORT_MAX {
-            out.push(u8::try_from(piece.len()).map_err(|_| malformed("a short format piece length"))?, alloc);
+            out.push(u8::try_from(piece.len()).map_err(|_| malformed("a short format piece length"))?);
         } else {
-            out.push(0x80, alloc);
+            out.push(0x80);
             let len = u16::try_from(piece.len()).map_err(|_| malformed("a long format piece length"))?;
-            out.extend_from_slice(&len.to_le_bytes(), alloc);
+            out.extend_from_slice(&len.to_le_bytes());
         }
-        out.extend_from_slice(piece.as_bytes(), alloc);
+        out.extend_from_slice(piece.as_bytes());
         rest = tail;
     }
     Ok(())
@@ -233,9 +233,9 @@ fn encode_placeholder(o: Options, next_count: &mut u16, out: &mut CapVec<u8>, al
         | u8::from(o.precision.is_some()) << 2
         | indirect(o.width) << 4
         | indirect(o.precision) << 5;
-    out.push(head, alloc);
+    out.push(head);
     if has_flags {
-        out.extend_from_slice(&o.flags.to_le_bytes(), alloc);
+        out.extend_from_slice(&o.flags.to_le_bytes());
     }
     for c in [o.width, o.precision].into_iter().flatten() {
         let field = match c {
@@ -246,7 +246,7 @@ fn encode_placeholder(o: Options, next_count: &mut u16, out: &mut CapVec<u8>, al
                 at
             }
         };
-        out.extend_from_slice(&field.to_le_bytes(), alloc);
+        out.extend_from_slice(&field.to_le_bytes());
     }
     Ok(())
 }
@@ -312,7 +312,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             } else {
                 CountRef::Ready(value)
             };
-            refs.push(ArgumentRef { value, count }, alloc);
+            refs.push(ArgumentRef { value, count });
         }
 
         let Some(template) = template else {
@@ -329,7 +329,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     let fits = self.test_value(expr, BinOp::Le, Operand::Copy(count), max, alloc)?;
                     self.assert(expr, fits, true, AssertKind::User, &[], alloc)?;
                 }
-                self.expr_scratch.0.operands.push(reference, alloc);
+                self.expr_scratch.0.operands.push(reference);
             }
             let args = self.commit_operands(mark, alloc)?;
             return self.assign(dest, Value::FormatArgs { template: expr.0, args }, self.span(expr));
@@ -372,7 +372,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let mut next_count = u16::try_from(values).map_err(|_| mismatch())?;
         for piece in pieces {
             match *piece {
-                FmtPiece::Text(text) if uses.is_empty() => self.air.0.data.extend_from_slice(text.as_bytes(), alloc),
+                FmtPiece::Text(text) if uses.is_empty() => self.air.0.data.extend_from_slice(text.as_bytes()),
                 FmtPiece::Text(text) => encode_text(text, &mut self.air.0.data, alloc)?,
                 FmtPiece::Arg { spec } => {
                     let options = parse_spec(spec).map_err(|why| self.unsupported(expr, why.what()))?;
@@ -394,7 +394,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             return Err(mismatch());
         }
         if !uses.is_empty() {
-            self.air.0.data.push(0, alloc);
+            self.air.0.data.push(0);
         }
         Ok(Range { start, end: ix(self.air.0.data.len())? })
     }

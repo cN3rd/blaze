@@ -26,7 +26,7 @@ fn one_call(panic: crate::Panic, c_abi: bool, local: bool) -> (String, Built<Glo
     w.func(1, "main", &[], UNIT);
     if c_abi {
         { let alloc = blaze_own::testing::heap().alloc();
-            w.c_abi.0.push(MAIN, alloc);
+            w.c_abi.0.push(MAIN);
         }
     }
     g_world(&mut w);

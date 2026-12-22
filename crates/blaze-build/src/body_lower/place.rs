@@ -150,7 +150,6 @@ fn trivial_fields(
             PNode::Tuple(fields) | PNode::Record(_, fields) | PNode::Union(fields) => {
                 work.extend_from_slice(
                     tys.list(fields).map_err(BuildError::Erasure)?,
-                    alloc,
                 );
             }
             PNode::Adt(..) | PNode::Closure { .. } | PNode::Param(_) => {
@@ -340,14 +339,14 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             // A whole unresolved drop lets move analysis discharge consumed
             // closures without reading a possibly uninitialized environment.
             let mut providers = super::scratch(Vec::new(), alloc);
-            providers.push(None, alloc);
+            providers.push(None);
             for i in 0..count {
                 let field = self.field_ground_type(product, 0, i, alloc)?;
                 if !providers.contains(&Some(field)) {
-                    providers.push(Some(field), alloc);
+                    providers.push(Some(field));
                 }
                 if let PNode::Ref(_, inner) = self.subst.ground.view().node(field).map_err(BuildError::Erasure)? {
-                    if !providers.contains(&Some(inner)) { providers.push(Some(inner), alloc); }
+                    if !providers.contains(&Some(inner)) { providers.push(Some(inner)); }
                 }
             }
             'owners: for i in 0..count {
@@ -376,7 +375,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             }
         }
         let index = products.rows.len();
-        products.rows.push((provider, shape, products.heads.get(ty)), alloc);
+        products.rows.push((provider, shape, products.heads.get(ty)));
         products.heads.set(ty, index);
         Ok(!matches!(shape, ProductShape::Ordinary))
     }
@@ -414,7 +413,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             let action = self.project_drop_fields(child, action, scope, products, depth + 1, remaining, alloc)?;
             self.remember_drop(child, action)?;
             if !matches!(action, DropAction::None | DropAction::Fields { .. }) {
-                self.work.0.drop_fields.push((child, action), alloc);
+                self.work.0.drop_fields.push((child, action));
             }
         }
         let end = self.work.0.drop_fields.len();
@@ -442,10 +441,10 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     replacement = Some(fields.len());
                     for j in start..i {
                         let row = *fields.get(j).ok_or(malformed("an AIR drop field prefix"))?;
-                        fields.push(row, alloc);
+                        fields.push(row);
                     }
                 }
-                fields.push((field, resolved), alloc);
+                fields.push((field, resolved));
             }
         }
         Ok(match replacement {
@@ -522,7 +521,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let facts = self.adts.facts();
         let mut work = super::scratch(Vec::new(), alloc);
         let mut visited = PtyMap::new_in(alloc);
-        work.push(ty, alloc);
+        work.push(ty);
         while let Some(ty) = work.pop() {
             if visited.get(ty).is_some() {
                 continue;
@@ -537,11 +536,10 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             visited.set(ty, ());
             let view = types.view();
             match view.node(ty).map_err(BuildError::Erasure)? {
-                PNode::Pat(base, _) | PNode::Array(base, _) | PNode::Slice(base) => work.push(base, alloc),
+                PNode::Pat(base, _) | PNode::Array(base, _) | PNode::Slice(base) => work.push(base),
                 PNode::Tuple(fields) | PNode::Record(_, fields) | PNode::Union(fields) => {
                     work.extend_from_slice(
                         view.list(fields).map_err(BuildError::Erasure)?,
-                        alloc,
                     );
                 }
                 PNode::Adt(item, args) => {
@@ -555,27 +553,26 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     if args.len() != generics {
                         return Err(malformed("AIR ADT generic argument count"));
                     }
-                    let owned_args = super::scratch(Vec::from_slice(args, alloc), alloc);
+                    let owned_args = super::scratch(<[_]>::to_vec(args), alloc);
                     for (i, field) in adt.fields.iter().enumerate() {
                         let i = ix(i)?;
                         work.push(ground(adt.types, field.ty, &owned_args, &mut types, scratch, facts)
-                            .map_err(|error| error.in_field(item, i))?,
-                            alloc);
+                            .map_err(|error| error.in_field(item, i))?);
                     }
                 }
                 PNode::Closure { owner, ordinal, args } => {
                     let closure = facts.closure(owner, ordinal).ok_or(malformed("AIR closure fields"))?;
                     let args = view.list(args).map_err(BuildError::Erasure)?;
-                    let owned_args = super::scratch(Vec::from_slice(args, alloc), alloc);
-                    work.push(ground(closure.types, closure.env, &owned_args, &mut types, scratch, facts)?, alloc);
+                    let owned_args = super::scratch(<[_]>::to_vec(args), alloc);
+                    work.push(ground(closure.types, closure.env, &owned_args, &mut types, scratch, facts)?);
                 }
-                PNode::Future(_, _, interior) => work.push(interior, alloc),
+                PNode::Future(_, _, interior) => work.push(interior),
                 PNode::Coroutine { owner, ordinal, args } => {
                     let coroutine = facts.coroutine(owner, ordinal)
                         .ok_or(malformed("AIR coroutine captures"))?;
                     let args = view.list(args).map_err(BuildError::Erasure)?;
-                    let owned_args = super::scratch(Vec::from_slice(args, alloc), alloc);
-                    work.push(ground(coroutine.types, coroutine.env, &owned_args, &mut types, scratch, facts)?, alloc);
+                    let owned_args = super::scratch(<[_]>::to_vec(args), alloc);
+                    work.push(ground(coroutine.types, coroutine.env, &owned_args, &mut types, scratch, facts)?);
                 }
                 PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
                 | PNode::Str | PNode::Never | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..)

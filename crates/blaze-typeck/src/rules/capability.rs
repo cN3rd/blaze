@@ -2476,8 +2476,8 @@ mod tests {
         fx.set_attrs(cap, TypeAttrs(TypeAttrs::CAPABILITY));
         let alloc = blaze_own::testing::heap().alloc();
         let mut fields = crate::scratch_vec(alloc);
-        fields.resize(MAX_WALK_STEPS - 1, fx.u8(), alloc);
-        fields.push(Fx::adt(&mut fx, cap, &[]), alloc);
+        fields.resize(MAX_WALK_STEPS - 1, fx.u8());
+        fields.push(Fx::adt(&mut fx, cap, &[]));
         let tuple = fx.tuple(&fields);
         let root = fx.strukt("State", 0, &[("data", tuple)]);
         fx.set_attrs(root, TypeAttrs(TypeAttrs::SANS_IO));

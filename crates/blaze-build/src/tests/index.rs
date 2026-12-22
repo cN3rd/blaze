@@ -51,8 +51,8 @@ fn widget_lit(b: &mut BodyBuf) -> ExprId {
     let path = b.path("Widget");
     let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture fits u32") };
     { let alloc = blaze_own::testing::heap().alloc();
-        b.field_inits.0.push(FieldInit { name: Name::of("data"), expr: data }, alloc);
-        b.field_inits.0.push(FieldInit { name: Name::of("calls"), expr: zero }, alloc);
+        b.field_inits.0.push(FieldInit { name: Name::of("data"), expr: data });
+        b.field_inits.0.push(FieldInit { name: Name::of("calls"), expr: zero });
     }
     b.e(Expr::Struct { path, fields: List { start, len: 2 }, base: blaze_typeck::StructBase::None })
 }
@@ -92,7 +92,7 @@ fn an_overloaded_index_calls_index_once_per_use_and_a_raw_borrow_is_the_address(
     let array = w.array(U64, 4);
     w.strukt(10, "Widget", &[("data", array), ("calls", U64)]);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.reprs.0.push((WIDGET, ReprAttrs { c: true, ..ReprAttrs::RUST }), alloc);
+        w.reprs.0.push((WIDGET, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     let widget = PNode::Adt(WIDGET, List::EMPTY);
     let r_widget = w.ref_(Mutbl::Not, widget);
@@ -227,7 +227,7 @@ fn a_mutable_overloaded_index_calls_index_mut_once_per_use() {
     let array = w.array(U64, 4);
     w.strukt(10, "Widget", &[("data", array), ("calls", U64), ("writes", U64)]);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.reprs.0.push((WIDGET, ReprAttrs { c: true, ..ReprAttrs::RUST }), alloc);
+        w.reprs.0.push((WIDGET, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     let widget = PNode::Adt(WIDGET, List::EMPTY);
     let r_widget = w.ref_(Mutbl::Not, widget);
@@ -247,9 +247,9 @@ fn a_mutable_overloaded_index_calls_index_mut_once_per_use() {
     let path = b.path("Widget");
     let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture fits u32") };
     { let alloc = blaze_own::testing::heap().alloc();
-        b.field_inits.0.push(FieldInit { name: Name::of("data"), expr: data }, alloc);
-        b.field_inits.0.push(FieldInit { name: Name::of("calls"), expr: zero_a }, alloc);
-        b.field_inits.0.push(FieldInit { name: Name::of("writes"), expr: zero_b }, alloc);
+        b.field_inits.0.push(FieldInit { name: Name::of("data"), expr: data });
+        b.field_inits.0.push(FieldInit { name: Name::of("calls"), expr: zero_a });
+        b.field_inits.0.push(FieldInit { name: Name::of("writes"), expr: zero_b });
     }
     let lit = b.e(Expr::Struct { path, fields: List { start, len: 3 }, base: blaze_typeck::StructBase::None });
     let Ok(u64_ty) = b.types.intern(U64) else { panic!("a type interns") };
@@ -359,7 +359,7 @@ fn lit(b: &mut BodyBuf, name: &str, fields: &[(&str, ExprId)]) -> ExprId {
     let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture fits u32") };
     for &(f, expr) in fields {
         { let alloc = blaze_own::testing::heap().alloc();
-            b.field_inits.0.push(FieldInit { name: Name::of(f), expr }, alloc);
+            b.field_inits.0.push(FieldInit { name: Name::of(f), expr });
         }
     }
     let Ok(len) = u32::try_from(fields.len()) else { panic!("fixture fits u32") };
@@ -375,7 +375,7 @@ fn rows_world(w: &mut TestWorld, row: PNode) {
     let rows = w.array(row, 2);
     w.strukt(10, "Rows", &[("rows", rows), ("calls", U64), ("writes", U64)]);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.reprs.0.push((WIDGET, ReprAttrs { c: true, ..ReprAttrs::RUST }), alloc);
+        w.reprs.0.push((WIDGET, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     let rows_ty = PNode::Adt(WIDGET, List::EMPTY);
     let (r_rows, m_rows) = (w.ref_(Mutbl::Not, rows_ty), w.ref_(Mutbl::Mut, rows_ty));
@@ -498,7 +498,7 @@ fn a_field_and_a_mut_self_method_of_an_element_go_through_index_mut() {
     let mut w = TestWorld::new();
     w.strukt(16, "Cell", &[("v", U64), ("pad", U64)]);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.reprs.0.push((CELL, ReprAttrs { c: true, ..ReprAttrs::RUST }), alloc);
+        w.reprs.0.push((CELL, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     let cell = PNode::Adt(CELL, List::EMPTY);
     rows_world(&mut w, cell);
@@ -565,7 +565,7 @@ fn an_overloaded_index_lowers_coerced_index_argument_adjustments() {
     let array = w.array(U64, 4);
     w.strukt(10, "Widget", &[("data", array), ("calls", U64)]);
     { let alloc = blaze_own::testing::heap().alloc();
-        w.reprs.0.push((WIDGET, ReprAttrs { c: true, ..ReprAttrs::RUST }), alloc);
+        w.reprs.0.push((WIDGET, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     let widget = PNode::Adt(WIDGET, List::EMPTY);
     let r_widget = w.ref_(Mutbl::Not, widget);

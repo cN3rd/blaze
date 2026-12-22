@@ -1384,7 +1384,8 @@ fn language_copy(v: TyView) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::tests::success;
+    use blaze_own::cap::VecCompat;
+use crate::tests::success;
     use core::fmt::Write;
 
     use blaze_own::{FixedString, FixedVec};

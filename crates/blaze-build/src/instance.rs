@@ -10,6 +10,7 @@
 //! them in ascending index order: a portable table's children have smaller indices than their
 //! parents, so no recursion and no `O(table_len)` allocation.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_ids::{ContentId, Hasher};
@@ -164,7 +165,7 @@ impl<'s> Digests<'s> {
                     return Err(BuildError::Malformed { what: "a child after its parent" });
                 }
                 match self.memo.get(child) {
-                    Some(d) => { { let alloc = self.memo.slots.alloc; self.done.push(d, alloc); } }
+                    Some(d) => { { let alloc = self.memo.slots.alloc; self.done.push(d); } }
                     None => self.open_node(child, ground)?,
                 }
                 continue;
@@ -195,7 +196,7 @@ impl<'s> Digests<'s> {
             self.done.truncate(o.done_at);
             self.open.pop();
             if !self.open.is_empty() {
-                { let alloc = self.memo.slots.alloc; self.done.push(d, alloc); }
+                { let alloc = self.memo.slots.alloc; self.done.push(d); }
             }
             last = d;
         }
@@ -210,7 +211,7 @@ impl<'s> Digests<'s> {
         { let alloc = self.memo.slots.alloc;
             each_child_cap(ground, node, &mut self.kids, alloc)?;
             let kids_len = self.kids.len() - kids_at;
-            self.open.push(OpenNode { ty: t, node, kids_at, kids_len, done_at: self.done.len() }, alloc);
+            self.open.push(OpenNode { ty: t, node, kids_at, kids_len, done_at: self.done.len() });
         }
         Ok(())
     }
@@ -313,7 +314,7 @@ pub fn instance_key_normalized_own(
 ) -> Result<InstanceKey, BuildError> {
     { let alloc = scratch;
         let mut all = scratch_vec(CapVec::new(), scratch);
-        all.extend_from_slice(ground.view().list(args).map_err(BuildError::Erasure)?, alloc);
+        all.extend_from_slice(ground.view().list(args).map_err(BuildError::Erasure)?);
         let given = all.len();
         for (at, node) in from.nodes().enumerate() {
             if matches!(node, PNode::Alias { .. }) {
@@ -323,7 +324,7 @@ pub fn instance_key_normalized_own(
                     Some(body) => crate::instance::ground_own(from, ty, given_args, body, ground, scratch, facts)?,
                     None => crate::instance::ground(from, ty, given_args, ground, scratch, facts)?,
                 };
-                all.push(normalized, alloc);
+                all.push(normalized);
             }
         }
         if all.len() == given {
@@ -367,11 +368,10 @@ pub(crate) fn closure_method_instance(
     { let alloc = scratch;
         let mut substitutions = scratch_vec(CapVec::new(), scratch);
         substitutions.extend_from_slice(ground.view().list(args)
-            .map_err(BuildError::Erasure)?,
-            alloc);
+            .map_err(BuildError::Erasure)?);
         let mut arguments = scratch_vec(CapVec::new(), scratch);
         for &input in inputs {
-            arguments.push(crate::ground(facts.types, input, &substitutions, ground, scratch, adts.facts())?, alloc);
+            arguments.push(crate::ground(facts.types, input, &substitutions, ground, scratch, adts.facts())?);
         }
         let arguments = ground.intern_list(&arguments)
             .map_err(BuildError::Erasure)?;
@@ -393,15 +393,15 @@ pub(crate) fn closure_method_instance(
 pub fn closure_method_key_args(instance: Instance, ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Result<List, BuildError> {
     { let alloc = scratch;
         let mut own = scratch_vec(CapVec::new(), scratch);
-        own.extend_from_slice(ground.view().list(instance.args).map_err(BuildError::Erasure)?, alloc);
+        own.extend_from_slice(ground.view().list(instance.args).map_err(BuildError::Erasure)?);
         let of = own
             .first()
             .and_then(|&t| crate::closure_of(ground.view(), t))
             .ok_or(BuildError::Malformed { what: "a closure method instance whose self is not a closure" })?;
         let mut all = scratch_vec(CapVec::new(), scratch);
-        all.extend_from_slice(ground.view().list(of.owner_args).map_err(BuildError::Erasure)?, alloc);
-        all.push(ground.intern(PNode::FnDef(instance.item, List::EMPTY)).map_err(BuildError::Erasure)?, alloc);
-        all.extend_from_slice(&own, alloc);
+        all.extend_from_slice(ground.view().list(of.owner_args).map_err(BuildError::Erasure)?);
+        all.push(ground.intern(PNode::FnDef(instance.item, List::EMPTY)).map_err(BuildError::Erasure)?);
+        all.extend_from_slice(&own);
         ground.intern_list(&all).map_err(BuildError::Erasure)
     }
 }
@@ -440,8 +440,8 @@ pub fn reify_shim_of(instance: Instance, ground: PTys<'_>) -> Option<Instance> {
 pub fn reify_shim_key_args(target: Instance, ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Result<List, BuildError> {
     { let alloc = scratch;
         let mut all = scratch_vec(CapVec::new(), scratch);
-        all.extend_from_slice(ground.view().list(target.args).map_err(BuildError::Erasure)?, alloc);
-        all.push(ground.intern(PNode::FnDef(REIFY_SHIM_ITEM, List::EMPTY)).map_err(BuildError::Erasure)?, alloc);
+        all.extend_from_slice(ground.view().list(target.args).map_err(BuildError::Erasure)?);
+        all.push(ground.intern(PNode::FnDef(REIFY_SHIM_ITEM, List::EMPTY)).map_err(BuildError::Erasure)?);
         ground.intern_list(&all).map_err(BuildError::Erasure)
     }
 }
@@ -480,9 +480,9 @@ pub fn vtable_shim_of(instance: Instance, ground: PTys<'_>) -> Option<Instance> 
 pub fn vtable_shim_key_args(target: Instance, ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Result<List, BuildError> {
     { let alloc = scratch;
         let mut all = scratch_vec(CapVec::new(), scratch);
-        all.push(ground.intern(PNode::FnDef(VTABLE_SHIM_ITEM, List::EMPTY)).map_err(BuildError::Erasure)?, alloc);
-        all.push(ground.intern(PNode::FnDef(target.item, List::EMPTY)).map_err(BuildError::Erasure)?, alloc);
-        all.extend_from_slice(ground.view().list(target.args).map_err(BuildError::Erasure)?, alloc);
+        all.push(ground.intern(PNode::FnDef(VTABLE_SHIM_ITEM, List::EMPTY)).map_err(BuildError::Erasure)?);
+        all.push(ground.intern(PNode::FnDef(target.item, List::EMPTY)).map_err(BuildError::Erasure)?);
+        all.extend_from_slice(ground.view().list(target.args).map_err(BuildError::Erasure)?);
         ground.intern_list(&all).map_err(BuildError::Erasure)
     }
 }
@@ -739,7 +739,7 @@ fn walk_rpitit(
         let mut work = scratch_vec(CapVec::new(), scratch);
         let mut arguments = scratch_vec(CapVec::new(), scratch);
         let mut seen = PtyMap::new_in(scratch);
-        work.push(root, alloc);
+        work.push(root);
         loop {
             let positions = !work.is_empty();
             let pending = if positions { &mut work } else { &mut arguments };
@@ -816,7 +816,7 @@ pub fn rpitit_place(tv: PTys<'_>, tr: PTy, iv: PTys<'_>, imp: PTy, o: ItemKey, a
         let mut work = scratch_vec(CapVec::new(), alloc);
         let mut a = scratch_vec(CapVec::new(), alloc);
         let mut b = scratch_vec(CapVec::new(), alloc);
-        work.push((tr, imp), alloc);
+        work.push((tr, imp));
         // The same trait node may be paired with different implementation nodes.
         let mut seen = scratch_vec(CapVec::new(), alloc);
         let mut index = IndexSlots::new_in(alloc);
@@ -830,7 +830,7 @@ pub fn rpitit_place(tv: PTys<'_>, tr: PTy, iv: PTys<'_>, imp: PTy, o: ItemKey, a
             if seen.len() == MAX_RPITIT_NODES {
                 return Err("its return type has more type nodes than one walk visits (rule 18)");
             }
-            seen.push(pair, alloc);
+            seen.push(pair);
             index.record_push(&seen, seen.len() - 1, h, hash);
             let (nt, ni) = (tv.node(t).map_err(|_| PAST)?, iv.node(i).map_err(|_| PAST)?);
             if let PNode::Opaque(k, _) = nt {
@@ -855,7 +855,7 @@ pub fn rpitit_place(tv: PTys<'_>, tr: PTy, iv: PTys<'_>, imp: PTy, o: ItemKey, a
                 if x.0 >= t.0 || y.0 >= i.0 {
                     return Err(RPITIT_BAD_EDGE);
                 }
-                work.push((x, y), alloc);
+                work.push((x, y));
             }
         }
         Err("its return type is not its trait fn's around the place of the trait fn's `impl Trait` (another type is written there), so the value it gives that `impl Trait` is not read")
@@ -1013,7 +1013,7 @@ impl<V, A: Allocator> PtyMap<V, A> {
         let index = self.entries.len();
         {
             let erased = Erased::new(&self.slots.alloc);
-            { let alloc = erased.handle(); self.entries.push((key, value), alloc); }
+            { let alloc = erased.handle(); self.entries.push((key, value)); }
         }
         self.slots.record_push(&self.entries, index, hash, |(k, _)| u64::from(k.0));
     }
@@ -1181,7 +1181,7 @@ impl<A: Allocator> IndexSlots<A> {
         self.slots.clear();
         {
             let erased = Erased::new(&self.alloc);
-            { let alloc = erased.handle(); self.slots.resize(len, 0, alloc); }
+            { let alloc = erased.handle(); self.slots.resize(len, 0); }
         }
         self.populate(items, hash_of);
     }
@@ -1234,7 +1234,7 @@ impl<'s> SparseReach<'s> {
         self.stack.clear();
         self.slots.clear();
         let root_node = from.node(root).map_err(BuildError::Erasure)?;
-        { let alloc = self.slots.alloc; out.push(root.0, alloc); }
+        { let alloc = self.slots.alloc; out.push(root.0); }
         if skip_children(root_node) {
             return Ok(());
         }
@@ -1276,8 +1276,8 @@ impl<'s> SparseReach<'s> {
         }
         let index = out.len();
         { let alloc = self.slots.alloc;
-            out.push(id, alloc);
-            self.stack.push(id, alloc);
+            out.push(id);
+            self.stack.push(id);
         }
         self.slots.record_push(out, index, u64::from(id), |&x| u64::from(x));
     }
@@ -1301,7 +1301,7 @@ fn map_list_sparse(
 ) -> Result<List, BuildError> {
     list.clear();
     for &t in from.list(l).map_err(BuildError::Erasure)? {
-        list.push(*mapped.get(reach_index(reached, t)?).ok_or(BuildError::Malformed { what: "unmapped list element" })?, alloc);
+        list.push(*mapped.get(reach_index(reached, t)?).ok_or(BuildError::Malformed { what: "unmapped list element" })?);
     }
     ground.intern_list(list).map_err(BuildError::Erasure)
 }
@@ -1331,7 +1331,7 @@ fn map_tree(
             |node| skip_future_children && matches!(node, PNode::Future(..)),
             "a type index past its table",
         )?;
-        let mut mapped = scratch_vec(CapVec::with_capacity(reached.len(), alloc), scratch);
+        let mut mapped = scratch_vec(CapVec::with_capacity(reached.len()), scratch);
         let mut list = scratch_vec(CapVec::new(), scratch);
         for &at in reached.iter() {
             let raw_node = from.node(PTy(at)).map_err(BuildError::Erasure)?;
@@ -1348,7 +1348,7 @@ fn map_tree(
             };
             let node = match raw_node {
                 PNode::Param(i) | PNode::ConstParam(i) => {
-                    mapped.push(*args.get(u32_to_usize(i)).ok_or(BuildError::UnsupportedSig { what: "a generic parameter with no argument" })?, alloc);
+                    mapped.push(*args.get(u32_to_usize(i)).ok_or(BuildError::UnsupportedSig { what: "a generic parameter with no argument" })?);
                     continue;
                 }
                 PNode::ConstValue { ty, bits } => PNode::ConstValue { ty: m(ty)?, bits },
@@ -1388,7 +1388,7 @@ fn map_tree(
                             what: "a future named by an expression that is neither an async block nor an async closure of its body",
                         })?;
                         let params = ground.intern_list(args).map_err(BuildError::Erasure)?;
-                        mapped.push(crate::coroutine_identity(ground, body.owner, ordinal, params)?, alloc);
+                        mapped.push(crate::coroutine_identity(ground, body.owner, ordinal, params)?);
                         continue;
                     }
                 },
@@ -1412,7 +1412,7 @@ fn map_tree(
                                 *t = crate::normalize::normalize_ground(ground, *t, facts, scratch)?;
                             }
                         }
-                        mapped.push(facts.opaque_hidden(key, &list, ground)?, alloc);
+                        mapped.push(facts.opaque_hidden(key, &list, ground)?);
                         continue;
                     }
                     Settle::Written(_) => PNode::Opaque(key, map_list_sparse(from, l, &reached, &mapped, ground, &mut list, alloc)?),
@@ -1441,7 +1441,7 @@ fn map_tree(
                     },
                 }),
             };
-            mapped.push(ground.intern(node).map_err(BuildError::Erasure)?, alloc);
+            mapped.push(ground.intern(node).map_err(BuildError::Erasure)?);
         }
         let top_mapped = *mapped.last().ok_or(BuildError::Malformed { what: "a type index past its table" })?;
         if let (true, Settle::Instance { facts, .. }) = (projections, settle) {
@@ -1462,7 +1462,7 @@ pub(crate) fn each_child_cap(
     alloc: Alloc<'_>,
 ) -> Result<(), BuildError> {
     child_slices(from, node, |children| {
-        out.extend_from_slice(children, alloc);
+        out.extend_from_slice(children);
     })
 }
 
@@ -1646,7 +1646,7 @@ mod digest_tests {
     /// The control: the nodes a tree walk visits (the old `write_trees`, pre-order, no memo).
     fn tree_walk_visits(ground: PTys<'_>, top: PTy, scratch: Alloc<'_>) -> u64 {
         let mut left = scratch_vec(CapVec::new(), scratch);
-        { let alloc = scratch; left.push(top, alloc); }
+        { let alloc = scratch; left.push(top); }
         let mut kids = scratch_vec(CapVec::new(), scratch);
         let mut visits = 0;
         while let Some(t) = left.pop() {
@@ -1657,7 +1657,7 @@ mod digest_tests {
                 if let Err(err) = each_child_cap(ground, node, &mut kids, alloc) {
                     panic!("its children: {err:?}");
                 }
-                left.extend_from_slice(&kids, alloc);
+                left.extend_from_slice(&kids);
             }
         }
         visits

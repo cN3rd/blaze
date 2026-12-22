@@ -21,7 +21,7 @@ pub(crate) fn read(
 ) -> Result<Vec<ObjectRead>, BuildError> {
     let expressions = checked.callees.column::<0>();
     let count = if expressions.is_empty() { 0 } else { body.exprs.len() };
-    let mut rows = scratch(Vec::from_elem(usize::MAX, count, alloc), alloc);
+    let mut rows = scratch(Vec::from_iter(core::iter::repeat_n(usize::MAX, count)), alloc);
     index_callees(&mut rows, expressions)?;
     let mut reads = Reads {
         body,
@@ -36,7 +36,7 @@ pub(crate) fn read(
         let expression = ExprId(u32::try_from(index).map_err(|_| malformed("an expression index beyond u32"))?);
         if let Some((method, self_ty)) = reads.call(expr, expression)? {
             if let Some(row) = reads.method_slot(expression, method, self_ty)? {
-                out.push(row, alloc);
+                out.push(row);
             }
         }
         let mut previous = None;
@@ -48,7 +48,7 @@ pub(crate) fn read(
                     let self_ty = reads.ground(before)?;
                     if let Some(method) = adts.deref_fn(m) {
                         if let Some(row) = reads.method_slot(expression, method, self_ty)? {
-                            out.push(row, alloc);
+                            out.push(row);
                         }
                     }
                 }
@@ -56,7 +56,7 @@ pub(crate) fn read(
                     let from = reads.ground(before)?;
                     let to = reads.ground(target)?;
                     if let Some(row) = reads.upcast(expression, from, to)? {
-                        out.push(row, alloc);
+                        out.push(row);
                     }
                 }
                 AdjustKind::Deref { overloaded: None } | AdjustKind::NeverToAny

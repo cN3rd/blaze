@@ -771,8 +771,7 @@ fn wired_inline_for_block_retains_its_unlinked_placeholders() {
     let (result, _) = {
         original.value_mut().inline_fors.push(InlineForSite {
             expr: site, pat, iter, body: template, kind: InlineForKind::Zip { lhs, rhs },
-        },
-        alloc);
+        });
         crate::tests::success(compact(&body, Some(&original), alloc))
     };
     assert_eq!(result.source_exprs.as_slice(), &[lhs, rhs, iter, template, site, root]);

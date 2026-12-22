@@ -459,9 +459,9 @@ fn materialize_air_stage_b<A: Allocator + Copy>(
                     let affected = cx.drops.flags().affected;
                     if let Some(&range) = affected.get(dest.index()) {
                         { let alloc = cx.layout_cx.scratch;
-                            cx.work.0.split_flags.extend_from_slice(affected, alloc);
-                            cx.work.0.split_flags.resize(reply.index(), blaze_typeck::typed_body::Range::EMPTY, alloc);
-                            cx.work.0.split_flags.push(range, alloc);
+                            cx.work.0.split_flags.extend_from_slice(affected);
+                            cx.work.0.split_flags.resize(reply.index(), blaze_typeck::typed_body::Range::EMPTY);
+                            cx.work.0.split_flags.push(range);
                         }
                     }
                 }
@@ -473,7 +473,7 @@ fn materialize_air_stage_b<A: Allocator + Copy>(
         lower_lowering_to_b_with_allocator(body, cx.hints, &mut cx, opts, alloc, scratch)
     };
     if let Some(out) = slot_locals_out {
-        { let alloc = scratch; out.extend_from_slice(&cx.work.0.local_slots, alloc); }
+        { let alloc = scratch; out.extend_from_slice(&cx.work.0.local_slots); }
     }
     if let Some(error) = cx.failure {
         return Err(error);
@@ -596,22 +596,22 @@ impl PreparedAirStageB<'_> {
         emitted.relro_align = source.relro_align;
         emitted.is_x86_64 = source.is_x86_64;
         emitted.code.extend_from_slice(&source.code);
-        emitted.relro.extend_from_slice(&source.relro, alloc);
-        emitted.relocs.extend_from_slice(&source.relocs, alloc);
-        emitted.words.extend_from_slice(&source.words, alloc);
-        emitted.pads.extend_from_slice(&source.pads, alloc);
-        emitted.unwind.extend_from_slice(&source.unwind, alloc);
-        emitted.loops.extend_from_slice(&source.loops, alloc);
-        emitted.live.extend_from_slice(&source.live, alloc);
-        emitted.polls.extend_from_slice(&source.polls, alloc);
-        emitted.frames.extend_from_slice(&source.frames, alloc);
-        emitted.positions.extend_from_slice(&source.positions, alloc);
-        emitted.reads.extend_from_slice(&source.reads, alloc);
-        emitted.names.extend_from_slice(&source.names, alloc);
-        emitted.declared.extend_from_slice(&source.declared, alloc);
-        emitted.text.extend_from_slice(&source.text, alloc);
-        emitted.traps.extend_from_slice(&source.traps, alloc);
-        emitted.position_slots.extend_from_slice(&source.position_slots, alloc);
+        emitted.relro.extend_from_slice(&source.relro);
+        emitted.relocs.extend_from_slice(&source.relocs);
+        emitted.words.extend_from_slice(&source.words);
+        emitted.pads.extend_from_slice(&source.pads);
+        emitted.unwind.extend_from_slice(&source.unwind);
+        emitted.loops.extend_from_slice(&source.loops);
+        emitted.live.extend_from_slice(&source.live);
+        emitted.polls.extend_from_slice(&source.polls);
+        emitted.frames.extend_from_slice(&source.frames);
+        emitted.positions.extend_from_slice(&source.positions);
+        emitted.reads.extend_from_slice(&source.reads);
+        emitted.names.extend_from_slice(&source.names);
+        emitted.declared.extend_from_slice(&source.declared);
+        emitted.text.extend_from_slice(&source.text);
+        emitted.traps.extend_from_slice(&source.traps);
+        emitted.position_slots.extend_from_slice(&source.position_slots);
         for &target in source.targets.iter() {
             bind_target(&mut emitted, target, names)?;
         }
@@ -831,8 +831,8 @@ pub(super) fn mark_array_ty(bits: &mut CapVec<u64>, ty: AirTy, alloc: Alloc<'_>)
     if let Some(slot) = bits.get_mut(word) {
         *slot |= mask;
     } else {
-        bits.resize(word, 0, alloc);
-        bits.push(mask, alloc);
+        bits.resize(word, 0);
+        bits.push(mask);
     }
 }
 
@@ -1343,7 +1343,7 @@ impl<'b, 'g, 't, A: Allocator + Copy> LowerCx<'b, 'g, 't, A> {
             return Ok(place);
         }
         self.refs.push(instance);
-        { let alloc = self.layout_cx.scratch; self.work.0.ref_tracks_caller.push(None, alloc); }
+        { let alloc = self.layout_cx.scratch; self.work.0.ref_tracks_caller.push(None); }
         self.ref_slots.record_push(&self.refs, reference, hash, |&row| {
             crate::instance::hash_instance(row)
         });
@@ -1564,7 +1564,7 @@ impl<'b, 'g, 't, A: Allocator + Copy> LowerCx<'b, 'g, 't, A> {
                                 dest: dest_pointer + dest_offset,
                                 size: source_size,
                             };
-                            { let alloc = self.layout_cx.scratch; self.work.0.unsize_copies.push(copy, alloc); }
+                            { let alloc = self.layout_cx.scratch; self.work.0.unsize_copies.push(copy); }
                         } else if unsized_field.replace((source, dest, source_offset, dest_offset)).is_some() {
                             return Err(BuildError::UnsupportedSig {
                                 what: "an AIR unsizing that changes more than one nonzero struct field",
@@ -1631,7 +1631,7 @@ impl<'b, 'g, 't, A: Allocator + Copy> LowerCx<'b, 'g, 't, A> {
         let view = self.layout_cx.ground.view();
         let args = view.list(args).map_err(BuildError::Erasure)?;
         let mut thin_args = { let alloc = self.layout_cx.scratch;
-            scratch_vec(CapVec::from_slice(args, alloc), self.layout_cx.scratch)
+            scratch_vec(<[_]>::to_vec(args), self.layout_cx.scratch)
         };
         let pointee = thin_args.first_mut().ok_or_else(|| malformed("a boxed dynamic receiver without its pointee"))?;
         if !matches!(self.ground_node(*pointee)?, PNode::Dynamic(_)) {
@@ -1738,7 +1738,7 @@ impl<'b, 'g, 't, A: Allocator + Copy> LowerCx<'b, 'g, 't, A> {
         let args: &[PTy] = if args.is_empty() {
             &[]
         } else {
-            copied = { let alloc = cx.scratch; guard(CapVec::from_slice(args, alloc), cx.scratch) };
+            copied = { let alloc = cx.scratch; guard(<[_]>::to_vec(args), cx.scratch) };
             copied.0.as_slice()
         };
         let index = u32::try_from(index).map_err(|_| Refusal::TooLarge)?;
@@ -1783,13 +1783,13 @@ impl<'b, 'g, 't, A: Allocator + Copy> LowerCx<'b, 'g, 't, A> {
         if end > self.work.0.field_types.len() {
             return Err(StageBError::Layout { ty: owner });
         }
-        ({ let alloc = self.layout_cx.scratch; self.work.0.fields.try_reserve(count, alloc) })
-            .map_err(|cause| StageBError::LayoutAllocation { ty: owner, cause })?;
+        ({ let alloc = self.layout_cx.scratch; self.work.0.fields.try_reserve(count) })
+            .map_err(|cause| StageBError::LayoutAllocation { ty: owner, cause: blaze_own::AllocFailure::from(cause) })?;
         for (index, at) in (first..end).enumerate() {
             let ty = *self.work.0.field_types.get(at).ok_or(StageBError::Layout { ty: owner })?;
             let index = u32::try_from(index).map_err(|_| StageBError::Layout { ty: owner })?;
             let field = self.field_row(id, index, ty, owner)?;
-            { let alloc = self.layout_cx.scratch; self.work.0.fields.push(field, alloc); }
+            { let alloc = self.layout_cx.scratch; self.work.0.fields.push(field); }
         }
         Ok(())
     }
@@ -2355,7 +2355,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
         for piece in template.iter().filter(|piece| piece.kind == ASM_CONST_PIECE) {
             let bits = self.scalar_constant(ConstId(piece.a))?;
             let decimal = asm_decimal(bits, piece.b).ok_or_else(|| unsupported("inline assembly constant format"))?;
-            { let alloc = scratch; constants.push(decimal, alloc); }
+            { let alloc = scratch; constants.push(decimal); }
         }
         let mut constants = constants.iter();
         let mut pieces = scratch_vec(CapVec::new(), scratch);
@@ -2384,7 +2384,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                 },
                 AsmPieceRec::OPERAND | 3.. => return Err(unsupported("inline assembly template operand")),
             };
-            { let alloc = scratch; pieces.push(piece, alloc); }
+            { let alloc = scratch; pieces.push(piece); }
         }
         let mut operands = scratch_vec(CapVec::new(), scratch);
         let mut members = scratch_vec(CapVec::new(), scratch);
@@ -2417,7 +2417,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                         None => return Err(unsupported("inline assembly discarded register")),
                     },
                 };
-                { let alloc = scratch; members.push(ty, alloc); }
+                { let alloc = scratch; members.push(ty); }
             }
             let operand = AsmOperand {
                 kind,
@@ -2425,7 +2425,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                 reg,
                 aux: operand.aux,
             };
-            { let alloc = scratch; operands.push(operand, alloc); }
+            { let alloc = scratch; operands.push(operand); }
         }
         if input_types.next().is_some() || output_types.next().is_some() {
             return Err(unsupported("inline assembly operand count"));
@@ -2541,7 +2541,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
             .ok_or_else(|| refuse("an AIR intrinsic's generic arguments past the type table"))?;
         let scratch = self.layout_cx.scratch;
         let mut generics = { let alloc = scratch;
-            scratch_vec(CapVec::with_capacity(type_args.len(), alloc), scratch)
+            scratch_vec(CapVec::with_capacity(type_args.len()), scratch)
         };
         let first = type_args.next();
         if let Some(check) = intrinsics::validity::Check::of(which) {
@@ -2563,7 +2563,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
             let (before, after) = check.message();
             let mut message = scratch_vec(CapVec::new(), scratch);
             for part in [before, name.as_str(), after] {
-                { let alloc = scratch; message.extend_from_slice(part.as_bytes(), alloc); }
+                { let alloc = scratch; message.extend_from_slice(part.as_bytes()); }
             }
             let target = self.lang_target("panic_nounwind", List::EMPTY).map_err(|error| {
                 self.failure = Some(error);
@@ -2645,11 +2645,11 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                 | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_)
                 | PNode::Foreign(_) => GenericArg::Ty(ground),
             };
-            { let alloc = scratch; generics.push(arg, alloc); }
+            { let alloc = scratch; generics.push(arg); }
         }
 
         let mut args = { let alloc = scratch;
-            scratch_vec(CapVec::with_capacity(request.inputs.len(), alloc), scratch)
+            scratch_vec(CapVec::with_capacity(request.inputs.len()), scratch)
         };
         let mut va_list = VaListAbi::Ptr;
         for (i, &(ty, value)) in request.inputs.iter().enumerate() {
@@ -2684,7 +2684,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                     None => Arg::Place(address),
                 },
             };
-            { let alloc = scratch; args.push(arg, alloc); }
+            { let alloc = scratch; args.push(arg); }
         }
 
         let ret = match request.result {
@@ -2913,11 +2913,11 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                     let start = self.work.0.fields.len();
                     self.field_rows(variant_id, field_start, u32_to_usize(len), ty)?;
                     let end = self.work.0.fields.len();
-                    { let alloc = self.layout_cx.scratch; self.work.0.variants.push(start..end, alloc); }
+                    { let alloc = self.layout_cx.scratch; self.work.0.variants.push(start..end); }
                     first += u32_to_usize(len);
                     let logical =
                         self.layouts.discriminant(id, variant).ok_or(StageBError::Layout { ty })?;
-                    { let alloc = self.layout_cx.scratch; self.work.0.discriminants.push(u128::from_ne_bytes(logical.to_ne_bytes()), alloc); }
+                    { let alloc = self.layout_cx.scratch; self.work.0.discriminants.push(u128::from_ne_bytes(logical.to_ne_bytes())); }
                     let bits = match (encoding, self.layouts.tag_write(id, variant)) {
                         (_, Some(write)) => write.value,
                         // The data variant and absent variants outside the niche interval have no tag.
@@ -2926,7 +2926,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                             return Err(StageBError::Layout { ty });
                         }
                     };
-                    { let alloc = self.layout_cx.scratch; self.work.0.tags.push(bits, alloc); }
+                    { let alloc = self.layout_cx.scratch; self.work.0.tags.push(bits); }
                 }
                 let (tag_ty, signed) = crate::intrinsics::lir(tag.prim);
                 let tag = match encoding {
@@ -2963,10 +2963,10 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                             if reserve > self.body.view().operands.len() {
                                 return Err(StageBError::Layout { ty });
                             }
-                            ({ let alloc = self.layout_cx.scratch; self.work.0.fields.try_reserve(reserve, alloc) })
-                                .map_err(|cause| StageBError::LayoutAllocation { ty, cause })?;
+                            ({ let alloc = self.layout_cx.scratch; self.work.0.fields.try_reserve(reserve) })
+                                .map_err(|cause| StageBError::LayoutAllocation { ty, cause: blaze_own::AllocFailure::from(cause) })?;
                             for index in 0..count {
-                                { let alloc = self.layout_cx.scratch; self.work.0.fields.push(FieldLayout::byte(field, index * stride), alloc); }
+                                { let alloc = self.layout_cx.scratch; self.work.0.fields.push(FieldLayout::byte(field, index * stride)); }
                             }
                         }
                     }
@@ -3114,14 +3114,14 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
             *next += 1;
             Some(offset)
         } else {
-            { let alloc = self.layout_cx.scratch; self.work.0.rest_cursors.push((base, 1), alloc); }
+            { let alloc = self.layout_cx.scratch; self.work.0.rest_cursors.push((base, 1)); }
             Some(base)
         }
     }
 
     fn note_local_slot(&mut self, local: Local, slot: SlotId) {
         if self.coroutine.is_some() {
-            { let alloc = self.layout_cx.scratch; self.work.0.local_slots.push((slot.0, local), alloc); }
+            { let alloc = self.layout_cx.scratch; self.work.0.local_slots.push((slot.0, local)); }
         }
     }
 
@@ -3197,7 +3197,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                 let reference = self.reference(instance)?;
                 let tracks_caller = self.reference_tracks_caller(reference)?;
                 let target = DropTarget { reference, conv: Conv::C, tracks_caller };
-                { let alloc = self.layout_cx.scratch; self.work.0.box_drop_calls.push(BoxDropCall { offset: 0, target }, alloc); }
+                { let alloc = self.layout_cx.scratch; self.work.0.box_drop_calls.push(BoxDropCall { offset: 0, target }); }
             }
             let id = self.layouts.of(ground, &mut self.layout_cx).map_err(crate::shims::layout_error)?;
             let mut fields = scratch_vec(CapVec::new(), self.layout_cx.scratch);
@@ -3214,7 +3214,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                     BuildError::Malformed { what: "a shallow Box drop field without an offset" }
                 )?;
                 let target = self.drop_in_place_target(field)?;
-                { let alloc = self.layout_cx.scratch; self.work.0.box_drop_calls.push(BoxDropCall { offset, target }, alloc); }
+                { let alloc = self.layout_cx.scratch; self.work.0.box_drop_calls.push(BoxDropCall { offset, target }); }
             }
             Ok(())
         })();
@@ -3429,12 +3429,11 @@ fn wide_tuple_projections_leave_field_directories_empty() {
             };
             body.0.locals.push(LocalDecl {
                 ty, kind, mutable: true, drop_context: None, region_alloc: false,
-            },
-            alloc);
-            body.0.places.push(Place { local, parent: None, projection: None, ty }, alloc);
+            });
+            body.0.places.push(Place { local, parent: None, projection: None, ty });
         }
-        body.0.statements.push(Statement { span: Span::default(), kind: StmtKind::Return }, alloc);
-        body.0.blocks.push(BlockDecl { kind: BlockKind::Normal, stmts: Range { start: 0, end: 1 } }, alloc);
+        body.0.statements.push(Statement { span: Span::default(), kind: StmtKind::Return });
+        body.0.blocks.push(BlockDecl { kind: BlockKind::Normal, stmts: Range { start: 0, end: 1 } });
 
         let mut g = G::new();
         let usize_ty = g.n(PNode::Uint(UintTy::Usize));

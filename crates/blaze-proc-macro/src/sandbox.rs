@@ -1521,7 +1521,7 @@ mod dir_fd_tests {
             match sandbox.read(fd, &mut buf) {
                 Ok(Ok(0)) => return out,
                 Ok(Ok(n)) => {
-                    out.extend_from_slice(&buf[..n], alloc);
+                    out.extend_from_slice(&buf[..n]);
                 }
                 other => panic!("unexpected read result: {other:?}"),
             }
@@ -1537,8 +1537,8 @@ mod dir_fd_tests {
                 Ok(Ok(Some(ent))) => {
                     {
                         let mut name = Scratch::new(alloc);
-                        name.extend_from_slice(ent.name, alloc);
-                        out.push((name, ent.filetype), alloc);
+                        name.extend_from_slice(ent.name);
+                        out.push((name, ent.filetype));
                     }
                     cookie += 1;
                 }

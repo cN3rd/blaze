@@ -53,8 +53,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 field.place_ty(self.checked).ok_or(malformed("a closure's captured place type"))?;
             let referent = self.check_type(ty, alloc)?;
             let wrapped = self.capture_type(field, referent, alloc)?;
-            stored.push(self.ground_row(wrapped)?, alloc);
-            referents.push((field, wrapped, referent), alloc);
+            stored.push(self.ground_row(wrapped)?);
+            referents.push((field, wrapped, referent));
         }
         let fields = self
             .subst
@@ -86,7 +86,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let PNode::FnPtr(sig_items, _) = self.node(sig)? else {
             return Err(malformed("a closure's checked signature is not a function pointer"));
         };
-        let mut param_tys = super::scratch(Vec::with_capacity(pats.len(), alloc), alloc);
+        let mut param_tys = super::scratch(Vec::with_capacity(pats.len()), alloc);
         {
             let list = self
                 .subst
@@ -98,7 +98,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             if inputs.len() != pats.len() {
                 return Err(malformed("a closure's signature arity does not match its parameters"));
             }
-            param_tys.extend_from_slice(inputs, alloc);
+            param_tys.extend_from_slice(inputs);
         }
         for (i, &ty) in param_tys.iter().enumerate() {
             let param_ty = self.ground_param_type(ty, alloc)?;
@@ -125,8 +125,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 }
                 self.bind(capture.base, referent)?;
             }
-            self.work.0.capture_fields.push(capture, alloc);
-            self.work.0.captures.push(CapturePlace { field, referent }, alloc);
+            self.work.0.capture_fields.push(capture);
+            self.work.0.captures.push(CapturePlace { field, referent });
         }
         self.prepare_captures(expr, CaptureReceiver::Closure(which), owner_alloc, alloc)?;
         for (i, &pat) in pats.iter().enumerate() {

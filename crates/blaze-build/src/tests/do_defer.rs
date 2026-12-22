@@ -196,8 +196,8 @@ fn defer_runs_in_lifo_order_on_break_from_labeled_block() {
         let Ok(index) = u32::try_from(b.stmts.0.len()) else { panic!("fixture fits u32") };
         let id = blaze_typeck::StmtId(index);
         { let alloc = blaze_own::testing::heap().alloc();
-            b.stmts.0.push(s, alloc);
-            b.stmt_lists.0.push(id, alloc);
+            b.stmts.0.push(s);
+            b.stmt_lists.0.push(id);
         }
     }
     let Ok(end) = u32::try_from(b.stmt_lists.0.len()) else { panic!("fixture fits u32") };
@@ -273,8 +273,8 @@ fn defer_runs_in_lifo_order_on_early_return() {
     let out_p = hb.bind("out");
     let early_p = hb.bind("early");
     { let alloc = blaze_own::testing::heap().alloc();
-        hb.params.0.push(out_p, alloc);
-        hb.params.0.push(early_p, alloc);
+        hb.params.0.push(out_p);
+        hb.params.0.push(early_p);
     }
     let hd1 = defer_push_deref_digit(&mut hb, out_p, 1);
     let hd2 = defer_push_deref_digit(&mut hb, out_p, 2);

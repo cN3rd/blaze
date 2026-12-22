@@ -15,6 +15,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use blaze_flow::ScratchVec;
 use blaze_own::{BTreeMap, Vec};
 use core::alloc::Allocator;

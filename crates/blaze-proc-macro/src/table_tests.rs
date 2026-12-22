@@ -32,7 +32,7 @@ fn key(k: u32) -> ContentId {
 fn held(bytes: Vec<u8>) -> super::Bytes {
     let shared = blaze_own::testing::heap().shared();
     { let alloc = shared.local();
-        crate::guarded::shared_guard(blaze_own::cap::Vec::from_slice(&bytes, alloc), shared)
+        crate::guarded::shared_guard(<[_]>::to_vec(&bytes), shared)
     }
 }
 

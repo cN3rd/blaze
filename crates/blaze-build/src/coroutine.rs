@@ -28,6 +28,7 @@
 //! value is laid out; a state not made yet is `Missing`, which caches nothing, and the build is
 //! asked again once the record exists (as an enum's explicit discriminant is).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use crate::lower_lir::{CoroutinePlan, CoroutineRegionPlan, StageBError};
@@ -267,7 +268,7 @@ pub(crate) fn build_ready<A: Allocator + Copy>(
             // Distinct flow locals may share storage. Claim each identity once and
             // leave byte overlap validation to the LIR split's lifetime check.
             let mut claimed = { let alloc = scratch;
-                scratch_vec(CapVec::try_from_elem(false, plan.names.len(), alloc).map_err(refused)?, scratch)
+                scratch_vec(Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(false, plan.names.len()))).map_err(refused)?, scratch)
             };
             for (i, local) in air_view.locals.iter().enumerate() {
                 let Some(id) = local_identities.get(i).copied().flatten() else {
@@ -592,14 +593,14 @@ pub fn coroutine_facts(
         what: "a coroutine generic count outside the address space",
     })?;
     let mut params = scratch_vec(CapVec::<PTy>::new(), scratch);
-    ({ let alloc = scratch; params.try_reserve_exact(count, alloc) }).map_err(|cause| BuildError::Malformed {
+    ({ let alloc = scratch; params.try_reserve_exact(count) }).map_err(|cause| BuildError::Malformed {
         what: match cause {
             AllocFailure::CapacityOverflow { .. } => "a coroutine generic table exceeding host capacity",
             AllocFailure::Refused { .. } => "allocation refused for the coroutine generic table",
         },
     })?;
     for i in 0..generics {
-        { let alloc = scratch; params.push(out.intern(PNode::Param(i)).map_err(BuildError::Erasure)?, alloc); }
+        { let alloc = scratch; params.push(out.intern(PNode::Param(i)).map_err(BuildError::Erasure)?); }
     }
     let from = checked.types.view();
     if let Some(row) = ordinal.checked_sub(CLOSURE_BASE) {
@@ -644,15 +645,15 @@ pub fn coroutine_facts(
                 what: "a coroutine environment field count outside the address space",
             })?;
             let mut fields = scratch_vec(CapVec::<PTy>::new(), scratch);
-            ({ let alloc = scratch; fields.try_reserve_exact(count, alloc) }).map_err(|cause| BuildError::Malformed {
+            ({ let alloc = scratch; fields.try_reserve_exact(count) }).map_err(|cause| BuildError::Malformed {
                 what: match cause {
                     AllocFailure::CapacityOverflow { .. } => "a coroutine environment exceeding host capacity",
                     AllocFailure::Refused { .. } => "allocation refused for the coroutine environment",
                 },
             })?;
-            { let alloc = scratch; fields.extend_from_slice(cap_elems, alloc); }
+            { let alloc = scratch; fields.extend_from_slice(cap_elems); }
             for &inp in inputs {
-                { let alloc = scratch; fields.push(crate::copy_written(from, inp, &params, body, out, scratch)?, alloc); }
+                { let alloc = scratch; fields.push(crate::copy_written(from, inp, &params, body, out, scratch)?); }
             }
             let list = out.intern_list(&fields).map_err(BuildError::Erasure)?;
             out.intern(PNode::Tuple(list)).map_err(BuildError::Erasure)?

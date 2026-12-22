@@ -1,6 +1,7 @@
 //! A worker keeps one aligned slab and lends it to one function at a time.
 //! Reset only after the function's scratch borrowers have finished.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::{AllocError, Allocator, Layout};
 use core::cell::{Cell, RefCell};
 use core::ptr::NonNull;
