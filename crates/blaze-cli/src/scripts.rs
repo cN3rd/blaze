@@ -42,6 +42,7 @@
 //! facts (`Ask::facts`, DRIVER runner 17); a checkout file read becomes a read when
 //! `key::content_of` exists; `cargo:warning` lines are not printed yet.
 
+use blaze_own::BoxCompat;
 use blaze_own::cap::VecCompat;
 use std::alloc::Global;
 use std::path::{Path, PathBuf};

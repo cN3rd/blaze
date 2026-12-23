@@ -89,6 +89,7 @@
 //! a check the request settled only under a fork's name is not known by it, so it is carried
 //! from the last table or refused [`RunIdsError::NotWalked`], never guessed.
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::num::NonZeroU32;

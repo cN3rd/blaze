@@ -10,6 +10,8 @@
 //! the current command's wave 1 `Script`/`CrateScope` tasks and every subsequent command reuse
 //! them directly.
 
+use blaze_own::BoxCompat;
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::cell::RefCell;
 use core::fmt::Write as _;
@@ -8336,7 +8338,8 @@ fn classify_scope_resolve_error(
 
 #[cfg(test)]
 mod tests {
-    use crate::own_process::TestValue;
+    use blaze_own::cap::VecInCompat;
+use crate::own_process::TestValue;
     use super::{
         CompileMode, NativeToolchainBodyIds, NativeWaveCache, PublishedSafety,
         WaveCodeStore, encode_bare_instance, is_compiler_emitted_outside_symbol,

@@ -28,6 +28,9 @@
 //! one outside the workspace root is refused by name); the world and the records are held in
 //! the global allocator for the command.
 
+use blaze_own::BoxCompat;
+use blaze_own::BoxSliceCompat;
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use std::alloc::Global;
 use std::string::String;

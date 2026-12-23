@@ -4,6 +4,7 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 
+use blaze_own::BoxCompat;
 #[path = "support/assertions.rs"]
 pub mod assertions;
 use assertions::{must_ok, must_some};

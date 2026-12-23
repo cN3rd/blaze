@@ -2113,7 +2113,8 @@ impl<A: core::alloc::Allocator + Copy> crate::work::Record<A> {
 
 #[cfg(test)]
 mod tests {
-    use crate::own_process::TestValue;
+    use blaze_own::BoxCompat;
+use crate::own_process::TestValue;
     use bstd::fs::{Content, Durable};
     use bstd::io::{Io, Limits, SimWorld};
     use bstd::mem::TASK_FRAME;

@@ -55,6 +55,8 @@
 //! merged one), so a stage's tasks are planned from the merged records of the stage before
 //! instead of by the planner ahead of the first phase.
 
+use blaze_own::BoxCompat;
+use blaze_own::BoxSliceCompat;
 use core::cell::Cell;
 use core::fmt;
 

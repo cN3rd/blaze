@@ -3,6 +3,7 @@
 //! proc-macro runner bridging for parallel workers, unbuilt-stub generation/reporting, and
 //! [`run_export_walk_phase`] over [`WalkInputs`] and [`WalkState`].
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
@@ -385,7 +386,8 @@ impl<P> WalkWindow<P, WalkCompletion> {
 
 #[cfg(test)]
 mod window_tests {
-    use super::{CompileError, CompileSuccess, WALK_LOOKAHEAD, WalkCompletion, WalkSlot, WalkWindow};
+    use blaze_own::cap::VecInCompat;
+use super::{CompileError, CompileSuccess, WALK_LOOKAHEAD, WalkCompletion, WalkSlot, WalkWindow};
     use blaze_ladder::code_records::{EntryView, content_key, make_getter_entry};
 
     fn completed(row: usize, bytes: &[u8]) -> WalkCompletion {

@@ -19,6 +19,7 @@
 //! - **Read**: a run's record is marked in the names stage, whose crate task hands it to
 //!   names/scope.rs `prepare` by its key (the store holds it after the phase's put).
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use blaze_build_script::guarded::GuardedVec;
 use blaze_drive::{Input, Key, Kind, Locate, Name, TaskFailure, Why};

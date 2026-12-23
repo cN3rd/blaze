@@ -42,6 +42,7 @@
 //! names the program in its start list (engine_start.rs `RUN_SHAPE`), so two choices never
 //! share one (rule 21).
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use blaze_drive::Name;
 use blaze_manifest::layout::{Entry, Layout, Member, Need, Pass, Units};

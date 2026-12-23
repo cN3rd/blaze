@@ -18,6 +18,8 @@
 //!    `blaze_core::Mapping` records (`exports`, `read`, `names`, `items`, `links`, `expansions`)
 //!    in both directions during a command, and drops to zero memory when the command ends.
 
+use blaze_own::BoxCompat;
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::cell::{Cell, RefCell};
 use core::sync::atomic::{AtomicUsize, Ordering};

@@ -19,6 +19,7 @@
 //! reader handed to the store before its commit is durable) and a key that omits the features
 //! (two values under one key) are each caught by the oracle.
 
+use blaze_own::cap::VecInCompat;
 use super::engine_check_tests::opts;
 use super::{Io, Limits, SimWorld};
 

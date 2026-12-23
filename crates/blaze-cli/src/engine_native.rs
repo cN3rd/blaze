@@ -40,6 +40,8 @@
 //! A missing input is a typed error naming the crate ([`NativeError`]); a record at the key that
 //! is not this program's image is refused by its key, never made again over (rule 3).
 
+use blaze_own::BoxCompat;
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 

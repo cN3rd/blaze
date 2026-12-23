@@ -21,6 +21,9 @@
 //! What it does not do yet: build scripts and macro modules as a stage, the heads and bodies
 //! stages, the last answer, the profile, a member's scope.
 
+use blaze_own::BoxCompat;
+use blaze_own::BoxSliceCompat;
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 pub(crate) mod global;
 pub(crate) mod global_names;

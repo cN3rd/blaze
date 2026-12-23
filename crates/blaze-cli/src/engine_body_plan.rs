@@ -41,6 +41,7 @@
 //! so its unit's losing the body moves those reads. Which units reach a file is the plan's (each
 //! row's NAME): a `mod` that moves a reach moves the reached file's plan.
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use bstd::int::idx;
 use core::fmt;

@@ -3,6 +3,7 @@
 //! The code pool opens cached dependency Stage A bodies in place from BZAIR01.
 //! The Bodies stage keeps the checked-body records used to prepare native instances.
 
+use blaze_own::BoxSliceCompat;
 use bstd::int::Int;
 use crate::guarded::Scratch;
 use core::alloc::Allocator;

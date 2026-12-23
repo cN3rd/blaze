@@ -7054,7 +7054,8 @@ mod region_tests {
     //! the regions digest and not the erased one; an old form, a refused head and no head are
     //! each named by the reader.
 
-    use super::{
+    use blaze_own::cap::VecInCompat;
+use super::{
         AdtHeadInput, AdtRow, Arity, AssocSides, CapVec, ClauseRegions, CoherenceMarks, ContentId,
         Count, Covariant, CtorSig, DefOrigin, E, EncodeScratch, ExtendedHeadInput, FiledRegions,
         FnHead, FnRowFacts, Head, HeadRecordError, HeadRef, HeadRegions, HeadView, HeadViewKind,

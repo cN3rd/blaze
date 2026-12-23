@@ -2,6 +2,8 @@
 //! global key covers its inputs. Package its expansion records as well so that
 //! a different checkout never depends on the original answer's reach indexes.
 
+use blaze_own::BoxSliceCompat;
+use blaze_own::cap::VecInCompat;
 use std::alloc::Global;
 
 use blaze_build::compiled_world::{

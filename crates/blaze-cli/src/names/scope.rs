@@ -9,6 +9,8 @@
 //! A crate's record is a function of its job: the same bytes whichever worker or order made it
 //! (rule 25).
 
+use blaze_own::BoxCompat;
+use blaze_own::BoxSliceCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::{AllocError, Allocator, Layout};
 use core::cell::RefCell;
@@ -1505,7 +1507,8 @@ pub(crate) fn hand_payload(resolved: &mut Resolved, made: &mut Made<'_>) -> Resu
 
 #[cfg(test)]
 mod tests {
-    use super::sysroot_given;
+    use blaze_own::cap::VecInCompat;
+use super::sysroot_given;
 
     std::thread_local! {
         pub(super) static SOLVES: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };

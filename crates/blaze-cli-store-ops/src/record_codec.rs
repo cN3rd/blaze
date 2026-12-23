@@ -12,6 +12,7 @@
 //! - Deterministic RFC 8878 output (`blaze-zstd`, rule 25) with `XXH64` content checksum and
 //!   strict caller `max_bytes` bounds checked before allocation (rules 18, 21, 26).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -217,7 +218,7 @@ fn write_envelope<A: Allocator + Copy>(
     let [m0, m1, m2, m3] = MAGIC;
     let [l0, l1, l2, l3] = raw_len.to_le_bytes();
     let header: [u8; HEADER_LEN] = [m0, m1, m2, m3, VERSION, codec.to_byte(), 0, 0, l0, l1, l2, l3];
-    let mut out = Vec::try_with_capacity_in(total, alloc)?;
+    let mut out = Vec::try_with_capacity_in(total, alloc).map_err(blaze_own::AllocFailure::from)?;
     out.try_extend_from_slice(&header)?;
     out.try_extend_from_slice(body)?;
     Ok(out)
@@ -359,7 +360,7 @@ fn decode_envelope_impl<'a, A: Allocator + Copy>(
                 most_frames: 1,
             };
             let plain = bstd::zstd::decompress(body, limits)?;
-            let mut decoded = Vec::try_with_capacity_in(plain.len(), alloc)?;
+            let mut decoded = Vec::try_with_capacity_in(plain.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
             decoded.extend_from_slice(&plain);
             if check_len && decoded.len() != declared {
                 return Err(RecordCodecError::LengthMismatch { declared, actual: decoded.len() });

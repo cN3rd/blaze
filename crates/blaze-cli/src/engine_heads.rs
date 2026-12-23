@@ -77,6 +77,8 @@
 //! A head whose walk fails or that no entry covers is [`HeadAt::Unlisted`]: its reader is
 //! refused by name, never left to freeze it (rule 3).
 
+use blaze_own::BoxCompat;
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use bstd::int::Int;
 use crate::guarded::Scratch;
@@ -6739,7 +6741,8 @@ const SETTLE_AT: usize = 1 << 10;
 
 #[cfg(test)]
 mod heads_frame_caps_tests {
-    use super::{
+    use blaze_own::cap::VecInCompat;
+use super::{
         Cell, CellId, CliError, ContentId, Frame, Global, HEADS_SCRATCH_KEEP, HEADS_SCRATCH_KEEP_MIN,
         HEADS_SCRATCH_RESET_AT, HEADS_SCRATCH_RESET_MIN, HeadAbort, HeadFailed, HeadShardOutput,
         HeadSplit, HeadWork, HeadsStage, IN_A_BODY_DOMAIN, ImplShelf, ItemIndex, Key, Kind, Listings,

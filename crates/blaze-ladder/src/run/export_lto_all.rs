@@ -9118,7 +9118,8 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{
+    use blaze_own::cap::VecInCompat;
+use super::{
         Alloc, AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies, BodyHeat,
         BodyId, BodyWeight, BoundRef, BuiltCallee, BuiltForeignStatic, BuiltLir, CachedLtoStatus,
         CallClobbers, CapVec, CodeRecordError, CodeTarget, DagOutputs, DatumId, DeclaredRow,

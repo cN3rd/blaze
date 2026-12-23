@@ -5,6 +5,7 @@
 //! and chain names of an outline's items, the closing note's failures ([`Failures`]) and the
 //! stages `check` runs ([`CHECK_STAGES`]).
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 pub(crate) use blaze_cli_core::env::held_str;
 pub(crate) use blaze_cli_inputs::signature::parser_edition;

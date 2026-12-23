@@ -39,6 +39,8 @@
 //! Settled names and impl tables share the graph's cell (engine_scope_reads.rs). Raw read
 //! keys stay in the recorder until distinct, and only final row IDs need the engine's digests.
 
+use blaze_own::BoxCompat;
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use bstd::safety::IntNarrowExt;
 use crate::metric;

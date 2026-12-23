@@ -20,6 +20,8 @@
 //! the count `n` (u32), then `n` rows of (the crate's index in the list u32, its `CrateScope`
 //! row's `at` 32, `out` 32), strictly increasing by index. Checked whole when opened.
 
+use blaze_own::BoxCompat;
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 

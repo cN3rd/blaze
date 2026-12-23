@@ -4,6 +4,8 @@
 //! checkout's files itself, each once a job, into its own frame, and lists each it read or
 //! looked for and did not find.
 
+use blaze_own::BoxCompat;
+use blaze_own::cap::VecInCompat;
 use core::cell::RefCell;
 use std::alloc::Global;
 

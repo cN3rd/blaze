@@ -55,6 +55,7 @@
 //! request's `Given` task defines the cell, equal to what the body saw unless the file moved
 //! (then the body is entered). A leaf stays while a row reads its cell ([`keep_rows`]).
 
+use blaze_own::BoxCompat;
 use blaze_own::cap::VecCompat;
 use blaze_build_script::git::{self, GitFiles};
 use blaze_build_script::guarded::GuardedString;

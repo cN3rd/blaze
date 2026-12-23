@@ -715,7 +715,8 @@ fn fixed_symbol_name(name: &str) -> FixedString<96> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_hash::cap::{Map, Set};
+    use blaze_own::BoxCompat;
+use blaze_hash::cap::{Map, Set};
     use blaze_own::fixed::Inline;
     use blaze_own::{Alloc, Erased};
 

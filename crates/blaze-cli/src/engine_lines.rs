@@ -76,6 +76,7 @@
 //! the task their chain of waits ends at and prints, a cause, one line naming it and its reason
 //! (its own failure note's words) with what hangs from it.
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::cell::RefCell;

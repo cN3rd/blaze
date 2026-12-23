@@ -23,6 +23,8 @@
 // extensions are checked at the construction and dispatch boundaries.
 #![deny(unsafe_code)]
 #![cfg_attr(all(target_os = "macos", not(test)), no_main)]
+#![feature(allocator_ext)]
+#![feature(box_into_inner)]
 
 use blaze_own::cap::VecCompat;
 mod bin_shelf;
@@ -2526,7 +2528,8 @@ fn check_coverage(names_held: bool, types_whole: bool, borrows_whole: bool, fram
 
 #[cfg(test)]
 mod tests {
-    use std::fmt::Write as _;
+    use blaze_own::cap::VecInCompat;
+use std::fmt::Write as _;
 
     use bstd::fs::{Content, Durable};
     use bstd::io::{Io, Limits, SimWorld};

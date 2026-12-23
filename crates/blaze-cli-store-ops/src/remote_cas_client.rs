@@ -11,6 +11,7 @@
 //! - `BLZIBL01` reconciliation hydrates an explicitly supplied catalog delta.
 //! - Keyless GitHub Actions OIDC authenticates organization delta pushes.
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cell::RefCell;

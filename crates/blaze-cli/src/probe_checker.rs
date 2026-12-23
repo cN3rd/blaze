@@ -15,6 +15,7 @@
 //!    `#[stable]`/`#[unstable]` stability gating on resolved sysroot items.
 //! 5. Body type & borrow checking (`ProjectWorld::each_body` + `check_borrows`).
 
+use blaze_own::cap::VecInCompat;
 use core::cell::RefCell;
 use core::time::Duration;
 use std::collections::BTreeMap;

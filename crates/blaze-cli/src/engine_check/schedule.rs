@@ -1,5 +1,6 @@
 //! The scheduler owns priority and producer completion. The engine alone decides whether a
 //! released row stands, needs revalidation, or must run. All tables here are request-local.
+use blaze_own::cap::VecInCompat;
 use bstd::int::{Int as _, idx};
 use blaze_build::compiled_world::{DagBuilder, KahnLptScheduler, NodeId, PriorityMode, ScheduleMode};
 use blaze_drive::view::{UnitView, ViewKey, at_view};

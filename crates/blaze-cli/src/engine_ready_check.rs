@@ -27,6 +27,7 @@
 //! files' heads from their stored `FileItems` rows' cells, the uncovered note a member's own, and
 //! the names world's inputs from the `CrateScope` rows' pages.
 
+use blaze_own::cap::VecCompat;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use blaze_drive::key::Name;

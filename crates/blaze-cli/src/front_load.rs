@@ -21,6 +21,8 @@
 //!   names no text for, a record the store lacks (`ExpansionRecordsError::Missing`, naming the
 //!   call and key) or a damaged row is answered none and filed in [`StoreLoad::unserved`].
 
+use blaze_own::BoxSliceCompat;
+use blaze_own::cap::VecInCompat;
 use core::cell::RefCell;
 
 use blaze_drive::{Input, Key, Name};
@@ -2801,7 +2803,8 @@ pub(crate) mod tests {
     //!
     //! Prints `front load: N items equal over the store`.
 
-    use blaze_own::cap::VecCompat;
+    use blaze_own::BoxSliceCompat;
+use blaze_own::cap::VecCompat;
 use super::{
         Alloc, Bump, CachedPackFileItems, CliError, CrateItemKey, CrateRecords, CratesFrom, Cx,
         Deadline, ExpansionEntry, ExpansionReadError, ExpansionRecord, ExpansionRecordsError,

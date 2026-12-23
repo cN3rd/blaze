@@ -15,6 +15,10 @@
 //!   stand by its key), so the next command asks again; one refused for good is a record, and
 //!   its package is unavailable in a graph that is kept.
 
+use blaze_own::BoxCompat;
+use blaze_own::VecIntoGlobal;
+use blaze_own::cap::VecCompat;
+use blaze_own::cap::VecInCompat;
 use blaze_drive::unit_graph_task::{self, SessionEntry, UnitGraphInputs, UnitGraphSession, Unheld};
 use blaze_drive::{Kind, Locate, Name, Part, Task, TaskFailure, Want, Why};
 use blaze_fetch::SourceId;

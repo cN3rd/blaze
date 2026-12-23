@@ -5,6 +5,7 @@
 //! accept `failure_policy: FailurePolicy` explicitly so no deep walk or runner can silently revert
 //! to fail-fast during a large sweep.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::sync::atomic::{AtomicUsize, Ordering};
 

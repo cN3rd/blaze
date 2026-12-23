@@ -30,6 +30,7 @@
 //! tests/front2_const_open.rs does. NOT RUN by the writer (a write-only lane, uncompiled).
 
 
+use blaze_own::BoxCompat;
 use crate::test_assert::Must;
 use blaze_ladder::Covariant;
 use blaze_own::cap::Vec as CapVec;

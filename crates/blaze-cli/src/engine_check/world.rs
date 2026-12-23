@@ -1,6 +1,7 @@
 //! The coordinator appends columns between waves. Workers borrow an immutable view
 //! until the join. No frame packing, store lookup or drive-record decoding on this path.
 
+use blaze_own::cap::VecInCompat;
 use bstd::int::idx;
 use blaze_build::compiled_world::{
     CompiledWorldBuf, CompiledWorldBuilder, CompiledWorldView, HeadRow, NameRow, OutlineRow,

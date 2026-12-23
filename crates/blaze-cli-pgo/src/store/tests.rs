@@ -1,3 +1,4 @@
+use blaze_own::cap::VecInCompat;
 use blaze_bpg2::{Bpg2Error, BranchEntropyEntry, ValueProfileEntry};
 use blaze_cas::Key as CasKey;
 use blaze_cas::plain::{Driven, Lent, Liveness, LockStep, Namespace, PlainConfig, Settings, Visibility};

@@ -24,6 +24,7 @@
 //!   lacks is the [`CANNOT_FETCH`] finding, kept as a record: another build has another tool id
 //!   and so other keys.
 
+use blaze_own::BoxCompat;
 use blaze_own::cap::VecCompat;
 use blaze_drive::fetch_task::{self, Index};
 use blaze_drive::{Name, TaskFailure, Why};
@@ -1579,7 +1580,8 @@ mod net {
     //! The machine and its IO: blaze-http's driver thread for HTTPS + optional parallel LAN peer
     //! HTTP/UDP race, the records' files, the command's clock.
 
-    use core::net::{Ipv4Addr, SocketAddr};
+    use blaze_own::cap::VecInCompat;
+use core::net::{Ipv4Addr, SocketAddr};
     use std::collections::HashMap;
     use std::{process, time::Duration};
 

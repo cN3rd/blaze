@@ -46,6 +46,9 @@
 //! A body's read of a head is unchanged by where its bytes came from (engine_bodies.rs `widen`):
 //! a member's head is its head task's cell, a dependency's its crate's names record whole.
 
+use blaze_own::BoxCompat;
+use blaze_own::BoxSliceCompat;
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicU32, Ordering};

@@ -7,6 +7,7 @@
 //! Every failure returns a typed [`RemoteCheckoutError`] naming the exact specifier, URL, SHA, or
 //! path (rule 19, zero silent fallbacks).
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};

@@ -2,6 +2,7 @@
 //! `bzcode10` [`RecordView`] materialization, `DatumView` conversion, TLS detection/special
 //! emission, and parallel/serial row assembly into `RecordsProgramIn` slices.
 
+use blaze_own::cap::VecInCompat;
 use blaze_code::datum::{DatumView, OWN_DATUM, Place as DatumPlace};
 use blaze_code::record::{Space, Symbol as CodeSymbol, Target};
 use blaze_export::{

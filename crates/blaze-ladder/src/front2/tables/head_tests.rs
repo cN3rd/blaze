@@ -13,6 +13,8 @@
 //! planted bug (a job-local `PTy` index exported) is caught by the same comparison
 //! (`a_job_local_id_is_caught`), and the two `HeadSource`s answer alike.
 
+use blaze_own::BoxCompat;
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use blaze_id::{ContentId, CrateItemKey, ItemKey as LibKey};
 use blaze_own::Alloc;

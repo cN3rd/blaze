@@ -20,6 +20,7 @@
 //! Removing the `"linkage"` arm of `symbols_of` fails the fourth (the `weak` fn reads clean);
 //! making `Linkage::carried` true for every value fails the second.
 
+use blaze_own::BoxCompat;
 use blaze_expand::seen::SeenRoot;
 use blaze_id::{ContentId, CrateItemKey};
 use blaze_zir::body::AttrMeta;

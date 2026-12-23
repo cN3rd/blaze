@@ -3,6 +3,7 @@
 //! linear [`JitRootBudget`] token, pins the cert's `.answer`/`.reach*` roots, renews the launch descriptor
 //! without reading its held keys, and emits a directly-executable self-describing `blaze-launcher` binary.
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use blaze_hash::{FixedState, Set, SetOpts};
 use blaze_ladder::body_ids::{EntryBuffer, RowKind, Scratch, Stepped};

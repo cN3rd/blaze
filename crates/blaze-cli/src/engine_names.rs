@@ -11,6 +11,7 @@
 //! build script is handed its run's record after that producer settles (engine_scripts.rs); a
 //! failed run fails the crate `Waited` on it, as the old path's do.
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::convert::Infallible;
 use std::sync::OnceLock;

@@ -40,6 +40,8 @@
 //! calls' answers found in the store; today's cost is an exec of the launcher per test, which
 //! the zygote (piece 9) removes. The time of each failing test is in its failure line.
 
+use blaze_own::VecIntoGlobal;
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::cell::{Cell, RefCell};
 use core::fmt::{self, Write as _};
