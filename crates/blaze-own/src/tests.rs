@@ -2218,8 +2218,8 @@ fn box_arc_rc_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> 
             if *refused.value == n { Why::from(refused) } else { Why::Changed(String::from("another value came back")) }
         };
         let b = crate::try_box_in(crate::try_box_in(1, alloc)?, alloc).map_err(|r| back(r, 1))?;
-        let a = Arc::try_new_in(crate::try_box_in(2, alloc)?, alloc).map_err(|r| back(r, 2))?;
-        let r = Rc::try_new_in(crate::try_box_in(3, alloc)?, alloc).map_err(|r| back(r, 3))?;
+        let a = crate::try_arc_in(crate::try_box_in(2, alloc)?, alloc).map_err(|r| back(r, 2))?;
+        let r = crate::try_rc_in(crate::try_box_in(3, alloc)?, alloc).map_err(|r| back(r, 3))?;
         let a_slice = Arc::try_from_slice_in(&[4, 5, 6], alloc)?;
         let r_slice = Rc::try_from_slice_in(&[7, 8], alloc)?;
         if **b != 1 || **a != 2 || **r != 3 || *a_slice != [4, 5, 6] || *r_slice != [7, 8] {

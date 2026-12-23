@@ -73,7 +73,7 @@ impl<T: Freeze, A: AllocatorClone> Building<T, A> {
     /// As [`Building::freeze`], or the value back with why the allocator refused.
     pub fn try_freeze(self) -> Result<Frozen<T, A>, Refused<T>> {
         let Building { value, alloc, plant } = self;
-        Ok(frozen(Arc::try_new_in(value, alloc)?, plant))
+        Ok(frozen(blaze_own::try_arc_in(value, alloc)?, plant))
     }
 }
 

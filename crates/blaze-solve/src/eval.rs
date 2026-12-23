@@ -1135,7 +1135,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         stats: &mut DbspSolveStats,
     ) -> Result<Answer, Stop> {
         if self.dbsp_epoch.as_ref().map_or(true, |old| !Arc::ptr_eq(&old.0, epoch)) {
-            self.dbsp_epoch = Some(guard(epoch.share(), epoch_alloc));
+            self.dbsp_epoch = Some(guard(Arc::clone(epoch), epoch_alloc));
             self.dbsp_revision = None;
         }
         self.refresh_congruence_epoch();

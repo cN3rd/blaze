@@ -327,18 +327,6 @@ impl<T: ToValue + ?Sized> ToValue for &mut T {
     }
 }
 
-impl<T: ToValue + ?Sized> ToValue for Arc<T> {
-    fn to_value(&self) -> Option<Value<'_>> {
-        (**self).to_value()
-    }
-}
-
-impl<T: ToValue + ?Sized> ToValue for Rc<T> {
-    fn to_value(&self) -> Option<Value<'_>> {
-        (**self).to_value()
-    }
-}
-
 impl<A: Allocator> ToValue for blaze_own::String<A> {
     fn to_value(&self) -> Option<Value<'_>> {
         Some(Value::Str(self))

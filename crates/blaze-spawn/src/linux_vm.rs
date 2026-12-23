@@ -119,7 +119,7 @@ pub(crate) struct ResidentPages<'a>(Guard<'a, BTreeMap<u64, ARc<'a, PageFrame>>>
 
 impl<'a> ResidentPages<'a> {
     fn allocate_zeroed(&mut self, page: u64) -> Result<(), u16> {
-        let frame = ARc::try_new_in(PageFrame::zeroed(), self.0.1).map_err(refused_errno)?;
+        let frame = blaze_own::try_rc_in(PageFrame::zeroed(), self.0.1).map_err(refused_errno)?;
         self.insert(page, frame)
     }
 
@@ -128,7 +128,7 @@ impl<'a> ResidentPages<'a> {
         let frame = self.0.0.get_mut(&page).ok_or(EFAULT)?;
         if ARc::get_mut(frame).is_none() {
             // Only replace the live share once its private copy exists.
-            *frame = ARc::try_new_in((**frame).clone(), alloc).map_err(refused_errno)?;
+            *frame = blaze_own::try_rc_in((**frame).clone(), alloc).map_err(refused_errno)?;
             *splits = splits.saturating_add(1);
         }
         ARc::get_mut(frame).ok_or(EFAULT)

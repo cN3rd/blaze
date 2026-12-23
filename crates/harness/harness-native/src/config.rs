@@ -301,7 +301,7 @@ impl Config {
                 values.default_home.try_push_str("/.harness").map_err(|why| ConfigError::NoMemory { why })?;
             }
         }
-        Arc::try_new_in(values, heap).map(Config).map_err(|refused| ConfigError::NoMemory { why: refused.why })
+        blaze_own::try_arc_in(values, heap).map(Config).map_err(|refused| ConfigError::NoMemory { why: refused.why })
     }
 
     /// The configuration from `main`'s `Env` grant: each of [`Var::ALL`] asked for once, the text kept in `alloc`.

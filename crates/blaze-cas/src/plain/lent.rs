@@ -1114,7 +1114,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A> {
                 };
                 let slab = arena_index("shared arena slabs", inner.buffers.shared.len())?;
                 let arena = Arena::with_caps(caps)?;
-                let arena = Arc::try_new_in(arena, shared).map_err(|refused| allocation(refused.why))?;
+                let arena = blaze_own::try_arc_in(arena, shared).map_err(|refused| allocation(refused.why))?;
                 ({ inner.buffers.shared.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
                 ({ inner.buffers.shared_lent.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
                 ({ inner.buffers.shared_pending.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;

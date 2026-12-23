@@ -5985,52 +5985,8 @@ use crate::cap::{StringCompat, VecCompat};
         inline.reset();
     }
 
-    fn run_arc_rc_thin_roundtrip(
-        arc_drops: &core::cell::Cell<u32>,
-        rc_drops: &core::cell::Cell<u32>,
-        alloc: Alloc<'_>,
-    ) -> bool {
+    fn run_thin_roundtrip(alloc: Alloc<'_>) -> bool {
         let mut ok = true;
-        // Arc<T>
-        let mut a = crate::cap::Arc::new(42u64);
-        ok &= a.strong_count() == 1;
-        let Some(value) = a.get_mut() else { panic!("fresh Arc must be unique") };
-        *value = 99;
-        let b = a.share();
-        ok &= a.strong_count() == 2;
-        ok &= a.get_mut().is_none();
-        *a.make_mut(alloc) = 123;
-        ok &= *a == 123 && *b == 99;
-        let unwrapped = match a.try_unwrap(alloc) {
-            Ok(v) => v,
-            Err(a) => {
-                a.free(alloc);
-                0
-            }
-        };
-        ok &= unwrapped == 123;
-        b.free(alloc);
-
-        let d1 = crate::cap::Arc::new(CountDrop(arc_drops));
-        let d2 = d1.share();
-        drop(d1);
-        ok &= arc_drops.get() == 0;
-        d2.free(alloc);
-        ok &= arc_drops.get() == 1;
-
-        // Rc<T>
-        let mut r1 = crate::cap::Rc::new(7u32);
-        let r2 = r1.share();
-        ok &= r1.strong_count() == 2;
-        *r1.make_mut(alloc) = 8;
-        ok &= *r1 == 8 && *r2 == 7;
-        drop(r1);
-        r2.free(alloc);
-
-        let rd = crate::cap::Rc::new(CountDrop(rc_drops));
-        drop(rd);
-        ok &= rc_drops.get() == 1;
-
         // ThinArc<H, T>, ThinArcSlice<T>, ThinStr
         let ta = crate::cap::ThinArc::from_header_and_slice(11u32, &[1u64, 2, 3, 4], alloc);
         ok &= *ta.header() == 11 && ta.slice() == [1, 2, 3, 4];
@@ -6058,23 +6014,15 @@ use crate::cap::{StringCompat, VecCompat};
     }
 
     #[test]
-    fn cap_arc_rc_thin_arc_and_thin_str_drop_with_and_bump() {
+    fn cap_thin_arc_and_thin_str_drop_with_and_bump() {
         let counting = Counting::new(heap().alloc());
         let erased = Erased::new(&counting);
         let handle = erased.handle();
-        let arc_drops = core::cell::Cell::new(0u32);
-        let rc_drops = core::cell::Cell::new(0u32);
-        let ok = {
-            run_arc_rc_thin_roundtrip(&arc_drops, &rc_drops, handle)
-        };
+        let ok = run_thin_roundtrip(handle);
         assert!(ok);
         counting.assert_empty();
 
         // Explicit DropWith<Alloc> on each handle type.
-        let a = { crate::cap::Arc::new(10u64) };
-        a.drop_with(handle);
-        let r = { crate::cap::Rc::new(20u64) };
-        r.drop_with(handle);
         let t = { crate::cap::ThinArc::from_header_and_slice(1u8, &[2u8, 3], handle) };
         t.drop_with(handle);
         let s = { crate::cap::ThinStr::from_str("drop-with", handle) };

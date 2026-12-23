@@ -141,8 +141,8 @@ impl<A: Allocator + Copy> DefaultIn<A> for Detail<A> {
             code: String::new_in(alloc),
             effects: OwnedVec::new_in(alloc),
             dropped: 0,
-            value: Arc::try_new_in(Value::Null, alloc).map_err(|r| r.why)?,
-            ui: Arc::try_new_in(Value::Null, alloc).map_err(|r| r.why)?,
+            value: blaze_own::try_arc_in(Value::Null, alloc).map_err(|r| r.why)?,
+            ui: blaze_own::try_arc_in(Value::Null, alloc).map_err(|r| r.why)?,
             logs: String::new_in(alloc),
         })
     }
@@ -160,7 +160,7 @@ impl<A: Allocator + Copy> DefaultIn<A> for Effect<A> {
             started_ms: None,
             ms: None,
             detail: String::new_in(alloc),
-            value: Arc::try_new_in(Value::Null, alloc).map_err(|r| r.why)?,
+            value: blaze_own::try_arc_in(Value::Null, alloc).map_err(|r| r.why)?,
         })
     }
 }
