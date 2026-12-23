@@ -509,28 +509,6 @@ impl<A: Allocator> FrameOutput for Vec<u8, A> {
     }
 }
 
-impl FrameOutput for cap::Vec<u8> {
-    fn clear(&mut self) {
-        cap::Vec::clear(self);
-    }
-
-    fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        cap::Vec::try_reserve(self, additional).map_err(blaze_own::AllocFailure::from)
-    }
-
-    fn frame_extend(&mut self, bytes: &[u8]) -> Result<(), AllocFailure> {
-        cap::Vec::try_reserve(self, bytes.len()).map_err(blaze_own::AllocFailure::from)?;
-        cap::Vec::extend_from_slice(self, bytes);
-        Ok(())
-    }
-
-    fn try_resize_zeroed(&mut self, len: usize) -> Result<(), AllocFailure> {
-        cap::Vec::try_reserve(self, len.saturating_sub(self.len())).map_err(blaze_own::AllocFailure::from)?;
-        cap::Vec::resize(self, len, 0);
-        Ok(())
-    }
-}
-
 /// Encode `raw` with schema-aware transforms and entropy coding into a self-verifying `BZWC01`
 /// wire frame in `out` (cleared first).
 ///

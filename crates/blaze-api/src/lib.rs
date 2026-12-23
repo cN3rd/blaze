@@ -963,9 +963,7 @@ impl<A: Allocator + Clone> FromValue<A> for Target<A> {
             1 => Ok(Target::Package(wire_text(&f.cursor("name")?)?)),
             2 => {
                 let names_cur = f.cursor("names")?;
-                // Read as a heap vector (blaze-data's `FromValue` for `Vec`), kept in the cursor's arena.
-                let mut names: Vec<String<A>, A> = Vec::new_in(names_cur.alloc().clone());
-                names.extend(names_cur.get::<blaze_own::cap::Vec<String<A>>>()?);
+                let names: Vec<String<A>, A> = names_cur.get()?;
                 if names.is_empty() {
                     return Err(names_cur.invalid(
                         "Target::Packages.names",
@@ -1562,12 +1560,7 @@ pub(crate) fn take_vec_or_empty<T: FromValue<A>, A: Allocator + Clone>(
     alloc: A,
 ) -> Result<Vec<T, A>, ShapeError<A>> {
     match f.cursor_opt(key)? {
-        Some(c) => {
-            // Read as a heap vector (blaze-data's `FromValue` for `Vec`), kept in `alloc`.
-            let mut out = Vec::new_in(alloc);
-            out.extend(c.get::<blaze_own::cap::Vec<T>>()?);
-            Ok(out)
-        }
+        Some(c) => c.get::<Vec<T, A>>(),
         None => Ok(Vec::new_in(alloc)),
     }
 }

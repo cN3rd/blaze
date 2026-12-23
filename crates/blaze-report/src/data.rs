@@ -22,6 +22,17 @@ use blaze_data::{Cursor, FromValue, Map, ShapeError, ToValue, Value};
 
 use crate::{Blocks, Fact, Fix, PatchEdit, Report, Severity, Span, Text, WitnessChain, WitnessKind, WitnessStep};
 
+/// A heap `Vec<T>` read through the cursor's allocator: blaze-data reads a vector into the
+/// cursor's allocator (`Vec<T, A>`), and a report's lists are on the heap.
+struct HeapVec<T>(blaze_own::cap::Vec<T>);
+
+impl<A: Allocator + Clone, T: FromValue<A>> FromValue<A> for HeapVec<T> {
+    fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
+        let read: blaze_own::Vec<T, A> = c.get()?;
+        Ok(HeapVec(read.into_iter().collect()))
+    }
+}
+
 /// `fields` as a map, in their order, in `alloc`.
 pub(crate) fn map_of<A: Allocator + Clone, const N: usize>(fields: [(&str, Value<A>); N], alloc: A) -> Value<A> {
     map_fields(fields.map(|(key, value)| (key, Some(value))), alloc)
@@ -70,7 +81,7 @@ impl<A: Allocator + Clone> ToValue<A> for Text {
 
 impl<A: Allocator + Clone> FromValue<A> for Text {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Text, ShapeError<A>> {
-        Ok(Text(c.get()?))
+        Ok(Text(c.get::<HeapVec<_>>()?.0))
     }
 }
 
@@ -189,7 +200,7 @@ impl<A: Allocator + Clone> ToValue<A> for WitnessChain {
 
 impl<A: Allocator + Clone> FromValue<A> for WitnessChain {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
-        c.fields(|f| Ok(Self { steps: f.take("steps")?, summary: f.take_opt("summary")? }))
+        c.fields(|f| Ok(Self { steps: f.take::<HeapVec<_>>("steps")?.0, summary: f.take_opt("summary")? }))
     }
 }
 
@@ -245,8 +256,8 @@ impl<A: Allocator + Clone> FromValue<A> for Fix {
         c.fields(|f| {
             let fix = Fix {
                 note: f.take_opt("note")?,
-                lines: f.take("lines")?,
-                patches: f.take_opt("patches")?.unwrap_or_default(),
+                lines: f.take::<HeapVec<_>>("lines")?.0,
+                patches: f.take_opt::<HeapVec<_>>("patches")?.map(|v| v.0).unwrap_or_default(),
             };
             PatchEdit::validate_group(fix.patches()).map_err(|error| c.invalid("Fix", &error))?;
             Ok(fix)
@@ -272,7 +283,7 @@ impl<A: Allocator + Clone> ToValue<A> for Blocks {
 impl<A: Allocator + Clone> FromValue<A> for Blocks {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Blocks, ShapeError<A>> {
         c.fields(|f| {
-            Ok(Blocks { all: f.take("all")?, what: f.take("what")?, count: f.take("count")?, notable: f.take("notable")? })
+            Ok(Blocks { all: f.take::<HeapVec<_>>("all")?.0, what: f.take("what")?, count: f.take("count")?, notable: f.take::<HeapVec<_>>("notable")?.0 })
         })
     }
 }
@@ -338,8 +349,8 @@ fn read_report<A: Allocator + Clone>(c: &Cursor<'_, '_, A>, remaining: usize) ->
             at: f.take_opt("at")?,
             log: f.take_opt("log")?,
             rule: f.take_opt("rule")?,
-            facts: f.take("facts")?,
-            fixes: f.take("fixes")?,
+            facts: f.take::<HeapVec<_>>("facts")?.0,
+            fixes: f.take::<HeapVec<_>>("fixes")?.0,
             blocks: f.take_opt("blocks")?,
             causes: {
                 // Grow only for validated children, not the untrusted list length.
