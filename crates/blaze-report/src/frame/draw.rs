@@ -234,7 +234,7 @@ pub(super) fn frames(
         classes.free();
     }
     shown_fixes.free(alloc);
-    lines.starts.free();
+    drop(lines.starts);
 }
 
 fn group(
@@ -291,7 +291,7 @@ fn group(
     for &(_, from, to) in fixes.iter() {
         let first = through.map_or(from, |last: u32| from.max(last.saturating_add(1)));
         if first <= to {
-            shown.extend_from_iter(first..=to);
+            shown.extend(first..=to);
             through = Some(to);
         }
     }
@@ -316,12 +316,12 @@ fn group(
         }
         filled.push(line);
     }
-    shown.free();
+    drop(shown);
     let shown = filled;
     let Some(&bottom) = shown.last() else {
-        marks.free();
-        fixes.free();
-        shown.free();
+        drop(marks);
+        drop(fixes);
+        drop(shown);
         return;
     };
 
@@ -474,17 +474,17 @@ fn group(
         }
     }
     footer(pen, &frame, input, group, single_fix, alloc);
-    hung.free();
+    drop(hung);
     covering.free(alloc);
-    edges.free();
-    visible.free();
+    drop(edges);
+    drop(visible);
     strength.free(alloc);
     active.free(alloc);
-    events.free();
-    cells.free();
-    shown.free();
-    fixes.free();
-    marks.free();
+    drop(events);
+    drop(cells);
+    drop(shown);
+    drop(fixes);
+    drop(marks);
 }
 
 /// The cells of `line`, its width returned.
@@ -817,10 +817,10 @@ fn label_rows(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, labels: &[Label<'_>]) {
             }
             pen.end();
         }
-        rows.free();
-        words_of.free();
+        drop(rows);
+        drop(words_of);
     }
-    cells.free();
+    drop(cells);
 }
 
 /// `error  the message`, wrapped at words under the message's first column, never leaving one
@@ -851,9 +851,9 @@ fn headline(pen: &mut Pen<'_, '_>, finding: &Finding<'_>) {
         wrapped_row(pen, &cells, &words_of, range, &style);
     }
     pen.end();
-    rows.free();
-    words_of.free();
-    cells.free();
+    drop(rows);
+    drop(words_of);
+    drop(cells);
 }
 
 /// `╭─ src/main.rs:2:18`: the path in the normal ink (a link where the terminal has them),
@@ -1264,6 +1264,6 @@ fn draw_callout(out: &mut dyn Output<'_>, fix: &FixBox<'_>, caps: Caps, alloc: A
     if boxed {
         rule(&mut pen, box_ch.bl, box_ch.br, false);
     }
-    rows.free();
-    body.free();
+    drop(rows);
+    drop(body);
 }

@@ -88,7 +88,7 @@ impl<'a> SimOs<'a> {
                     let content = LinearGuard::new(content, move |v| v.drop_with(alloc));
                     self.files.try_reserve(1).map_err(|_| Fault::OutOfMemory)?;
                     let name = blaze_own::cap::try_to_vec(path).map_err(|_| Fault::OutOfMemory)?;
-                    self.files.insert_shift(at, (name, LinearGuard::dismiss(content)));
+                    self.files.insert(at, (name, LinearGuard::dismiss(content)));
                 }
             }
         }

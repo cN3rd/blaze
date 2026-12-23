@@ -103,7 +103,7 @@ impl DropWith<Alloc<'_>> for Advisory {
         self.keywords.drop_with(alloc);
         self.aliases.drop_with(alloc);
         self.related.drop_with(alloc);
-        self.functions.drop_with_fn(|(_, ranges)| ranges.drop_with(alloc));
+        self.functions.into_iter().rev().for_each(|(_, ranges)| ranges.drop_with(alloc));
         self.arch.drop_with(alloc);
         self.os.drop_with(alloc);
         self.patched.drop_with(alloc);
@@ -604,8 +604,8 @@ impl Database {
         advisories.sort_by(|a, b| package_order(&a.package, &b.package).then_with(|| a.id.cmp(&b.id)));
         let mut ids = crate::scratch(alloc);
         ids.try_reserve_exact(count).map_err(blaze_own::AllocFailure::from).map_err(AdvisoryRefused::Allocation)?;
-        ids.extend_from_iter(advisories.iter().map(|it| (it.id.as_str(), it.package.as_str())));
-        ids.extend_from_iter(withdrawn_entries.iter().map(|(id, package)| (id.as_str(), package.as_str())));
+        ids.extend(advisories.iter().map(|it| (it.id.as_str(), it.package.as_str())));
+        ids.extend(withdrawn_entries.iter().map(|(id, package)| (id.as_str(), package.as_str())));
         ids.sort_unstable();
         if let Some((a, b)) = ids.iter().zip(ids.iter().skip(1)).find(|(a, b)| a.0 == b.0) {
             return Err(AdvisoryRefused::Bad {

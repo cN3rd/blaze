@@ -694,7 +694,7 @@ impl<'u> Bindings<'u> {
                 }
             });
         }
-        groups.free();
+        drop(groups);
     }
 
     fn parameters(
@@ -844,7 +844,7 @@ impl<'u> Bindings<'u> {
             Err(blaze_own::ParseIn::Invalid(_)) => {}
             Err(blaze_own::ParseIn::Refused(why)) => self.refused = Some(LintError::Refused(why)),
         }
-        joined.free();
+        drop(joined);
     }
 
     // Consume paired backslashes together so a literal backslash immediately
@@ -923,21 +923,21 @@ impl<'u> Bindings<'u> {
                 }
             }
         }
-        self.checks.free();
-        self.pending.free();
-        self.stack.free();
+        drop(self.checks);
+        drop(self.pending);
+        drop(self.stack);
         self.names.free(alloc);
-        self.locals.free();
+        drop(self.locals);
         if let Some(shadows) = self.alloc_failure_shadows {
-            shadows.free();
+            drop(shadows);
         }
         self.macro_shadows.free(alloc);
-        self.macro_shadow_exits.free();
+        drop(self.macro_shadow_exits);
         self.skipped_names.free(alloc);
         self.format_labels.free(alloc);
-        self.branches.free();
+        drop(self.branches);
         self.writes.free(alloc);
-        self.items.free();
+        drop(self.items);
         self.controls.free(alloc);
         if let Some(local) = self.token_macros {
             local.free();
@@ -1119,8 +1119,8 @@ fn shadows_alloc_failure<'u>(
         }
     }
     closures.free();
-    blocks.free();
-    modules.free();
+    drop(blocks);
+    drop(modules);
     for &(at, target) in qualified.iter() {
         if module_constants.contains(&target) {
             record_growth(refused, shadows.try_push(AllocFailureShadow {
@@ -1128,7 +1128,7 @@ fn shadows_alloc_failure<'u>(
             }));
         }
     }
-    qualified.free();
+    drop(qualified);
     module_constants.free(alloc);
     index_shadows(&mut shadows);
     // Resolve each hop where the alias was declared, independent of item order.
@@ -1152,7 +1152,7 @@ fn shadows_alloc_failure<'u>(
             alias = next;
         }
     }
-    owners.free();
+    drop(owners);
     if shadows.len() != indexed {
         index_shadows(&mut shadows);
     }
@@ -1261,7 +1261,7 @@ pub(crate) fn captures_without_space(literal: &str) -> Result<bool, LintError> {
         let mut findings = Vec::new();
         let result = bindings.finish(&mut findings, alloc);
         let captured = findings.is_empty();
-        findings.free();
+        drop(findings);
         result.map(|()| captured)
     }
 }
@@ -1353,7 +1353,7 @@ use super::super::tests::{FILE, found, none};
             bindings.bind("e", 0, super::End::Token(1), None, alloc);
             let mut findings = blaze_own::cap::Vec::new();
             let result = bindings.finish(&mut findings, alloc);
-            findings.free();
+            drop(findings);
             assert!(matches!(result, Err(crate::LintError::Refused(blaze_own::AllocFailure::Refused { .. }))));
         }
     }

@@ -200,8 +200,8 @@ pub struct OsrPlan<'a> {
 impl Drop for OsrPlan<'_> {
     fn drop(&mut self) {
         { 
-            self.headers.clear_and_free();
-            self.live.clear_and_free();
+            self.headers.clear(); self.headers.shrink_to_fit();
+            self.live.clear(); self.live.shrink_to_fit();
         }
     }
 }
@@ -550,7 +550,7 @@ impl<'a> Buckets<'a> {
             *cursor = cursor.checked_sub(1).ok_or(LoopEntryError::TooLarge)?;
             write(&mut self.data, *cursor, block)?;
         }
-        {  self.pairs.0.clear_and_free() }
+        {  self.pairs.0.clear(); self.pairs.0.shrink_to_fit() }
         Ok(())
     }
 

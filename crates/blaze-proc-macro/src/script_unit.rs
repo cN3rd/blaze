@@ -1904,7 +1904,7 @@ use crate::TestValue as _;
         let sys = Outputs::read(printed, "/target/debug/build/sys-0123456789abcdef/out", OutputLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
         let deps = {
             let mut deps = crate::guarded::Scratch::new(alloc);
-            deps.extend_from_iter(dep_metadata("aws-lc", &sys));
+            deps.extend(dep_metadata("aws-lc", &sys));
             deps
         };
         let given = |deps| Given {
@@ -1924,7 +1924,7 @@ use crate::TestValue as _;
         let other = Outputs::read(b"cargo:include=/workspace/other\n", "/target/debug/build/sys-0123456789abcdef/out", OutputLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
         let changed = {
             let mut changed = crate::guarded::Scratch::new(alloc);
-            changed.extend_from_iter(dep_metadata("aws-lc", &other));
+            changed.extend(dep_metadata("aws-lc", &other));
             changed
         };
         assert_ne!(blaze_build_script::env(&given(changed.as_slice()), alloc), env);

@@ -3195,7 +3195,7 @@ pub(super) fn seed_export_walk_roots(
     let mut walk = Walk::new_in(heap.alloc());
     let mut root_order = { let alloc = heap.alloc();
         let mut order = crate::guarded::Scratch::with_capacity(roots.len(), alloc);
-        order.extend_from_iter(0..roots.len());
+        order.extend(0..roots.len());
         order
     };
     root_order.sort_unstable_by(|&a, &b| {

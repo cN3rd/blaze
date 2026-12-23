@@ -59,7 +59,7 @@ impl IoRefs {
     }
 
     pub(crate) fn free(self) {
-        self.bare.free();
+        drop(self.bare);
     }
 }
 
@@ -157,7 +157,7 @@ impl<'u> Imports<'u> {
     }
 
     pub(crate) fn free(self, alloc: Alloc<'_>) {
-        self.completed.free();
+        drop(self.completed);
         self.references.free(alloc);
         if let Some(aliases) = self.aliases {
             aliases.free(alloc);
@@ -468,7 +468,7 @@ impl<'u> Mutations<'u> {
                 K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
             }
         }
-        stack.free();
+        drop(stack);
         facts
     }
 

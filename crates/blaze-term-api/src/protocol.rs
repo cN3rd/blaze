@@ -190,7 +190,7 @@ pub(crate) fn apply_osc_7770<'a>(
             Ok(reply) => Some(reply),
             Err(error) => {
                 // The operation already ran. Preserve its mutation flag even if framing failed.
-                response_json.free();
+                drop(response_json);
                 return OscOutcome {
                     mutated,
                     reply_osc: None,
@@ -445,21 +445,21 @@ fn snapshot_json<'a>(
 pub(crate) fn snapshot_envelope(revision: u64, alloc: Alloc<'_>) -> usize {
     let empty = snapshot_json(revision, Value::List(JsonList::new_in(alloc)), Value::List(JsonList::new_in(alloc)), alloc);
     let len = empty.len();
-    empty.free();
+    drop(empty);
     len
 }
 
 pub(crate) fn symbol_bytes(record: &SymbolRecord, alloc: Alloc<'_>) -> usize {
     let json = encode_json(&symbol_to_value(record, alloc), alloc);
     let len = json.len();
-    json.free();
+    drop(json);
     len
 }
 
 pub(crate) fn entity_bytes(record: &EntityMeta, alloc: Alloc<'_>) -> usize {
     let json = encode_json(&entity_to_value(record, alloc), alloc);
     let len = json.len();
-    json.free();
+    drop(json);
     len
 }
 
@@ -611,7 +611,7 @@ pub(crate) fn decode_snapshot<'a>(
 
 fn sorted_symbols_list<'a>(symbols: &[SymbolRecord], alloc: Alloc<'a>) -> Value<Alloc<'a>> {
     let mut sorted = LinearGuard::new(Vec::with_capacity(symbols.len()), |v| v.drop_with(alloc));
-    sorted.extend_from_iter(symbols.iter());
+    sorted.extend(symbols.iter());
     sorted.sort_unstable_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
 
     let mut list = JsonList::with_capacity_in(sorted.len(), alloc);

@@ -82,11 +82,11 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, at: usize) -> 
             loops: Vec::new(), blocks: Vec::new(), headers: Map::new(), labels: Map::new(), breaks: Vec::new(),
         };
         let result = scan.check(v, sink, body, end, alloc);
-        scan.breaks.free();
+        drop(scan.breaks);
         scan.labels.free(alloc);
         scan.headers.free(alloc);
-        scan.blocks.free();
-        scan.loops.free();
+        drop(scan.blocks);
+        drop(scan.loops);
         result
     }
 }

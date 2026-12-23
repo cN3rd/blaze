@@ -111,7 +111,7 @@ fn world(tape: &Tape, cycle: bool) -> World {
 fn reaches_cycle(w: &World, alloc: Alloc<'_>) -> bool {
     let mut seen = [false; MOST_FACTS];
     let mut work = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
-    work.extend_from_iter(w.early.iter().flatten().chain(w.late.iter().flatten()).copied());
+    work.extend(w.early.iter().flatten().chain(w.late.iter().flatten()).copied());
     while let Some(f) = work.pop() {
         if seen[f] {
             continue;
@@ -242,7 +242,7 @@ fn run_case(tape: &Tape, p: P, alloc: Alloc<'static>) -> Result<(), Broke> {
     let mut finished = false;
     for _ in 0..4000 {
         runnable.clear();
-        runnable.extend_from_iter((0..bodies).filter(|&b| !bs[b].done && !bs[b].parked));
+        runnable.extend((0..bodies).filter(|&b| !bs[b].done && !bs[b].parked));
         if runnable.is_empty() {
             if bs.iter().any(|b| b.parked) {
                 return Err(Broke::oracle("a body stays parked with nothing running: a hang"));
@@ -302,7 +302,7 @@ fn run_case(tape: &Tape, p: P, alloc: Alloc<'static>) -> Result<(), Broke> {
             Err(AskError::Cycle { needs }) => {
                 cycles.reserve(1);
                 let mut got = LinearGuard::new(Vec::with_capacity(needs.len()), |v| v.drop_with(alloc));
-                got.extend_from_iter(needs.iter().map(fact_of));
+                got.extend(needs.iter().map(fact_of));
                 got.sort_unstable();
                 cycles.push(LinearGuard::dismiss(got));
                 failures += 1;

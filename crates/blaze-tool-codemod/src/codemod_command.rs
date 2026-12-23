@@ -69,7 +69,7 @@ pub(crate) fn command(
     let frame_alloc = erased.handle();
     let argv = { let alloc = frame_alloc;
         let mut argv = Scratch::with_capacity(args.len().saturating_sub(1), alloc);
-        argv.extend_from_iter(args.each().skip(1));
+        argv.extend(args.each().skip(1));
         argv
     };
 

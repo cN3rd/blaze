@@ -302,7 +302,7 @@ impl fmt::Debug for Needs<'_> {
 
 impl Drop for Needs<'_> {
     fn drop(&mut self) {
-        {  self.cells.clear_and_free() };
+        {  self.cells.clear(); self.cells.shrink_to_fit() };
     }
 }
 
@@ -378,7 +378,7 @@ pub struct Out<'a> {
 
 impl Drop for Out<'_> {
     fn drop(&mut self) {
-        {  self.made.clear_and_free() };
+        {  self.made.clear(); self.made.shrink_to_fit() };
     }
 }
 

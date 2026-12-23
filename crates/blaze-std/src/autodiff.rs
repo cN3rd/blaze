@@ -216,9 +216,9 @@ impl PureIr {
     pub fn clone_in(&self) -> Self {
         Self {
             version: self.version,
-            params: self.params.clone_in(),
-            nodes: self.nodes.clone_in(),
-            returns: self.returns.clone_in(),
+            params: self.params.clone(),
+            nodes: self.nodes.clone(),
+            returns: self.returns.clone(),
         }
     }
 }
@@ -2378,7 +2378,7 @@ use blaze_own::cap::Vec;
         assert_eq!(decoded.as_ir(), &*f);
 
         let mut bad = LinearGuard::new(
-            { wire.clone_in() },
+            { wire.clone() },
             |w: Vec<u8>| w.drop_with(alloc),
         );
         bad[0] = b'!';

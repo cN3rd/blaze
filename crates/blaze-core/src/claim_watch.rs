@@ -298,7 +298,7 @@ impl<A: Allocator> ClaimWatch<A> {
             next = (next + 1) & mask;
         }
         *self.index.get_mut(hole).ok_or(missing)? = NO_ENTRY;
-        self.live.remove_swap(position);
+        self.live.swap_remove(position);
         if let Some(moved) = self.live.get(position) {
             // The last claim moved into `position`: point its bucket there.
             let old = self.live();

@@ -98,7 +98,7 @@ impl<'a> IgnoreStack<'a> {
                         return;
                     }
                     self.remaining_bytes -= base_dir.len();
-                    self.folders.0.insert_shift(
+                    self.folders.0.insert(
                         at,
                         IgnoreFile {
                             base_dir: guard(String::from(base_dir), alloc),

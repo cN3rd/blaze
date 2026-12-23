@@ -299,11 +299,11 @@ impl BucketIndex {
             Some(t) => {
                 let lib = keys.library_in(names, t).ok_or(ImplQuestionError::NoLibraryKey { of: "the trait an impl question is about", key: t })?;
                 trait_krate = names.crate_of(lib);
-                wanted.extend_from_iter(all_heads.map(|(head, of)| (BucketKey::of_trait(lib, head), Under::Trait(of), head == Head::Any)));
+                wanted.extend(all_heads.map(|(head, of)| (BucketKey::of_trait(lib, head), Under::Trait(of), head == Head::Any)));
                 wanted.push((BucketKey::negatives(lib), Under::Negative, false));
             }
             None => {
-                wanted.extend_from_iter(all_heads.map(|(head, of)| (BucketKey::inherent(head), Under::Inherent(of), head == Head::Any)));
+                wanted.extend(all_heads.map(|(head, of)| (BucketKey::inherent(head), Under::Inherent(of), head == Head::Any)));
             },
         }
         let mut filed = 0usize;

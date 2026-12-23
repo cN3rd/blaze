@@ -36,7 +36,7 @@ pub fn format_expr<A: Allocator + Copy>(
                 FmtTask::Str(s) => out.push_str(s),
                 FmtTask::Node(id, parent_prec) => {
                     let op = g.node(id)?;
-                    let visited = seen.get_mut_at(u32_to_usize(id.0))
+                    let visited = seen.get_mut(u32_to_usize(id.0))
                         .ok_or(AlgebraError::InvalidExpr { expr: id, node_count: n })?;
                     if *visited {
                         let mut cost = 1;

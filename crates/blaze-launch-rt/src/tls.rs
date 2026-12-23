@@ -46,7 +46,7 @@ struct Table {
 
 impl Drop for Table {
     fn drop(&mut self) {
-        {  self.copies.clear_and_free(); }
+        {  self.copies.clear(); self.copies.shrink_to_fit(); }
     }
 }
 

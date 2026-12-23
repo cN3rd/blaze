@@ -232,9 +232,9 @@ pub struct Relay<'a, J, E, M = SVec<'a, u8>> {
 impl<J, E, M> Drop for Relay<'_, J, E, M> {
     fn drop(&mut self) {
         { 
-            self.askers.clear_and_free();
-            self.building.clear_and_free();
-            self.actions.clear_and_free();
+            self.askers.clear(); self.askers.shrink_to_fit();
+            self.building.clear(); self.building.shrink_to_fit();
+            self.actions.clear(); self.actions.shrink_to_fit();
         }
     }
 }

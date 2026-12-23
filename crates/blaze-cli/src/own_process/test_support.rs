@@ -205,7 +205,7 @@ pub(super) fn finish_tier_up<'t>(
     if queue.is_empty() {
         return None;
     }
-    let (worker, dispatch) = queue.remove_swap(0);
+    let (worker, dispatch) = queue.swap_remove(0);
     let (slot, symbol, base_key, lir) = match dispatch {
         TierUpDispatch::FromCachedLir { slot, symbol, base_key, blzlir_bytes } => (slot, symbol, base_key, Some(blzlir_bytes)),
         TierUpDispatch::LowerAndOptimize { slot, job } => (slot, job.symbol, job.base_key, lower(job.symbol)),
@@ -274,7 +274,7 @@ impl<'r, 'a, 'm, 't, StoreD: Driver> TieredPool<'r, 'a, 'm, 't, SimFront, StoreD
                 self.in_flight_compiles[i].2 -= 1;
             }
             if self.in_flight_compiles[i].2 == 0 {
-                let (worker, job, _) = self.in_flight_compiles.remove_swap(i);
+                let (worker, job, _) = self.in_flight_compiles.swap_remove(i);
                 let item = job.order.tabled.0;
                 let entry = make_entry(item, self.shared);
                 let (hot, make_ns) = match self.work {

@@ -35,7 +35,7 @@ impl Unquoted<'_> {
     pub fn free(self) {
         match self {
             Unquoted::Borrowed(_) => {}
-            Unquoted::Owned(text) => text.free(),
+            Unquoted::Owned(text) => drop(text),
         }
     }
 
@@ -167,7 +167,7 @@ pub fn parse_quoted<'a>(text: &'a str) -> Result<(Unquoted<'a>, &'a str), ParseI
     match unescape_into(&text[..close], first, &mut out) {
         Ok(()) => Ok((Unquoted::Owned(out), rest)),
         Err(err) => {
-            out.free();
+            drop(out);
             Err(err)
         }
     }

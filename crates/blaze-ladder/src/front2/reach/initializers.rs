@@ -82,7 +82,7 @@ impl Initializers {
                 | tc::Def::TyParam(_) | tc::Def::Prim(_) | tc::Def::SelfTy | tc::Def::Alias(_) => continue,
             };
             if let Err(at) = self.seen.binary_search(&k) {
-                self.seen.insert_shift(at, k);
+                self.seen.insert(at, k);
                 todo.push((from, k));
             }
         }

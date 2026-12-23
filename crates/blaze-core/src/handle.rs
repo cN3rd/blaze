@@ -856,7 +856,7 @@ use core::num::NonZeroU32;
                             // Close one live handle properly by its owner.
                             if !live.is_empty() {
                                 let idx = tape.index(live.len(), "close_idx");
-                                let (owner, hdl, val) = live.remove_swap(idx);
+                                let (owner, hdl, val) = live.swap_remove(idx);
                                 match table.remove(hdl, owner) {
                                     Ok(got) if got == val => { dead.push(hdl) },
                                     Ok(got) => {

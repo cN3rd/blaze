@@ -634,7 +634,7 @@ use super::{
             unaligned.extend_from_slice(owned.as_bytes());
             let view = must_ok(RePgmView::from_bytes(&unaligned[1..]), "borrow unaligned image");
             let mut values = Vec::with_capacity(keys.len());
-            values.extend_from_iter(0..keys.len());
+            values.extend(0..keys.len());
             for &key in keys {
                 for probe in [key.saturating_sub(1), key, key.saturating_add(1)] {
                     check(view, keys, &values, probe, epsilon);
@@ -655,7 +655,7 @@ use super::{
         for n in [0u64, 1, 2, 3, 16, 64] {
             { 
                 let mut keys = Vec::new();
-                keys.extend_from_iter((0..n).map(|i| u64::MAX - (n - 1 - i) * 3));
+                keys.extend((0..n).map(|i| u64::MAX - (n - 1 - i) * 3));
                 for epsilon in [0, 1, 8, u16::MAX] {
                     check_keys(&keys, epsilon);
                 }
@@ -773,9 +773,9 @@ use super::{
         { 
             let count = blaze_int::Cast::<usize, u64>::widen(N);
             let mut uniform = Vec::with_capacity(N);
-            uniform.extend_from_iter((0..count).map(|i| 11 + i * 4096));
+            uniform.extend((0..count).map(|i| 11 + i * 4096));
             let mut skewed = Vec::with_capacity(N);
-            skewed.extend_from_iter((0..count).map(|i| {
+            skewed.extend((0..count).map(|i| {
                 must_ok(u64::try_from(u128::from(i).pow(4) / 8), "skewed key") + i + 13
             }));
             let mut clustered = Vec::with_capacity(N);

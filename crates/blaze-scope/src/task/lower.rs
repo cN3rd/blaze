@@ -4481,7 +4481,7 @@ pub fn crate_root<'t, 'a>(
         }
         externs.sort_unstable_by_key(|&(name, order, _)| (name, order));
         externs.dedup_by_key(|it| it.0);
-        cr.extern_prelude.extend_from_iter(externs.iter().map(|&(name, _, target)| (name, target)));
+        cr.extern_prelude.extend(externs.iter().map(|&(name, _, target)| (name, target)));
         cr.deps.extend_from_slice(&plan.deps);
         // The `#[macro_use]` prelude: the injected crate's, then the root's `#[macro_use] extern
         // crate` items in order.

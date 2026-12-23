@@ -134,9 +134,9 @@ impl AbRequest {
 
     #[blaze::consumes]
     pub fn free(self) {
-        self.rev_a.free();
-        self.rev_b.free();
-        self.cmd.free();
+        drop(self.rev_a);
+        drop(self.rev_b);
+        drop(self.cmd);
     }
 }
 
@@ -222,7 +222,7 @@ const _: () = assert!(core::mem::size_of::<ParsedSpan>() == 48);
 impl ParsedSpan {
     #[blaze::consumes]
     fn free(self) {
-        self.phase.free();
+        drop(self.phase);
     }
 }
 
@@ -580,7 +580,7 @@ fn parse_all_spans(
                             let leak = lto_cold_fast_leak && key == "emit";
                             let cpu = lookup_cpu_or_default(&phase_cpu, key, ms, 0.0);
                             push_span(&mut spans, name.as_str(), SpanGroup::Lto, ms, cpu, leak);
-                            name.free();
+                            drop(name);
                         }
                     }
                 }
@@ -594,7 +594,7 @@ fn parse_all_spans(
                             let mut name = CompactString::from("link.");
                             name.push_str(key);
                             push_span(&mut spans, name.as_str(), SpanGroup::Link, ms, ms, false);
-                            name.free();
+                            drop(name);
                         }
                     }
                 }
@@ -651,7 +651,7 @@ fn parse_all_spans(
                 let mut name = CompactString::from("start.");
                 name.push_str(k.trim());
                 push_span(&mut spans, name.as_str(), SpanGroup::Start, ms, ms, false);
-                name.free();
+                drop(name);
             }
         }
     }
@@ -677,7 +677,7 @@ fn parse_all_spans(
             unique.push(span);
         }
     }
-    spans.free();
+    drop(spans);
     sort_linear_by(unique.as_mut_slice(), |a, b| a.order.cmp(&b.order));
     unique
 }
@@ -1089,10 +1089,10 @@ fn kpi_ledger_preserves_tab_errors_and_bounds_expanded_keys() {
             if text.starts_with('\n') {
                 assert!(error.as_str().contains("(2:"));
             }
-            error.free();
+            drop(error);
             ledger.free(alloc);
         }
-        repeated.free();
+        drop(repeated);
     }
     counting.assert_empty();
 }
@@ -1152,7 +1152,7 @@ pub fn detect_changepoints_table(
     let mut values = CompactVec::with_capacity(n.min(crate::MAX_PREALLOC));
     for r in tb.rows.iter() {
         let Some(value) = cell_as_f64(r.as_slice().get(val_idx)) else {
-            values.free();
+            drop(values);
             return Err(CompactString::from("`.changepoints` requires finite numeric values exactly representable as f64"));
         };
         values.push(value);
@@ -1194,7 +1194,7 @@ pub fn detect_changepoints_table(
                 growth.push(joint * (1.0 - BOCPD_HAZARD));
             }
         }
-        log_preds.free();
+        drop(log_preds);
         if let Some(first) = growth.as_mut_slice().first_mut() {
             *first = cp_mass;
         }
@@ -1237,13 +1237,13 @@ pub fn detect_changepoints_table(
         for p in params.iter().take(keep_p) {
             next_params.push(p.update(z));
         }
-        run_probs.free();
-        params.free();
+        drop(run_probs);
+        drop(params);
         run_probs = growth;
         params = next_params;
     }
-    run_probs.free();
-    params.free();
+    drop(run_probs);
+    drop(params);
 
     // Build output table with Pearl back-door confounder stratification per row.
     let cols = [
@@ -1304,11 +1304,11 @@ pub fn detect_changepoints_table(
                 (strata.get_mut(key), suffixes.pop())
             else {
                 TableValue::new(columns, rows).free(alloc);
-                suffixes.free();
+                drop(suffixes);
                 strata.free(alloc);
-                p_cps.free();
-                map_lengths.free();
-                values.free();
+                drop(p_cps);
+                drop(map_lengths);
+                drop(values);
                 return Err(CompactString::from("`.changepoints`: missing counted stratum"));
             };
             if group.shared() {
@@ -1346,11 +1346,11 @@ pub fn detect_changepoints_table(
         rows.push(row);
     }
 
-    suffixes.free();
+    drop(suffixes);
     strata.free(alloc);
-    p_cps.free();
-    map_lengths.free();
-    values.free();
+    drop(p_cps);
+    drop(map_lengths);
+    drop(values);
 
     let mut out = TableValue::new(columns, rows);
     out.copy_plan_from(tb);
@@ -1453,7 +1453,7 @@ fn changepoints_weight_only_shared_strata() {
         let result = match detect_changepoints_table(&input, None, alloc) {
             Ok(t) => LinearGuard::new(t, |t| t.drop_with(alloc)),
             Err(msg) => {
-                msg.free();
+                drop(msg);
                 panic!("expected changepoint table");
             }
         };
@@ -1578,9 +1578,9 @@ pub fn analyze_ab_table(
         "Inconclusive"
     };
 
-    a_vals.free();
-    b_vals.free();
-    diffs.free();
+    drop(a_vals);
+    drop(b_vals);
+    drop(diffs);
 
     let mut rows = CompactVec::with_capacity(1);
     let mut row = CompactVec::with_capacity(cols.len());

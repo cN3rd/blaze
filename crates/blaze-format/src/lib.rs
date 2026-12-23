@@ -107,7 +107,7 @@ pub struct Spans<A: Allocator> {
 impl<A: Allocator> Drop for Spans<A> {
     fn drop(&mut self) {
         // Keep the vector paired with the allocator that grew it through teardown.
-        {  self.spans.clear_and_free() }
+        {  self.spans.clear(); self.spans.shrink_to_fit() }
     }
 }
 

@@ -93,12 +93,12 @@ impl<'a> EncodedMFunc<'a> {
 impl Drop for EncodedMFunc<'_> {
     fn drop(&mut self) {
         { 
-            self.words.clear_and_free();
-            self.block_word_off.clear_and_free();
-            self.reloc_byte_offs.clear_and_free();
-            self.trap_byte_offs.clear_and_free();
-            self.unwind_byte_offs.clear_and_free();
-            self.table_adr_word_idxs.clear_and_free();
+            self.words.clear(); self.words.shrink_to_fit();
+            self.block_word_off.clear(); self.block_word_off.shrink_to_fit();
+            self.reloc_byte_offs.clear(); self.reloc_byte_offs.shrink_to_fit();
+            self.trap_byte_offs.clear(); self.trap_byte_offs.shrink_to_fit();
+            self.unwind_byte_offs.clear(); self.unwind_byte_offs.shrink_to_fit();
+            self.table_adr_word_idxs.clear(); self.table_adr_word_idxs.shrink_to_fit();
         }
     }
 }

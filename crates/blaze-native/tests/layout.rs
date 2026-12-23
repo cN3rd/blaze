@@ -22,7 +22,7 @@ fn a() -> Alloc<'static> {
 fn rows<T, const N: usize>(array: [T; N]) -> Vec<T> {
     { let alloc = a();
         let mut out = Vec::with_capacity(N);
-        out.extend_from_iter(array);
+        out.extend(array);
         out
     }
 }

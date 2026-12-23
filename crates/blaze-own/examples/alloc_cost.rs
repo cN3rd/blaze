@@ -303,12 +303,12 @@ fn fast_paths() {
             best(|| per_value(|| {
                 let copy = <[_]>::to_vec(black_box(&words));
                 black_box(copy.as_slice());
-                copy.free();
+                drop(copy);
             })),
             best(|| per_value(|| {
                 let copy = <[_]>::to_vec(black_box(&plain_words));
                 black_box(copy.as_slice());
-                copy.free();
+                drop(copy);
             })),
         );
         let text = core::str::from_utf8(&bytes).expect("the byte workload is ASCII");
@@ -317,7 +317,7 @@ fn fast_paths() {
             best(|| per_value(|| {
                 let copy = cap::String::from(black_box(text));
                 black_box(copy.as_str());
-                copy.free();
+                drop(copy);
             })),
             best(|| per_value(|| {
                 let mut copy = cap::String::with_capacity(VALUES);
@@ -325,7 +325,7 @@ fn fast_paths() {
                     copy.push(ch);
                 }
                 black_box(copy.as_str());
-                copy.free();
+                drop(copy);
             })),
         );
         let mut fast_rows: cap::Soa<(u8, u32)> = cap::Soa::new();

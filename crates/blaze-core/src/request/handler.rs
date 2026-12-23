@@ -283,7 +283,7 @@ impl<'io, 'd, D: Driver> DriverHandler<'io, 'd, D> {
 
     fn take_buffered(&mut self, target: Tag) -> Option<Done> {
         let idx = self.buffers.inbox.as_slice().iter().position(|c| c.tag == target)?;
-        Some(self.buffers.inbox.remove_shift(idx).done)
+        Some(self.buffers.inbox.remove(idx).done)
     }
 
     fn wait_for_tag(&mut self, target: Tag) -> Result<Done, DriverHandlerError> {

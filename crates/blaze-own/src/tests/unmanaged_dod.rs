@@ -125,14 +125,14 @@ fn cap_soa_reuses_slab_after_draining_linear_rows() {
         assert_eq!(table.column::<1>()[4].as_str(), "row-4");
         let cap_before = table.capacity();
         while let Some((_, s)) = table.pop() {
-            s.free();
+            drop(s);
         }
         assert_eq!(table.capacity(), cap_before);
         table.push((10, cap::String::from("reused")), alloc);
         let (id, text) = table.pop().expect("one reused row");
         assert_eq!(id, 10);
         assert_eq!(text.as_str(), "reused");
-        text.free();
+        drop(text);
         table.free(alloc);
     }
     counting.assert_empty();
@@ -534,13 +534,13 @@ fn cap_vec_remove_shift_and_unwind_teardown() {
     let handle = erased.handle();
     {
         let mut v = <[_]>::to_vec(&[10u32, 20, 30, 40, 50]);
-        assert_eq!(v.remove_shift(1), 20);
+        assert_eq!(v.remove(1), 20);
         assert_eq!(v.as_slice(), &[10, 30, 40, 50]);
-        assert_eq!(v.remove_shift(0), 10);
+        assert_eq!(v.remove(0), 10);
         assert_eq!(v.as_slice(), &[30, 40, 50]);
-        assert_eq!(v.remove_shift(2), 50);
+        assert_eq!(v.remove(2), 50);
         assert_eq!(v.as_slice(), &[30, 40]);
-        v.free();
+        drop(v);
 
         let mut nested = cap::Vec::new();
         for name in ["one", "two", "three", "four"] {
@@ -548,7 +548,7 @@ fn cap_vec_remove_shift_and_unwind_teardown() {
         }
         let mut seen = 0usize;
         let panicked = catch_unwind(AssertUnwindSafe(|| {
-            nested.drop_with_fn(|item| {
+            nested.into_iter().rev().for_each(|item| {
                 seen += 1;
                 item.drop_with(handle);
                 if seen == 2 {

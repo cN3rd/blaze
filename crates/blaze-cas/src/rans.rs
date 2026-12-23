@@ -227,7 +227,7 @@ use super::{Error, TOTAL, decode, encode, frequencies};
                 for seed in 1..=16u32 {
                     let mut state = seed;
                     let mut input = Vec::with_capacity(len);
-                    input.extend_from_iter((0..len).map(|_| {
+                    input.extend((0..len).map(|_| {
                         state ^= state << 13;
                         state ^= state >> 17;
                         state ^= state << 5;
@@ -241,7 +241,7 @@ use super::{Error, TOTAL, decode, encode, frequencies};
                 }
             }
             let mut alphabet = Vec::with_capacity(256);
-            alphabet.extend_from_iter(0..=u8::MAX);
+            alphabet.extend(0..=u8::MAX);
             round_trip(&alphabet);
         }
     }
@@ -253,7 +253,7 @@ use super::{Error, TOTAL, decode, encode, frequencies};
             let alphabet = 1 + tape.below(256, "rANS alphabet size");
             { 
                 let mut input = Vec::with_capacity(len);
-                input.extend_from_iter((0..len)
+                input.extend((0..len)
                     .map(|_| must_ok(u8::try_from(tape.below(alphabet, "rANS symbol")), "input symbol")));
                 round_trip(&input);
             }
@@ -293,16 +293,16 @@ use super::{Error, TOTAL, decode, encode, frequencies};
     fn rans_rejects_bad_models_states_and_stream_lengths() {
         { 
             let mut input = Vec::with_capacity(1025);
-            input.extend_from_iter((0..7u8).cycle().take(1025));
+            input.extend((0..7u8).cycle().take(1025));
             let encoded = must_ok(encode(&input), "encode rANS input");
             let mut output = Vec::from_iter(core::iter::repeat_n(0, input.len()));
             for len in 0..encoded.len() {
                 assert!(matches!(decode(&encoded[..len], &mut output), Err(Error::Length | Error::Model | Error::State)));
             }
-            let mut bad = encoded.clone_in();
+            let mut bad = encoded.clone();
             bad[3..5].fill(0);
             assert_eq!(decode(&bad, &mut output), Err(Error::Model));
-            let mut bad = encoded.clone_in();
+            let mut bad = encoded.clone();
             bad[23..27].fill(0);
             assert_eq!(decode(&bad, &mut output), Err(Error::State));
             let mut bad = encoded;

@@ -44,8 +44,8 @@ pub struct DataDedupPlan {
 
 impl DataDedupPlan {
     pub fn free(self) {
-        self.rep.free();
-        self.effective_align.free();
+        drop(self.rep);
+        drop(self.effective_align);
     }
 }
 
@@ -230,8 +230,8 @@ pub struct IcfPlan {
 
 impl IcfPlan {
     pub fn free(self) {
-        self.rep.free();
-        self.param_groups.free();
+        drop(self.rep);
+        drop(self.param_groups);
     }
 }
 

@@ -333,8 +333,8 @@ pub(crate) fn run_for_pass(
         }
         fi += 1;
     }
-    hole_spans.free();
-    findings.free();
+    drop(hole_spans);
+    drop(findings);
 }
 
 #[inline]
@@ -775,7 +775,7 @@ fn analyze_unit(
             }
         }
     }
-    delim_stack.free();
+    drop(delim_stack);
 
     // Pass 1: discover all `fn` items, parse their `#[blaze::max_complexity(...)]` and
     // `#[expect(blaze::..., ...)]` attributes, and build the sorted callee complexity table.
@@ -821,13 +821,13 @@ fn analyze_unit(
         fi += 1;
     }
 
-    branches.free();
-    continues.free();
-    callees.free();
-    fns.free();
-    match_pos.free();
-    proof_lines.free();
-    toks.free();
+    drop(branches);
+    drop(continues);
+    drop(callees);
+    drop(fns);
+    drop(match_pos);
+    drop(proof_lines);
+    drop(toks);
 
     out.sort_unstable_by(|a, b| {
         a.range
@@ -1049,7 +1049,7 @@ fn discover_functions<'t>(
         }
         i += 1;
     }
-    owners.free();
+    drop(owners);
 }
 
 /// Walks backward from `fn_idx` over visibility, modifiers and ABI to read outer attributes.
@@ -1534,13 +1534,13 @@ fn analyze_function(
         i += 1;
     }
 
-    reservations.free();
+    drop(reservations);
     pushes.free(alloc);
-    loops.free();
-    using_stack.free();
-    locals.stack.free();
+    drop(loops);
+    drop(using_stack);
+    drop(locals.stack);
     locals.active.free(alloc);
-    exits.free();
+    drop(exits);
 }
 
 #[inline]
@@ -2725,7 +2725,7 @@ impl PushWalk {
         if top <= floor {
             return;
         }
-        if let Some(fork) = self.forks.get_mut_at(top - 1) {
+        if let Some(fork) = self.forks.get_mut(top - 1) {
             let arrow = toks[i].kind == TokenKind::Eq
                 && toks.get(i + 1).is_some_and(|t| t.kind == TokenKind::Gt);
             if fork.split == Some(i) || (fork.split.is_none() && arrow) {
@@ -2793,8 +2793,8 @@ impl PushWalk {
             fork.before.free(alloc);
             fork.arms.free(alloc);
         }
-        self.outer.free();
-        self.forks.free();
+        drop(self.outer);
+        drop(self.forks);
         self.seen.free(alloc);
     }
 }
@@ -3036,7 +3036,7 @@ use bstd::int::Int as _;
         {
             let found = analyze_complexity(src, alloc);
             let out = Rows::from_iter(found.iter().copied());
-            found.free();
+            drop(found);
             out
         }
     }
@@ -3816,7 +3816,7 @@ use bstd::int::Int as _;
         {
             let findings = analyze_complexity_with(src, ComplexityConfig { small_const_loop_bound: 2 }, alloc);
             assert_eq!(findings.len(), 3);
-            findings.free();
+            drop(findings);
         }
     }
 

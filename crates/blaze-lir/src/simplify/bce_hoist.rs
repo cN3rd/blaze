@@ -1975,7 +1975,7 @@ fn find_version_plan<'a, A: Allocator + Copy>(
                 }
             }
         }
-        let outer = counted.remove_swap(cand_idx);
+        let outer = counted.swap_remove(cand_idx);
         return Some(VersionPlan {
             preheader: outer.preheader,
             header: outer.header,

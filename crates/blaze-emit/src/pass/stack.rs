@@ -243,7 +243,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
             self.set(second, enc::sub_imm(X16, X16, frame & 0xfff, false))?;
         }
         { 
-            blaze_own::replace_linear(&mut self.sp_fixes, fixes.into_vec()).free();
+            drop(blaze_own::replace_linear(&mut self.sp_fixes, fixes.into_vec()));
         }
         Ok(())
     }

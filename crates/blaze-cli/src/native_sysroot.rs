@@ -337,7 +337,7 @@ fn encode_expansions_v2_to_stage_names(
     let call_count = u32::try_from(calls.len()).ok()?;
 
     let mut by_key = { crate::guarded::Scratch::with_capacity(calls.len(), alloc) };
-    by_key.extend_from_iter(calls.iter().enumerate().map(|(i, c)| (c.dedup_key, i)));
+    by_key.extend(calls.iter().enumerate().map(|(i, c)| (c.dedup_key, i)));
     by_key.sort_unstable();
 
     let mut unique = { crate::guarded::Scratch::new(alloc) };
@@ -419,13 +419,13 @@ fn encode_expansions_v2_to_stage_names(
 
     let stored_keys = {
         let mut keys = crate::guarded::Scratch::with_capacity(n_rec, alloc);
-        keys.extend_from_iter(flat.iter().map(|(key, _)| *key));
+        keys.extend(flat.iter().map(|(key, _)| *key));
         keys
     };
     let rec_count = u32::try_from(n_rec).ok()?;
     let mut order = {
         let mut order = crate::guarded::Scratch::with_capacity(n_rec, alloc);
-        order.extend_from_iter(0..n_rec);
+        order.extend(0..n_rec);
         order
     };
     order.sort_unstable_by_key(|&u| stored_keys.get(u).copied().unwrap_or_default());

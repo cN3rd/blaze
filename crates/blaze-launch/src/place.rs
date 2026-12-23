@@ -98,8 +98,8 @@ pub struct Pool<A: Allocator> {
 impl<A: Allocator> Drop for Pool<A> {
     fn drop(&mut self) {
         { 
-            self.entries.clear_and_free();
-            self.indices.clear_and_free();
+            self.entries.clear(); self.entries.shrink_to_fit();
+            self.indices.clear(); self.indices.shrink_to_fit();
         }
     }
 }
@@ -238,7 +238,7 @@ pub fn pool<A: Allocator + Clone>(record: &Record<'_>, alloc: A) -> Result<Pool<
             <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(record.places.len()).map_err(blaze_own::AllocFailure::from).map_err(pool_allocation)?,
             |table| table.drop_with(handle),
         );
-        functions.extend_from_iter(record.places.iter().map(|it| it == Place::Function));
+        functions.extend(record.places.iter().map(|it| it == Place::Function));
         let mut slots = LinearGuard::new(CapVec::new(), |table| table.drop_with(handle));
         for (ordinal, fixup) in record.fixups.iter().enumerate() {
             let through = fixup.kind.through();

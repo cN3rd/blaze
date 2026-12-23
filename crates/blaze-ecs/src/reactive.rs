@@ -314,7 +314,7 @@ impl<'a> ReactiveGraph<'a> {
 {
         let idx = u32_to_usize(sig.id.0);
         let changed = {
-            let Some(node) = self.nodes.get_mut_at(idx) else {
+            let Some(node) = self.nodes.get_mut(idx) else {
                 return Ok(false);
             };
             if node.kind != NodeKind::Signal {
@@ -330,7 +330,7 @@ impl<'a> ReactiveGraph<'a> {
         };
         if changed {
             self.epoch = self.epoch.saturating_add(1);
-            if let Some(node) = self.nodes.get_mut_at(idx) {
+            if let Some(node) = self.nodes.get_mut(idx) {
                 node.value_epoch = self.epoch;
             }
             self.mark_subscribers(sig.id);
@@ -453,7 +453,7 @@ impl<'a> ReactiveGraph<'a> {
         self.mark_subscribers(id);
         let idx = u32_to_usize(id.0);
         let mut old_deps = guard(cap::Vec::<(NodeId, u64)>::new(), alloc);
-        if let Some(node) = self.nodes.get_mut_at(idx) {
+        if let Some(node) = self.nodes.get_mut(idx) {
             swap_linear(&mut old_deps.0, &mut node.deps);
             node.subs.clear(alloc);
             node.cell = None;
@@ -463,7 +463,7 @@ impl<'a> ReactiveGraph<'a> {
             node.state.set(DirtyState::Clean);
         }
         for &(dep, _) in old_deps.0.as_slice() {
-            if let Some(dn) = self.nodes.get_mut_at(u32_to_usize(dep.0)) {
+            if let Some(dn) = self.nodes.get_mut(u32_to_usize(dep.0)) {
                 dn.subs.remove(&id, alloc);
             }
         }
@@ -563,20 +563,20 @@ impl<'a> ReactiveGraph<'a> {
             }
 
             if state == DirtyState::Check && !self.any_dep_epoch_changed(nid) {
-                if let Some(node) = self.nodes.get_mut_at(idx) {
+                if let Some(node) = self.nodes.get_mut(idx) {
                     node.state.set(DirtyState::Clean);
                 }
                 continue;
             }
 
-            let mut memo_fn = match self.nodes.get_mut_at(idx).and_then(|n| n.memo_fn.take()) {
+            let mut memo_fn = match self.nodes.get_mut(idx).and_then(|n| n.memo_fn.take()) {
                 Some(f) => f,
                 None => continue,
             };
-            let mut cell = match self.nodes.get_mut_at(idx).and_then(|n| n.cell.take()) {
+            let mut cell = match self.nodes.get_mut(idx).and_then(|n| n.cell.take()) {
                 Some(c) => c,
                 None => {
-                    if let Some(n) = self.nodes.get_mut_at(idx) {
+                    if let Some(n) = self.nodes.get_mut(idx) {
                         n.memo_fn = Some(memo_fn);
                     }
                     continue;
@@ -596,7 +596,7 @@ impl<'a> ReactiveGraph<'a> {
                 (ch, cx.deferred_dep, cx.error)
             };
 
-            if let Some(n) = self.nodes.get_mut_at(idx) {
+            if let Some(n) = self.nodes.get_mut(idx) {
                 n.memo_fn = Some(memo_fn);
                 n.cell = Some(cell);
             }
@@ -615,12 +615,12 @@ impl<'a> ReactiveGraph<'a> {
             self.memo_evals = self.memo_evals.saturating_add(1);
             if value_changed {
                 self.epoch = self.epoch.saturating_add(1);
-                if let Some(n) = self.nodes.get_mut_at(idx) {
+                if let Some(n) = self.nodes.get_mut(idx) {
                     n.value_epoch = self.epoch;
                 }
             }
             self.relink_deps(nid, alloc)?;
-            if let Some(n) = self.nodes.get_mut_at(idx) {
+            if let Some(n) = self.nodes.get_mut(idx) {
                 if n.value_epoch == 0 {
                     n.value_epoch = self.epoch;
                 }
@@ -641,13 +641,13 @@ impl<'a> ReactiveGraph<'a> {
         }
 
         if state == DirtyState::Check && !self.any_dep_epoch_changed(eid) {
-            if let Some(n) = self.nodes.get_mut_at(idx) {
+            if let Some(n) = self.nodes.get_mut(idx) {
                 n.state.set(DirtyState::Clean);
             }
             return Ok(false);
         }
 
-        let Some(mut effect_fn) = self.nodes.get_mut_at(idx).and_then(|n| n.effect_fn.take()) else {
+        let Some(mut effect_fn) = self.nodes.get_mut(idx).and_then(|n| n.effect_fn.take()) else {
             return Ok(false);
         };
         self.deps_scratch.clear();
@@ -662,7 +662,7 @@ impl<'a> ReactiveGraph<'a> {
             effect_fn.run(&mut cx, alloc);
             cx.error
         };
-        if let Some(n) = self.nodes.get_mut_at(idx) {
+        if let Some(n) = self.nodes.get_mut(idx) {
             n.effect_fn = Some(effect_fn);
         }
         if let Some(err) = error {
@@ -670,7 +670,7 @@ impl<'a> ReactiveGraph<'a> {
         }
         self.effect_evals = self.effect_evals.saturating_add(1);
         self.relink_deps(eid, alloc)?;
-        if let Some(n) = self.nodes.get_mut_at(idx) {
+        if let Some(n) = self.nodes.get_mut(idx) {
             n.state.set(DirtyState::Clean);
         }
         Ok(true)
@@ -697,13 +697,13 @@ impl<'a> ReactiveGraph<'a> {
         // Install new edges before removing any old ones. On refusal,
         // undo only additions made by this attempt.
         let mut kept = guard(cap::Vec::<(NodeId, u64)>::new(), alloc);
-        if let Some(node) = self.nodes.get_mut_at(idx) {
+        if let Some(node) = self.nodes.get_mut(idx) {
             swap_linear(&mut kept.0, &mut node.deps);
         }
         let mut failure = None;
         for &(dep, _) in self.deps_scratch.as_slice() {
             if kept.0.as_slice().binary_search_by_key(&dep, |p| p.0).is_err() {
-                if let Some(dn) = self.nodes.get_mut_at(u32_to_usize(dep.0)) {
+                if let Some(dn) = self.nodes.get_mut(u32_to_usize(dep.0)) {
                     if let Err(r) = dn.subs.try_insert(nid, alloc) {
                         failure = Some(EcsError::Alloc(r.why));
                         break;
@@ -716,12 +716,12 @@ impl<'a> ReactiveGraph<'a> {
         }
         for &(dep, _) in self.deps_scratch.as_slice() {
             if kept.0.as_slice().binary_search_by_key(&dep, |p| p.0).is_err() {
-                if let Some(dn) = self.nodes.get_mut_at(u32_to_usize(dep.0)) {
+                if let Some(dn) = self.nodes.get_mut(u32_to_usize(dep.0)) {
                     dn.subs.remove(&nid, alloc);
                 }
             }
         }
-        if let Some(node) = self.nodes.get_mut_at(idx) {
+        if let Some(node) = self.nodes.get_mut(idx) {
             swap_linear(&mut kept.0, &mut node.deps);
         }
         match failure {
@@ -907,7 +907,7 @@ impl<K: Ord + Copy> IncrementalFilter<K> {
             let Some(pos) = self.pos_by_key.remove(&key, alloc) else {
                 return Ok(false);
             };
-            let _: K = self.matched.remove_swap(pos);
+            let _: K = self.matched.swap_remove(pos);
             if let Some(&moved_key) = self.matched.as_slice().get(pos) {
                 if let Some(index) = self.pos_by_key.get_mut(&moved_key) {
                     *index = pos;

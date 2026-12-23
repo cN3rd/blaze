@@ -66,7 +66,7 @@ impl<A: Allocator + Clone> ManyScratch<A> {
 impl<A: Allocator + Clone> Drop for ManyScratch<A> {
     fn drop(&mut self) {
         // The cursor buffer owns the allocator used for both buffers.
-        {  self.cvs.clear_and_free() }
+        {  self.cvs.clear(); self.cvs.shrink_to_fit() }
     }
 }
 

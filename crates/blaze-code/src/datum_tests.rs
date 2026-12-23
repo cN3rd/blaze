@@ -206,15 +206,15 @@ fn bytes_that_are_no_datum_do_not_read() {
         for cut in 0..bytes.len() {
             assert!(DatumView::read(&bytes[..cut]).is_err(), "a datum cut to {cut} bytes was read");
         }
-        let mut forged = LinearGuard::new(bytes.clone_in(), |v| v.drop_with(alloc));
+        let mut forged = LinearGuard::new(bytes.clone(), |v| v.drop_with(alloc));
         forged[8] = 9;
         assert_eq!(DatumView::read(&forged).err(), Some(DatumError::PlaceByte { byte: 9 }));
         // The targets start after the head (40) and the 16 bytes.
         let first = 40 + 16;
-        let mut forged = LinearGuard::new(bytes.clone_in(), |v| v.drop_with(alloc));
+        let mut forged = LinearGuard::new(bytes.clone(), |v| v.drop_with(alloc));
         forged[first] = Space::Tls.byte();
         assert!(matches!(DatumView::read(&forged), Err(DatumError::Space { space: Space::Tls, .. })));
-        let mut swapped = LinearGuard::new(bytes.clone_in(), |v| v.drop_with(alloc));
+        let mut swapped = LinearGuard::new(bytes.clone(), |v| v.drop_with(alloc));
         let (one, two) = swapped[first..first + 80].split_at_mut(40);
         one.swap_with_slice(two);
         assert_eq!(DatumView::read(&swapped).err(), Some(DatumError::TargetsOrder));
@@ -302,7 +302,7 @@ fn a_datum_names_a_c_name_by_its_text() -> Result<(), DatumError> {
 
         // The names section is after the head, 24 bytes, 2 targets and 3 words: one row, then "puts".
         let section = 40 + 24 + 2 * 40 + 3 * 16;
-        let mut forged = LinearGuard::new(one.clone_in(), |v| v.drop_with(alloc));
+        let mut forged = LinearGuard::new(one.clone(), |v| v.drop_with(alloc));
         forged[section + 8] = b'q';
         assert_eq!(DatumView::read(&forged).err(), Some(DatumError::NameWrong { symbol: puts.symbol }));
         forged[section + 10] = 0xff;
@@ -311,10 +311,10 @@ fn a_datum_names_a_c_name_by_its_text() -> Result<(), DatumError> {
             Err(DatumError::NameUtf8 { symbol, cause })
                 if symbol == puts.symbol && cause.valid_up_to() == 2 && cause.error_len() == Some(1)
         ));
-        let mut forged = LinearGuard::new(one.clone_in(), |v| v.drop_with(alloc));
+        let mut forged = LinearGuard::new(one.clone(), |v| v.drop_with(alloc));
         forged[section + 12] = 1;
         assert!(matches!(DatumView::read(&forged), Err(DatumError::Names { .. })), "nonzero padding is refused");
-        let mut forged = LinearGuard::new(plain.clone_in(), |v| v.drop_with(alloc));
+        let mut forged = LinearGuard::new(plain.clone(), |v| v.drop_with(alloc));
         forged[36] = 8;
         forged.extend_from_slice(&[0; 8]);
         assert!(matches!(DatumView::read(&forged), Err(DatumError::Names { .. })), "a section with no C name is refused");
@@ -405,7 +405,7 @@ fn datum_requires_canonical_padding_and_exact_section_lengths() {
         let empty = encode(Datum::new_in(Place::ReadOnly, 0, alloc), alloc);
         assert!(DatumView::read(&empty).is_ok());
         for (offset, count) in [(24, u32::MAX), (28, 0x2000_0000), (32, 0x1000_0000), (36, u32::MAX)] {
-            let mut bad = LinearGuard::new(empty.clone_in(), |v| v.drop_with(alloc));
+            let mut bad = LinearGuard::new(empty.clone(), |v| v.drop_with(alloc));
             bad[offset..offset + 4].copy_from_slice(&count.to_le_bytes());
             if offset == 24 {
                 bad[16..20].copy_from_slice(&u32::MAX.to_le_bytes());

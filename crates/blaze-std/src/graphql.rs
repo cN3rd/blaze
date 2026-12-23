@@ -1997,7 +1997,7 @@ fn parse_selection_set<'a>(
 
     let mut local = LinearGuard::new(
         CapVec::<GqlSelection<'a>>::new(),
-        move |v: CapVec<GqlSelection<'a>>| { v.free() },
+        move |v: CapVec<GqlSelection<'a>>| { drop(v) },
     );
 
     while lex.peek()?.kind != TokKind::RBrace {
@@ -2063,7 +2063,7 @@ fn parse_selection_directives<'a>(
 ) -> Result<SpanU32, GqlError> {
     let mut local = LinearGuard::new(
         CapVec::<GqlSelectionDirective>::new(),
-        move |v: CapVec<GqlSelectionDirective>| { v.free() },
+        move |v: CapVec<GqlSelectionDirective>| { drop(v) },
     );
 
     while lex.peek()?.kind == TokKind::At {
@@ -2129,7 +2129,7 @@ fn parse_call_args<'a>(
     lex.expect_punct(TokKind::LParen, "`(`")?;
     let mut local = LinearGuard::new(
         CapVec::<GqlCallArg<'a>>::new(),
-        move |v: CapVec<GqlCallArg<'a>>| { v.free() },
+        move |v: CapVec<GqlCallArg<'a>>| { drop(v) },
     );
 
     while lex.peek()?.kind != TokKind::RParen {
@@ -2213,7 +2213,7 @@ fn parse_value_inner<'a>(
         TokKind::LBracket => {
             let mut elems = LinearGuard::new(
                 CapVec::<GqlValue<'a>>::new(),
-                move |v: CapVec<GqlValue<'a>>| { v.free() },
+                move |v: CapVec<GqlValue<'a>>| { drop(v) },
             );
             while lex.peek()?.kind != TokKind::RBracket {
                 let elem = parse_value_inner(lex, query, depth + 1, const_only, alloc)?;
@@ -2228,7 +2228,7 @@ fn parse_value_inner<'a>(
         TokKind::LBrace => {
             let mut fields = LinearGuard::new(
                 CapVec::<GqlObjectField<'a>>::new(),
-                move |v: CapVec<GqlObjectField<'a>>| { v.free() },
+                move |v: CapVec<GqlObjectField<'a>>| { drop(v) },
             );
             while lex.peek()?.kind != TokKind::RBrace {
                 let (fname, fline) = lex.expect_name("input object field name")?;
@@ -2274,7 +2274,7 @@ pub fn validate_query<'s>(
     // 1. Validate every variable's type, default value, and non-cyclic input structure.
     let mut active_inputs = LinearGuard::new(
         CapVec::<&'s str>::new(),
-        move |v: CapVec<&'s str>| { v.free() },
+        move |v: CapVec<&'s str>| { drop(v) },
     );
     for var in query.variables() {
         let base = base_type_in_pool(query.type_refs.as_slice(), var.ty).unwrap_or("");
@@ -2422,7 +2422,7 @@ fn validate_selection_set<'s, 'q>(
 
     let mut seen_keys = LinearGuard::new(
         CapVec::<&'q str>::new(),
-        move |v: CapVec<&'q str>| { v.free() },
+        move |v: CapVec<&'q str>| { drop(v) },
     );
 
     for sel in sels {
@@ -2564,15 +2564,15 @@ fn synthesize_vars_struct<'s, 'q>(
     let vars = query.variables();
     let mut field_tys = LinearGuard::new(
         CapVec::<ComptimeType>::new(),
-        move |v: CapVec<ComptimeType>| { v.free() },
+        move |v: CapVec<ComptimeType>| { drop(v) },
     );
     let mut field_names = LinearGuard::new(
         CapVec::<&'q str>::new(),
-        move |v: CapVec<&'q str>| { v.free() },
+        move |v: CapVec<&'q str>| { drop(v) },
     );
     let mut active_inputs = LinearGuard::new(
         CapVec::<&'s str>::new(),
-        move |v: CapVec<&'s str>| { v.free() },
+        move |v: CapVec<&'s str>| { drop(v) },
     );
 
     for var in vars {
@@ -2616,11 +2616,11 @@ fn synthesize_selection_struct<'s, 'q>(
     let sels = query.selections_of(selections_span);
     let mut field_names = LinearGuard::new(
         CapVec::<&'q str>::new(),
-        move |v: CapVec<&'q str>| { v.free() },
+        move |v: CapVec<&'q str>| { drop(v) },
     );
     let mut field_tys = LinearGuard::new(
         CapVec::<ComptimeType>::new(),
-        move |v: CapVec<ComptimeType>| { v.free() },
+        move |v: CapVec<ComptimeType>| { drop(v) },
     );
 
     for sel in sels {
@@ -3183,11 +3183,11 @@ fn synthesize_input_object<'s>(
     let fields = schema.fields_of(def);
     let mut field_names = LinearGuard::new(
         CapVec::<&'s str>::new(),
-        move |v: CapVec<&'s str>| { v.free() },
+        move |v: CapVec<&'s str>| { drop(v) },
     );
     let mut field_tys = LinearGuard::new(
         CapVec::<ComptimeType>::new(),
-        move |v: CapVec<ComptimeType>| { v.free() },
+        move |v: CapVec<ComptimeType>| { drop(v) },
     );
 
     for f in fields {
@@ -3225,11 +3225,11 @@ fn build_struct_from_fields(
 ) -> Result<ComptimeType, GqlError> {
     let mut escaped_buf = LinearGuard::new(
         CapVec::<u8>::new(),
-        move |v: CapVec<u8>| { v.free() },
+        move |v: CapVec<u8>| { drop(v) },
     );
     let mut escaped_ranges = LinearGuard::new(
         CapVec::<Option<(usize, usize)>>::new(),
-        move |v: CapVec<Option<(usize, usize)>>| { v.free() },
+        move |v: CapVec<Option<(usize, usize)>>| { drop(v) },
     );
 
     for &name in names {
@@ -3246,7 +3246,7 @@ fn build_struct_from_fields(
 
     let mut descs = LinearGuard::new(
         CapVec::<StructFieldDesc<'_>>::new(),
-        move |v: CapVec<StructFieldDesc<'_>>| { v.free() },
+        move |v: CapVec<StructFieldDesc<'_>>| { drop(v) },
     );
 
     for (i, (&orig_name, &ty)) in names.iter().zip(tys.iter()).enumerate() {

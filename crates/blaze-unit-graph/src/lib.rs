@@ -314,7 +314,7 @@ impl<'a, T> Scratch<'a, T> {
     }
 
     fn remove_swap(&mut self, index: usize) -> T {
-        self.values_mut().remove_swap(index)
+        self.values_mut().swap_remove(index)
     }
 
     fn resize(&mut self, len: usize, value: T)
@@ -325,7 +325,7 @@ impl<'a, T> Scratch<'a, T> {
     }
 
     fn extend_from_iter(&mut self, values: impl IntoIterator<Item = T>) {
-        {  self.values_mut().extend_from_iter(values); }
+        {  self.values_mut().extend(values); }
     }
 
     fn extend_from_slice(&mut self, values: &[T])

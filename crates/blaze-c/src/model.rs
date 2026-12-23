@@ -2997,25 +2997,25 @@ pub struct DeclsBuilder<'a> {
 
 impl Drop for DeclsBuilder<'_> {
     fn drop(&mut self) {
-        self.name_bytes.clear_and_free();
-        self.name_ends.clear_and_free();
-        self.headers.clear_and_free();
-        self.namespaces.clear_and_free();
-        self.types.clear_and_free();
-        self.type_lists.clear_and_free();
-        self.records.clear_and_free();
-        self.fields.clear_and_free();
-        self.units.clear_and_free();
-        self.bases.clear_and_free();
-        self.enums.clear_and_free();
-        self.consts.clear_and_free();
-        self.fns.clear_and_free();
-        self.name_lists.clear_and_free();
-        self.vars.clear_and_free();
-        self.typedefs.clear_and_free();
-        self.macros.clear_and_free();
-        self.strings.clear_and_free();
-        self.unexpressed.clear_and_free();
+        self.name_bytes.clear(); self.name_bytes.shrink_to_fit();
+        self.name_ends.clear(); self.name_ends.shrink_to_fit();
+        self.headers.clear(); self.headers.shrink_to_fit();
+        self.namespaces.clear(); self.namespaces.shrink_to_fit();
+        self.types.clear(); self.types.shrink_to_fit();
+        self.type_lists.clear(); self.type_lists.shrink_to_fit();
+        self.records.clear(); self.records.shrink_to_fit();
+        self.fields.clear(); self.fields.shrink_to_fit();
+        self.units.clear(); self.units.shrink_to_fit();
+        self.bases.clear(); self.bases.shrink_to_fit();
+        self.enums.clear(); self.enums.shrink_to_fit();
+        self.consts.clear(); self.consts.shrink_to_fit();
+        self.fns.clear(); self.fns.shrink_to_fit();
+        self.name_lists.clear(); self.name_lists.shrink_to_fit();
+        self.vars.clear(); self.vars.shrink_to_fit();
+        self.typedefs.clear(); self.typedefs.shrink_to_fit();
+        self.macros.clear(); self.macros.shrink_to_fit();
+        self.strings.clear(); self.strings.shrink_to_fit();
+        self.unexpressed.clear(); self.unexpressed.shrink_to_fit();
     }
 }
 
@@ -3300,7 +3300,7 @@ impl<'a> DeclsBuilder<'a> {
         for &(base, offset, virt) in body.bases {
             self.bases.push(BaseRow { offset, record: base.0, flags: u8::from(virt), pad: [0; 3] });
         }
-        let row = self.records.get_mut_at(at(record.0)).ok_or(missing)?;
+        let row = self.records.get_mut(at(record.0)).ok_or(missing)?;
         row.size = body.size;
         row.align = body.align;
         row.pack = body.pack.unwrap_or(0);
@@ -3369,7 +3369,7 @@ impl<'a> DeclsBuilder<'a> {
         for c in consts {
             self.consts.push(ConstRow { value: c.value, name: c.name.0, at: c.at, len: c.len, pad: [0; 4] });
         }
-        let row = self.enums.get_mut_at(at(decl.0)).ok_or(missing)?;
+        let row = self.enums.get_mut(at(decl.0)).ok_or(missing)?;
         row.underlying = underlying.0;
         row.consts_start = start;
         row.consts_len = count(consts.len(), "enum constants")?;

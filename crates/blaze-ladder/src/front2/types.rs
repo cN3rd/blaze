@@ -2000,7 +2000,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                         let text = raw.strip_prefix("r#").unwrap_or(raw);
                         let name = Name::of(text);
                         if let Some(pos) = merged.iter().position(|(_, existing, _)| *existing == name) {
-                            let _ = merged.remove_shift(pos);
+                            let _ = merged.remove(pos);
                         } else {
                             let omit_r = place(v, v.name_range(nm)).unwrap_or(r);
                             return Err(Why::Unsupported(
@@ -2949,7 +2949,7 @@ pub(super) fn type_children_into(tys: tc::PTys<'_>, node: PNode, out: &mut CapVe
     impl Extend<PTy> for Children<'_, '_> {
         fn extend<I: IntoIterator<Item = PTy>>(&mut self, iter: I) {
             { 
-                self.0.extend_from_iter(iter);
+                self.0.extend(iter);
             }
         }
     }
@@ -4452,7 +4452,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 let text = raw.strip_prefix("r#").unwrap_or(raw);
                 let name = Name::of(text);
                 if let Some(pos) = merged.iter().position(|(_, existing, _, _)| *existing == name) {
-                    let _ = merged.remove_shift(pos);
+                    let _ = merged.remove(pos);
                 }
                 continue;
             }
@@ -4839,7 +4839,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     Ok(value) => value,
                     Err(why) => return Ok(Err(RegionRefusal::from(why))),
                 } == want {
-                    s.scratch.extend_from_iter(lifetimes.iter().map(|&k| Slot::written(k)));
+                    s.scratch.extend(lifetimes.iter().map(|&k| Slot::written(k)));
                 } else {
                     return Ok(Err(RegionRefusal::LifetimeArgs { at: r, want, got: match region_index(lifetimes.len(), r) {
                         Ok(value) => value,

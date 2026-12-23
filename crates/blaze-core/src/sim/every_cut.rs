@@ -239,7 +239,7 @@ impl Left {
 
 impl Drop for Left {
     fn drop(&mut self) {
-        {  self.bytes.clear_and_free() }
+        {  self.bytes.clear(); self.bytes.shrink_to_fit() }
     }
 }
 
@@ -254,8 +254,8 @@ pub struct AfterCrash {
 impl Drop for AfterCrash {
     fn drop(&mut self) {
         { 
-            self.files.clear_and_free();
-            self.dirs.clear_and_free();
+            self.files.clear(); self.files.shrink_to_fit();
+            self.dirs.clear(); self.dirs.shrink_to_fit();
         }
     }
 }
@@ -314,7 +314,7 @@ impl Tear {
 
 impl Drop for Tear {
     fn drop(&mut self) {
-        {  self.landed.clear_and_free() }
+        {  self.landed.clear(); self.landed.shrink_to_fit() }
     }
 }
 
@@ -356,8 +356,8 @@ impl CrashPoint {
 impl Drop for CrashPoint {
     fn drop(&mut self) {
         { 
-            self.files.clear_and_free();
-            self.undone.clear_and_free();
+            self.files.clear(); self.files.shrink_to_fit();
+            self.undone.clear(); self.undone.shrink_to_fit();
         }
     }
 }
@@ -661,7 +661,7 @@ impl<E> Swept<E> {
 
 impl<E> Drop for Swept<E> {
     fn drop(&mut self) {
-        {  self.failures.clear_and_free() }
+        {  self.failures.clear(); self.failures.shrink_to_fit() }
     }
 }
 
@@ -946,7 +946,7 @@ fn put(files: &mut cap::Vec<Left>, left: Left) -> Result<(), AllocFailure> {
 
 fn take(files: &mut cap::Vec<Left>, name: &FileName) -> Option<Left> {
     let Ok(at) = find(files, name) else { return None };
-    Some(files.remove_shift(at))
+    Some(files.remove(at))
 }
 
 /// The disk one crash point leaves, as `crash_with` makes it: each file's cut, then each

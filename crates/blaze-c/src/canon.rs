@@ -406,7 +406,7 @@ fn opt(map: &[u32], old: u32, what: &'static str) -> Result<u32, ModelError> {
 impl<'m, 'd, P: Planted<CanonPlant>> Canon<'m, 'd, P> {
     /// The new number of record `old`, numbering an anonymous one now (first reach).
     fn record(&mut self, old: u32) -> Result<u32, ModelError> {
-        let slot = self.rec_map.get_mut_at(at(old)).ok_or(ModelError::Dangling { what: "a record", index: old })?;
+        let slot = self.rec_map.get_mut(at(old)).ok_or(ModelError::Dangling { what: "a record", index: old })?;
         if *slot == NONE {
             let new = count(self.rec_order.len(), "records")?;
             *slot = new;
@@ -471,7 +471,7 @@ impl<'m, 'd, P: Planted<CanonPlant>> Canon<'m, 'd, P> {
                 new
             }
         };
-        *self.type_memo.get_mut_at(at(old)).ok_or(missing)? = new;
+        *self.type_memo.get_mut(at(old)).ok_or(missing)? = new;
         Ok(new)
     }
 

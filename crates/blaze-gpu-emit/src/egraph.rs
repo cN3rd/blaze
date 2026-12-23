@@ -270,7 +270,7 @@ pub fn optimize_graph(graph: &mut ComputeGraph, alloc: Alloc<'_>) -> RewriteStat
     // Rule 3: Dead Intermediate Elimination (backward reachability from graph outputs).
     // Extraction is complete. Reuse its per-node storage for the reachability walk.
     eliminate_dead_intermediates(graph, refused_seen.as_mut_slice(), &mut egraph.parent);
-    refused_seen.free();
+    drop(refused_seen);
     egraph.free(alloc);
 
     let hbm_after = graph.estimated_hbm_bytes();
@@ -2701,7 +2701,7 @@ impl PrefixPruner {
                 matched += 1;
             }
         }
-        present.free();
+        drop(present);
 
         let raw_missing = required - matched;
         // When synthesizing LoRA via `Concat([W, B]) @ Concat([X, A@X])`, `Add` + `MatMul(W,X)`

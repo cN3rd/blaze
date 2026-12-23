@@ -590,7 +590,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                 return Err(refused.why.into());
             }
             Ok(Entry::Occupied(entry)) => {
-                let Some(node) = self.nodes.get_mut_at(*entry.get()) else {
+                let Some(node) = self.nodes.get_mut(*entry.get()) else {
                     kind.drop_with(alloc);
                     return Err(MemoError::MissingNode);
                 };
@@ -661,7 +661,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
 
     fn enter(&mut self, index: usize, stack: &mut Vec<Frame>) -> Result<(), MemoError>
     {
-        let node = self.nodes.get_mut_at(index).ok_or(MemoError::MissingNode)?;
+        let node = self.nodes.get_mut(index).ok_or(MemoError::MissingNode)?;
         if node.state == EvalState::Active {
             return Err(MemoError::Cycle);
         }
@@ -715,7 +715,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                 if frame.dirty {
                     let next = self.compute_node(deps.as_slice(), *compute, alloc)?;
                     let next_fp = fingerprint(&next);
-                    let target = self.nodes.get_mut_at(index).ok_or(MemoError::MissingNode)?;
+                    let target = self.nodes.get_mut(index).ok_or(MemoError::MissingNode)?;
                     target.recomputations = target.recomputations.saturating_add(1);
                     if target.value_fp != Some(next_fp) || target.value.as_ref() != Some(&next) {
                         target.value = Some(next);
@@ -724,7 +724,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                     }
                 }
             }
-            let finished = self.nodes.get_mut_at(index).ok_or(MemoError::MissingNode)?;
+            let finished = self.nodes.get_mut(index).ok_or(MemoError::MissingNode)?;
             finished.verified_at = self.revision;
             finished.state = EvalState::Idle;
             let _ = stack.pop();
@@ -746,7 +746,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
             let mut stack = Vec::new();
             let result = self.verify(root, &mut stack, alloc);
             while let Some(frame) = stack.pop() {
-                if let Some(active) = self.nodes.get_mut_at(frame.index) {
+                if let Some(active) = self.nodes.get_mut(frame.index) {
                     active.state = EvalState::Idle;
                 }
             }

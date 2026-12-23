@@ -479,7 +479,7 @@ pub struct Filing<'a, A: Allocator> {
 
 impl<A: Allocator> Drop for Filing<'_, A> {
     fn drop(&mut self) {
-        {  self.placed.clear_and_free(); }
+        {  self.placed.clear(); self.placed.shrink_to_fit(); }
     }
 }
 

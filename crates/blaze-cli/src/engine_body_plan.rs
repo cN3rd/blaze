@@ -237,7 +237,7 @@ impl<'f> Holders<'f> {
     pub(crate) fn unit_cells(&self, grains: &crate::engine_scope_reads::ReadGrains<'_>, g: blaze_own::Alloc<'static>) -> Scratch<'static, UnitCells> {
         { let alloc = g;
             let mut ids = Scratch::with_capacity(self.units.len(), alloc);
-            ids.extend_from_iter(self.units.iter().map(|one| UnitCells {
+            ids.extend(self.units.iter().map(|one| UnitCells {
                 files: grains.place(files_cell(one.name, one.prefix), false),
                 cfg_atoms: grains.place(cfg_atoms_cell(one.name, one.prefix), false),
             }));
@@ -432,7 +432,7 @@ fn walk_files(
         let mut next: Scratch<'static, Name> = Scratch::new(alloc);
         let mut cut_next: Scratch<'static, Name> = Scratch::new(alloc);
         next.push(root);
-        next.extend_from_iter(found.iter().map(|edge| edge.file));
+        next.extend(found.iter().map(|edge| edge.file));
         while let Some(name) = next.pop() {
             if !seen.insert(name) { continue; }
             let at = outlined.binary_search_by(|one| one.name.cmp(&name)).map_err(|_| Unoutlined { file: name, root })?;
@@ -543,7 +543,7 @@ impl<'a> UnitViews<'a> {
     pub(crate) fn new(list: &CrateList<'a>, g: blaze_own::Alloc<'static>) -> Self {
         { let alloc = g;
             let mut members: Scratch<'static, usize> = Scratch::new(alloc);
-            members.extend_from_iter((0..CrateGraph::len(list)).filter(|&at| list.member(at)));
+            members.extend((0..CrateGraph::len(list)).filter(|&at| list.member(at)));
             members.sort_unstable_by_key(|&at| identity(member_view_of(list, at)));
             Self { list: *list, members }
         }
@@ -679,7 +679,7 @@ impl ReachFiles {
             files.sort_unstable();
             dedup_sorted(&mut files);
             let mut by_rank: Scratch<'static, usize> = Scratch::with_capacity(files.len(), alloc);
-            by_rank.extend_from_iter(0..files.len());
+            by_rank.extend(0..files.len());
             by_rank.sort_unstable_by_key(|&i| (files[i].1, i));
             Self::Flat { files, by_rank }
         }
@@ -732,7 +732,7 @@ impl<'r> LazyReach<'r> {
                 let rank = u32::try_from(rank_idx).unwrap_or(u32::MAX);
                 // of_members_shared admitted only members in this immutable view.
                 if let Some(kept) = self.members.member(at) {
-                    files.extend_from_iter(member_files(kept).map(|file| (file, rank)));
+                    files.extend(member_files(kept).map(|file| (file, rank)));
                 }
             }
             files.sort_unstable();
@@ -818,9 +818,9 @@ impl Reach {
     fn of(ranked: &[(usize, Reacher)], files: ReachFiles, names: Scratch<'static, u8>, found: Scratch<'static, FoundEdge>, test_cut: Scratch<'static, Name>, g: blaze_own::Alloc<'static>) -> Reach {
         { let alloc = g;
             let mut units: Scratch<'static, Reacher> = Scratch::with_capacity(ranked.len(), alloc);
-            units.extend_from_iter(ranked.iter().map(|(_, one)| *one));
+            units.extend(ranked.iter().map(|(_, one)| *one));
             let mut by_name = Scratch::with_capacity(units.len(), alloc);
-            by_name.extend_from_iter(unit_index(units.iter().map(|one| one.unit)));
+            by_name.extend(unit_index(units.iter().map(|one| one.unit)));
             by_name.sort_unstable();
             Reach { units, by_name, files, names, found, test_cut }
         }
@@ -891,18 +891,18 @@ impl Reach {
                 if same {
                     let tree = walk_files(outlined, Some(&cuts), root, test, first, Some(&mut test_cut), g)?;
                     for (_, _, rank) in group.iter() {
-                        files.extend_from_iter(tree.iter().map(|file| (*file, *rank)));
+                        files.extend(tree.iter().map(|file| (*file, *rank)));
                     }
                     continue;
                 }
                 for (_, _, rank) in group.iter() {
                     let found = edges_of(&sorted, unit(*rank)?.unit);
                     let tree = walk_files(outlined, Some(&cuts), root, test, found, Some(&mut test_cut), g)?;
-                    files.extend_from_iter(tree.iter().map(|file| (*file, *rank)));
+                    files.extend(tree.iter().map(|file| (*file, *rank)));
                 }
             }
             let mut skipped = Scratch::with_capacity(test_cut.len(), alloc);
-            skipped.extend_from_iter(test_cut.iter().copied());
+            skipped.extend(test_cut.iter().copied());
             skipped.sort_unstable();
             Ok(Reach::of(&ranked, ReachFiles::flat(files, g), names, sorted, skipped, g))
         }
@@ -997,7 +997,7 @@ impl Reach {
     /// into `views` (cleared first): what [`ViewPlan::view_of`] is asked over.
     pub(crate) fn views_into(&self, file: Name, cut: Cut, views: &mut blaze_own::cap::Vec<ViewKey>) {
         views.clear();
-        views.extend_from_iter(self.body_ranks(file, cut).filter_map(|rank| self.units.get(idx(rank))).map(|one| one.view));
+        views.extend(self.body_ranks(file, cut).filter_map(|rank| self.units.get(idx(rank))).map(|one| one.view));
     }
 
     /// Whether the unit at `rank` keeps its row of a body whose cut is `cut` only because plan
@@ -1023,7 +1023,7 @@ impl Reach {
                 };
                 { let alloc = lazy.alloc;
                     let mut mine: Scratch<'static, Name> = Scratch::new(alloc);
-                    mine.extend_from_iter(member_files(kept));
+                    mine.extend(member_files(kept));
                     mine.sort_unstable();
                     dedup_sorted(&mut mine);
                     first_difference(mine.iter().copied(), walked)
@@ -1069,7 +1069,7 @@ pub(crate) struct TaskRow {
 pub(crate) fn task_rows<P: ViewPlan>(tasks: &[Task], outlined: &[Outlined<'_>], reach: &Reach, g: blaze_own::Alloc<'static>) -> Result<Scratch<'static, TaskRow>, Name> {
     { let alloc = g;
         let mut files = Scratch::with_capacity(tasks.len(), alloc);
-        files.extend_from_iter(tasks.iter().map(|task| task.planned.file));
+        files.extend(tasks.iter().map(|task| task.planned.file));
         files.sort_unstable();
         dedup_sorted(&mut files);
         let mut all = Scratch::new(alloc);

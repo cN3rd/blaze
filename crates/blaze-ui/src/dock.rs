@@ -114,8 +114,8 @@ pub struct DockWorkspace<A: Allocator + Copy> {
 impl<A: Allocator + Copy> Drop for DockWorkspace<A> {
     fn drop(&mut self) {
         { 
-            self.leaves.clear_and_free();
-            self.splitters.clear_and_free();
+            self.leaves.clear(); self.leaves.shrink_to_fit();
+            self.splitters.clear(); self.splitters.shrink_to_fit();
         }
     }
 }

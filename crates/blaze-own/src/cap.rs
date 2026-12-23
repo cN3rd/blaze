@@ -605,14 +605,14 @@ impl<const BITS: u32> SmallTagCol<BITS> {
     #[inline]
     #[track_caller]
     pub fn clone_in(&self) -> Self {
-        Self { words: self.words.clone_in(), len: self.len }
+        Self { words: self.words.clone(), len: self.len }
     }
 
     #[inline]
     #[blaze::consumes]
     pub fn free(self) {
         let Self { words, .. } = self;
-        words.free();
+        drop(words);
     }
 }
 
@@ -4339,7 +4339,7 @@ impl<T: Ord> Heap4<T> {
     #[blaze::consumes]
     pub fn free(self) {
         let Self { data } = self;
-        data.free();
+        drop(data);
     }
 
     #[inline]
@@ -4676,7 +4676,7 @@ impl<K, V> FlatMap<K, V> {
     }
 
     pub fn pop_first(&mut self) -> Option<(K, V)> {
-        if self.is_empty() { None } else { Some(self.entries.remove_shift(0)) }
+        if self.is_empty() { None } else { Some(self.entries.remove(0)) }
     }
 
     pub fn pop_last(&mut self) -> Option<(K, V)> {
@@ -4695,7 +4695,7 @@ impl<K, V> FlatMap<K, V> {
     #[blaze::consumes]
     pub fn free(self) {
         let Self { entries } = self;
-        entries.free();
+        drop(entries);
     }
 }
 
@@ -4777,7 +4777,7 @@ impl<K: Ord, V> FlatMap<K, V> {
         K: Borrow<Q>,
     {
         let at = sorted::search(self.as_slice(), key).ok()?;
-        Some(self.entries.remove_shift(at))
+        Some(self.entries.remove(at))
     }
 
     pub fn range<Q: Ord + ?Sized, R: RangeBounds<Q>>(&self, range: R) -> sorted::Iter<'_, K, V>
@@ -4850,7 +4850,7 @@ impl<K> FlatSet<K> {
     }
 
     pub fn pop_first(&mut self) -> Option<K> {
-        if self.is_empty() { None } else { Some(self.values.remove_shift(0)) }
+        if self.is_empty() { None } else { Some(self.values.remove(0)) }
     }
 
     pub fn pop_last(&mut self) -> Option<K> {
@@ -4869,7 +4869,7 @@ impl<K> FlatSet<K> {
     #[blaze::consumes]
     pub fn free(self) {
         let Self { values } = self;
-        values.free();
+        drop(values);
     }
 }
 
@@ -4937,7 +4937,7 @@ impl<K: Ord> FlatSet<K> {
         K: Borrow<Q>,
     {
         let at = self.find(value).ok()?;
-        Some(self.values.remove_shift(at))
+        Some(self.values.remove(at))
     }
 
     pub fn range<Q: Ord + ?Sized, R: RangeBounds<Q>>(&self, range: R) -> slice::Iter<'_, K>
@@ -5829,7 +5829,7 @@ pub(crate) mod tests {
             });
             assert_eq!(map.as_slice(), &[(1, 12), (3, 31)]);
             assert_eq!(map.pop_first(), Some((1, 12)));
-            map.into_vec().free();
+            drop(map.into_vec());
 
             let mut set = FlatSet::with_capacity(2);
             assert!(require_success(set.try_insert(3)));
@@ -6039,20 +6039,20 @@ pub(crate) mod tests {
     fn run_vec_roundtrip() -> (bool, bool, bool, bool, u8) {
         let mut v = build_msg();
         let ok0 = v.as_slice() == [1, 2, 3, 4, 5];
-        v.insert_shift(0, 0);
+        v.insert(0, 0);
         let ok1 = v.as_slice() == [0, 1, 2, 3, 4, 5];
-        let removed = v.remove_shift(1);
+        let removed = v.remove(1);
         let ok2 = v.as_slice() == [0, 2, 3, 4, 5];
         v.resize(8, 9);
         let ok3 = v.as_slice() == [0, 2, 3, 4, 5, 9, 9, 9];
-        v.free();
+        drop(v);
         (ok0, ok1, ok2, ok3, removed)
     }
 
     fn run_vec_clone_roundtrip() -> bool {
         let v = <[_]>::to_vec(&[10u32, 20, 30]);
         let ok = v.as_slice() == [10, 20, 30];
-        v.free();
+        drop(v);
         ok
     }
 
@@ -6061,7 +6061,7 @@ pub(crate) mod tests {
         let ok0 = s.as_str() == "hello, blaze!";
         s.truncate(5);
         let ok1 = s.as_str() == "hello";
-        s.free();
+        drop(s);
         (ok0, ok1)
     }
 
@@ -6085,17 +6085,17 @@ pub(crate) mod tests {
     fn run_fallible_growth() -> Result<usize, crate::AllocFailure> {
         let mut v = Vec::<u32>::new();
         if let Err(why) = v.try_reserve_exact(4) {
-            v.free();
+            drop(v);
             return Err(why.into());
         }
         for i in 0..32u32 {
             if let Err(r) = v.try_push(i) {
-                v.free();
+                drop(v);
                 return Err(r.why);
             }
         }
         let n = v.len();
-        v.free();
+        drop(v);
         Ok(n)
     }
 
@@ -6111,7 +6111,7 @@ pub(crate) mod tests {
             names.extend_from_slice(&["a", "a", "b", "a"]);
             names.dedup();
             assert_eq!(names.as_slice(), &["a", "b", "a"]);
-            names.free();
+            drop(names);
 
             let mut values = Vec::<String>::new();
             for name in ["a", "a", "b", "b", "b", "a", "c", "c"] {
@@ -6262,7 +6262,7 @@ pub(crate) mod tests {
         let inner = <[_]>::to_vec(&[3u32, 6, 9]);
         let b = Box::new(inner, alloc);
         let sum: u32 = b.iter().copied().sum();
-        b.into_inner(alloc).free();
+        drop(b.into_inner(alloc));
         sum
     }
 
@@ -6272,13 +6272,13 @@ pub(crate) mod tests {
             let mut inner: Vec<u32> = Vec::new();
             for col in 0..4u32 {
                 if let Err(r) = inner.try_push(row * 10 + col) {
-                    inner.free();
+                    drop(inner);
                     outer.drop_with_alloc_elems(alloc);
                     return Err(r.why);
                 }
             }
             if let Err(r) = outer.try_push(inner) {
-                r.value.free();
+                drop(r.value);
                 outer.drop_with_alloc_elems(alloc);
                 return Err(r.why);
             }
@@ -6309,7 +6309,7 @@ pub(crate) mod tests {
         handles.push(CustomLinearHandle::new(20));
         handles.push(CustomLinearHandle::new(30));
         let n = handles.len();
-        handles.drop_with_fn(|elem| elem.drop_with(&mut *registry));
+        handles.into_iter().rev().for_each(|elem| elem.drop_with(&mut *registry));
         n
     }
 
@@ -6323,7 +6323,7 @@ pub(crate) mod tests {
 
     fn run_empty_and_zst_linear_handles(empty_reg: &mut HandleRegistry, zst_drops: &mut u32) {
         let empty: Vec<CustomLinearHandle> = Vec::new();
-        empty.drop_with_fn(|elem| elem.drop_with(&mut *empty_reg));
+        empty.into_iter().rev().for_each(|elem| elem.drop_with(&mut *empty_reg));
 
         let mut zsts: Vec<LinearZst> = Vec::new();
         for _ in 0..3 {
@@ -6331,7 +6331,7 @@ pub(crate) mod tests {
                 r.value.drop_with(zst_drops);
             }
         }
-        zsts.drop_with_fn(|elem| elem.drop_with(&mut *zst_drops));
+        zsts.into_iter().rev().for_each(|elem| elem.drop_with(&mut *zst_drops));
     }
 
     #[test]
@@ -6446,7 +6446,7 @@ pub(crate) mod tests {
             assert_eq!(nested.row(0)[0].as_slice(), &[7, 8]);
             let Lists { items, ends } = nested;
             items.drop_with_alloc_elems(alloc);
-            ends.free();
+            drop(ends);
         };
         counting.assert_empty();
     }
@@ -6868,7 +6868,7 @@ pub(crate) mod tests {
             out.push(v);
         }
         assert_eq!(out.as_slice(), &[5, 10, 15, 20, 25, 30, 35, 40]);
-        out.free();
+        drop(out);
         h.free();
 
         // Packed<T, K>
@@ -6913,7 +6913,7 @@ pub(crate) mod tests {
             require_success(cur.try_fill_bytes(b'!', 3));
         }
         assert_eq!(buf.as_slice(), b"abcdabcdabcd!!!");
-        buf.free();
+        drop(buf);
     }
 
     fn build_heap_sample(alloc: Alloc<'_>) -> crate::cap::Heap4<u32> {

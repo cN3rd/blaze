@@ -239,7 +239,7 @@ pub struct ShapedText<A: Allocator + Copy> {
 impl<A: Allocator + Copy> Drop for ShapedText<A> {
     fn drop(&mut self) {
         { 
-            self.glyphs.clear_and_free();
+            self.glyphs.clear(); self.glyphs.shrink_to_fit();
         }
     }
 }
@@ -354,8 +354,8 @@ pub struct CanvasBatch<A: Allocator + Copy> {
 impl<A: Allocator + Copy> Drop for CanvasBatch<A> {
     fn drop(&mut self) {
         { 
-            self.rects.clear_and_free();
-            self.glyphs.clear_and_free();
+            self.rects.clear(); self.rects.shrink_to_fit();
+            self.glyphs.clear(); self.glyphs.shrink_to_fit();
         }
     }
 }

@@ -27,7 +27,7 @@ pub struct GateSet<A: Allocator> {
 impl<A: Allocator> Drop for GateSet<A> {
     fn drop(&mut self) {
         { 
-            self.needs.clear_and_free();
+            self.needs.clear(); self.needs.shrink_to_fit();
         }
     }
 }

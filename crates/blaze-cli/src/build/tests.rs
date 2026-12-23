@@ -1731,7 +1731,7 @@ fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_c
             }
             let pick = must_ok(usize::try_from(tape.int_in(0..=must_ok(u64::try_from(busy.len() - 1), "b"), "done_w")), "pick");
             let w = busy[pick];
-            let finished = running[w].remove_shift(0);
+            let finished = running[w].remove(0);
             completed[finished] += 1;
             sched.on_complete(w);
             while let Some(id) = sched.next_dispatch_for(w) {
@@ -2235,7 +2235,7 @@ fn run_lir_stub_write_before_publish_dst(alloc: Alloc<'static>) {
         out.extend_from_slice(b"BLZLIR02");
         out.extend_from_slice(&seed.to_le_bytes());
         out.extend_from_slice(&id.to_le_bytes());
-        out.extend_from_iter((0..24u8).map(|k| k.wrapping_add(id.to_le_bytes()[0]).wrapping_mul(19)));
+        out.extend((0..24u8).map(|k| k.wrapping_add(id.to_le_bytes()[0]).wrapping_mul(19)));
         out
     };
     let inst_key_for = |seed: u64, id: u32| -> CodeKey {
@@ -3003,7 +3003,7 @@ fn run_export_walk_concurrent_gc_dst(alloc: Alloc<'static>) {
         let mut out = crate::guarded::Scratch::with_capacity(64, alloc);
         out.extend_from_slice(b"BLZLIR02");
         out.extend_from_slice(&id.to_le_bytes());
-        out.extend_from_iter((0..32u8).map(|k| k.wrapping_add(id.to_le_bytes()[0]).wrapping_mul(13)));
+        out.extend((0..32u8).map(|k| k.wrapping_add(id.to_le_bytes()[0]).wrapping_mul(13)));
         out
     };
     let inst_key_for = |id: u32| -> CodeKey {

@@ -529,7 +529,7 @@ impl<A: Allocator> FlatProgram<A> {
         A: Copy,
     {
         {
-            {  self.args.clear_and_free() }
+            {  self.args.clear(); self.args.shrink_to_fit() }
         }
         let empty = Func::new_in(self.func.head, *self.func.allocator());
         core::mem::replace(&mut self.func, empty)
@@ -538,7 +538,7 @@ impl<A: Allocator> FlatProgram<A> {
 
 impl<A: Allocator> Drop for FlatProgram<A> {
     fn drop(&mut self) {
-        {  self.args.clear_and_free() }
+        {  self.args.clear(); self.args.shrink_to_fit() }
     }
 }
 

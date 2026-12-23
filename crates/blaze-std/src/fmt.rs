@@ -563,7 +563,7 @@ pub fn format_into<A: FmtArgs, F: FmtInput<A>>(
 pub fn format<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A, alloc: Alloc<'_>) -> Result<cap::String, FmtError>
 {
     let mut buf = LinearGuard::new(cap::String::new(), |s| {
-        s.free()
+        drop(s)
     });
     format_into(&mut buf, fmt, args, alloc)?;
     Ok(LinearGuard::dismiss(buf))
@@ -672,7 +672,7 @@ use super::{
         ))));
         assert_eq!(text.as_str(), "x=9, y=\"λ\"{ 中 }");
         assert!(used() > before);
-        text.free();
+        drop(text);
     }
 
     #[test]
@@ -711,12 +711,12 @@ use super::{
         let erased = Erased::new(&failing);
         let long = success(core::str::from_utf8(&[b'x'; 256]));
         { let alloc = erased.handle();
-            let invalid = format("prefix {", (), alloc).map(|s| s.free());
+            let invalid = format("prefix {", (), alloc).map(|s| drop(s));
             assert!(matches!(invalid, Err(FmtError::Spec(
                 FmtSpecError::UnmatchedOpenBrace { byte_offset: 7 }
             ))));
             assert_eq!(failing.seen(), 0);
-            let refused = format("prefix {}", (long,), alloc).map(|s| s.free());
+            let refused = format("prefix {}", (long,), alloc).map(|s| drop(s));
             assert!(matches!(refused, Err(FmtError::Alloc(AllocFailure::Refused { .. }))));
         }
         assert_eq!(failing.seen(), 2);
@@ -724,7 +724,7 @@ use super::{
         let before = counting.allocations();
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let broken = format("prefix {}", (Broken,), alloc).map(|s| s.free());
+            let broken = format("prefix {}", (Broken,), alloc).map(|s| drop(s));
             assert_eq!(broken, Err(FmtError::Write));
         }
         assert!(counting.allocations() > before);

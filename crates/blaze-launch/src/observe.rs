@@ -178,8 +178,8 @@ pub struct Observe<A: Allocator + Copy, P: Planted<ObservePlant> = NoPlant> {
 impl<A: Allocator + Copy, P: Planted<ObservePlant>> Drop for Observe<A, P> {
     fn drop(&mut self) {
         { 
-            self.funcs.clear_and_free();
-            self.inlined.clear_and_free();
+            self.funcs.clear(); self.funcs.shrink_to_fit();
+            self.inlined.clear(); self.inlined.shrink_to_fit();
         }
     }
 }

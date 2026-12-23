@@ -963,7 +963,7 @@ impl<'a, S, T> BinProtocol<'a, S, T> {
         let mut i = 0;
         while i < self.conns.len() {
             if self.conns.get(i).map_or(false, |c| c.dead) {
-                let mut dead = self.conns.remove_swap(i);
+                let mut dead = self.conns.swap_remove(i);
                 if let Some(session) = dead.session.as_mut() {
                     on_reap(dead.bin_id, session);
                 }
@@ -1059,7 +1059,7 @@ impl<'a, S, T> BinProtocol<'a, S, T> {
         while i < self.evidence.len() {
             let matches = self.evidence.get(i).map_or(false, |ev| ev.suite == suite && ev.row == row);
             if matches {
-                let mut ev = self.evidence.remove_swap(i);
+                let mut ev = self.evidence.swap_remove(i);
                 if let (Err(why), true) = (ev.keep, keep.is_ok()) {
                     *keep = Err(why);
                     if keep_detail.is_none() {
@@ -3222,7 +3222,7 @@ use super::{
                 }
             } else if op < 26 && !listen_queue.is_empty() {
                 // Server calls `accept()` on the next peer queued on the listening socket.
-                let same_uid = listen_queue.remove_swap(0);
+                let same_uid = listen_queue.swap_remove(0);
                 let was_full = proto.conns().len() >= MAX_SIM_CONNS;
                 let accepted = proto.accept(same_uid, ());
                 if !same_uid || was_full {
@@ -3480,7 +3480,7 @@ use super::{
                             let mut i = 0;
                             while i < proto.evidence.len() {
                                 if proto.evidence.get(i).is_some_and(|ev| ev.suite == suite && ev.row == row) {
-                                    let mut ev = proto.evidence.remove_swap(i);
+                                    let mut ev = proto.evidence.swap_remove(i);
                                     if let Err(why) = ev.keep
                                         && drained_keep.is_ok()
                                     {
@@ -3525,7 +3525,7 @@ use super::{
                             let mut i = 0;
                             while i < proto.evidence.len() {
                                 if proto.evidence.get(i).is_some_and(|ev| ev.suite == suite && ev.row == row) {
-                                    let mut ev = proto.evidence.remove_swap(i);
+                                    let mut ev = proto.evidence.swap_remove(i);
                                     if let Err(why) = ev.keep
                                         && drained_keep.is_ok()
                                     {
@@ -3583,7 +3583,7 @@ use super::{
                     if matches {
                         let is_closed = peers.get(idx).is_some_and(|p| p.closed);
                         if is_closed {
-                            let p = peers.remove_swap(idx);
+                            let p = peers.swap_remove(idx);
                             if let Err(why) = p.oracle_keep
                                 && expected_keep.is_ok()
                             {

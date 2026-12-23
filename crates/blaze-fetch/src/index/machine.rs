@@ -336,13 +336,13 @@ pub struct Index<'a> {
 impl Drop for Index<'_> {
     fn drop(&mut self) {
         { let alloc = self.alloc;
-            self.files.clear_and_free();
-            self.asks.clear_and_free();
-            self.ask_files.clear_and_free();
+            self.files.clear(); self.files.shrink_to_fit();
+            self.asks.clear(); self.asks.shrink_to_fit();
+            self.ask_files.clear(); self.ask_files.shrink_to_fit();
             blaze_own::replace_linear(&mut self.reads, VecDeque::new()).free(alloc);
             blaze_own::replace_linear(&mut self.ready, VecDeque::new()).free(alloc);
             while let Some((_, record)) = self.writes.pop_front() {
-                record.free();
+                drop(record);
             }
             blaze_own::replace_linear(&mut self.writes, VecDeque::new()).free(alloc);
         }

@@ -1833,8 +1833,8 @@ fn macho_refuses_out_of_range_chained_import_index() -> TestResult {
             Err(macho::ChainError::Format(error)) => error,
             Err(error) => panic!("unexpected chained fixup failure: {error:?}"),
             Ok((data, words)) => {
-                data.free();
-                words.free();
+                drop(data);
+                drop(words);
                 panic!("chained_fixups must reject out-of-range bind ordinal");
             }
         };
@@ -1939,7 +1939,7 @@ fn reverse_worker_order_preserves_offsets_and_empty_splits() -> Result<(), crate
 
 fn collect_vec<T>(items: impl IntoIterator<Item = T>) -> CapVec<T> {
     let mut out = CapVec::new();
-    out.extend_from_iter(items);
+    out.extend(items);
     out
 }
 
@@ -1948,7 +1948,7 @@ type SyntheticRows<T> = common::TestGuard<CapVec<(Symbol, T)>>;
 fn guard_synthetic<T: DropWith<Alloc<'static>>>(#[blaze::consumes] rows: CapVec<(Symbol, T)>) -> SyntheticRows<T> {
     fn release<T: DropWith<Alloc<'static>>>(#[blaze::consumes] rows: CapVec<(Symbol, T)>) {
         let alloc = blaze_own::testing::heap().alloc();
-        rows.drop_with_fn(|(_, value)| value.drop_with(alloc));
+        rows.into_iter().rev().for_each(|(_, value)| value.drop_with(alloc));
     }
     LinearGuard::new(rows, release::<T>)
 }
@@ -2454,7 +2454,7 @@ fn mold_parallel_linker_bit_identical_macho_arm64_elf_arm64_and_elf_x86_64() -> 
         // Make every 10th function (for i >= 20) an exact ICF duplicate of `i - 10` (same code & callee).
         for i in (20..1_200).step_by(10) {
             let dup = <[_]>::to_vec(records[i - 10].1.as_slice());
-            replace_linear(&mut records[i].1, dup).free();
+            drop(replace_linear(&mut records[i].1, dup));
         }
         let mut funcs = guard(CapVec::with_capacity(records.len()));
         for (s, bytes) in records.iter() {
@@ -4725,7 +4725,7 @@ fn cdsort_beats_single_edge_c3_and_enforces_chain_len_bound() -> TestResult {
                     off_in_chain[node] += base;
                 }
                 chains[dst].extend_from_slice(&moved);
-                moved.free();
+                drop(moved);
                 let src_bytes = chain_bytes[src];
                 let src_weight = chain_weight[src];
                 chain_bytes[dst] += src_bytes;
@@ -4753,20 +4753,20 @@ fn cdsort_beats_single_edge_c3_and_enforces_chain_len_bound() -> TestResult {
                     cur += sizes[node];
                 }
             }
-            order_chains.free();
-            off_in_chain.free();
-            chain_of.free();
-            alive.free();
-            chain_rank.free();
-            chain_weight.free();
-            chain_bytes.free();
+            drop(order_chains);
+            drop(off_in_chain);
+            drop(chain_of);
+            drop(alive);
+            drop(chain_rank);
+            drop(chain_weight);
+            drop(chain_bytes);
             while let Some(chain) = chains.pop() {
-                chain.free();
+                drop(chain);
             }
-            chains.free();
-            ranked_edges.free();
-            stack.free();
-            in_calls.free();
+            drop(chains);
+            drop(ranked_edges);
+            drop(stack);
+            drop(in_calls);
             placed
         };
 

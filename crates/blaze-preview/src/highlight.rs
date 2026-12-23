@@ -155,7 +155,7 @@ fn push_span(spans: &mut Vec<CodeSpan>, text: &str, kind: TokenKind, alloc: Allo
     if text.is_empty() {
         return Ok(());
     }
-    if let Some(last) = spans.get_mut_at(spans.len().saturating_sub(1)) {
+    if let Some(last) = spans.last_mut() {
         if last.kind == kind {
             return Ok::<_, blaze_own::AllocFailure>(last.text.push_str(text));
         }

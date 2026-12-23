@@ -104,7 +104,7 @@ impl<'a> DropWith<Alloc<'a>> for ByteCas {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        self.entries.drop_with_fn(|(_, bytes)| bytes.drop_with(cx));
+        self.entries.into_iter().rev().for_each(|(_, bytes)| bytes.drop_with(cx));
     }
 }
 
@@ -1194,7 +1194,7 @@ fn pop_next_due(
         idx += 1;
     }
 
-    best_pos.map(|pos| queue.remove_shift(pos))
+    best_pos.map(|pos| queue.remove(pos))
 }
 
 fn build_worker_response(

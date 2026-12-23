@@ -826,7 +826,7 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
         // Collect children in order so pushing nested containers preserves source order.
         children.0.clear();
         { 
-            children.0.extend_from_iter(outline.children(frame.parent).map(|(idx, item)| (idx, *item)));
+            children.0.extend(outline.children(frame.parent).map(|(idx, item)| (idx, *item)));
         }
 
         for &(idx, item) in children.0.iter() {
@@ -1544,7 +1544,7 @@ fn expand_use_tree<'src, 'mem>(
                     base
                 };
                 { 
-                    base.0.extend_from_iter(head.split("::").map(|seg| seg.trim()).filter(|p| !p.is_empty()));
+                    base.0.extend(head.split("::").map(|seg| seg.trim()).filter(|p| !p.is_empty()));
                 }
                 let Some(inner) = s.get(open + 1..close) else { return };
                 // The entry's start is already relative to the whole tree.

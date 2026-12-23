@@ -371,7 +371,7 @@ fn assemble_normalizes_to<T: Tys, F: Facts>(
 
     let mut self_ty = cx.arg(args, 0);
     if let Some(i) = out.as_slice().iter().rposition(|c| c.rule == CandRule::Alias(Rule::Stash)) {
-        self_ty = out.remove_shift(i).a;
+        self_ty = out.remove(i).a;
     }
     let self_ty = cx.resolve(self_ty);
     let via = cx.via();

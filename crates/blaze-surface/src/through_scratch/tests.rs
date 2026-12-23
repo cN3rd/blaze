@@ -149,7 +149,7 @@ fn reference_walk<'w, W: Sources<'w>>(
         at += 1;
     }
     let mut vals: ScratchVec<'_, Option<Passed>> = ScratchVec::with_capacity_in(nodes.len(), alloc);
-    vals.extend_from_iter(nodes.iter().map(|n| match n {
+    vals.extend(nodes.iter().map(|n| match n {
         Node::Value(v) => *v,
         Node::Edges { .. } => None,
     }));

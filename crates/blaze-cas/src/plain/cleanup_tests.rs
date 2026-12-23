@@ -338,7 +338,7 @@ fn wave(w: &mut World<'_>, jobs: &[Job], cut: Option<u64>) -> bool {
                 w.waits_on_cleanup += 1;
             }
             let index = must_ok(usize::try_from(completion.tag.0 / TAGS - first_range), "wave index fits usize");
-            let p = must_some(procs.get_mut_at(index), "a store asked for it");
+            let p = must_some(procs.get_mut(index), "a store asked for it");
             assert!(p.store.owns(completion.tag));
             cleanup_locks -= usize::from(p.store.cleanup_holds_lock());
             p.store.complete(completion, wall, &mut p.effects);

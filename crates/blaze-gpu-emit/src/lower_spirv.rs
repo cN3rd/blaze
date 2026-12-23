@@ -294,7 +294,7 @@ impl SpirvModule {
     #[inline]
     #[blaze::consumes]
     pub fn free(self) {
-        self.words.free();
+        drop(self.words);
     }
 }
 
@@ -3556,13 +3556,13 @@ use super::*;
                             .map_err(|e| e.describe())?;
                         assert!(metal.as_str().contains("0x7f800000u ? "));
                         assert!(metal.as_str().contains(") >= "));
-                        metal.free();
+                        drop(metal);
                         if dst.bit_width() == 32 {
                             let wgsl = emit_wgsl(&m, &verified, 0, GpuEmitOpts::new(), alloc)
                                 .map_err(|e| e.describe())?;
                             assert!(wgsl.as_str().contains("select(f32("));
                             assert!(wgsl.as_str().contains("0x7f800000u"));
-                            wgsl.free();
+                            drop(wgsl);
                         }
                     }
                 }

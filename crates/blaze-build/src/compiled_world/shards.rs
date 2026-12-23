@@ -456,7 +456,7 @@ pub struct ShardSetBuilder<'a, A: Allocator + Copy> {
 impl<A: Allocator + Copy> Drop for ShardSetBuilder<'_, A> {
     fn drop(&mut self) {
         { 
-            self.items.clear_and_free();
+            self.items.clear(); self.items.shrink_to_fit();
         }
     }
 }
@@ -498,7 +498,7 @@ impl<'a, A: Allocator + Copy> ShardSetBuilder<'a, A> {
             let group = groups.get_mut(slot).ok_or(ShardError::WrongShard(item.key))?;
             ({  group.try_push(item) }).map_err(|err| allocation(err.why))?;
         }
-        {  self.items.clear_and_free(); }
+        {  self.items.clear(); self.items.shrink_to_fit(); }
         let mut set = ShardSet::empty_in(count, alloc)?;
         for (id, group) in (0..count).zip(groups.iter_mut()) {
             group.sort_unstable_by_key(|item| item.key);
@@ -699,7 +699,7 @@ impl<A: Allocator + Copy> ShardSet<A> {
                 }
             }
             { 
-                items.extend_from_iter(old);
+                items.extend(old);
                 for row in rows {
                     items.push(row?);
                 }
@@ -1670,8 +1670,8 @@ pub struct ShardMountSet<'a, A: Allocator + Copy> {
 impl<A: Allocator + Copy> Drop for ShardMountSet<'_, A> {
     fn drop(&mut self) {
         { 
-            self.index.clear_and_free();
-            self.views.clear_and_free();
+            self.index.clear(); self.index.shrink_to_fit();
+            self.views.clear(); self.views.shrink_to_fit();
         }
     }
 }

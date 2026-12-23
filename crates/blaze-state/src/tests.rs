@@ -553,7 +553,7 @@ fn state_schema_hash_matches_runtime_and_root_queries_roundtrip() {
         assert_eq!(entry.kind, ValueDiffKind::Changed);
         let diff_tab = diff_state_values_tab(entries.as_slice(), alloc, alloc).expect("diff tab");
         assert!(diff_tab.as_str().contains("/score"));
-        diff_tab.free();
+        drop(diff_tab);
         entries.drop_with_alloc_elems(alloc);
     }
 }
@@ -1484,7 +1484,7 @@ fn run_state_dst(tape: &Tape, plant: StatePlant) -> Result<(), Broken<StateBroke
     // 5b. Launch `in_flight_count` active turns on V1.
     let mut active_permits = LinearGuard::new(
         cap::Vec::<crate::TurnPermit<Alloc<'_>>>::new(),
-        move |permits| permits.drop_with_fn(|permit| {
+        move |permits| permits.into_iter().rev().for_each(|permit| {
             permit.finish();
         }),
     );
@@ -2824,7 +2824,7 @@ fn run_hot_patch_dst(tape: &Tape, plant: HotPatchPlant) -> Result<(), Broken<Hot
     // Keep the issuing session available to release outstanding pins on any oracle failure.
     let mut pinned = LinearGuard::new(
         (&mut session, cap::Vec::<crate::CallerFrameToken<Alloc<'_>>>::new()),
-        move |(session, frames)| frames.drop_with_fn(|token| {
+        move |(session, frames)| frames.into_iter().rev().for_each(|token| {
             session.exit_frame(token).expect("release pinned frame");
         }),
     );

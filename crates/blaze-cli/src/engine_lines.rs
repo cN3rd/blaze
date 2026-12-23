@@ -1356,7 +1356,7 @@ fn by_file<'f>(prints: &mut [Print<'_>], wanted: &mut [print::Wanted<'f>], runs:
     let erased = blaze_own::Erased::new(scratch);
     let mut order = { let alloc = erased.handle();
         let mut order = crate::guarded::Scratch::with_capacity(n, alloc);
-        order.extend_from_iter(0..n);
+        order.extend(0..n);
         order
     };
     // Unique keys: in place, no buffer (the stable sort's is the ambient heap's).

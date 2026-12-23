@@ -130,10 +130,10 @@ impl<'a> DropWith<Alloc<'a>> for MdTable {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { headers, alignments, rows } = self;
-        headers.drop_with_fn(|cell| cell.drop_with_alloc_elems(alloc));
+        headers.into_iter().rev().for_each(|cell| cell.drop_with_alloc_elems(alloc));
         alignments.drop_with(alloc);
-        rows.drop_with_fn(|row| {
-            row.drop_with_fn(|cell| cell.drop_with_alloc_elems(alloc));
+        rows.into_iter().rev().for_each(|row| {
+            row.into_iter().rev().for_each(|cell| cell.drop_with_alloc_elems(alloc));
         });
     }
 }
@@ -489,8 +489,8 @@ fn parse_blocks(
             }
             // Don't swallow a GFM pipe table starting on the next line.
             if let Some((header_cells, alignments)) = table_header(nxt, raw_lines.get(idx.saturating_add(1)).copied(), alloc)? {
-                header_cells.free();
-                alignments.free();
+                drop(header_cells);
+                drop(alignments);
                 break;
             }
             if !para.is_empty() {
@@ -630,7 +630,7 @@ fn lower_html_blocks(
                 let src = if preview_destination(src.as_str()) {
                     src
                 } else {
-                    src.free();
+                    drop(src);
                     blaze_own::cap::try_to_owned("#")?
                 };
                 MdBlock::Image { src, alt: LinearGuard::dismiss(alt), width, height, align }
@@ -711,10 +711,10 @@ fn lower_cells(
     alloc: Alloc<'_>,
 ) -> Result<Vec<Vec<MdSpan>>, AllocFailure> {
     let mut cells = LinearGuard::new(cells, |v| {
-        v.drop_with_fn(|cell| cell.drop_with_alloc_elems(alloc));
+        v.into_iter().rev().for_each(|cell| cell.drop_with_alloc_elems(alloc));
     });
     let mut row = LinearGuard::new(Vec::<Vec<MdSpan>>::new(), |v| {
-        v.drop_with_fn(|cell| cell.drop_with_alloc_elems(alloc));
+        v.into_iter().rev().for_each(|cell| cell.drop_with_alloc_elems(alloc));
     });
     row.try_reserve(cells.len())?;
     while let Some(cell) = cells.pop() {
@@ -751,7 +751,7 @@ impl MdTable {
         alloc: Alloc<'_>,
     ) -> Result<(), AllocFailure> {
         if let Err(Refused { value, why }) = self.rows.try_push(row) {
-            value.drop_with_fn(|cell| cell.drop_with_alloc_elems(alloc));
+            value.into_iter().rev().for_each(|cell| cell.drop_with_alloc_elems(alloc));
             return Err(why);
         }
         Ok(())
@@ -947,7 +947,7 @@ fn parse_pipe_row(
 ) -> Result<Vec<Vec<MdSpan>>, AllocFailure> {
     let cells = LinearGuard::new(cells, |v| v.drop_with(alloc));
     let mut row = LinearGuard::new(Vec::<Vec<MdSpan>>::new(), |v| {
-        v.drop_with_fn(|cell| cell.drop_with_alloc_elems(alloc));
+        v.into_iter().rev().for_each(|cell| cell.drop_with_alloc_elems(alloc));
     });
     row.try_reserve(cells.len())?;
     for cell in cells.iter() {
@@ -1021,7 +1021,7 @@ fn table_header<'s>(
     }
     let headers = split_pipe_row(header, alloc)?;
     if headers.len() != aligns.len() {
-        headers.free();
+        drop(headers);
         return Ok(None);
     }
     Ok(Some((headers, LinearGuard::dismiss(aligns))))
@@ -1068,7 +1068,7 @@ fn push_md_span(
     }
     // Both Markdown destinations and decoded inline HTML attributes arrive here.
     let href = href.filter(|url| preview_destination(url));
-    if let Some(last) = spans.get_mut_at(spans.len().saturating_sub(1)) {
+    if let Some(last) = spans.last_mut() {
         if last.style == style && last.href.as_deref() == href {
             return last.text.try_push_str(text);
         }

@@ -23,7 +23,7 @@ pub(crate) struct Stack<S: Allocator> {
 
 impl<S: Allocator> Drop for Stack<S> {
     fn drop(&mut self) {
-        replace_linear(&mut self.spill, Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.spill, Vec::new()));
     }
 }
 
@@ -48,7 +48,7 @@ impl<S: Allocator> Stack<S> {
                         self.spill.push(0);
                     }
                 }
-                self.spill.get_mut_at(spilled)?
+                self.spill.get_mut(spilled)?
             }
         };
         match map {

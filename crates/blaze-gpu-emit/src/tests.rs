@@ -255,14 +255,14 @@ fn air_backends_emit_valid_wgsl_msl_spirv_and_ptx_zero_leaks() -> Result<(), Emi
         assert!(wgsl.as_str().contains("@compute"));
         assert!(wgsl.as_str().contains("accum_kernel"));
         assert!(wgsl.as_str().contains("for ("));
-        wgsl.free();
+        drop(wgsl);
 
         // 2. Direct MSL
         let msl = emit_msl(&module, safe.verified(), safe.func_idx(), emit_opts, alloc)
             .unwrap_or_else(|e| panic!("emit MSL: {}", e.describe()));
         assert!(msl.as_str().contains("kernel void accum_kernel"));
         assert!(msl.as_str().contains("for ("));
-        msl.free();
+        drop(msl);
 
         // 3. Direct SPIR-V 1.6 + built-in validator
         let spv = emit_spirv(&module, safe.verified(), safe.func_idx(), emit_opts, alloc)
@@ -297,7 +297,7 @@ fn air_backends_emit_valid_wgsl_msl_spirv_and_ptx_zero_leaks() -> Result<(), Emi
             assert!(ptx.as_str().contains(version));
             assert!(ptx.as_str().contains(arch));
             assert!(ptx.as_str().contains(".visible .entry accum_kernel"));
-            ptx.free();
+            drop(ptx);
         }
 
         // 5. All 4 targets via `compile_shader_blob`
@@ -753,7 +753,7 @@ fn welder_fuses_air_map_reduce_into_one_emitted_pipeline() -> Result<(), EmitErr
         assert!(stats.hbm_bytes_saved > 0);
         let source = emit_wgsl(&fused, &proof, 0, GpuEmitOpts::new(), alloc)?;
         assert!(source.as_str().contains("welder_sum"));
-        source.free();
+        drop(source);
     }
     counting.assert_empty();
     Ok(())
@@ -790,7 +790,7 @@ fn msl41_bf16_relu_chain_keeps_the_handoff_in_registers_zero_leaks() -> Result<(
         assert!(src.contains("get_left_input_cooperative_tensor<bfloat, bfloat, float>"));
         assert!(!src.contains("threadgroup "));
         assert!(!src.contains("threadgroup_barrier"));
-        msl.free();
+        drop(msl);
     }
     counting.assert_empty();
     Ok(())
@@ -1170,7 +1170,7 @@ fn device_atomics_emit_exact_msl_ptx_and_spirv_instructions_zero_leaks() {
             "MSL missing u32 atomic_compare_exchange_weak_explicit:\n{}",
             msl.as_str()
         );
-        msl.free();
+        drop(msl);
 
         // 2. PTX 8.4: exact atom.global.{add,min,cas}.{u32,u64,b32} instructions
         let ptx = emit_ptx(
@@ -1206,7 +1206,7 @@ fn device_atomics_emit_exact_msl_ptx_and_spirv_instructions_zero_leaks() {
             "PTX missing atom.global.cas.b32:\n{}",
             ptx.as_str()
         );
-        ptx.free();
+        drop(ptx);
 
         // 3. SPIR-V 1.6: exact OpAtomicIAdd / OpAtomicUMin / OpAtomicCompareExchange + Int64Atomics
         let spv = emit_spirv(&m, safe.verified(), safe.func_idx(), emit_opts, alloc)
@@ -1248,7 +1248,7 @@ fn device_atomics_emit_exact_msl_ptx_and_spirv_instructions_zero_leaks() {
 
         // 4. Loud refusals on unsupported targets (Rule 3: zero silent fallbacks)
         if let Ok(source) = emit_wgsl(&m, safe.verified(), safe.func_idx(), emit_opts, alloc) {
-            source.free();
+            drop(source);
             m.free(alloc);
             panic!("WGSL must refuse u64/device atomics loudly");
         }

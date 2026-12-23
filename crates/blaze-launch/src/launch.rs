@@ -198,8 +198,8 @@ struct Batch<A: Allocator> {
 impl<A: Allocator> Drop for Batch<A> {
     fn drop(&mut self) {
         { 
-            self.bodies.clear_and_free();
-            self.waiting.clear_and_free();
+            self.bodies.clear(); self.bodies.shrink_to_fit();
+            self.waiting.clear(); self.waiting.shrink_to_fit();
         }
     }
 }
@@ -247,12 +247,12 @@ pub struct Launch<A: Allocator + Copy, P: Planted<LaunchPlant> = NoPlant> {
 impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Drop for Launch<A, P> {
     fn drop(&mut self) {
         { 
-            self.slots.clear_and_free();
-            self.bodies.clear_and_free();
-            self.batches.clear_and_free();
-            self.threads.clear_and_free();
-            self.scratch.clear_and_free();
-            self.locations.clear_and_free();
+            self.slots.clear(); self.slots.shrink_to_fit();
+            self.bodies.clear(); self.bodies.shrink_to_fit();
+            self.batches.clear(); self.batches.shrink_to_fit();
+            self.threads.clear(); self.threads.shrink_to_fit();
+            self.scratch.clear(); self.scratch.shrink_to_fit();
+            self.locations.clear(); self.locations.shrink_to_fit();
         }
     }
 }
@@ -689,7 +689,7 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
         let Some(at) = self.threads.iter().position(|it| it.thread == thread) else {
             return Err(Error::NoThread { thread });
         };
-        self.threads.remove_swap(at);
+        self.threads.swap_remove(at);
         for batch in self.batches.iter_mut() {
             batch.waiting.retain_mut(|it| *it != thread);
         }
@@ -769,7 +769,7 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
                     }
                 });
             if !held {
-                batch.waiting.remove_swap(at);
+                batch.waiting.swap_remove(at);
             }
         }
         Ok(())

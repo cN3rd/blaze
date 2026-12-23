@@ -85,7 +85,7 @@ impl<A: Allocator> Inlined<A> {
 impl<A: Allocator> Drop for Inlined<A> {
     fn drop(&mut self) {
         // The private fields keep the read list paired with its function's allocator.
-        {  self.read.clear_and_free() }
+        {  self.read.clear(); self.read.shrink_to_fit() }
     }
 }
 

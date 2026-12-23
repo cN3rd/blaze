@@ -1560,7 +1560,7 @@ use parser::SyntaxKind::{ATTR, NAME, SOURCE_FILE, STRUCT};
             ((), rows)
         });
         let mut result = vector::<(ItemDetail, Option<&'static str>, usize)>(alloc);
-        result.extend_from_iter(out.items.iter().map(|item| {
+        result.extend(out.items.iter().map(|item| {
             (item.detail, item.name.map(|name| item.text(text, name)), item.attrs.to_usize().len())
         }));
         result

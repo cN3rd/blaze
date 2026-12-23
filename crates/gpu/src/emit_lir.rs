@@ -126,16 +126,16 @@ impl CompiledGpuKernel {
     #[blaze::consumes]
     pub fn free(self) {
         if let Some(s) = self.msl {
-            s.free();
+            drop(s);
         }
         if let Some(s) = self.wgsl {
-            s.free();
+            drop(s);
         }
         if let Some(m) = self.spirv {
             m.free();
         }
         if let Some(p) = self.ptx {
-            p.free();
+            drop(p);
         }
     }
 }

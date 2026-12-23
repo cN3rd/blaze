@@ -135,8 +135,8 @@ impl VarBinding {
     /// Consume and free all owned string buffers in `alloc`.
     #[blaze::consumes]
     pub fn free(self) {
-        self.name.free();
-        self.ty_text.free();
+        drop(self.name);
+        drop(self.ty_text);
     }
 }
 
@@ -201,8 +201,8 @@ impl StateSlot {
     /// Consume and free all owned string buffers in `alloc`.
     #[blaze::consumes]
     pub fn free(self) {
-        self.name.free();
-        self.ty_text.free();
+        drop(self.name);
+        drop(self.ty_text);
     }
 }
 
@@ -270,7 +270,7 @@ impl EvictedSlot {
     /// Consume and free the slot's name buffer in `alloc`.
     #[blaze::consumes]
     pub fn free(self) {
-        self.name.free();
+        drop(self.name);
     }
 }
 
@@ -322,7 +322,7 @@ impl StateError {
     #[blaze::consumes]
     pub fn free(self) {
         match self {
-            Self::MissingSlot { name } | Self::LayoutMismatch { name, .. } => name.free(),
+            Self::MissingSlot { name } | Self::LayoutMismatch { name, .. } => drop(name),
         }
     }
 }
@@ -432,9 +432,9 @@ impl ReplStateTable {
     ) -> Option<EvictedSlot> {
         if let Some(pos) = self.slots.iter().position(|s| s.name.as_str() == slot.name.as_str()) {
             // Rebinding creates the newest definition, dropped first on reset.
-            let old = self.slots.remove_shift(pos);
+            let old = self.slots.remove(pos);
             self.slots.push(slot);
-            old.ty_text.free();
+            drop(old.ty_text);
             Some(EvictedSlot {
                 name: old.name,
                 layout_hash: old.layout_hash,
@@ -464,8 +464,8 @@ impl ReplStateTable {
                 found: slot.layout_hash,
             });
         }
-        let old = self.slots.remove_shift(pos);
-        old.ty_text.free();
+        let old = self.slots.remove(pos);
+        drop(old.ty_text);
         Ok(EvictedSlot {
             name: old.name,
             layout_hash: old.layout_hash,
@@ -528,7 +528,7 @@ impl ReplStateTable {
     pub fn clear(&mut self) -> CompactVec<EvictedSlot> {
         let mut evicted = CompactVec::with_capacity(self.slots.len().min(crate::MAX_PREALLOC));
         while let Some(old) = self.slots.pop() {
-            old.ty_text.free();
+            drop(old.ty_text);
             evicted.push(
                 EvictedSlot {
                     name: old.name,

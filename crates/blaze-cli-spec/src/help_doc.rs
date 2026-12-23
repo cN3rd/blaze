@@ -263,7 +263,7 @@ fn extract_command_name_in(cmd_source: &str, usage: &[String]) -> String {
         if count > 0 {
             return out;
         }
-        out.free();
+        drop(out);
     }
     if let Some(word) = usage.first().and_then(|line| line.as_str().split_whitespace().next()) {
         return String::from(word);
@@ -392,7 +392,7 @@ pub fn parse_help_doc_in<'a>(
 }
 
 fn last_mut<T>(#[blaze::consumes] items: &mut Vec<T>) -> Option<&mut T> {
-    items.get_mut_at(items.len().checked_sub(1)?)
+    items.last_mut()
 }
 
 fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) -> Option<HelpDoc<'a>> {
@@ -555,7 +555,7 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) ->
                             item.desc.truncate(clean_len);
                         } else {
                             let clean_owned = String::from(clean_d);
-                            replace_linear(&mut item.desc, clean_owned).free();
+                            drop(replace_linear(&mut item.desc, clean_owned));
                         }
                         replace_linear(&mut item.badge, Some(badge_owned)).drop_with(alloc);
                     }
@@ -605,7 +605,7 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) ->
     if examples.is_empty() {
         replace_linear(examples, curated_examples_for_in(command.as_str())).drop_with_alloc_elems(alloc);
     }
-    replace_linear(&mut doc.command, command).free();
+    drop(replace_linear(&mut doc.command, command));
     Some(doc)
 }
 

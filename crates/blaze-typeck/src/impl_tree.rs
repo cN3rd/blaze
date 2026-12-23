@@ -134,10 +134,10 @@ const _: () = assert!(core::mem::size_of::<ImplTree<'static>>() == 128);
 
 impl Drop for ImplTree<'_> {
     fn drop(&mut self) {
-        self.keys.clear_and_free();
-        self.entries.clear_and_free();
-        self.postings.clear_and_free();
-        self.wildcards.clear_and_free();
+        self.keys.clear(); self.keys.shrink_to_fit();
+        self.entries.clear(); self.entries.shrink_to_fit();
+        self.postings.clear(); self.postings.shrink_to_fit();
+        self.wildcards.clear(); self.wildcards.shrink_to_fit();
     }
 }
 

@@ -38,8 +38,8 @@ pub struct Map<A: Allocator> {
 impl<A: Allocator> Drop for Map<A> {
     fn drop(&mut self) {
         // Release the index before an entry's destructor can unwind.
-        replace_linear(&mut self.order, Vec::new()).drop_with_fn(drop);
-        replace_linear(&mut self.entries, Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.order, Vec::new()));
+        drop(replace_linear(&mut self.entries, Vec::new()));
     }
 }
 
@@ -86,7 +86,7 @@ impl<A: Allocator + Clone> MapBuilder<A> {
         }
         if let Some(index) = self.position(key.as_str()) {
             let len = self.map.len();
-            let entry = self.map.entries.get_mut_at(index).ok_or(MapBuildError::InvalidIndex { index, len })?;
+            let entry = self.map.entries.get_mut(index).ok_or(MapBuildError::InvalidIndex { index, len })?;
             entry.1 = value;
             return Ok(());
         }
@@ -110,7 +110,7 @@ impl<A: Allocator + Clone> MapBuilder<A> {
             self.map.order.try_reserve(self.keys.len()).map_err(blaze_own::AllocFailure::from)?;
             let len = self.map.len();
             for (key, index) in self.keys {
-                let entry = self.map.entries.get_mut_at(index).ok_or(MapBuildError::InvalidIndex { index, len })?;
+                let entry = self.map.entries.get_mut(index).ok_or(MapBuildError::InvalidIndex { index, len })?;
                 entry.0 = key;
                 self.map.order.push(index);
             }
@@ -193,13 +193,13 @@ impl<A: Allocator> Map<A> {
 
     pub fn get_mut(&mut self, key: &str) -> Option<&mut Value<A>> {
         let index = self.position(key)?;
-        self.entries.get_mut_at(index).map(|(_, value)| value)
+        self.entries.get_mut(index).map(|(_, value)| value)
     }
 
     #[cfg(not(blaze_stage0_rustc))]
     pub(crate) fn get_mut_by(&mut self, cmp: impl FnMut(&str) -> core::cmp::Ordering) -> Option<&mut Value<A>> {
         let (_, index) = self.find_by(cmp).ok()?;
-        self.entries.get_mut_at(index).map(|(_, value)| value)
+        self.entries.get_mut(index).map(|(_, value)| value)
     }
 
     #[cfg(not(blaze_stage0_rustc))]
@@ -230,7 +230,7 @@ impl<A: Allocator> Map<A> {
         value: Value<A>,
     ) -> Result<Option<Value<A>>, AllocFailure> {
         match self.find(key.as_str()) {
-            Ok((_, index)) => Ok(self.entries.get_mut_at(index).map(|(_, old)| mem::replace(old, value))),
+            Ok((_, index)) => Ok(self.entries.get_mut(index).map(|(_, old)| mem::replace(old, value))),
             Err(slot) => {
                 { 
                     self.entries.try_reserve(1)?;
@@ -247,7 +247,7 @@ impl<A: Allocator> Map<A> {
         // infallible path where a refused allocation can unwind.
         { 
             self.entries.reserve(1);
-            self.order.insert_shift(slot, self.entries.len());
+            self.order.insert(slot, self.entries.len());
             self.entries.push((key, value));
         }
     }
@@ -281,7 +281,7 @@ impl<A: Allocator> Map<A> {
     ) -> Option<Value<A>> {
         match self.find(key.as_str()) {
             Ok((_, index)) if !plant.has(DataPlant::DuplicateOnHit) => {
-                Some(mem::replace(&mut self.entries.get_mut_at(index)?.1, value))
+                Some(mem::replace(&mut self.entries.get_mut(index)?.1, value))
             }
             Ok((slot, _)) | Err(slot) => {
                 self.insert_at(slot, key, value);
@@ -304,13 +304,13 @@ impl<A: Allocator> Map<A> {
     /// The entry under `key` taken out; later entries move up one place in insertion order.
     pub fn remove(&mut self, key: &str) -> Option<Value<A>> {
         let (slot, _) = self.find(key).ok()?;
-        let index = self.order.remove_shift(slot);
+        let index = self.order.remove(slot);
         for i in self.order.as_mut_slice() {
             if *i > index {
                 *i -= 1;
             }
         }
-        Some(self.entries.remove_shift(index).1)
+        Some(self.entries.remove(index).1)
     }
 
     /// Entries in insertion order.

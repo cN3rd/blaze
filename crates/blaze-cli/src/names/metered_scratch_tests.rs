@@ -97,7 +97,7 @@ fn run<'o>(mode: CallScratch, text: &str, out: Alloc<'o>) -> Ran<'o> {
     let record = { guard(<[_]>::to_vec(&record[..]), out) };
     let mut made = {
         let mut made = Scratch::with_capacity(krate.expansions.len(), g);
-        made.extend_from_iter(krate.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, m.text, m.origins.ok()))));
+        made.extend(krate.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, m.text, m.origins.ok()))));
         made
     };
     made.sort_unstable_by_key(|(call, _, _)| *call);

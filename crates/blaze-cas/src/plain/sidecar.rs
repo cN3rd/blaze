@@ -209,7 +209,7 @@ impl SidecarBuilder {
         };
         let mut builder = Self { keys, width: Width::Eight };
         { 
-            builder.keys.extend_from_iter((0..count).map(|row| format::key_at(run, row).0));
+            builder.keys.extend((0..count).map(|row| format::key_at(run, row).0));
         }
         Self::build(&builder.keys, builder.width, count, flags, digest)
     }
@@ -237,7 +237,7 @@ impl SidecarBuilder {
                 }
             });
         } else {
-            {  builder.keys.extend_from_iter((0..count).map(key_at)); }
+            {  builder.keys.extend((0..count).map(key_at)); }
         }
         builder.finish(digest)
     }
@@ -1654,7 +1654,7 @@ use super::super::par::{Serial, ShuffledPar};
     fn shuffled_collection_preserves_ribbon_image() {
         { 
             let mut keys = CapVec::with_capacity(8192);
-            keys.extend_from_iter((0..8192u32).map(|i| ContentId::of("sidecar ribbon keys", &i.to_le_bytes()).0));
+            keys.extend((0..8192u32).map(|i| ContentId::of("sidecar ribbon keys", &i.to_le_bytes()).0));
             let keys = keys.as_slice();
             let digest = ContentId::of("sidecar ribbon segment", b"test");
             let serial =

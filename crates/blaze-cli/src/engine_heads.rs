@@ -2669,7 +2669,7 @@ impl<'s> Owners<'s> {
     /// `SharedMap` lookups.
     pub(crate) fn seed_listing(&mut self, prefix: [u8; 8], listing: &'static Listing) {
         if let Err(at) = self.filled.binary_search_by_key(&prefix, |(p, _)| *p) {
-            {  self.filled.insert_shift(at, (prefix, Ok(listing))); }
+            {  self.filled.insert(at, (prefix, Ok(listing))); }
         }
     }
 
@@ -2720,7 +2720,7 @@ impl<'s> Owners<'s> {
         }
         let Some(one) = self.over.records(k).filter(|one| one.key == key) else {
             if let Err(at) = self.filled.binary_search_by_key(&prefix, |(p, _)| *p) {
-                {  self.filled.insert_shift(at, (prefix, Err(ListingError::Said(OVER_NOT_RECORDS)))); }
+                {  self.filled.insert(at, (prefix, Err(ListingError::Said(OVER_NOT_RECORDS)))); }
             }
             return Some(HeadAt::Unlisted { scope, why: ListingError::Said(OVER_NOT_RECORDS) });
         };
@@ -2734,7 +2734,7 @@ impl<'s> Owners<'s> {
         let at = ListingKey { krate: key.0.0, subjects: digest.0 };
         if let Some(listing) = self.listings.get_cached(at) {
             if let Err(at) = self.filled.binary_search_by_key(&prefix, |(p, _)| *p) {
-                {  self.filled.insert_shift(at, (prefix, Ok(listing))); }
+                {  self.filled.insert(at, (prefix, Ok(listing))); }
             }
             return Some(listing.place(id, scope));
         }
@@ -2757,7 +2757,7 @@ impl<'s> Owners<'s> {
         let listing = registered.and_then(|()| self.listings.listing_with_cx(None, records, &one, k, at, self.subjects));
         // Linear in the crates this reader asked of (a scope's crates, once each).
         if let Err(at) = self.filled.binary_search_by_key(&prefix, |(p, _)| *p) {
-            {  self.filled.insert_shift(at, (prefix, listing)); }
+            {  self.filled.insert(at, (prefix, listing)); }
         }
         Some(match listing {
             Ok(listing) => listing.place(id, scope),
@@ -3407,7 +3407,7 @@ impl Listings {
         let mine = &subjects[from..from + subjects[from..].iter().take_while(|one| one.prefix == prefix).count()];
         let items = records.items_record(k);
         let mut files: Scratch<'static, listing_record::FileFacts> = { let alloc = g; Scratch::with_capacity(mine.len(), alloc) };
-        {  files.extend_from_iter(mine.iter().map(|one| file_facts(items, one))); }
+        {  files.extend(mine.iter().map(|one| file_facts(items, one))); }
         // The plant that takes the table away takes the store too (its control counts makes).
         let stores = self.plant != ListingsPlant::PerAsk;
         let join_key = match listing_record::directory_digest(&over.expansions) {
@@ -3477,9 +3477,9 @@ impl Listings {
                 let heads = &walked.placed[walked.placed.partition_point(|one| one.0 < file)..walked.placed.partition_point(|one| one.0 <= file)];
                 let calls = &walked.calls[walked.calls.partition_point(|one| one.0 < file)..walked.calls.partition_point(|one| one.0 <= file)];
                 let mut placed: Scratch<'static, listing_record::PlacedHead<'n>> = { let alloc = g; Scratch::with_capacity(heads.len(), alloc) };
-                {  placed.extend_from_iter(heads.iter().map(|(_, one)| *one)); }
+                {  placed.extend(heads.iter().map(|(_, one)| *one)); }
                 let mut called: Scratch<'static, listing_record::PlacedCall> = { let alloc = g; Scratch::with_capacity(calls.len(), alloc) };
-                {  called.extend_from_iter(calls.iter().map(|(_, one)| *one)); }
+                {  called.extend(calls.iter().map(|(_, one)| *one)); }
                 let part_key = join_key.map(|_| listing_record::part_key(&listing_record::PartKey { krate, file: files[at], heads: &placed, calls: &called }));
                 let slot = file_slots.len();
                 let mut queued_key: Option<Option<Key>> = None;
@@ -3639,9 +3639,9 @@ impl Listings {
                 let heads = &walked.placed[walked.placed.partition_point(|one| one.0 < file)..walked.placed.partition_point(|one| one.0 <= file)];
                 let calls = &walked.calls[walked.calls.partition_point(|one| one.0 < file)..walked.calls.partition_point(|one| one.0 <= file)];
                 let mut placed: Scratch<'static, listing_record::PlacedHead<'n>> = { let alloc = g; Scratch::with_capacity(heads.len(), alloc) };
-                {  placed.extend_from_iter(heads.iter().map(|(_, one)| *one)); }
+                {  placed.extend(heads.iter().map(|(_, one)| *one)); }
                 let mut called: Scratch<'static, listing_record::PlacedCall> = { let alloc = g; Scratch::with_capacity(calls.len(), alloc) };
-                {  called.extend_from_iter(calls.iter().map(|(_, one)| *one)); }
+                {  called.extend(calls.iter().map(|(_, one)| *one)); }
                 let part_key = join_key.map(|_| listing_record::part_key(&listing_record::PartKey { krate, file: files[at], heads: &placed, calls: &called }));
                 let stored = match part_key {
                     Some(at) => Some((at, self.stored(at)?)),
@@ -3724,7 +3724,7 @@ impl Listings {
     fn put_made(&self, cx: &Cx, store: &mut dyn crate::store::Store<'_>, ledger: &mut crate::engine_store::Ledger, stage: Stage) -> Result<u32, CliError> {
         let g = self.heap.alloc();
         let mut puts: Scratch<'static, (Key, &[u8])> = { let alloc = g; Scratch::new(alloc) };
-        {  puts.extend_from_iter(self.held.pin().iter().filter_map(|(key, val)| match (key, val) {
+        {  puts.extend(self.held.pin().iter().filter_map(|(key, val)| match (key, val) {
             (HeldKey::Record(key), HeldVal::Record(Held { bytes, made: true, .. })) => Some((*key, self.bytes(*bytes))),
             (HeldKey::Scope(_), _) | (HeldKey::Record(_), HeldVal::Record(Held { made: false, .. }) | HeldVal::Mapped { .. } | HeldVal::Scope(_)) => None,
         })); }
@@ -3748,7 +3748,7 @@ impl Listings {
     fn keys(&self, g: Alloc<'static>) -> Scratch<'static, Key> {
         { let alloc = g;
             let mut keys = Scratch::with_capacity(self.held.len(), alloc);
-            keys.extend_from_iter(self.held.pin().iter().filter_map(|(key, val)| match (key, val) {
+            keys.extend(self.held.pin().iter().filter_map(|(key, val)| match (key, val) {
                 (HeldKey::Record(key), HeldVal::Record(_) | HeldVal::Mapped { .. }) => Some(*key),
                 (HeldKey::Scope(_), _) | (HeldKey::Record(_), HeldVal::Scope(_)) => None,
             }));
@@ -3761,7 +3761,7 @@ impl Listings {
     pub(crate) fn counts(&self) -> ListingCounts {
         let g = self.heap.alloc();
         let mut lists: Scratch<'static, ([u8; 32], [u8; 32], ContentId)> = { let alloc = g; Scratch::with_capacity(self.lists.len(), alloc) };
-        {  lists.extend_from_iter(self.lists.pin().iter().map(|(key, listing)| (key.krate, key.subjects, listing.digest))); }
+        {  lists.extend(self.lists.pin().iter().map(|(key, listing)| (key.krate, key.subjects, listing.digest))); }
         lists.sort_unstable();
         let mut rows = blaze_ids::Hasher::new(LISTINGS_ROWS_DOMAIN);
         let mut each = ListingsShown::default();
@@ -3770,7 +3770,7 @@ impl Listings {
             each.push(ContentId(*krate), ContentId(*subjects), *digest);
         }
         let mut joins: Scratch<'static, (Key, ContentId)> = { let alloc = g; Scratch::new(alloc) };
-        {  joins.extend_from_iter(self.held.pin().iter().filter_map(|(key, val)| match (key, val) {
+        {  joins.extend(self.held.pin().iter().filter_map(|(key, val)| match (key, val) {
             (HeldKey::Record(key), HeldVal::Record(held)) if held.join => Some((*key, listing_record::bytes_digest(self.bytes(held.bytes)))),
             (HeldKey::Record(key), HeldVal::Mapped { join_digest: Some(digest) }) => Some((*key, *digest)),
             (HeldKey::Scope(_), _) | (HeldKey::Record(_), HeldVal::Record(_) | HeldVal::Mapped { join_digest: None } | HeldVal::Scope(_)) => None,
@@ -4099,8 +4099,8 @@ fn walk_crate<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, k: usize
     }
     calls.sort_unstable_by_key(|(file, one)| (*file, one.top, one.call));
     let mut files: Scratch<'static, u32> = Scratch::with_capacity(placed.len() + calls.len(), alloc);
-    files.extend_from_iter(placed.iter().map(|one| one.0));
-    files.extend_from_iter(calls.iter().map(|one| one.0));
+    files.extend(placed.iter().map(|one| one.0));
+    files.extend(calls.iter().map(|one| one.0));
     files.sort_unstable();
     files.dedup();
     Walked { unlisted, placed, calls, files }

@@ -1973,7 +1973,7 @@ fn sort_delta_rows_by_name(rows: &mut CapVec<DeltaRow>, alloc: Alloc<'_>) -> Res
     }
     order.as_mut_slice().sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.cmp(&a.1)));
     for &(_, src_idx) in order.as_slice() {
-        if let Some(slot) = staging.get_mut_at(src_idx) {
+        if let Some(slot) = staging.get_mut(src_idx) {
             if let Some(row) = take_option(slot) {
                 rows.push(row);
             }

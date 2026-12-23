@@ -485,8 +485,8 @@ impl EmittedStageShaders {
     /// Releases shader source buffers back into `alloc`.
     #[blaze::consumes]
     pub fn free(self) {
-        self.wgsl.free();
-        self.msl.free();
+        drop(self.wgsl);
+        drop(self.msl);
     }
 }
 
@@ -1071,8 +1071,8 @@ impl QuantizedWeightTable {
     /// Releases all weight buffers back into `alloc`.
     #[blaze::consumes]
     pub fn free(self) {
-        self.tensors.free();
-        self.payload.free();
+        drop(self.tensors);
+        drop(self.payload);
     }
 }
 
@@ -1831,7 +1831,7 @@ impl VocoderGpuResult {
     /// Releases the output sample buffer back into `alloc`.
     #[blaze::consumes]
     pub fn free(self) {
-        self.samples.free();
+        drop(self.samples);
     }
 }
 

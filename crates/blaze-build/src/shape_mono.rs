@@ -852,9 +852,9 @@ pub struct ShapeDeduper<'a, A: Allocator> {
 impl<A: Allocator> Drop for ShapeDeduper<'_, A> {
     fn drop(&mut self) {
         { 
-            self.aliases.clear_and_free();
-            self.keys.clear_and_free();
-            self.slots.clear_and_free();
+            self.aliases.clear(); self.aliases.shrink_to_fit();
+            self.keys.clear(); self.keys.shrink_to_fit();
+            self.slots.clear(); self.slots.shrink_to_fit();
         }
     }
 }

@@ -296,7 +296,7 @@ impl SpawnRequest {
                         return Err(RequestError::FixedEnv { name });
                     }
                 }
-                Err(at) => env.insert_shift(at, (String::from(name), String::from(value))),
+                Err(at) => env.insert(at, (String::from(name), String::from(value))),
             }
         }
         if let Some(name) = sort_once(request.tools.as_mut_slice(), |tool| tool.name.as_str()) {
@@ -538,7 +538,7 @@ impl DropWith<Alloc<'_>> for SpawnRequest {
         self.program.drop_with(alloc);
         self.tools.drop_with_alloc_elems(alloc);
         self.args.drop_with_alloc_elems(alloc);
-        self.env.drop_with_fn(|(name, value)| {
+        self.env.into_iter().rev().for_each(|(name, value)| {
             name.drop_with(alloc);
             value.drop_with(alloc);
         });
@@ -546,7 +546,7 @@ impl DropWith<Alloc<'_>> for SpawnRequest {
         self.stdin.drop_with(alloc);
         self.reads.drop_with_alloc_elems(alloc);
         self.writes.drop_with_alloc_elems(alloc);
-        self.present.drop_with_fn(|(path, _)| path.drop_with(alloc));
+        self.present.into_iter().rev().for_each(|(path, _)| path.drop_with(alloc));
     }
 }
 

@@ -603,7 +603,7 @@ impl Solver {
                     if *rows.as_slice().get(index)?.coeffs.get(column)? == 0 {
                         index += 1;
                     } else {
-                        rows.remove_swap(index);
+                        rows.swap_remove(index);
                     }
                 }
                 continue;
@@ -625,7 +625,7 @@ impl Solver {
         while index < rows.len() {
             match rows.as_mut_slice().get_mut(index)?.normalize(self.policy)? {
                 RowState::Contradiction => return Some(false),
-                RowState::Tautology => { rows.remove_swap(index); }
+                RowState::Tautology => { rows.swap_remove(index); }
                 RowState::Keep => index += 1,
             }
         }
@@ -641,7 +641,7 @@ impl Solver {
                     }
                     let tight = a.rhs.min(b.rhs);
                     rows.as_mut_slice().get_mut(first)?.rhs = tight;
-                    rows.remove_swap(second);
+                    rows.swap_remove(second);
                 } else {
                     second += 1;
                 }
@@ -667,7 +667,7 @@ impl Solver {
                     }
                     if width == 0 && self.budget.max_eq_steps != 0 {
                         rows.as_mut_slice().get_mut(first)?.equality = true;
-                        rows.remove_swap(second);
+                        rows.swap_remove(second);
                         break;
                     }
                 }
@@ -704,7 +704,7 @@ impl Solver {
         }
         let constant = nearest_quotient(equation.rhs.checked_mul(sign)?, divisor)?;
         if divisor == 1 {
-            rows.remove_swap(index);
+            rows.swap_remove(index);
         }
         // x[column] = sigma + constant - sum(q[j] * x[j], j != column).
         // q[column] is 1. The bijection reuses its column for sigma. The selected

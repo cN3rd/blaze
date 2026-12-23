@@ -79,7 +79,7 @@ pub struct HeaderShardJob<'k, 'b, 'a> {
 
 impl Drop for HeaderShardJob<'_, '_, '_> {
     fn drop(&mut self) {
-        {  self.changes.clear_and_free() };
+        {  self.changes.clear(); self.changes.shrink_to_fit() };
     }
 }
 

@@ -250,7 +250,7 @@ use core::fmt;
             if !records.is_empty() {
                 segments.push(make(Namespace::PUBLIC, records.as_slice(), alloc).map_err(LayOutError::Seal)?);
             }
-            refs.extend_from_iter(segments.iter().map(|segment| segment.as_slice()));
+            refs.extend(segments.iter().map(|segment| segment.as_slice()));
         }
         // 4. Sealed into the origin's objects.
         let mut objects = Vec::new_in(alloc);

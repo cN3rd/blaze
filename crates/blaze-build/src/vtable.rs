@@ -193,8 +193,8 @@ impl Drop for Shape<'_> {
     fn drop(&mut self) {
         // The type table owns the allocator shared by all three columns.
         { 
-            self.words.clear_and_free();
-            self.prefix.clear_and_free();
+            self.words.clear(); self.words.shrink_to_fit();
+            self.prefix.clear(); self.prefix.shrink_to_fit();
         }
     }
 }

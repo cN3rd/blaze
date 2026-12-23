@@ -4058,7 +4058,7 @@ use super::{
             let count = 8194u16;
             let len = usize::from(count);
             let mut order = LinearGuard::new(Vec::with_capacity(len), |v: Vec<u32>| v.drop_with(alloc));
-            order.extend_from_iter((0..u32::from(count)).rev());
+            order.extend((0..u32::from(count)).rev());
             for scratch in [None, Some(alloc)] {
                 assert_eq!(verify_order(&order, len, scratch), Ok(()));
             }

@@ -167,7 +167,7 @@ struct Columns<'v, 'a, A: Allocator> {
 impl<A: Allocator> Drop for Columns<'_, '_, A> {
     fn drop(&mut self) {
         replace_linear(&mut self.positions, cap::BTreeMap::new()).drop_with(self.alloc);
-        replace_linear(&mut self.cells, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.cells, cap::Vec::new()));
     }
 }
 
@@ -266,7 +266,7 @@ fn render<'a, A: Allocator>(
     alloc: Alloc<'a>,
 ) -> Result<(), WriteError<Alloc<'a>>> {
     let mut frames = LinearGuard::new(cap::Vec::<WriteFrame<'_, 'a, A>>::new(), move |frames| {
-        frames.drop_with_fn(drop)
+        drop(frames)
     });
     let stack = &mut *frames;
     let mut pending: Option<&Value<A>> = Some(value);
@@ -334,7 +334,7 @@ fn render<'a, A: Allocator>(
         }
 
         let top = stack.len().saturating_sub(1);
-        let Some(frame) = stack.get_mut_at(top) else {
+        let Some(frame) = stack.get_mut(top) else {
             return Ok(());
         };
 
@@ -400,7 +400,7 @@ fn render<'a, A: Allocator>(
                         // header in every row can rescan long common prefixes.
                         for (key, value) in map.iter() {
                             if let Some(&index) = cols.positions.get(key) {
-                                if let Some((_, cell)) = cols.cells.get_mut_at(index) {
+                                if let Some((_, cell)) = cols.cells.get_mut(index) {
                                     *cell = Some(value);
                                 }
                             }
@@ -424,7 +424,7 @@ fn render<'a, A: Allocator>(
                     }
                 } else {
                     let col_idx = usize::from(*col);
-                    if let Some((_, cell)) = cols.cells.get_mut_at(col_idx) {
+                    if let Some((_, cell)) = cols.cells.get_mut(col_idx) {
                         *col += 1;
                         if col_idx > 0 {
                             out.push(' ');
@@ -537,7 +537,7 @@ fn detect_table<'v, 'a, A: Allocator>(
         if options.keys == KeyOrder::Sorted {
             *position = sorted;
         }
-        cols.cells.get_mut_at(*position)?.0 = name;
+        cols.cells.get_mut(*position)?.0 = name;
     }
     *tables = TableSizes { copied_keys, min_bytes };
     Some(cols)

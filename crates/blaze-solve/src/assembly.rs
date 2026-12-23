@@ -788,7 +788,7 @@ pub fn filter_specialized_impls(
                 };
                 if ab && !ba && can_ab {
                     *keep.0.get_mut(k).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))? = false;
-                    maximal.0.remove_swap(j);
+                    maximal.0.swap_remove(j);
                     continue;
                 }
                 if ba && !ab && can_ba {

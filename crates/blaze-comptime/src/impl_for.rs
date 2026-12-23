@@ -573,7 +573,7 @@ fn append_block(
     }
     let mut explicit = LinearGuard::new(
         CapVec::<(bool, &str)>::new(),
-        move |v: CapVec<(bool, &str)>| { v.free() },
+        move |v: CapVec<(bool, &str)>| { drop(v) },
     );
     for item in existing_items {
         explicit.try_push((item.kind == AssocItemKind::Type, strip_raw_ident(item.name)))
@@ -587,7 +587,7 @@ fn append_block(
     let mut parsed_templates = LinearGuard::new(
         CapVec::<Parsed<'_>>::new(),
         move |v: CapVec<Parsed<'_>>| {
-            v.free()
+            drop(v)
         },
     );
     for tmpl in templates {
@@ -755,7 +755,7 @@ mod tests {
                 &[IdentSegment::Literal("0")], "x", 0, &mut bytes,
             ).is_err());
             assert_eq!(bytes.as_slice(), b"before");
-            bytes.free();
+            drop(bytes);
         }
     }
 

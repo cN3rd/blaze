@@ -577,7 +577,7 @@ pub fn clear_global() {
         core::hint::spin_loop();
     }
     #[cfg(test)]
-    {  owners.clear_and_free(); }
+    {  owners.clear(); owners.shrink_to_fit(); }
 }
 
 #[cfg(test)]

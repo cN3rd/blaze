@@ -481,7 +481,7 @@ impl<A: Allocator + Copy> BlockRows<A> {
 
     fn take_op(&mut self, tag: Tag) -> Option<Op> {
         let at = self.op_by_tag.remove(&tag.0)?;
-        let op = self.ops.remove_swap(at);
+        let op = self.ops.swap_remove(at);
         if let Some(moved) = self.ops.get(at) {
             if let Some(index) = self.op_by_tag.get_mut(&moved.own) {
                 *index = at;
@@ -588,7 +588,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
             }
             it.make()?;
             if it.plant.has(BottomPlant::FreeMapTrusted) {
-                {  it.snapshot_free().free(); }
+                {  drop(it.snapshot_free()); }
             }
             return Ok(it);
         }
@@ -609,7 +609,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
         it.next = head.generation.next();
         it.rows = head.rows;
         if it.plant.has(BottomPlant::FreeMapTrusted) {
-            {  it.snapshot_free().free(); }
+            {  drop(it.snapshot_free()); }
         }
         it.mark();
         Ok(it)
@@ -754,7 +754,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
             Err(at) => {
                 self.add_dirs(&file);
                 { 
-                    self.rows.files.insert_shift(at, Placed { name: file, run, len, modified_ns, mapped: false });
+                    self.rows.files.insert(at, Placed { name: file, run, len, modified_ns, mapped: false });
                 }
             }
         }
@@ -808,9 +808,9 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
     /// Every run no live, reserved or dropped extent covers, in order.
     fn free_runs(&self) -> cap::Vec<Run> {
         let mut used = cap::Vec::with_capacity(self.rows.files.len() + self.rows.reserved.len() + self.rows.dropped.len());
-        used.extend_from_iter(self.rows.files.iter().map(|it| it.run));
+        used.extend(self.rows.files.iter().map(|it| it.run));
         used.extend_from_slice(&self.rows.reserved);
-        used.extend_from_iter(self.rows.dropped.iter().map(|it| it.run));
+        used.extend(self.rows.dropped.iter().map(|it| it.run));
         used.sort_unstable_by_key(|it| it.at);
         let mut free = cap::Vec::new();
         let mut at = self.limits.data_start();
@@ -1077,7 +1077,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
             Effect::Remove { file, tag } => {
                 match self.at(&file) {
                     Some(at) => {
-                        let old = self.rows.files.remove_shift(at);
+                        let old = self.rows.files.remove(at);
                         self.drop_run(old.run, old.mapped);
                     }
                     None => {
@@ -1251,16 +1251,16 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
             // alloc: an error's message.
             return self.answer(tag, Done::Failed(IoError(format!("{from}: no such file to rename to {to} (OverBlock, D182)"))));
         };
-        let mut moved = self.rows.files.remove_shift(at);
+        let mut moved = self.rows.files.remove(at);
         if let Some(over) = self.at(&to) {
-            let old = self.rows.files.remove_shift(over);
+            let old = self.rows.files.remove(over);
             self.drop_run(old.run, old.mapped);
         }
         self.add_dirs(&to);
         moved.name = to;
         moved.modified_ns = self.inner.wall_ns();
         if let Err(slot) = self.find(&moved.name) {
-            {  self.rows.files.insert_shift(slot, moved); }
+            {  self.rows.files.insert(slot, moved); }
         }
         match durable {
             true => self.flip(tag, Done::Renamed),
@@ -1306,7 +1306,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
     fn flip(&mut self, tag: Tag, done: Done) {
         { 
             if let Some(tail) = self.rows.flips.len().checked_sub(1) {
-                if let Some(Flip { stage: Stage::Queued, waiters, .. }) = self.rows.flips.get_mut_at(tail) {
+                if let Some(Flip { stage: Stage::Queued, waiters, .. }) = self.rows.flips.get_mut(tail) {
                     waiters.push((tag, done));
                     return;
                 }
@@ -1344,7 +1344,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
                 return;
             }
         };
-        let Some(flip) = self.rows.flips.get_mut_at(0) else { return };
+        let Some(flip) = self.rows.flips.get_mut(0) else { return };
         flip.generation = generation;
         flip.slot_index = slot_index;
         flip.stage = Stage::SyncData { slot };
@@ -1357,7 +1357,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
     }
 
     fn flip_step(&mut self, done: Done) {
-        let Some(flip) = self.rows.flips.get_mut_at(0) else { return };
+        let Some(flip) = self.rows.flips.get_mut(0) else { return };
         let (generation, slot_index) = (flip.generation, flip.slot_index);
         let ok = match &flip.stage {
             Stage::SyncData { .. } | Stage::SyncSlot => matches!(done, Done::Synced),
@@ -1407,7 +1407,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
     }
 
     fn set_stage(&mut self, stage: Stage) {
-        if let Some(flip) = self.rows.flips.get_mut_at(0) {
+        if let Some(flip) = self.rows.flips.get_mut(0) {
             flip.stage = stage;
         }
     }
@@ -1421,7 +1421,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
 
     fn end_flip(&mut self, how: Result<(), IoError>) {
         { 
-            let mut flip = self.rows.flips.remove_shift(0);
+            let mut flip = self.rows.flips.remove(0);
             // Pop in submission order.
             flip.waiters.reverse();
             while let Some((tag, done)) = flip.waiters.pop() {

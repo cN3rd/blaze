@@ -320,8 +320,8 @@ fn so_shape() {
             n,
             tag(&d, DT_RELACOUNT)
         );
-        d.free();
-        ph.free();
+        drop(d);
+        drop(ph);
     }
 }
 
@@ -336,8 +336,8 @@ fn static_tls_flag_follows_tp_rel() {
             let ph = phdrs(&file);
             let entries = dynamic(&file, &ph);
             let flags = tag(&entries, DT_FLAGS);
-            entries.free();
-            ph.free();
+            drop(entries);
+            drop(ph);
             flags
         }
     };
@@ -384,8 +384,8 @@ fn bare_linux_so_links_libm_for_rtld_local_dlsym() -> TestResult<()> {
         let strtab = offset_of(&ph, tag(&entries, DT_STRTAB));
         let needed = entries.iter().filter(|e| e.0 == DT_NEEDED).map(|e| cstr(&file, strtab + offset(e.1)));
         assert!(needed.eq([&b"libc.so.6"[..], &b"libm.so.6"[..]]));
-        entries.free();
-        ph.free();
+        drop(entries);
+        drop(ph);
     }
 
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]

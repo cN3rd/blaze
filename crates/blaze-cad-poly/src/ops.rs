@@ -66,14 +66,14 @@ pub fn extrude_faces(
     }
 
     if selected_count == 0 || dist.as_nm() == 0 {
-        fmask.free();
+        drop(fmask);
         return mesh.clone_in();
     }
 
     let extrude_dir = match unit(avg_n) {
         Some(n) => n,
         None => {
-            fmask.free();
+            drop(fmask);
             return Err(PolyError::DegenerateFace);
         }
     };
@@ -82,7 +82,7 @@ pub fn extrude_faces(
     let adj = match mesh.build_adjacency() {
         Ok(a) => a,
         Err(e) => {
-            fmask.free();
+            drop(fmask);
             return Err(e);
         }
     };
@@ -167,10 +167,10 @@ pub fn extrude_faces(
         }
         Ok(())
     })();
-    tmp_ring.free();
-    top_map.free();
-    v_role.free();
-    fmask.free();
+    drop(tmp_ring);
+    drop(top_map);
+    drop(v_role);
+    drop(fmask);
     adj.drop_with(scratch);
     if let Err(err) = result {
         out.drop_with(alloc);
@@ -204,7 +204,7 @@ pub fn inset_faces(
     let d_depth = depth.as_m();
     let fmask = face_mask(mesh, selector, scratch)?;
     if !fmask.as_slice().iter().any(|&selected| selected != 0) {
-        fmask.free();
+        drop(fmask);
         return mesh.clone_in();
     }
 
@@ -263,8 +263,8 @@ pub fn inset_faces(
         }
         Ok(())
     })();
-    inset_ring.free();
-    fmask.free();
+    drop(inset_ring);
+    drop(fmask);
     if let Err(err) = result {
         out.drop_with(alloc);
         return Err(err);
@@ -362,7 +362,7 @@ pub fn bevel_edges(
         if selected != 0 {
             let hs = adj.edge_halves(u32_len(edge));
             if !matches!(hs, [a, b] if a.origin == b.target && a.face != b.face) {
-                emask.free();
+                drop(emask);
                 adj.drop_with(scratch);
                 return Err(PolyError::NonManifoldEdge);
             }
@@ -371,7 +371,7 @@ pub fn bevel_edges(
     }
 
     if selected_edges == 0 {
-        emask.free();
+        drop(emask);
         adj.drop_with(scratch);
         return mesh.clone_in();
     }
@@ -897,12 +897,12 @@ pub fn bevel_edges(
 
         Ok(())
     })();
-    fan.free();
-    ordered_fan.free();
-    sector_starts.free();
-    sector_vid.free();
-    cap_ring.free();
-    vcorners.free();
+    drop(fan);
+    drop(ordered_fan);
+    drop(sector_starts);
+    drop(sector_vid);
+    drop(cap_ring);
+    drop(vcorners);
 
     // Release the fan tables before allocating faces, ribbons and corner caps.
     let mut ring_buf: CompactVec<u32> = CompactVec::new();
@@ -999,17 +999,17 @@ pub fn bevel_edges(
         }
         Ok(())
     })();
-    ring_buf.free();
-    cap_ends.free();
-    cap_verts.free();
-    arc_verts.free();
-    edge_arc_v1.free();
-    edge_arc_v0.free();
-    extra_range.free();
-    extra_verts.free();
-    corner_vid.free();
-    face_corner_start.free();
-    emask.free();
+    drop(ring_buf);
+    drop(cap_ends);
+    drop(cap_verts);
+    drop(arc_verts);
+    drop(edge_arc_v1);
+    drop(edge_arc_v0);
+    drop(extra_range);
+    drop(extra_verts);
+    drop(corner_vid);
+    drop(face_corner_start);
+    drop(emask);
     adj.drop_with(scratch);
 
     if let Err(err) = result {
@@ -1049,20 +1049,20 @@ pub fn creases_from_selector(
         let mut out: CompactVec<EdgeCrease> = match <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(idx(ec)) {
             Ok(v) => v,
             Err(e) => {
-                emask.free();
+                drop(emask);
                 return Err(PolyError::Alloc(blaze_own::AllocFailure::from(e)));
             }
         };
         for (pe, &selected) in adj.edges().iter().zip(emask.as_slice()) {
             if selected != 0 {
                 if let Err(err) = push_cap(&mut out, EdgeCrease { v0: pe.v0, v1: pe.v1, weight }) {
-                    out.free();
-                    emask.free();
+                    drop(out);
+                    drop(emask);
                     return Err(PolyError::Alloc(err));
                 }
             }
         }
-        emask.free();
+        drop(emask);
         Ok(out)
     }
 }
@@ -1224,10 +1224,10 @@ fn subsurf_one_level(
         }
         Ok(())
     })();
-    sums.free();
-    edge_pts.free();
-    face_pts.free();
-    e_weight.free();
+    drop(sums);
+    drop(edge_pts);
+    drop(face_pts);
+    drop(e_weight);
     adj.drop_with(scratch);
 
     if let Err(err) = result {
@@ -1293,8 +1293,8 @@ pub fn subsurf(
     ) {
         Ok(m) => m,
         Err(e) => {
-            cur_creases.free();
-            next_creases.free();
+            drop(cur_creases);
+            drop(next_creases);
             return Err(e);
         }
     };
@@ -1307,8 +1307,8 @@ pub fn subsurf(
             Ok(m) => m,
             Err(e) => {
                 cur_mesh.drop_with(scratch);
-                cur_creases.free();
-                next_creases.free();
+                drop(cur_creases);
+                drop(next_creases);
                 return Err(e);
             }
         };
@@ -1318,8 +1318,8 @@ pub fn subsurf(
     }
 
     {
-        cur_creases.free();
-        next_creases.free();
+        drop(cur_creases);
+        drop(next_creases);
     }
     Ok(cur_mesh)
 }
@@ -1595,10 +1595,10 @@ pub fn bisect_mesh(
         }
         Ok(())
     })();
-    diagonal_cuts.free();
-    tris_buf.free();
-    clipped.free();
-    edge_cut_vid.free();
+    drop(diagonal_cuts);
+    drop(tris_buf);
+    drop(clipped);
+    drop(edge_cut_vid);
     drop(adj);
     drop(keep_map);
     drop(dists);
@@ -1647,7 +1647,7 @@ fn cap_planar_boundaries(
     };
     adj.drop_with(scratch);
     if collected.is_err() || cap_edges.is_empty() {
-        cap_edges.free();
+        drop(cap_edges);
         return collected;
     }
 
@@ -1690,8 +1690,8 @@ fn cap_planar_boundaries(
             Ok(())
         })()
     };
-    used.free();
-    cap_edges.free();
+    drop(used);
+    drop(cap_edges);
 
     let mut pts2: CompactVec<[f64; 2]> = CompactVec::new();
     let mut loop_area: CompactVec<f64> = CompactVec::new();
@@ -1791,16 +1791,16 @@ fn cap_planar_boundaries(
             }
             Ok(())
         })();
-        holes.free();
+        drop(holes);
         emitted
     })();
-    cap_tris.free();
-    local_idx.free();
-    hole_owner.free();
-    loop_area.free();
-    pts2.free();
-    loop_verts.free();
-    loop_ends.free();
+    drop(cap_tris);
+    drop(local_idx);
+    drop(hole_owner);
+    drop(loop_area);
+    drop(pts2);
+    drop(loop_verts);
+    drop(loop_ends);
     result
 }
 

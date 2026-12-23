@@ -500,7 +500,7 @@ impl<'id> Slots<'id> {
             return Err(Error::NoThread { thread });
         }
         let mut at = 0;
-        while let Some(batch) = self.batches.get_mut_at(at) {
+        while let Some(batch) = self.batches.get_mut(at) {
             batch.waiting.remove(&thread);
             at += 1;
         }
@@ -533,7 +533,7 @@ impl<'id> Slots<'id> {
             self.bodies.get_mut(idx(body.0)).ok_or(Error::NoBody { thread, body: *body })?.on_stack = true;
         }
         let mut at = 0;
-        while let Some(batch) = self.batches.get_mut_at(at) {
+        while let Some(batch) = self.batches.get_mut(at) {
             if batch.stamp > epoch {
                 break;
             }
@@ -582,7 +582,7 @@ impl<'id> Slots<'id> {
         let freed = self.batches.len() - kept;
         while self.batches.len() > kept {
             let last = self.batches.len() - 1;
-            self.batches.remove_swap(last).drop_with(*alloc.alloc());
+            self.batches.swap_remove(last).drop_with(*alloc.alloc());
         }
         freed
     }

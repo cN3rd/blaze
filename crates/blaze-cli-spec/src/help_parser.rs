@@ -116,8 +116,8 @@ fn parse_help<'a>(command: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
         i += 1;
     }
 
-    lines.free();
-    clean.free();
+    drop(lines);
+    drop(clean);
     deduplicate(&mut spec, alloc);
     spec
 }
@@ -146,7 +146,7 @@ pub(crate) fn deduplicate(spec: &mut CliSpec<'_>, alloc: Alloc<'_>) {
     }
     names.free(alloc);
     compact(&mut spec.subcommands, |i, _| keep.as_slice().get(i) == Some(&true), alloc);
-    keep.free();
+    drop(keep);
 }
 
 pub(crate) fn compact<'a, T: DropWith<Alloc<'a>>>(
@@ -327,7 +327,7 @@ fn parse_flag_spec_chunk(
         }
     }
 
-    raw_tokens.free();
+    drop(raw_tokens);
     let parsed = !shorts.is_empty() || !longs.is_empty();
     if longs.is_empty() {
         for &s in shorts.iter() {
@@ -353,8 +353,8 @@ fn parse_flag_spec_chunk(
             });
         }
     }
-    shorts.free();
-    longs.free();
+    drop(shorts);
+    drop(longs);
     parsed
 }
 
@@ -436,7 +436,7 @@ use super::{parse_help_output_in, strip_ansi_and_overstrike_in};
         {
             let clean = strip_ansi_and_overstrike_in("雪\x08é\x1b]0;title\x07\u{9b}31m!\0\n\x08next");
             assert_eq!(clean.as_str(), "é! \nnext");
-            clean.free();
+            drop(clean);
         }
     }
 

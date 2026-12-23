@@ -969,7 +969,7 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
     let alloc = erased.handle();
     let mut handed = {
         let mut handed = crate::guarded::Scratch::with_capacity(closure.len(), alloc);
-        handed.extend_from_iter(closure.iter().map(|c| c.key.0.0));
+        handed.extend(closure.iter().map(|c| c.key.0.0));
         handed
     };
     handed.sort_unstable();

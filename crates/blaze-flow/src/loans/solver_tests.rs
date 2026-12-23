@@ -847,7 +847,7 @@ fn polonius_alpha_lazy_traversal_skips_unreachable_dead_region_point_pairs() {
     let entry = b.block();
     let active_blk = b.block();
     let mut dead_blks = { crate::guarded(cap::Vec::with_capacity(DEAD_BLOCKS), alloc) };
-    dead_blks.extend_from_iter((0..DEAD_BLOCKS).map(|_| b.block()));
+    dead_blks.extend((0..DEAD_BLOCKS).map(|_| b.block()));
     let exit_blk = b.block();
 
     b.start(entry);

@@ -1110,7 +1110,7 @@ where
         let insert_at = match self.peer_index.binary_search_by_key(&peer_id, |(id, _)| *id) {
             Ok(at) => {
                 let Some(peer) = self.peer_index.get(at)
-                    .and_then(|&(_, idx)| self.peers.get_mut_at(idx))
+                    .and_then(|&(_, idx)| self.peers.get_mut(idx))
                 else {
                     return Err(TransportError::UnknownPeer { peer_id });
                 };
@@ -1293,7 +1293,7 @@ where
                     return Ok(());
                 }
 
-                let (drop_offer, latency_ms) = match self.peers.get_mut_at(peer_idx) {
+                let (drop_offer, latency_ms) = match self.peers.get_mut(peer_idx) {
                     Some(peer) => {
                         peer.frames_received = peer.frames_received.saturating_add(1);
                         if peer.remaining_drop_offers > 0 {
@@ -1345,7 +1345,7 @@ where
             }
             WireFrame::BlobChunk(chunk) => {
                 let chunk_guard = LinearGuard::new(chunk, |c| c.drop_with(alloc));
-                if let Some(peer) = self.peers.get_mut_at(peer_idx) {
+                if let Some(peer) = self.peers.get_mut(peer_idx) {
                     peer.frames_received = peer.frames_received.saturating_add(1);
                     peer.blobs_received = peer.blobs_received.saturating_add(1);
                     if peer.cas.contains_blob(&chunk_guard.digest) {
@@ -1368,7 +1368,7 @@ where
                     return Ok(());
                 }
 
-                let (drop_slice, peer_cfg) = match self.peers.get_mut_at(peer_idx) {
+                let (drop_slice, peer_cfg) = match self.peers.get_mut(peer_idx) {
                     Some(peer) => {
                         peer.frames_received = peer.frames_received.saturating_add(1);
                         if peer.remaining_drop_slices > 0 {
@@ -1656,7 +1656,7 @@ where
             };
             if drop_it {
                 // Delivery order is selected by timestamp and sequence, independent of slot.
-                self.in_flight.remove_swap(prune_idx).drop_with(alloc);
+                self.in_flight.swap_remove(prune_idx).drop_with(alloc);
             } else {
                 prune_idx += 1;
             }
@@ -1697,7 +1697,7 @@ where
         if let Err(err) = out_buf.try_extend_from_slice(item.bytes.as_slice()) {
             return Err(TransportError::Alloc(err));
         }
-        let delivered = self.in_flight.remove_swap(pos);
+        let delivered = self.in_flight.swap_remove(pos);
         let peer_id = delivered.peer_id;
         delivered.drop_with(alloc);
         Ok(Some(TransportEvent::FrameReceived { peer_id }))
@@ -1707,7 +1707,7 @@ where
         let Some(&peer_idx) = sorted_map_get(self.peer_index.as_slice(), &peer) else {
             return;
         };
-        if let Some(slot) = self.peers.get_mut_at(peer_idx) {
+        if let Some(slot) = self.peers.get_mut(peer_idx) {
             slot.slices_cancelled = slot.slices_cancelled.saturating_add(1);
             for pending in self.send_slots.as_mut_slice().iter_mut().take(self.send_slot_count) {
                 if pending.peer_id == peer && pending.slice_hint == Some(slice_id) {
@@ -1726,7 +1726,7 @@ where
         let Some(&peer_idx) = sorted_map_get(self.peer_index.as_slice(), &peer) else {
             return;
         };
-        if let Some(slot) = self.peers.get_mut_at(peer_idx) {
+        if let Some(slot) = self.peers.get_mut(peer_idx) {
             slot.closed = true;
             slot.disconnect_emitted = true;
         }

@@ -410,9 +410,9 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
         }
         i += 1;
     }
-    blocks.free();
-    pending.free();
-    shadows.free();
+    drop(blocks);
+    drop(pending);
+    drop(shadows);
     counts.free(alloc);
 }
 

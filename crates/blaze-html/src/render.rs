@@ -90,10 +90,10 @@ impl<'a> DropWith<Alloc<'a>> for RenderSpan {
 
 impl<'a> DropWith<Alloc<'a>> for RenderTable {
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.headers.drop_with_fn(|cell| cell.drop_with_alloc_elems(alloc));
+        self.headers.into_iter().rev().for_each(|cell| cell.drop_with_alloc_elems(alloc));
         self.alignments.drop_with(alloc);
-        self.rows.drop_with_fn(|row| {
-            row.drop_with_fn(|cell| cell.drop_with_alloc_elems(alloc));
+        self.rows.into_iter().rev().for_each(|row| {
+            row.into_iter().rev().for_each(|cell| cell.drop_with_alloc_elems(alloc));
         });
     }
 }
@@ -674,7 +674,7 @@ fn trim_span_edges(spans: &mut Vec<RenderSpan>, alloc: Alloc<'_>) -> Result<(), 
             spans.pop().drop_with(alloc);
         }
     }
-    if let Some(first) = spans.get_mut_at(0) {
+    if let Some(first) = spans.get_mut(0) {
         if !first.style.code && !first.style.kbd {
             let rest = first.text.as_str().trim_start();
             if rest.len() < first.text.len() {
@@ -684,7 +684,7 @@ fn trim_span_edges(spans: &mut Vec<RenderSpan>, alloc: Alloc<'_>) -> Result<(), 
         }
     }
     // Trim trailing spaces from last span (if not code/kbd).
-    while let Some(last) = spans.get_mut_at(spans.len().saturating_sub(1)) {
+    while let Some(last) = spans.last_mut() {
         if last.style.code || last.style.kbd {
             break;
         }
@@ -749,7 +749,7 @@ fn append_collapsed_text(
     if buf.is_empty() {
         return Ok(());
     }
-    if let Some(last) = spans.get_mut_at(spans.len().saturating_sub(1)) {
+    if let Some(last) = spans.last_mut() {
         if last.style == style && last.href.as_deref() == href {
             last.text.try_push_str(buf.as_str())?;
             return Ok(());
@@ -930,7 +930,7 @@ fn collect_table(
             .and_then(|pid| doc.node(pid))
             .map_or(false, |p| matches!(p.kind, NodeKind::Element { tag: Tag::Thead, .. }));
         let mut cells = LinearGuard::new(Vec::<Vec<RenderSpan>>::new(), |v| {
-            v.drop_with_fn(|cell| cell.drop_with_alloc_elems(alloc))
+            v.into_iter().rev().for_each(|cell| cell.drop_with_alloc_elems(alloc))
         });
         let mut cell_aligns = LinearGuard::new(Vec::<TextAlign>::new(), |v| v.drop_with(alloc));
         let mut saw_th = false;
@@ -962,7 +962,7 @@ fn collect_table(
                 table.alignments.try_push(al).map_err(|e| e.why)?;
             }
             if let Err(e) = table.rows.try_push(LinearGuard::dismiss(cells)) {
-                e.value.drop_with_fn(|cell| cell.drop_with_alloc_elems(alloc));
+                e.value.into_iter().rev().for_each(|cell| cell.drop_with_alloc_elems(alloc));
                 return Err(e.why);
             }
         }

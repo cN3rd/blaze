@@ -571,10 +571,10 @@ pub struct PgoSiteTable<A: Allocator> {
 impl<A: Allocator> Drop for PgoSiteTable<A> {
     fn drop(&mut self) {
         { 
-            self.sites.clear_and_free();
-            self.bodies.clear_and_free();
-            self.indirect_sites.clear_and_free();
-            self.identities.clear_and_free();
+            self.sites.clear(); self.sites.shrink_to_fit();
+            self.bodies.clear(); self.bodies.shrink_to_fit();
+            self.indirect_sites.clear(); self.indirect_sites.shrink_to_fit();
+            self.identities.clear(); self.identities.shrink_to_fit();
         }
     }
 }

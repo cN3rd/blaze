@@ -889,7 +889,7 @@ fn file_mut<'a>(
 
 impl Drop for Sim {
     fn drop(&mut self) {
-        {  self.recording.clear_and_free() }
+        {  self.recording.clear(); self.recording.shrink_to_fit() }
     }
 }
 
@@ -1503,7 +1503,7 @@ impl Sim {
     pub fn record(&mut self, dirs: &[FileName]) -> Result<(), AllocFailure> {
         { 
             let next = blaze_own::cap::try_to_vec(dirs)?;
-            replace_linear(&mut self.recording, next).free();
+            drop(replace_linear(&mut self.recording, next));
         }
         Ok(())
     }

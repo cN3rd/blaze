@@ -194,7 +194,7 @@ impl<'f> World<'f> {
 fn unreadable(w: &mut World<'_>, records: impl Iterator<Item = u32>) -> Result<cap::Vec<u32>, String> {
     let r = w.open(Plant::None)?;
     let mut found = cap::Vec::new();
-    found.extend_from_iter(records.filter(|&n| r.get(&key(n)).map(|it| it.bytes.to_vec()) != Some(value(n))));
+    found.extend(records.filter(|&n| r.get(&key(n)).map(|it| it.bytes.to_vec()) != Some(value(n))));
     Ok(found)
 }
 
@@ -202,7 +202,7 @@ fn unreadable(w: &mut World<'_>, records: impl Iterator<Item = u32>) -> Result<c
 pub(super) fn readable(w: &mut World<'_>, records: impl Iterator<Item = u32>) -> Result<cap::Vec<u32>, String> {
     let r = w.open(Plant::None)?;
     let mut found = cap::Vec::new();
-    found.extend_from_iter(records.filter(|&n| r.get(&key(n)).is_some()));
+    found.extend(records.filter(|&n| r.get(&key(n)).is_some()));
     Ok(found)
 }
 
@@ -229,12 +229,12 @@ fn history(plant: Plant, root: &Frame) -> Result<cap::Vec<String>, String> {
     // 1. The program's records, their index named by two roots of two lives; a plain root's
     // few; and dead records, all in one segment.
     let mut puts = cap::Vec::new();
-    puts.extend_from_iter(program().chain(plain()).chain(dead()));
+    puts.extend(program().chain(plain()).chain(dead()));
     puts.sort_unstable();
     let mut named = cap::Vec::with_capacity(blaze_int::idx(PROGRAM));
-    named.extend_from_iter(program().map(key));
+    named.extend(program().map(key));
     let mut direct = cap::Vec::with_capacity(blaze_int::idx(PLAIN));
-    direct.extend_from_iter(plain().map(key));
+    direct.extend(plain().map(key));
     let mut index = None;
     w.command(
         &puts,
@@ -263,7 +263,7 @@ fn history(plant: Plant, root: &Frame) -> Result<cap::Vec<String>, String> {
     // 2. Garbage commands, each folding a slice; the clock past every lease and grace.
     for g in 0..GARBAGE {
         let mut garbage = cap::Vec::with_capacity(32);
-        garbage.extend_from_iter(GARBAGE_FROM + g * 32..GARBAGE_FROM + (g + 1) * 32);
+        garbage.extend(GARBAGE_FROM + g * 32..GARBAGE_FROM + (g + 1) * 32);
         w.command(&garbage, |_| Ok(()), true)?;
         w.sim.advance(MINUTE);
     }

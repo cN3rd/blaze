@@ -340,7 +340,7 @@ use super::{bytes_of, in_place, try_block_storage};
                 Err(AllocFailure::CapacityOverflow { .. }) => {}
                 Err(other) => panic!("expected layout overflow, got {other:?}"),
                 Ok(slots) => {
-                    {  slots.free() };
+                    {  drop(slots) };
                     panic!("oversized layout accepted");
                 }
             }

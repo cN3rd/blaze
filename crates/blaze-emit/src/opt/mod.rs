@@ -2344,8 +2344,8 @@ struct TrapColumns<'a> {
 impl Drop for TrapColumns<'_> {
     fn drop(&mut self) {
         { 
-            self.ops.clear_and_free();
-            self.data.clear_and_free();
+            self.ops.clear(); self.ops.shrink_to_fit();
+            self.data.clear(); self.data.shrink_to_fit();
         }
     }
 }

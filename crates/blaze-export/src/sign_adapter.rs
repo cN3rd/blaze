@@ -172,7 +172,7 @@ use super::{BLOB_HEADER, DIRECTORY_HEADER, HASH, PAGE, refresh_page, signature_h
             let Ok(Ok(())) = result else {
                 panic!("signature validation failed in memory sink: {result:?}");
             };
-            bytes.free();
+            drop(bytes);
         }
     }
 

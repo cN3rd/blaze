@@ -2223,7 +2223,7 @@ use super::*;
                         assert!(ptx.as_str().contains("and.b32 %r_tmp, %v1, 31;"));
                     }
                     assert!(ptx.as_str().contains(instruction));
-                    ptx.free();
+                    drop(ptx);
                 } else {
                     assert!(matches!(emitted, Err(LowerGpuError::UnsupportedOperation { .. })));
                 }
@@ -2332,7 +2332,7 @@ use super::*;
             let ptx = emit_ptx(&m, &verified, 0, PtxEmitOpts::new(), alloc).map_err(|e| e.describe())?;
             assert!(ptx.as_str().contains(".reg .u32 %v0;"));
             assert!(!ptx.as_str().contains(".reg .u64 %v"));
-            ptx.free();
+            drop(ptx);
             for index in [2, 3, 4] {
                 assert!(matches!(
                     emit_ptx(&m, &verified, index, PtxEmitOpts::new(), alloc),
@@ -2388,7 +2388,7 @@ use super::*;
                 assert!(src.contains("div.rn.f64 %v3, 0d3FF0000000000000, %v3;"));
                 assert!(src.contains("setp.nan.f64 %p_nan, %v0, %v0;"));
                 assert!(src.contains("@%p_nan mov.u64 %v4, 0;"));
-                ptx.free();
+                drop(ptx);
             }
         }
         counting.assert_empty();
@@ -2461,7 +2461,7 @@ use super::*;
                         assert!(ptx.as_str().contains("add.u64 %v5, %v5, %v4;"));
                     }
                     assert!(!ptx.as_str().contains("mov.u64 %f_cur"));
-                    ptx.free();
+                    drop(ptx);
                 }
             }
         }
@@ -2511,7 +2511,7 @@ use super::*;
             assert!(ptx.as_str().contains("mov.u64 %v5, %v3;"));
             assert!(ptx.as_str().contains("mov.u64 %v6, %v4;"));
             assert!(ptx.as_str().contains("mov.u64 %v6, %v5;"));
-            ptx.free();
+            drop(ptx);
         }
         counting.assert_empty();
         Ok(())

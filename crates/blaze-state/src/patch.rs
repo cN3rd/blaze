@@ -475,7 +475,7 @@ pub struct HotPatchBatch<A: Allocator> {
 
 impl<A: Allocator> Drop for HotPatchBatch<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.actions, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.actions, cap::Vec::new()));
     }
 }
 
@@ -530,19 +530,19 @@ impl<A: Allocator> Drop for StagedReload<A> {
         // Arm every buffer before teardown so an unwind still releases its siblings.
         let _planned_blobs = LinearGuard::new(
             replace_linear(&mut self.planned_blobs, cap::Vec::new()),
-            |v| v.drop_with_fn(drop),
+            |v| drop(v),
         );
         let _swap_callees = LinearGuard::new(
             replace_linear(&mut self.swap_callees, cap::Vec::new()),
-            |v| v.drop_with_fn(drop),
+            |v| drop(v),
         );
         let _planned_swaps = LinearGuard::new(
             replace_linear(&mut self.planned_swaps, cap::Vec::new()),
-            |v| v.drop_with_fn(drop),
+            |v| drop(v),
         );
         let _planned_migrations = LinearGuard::new(
             replace_linear(&mut self.planned_migrations, cap::Vec::new()),
-            |v| v.drop_with_fn(drop),
+            |v| drop(v),
         );
     }
 }
@@ -600,23 +600,23 @@ impl<A: Allocator + Copy> Drop for HotPatchSession<A> {
         replace_linear(&mut self.asset_indices, cap::BTreeMap::new()).drop_with(storage);
         let _inlined_callees = LinearGuard::new(
             replace_linear(&mut self.inlined_callees, cap::Vec::new()),
-            |v| v.drop_with_fn(drop),
+            |v| drop(v),
         );
         let _assets = LinearGuard::new(
             replace_linear(&mut self.assets, cap::Vec::new()),
-            |v| v.drop_with_fn(drop),
+            |v| drop(v),
         );
         let _states = LinearGuard::new(
             replace_linear(&mut self.states, cap::Vec::new()),
-            |v| v.drop_with_fn(drop),
+            |v| drop(v),
         );
         let _pages = LinearGuard::new(
             replace_linear(&mut self.pages, cap::Vec::new()),
-            |v| v.drop_with_fn(drop),
+            |v| drop(v),
         );
         let _slots = LinearGuard::new(
             replace_linear(&mut self.slots, cap::Vec::new()),
-            |v| v.drop_with_fn(drop),
+            |v| drop(v),
         );
     }
 }

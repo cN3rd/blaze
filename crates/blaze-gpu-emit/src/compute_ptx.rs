@@ -1335,7 +1335,7 @@ use super::*;
             assert!(src.as_str().contains("setp.lt.f32     %p_mask, %f_acc, %f_mapped;"));
             assert!(src.as_str().contains("setp.nan.f32    %p_done, %f_acc, %f_mapped;"));
             assert!(src.as_str().contains("@%p_done mov.f32 %f_acc, 0f7FC00000;"));
-            src.free();
+            drop(src);
             graph.free();
         }
         counting.assert_empty();
@@ -1367,7 +1367,7 @@ use super::*;
                     assert!(!src.as_str().contains(".ftz."));
                 }
             }
-            src.free();
+            drop(src);
             graph.free();
         }
         counting.assert_empty();
@@ -1403,7 +1403,7 @@ use super::*;
             }
             assert!(src.as_str().contains("rem.s64         %s_mod, %s_coord, 2147483648;"));
             assert!(src.as_str().contains("cvt.u32.s64     %r_sx, %s_mod;"));
-            src.free();
+            drop(src);
             graph.free();
         }
         counting.assert_empty();
@@ -1453,7 +1453,7 @@ use super::*;
                 ).is_err());
                 assert!(src.as_str().is_empty());
             }
-            src.free();
+            drop(src);
             graph.free();
         }
         counting.assert_empty();

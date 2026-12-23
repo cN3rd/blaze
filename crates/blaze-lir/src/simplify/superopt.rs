@@ -884,15 +884,15 @@ fn materialize_class<A: Allocator + Copy>(
 ) -> Option<u32> {
     let mut frames = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(32) },
-        move |v: blaze_own::cap::Vec<MatFrame>| {  v.free() },
+        move |v: blaze_own::cap::Vec<MatFrame>| {  drop(v) },
     );
     let mut results = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(32) },
-        move |v: blaze_own::cap::Vec<u32>| {  v.free() },
+        move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
     );
     let mut active = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(32) },
-        move |v: blaze_own::cap::Vec<EId>| {  v.free() },
+        move |v: blaze_own::cap::Vec<EId>| {  drop(v) },
     );
     {  frames.push(MatFrame::Enter(cid)) };
 
@@ -1028,7 +1028,7 @@ pub fn superopt_a64<A: Allocator + Copy>(
 
     let mut hot_blocks = blaze_own::LinearGuard::new(
         { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<bool>| {  v.free() },
+        move |v: blaze_own::cap::Vec<bool>| {  drop(v) },
     );
     if opts.hot_only {
         {  hot_blocks.reserve(view.blocks()) };
@@ -1356,7 +1356,7 @@ use blaze_own::testing::TestHeap;
         assert!(out.stats.cost_after < out.stats.cost_before, "expected cost drop: {:?}", out.stats);
         let mut ops = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(out.func.ops.len()) },
-            move |v: blaze_own::cap::Vec<Op>| {  v.free() },
+            move |v: blaze_own::cap::Vec<Op>| {  drop(v) },
         );
         for i in 0..out.func.ops.len() {
             {  ops.push(out.func.view().op(i)) };

@@ -3051,7 +3051,7 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
     ) -> Result<blaze_surface::RecordBytes<'a>, NamesRecordError> {
         let mut storage = guard(ScopeBuilder::new(module), alloc);
         let sb = &mut storage.0;
-        sb.bindings.extend_from_iter(bindings.iter().map(|&(ns, name, def, vis)| ScopeEntry {
+        sb.bindings.extend(bindings.iter().map(|&(ns, name, def, vis)| ScopeEntry {
             ns,
             name,
             binding: Binding { def, vis, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },

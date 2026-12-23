@@ -38,7 +38,7 @@ type Bytes = LinearGuard<cap::Vec<u8>, fn(cap::Vec<u8>)>;
 fn bytes(iter: impl IntoIterator<Item = u8>) -> Bytes {
     let mut out = Bytes::new(cap::Vec::new(), |v| v.drop_with(heap()));
     { 
-        out.extend_from_iter(iter);
+        out.extend(iter);
     }
     out
 }
@@ -319,7 +319,7 @@ fn shaped(tape: &Tape) -> (Bytes, u8) {
                 let byte = tape.int_in(0u8..=3, "run byte");
                 let len = tape.int_in(1usize..=600, "run len");
                 { 
-                    data.extend_from_iter(core::iter::repeat(byte).take(len));
+                    data.extend(core::iter::repeat(byte).take(len));
                 }
             }
             (data, tape.int_in(1u8..=9, "level"))

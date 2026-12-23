@@ -726,9 +726,9 @@ fn verifier_names_planted_defects() {
         let (name, want): (&'static str, fn(&Defect) -> bool) = match defect {
             0 => {
                 let t = tape.index(bad.triangles.len(), "removed");
-                bad.triangles.remove_shift(t);
-                bad.parts.remove_shift(t);
-                bad.roles.remove_shift(t);
+                bad.triangles.remove(t);
+                bad.parts.remove(t);
+                bad.roles.remove(t);
                 ("removed triangle", |e| matches!(e, Defect::OpenEdge { .. }))
             }
             1 => {

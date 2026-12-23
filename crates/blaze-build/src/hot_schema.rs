@@ -170,7 +170,7 @@ impl Drop for HotTypeSchema<'_> {
         while let Some(field) = self.fields.pop() {
             field.name.drop_with(self.alloc);
         }
-        {  self.fields.clear_and_free(); }
+        {  self.fields.clear(); self.fields.shrink_to_fit(); }
     }
 }
 
@@ -486,7 +486,7 @@ impl<'s> HotSchemaDiff<'_, 's> {
 
 impl Drop for HotSchemaDiff<'_, '_> {
     fn drop(&mut self) {
-        {  self.deltas.clear_and_free(); }
+        {  self.deltas.clear(); self.deltas.shrink_to_fit(); }
     }
 }
 

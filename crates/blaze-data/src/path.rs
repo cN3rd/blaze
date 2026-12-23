@@ -220,7 +220,7 @@ impl<A: Allocator> Asked<A> {
 
 impl<A: Allocator> Drop for Asked<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.names, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.names, cap::Vec::new()));
     }
 }
 
@@ -283,7 +283,7 @@ impl<'v, 'p, A: Allocator + Clone> Cursor<'v, 'p, A> {
                 note_unknown(&mut error.note, "field", extra.as_slice(), asked.names.iter().copied());
                 Err(error)
             };
-            extra.free();
+            drop(extra);
             result
         }
     }

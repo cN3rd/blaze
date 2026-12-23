@@ -178,10 +178,10 @@ fn cap_aligned_zst_drops_once_per_logical_slot() {
     let erased = Erased::new(&counting);
     { let alloc = erased.handle();
         let mut v = cap::SmallVec::new();
-        v.extend_from_iter([Token, Token, Token]);
+        v.extend([Token, Token, Token]);
         v.truncate(1);
         assert_eq!(DROPS.load(Relaxed) - start, 2);
-        v.free();
+        drop(v);
         cap::Box::new(Token, alloc).free(alloc);
         let mut rows = cap::Soa::new();
         rows.push((Token, Token), alloc);

@@ -377,7 +377,7 @@ impl Handle {
         drop(client);
         drop(output);
         { 
-            inputs.free();
+            drop(inputs);
         }
         drop(erased);
     }
@@ -547,7 +547,7 @@ pub unsafe extern "C" fn site_wasm_dealloc(handle: u32, ptr_u32: u32, len: u32) 
     if let Some(index) = h.inputs.as_slice().iter().position(|input| {
         input.data.as_ptr().addr() == addr && input.layout.size() == size
     }) {
-        drop(h.inputs.remove_swap(index));
+        drop(h.inputs.swap_remove(index));
     }
 }
 

@@ -185,7 +185,7 @@ impl Highlighter for Toml {
                 _ => at + 1,
             };
         }
-        containers.free();
+        drop(containers);
     }
 }
 
@@ -224,8 +224,8 @@ impl Classes {
     }
 
     pub(crate) fn free(self) {
-        self.runs.free();
-        self.headers.free();
+        drop(self.runs);
+        drop(self.headers);
     }
 
     pub(crate) fn enclosing(&self, item: Option<u32>, byte: u32) -> Option<u32> {
@@ -350,8 +350,8 @@ impl Highlighter for Rust {
                 statement = statement.or(Some(start));
             }
         }
-        stack.free();
-        tokens.free();
+        drop(stack);
+        drop(tokens);
     }
 }
 

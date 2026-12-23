@@ -334,8 +334,8 @@ pub struct Tier0DispatchRuntime<'a> {
 impl Drop for Tier0DispatchRuntime<'_> {
     fn drop(&mut self) {
         { 
-            self.slot_words.clear_and_free();
-            self.slot_meta.clear_and_free();
+            self.slot_words.clear(); self.slot_words.shrink_to_fit();
+            self.slot_meta.clear(); self.slot_meta.shrink_to_fit();
         }
     }
 }

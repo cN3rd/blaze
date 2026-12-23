@@ -542,17 +542,17 @@ struct Buffers<'a> {
 impl Drop for Buffers<'_> {
     fn drop(&mut self) {
         { let alloc = self.alloc;
-            self.states.clear_and_free();
-            self.outcomes.clear_and_free();
-            self.crate_origins.clear_and_free();
-            self.unauthorized.clear_and_free();
-            self.tried.clear_and_free();
-            self.wan_deferred.clear_and_free();
-            self.asked.clear_and_free();
-            self.peer_asked.clear_and_free();
-            self.probes.clear_and_free();
-            self.banned_peers.clear_and_free();
-            self.probe_units.clear_and_free();
+            self.states.clear(); self.states.shrink_to_fit();
+            self.outcomes.clear(); self.outcomes.shrink_to_fit();
+            self.crate_origins.clear(); self.crate_origins.shrink_to_fit();
+            self.unauthorized.clear(); self.unauthorized.shrink_to_fit();
+            self.tried.clear(); self.tried.shrink_to_fit();
+            self.wan_deferred.clear(); self.wan_deferred.shrink_to_fit();
+            self.asked.clear(); self.asked.shrink_to_fit();
+            self.peer_asked.clear(); self.peer_asked.shrink_to_fit();
+            self.probes.clear(); self.probes.shrink_to_fit();
+            self.banned_peers.clear(); self.banned_peers.shrink_to_fit();
+            self.probe_units.clear(); self.probe_units.shrink_to_fit();
             blaze_own::replace_linear(&mut self.lookups, VecDeque::new()).free(alloc);
             blaze_own::replace_linear(&mut self.locals, VecDeque::new()).free(alloc);
             blaze_own::replace_linear(&mut self.ready, VecDeque::new()).free(alloc);
@@ -970,7 +970,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             };
             let flight = self.buffers.states.get_mut(idx).and_then(|st| st.peer.take_if(|pf| pf.peer.ip() == ip));
             if let Some(pf) = flight {
-                self.buffers.peer_asked.remove_swap(at);
+                self.buffers.peer_asked.swap_remove(at);
                 self.in_flight -= pf.most;
                 { let alloc = self.buffers.alloc; self.buffers.cancels.push_back(Ask { unit, seq: pf.seq }, alloc); }
                 self.finish_peer_failure(unit);
@@ -1488,7 +1488,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                     at += 1;
                     continue;
                 }
-                self.buffers.asked.remove_swap(at);
+                self.buffers.asked.swap_remove(at);
                 self.in_flight -= state.most;
                 { let alloc = self.buffers.alloc; self.buffers.cancels.push_back(Ask { unit, seq }, alloc); }
                 self.wan_fail_or_wait(unit, Why::Net { failure: NetFailure::Timeout });
@@ -1504,7 +1504,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             };
             let expired = self.buffers.states.get_mut(idx).and_then(|st| st.peer.take_if(|pf| pf.deadline <= now));
             if let Some(pf) = expired {
-                self.buffers.peer_asked.remove_swap(pat);
+                self.buffers.peer_asked.swap_remove(pat);
                 self.in_flight -= pf.most;
                 { let alloc = self.buffers.alloc; self.buffers.cancels.push_back(Ask { unit, seq: pf.seq }, alloc); }
                 self.finish_peer_failure(unit);

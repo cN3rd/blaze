@@ -879,7 +879,7 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
             if !self.closed && self.plant != RunPlant::TickBeforeSibling && self.flights.iter().any(|flight| !flight.expired && flight.deadline <= due.deadline) {
                 break;
             }
-            let due = self.timeouts.remove_swap(at);
+            let due = self.timeouts.swap_remove(at);
             let Some(flight) = self.flights.iter_mut().find(|flight| flight.row == due.row) else {
                 return Err(RunError::Unasked { suite, row: due.row });
             };
@@ -985,7 +985,7 @@ fn take_flight(flights: &mut CapVec<Flight>, suite: SuiteId, row: u32, test: Tes
     if flights[at].test != test {
         return Err(RunError::WrongTest { suite, row });
     }
-    Ok(flights.remove_swap(at))
+    Ok(flights.swap_remove(at))
 }
 
 /// One run's end, stepped into the loop.
@@ -1028,8 +1028,8 @@ fn ended<'a, 'r>(
     asks.clear();
     digests.clear();
     if !killed && matches!(end.how, How::Reported(_)) {
-        asks.extend_from_iter(end.entered.iter().copied().map(Ask::Fn));
-        asks.extend_from_iter(end.reads.iter().copied().map(Ask::Read));
+        asks.extend(end.entered.iter().copied().map(Ask::Fn));
+        asks.extend(end.reads.iter().copied().map(Ask::Read));
         let (address, held) = {
             answers.answer(suite, end.test, end.entered, end.reads, digests, alloc)?
         };

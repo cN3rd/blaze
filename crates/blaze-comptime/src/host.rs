@@ -349,7 +349,7 @@ impl<'a> Facts<'a> {
         }
         { 
             self.table.0.text.extend_from_slice(name);
-            self.table.0.rows.insert_shift(pos, Row { kind, at, len, value });
+            self.table.0.rows.insert(pos, Row { kind, at, len, value });
         }
         Ok(())
     }
@@ -1145,7 +1145,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                 None => Err(SysError::NotFound),
                 Some(at) if self.buffers.0.files[at].dir && self.has_children(at) => Err(SysError::NotEmpty),
                 Some(at) => {
-                    let removed = self.buffers.0.files.remove_shift(at);
+                    let removed = self.buffers.0.files.remove(at);
                     self.out_bytes -= len64(removed.data.len());
                     removed.drop_with(alloc);
                     Ok(())
@@ -1226,7 +1226,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         let data = guard(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(output_allocation_error)?, alloc);
         let path = blaze_own::cap::try_to_vec(&self.work.0.scratch).map_err(output_allocation_error)?;
         let (data, _) = LinearGuard::dismiss(data);
-        self.buffers.0.files.insert_shift(pos, OutFile { path, data, dir });
+        self.buffers.0.files.insert(pos, OutFile { path, data, dir });
         Ok(pos)
     }
 
@@ -1278,7 +1278,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
             }
         }
         if let Some(existing) = replacement {
-            let removed = self.buffers.0.files.remove_shift(existing);
+            let removed = self.buffers.0.files.remove(existing);
             self.out_bytes -= len64(removed.data.len());
             removed.drop_with(alloc);
         }

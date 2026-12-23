@@ -1549,7 +1549,7 @@ impl ComptimeTypeArena {
         }
         let mut docs = LinearGuard::new(
             CapVec::<DocumentedFieldDesc<'_>>::new(),
-            move |v: CapVec<DocumentedFieldDesc<'_>>| { v.free() },
+            move |v: CapVec<DocumentedFieldDesc<'_>>| { drop(v) },
         );
         for &f in fields {
             docs.try_push(DocumentedFieldDesc { field: f, doc: "" })
@@ -1728,7 +1728,7 @@ impl ComptimeTypeArena {
         // Resolve argument type keys.
         let mut arg_keys = LinearGuard::new(
             CapVec::<TypeKey>::new(),
-            move |v: CapVec<TypeKey>| { v.free() },
+            move |v: CapVec<TypeKey>| { drop(v) },
         );
         for (i, &arg) in arg_types.iter().enumerate() {
             let k = self
@@ -1740,7 +1740,7 @@ impl ComptimeTypeArena {
         // Resolve field type keys.
         let mut field_keys = LinearGuard::new(
             CapVec::<TypeKey>::new(),
-            move |v: CapVec<TypeKey>| { v.free() },
+            move |v: CapVec<TypeKey>| { drop(v) },
         );
         for (i, f) in desc.fields.iter().enumerate() {
             let k = self
@@ -1903,7 +1903,7 @@ impl ComptimeTypeArena {
 
         let mut arg_keys = LinearGuard::new(
             CapVec::<TypeKey>::new(),
-            move |v: CapVec<TypeKey>| { v.free() },
+            move |v: CapVec<TypeKey>| { drop(v) },
         );
         for (i, &arg) in arg_types.iter().enumerate() {
             let k = self
@@ -2344,7 +2344,7 @@ impl ComptimeTypeArena {
     ) -> Result<bool, TypeSynthesisError> {
         let mut stack = LinearGuard::new(
             CapVec::<(ComptimeType, usize)>::new(),
-            move |v: CapVec<(ComptimeType, usize)>| { v.free() },
+            move |v: CapVec<(ComptimeType, usize)>| { drop(v) },
         );
         stack.try_push((root, 0)).map_err(|r| r.why)?;
         while let Some((cur, depth)) = stack.pop() {
@@ -2563,7 +2563,7 @@ mod arena_tests {
             let mut out = CapVec::new();
             a.format_type_name(wide, &mut out, alloc).unwrap();
             assert!(out.as_slice().windows(3).any(|w| w == b"..."));
-            out.free();
+            drop(out);
             let pending = a.pending_self(SynthesizedStructKey([1; 32]), alloc).unwrap();
             assert!(matches!(a.struct_from_with_key_hint(key, &[],
                 StructDesc::rust(&[FieldDesc::pub_field("a", pending)]),
@@ -2887,7 +2887,7 @@ fn push_pascal_variant_name(
         // Prefix with `"Field"` when PascalCase hits a keyword (`Self`) or leading digit (`_1` -> `1`).
         let mut tmp = LinearGuard::new(
             CapVec::<u8>::new(),
-            move |v: CapVec<u8>| { v.free() },
+            move |v: CapVec<u8>| { drop(v) },
         );
         tmp.try_extend_from_slice(b"Field")?;
         tmp.try_extend_from_slice(&out.as_slice()[start..])?;
@@ -3308,7 +3308,7 @@ pub fn synthesize_borrowed(
     let mut visits = 0usize;
     let mut in_progress = LinearGuard::new(
         CapVec::<ComptimeType>::new(),
-        move |v: CapVec<ComptimeType>| { v.free() },
+        move |v: CapVec<ComptimeType>| { drop(v) },
     );
     synthesize_borrowed_bounded(arena, target, valid_lt, 0, &mut in_progress, &mut visits, alloc)
 }
@@ -3470,7 +3470,7 @@ pub fn synthesize_borrowed_except(
     let mut src_fields = LinearGuard::new(
         CapVec::<(TextSpan, ComptimeType, FieldVis, TextSpan, bool)>::new(),
         move |v: CapVec<(TextSpan, ComptimeType, FieldVis, TextSpan, bool)>| {
-            v.free()
+            drop(v)
         },
     );
     {
@@ -3490,14 +3490,14 @@ pub fn synthesize_borrowed_except(
     let mut visits = 0usize;
     let mut in_progress = LinearGuard::new(
         CapVec::<ComptimeType>::new(),
-        move |v: CapVec<ComptimeType>| { v.free() },
+        move |v: CapVec<ComptimeType>| { drop(v) },
     );
     in_progress.try_push(target).map_err(|r| TypeSynthesisError::from(r.why))?;
 
     let mut mapped = LinearGuard::new(
         CapVec::<(TextSpan, ComptimeType, FieldVis, TextSpan)>::new(),
         move |v: CapVec<(TextSpan, ComptimeType, FieldVis, TextSpan)>| {
-            v.free()
+            drop(v)
         },
     );
     for &(name_span, fty, vis, doc_span, keep_owned) in src_fields.as_slice() {
@@ -3526,7 +3526,7 @@ pub fn synthesize_archived(
     let mut visits = 0usize;
     let mut in_progress = LinearGuard::new(
         CapVec::<ComptimeType>::new(),
-        move |v: CapVec<ComptimeType>| { v.free() },
+        move |v: CapVec<ComptimeType>| { drop(v) },
     );
     synthesize_archived_bounded(arena, target, 0, &mut in_progress, &mut visits, alloc)
 }
@@ -3754,7 +3754,7 @@ pub fn synthesize_key_of(
     // Snapshot field spans, types, keys, and deterministic byte offsets before mutating `arena`.
     let mut snapshot = LinearGuard::new(
         CapVec::<(TextSpan, ComptimeType, TypeKey, u32)>::new(),
-        move |v: CapVec<(TextSpan, ComptimeType, TypeKey, u32)>| { v.free() },
+        move |v: CapVec<(TextSpan, ComptimeType, TypeKey, u32)>| { drop(v) },
     );
     {
         let Some(fields) = arena.fields_of(target) else {
@@ -3789,7 +3789,7 @@ pub fn synthesize_key_of(
     // Build enum display name (`KeyOf<StructName>` or `KeyOf<__synth_...>`).
     let mut enum_name_buf = LinearGuard::new(
         CapVec::<u8>::new(),
-        move |v: CapVec<u8>| { v.free() },
+        move |v: CapVec<u8>| { drop(v) },
     );
     enum_name_buf.try_extend_from_slice(b"KeyOf<")?;
     if let Some(src_name) = arena.source_struct_name_of(target) {
@@ -3803,17 +3803,17 @@ pub fn synthesize_key_of(
     // Materialize unique PascalCase variant names and raw field names in temporary buffers.
     let mut variant_bytes = LinearGuard::new(
         CapVec::<u8>::new(),
-        move |v: CapVec<u8>| { v.free() },
+        move |v: CapVec<u8>| { drop(v) },
     );
     let mut variant_ranges = [(0usize, 0usize); MAX_SYNTHESIZED_VARIANTS];
     let mut indices = [0usize; MAX_SYNTHESIZED_VARIANTS];
     let mut field_name_bytes = LinearGuard::new(
         CapVec::<u8>::new(),
-        move |v: CapVec<u8>| { v.free() },
+        move |v: CapVec<u8>| { drop(v) },
     );
     let mut field_name_ranges = LinearGuard::new(
         CapVec::<(usize, usize)>::new(),
-        move |v: CapVec<(usize, usize)>| { v.free() },
+        move |v: CapVec<(usize, usize)>| { drop(v) },
     );
 
     for (i, &(name_span, _, _, _)) in snapshot.as_slice().iter().enumerate() {
@@ -3859,11 +3859,11 @@ pub fn synthesize_key_of(
 
     let mut variants = LinearGuard::new(
         CapVec::<EnumVariantDesc<'_>>::new(),
-        move |v: CapVec<EnumVariantDesc<'_>>| { v.free() },
+        move |v: CapVec<EnumVariantDesc<'_>>| { drop(v) },
     );
     let mut meta = LinearGuard::new(
         CapVec::<(&str, u16, ComptimeType, TypeKey, u32)>::new(),
-        move |v: CapVec<(&str, u16, ComptimeType, TypeKey, u32)>| { v.free() },
+        move |v: CapVec<(&str, u16, ComptimeType, TypeKey, u32)>| { drop(v) },
     );
 
     for (i, &(_, fty, fkey, foffset)) in snapshot.as_slice().iter().enumerate() {
@@ -3918,7 +3918,7 @@ pub fn synthesize_pick(
     let mut picked = LinearGuard::new(
         CapVec::<(TextSpan, ComptimeType, FieldVis, TextSpan)>::new(),
         move |v: CapVec<(TextSpan, ComptimeType, FieldVis, TextSpan)>| {
-            v.free()
+            drop(v)
         },
     );
     {
@@ -3962,7 +3962,7 @@ pub fn synthesize_omit(
     let mut kept = LinearGuard::new(
         CapVec::<(TextSpan, ComptimeType, FieldVis, TextSpan)>::new(),
         move |v: CapVec<(TextSpan, ComptimeType, FieldVis, TextSpan)>| {
-            v.free()
+            drop(v)
         },
     );
     {
@@ -3994,19 +3994,19 @@ fn synthesize_from_snapshot(
 ) -> Result<ComptimeType, TypeSynthesisError> {
     let mut name_bytes = LinearGuard::new(
         CapVec::<u8>::new(),
-        move |v: CapVec<u8>| { v.free() },
+        move |v: CapVec<u8>| { drop(v) },
     );
     let mut name_ranges = LinearGuard::new(
         CapVec::<(usize, usize)>::new(),
-        move |v: CapVec<(usize, usize)>| { v.free() },
+        move |v: CapVec<(usize, usize)>| { drop(v) },
     );
     let mut doc_bytes = LinearGuard::new(
         CapVec::<u8>::new(),
-        move |v: CapVec<u8>| { v.free() },
+        move |v: CapVec<u8>| { drop(v) },
     );
     let mut doc_ranges = LinearGuard::new(
         CapVec::<(usize, usize)>::new(),
-        move |v: CapVec<(usize, usize)>| { v.free() },
+        move |v: CapVec<(usize, usize)>| { drop(v) },
     );
     for &(name_span, _, _, doc_span) in snapshot {
         let name = arena.str_at(name_span);
@@ -4024,11 +4024,11 @@ fn synthesize_from_snapshot(
 
     let mut descs = LinearGuard::new(
         CapVec::<FieldDesc<'_>>::new(),
-        move |v: CapVec<FieldDesc<'_>>| { v.free() },
+        move |v: CapVec<FieldDesc<'_>>| { drop(v) },
     );
     let mut docs = LinearGuard::new(
         CapVec::<&str>::new(),
-        move |v: CapVec<&str>| { v.free() },
+        move |v: CapVec<&str>| { drop(v) },
     );
     for (i, &(_, ty, vis, _)) in snapshot.iter().enumerate() {
         let (lo, hi) = name_ranges.as_slice()[i];
@@ -4069,7 +4069,7 @@ where
     let mut src_fields = LinearGuard::new(
         CapVec::<(TextSpan, ComptimeType, FieldVis, TextSpan)>::new(),
         move |v: CapVec<(TextSpan, ComptimeType, FieldVis, TextSpan)>| {
-            v.free()
+            drop(v)
         },
     );
     {
@@ -4086,7 +4086,7 @@ where
     let mut mapped = LinearGuard::new(
         CapVec::<(TextSpan, ComptimeType, FieldVis, TextSpan)>::new(),
         move |v: CapVec<(TextSpan, ComptimeType, FieldVis, TextSpan)>| {
-            v.free()
+            drop(v)
         },
     );
     for &(name_span, fty, vis, doc_span) in src_fields.as_slice() {
@@ -4158,7 +4158,7 @@ mod tests {
                 alloc,
             ), limit);
             assert!(path.as_slice().is_empty());
-            path.free();
+            drop(path);
             arena.drop_with(alloc);
         }
     }

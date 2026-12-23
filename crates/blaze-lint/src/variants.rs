@@ -114,9 +114,9 @@ type TablesGuard<'a> = LinearGuard<(VariantTables, Alloc<'a>), fn((VariantTables
 impl VariantTables {
     fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
         let (Self { enums, names, sites }, alloc) = owned;
-        enums.free();
-        names.free();
-        sites.free();
+        drop(enums);
+        drop(names);
+        drop(sites);
     }
 }
 

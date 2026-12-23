@@ -104,7 +104,7 @@ use core::fmt;
         #[cfg(all(test, feature = "h3"))]
         pub(super) fn from_iter_in(iter: impl IntoIterator<Item = T>, grant: SharedAlloc<'a>) -> Self {
             let mut result = Self::new(grant);
-            {  result.values.extend_from_iter(iter) };
+            {  result.values.extend(iter) };
             result
         }
 

@@ -196,7 +196,7 @@ impl<'a> LeafNode<'a> {
             self.entries.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             let key = LinearGuard::new(blaze_own::cap::try_to_vec(key)?, |k: Vec<u8>| k.drop_with(self.alloc));
             let value = blaze_own::cap::try_to_vec(value)?;
-            self.entries.insert_shift(pos, (LinearGuard::dismiss(key), value));
+            self.entries.insert(pos, (LinearGuard::dismiss(key), value));
         }
         Ok(())
     }
@@ -237,11 +237,11 @@ impl<'a> InternalNode<'a> {
         let added = if middle.is_some() { 2 } else { 1 };
         self.keys.try_reserve(added).map_err(blaze_own::AllocFailure::from)?;
         self.children.try_reserve(added).map_err(blaze_own::AllocFailure::from)?;
-        self.keys.insert_shift(index, LinearGuard::dismiss(sep_key));
-        self.children.insert_shift(index + 1, right);
+        self.keys.insert(index, LinearGuard::dismiss(sep_key));
+        self.children.insert(index + 1, right);
         if let Some(mid) = middle {
-            self.keys.insert_shift(index, blaze_own::cap::try_to_vec(key)?);
-            self.children.insert_shift(index + 1, mid);
+            self.keys.insert(index, blaze_own::cap::try_to_vec(key)?);
+            self.children.insert(index + 1, mid);
         }
         Ok(())
     }
@@ -555,7 +555,7 @@ fn delete_recursive<D: BlockDriver, A: Allocator + Copy>(
             else {
                 return Ok(DeleteStep::NotFound);
             };
-            leaf.entries.remove_shift(pos).drop_with(alloc);
+            leaf.entries.remove(pos).drop_with(alloc);
             if leaf.entries.is_empty() {
                 pager.retire_page(node_pba.pba)?;
                 return Ok(DeleteStep::Empty);
@@ -595,12 +595,12 @@ fn delete_recursive<D: BlockDriver, A: Allocator + Copy>(
                             });
                         }
                     }
-                    internal.children.remove_shift(child_idx);
+                    internal.children.remove(child_idx);
                     if internal.children.is_empty() {
                         pager.retire_page(node_pba.pba)?;
                         return Ok(DeleteStep::Empty);
                     }
-                    internal.keys.remove_shift(child_idx.saturating_sub(1)).drop_with(alloc);
+                    internal.keys.remove(child_idx.saturating_sub(1)).drop_with(alloc);
                 }
                 DeleteStep::Deleted { new_pba, underfull } => {
                     if let Some(slot) = internal.children.get_mut(child_idx) {
@@ -658,8 +658,8 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
                 if let Some(slot) = internal.children.get_mut(left_idx) {
                     *slot = merged_pba;
                 }
-                internal.children.remove_shift(right_idx);
-                internal.keys.remove_shift(left_idx).drop_with(alloc);
+                internal.children.remove(right_idx);
+                internal.keys.remove(left_idx).drop_with(alloc);
                 return Ok(());
             }
 
@@ -680,7 +680,7 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
                 }
                 left.entries.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
                 replace_linear(sep, blaze_own::cap::try_to_vec(new_sep.as_slice())?).drop_with(alloc);
-                let borrowed = right.entries.remove_shift(0);
+                let borrowed = right.entries.remove(0);
                 left.entries.push(borrowed);
             } else if right_bytes < UNDERFLOW_BYTES && left.entries.len() > 1 {
                 let Some((lk, lv)) = left.entries.last() else {
@@ -695,7 +695,7 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
                     page: left_pba.pba,
                     reason: "missing left sibling entry",
                 })?;
-                right.entries.insert_shift(0, borrowed);
+                right.entries.insert(0, borrowed);
             } else {
                 return Ok(());
             }
@@ -721,7 +721,7 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
                 .saturating_add(sep_cost);
             if combined <= NODE_BODY_LEN {
                 left.keys.try_reserve(right.keys.len() + 1).map_err(blaze_own::AllocFailure::from)?;
-                left.keys.push(internal.keys.remove_shift(left_idx));
+                left.keys.push(internal.keys.remove(left_idx));
                 move_suffix(&mut right.keys, 0, &mut left.keys)?;
                 move_suffix(&mut right.children, 0, &mut left.children)?;
                 pager.retire_page(left_pba.pba)?;
@@ -730,7 +730,7 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
                 if let Some(slot) = internal.children.get_mut(left_idx) {
                     *slot = merged_pba;
                 }
-                internal.children.remove_shift(right_idx);
+                internal.children.remove(right_idx);
             }
         }
         (VerifiedPage::Leaf(VerifiedLeafPage(_)), VerifiedPage::Internal(VerifiedInteriorPage(_)))

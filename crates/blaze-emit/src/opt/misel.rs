@@ -12746,7 +12746,7 @@ fn select_mfunc_ssa<'a>(
             for mi in lp_range {
                 if sel.mfunc.ops.get(mi).is_some_and(|op| !matches!(op, MOp::ParallelCopy { .. })) {
                     { 
-                        if let Some(fl) = sel.mfunc.flags.get_mut_at(mi) {
+                        if let Some(fl) = sel.mfunc.flags.get_mut(mi) {
                             *fl = fl.union(MInstFlags::PINNED);
                         }
                     }

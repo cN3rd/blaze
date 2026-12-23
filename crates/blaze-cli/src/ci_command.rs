@@ -377,7 +377,7 @@ fn collect_check_items<'f>(
     // Group listed indices by file path so each file is read at most once into a scratch frame.
     let mut indices = { let alloc = frame.arena().alloc();
         let mut indices = Scratch::with_capacity(shown.listed.len(), alloc);
-        indices.extend_from_iter(0..shown.listed.len());
+        indices.extend(0..shown.listed.len());
         indices
     };
     indices.as_mut_slice().sort_by_key(|&i| shown.listed.get(i).and_then(|l| l.path));

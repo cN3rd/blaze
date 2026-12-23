@@ -25,7 +25,7 @@ pub fn transport_args(args: Args, alloc: blaze_own::SharedAlloc<'static>) -> (Ar
             let mut words = guarded::Scratch::new(alloc);
             words.push("blaze");
             words.push("daemon");
-            words.extend_from_iter(args.each().skip(1));
+            words.extend(args.each().skip(1));
             words
         };
         return (Args::from_list(bstd::args::ArgList::from_slices_in(words.as_slice(), alloc)), true);

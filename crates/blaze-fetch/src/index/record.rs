@@ -177,10 +177,10 @@ impl Drop for Table<'_> {
         // The string pool and all four columns grow from the parser's grant.
         let grant = *self.strings.allocator();
         { 
-            self.versions.clear_and_free();
-            self.deps.clear_and_free();
-            self.features.clear_and_free();
-            self.values.clear_and_free();
+            self.versions.clear(); self.versions.shrink_to_fit();
+            self.deps.clear(); self.deps.shrink_to_fit();
+            self.features.clear(); self.features.shrink_to_fit();
+            self.values.clear(); self.values.shrink_to_fit();
         }
     }
 }

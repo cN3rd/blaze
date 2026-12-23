@@ -506,7 +506,7 @@ fn eval_flash_attention(p: FlashEval<'_>) -> Result<Vec<f32>, EvalError> {
     let mut scores = match blaze_own::cap::try_from_elem(0.0_f32, tile_k) {
         Ok(scores) => scores,
         Err(err) => {
-            out.free();
+            drop(out);
             return Err(EvalError::Allocation(err));
         }
     };
@@ -584,7 +584,7 @@ fn eval_flash_attention(p: FlashEval<'_>) -> Result<Vec<f32>, EvalError> {
         }
     }
 
-    scores.free();
+    drop(scores);
     Ok(out)
 }
 

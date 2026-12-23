@@ -362,9 +362,9 @@ impl Files {
             let bucket = self.bucket(&self.slots[i].path);
             let entries = &mut self.buckets[bucket];
             if let Some(at) = entries.iter().position(|&entry| entry == i) {
-                entries.remove_swap(at);
+                entries.swap_remove(at);
             }
-            self.slots[i].path.clear_and_free();
+            self.slots[i].path.clear(); self.slots[i].path.shrink_to_fit();
         }
     }
 
@@ -376,7 +376,7 @@ impl Files {
         self.detach(i);
         let file = &mut self.slots[i];
         let len = file.bytes.len();
-        file.bytes.clear_and_free();
+        file.bytes.clear(); file.bytes.shrink_to_fit();
         self.free.push(i);
         byte_count(len)
     }
@@ -944,7 +944,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             let file = &mut files.slots[i];
             if flags & c.o_trunc != 0 {
                 self.held -= byte_count(file.bytes.len());
-                file.bytes.clear_and_free();
+                file.bytes.clear(); file.bytes.shrink_to_fit();
             }
             file.refs += 1;
             i
@@ -1030,7 +1030,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                     return self.finish(Err(Errno::BadF));
                 };
                 let buffers = &mut self.buffers.0;
-                let Some(open) = buffers.opens.get_mut_at(native(at)).and_then(Option::as_mut) else {
+                let Some(open) = buffers.opens.get_mut(native(at)).and_then(Option::as_mut) else {
                     return self.finish(Err(Errno::BadF));
                 };
                 let Desc::DirStub { path } = &mut open.desc else {
@@ -1206,7 +1206,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             (Pending::WriteOut { open, len, at: data_at, moves }, Got::Done) => {
                 let held = &mut self.held;
                 let buffers = &mut self.buffers.0;
-                let Some(Some(Open { desc: Desc::File { file, at: offset, .. }, .. })) = buffers.opens.get_mut_at(native(open)) else {
+                let Some(Some(Open { desc: Desc::File { file, at: offset, .. }, .. })) = buffers.opens.get_mut(native(open)) else {
                     return self.finish(Err(Errno::BadF));
                 };
                 let shadow = &mut buffers.files.slots[*file].bytes;
@@ -1270,7 +1270,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
 
     fn open_of_mut(&mut self, fd: Fd) -> Option<&mut Open> {
         let at = (*self.buffers.0.fds.get(fd.index().ok()?)?)?;
-        self.buffers.0.opens.get_mut_at(native(at))?.as_mut()
+        self.buffers.0.opens.get_mut(native(at))?.as_mut()
     }
 
     /// The lowest free number, as POSIX gives (`EMFILE` past the cap).
@@ -1364,7 +1364,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                     p.readers -= 1;
                     if p.readers == 0 {
                         self.held -= byte_count(p.bytes.len() - p.at);
-                        p.bytes.clear_and_free();
+                        p.bytes.clear(); p.bytes.shrink_to_fit();
                         p.at = 0;
                     }
                 }
@@ -1373,7 +1373,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                     p.writers -= 1;
                     if p.writers == 0 && p.readers == 0 {
                         self.held -= byte_count(p.bytes.len() - p.at);
-                        p.bytes.clear_and_free();
+                        p.bytes.clear(); p.bytes.shrink_to_fit();
                         p.at = 0;
                     }
                 }
@@ -1415,7 +1415,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
     fn bump(&mut self, at: u32) {
         // A duplicate shares one open description. Its pipe endpoint is released
         // once, on the last close of that description.
-        if let Some(Some(open)) = self.buffers.0.opens.get_mut_at(native(at)) {
+        if let Some(Some(open)) = self.buffers.0.opens.get_mut(native(at)) {
             open.refs += 1;
         }
     }
@@ -1463,7 +1463,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         if place.is_none() && matches!(self.pending, Pending::WriteOut { open: target, moves: true, .. } if target == open) {
             return Err(Errno::Again);
         }
-        let open = buffers.opens.get_mut_at(native(open)).and_then(Option::as_mut).ok_or(Errno::BadF)?;
+        let open = buffers.opens.get_mut(native(open)).and_then(Option::as_mut).ok_or(Errno::BadF)?;
         let (bytes, offset): (&[u8], &mut u64) = match &mut open.desc {
             Desc::Null { access, .. } | Desc::File { access, .. } if *access == consts(self.os).o_wronly => return Err(Errno::BadF),
             Desc::Std(None) if place.is_some() => return Err(Errno::SPipe),
@@ -1523,7 +1523,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         let buffers = &mut self.buffers.0;
         let number = fd.index()?;
         let open = buffers.fds.get(number).copied().flatten().ok_or(Errno::BadF)?;
-        let open = buffers.opens.get_mut_at(native(open)).and_then(Option::as_mut).ok_or(Errno::BadF)?;
+        let open = buffers.opens.get_mut(native(open)).and_then(Option::as_mut).ok_or(Errno::BadF)?;
         let (len, offset) = match &mut open.desc {
             Desc::File { file, at, .. } => (byte_count(buffers.files.slots[*file].bytes.len()).cast_signed(), at),
             Desc::Null { .. } => return Ok(0),
@@ -2269,7 +2269,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
     /// `posix_spawn_file_actions_destroy`: reclaims the recorded action slot and its buffers.
     pub fn actions_destroy(&mut self, actions: u32) -> Result<(), Errno> {
         let alloc = self.buffers.1;
-        let slot = self.buffers.0.actions.get_mut_at(native(actions)).ok_or(Errno::Inval)?;
+        let slot = self.buffers.0.actions.get_mut(native(actions)).ok_or(Errno::Inval)?;
         take_option(slot).ok_or(Errno::Inval)?.drop_with(alloc);
         Ok(())
     }
@@ -2278,7 +2278,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         if fd < 0 || to < 0 || fd.cast_unsigned() >= self.limits.most_fds || to.cast_unsigned() >= self.limits.most_fds {
             return Err(Errno::BadF);
         }
-        let action = self.buffers.0.actions.get_mut_at(native(actions)).and_then(Option::as_mut).ok_or(Errno::Inval)?;
+        let action = self.buffers.0.actions.get_mut(native(actions)).and_then(Option::as_mut).ok_or(Errno::Inval)?;
         action.dup2.push((fd, to));
         Ok(())
     }
@@ -2291,7 +2291,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             return Err(Errno::NameTooLong);
         }
         let alloc = self.buffers.1;
-        let action = self.buffers.0.actions.get_mut_at(native(actions)).and_then(Option::as_mut).ok_or(Errno::Inval)?;
+        let action = self.buffers.0.actions.get_mut(native(actions)).and_then(Option::as_mut).ok_or(Errno::Inval)?;
         {
             if let Some(dir) = &mut action.chdir {
                 if path.starts_with(b"/") {
@@ -2488,7 +2488,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         } else {
             return Err(Errno::Child);
         };
-        let child = children.get_mut_at(at).ok_or(Errno::Child)?;
+        let child = children.get_mut(at).ok_or(Errno::Child)?;
         if child.reaped {
             return Err(Errno::Child);
         }

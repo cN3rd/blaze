@@ -78,7 +78,7 @@ fn deep_and_incomplete_token_streams_reach_the_end_of_the_item_pass() {
                 assert!(matches!(blaze_lint::Variants::gather(source.as_str(), heap),
                     Err(blaze_lint::LintError::Capped { what: "bracket nesting in one file", .. })));
             }
-            source.free();
+            drop(source);
         }
     }
 }

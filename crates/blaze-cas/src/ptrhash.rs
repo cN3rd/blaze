@@ -111,7 +111,7 @@ impl<A: Allocator + Clone> PtrHash<A> {
                     Ok(hashes) => hashes,
                     Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => return None,
                 };
-                hashes.extend_from_iter(keys.iter().map(key_hash));
+                hashes.extend(keys.iter().map(key_hash));
                 hashes
             };
             let hashes = LinearGuard::new(hashes, move |v: Vec<(u64, u64)>| v.drop_with(owner.handle()));

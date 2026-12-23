@@ -315,13 +315,13 @@ impl UniformLayoutSpec<'_> {
                 || field.offset % field.align != 0
                 || field.size == 0
             {
-                ranges.free();
+                drop(ranges);
                 return Err(EmitError::InvalidUniformLayout {
                     what: "invalid uniform field size or alignment",
                 });
             }
             let Some(end) = field.offset.checked_add(field.size).filter(|&end| end <= self.size) else {
-                ranges.free();
+                drop(ranges);
                 return Err(EmitError::InvalidUniformLayout {
                     what: "uniform field exceeds struct size",
                 });
@@ -332,7 +332,7 @@ impl UniformLayoutSpec<'_> {
         let sorted = ranges.as_slice();
         let overlap = sorted.iter().zip(sorted.iter().skip(1)).any(|(a, b)| a.1 > b.0);
         if overlap {
-            ranges.free();
+            drop(ranges);
             return Err(EmitError::InvalidUniformLayout { what: "overlapping uniform fields" });
         }
         // Snapshot diffs identify fields by name, so two disjoint ranges must
@@ -340,7 +340,7 @@ impl UniformLayoutSpec<'_> {
         ranges.as_mut_slice().sort_unstable_by_key(|range| range.2);
         let sorted = ranges.as_slice();
         let duplicate = sorted.iter().zip(sorted.iter().skip(1)).any(|(a, b)| a.2 == b.2);
-        ranges.free();
+        drop(ranges);
         if duplicate {
             return Err(EmitError::InvalidUniformLayout { what: "duplicate uniform field name" });
         }
@@ -1095,7 +1095,7 @@ use crate::{GpuSafetyPolicy, PtxTarget, verify_module};
                 SnapshotPair::Present { old: Some((0, &3)), new: (2, &3) },
                 SnapshotPair::Removed((3, &4)),
             ]);
-            pairs.free();
+            drop(pairs);
         }
         counting.assert_empty();
         Ok(())

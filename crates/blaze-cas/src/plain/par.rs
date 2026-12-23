@@ -182,8 +182,8 @@ impl Par for ShuffledPar<'_> {
         { 
             let mut order = cap::Vec::with_capacity(chunks);
             let mut slots = cap::Vec::<Option<R>>::with_capacity(chunks);
-            order.extend_from_iter(0..chunks);
-            slots.extend_from_iter((0..chunks).map(|_| None));
+            order.extend(0..chunks);
+            slots.extend((0..chunks).map(|_| None));
             self.shuffle(order.as_mut_slice());
             for &idx in order.iter() {
                 let lo = idx.saturating_mul(step);

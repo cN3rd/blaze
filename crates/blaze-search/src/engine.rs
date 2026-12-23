@@ -699,7 +699,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                 *total = total.saturating_add(u64::from(added));
             }
 
-            let Some(rec) = index.docs.get_mut_at(doc_id.index()) else {
+            let Some(rec) = index.docs.get_mut(doc_id.index()) else {
                 return Err(IndexError::DocumentIdsExhausted);
             };
             if existing.is_some() {
@@ -710,7 +710,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
             }
             for (&term_id, &field_tf) in doc_terms.iter() {
                 let term_index = usize::try_from(term_id).map_err(IndexError::TermIndex)?;
-                let Some(list) = index.postings.get_mut_at(term_index) else {
+                let Some(list) = index.postings.get_mut(term_index) else {
                     return Err(IndexError::TermIdsExhausted);
                 };
                 // Each pair is unique and both IDs fit in u32. Neither list contains
@@ -748,13 +748,13 @@ impl<A: Allocator + Clone> SearchEngine<A> {
         { let alloc = owner.handle();
             for (&tid, _) in terms.iter() {
                 let at = usize::try_from(tid).map_err(IndexError::TermIndex)?;
-                let Some(list) = index.postings.get_mut_at(at) else {
+                let Some(list) = index.postings.get_mut(at) else {
                     return Err(IndexError::TermIdsExhausted);
                 };
                 list.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(IndexError::Allocation)?;
             }
             if replacing {
-                let Some(rec) = index.docs.get_mut_at(id.index()) else {
+                let Some(rec) = index.docs.get_mut(id.index()) else {
                     return Err(IndexError::DocumentIdsExhausted);
                 };
                 let extra = terms.len().saturating_sub(rec.indexed_terms.len());
@@ -785,7 +785,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
 
     /// Removes old inverted-index postings and field-length totals for `doc_id` before re-indexing.
     fn remove_doc_postings(&mut self, doc_id: DocId) -> Result<(), IndexError> {
-        let Some(rec) = self.index.docs.get_mut_at(doc_id.index()) else {
+        let Some(rec) = self.index.docs.get_mut(doc_id.index()) else {
             return Err(IndexError::DocumentIdsExhausted);
         };
         let old_lengths = rec.field_lengths;
@@ -793,23 +793,23 @@ impl<A: Allocator + Clone> SearchEngine<A> {
             *total = total.saturating_sub(u64::from(sub));
         }
         loop {
-            let Some(rec) = self.index.docs.get_mut_at(doc_id.index()) else {
+            let Some(rec) = self.index.docs.get_mut(doc_id.index()) else {
                 return Err(IndexError::DocumentIdsExhausted);
             };
             let Some((term_id, slot)) = rec.indexed_terms.pop() else { break };
             let term_index = usize::try_from(term_id).map_err(IndexError::TermIndex)?;
-            let Some(list) = self.index.postings.get_mut_at(term_index) else {
+            let Some(list) = self.index.postings.get_mut(term_index) else {
                 return Err(IndexError::TermIdsExhausted);
             };
             let index = usize::try_from(slot).map_err(IndexError::DocumentIndex)?;
             if index >= list.len() {
                 return Err(IndexError::DocumentIdsExhausted);
             }
-            list.remove_swap(index);
+            list.swap_remove(index);
             if let Some(moved) = list.get(index) {
                 let doc_slot = usize::try_from(moved.doc_slot)
                     .map_err(IndexError::TermIndex)?;
-                let Some(moved_rec) = self.index.docs.get_mut_at(moved.doc_id.index()) else {
+                let Some(moved_rec) = self.index.docs.get_mut(moved.doc_id.index()) else {
                     return Err(IndexError::DocumentIdsExhausted);
                 };
                 let backlink = moved_rec.indexed_terms.get_mut(doc_slot)

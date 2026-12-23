@@ -650,8 +650,8 @@ impl<T: 'static> TypedColumn<T> {
             Some(bits) => bitcol_swap_remove(bits, row).ok_or(EcsError::InvalidTable(table))?,
             None => true,
         };
-        let val = self.data.remove_swap(row);
-        let tick = self.changed_ticks.remove_swap(row);
+        let val = self.data.swap_remove(row);
+        let tick = self.changed_ticks.swap_remove(row);
         Ok((val, tick, enabled))
     }
 
@@ -1079,10 +1079,10 @@ impl<T: 'static> SparseColumn<T> {
     /// Remove `entity`'s value in O(log N) index update + O(1) swap-remove.
     pub fn remove(&mut self, entity: Entity) -> Option<T> {
         let idx = self.index.remove(&entity)?;
-        let val = self.data.remove_swap(idx);
-        let _: Entity = self.entities.remove_swap(idx);
+        let val = self.data.swap_remove(idx);
+        let _: Entity = self.entities.swap_remove(idx);
         if idx < self.changed_ticks.len() {
-            let _: u64 = self.changed_ticks.remove_swap(idx);
+            let _: u64 = self.changed_ticks.swap_remove(idx);
         }
         if let Some(bits) = self.enabled.as_mut() {
             let _ = bitcol_swap_remove(bits, idx);

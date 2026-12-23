@@ -1943,7 +1943,7 @@ use blaze_cas::plain::{Namespace, check_segment};
             segs.push(segment);
         }
         let mut refs = LinearGuard::new({ CapVec::with_capacity(count) }, |v| v.drop_with(alloc));
-        refs.extend_from_iter(segs.iter().map(|s| s.as_slice()));
+        refs.extend(segs.iter().map(|s| s.as_slice()));
         let meta = StoreBundleMeta {
             namespace: Namespace::PUBLIC,
             toolchain: "nightly-2026-12-11",

@@ -289,14 +289,14 @@ impl<'n> Commands<'n> {
     #[blaze::consumes]
     pub(crate) fn free(self) {
         let Self { items, sections } = self;
-        items.free();
-        sections.free();
+        drop(items);
+        drop(sections);
     }
 
     /// `segment` with `sections`, its `nsects` their count.
     pub(crate) fn segment(&mut self, segment: Segment<'n>, sections: impl IntoIterator<Item = Section<'n>>) {
         let first = self.sections.len();
-        self.sections.extend_from_iter(sections);
+        self.sections.extend(sections);
         self.items.push(Item::Segment { segment, first, count: self.sections.len() - first });
     }
 
@@ -504,7 +504,7 @@ use blaze_own::{Alloc, cap::Vec};
             let mut out = Vec::new();
             assert!(matches!(cmds.write(&mut out, Header { filetype: 6, flags: 0 }, 0x4000),
                 Err(CommandsError::Field { .. })));
-            out.free();
+            drop(out);
             cmds.free();
         }
     }
@@ -520,7 +520,7 @@ use blaze_own::{Alloc, cap::Vec};
             let mut out = Vec::new();
             assert!(matches!(cmds.write(&mut out, Header { filetype: 6, flags: 0 }, 0x4000),
                 Err(CommandsError::Field { .. })));
-            out.free();
+            drop(out);
             cmds.free();
         }
     }
@@ -564,10 +564,10 @@ use blaze_own::{Alloc, cap::Vec};
             long.push(Command::Uuid);
             let mut bad = Vec::new();
             assert_eq!(long.write(&mut bad, Header { filetype: 6, flags: 0 }, 0x4000), Err(CommandsError::Field { what: "segment_command_64.segname", value: 17 }));
-            bad.free();
+            drop(bad);
             long.free();
-            short.free();
-            out.free();
+            drop(short);
+            drop(out);
             cmds.free();
         }
         Ok(())
@@ -593,7 +593,7 @@ use blaze_own::{Alloc, cap::Vec};
             let with = macho::command_room(Some(core::slice::from_ref(&install)));
             let extra = if cfg!(feature = "native") { segment_size(2) + segment_size(8) } else { 0 };
             assert_eq!(with - none, extra + 24 + 304);
-            install.free();
+            drop(install);
         }
     }
 }

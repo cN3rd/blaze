@@ -1757,8 +1757,8 @@ impl<'a> RunMode<'a> {
             {  self.slots.to_local.get_mut().0.resize(at + 1, NONE); }
         }
         let missing = RunModeError::Undeclared { slot: wire };
-        let to_local = self.slots.to_local.get_mut().0.get_mut_at(at).ok_or(missing)?;
-        let to_wire = self.slots.to_wire.get_mut().0.get_mut_at(local.index()).ok_or(missing)?;
+        let to_local = self.slots.to_local.get_mut().0.get_mut(at).ok_or(missing)?;
+        let to_wire = self.slots.to_wire.get_mut().0.get_mut(local.index()).ok_or(missing)?;
         match (*to_local, *to_wire) {
             (NONE, NONE) => {
                 let symbol = CodeSymbol(symbol.0);
@@ -1925,7 +1925,7 @@ impl<'a> RunMode<'a> {
         if self.fast_code_at.get().0.len() <= idx {
             {  self.fast_code_at.get_mut().0.resize(idx + 1, FastBody::Original); }
         }
-        *self.fast_code_at.get_mut().0.get_mut_at(idx).ok_or(RunModeError::Undeclared { slot: Slot(slot.0) })? = body;
+        *self.fast_code_at.get_mut().0.get_mut(idx).ok_or(RunModeError::Undeclared { slot: Slot(slot.0) })? = body;
         Ok(())
     }
 
@@ -2176,7 +2176,7 @@ impl<'a> RunMode<'a> {
         let word = index_of(slot.0) / 64;
         let mask = 1u64 << (slot.0 % 64);
         let bits = &mut self.cleared_promote_bits.get_mut().0;
-        if let Some(existing) = bits.get_mut_at(word) {
+        if let Some(existing) = bits.get_mut(word) {
             if *existing & mask != 0 {
                 return;
             }
@@ -2192,7 +2192,7 @@ impl<'a> RunMode<'a> {
 
     pub(crate) fn drain_cleared_promote_slots(&mut self, mut f: impl FnMut(Slot)) {
         for &slot in self.cleared_promote_slots.as_slice().iter() {
-            if let Some(bits) = self.cleared_promote_bits.get_mut().0.get_mut_at(index_of(slot.0) / 64) {
+            if let Some(bits) = self.cleared_promote_bits.get_mut().0.get_mut(index_of(slot.0) / 64) {
                 *bits &= !(1u64 << (slot.0 % 64));
             }
             f(slot);
@@ -2321,7 +2321,7 @@ impl<'a> RunMode<'a> {
         };
         let count = self.told.len();
         let mut scratch = guard({  cap::Vec::with_capacity(count) }, self.alloc);
-        {  scratch.get_mut().0.extend_from_iter((0..count).map(|_| guard(cap::Vec::new(), self.alloc))); }
+        {  scratch.get_mut().0.extend((0..count).map(|_| guard(cap::Vec::new(), self.alloc))); }
         let scratch = scratch.get_mut().0.as_mut_slice();
         let mut metas = guard({  cap::Vec::with_capacity(count) }, self.alloc);
         for (&(key, record), buffer) in self.told.entries.get().0.iter().zip(scratch.iter_mut()) {
@@ -2568,7 +2568,7 @@ impl<'a> RunMode<'a> {
         if self.sig_hashes.get().0.len() <= idx {
             {  self.sig_hashes.get_mut().0.resize(idx + 1, None); }
         }
-        *self.sig_hashes.get_mut().0.get_mut_at(idx).ok_or(RunModeError::Undeclared { slot: Slot(slot.0) })? = Some(sig_hash);
+        *self.sig_hashes.get_mut().0.get_mut(idx).ok_or(RunModeError::Undeclared { slot: Slot(slot.0) })? = Some(sig_hash);
         Ok(())
     }
 
@@ -3753,7 +3753,7 @@ impl<'a> ObserveStubs<'a> {
         if heads.len() <= slot.index() {
             {  heads.resize(slot.index() + 1, NONE); }
         }
-        let head = heads.get_mut_at(slot.index()).ok_or(RunModeError::Undeclared { slot: Slot(slot.0) })?;
+        let head = heads.get_mut(slot.index()).ok_or(RunModeError::Undeclared { slot: Slot(slot.0) })?;
         let (rows, alloc) = self.rows.get_mut();
         let index = u32::try_from(rows.len()).map_err(|_| RunModeError::NotBuilt { what: "observe stub index overflow" })?;
         {  rows.push((kind, at, *head)); }
@@ -4069,7 +4069,7 @@ impl<'a, B: Bind> NativeMemory<'a, B> {
         if bits.len() <= word {
             {  bits.resize(word + 1, 0); }
         }
-        *bits.get_mut_at(word).ok_or(RunModeError::NotBuilt { what: "missing thunk bitmap word" })? |= 1u64 << (index % 64);
+        *bits.get_mut(word).ok_or(RunModeError::NotBuilt { what: "missing thunk bitmap word" })? |= 1u64 << (index % 64);
         Ok(())
     }
 
@@ -4085,7 +4085,7 @@ impl<'a, B: Bind> NativeMemory<'a, B> {
             {  indices.resize(slot.index() + 1, NONE); }
         }
         let (rows, alloc) = self.count_stubs.get_mut();
-        let index = indices.get_mut_at(slot.index()).ok_or(RunModeError::Undeclared { slot: Slot(slot.0) })?;
+        let index = indices.get_mut(slot.index()).ok_or(RunModeError::Undeclared { slot: Slot(slot.0) })?;
         *index = u32::try_from(rows.len()).map_err(|_| RunModeError::NotBuilt { what: "counter stub index overflow" })?;
         {  rows.push(CountStub { slot, stub_at, counter_at, acked: false }); }
         Ok(())
@@ -4618,7 +4618,7 @@ impl<B: Bind> Memory for NativeMemory<'_, B> {
     fn ack_hot_counter(&mut self, slot: SlotId) {
         // A slot without a count stub has no pending heat to acknowledge.
         if let Some(&index) = self.count_index.get().0.get(slot.index()) {
-            if let Some(stub) = self.count_stubs.get_mut().0.get_mut_at(index_of(index)) {
+            if let Some(stub) = self.count_stubs.get_mut().0.get_mut(index_of(index)) {
                 stub.acked = true;
             }
         }
@@ -4677,7 +4677,7 @@ impl<B: Bind> Memory for NativeMemory<'_, B> {
         let index = gates.iter().position(|&flag| flag == gate_at)
             .ok_or(RunModeError::DataPast { at: gate_at, len: 8 })?;
         self.code.store_word(gate_off, 1).map_err(RunModeError::Sys)?;
-        gates.remove_swap(index);
+        gates.swap_remove(index);
         Ok(())
     }
 

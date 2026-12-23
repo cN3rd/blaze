@@ -163,7 +163,7 @@ impl<'a, A: Allocator + Clone> Run<'a, '_, A> {
                     .map_err(|error| EvalError::InvalidBody { body, error })?;
                 self.verified.try_reserve(1)
                     .map_err(|cause| EvalError::Allocation { inst, op: self.view.op(inst), cause })?;
-                {  self.verified.insert_shift(at, (body, proof)); }
+                {  self.verified.insert(at, (body, proof)); }
                 Ok(proof.view())
             }
         }

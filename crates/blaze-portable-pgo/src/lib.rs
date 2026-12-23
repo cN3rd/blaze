@@ -311,19 +311,19 @@ impl<'id> PortablePgo<'id> {
 
         let bodies = LinearGuard::new(
             canonicalize_bodies(raw_bodies, sum_instead_of_max, skip_sort)?,
-            move |v: Vec<BodyObservation>| { v.free() },
+            move |v: Vec<BodyObservation>| { drop(v) },
         );
         let calls = LinearGuard::new(
             canonicalize_calls(raw_calls, sum_instead_of_max, skip_sort)?,
-            move |v: Vec<CallSiteObservation>| { v.free() },
+            move |v: Vec<CallSiteObservation>| { drop(v) },
         );
         let indirects = LinearGuard::new(
             canonicalize_indirects(raw_indirects, sum_instead_of_max, skip_sort)?,
-            move |v: Vec<IndirectObservation>| { v.free() },
+            move |v: Vec<IndirectObservation>| { drop(v) },
         );
         let branches = LinearGuard::new(
             canonicalize_branches(raw_branches, sum_instead_of_max, skip_sort)?,
-            move |v: Vec<BranchObservation>| { v.free() },
+            move |v: Vec<BranchObservation>| { drop(v) },
         );
 
         Ok(PortablePgo {
@@ -354,11 +354,11 @@ impl<'id> PortablePgo<'id> {
 
         let bodies = LinearGuard::new(
             join_bodies(self.bodies.as_slice(), other.bodies.as_slice(), sum_instead_of_max)?,
-            move |v: Vec<BodyObservation>| { v.free() },
+            move |v: Vec<BodyObservation>| { drop(v) },
         );
         let calls = LinearGuard::new(
             join_calls(self.calls.as_slice(), other.calls.as_slice(), sum_instead_of_max)?,
-            move |v: Vec<CallSiteObservation>| { v.free() },
+            move |v: Vec<CallSiteObservation>| { drop(v) },
         );
         let indirects = LinearGuard::new(
             join_indirects(
@@ -366,7 +366,7 @@ impl<'id> PortablePgo<'id> {
                 other.indirects.as_slice(),
                 sum_instead_of_max,
             )?,
-            move |v: Vec<IndirectObservation>| { v.free() },
+            move |v: Vec<IndirectObservation>| { drop(v) },
         );
         let branches = LinearGuard::new(
             join_branches(
@@ -374,7 +374,7 @@ impl<'id> PortablePgo<'id> {
                 other.branches.as_slice(),
                 sum_instead_of_max,
             )?,
-            move |v: Vec<BranchObservation>| { v.free() },
+            move |v: Vec<BranchObservation>| { drop(v) },
         );
 
         Ok(PortablePgo {
@@ -418,10 +418,10 @@ impl<'id> PortablePgo<'id> {
     #[inline]
     #[blaze::consumes]
     pub fn free(self) {
-        self.bodies.free();
-        self.calls.free();
-        self.indirects.free();
-        self.branches.free();
+        drop(self.bodies);
+        drop(self.calls);
+        drop(self.indirects);
+        drop(self.branches);
     }
 }
 
@@ -536,7 +536,7 @@ impl<'a> VerifiedPortablePgo<'a> {
     ) -> Result<PortablePgo<'id>, PortablePgoError> {
         let mut bodies = LinearGuard::new(
             alloc_vec(self.body_count)?,
-            move |v: Vec<BodyObservation>| { v.free() },
+            move |v: Vec<BodyObservation>| { drop(v) },
         );
         for obs in self.bodies() {
             ({ push_row(&mut bodies, obs) })?;
@@ -544,7 +544,7 @@ impl<'a> VerifiedPortablePgo<'a> {
 
         let mut calls = LinearGuard::new(
             alloc_vec(self.call_count)?,
-            move |v: Vec<CallSiteObservation>| { v.free() },
+            move |v: Vec<CallSiteObservation>| { drop(v) },
         );
         for obs in self.calls() {
             ({ push_row(&mut calls, obs) })?;
@@ -552,7 +552,7 @@ impl<'a> VerifiedPortablePgo<'a> {
 
         let mut indirects = LinearGuard::new(
             alloc_vec(self.indirect_count)?,
-            move |v: Vec<IndirectObservation>| { v.free() },
+            move |v: Vec<IndirectObservation>| { drop(v) },
         );
         for obs in self.indirects() {
             ({ push_row(&mut indirects, obs) })?;
@@ -560,7 +560,7 @@ impl<'a> VerifiedPortablePgo<'a> {
 
         let mut branches = LinearGuard::new(
             alloc_vec(self.branch_count)?,
-            move |v: Vec<BranchObservation>| { v.free() },
+            move |v: Vec<BranchObservation>| { drop(v) },
         );
         for obs in self.branches() {
             ({ push_row(&mut branches, obs) })?;
@@ -1342,10 +1342,10 @@ impl<'id> ProjectedPortableWeights<'id> {
     #[inline]
     #[blaze::consumes]
     pub fn free(self) {
-        {  {  self.bodies.free() } };
-        {  {  self.calls.free() } };
-        {  {  self.indirects.free() } };
-        {  {  self.branches.free() } };
+        {  {  drop(self.bodies) } };
+        {  {  drop(self.calls) } };
+        {  {  drop(self.indirects) } };
+        {  {  drop(self.branches) } };
     }
 }
 
@@ -1395,7 +1395,7 @@ fn project_iters<'id>(
 ) -> Result<ProjectedPortableWeights<'id>, PortablePgoError> {
     let mut bodies = LinearGuard::new(
         Vec::new(),
-        move |v: Vec<ProjectedBodyWeight>| { v.free() },
+        move |v: Vec<ProjectedBodyWeight>| { drop(v) },
     );
     let mut total_body_weight: u64 = 0;
     for obs in body_iter {
@@ -1415,7 +1415,7 @@ fn project_iters<'id>(
 
     let mut calls = LinearGuard::new(
         Vec::new(),
-        move |v: Vec<ProjectedCallWeight>| { v.free() },
+        move |v: Vec<ProjectedCallWeight>| { drop(v) },
     );
     let mut total_call_weight: u64 = 0;
     for obs in call_iter {
@@ -1435,7 +1435,7 @@ fn project_iters<'id>(
 
     let mut indirects = LinearGuard::new(
         Vec::new(),
-        move |v: Vec<ProjectedIndirectWeight>| { v.free() },
+        move |v: Vec<ProjectedIndirectWeight>| { drop(v) },
     );
     for obs in indirect_iter {
         let w = obs.count.saturating_mul(weights.weight_for(obs.source));
@@ -1453,7 +1453,7 @@ fn project_iters<'id>(
 
     let mut branches = LinearGuard::new(
         Vec::new(),
-        move |v: Vec<ProjectedBranchWeight>| { v.free() },
+        move |v: Vec<ProjectedBranchWeight>| { drop(v) },
     );
     for obs in branch_iter {
         let mult = weights.weight_for(obs.source);
@@ -1521,7 +1521,7 @@ fn canonicalize_bodies<'id>(
 ) -> Result<Vec<BodyObservation>, PortablePgoError> {
     let mut out = LinearGuard::new(
         alloc_vec(raw.len())?,
-        move |v: Vec<BodyObservation>| { v.free() },
+        move |v: Vec<BodyObservation>| { drop(v) },
     );
     for &obs in raw {
         if obs.count > 0 {
@@ -1547,7 +1547,7 @@ fn canonicalize_calls<'id>(
 ) -> Result<Vec<CallSiteObservation>, PortablePgoError> {
     let mut out = LinearGuard::new(
         alloc_vec(raw.len())?,
-        move |v: Vec<CallSiteObservation>| { v.free() },
+        move |v: Vec<CallSiteObservation>| { drop(v) },
     );
     for &obs in raw {
         if obs.count > 0 {
@@ -1573,7 +1573,7 @@ fn canonicalize_indirects<'id>(
 ) -> Result<Vec<IndirectObservation>, PortablePgoError> {
     let mut out = LinearGuard::new(
         alloc_vec(raw.len())?,
-        move |v: Vec<IndirectObservation>| { v.free() },
+        move |v: Vec<IndirectObservation>| { drop(v) },
     );
     for &obs in raw {
         if obs.count > 0 {
@@ -1599,7 +1599,7 @@ fn canonicalize_branches<'id>(
 ) -> Result<Vec<BranchObservation>, PortablePgoError> {
     let mut out = LinearGuard::new(
         alloc_vec(raw.len())?,
-        move |v: Vec<BranchObservation>| { v.free() },
+        move |v: Vec<BranchObservation>| { drop(v) },
     );
     for &obs in raw {
         if obs.taken > 0 || obs.not_taken > 0 {
@@ -1664,7 +1664,7 @@ fn join_sorted<'id, T: Copy>(
     let max_out = lhs.len().saturating_add(rhs.len()).min(cap_limit);
     let mut out = LinearGuard::new(
         alloc_vec(max_out)?,
-        move |v: Vec<T>| { v.free() },
+        move |v: Vec<T>| { drop(v) },
     );
     let mut i: usize = 0;
     let mut j: usize = 0;

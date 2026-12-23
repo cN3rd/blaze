@@ -179,10 +179,10 @@ impl RawEnumLayout {
             &mut variant_fields,
         );
         if let Err(err) = build_res {
-            own_name.free();
-            variants.free();
-            variant_names.free();
-            variant_fields.free();
+            drop(own_name);
+            drop(variants);
+            drop(variant_names);
+            drop(variant_fields);
             return Err(err);
         }
 
@@ -264,10 +264,10 @@ impl RawEnumLayout {
     #[blaze::consumes]
     pub fn free(self) {
         let Self { name, variants, variant_names, variant_fields, .. } = self;
-        name.free();
-        variants.free();
-        variant_names.free();
-        variant_fields.free();
+        drop(name);
+        drop(variants);
+        drop(variant_names);
+        drop(variant_fields);
     }
 
     /// Consume without deallocating (for O(1) bulk-reclaimed bump arenas).

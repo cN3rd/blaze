@@ -951,7 +951,7 @@ fn rlnc_iblt_bundle_is_pulled_whole_and_checked_once() {
     let mut batch = Vec::new_in(alloc);
     blaze_cas::iblt::encode_batch(&[fabricated], &mut batch).expect("well-formed forged IBLT batch");
     let mut frame = blaze_own::LinearGuard::new(blaze_own::cap::Vec::<u8>::new(), |v| {
-        v.free()
+        drop(v)
     });
     crate::bundle_sketch::encode_frame(&batch, |chunk| { frame.try_extend_from_slice(chunk) })
         .expect("well-formed forged RLNC frame");

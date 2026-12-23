@@ -2349,7 +2349,7 @@ use blaze_ids::{ContentId, Hasher};
         let chunk = blaze_ids::b3::CHUNK_LEN;
         let alloc = blaze_own::testing::heap().alloc();
         let mut data = guard(CapVec::<u8>::new(), alloc);
-        data.0.extend_from_iter((0..16 * chunk + 1).map(|n: usize| n.wrapping_mul(131).to_le_bytes()[0]));
+        data.0.extend((0..16 * chunk + 1).map(|n: usize| n.wrapping_mul(131).to_le_bytes()[0]));
         let data = data.0.as_slice();
         blaze_sim::check(Config::cases(if cfg!(miri) { 4 } else { 64 }), |tape| {
             let edge = tape.index(if cfg!(miri) { 6 } else { 15 }, "total");

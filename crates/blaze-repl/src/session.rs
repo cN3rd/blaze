@@ -82,7 +82,7 @@ impl ItemEntry {
     #[blaze::consumes]
     pub fn free(self) {
         self.key.free();
-        self.src.free();
+        drop(self.src);
     }
 }
 
@@ -130,8 +130,8 @@ pub struct CellVarUse {
 impl CellVarUse {
     #[blaze::consumes]
     pub fn free(self) {
-        self.name.free();
-        self.ty_text.free();
+        drop(self.name);
+        drop(self.ty_text);
     }
 }
 
@@ -183,11 +183,11 @@ pub struct RenderedCell {
 impl RenderedCell {
     #[blaze::consumes]
     pub fn free(self) {
-        self.cargo_toml.free();
-        self.defs_rs.free();
-        self.state_rt_rs.free();
-        self.cell_rs.free();
-        self.main_rs.free();
+        drop(self.cargo_toml);
+        drop(self.defs_rs);
+        drop(self.state_rt_rs);
+        drop(self.cell_rs);
+        drop(self.main_rs);
     }
 }
 
@@ -224,8 +224,8 @@ pub struct StagedBinding {
 impl StagedBinding {
     #[blaze::consumes]
     pub fn free(self) {
-        self.name.free();
-        self.ty_text.free();
+        drop(self.name);
+        drop(self.ty_text);
     }
 }
 
@@ -553,7 +553,7 @@ impl ReplSession {
                             }
                         }
                         let hint = infer_rhs_type_hint(rhs.as_str(), known.as_slice());
-                        known.free();
+                        drop(known);
                         hint
                     }
                 };
@@ -589,7 +589,7 @@ impl ReplSession {
                 let (var_uses, rendered) =
                     self.stage_eval_body(next_turn, src.as_str(), true, opts, alloc);
                 if self.turn >= MAX_TURNS && var_uses.iter().any(|u| u.access != VarAccess::Borrow) {
-                    src.free();
+                    drop(src);
                     var_uses.drop_with_alloc_elems(alloc);
                     rendered.free();
                     return Err(ReplError::SessionLimit);
@@ -632,7 +632,7 @@ impl ReplSession {
                 },
             );
         }
-        uses_idx.free();
+        drop(uses_idx);
         var_uses
     }
 
@@ -752,10 +752,10 @@ impl ReplSession {
                 None
             }
             Snippet::Binding { name, ty_text, rhs, src, .. } => {
-                name.free();
+                drop(name);
                 ty_text.drop_with(alloc);
-                rhs.free();
-                src.free();
+                drop(rhs);
+                drop(src);
 
                 self.apply_moves(var_uses.as_slice(), &mut moved_vars, &mut evicted_slots, alloc);
                 var_uses.drop_with_alloc_elems(alloc);
@@ -763,7 +763,7 @@ impl ReplSession {
                 let bound = if let Some(sb) = new_binding {
                     let final_ty = match resolved_ty {
                         Some(ty) => {
-                            sb.ty_text.free();
+                            drop(sb.ty_text);
                             CompactString::from(ty)
                         }
                         None => sb.ty_text,
@@ -783,7 +783,7 @@ impl ReplSession {
                     if let Some(pos) =
                         self.vars.iter().position(|v| v.name.as_str() == binding.name.as_str())
                     {
-                        self.vars.remove_shift(pos).free();
+                        self.vars.remove(pos).free();
                     }
                     self.vars.push(binding);
 
@@ -806,7 +806,7 @@ impl ReplSession {
                 bound
             }
             Snippet::Expr { src } | Snippet::Stmts { src } => {
-                src.free();
+                drop(src);
                 new_binding.drop_with(alloc);
                 self.apply_moves(var_uses.as_slice(), &mut moved_vars, &mut evicted_slots, alloc);
                 var_uses.drop_with_alloc_elems(alloc);
@@ -936,7 +936,7 @@ const _: () = {
 fn hash_item_tokens(src: &str) -> [u8; 32] {
     let canonical = canonical_token_text(src);
     let digest = blaze_blake3::hash(canonical.as_str().as_bytes());
-    canonical.free();
+    drop(canonical);
     digest
 }
 
@@ -1027,11 +1027,11 @@ fn indexed_layout_hash(
         source = item.src.as_str();
     }
     visited.free(alloc);
-    queue.free();
-    canon_ty.free();
+    drop(queue);
+    drop(canon_ty);
 
     let digest = blaze_blake3::hash(material.as_str().as_bytes());
-    material.free();
+    drop(material);
     digest
 }
 
@@ -1324,7 +1324,7 @@ fn render_cell_rs(
         }
     }
 
-    receiver.free();
+    drop(receiver);
     out.push_str("}\n");
     out
 }

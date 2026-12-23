@@ -717,7 +717,7 @@ impl Program {
             let mut closure = Scratch::with_capacity(self.crates.len() + 1, alloc);
             let own = self.crates.iter().find(|(at, _)| *at == self.owner).map(|(_, input)| input.at);
             closure.push(at_of(self.owner, own));
-            closure.extend_from_iter(self.crates.iter().filter(|(at, _)| *at != self.owner).map(|(at, input)| at_of(*at, Some(input.at))));
+            closure.extend(self.crates.iter().filter(|(at, _)| *at != self.owner).map(|(at, input)| at_of(*at, Some(input.at))));
             closure
         }
     }
@@ -1507,7 +1507,7 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
         if let Some(prev) = delta {
             let mut refreshed_keys = { let alloc = scratch;
                 let mut keys = Scratch::with_capacity(delta_entries.len(), alloc);
-                keys.extend_from_iter(delta_entries.iter().map(|&(_, ck, _)| ck));
+                keys.extend(delta_entries.iter().map(|&(_, ck, _)| ck));
                 keys
             };
             refreshed_keys.sort_unstable();

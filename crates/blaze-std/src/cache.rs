@@ -333,7 +333,7 @@ impl Cache<ReadWrite> {
         let raw = encode_envelope(CacheEnvelope { hashes, stored_at_s, expires_at_s, payload })
             .map_err(CacheError::Envelope)?;
         let result = self.kv.put(cx, key, raw.as_slice(), policy.durability);
-        raw.free();
+        drop(raw);
         result.map_err(CacheError::Kv)?;
         self.stats.writes = self.stats.writes.saturating_add(1);
         Ok(())
@@ -354,7 +354,7 @@ impl Cache<ReadWrite> {
     {
         let encoded_key = encode_key(key).map_err(CacheError::EncodeKey)?;
         let derived = CacheKey::key(hashes, encoded_key.as_slice());
-        encoded_key.free();
+        drop(encoded_key);
         let derived = derived?;
         match self.read(cx, hashes, &derived, now_unix_s, policy, decode_value)? {
             CacheLookup::Hit(value) => Ok(value),
@@ -362,7 +362,7 @@ impl Cache<ReadWrite> {
                 let value = compute(key).map_err(CacheError::Compute)?;
                 let bytes = encode_value(&value).map_err(CacheError::EncodeValue)?;
                 let result = self.write(cx, hashes, &derived, bytes.as_slice(), now_unix_s, policy);
-                bytes.free();
+                drop(bytes);
                 result?;
                 Ok(value)
             }
@@ -788,7 +788,7 @@ use core::time::Duration;
         match cache.get_bytes(cx, id, b"k", now, policy).expect("lookup") {
             CacheLookup::Hit(bytes) => {
                 let value = bytes.as_slice().try_into().expect("whole value");
-                bytes.free();
+                drop(bytes);
                 CacheLookup::Hit(value)
             }
             CacheLookup::Miss(reason) => CacheLookup::Miss(reason),
@@ -836,7 +836,7 @@ use core::time::Duration;
             assert_eq!(Pair::decode_cache_bytes(raw.as_slice(), alloc), Ok(pair));
             raw.push(0);
             assert!(Pair::decode_cache_bytes(raw.as_slice(), alloc).is_err());
-            raw.free();
+            drop(raw);
             assert_eq!(bool::decode_cache_bytes(&[2], alloc), Err(CodecError::InvalidTag(2)));
             assert_eq!(Option::<u8>::decode_cache_bytes(&[3], alloc), Err(CodecError::InvalidTag(3)));
         }

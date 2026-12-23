@@ -217,7 +217,7 @@ impl Drop for Push<'_, '_> {
     fn drop(&mut self) {
         replace_linear(&mut self.segs, cap::Vec::new()).drop_with(self.alloc);
         replace_linear(&mut self.entries, cap::Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.bundles, cap::Vec::new()).drop_with_fn(|(_, manifest)| manifest.drop_with(self.alloc));
+        replace_linear(&mut self.bundles, cap::Vec::new()).into_iter().rev().for_each(|(_, manifest)| manifest.drop_with(self.alloc));
         replace_linear(&mut self.queue, cap::VecDeque::new()).drop_with(self.alloc);
         replace_linear(&mut self.runs, cap::Vec::new()).drop_with(self.alloc);
     }
@@ -288,7 +288,7 @@ impl<'p, 'a> Push<'p, 'a> {
             by_digest.try_insert(seg.at.digest(), seg.at).map_err(|failure| Failure::Allocation(failure.why))?;
         }
         let mut outs = LinearGuard::new(cap::Vec::<(Bundle<'a>, cap::Vec<u8>)>::new(), |v| {
-            v.drop_with_fn(|(_, manifest)| manifest.drop_with(alloc));
+            v.into_iter().rev().for_each(|(_, manifest)| manifest.drop_with(alloc));
         });
         outs.try_reserve_exact(bundles.len()).map_err(blaze_own::AllocFailure::from).map_err(Failure::Allocation)?;
         for out in bundles {
@@ -730,7 +730,7 @@ impl<'p, 'a> Push<'p, 'a> {
                 return Err(refused(&self.root_object, None, Why::Malformed("missing merge runs")));
             };
             *older = merged;
-            self.runs.remove_shift(0);
+            self.runs.remove(0);
             self.merging = None;
             self.report.merges += 1;
             return Ok(());

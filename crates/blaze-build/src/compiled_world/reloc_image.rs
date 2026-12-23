@@ -558,7 +558,7 @@ impl RelocWorldWriter<'_> {
             return Err(TooLarge);
         }
         let mut ids = scratch(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.impls.len()).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
-        ids.extend_from_iter(0..count);
+        ids.extend(0..count);
         ids.sort_unstable_by_key(|&id| (self.impl_key(id), id));
         let groups = super::key_runs(&ids, |&id| self.impl_key(id)).count();
         let len = self.encoded_len(narrow(groups)?)?;

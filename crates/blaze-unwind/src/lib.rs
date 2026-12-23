@@ -896,7 +896,7 @@ use blaze_own::Int;
             assert_eq!(eh_frame_hdr(&FRAME, 0, 0, &mut out), Ok(()));
             assert_eq!(out.len(), 21);
             assert_eq!(&out[13..], &[25, 0, 0, 0, 17, 0, 0, 0]);
-            out.free();
+            drop(out);
         }
     }
 

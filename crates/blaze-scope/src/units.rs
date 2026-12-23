@@ -412,7 +412,7 @@ fn unit_crates_in<'a>(
         }
         *seen = true;
         if !macro_crates.is_macro_crate(u) {
-            todo.0.extend_from_iter(u.deps.iter().map(|d| d.unit.index()));
+            todo.0.extend(u.deps.iter().map(|d| d.unit.index()));
         }
     }
     let reached = reached.0.as_slice();
@@ -587,7 +587,7 @@ fn toolchain_crates<'a>(
     }
     let target_cfg = view.cfg(triple).ok_or_else(no_target)?;
     let mut cfg_base = guard(Vec::new(), alloc);
-    cfg_base.0.extend_from_iter(target_cfg);
+    cfg_base.0.extend(target_cfg);
     cfg_base.0.extend_from_slice(PROFILE);
     let cfg_base = cfg_base.0.as_slice();
     let mut sysroot = Sysroot::default();

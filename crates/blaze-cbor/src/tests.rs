@@ -18,7 +18,7 @@ use crate::{
 
 fn hex(text: &str) -> cap::Vec<u8> {
     let mut digits = cap::Vec::with_capacity(text.len());
-    digits.extend_from_iter(text.bytes().filter(|b| !b.is_ascii_whitespace()));
+    digits.extend(text.bytes().filter(|b| !b.is_ascii_whitespace()));
     let len = digits.len() / 2;
     let mut bytes = cap::Vec::from_iter(core::iter::repeat_n(0, len));
     assert_eq!(blaze_hex::decode_into(&digits, &mut bytes), Ok(len));

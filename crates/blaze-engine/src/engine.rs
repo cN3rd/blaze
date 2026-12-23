@@ -666,7 +666,7 @@ impl IndexVec {
                 Err(_) => {
                     // Only a host wider than u32 can reach this arm.
                     let mut wide = CapVec::<usize>::with_capacity(v.len().saturating_add(1));
-                    wide.extend_from_iter(v.iter().map(|&n| usize::try_from(n).unwrap_or(usize::MAX)));
+                    wide.extend(v.iter().map(|&n| usize::try_from(n).unwrap_or(usize::MAX)));
                     wide.push(end);
                     replace_linear(self, Self::Usize(wide)).drop_with(alloc);
                 }
@@ -968,7 +968,7 @@ impl<'a> Readers<'a> {
             { let alloc = alloc.local();
                 for (id, delta) in edits.iter() {
                     let start = next.items.len();
-                    next.items.extend_from_iter(delta.iter().filter_map(|(reader, added)| added.then_some(reader)));
+                    next.items.extend(delta.iter().filter_map(|(reader, added)| added.then_some(reader)));
                     if next.items.len() != start {
                         next.keys.push(id);
                         next.ends.push_end(next.items.len(), alloc);

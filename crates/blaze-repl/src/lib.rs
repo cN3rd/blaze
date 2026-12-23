@@ -149,7 +149,7 @@ impl ReplError {
     pub fn free(self) {
         match self {
             Self::Incomplete | Self::SessionLimit => {}
-            Self::UnknownMetaCommand(cmd) => cmd.free(),
+            Self::UnknownMetaCommand(cmd) => drop(cmd),
         }
     }
 }
@@ -216,7 +216,7 @@ impl EvalDiagnostic {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         self.code.drop_with(alloc);
-        self.message.free();
+        drop(self.message);
         self.file.drop_with(alloc);
     }
 }

@@ -268,8 +268,8 @@ fn canonical_containers_round_trip_with_an_allocator_capability() {
         assert_eq!(vec.as_slice(), &[7]);
         assert_eq!(string.as_str(), "seven");
         soa.free(alloc);
-        vec.free();
-        string.free();
+        drop(vec);
+        drop(string);
 
         let mut map = Map::new();
         let mut set = Set::new();

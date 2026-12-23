@@ -650,7 +650,7 @@ impl<'a> DirectFsBackend for InMemoryDirectFs<'a> {
         if let Some(idx) = self.find_live(path) {
             if truncate {
                 let tick = self.next_tick();
-                if let Some(entry) = self.live.get_mut_at(idx) {
+                if let Some(entry) = self.live.get_mut(idx) {
                     entry.live_bytes.clear();
                     entry.modified_ns = tick;
                 }
@@ -728,7 +728,7 @@ impl<'a> DirectFsBackend for InMemoryDirectFs<'a> {
             message: "write end overflow".into(),
         })?;
         let tick = self.next_tick();
-        let Some(entry) = self.live.get_mut_at(idx) else {
+        let Some(entry) = self.live.get_mut(idx) else {
             return Err(FsError::NotFound { path: path.share() });
         };
         if end > entry.live_bytes.len() {
@@ -750,7 +750,7 @@ impl<'a> DirectFsBackend for InMemoryDirectFs<'a> {
         let Some(idx) = self.find_live(path) else {
             return Err(FsError::NotFound { path: path.share() });
         };
-        let Some(entry) = self.live.get_mut_at(idx) else {
+        let Some(entry) = self.live.get_mut(idx) else {
             return Err(FsError::NotFound { path: path.share() });
         };
         let ino = entry.ino;
@@ -776,7 +776,7 @@ impl<'a> DirectFsBackend for InMemoryDirectFs<'a> {
         };
         let replaced = if from == to { None } else { self.find_live(to) };
         let tick = self.next_tick();
-        let Some(entry) = self.live.get_mut_at(from_idx) else {
+        let Some(entry) = self.live.get_mut(from_idx) else {
             return Err(FsError::NotFound { path: from.share() });
         };
         if from != to {
@@ -784,10 +784,10 @@ impl<'a> DirectFsBackend for InMemoryDirectFs<'a> {
         }
         entry.changed_ns = tick;
         if let Some(to_idx) = replaced {
-            let source = self.live.remove_swap(from_idx);
+            let source = self.live.swap_remove(from_idx);
             // A target in the old last slot moved to the source slot.
             let target_idx = if to_idx == self.live.len() { from_idx } else { to_idx };
-            let Some(target) = self.live.get_mut_at(target_idx) else {
+            let Some(target) = self.live.get_mut(target_idx) else {
                 source.drop_with(self.alloc);
                 return Err(FsError::Io {
                     path: Some(to.share()),
@@ -806,7 +806,7 @@ impl<'a> DirectFsBackend for InMemoryDirectFs<'a> {
         let teardown = self.alloc;
         let mut staged = LinearGuard::new(&mut self.durable, |files| {
             for i in (before..files.len()).rev() {
-                files.remove_swap(i).drop_with(teardown);
+                files.swap_remove(i).drop_with(teardown);
             }
         });
         for entry in self.live.as_slice() {
@@ -830,7 +830,7 @@ impl<'a> DirectFsBackend for InMemoryDirectFs<'a> {
         let files = LinearGuard::dismiss(staged);
         for i in (0..before).rev() {
             if files.get(i).is_some_and(|d| Self::path_in_dir(&d.path, dir)) {
-                files.remove_swap(i).drop_with(teardown);
+                files.swap_remove(i).drop_with(teardown);
             }
         }
         Ok(())

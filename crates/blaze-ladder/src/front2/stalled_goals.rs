@@ -176,7 +176,7 @@ impl<'a> AsyncInteriors<'a> {
                     self.exact.push((block, t));
                 }
                 { 
-                    self.awaits.extend_from_iter(w.point_of().iter().map(|&e| (block, e)));
+                    self.awaits.extend(w.point_of().iter().map(|&e| (block, e)));
                 }
             }
             Err(why) => {
@@ -286,13 +286,13 @@ impl<'a> Decision<'a> {
             Decision::Nothing | Decision::Proved => {}
             Decision::Findings(found) => {
                 { 
-                    verdict.diagnostics.extend_from_iter(found.into_items());
+                    verdict.diagnostics.extend(found.into_items());
                 }
                 verdict.diagnostics.sort_by_key(|d| (d.start, d.end, d.code));
             }
             Decision::Gaps(gaps) => {
                 { 
-                    verdict.gaps.extend_from_iter(gaps);
+                    verdict.gaps.extend(gaps);
                 }
                 verdict.reads = None;
             }
@@ -493,8 +493,8 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
             for step in steps {
                 let tc::WhyReached::CoroutineSlot { coroutine, slot } = step.reached else { continue };
                 let Some(h) = held.iter().find(|h| h.coroutine == coroutine && h.slot == slot) else { continue };
-                notes.extend_from_iter(h.declared.iter().map(|at| DiagNote { what: NoteKind::HeldValue, start: at.start, end: at.end }));
-                notes.extend_from_iter(h.awaits.iter().map(|at| DiagNote { what: NoteKind::HeldAcross, start: at.start, end: at.end }));
+                notes.extend(h.declared.iter().map(|at| DiagNote { what: NoteKind::HeldValue, start: at.start, end: at.end }));
+                notes.extend(h.awaits.iter().map(|at| DiagNote { what: NoteKind::HeldAcross, start: at.start, end: at.end }));
             }
             // With no chain, the failed field's storage as the decision named it.
             if steps.is_empty() {

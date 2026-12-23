@@ -543,7 +543,7 @@ impl<'a, 's> JitPoolCore<'a, 's> {
         let Some(pos) = self.active.iter().position(|slot| slot.spec.row == row) else {
             return false;
         };
-        let slot = self.active.remove_swap(pos);
+        let slot = self.active.swap_remove(pos);
         let elapsed = Nanos(now.0.saturating_sub(slot.started_at.0));
         let final_outcome = if now.0 >= slot.deadline.0 && !matches!(outcome, TestExecOutcome::TimedOut { .. }) {
             TestExecOutcome::TimedOut { elapsed, budget: slot.spec.budget }
@@ -561,7 +561,7 @@ impl<'a, 's> JitPoolCore<'a, 's> {
         let mut i = 0usize;
         while i < self.active.len() {
             if now.0 >= self.active[i].deadline.0 {
-                let slot = self.active.remove_swap(i);
+                let slot = self.active.swap_remove(i);
                 let elapsed = Nanos(now.0.saturating_sub(slot.started_at.0));
                 self.record_completed(
                     slot.spec,

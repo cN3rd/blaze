@@ -89,9 +89,9 @@ pub struct CellTable<'a, V> {
 impl<V> Drop for CellTable<'_, V> {
     fn drop(&mut self) {
         { 
-            self.order.clear_and_free();
-            self.slots.clear_and_free();
-            self.rows.clear_and_free();
+            self.order.clear(); self.order.shrink_to_fit();
+            self.slots.clear(); self.slots.shrink_to_fit();
+            self.rows.clear(); self.rows.shrink_to_fit();
         }
     }
 }
@@ -253,13 +253,13 @@ impl<'a, V> CellTable<'a, V> {
         }
         *self.slots.get_mut(hole)? = Slot::EMPTY;
         self.order.clear();
-        Some(self.rows.remove_swap(row).1)
+        Some(self.rows.swap_remove(row).1)
     }
 
     fn sorted_index(&self) -> Vec<usize> {
         let cap = self.alloc.local();
         let mut order = {  Vec::with_capacity(self.len()) };
-        {  order.extend_from_iter(0..self.len()) };
+        {  order.extend(0..self.len()) };
         order.sort_unstable_by_key(|&at| self.rows.get(at).map(|row| &row.0));
         order
     }
@@ -267,7 +267,7 @@ impl<'a, V> CellTable<'a, V> {
     pub(crate) fn finish_order(&mut self) {
         if self.order.len() != self.len() {
             let order = self.sorted_index();
-            {  replace_linear(&mut self.order, order).free() };
+            {  drop(replace_linear(&mut self.order, order)) };
         }
     }
 

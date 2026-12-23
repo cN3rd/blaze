@@ -2175,10 +2175,10 @@ fn clear_unknown_state(
     settled_unknown: &mut Covariant<'_, CapVec<[u8; 32]>>,
 ) {
     if let Some(pos) = unknown_probes.iter().position(|p| p.symbol == symbol) {
-        unknown_probes.remove_swap(pos);
+        unknown_probes.swap_remove(pos);
     }
     if let Some(pos) = settled_unknown.iter().position(|s| *s == symbol) {
-        settled_unknown.remove_swap(pos);
+        settled_unknown.swap_remove(pos);
     }
 }
 
@@ -2194,7 +2194,7 @@ fn pick_unknown_in_flight(
 ) -> Option<[u8; 32]> {
     if in_flight.is_empty() {
         if let Some(pos) = unknown_probes.iter().position(|p| p.symbol == symbol) {
-            unknown_probes.remove_swap(pos);
+            unknown_probes.swap_remove(pos);
         }
         return None;
     }
@@ -2226,7 +2226,7 @@ fn pick_unknown_in_flight(
         probe.waits = probe.waits.saturating_add(1);
         Some(flight.symbol)
     } else {
-        unknown_probes.remove_swap(pos);
+        unknown_probes.swap_remove(pos);
         None
     }
 }
@@ -2593,7 +2593,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         shared: blaze_own::SharedAlloc<'static>,
     ) -> Result<PooledLookup, ParentError> {
         if let Some(pos) = self.held_errors.iter().position(|(sym, _)| *sym == symbol.0) {
-            let (_, err) = self.held_errors.remove_swap(pos);
+            let (_, err) = self.held_errors.swap_remove(pos);
             return Err(err);
         }
         if let Some(flight) = self.in_flight.iter_mut().find(|f| f.symbol == symbol.0) {
@@ -2727,7 +2727,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                 How::Waiting => {
                     let ssym = started.walk.symbol(at).0;
                     if let Some(pos) = held_errors.iter().position(|(sym, _)| *sym == ssym) {
-                        let (_, err) = held_errors.remove_swap(pos);
+                        let (_, err) = held_errors.swap_remove(pos);
                         return Err(err);
                     }
                     let cleared = clear(front, started, at)?;
@@ -3240,7 +3240,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                     best_idx = i;
                 }
             }
-            let (row, sym, weight) = frontier.remove_swap(best_idx);
+            let (row, sym, weight) = frontier.swap_remove(best_idx);
             steps += 1;
             match self.try_begin_speculative(row, 1, spec_limit, spec_limit, shared) {
                 SpeculativeBegin::CachedReady => {
@@ -3337,7 +3337,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         let Some(pos) = self.in_flight.iter().position(|f| f.symbol == symbol) else {
             return Ok(false);
         };
-        let InFlight { pending, symbol, kind, spec_depth, .. } = self.in_flight.remove_swap(pos);
+        let InFlight { pending, symbol, kind, spec_depth, .. } = self.in_flight.swap_remove(pos);
         if self.last_asked == Some(symbol) {
             self.last_asked = None;
         }
@@ -3430,7 +3430,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         let Some(pos) = self.in_flight.iter().position(|f| f.symbol == symbol) else {
             return Ok(false);
         };
-        let InFlight { pending, symbol, kind, spec_depth, .. } = self.in_flight.remove_swap(pos);
+        let InFlight { pending, symbol, kind, spec_depth, .. } = self.in_flight.swap_remove(pos);
         if self.last_asked == Some(symbol) {
             self.last_asked = None;
         }
@@ -3516,7 +3516,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         let Some(pos) = self.in_flight.iter().position(|f| f.symbol == symbol) else {
             return Ok(None);
         };
-        let InFlight { pending, symbol, kind, .. } = self.in_flight.remove_swap(pos);
+        let InFlight { pending, symbol, kind, .. } = self.in_flight.swap_remove(pos);
         if self.last_asked == Some(symbol) {
             self.last_asked = None;
         }
@@ -3539,7 +3539,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         let Some(pos) = self.in_flight.iter().position(|f| f.symbol == symbol) else {
             return Ok(false);
         };
-        let InFlight { pending, symbol, .. } = self.in_flight.remove_swap(pos);
+        let InFlight { pending, symbol, .. } = self.in_flight.swap_remove(pos);
         if self.last_asked == Some(symbol) {
             self.last_asked = None;
         }
@@ -3571,7 +3571,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
     ) -> Result<(), ParentError> {
         let sym = self.last_asked.take().ok_or_else(|| ParentError::NothingAsked)?;
         let pos = self.in_flight.iter().position(|f| f.symbol == sym).ok_or_else(|| ParentError::NothingAsked)?;
-        let InFlight { pending, symbol, .. } = self.in_flight.remove_swap(pos);
+        let InFlight { pending, symbol, .. } = self.in_flight.swap_remove(pos);
         let started = self.started.as_mut().ok_or_else(|| ParentError::NothingAsked)?;
         let heavy = started.heavy.as_mut().ok_or_else(|| ParentError::NothingAsked)?;
         let row = pending.row();
@@ -3626,7 +3626,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
     pub(crate) fn withdraw(&mut self) -> Result<(), ParentError> {
         let sym = self.last_asked.take().ok_or_else(|| ParentError::NothingAsked)?;
         let pos = self.in_flight.iter().position(|f| f.symbol == sym).ok_or_else(|| ParentError::NothingAsked)?;
-        let InFlight { pending, symbol, .. } = self.in_flight.remove_swap(pos);
+        let InFlight { pending, symbol, .. } = self.in_flight.swap_remove(pos);
         let started = self.started.as_mut().ok_or_else(|| ParentError::NothingAsked)?;
         started.walk.abandon::<RunError>(pending).map_err(|why| ParentError::Walk { symbol, why })
     }
@@ -4309,7 +4309,7 @@ impl<F: Front, D: Folder> crate::run_fault::Places<std::boxed::Box<str>> for Laz
 /// Removes `sym` from the sorted `placed` table while preserving sort order.
 fn remove_placed(placed: &mut CapVec<([u8; 32], Runnable, CodeKey)>, sym: [u8; 32]) {
     if let Ok(pos) = placed.binary_search_by_key(&sym, |p| p.0) {
-        let _ = placed.remove_shift(pos);
+        let _ = placed.remove(pos);
     }
 }
 
@@ -4673,7 +4673,7 @@ fn serve<'a, F: Front>(
         });
     }
     let Some(i) = ahead.iter().position(|one| one.row() == WalkRow(row)) else { return Err(twice()) };
-    Ok(match ahead.remove_swap(i) {
+    Ok(match ahead.swap_remove(i) {
         Ahead::Found { key, .. } => Served::Found(key),
         Ahead::Made { made, entry, .. } => Served::MadeAhead(made, entry),
     })
@@ -4842,7 +4842,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
         folder.begin();
         // Surface a held speculative error ONLY now that the child actually asked for `symbol`.
         if let Some(pos) = held_errors.iter().position(|(sym, _)| *sym == symbol.0) {
-            let (_, err) = held_errors.remove_swap(pos);
+            let (_, err) = held_errors.swap_remove(pos);
             return Err(err);
         }
         // Legacy single-ask cursor (`test_drive.rs` / `asked()`): wait while it is active.
@@ -4860,7 +4860,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
         // The pooled lookup already exhausted cached reachability for this need. In
         // particular, don't enter the single-ask forward walk to compile unrelated rows.
         if let Some(pos) = settled_unknown.iter().position(|s| *s == symbol.0) {
-            settled_unknown.remove_swap(pos);
+            settled_unknown.swap_remove(pos);
             return Ok(Resolved::Unknown);
         }
         // The forward walk's bound is the need's: under `Pooled` it is kept across the need's
@@ -5657,7 +5657,7 @@ impl<'a> Needs<'a> {
             .filter(|s| !self.demand_seen.contains_key(s));
         { let alloc = self.alloc;
             let mut order = CapScratch::new(alloc);
-            order.extend_from_iter(executed.chain(inherited).take(DEMAND_LIMIT));
+            order.extend(executed.chain(inherited).take(DEMAND_LIMIT));
             order
         }
     }
@@ -6270,9 +6270,9 @@ impl<'a> Needs<'a> {
             let override_entry = record_overrides.get(i).and_then(Option::as_ref);
             let record = override_entry.map_or(row.record, |opt| opt.record);
             self.group_data.clear();
-            {  self.group_data.extend_from_iter(view.data()) };
+            {  self.group_data.extend(view.data()) };
             self.group_named.clear();
-            {  self.group_named.extend_from_iter(view.named()) };
+            {  self.group_named.extend(view.named()) };
             // A positioned group: keep canonical `-O0` values under `row.record.0` for `first_answer`,
             // and store opt's own resolved position values under `record.0` when overridden.
             if view.values().next().is_some() {
@@ -6365,9 +6365,9 @@ impl<'a> Needs<'a> {
             *key = Some(row.key);
             matched += 1;
             self.batch.clear();
-            {  self.batch.extend_from_iter(data) };
+            {  self.batch.extend(data) };
             self.group_named.clear();
-            {  self.group_named.extend_from_iter(names) };
+            {  self.group_named.extend(names) };
             if self.batch.iter().any(|d| !self.sent.contains(&d.symbol.0))
                 || self.group_named.iter().any(|s| !self.sent.contains(&s.0))
             {
@@ -6560,7 +6560,7 @@ impl<'a> Needs<'a> {
                             // An optimized publication may carry a datum absent from
                             // the baseline's names. Retaining its owner must pull the
                             // batch even when that datum is its only dependency.
-                            {  spec_named.extend_from_iter(batch_data.iter().map(|datum| datum.symbol)) };
+                            {  spec_named.extend(batch_data.iter().map(|datum| datum.symbol)) };
                             spec_named.sort_unstable();
                             crate::guarded::dedup_sorted(&mut spec_named);
                             let batch_named = {  Covariant::new(<[_]>::to_vec(spec_named.as_slice()), self.alloc) };

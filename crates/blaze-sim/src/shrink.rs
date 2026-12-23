@@ -465,7 +465,7 @@ impl<A: Allocator> ShrinkerIn<A> {
     fn remember(&mut self, print: u128) -> bool {
         let Err(at) = cap_slice(&self.seen).binary_search(&print) else { return false };
         { 
-            self.seen.insert_shift(at, print);
+            self.seen.insert(at, print);
         }
         true
     }

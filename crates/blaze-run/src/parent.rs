@@ -357,7 +357,7 @@ impl<'id, 'a> Parent<'id, 'a> {
             return Ok(ids);
         }
         let mut pairs = LinearGuard::new(Vec::with_capacity(functions.len()), |v| v.drop_with(alloc));
-        pairs.extend_from_iter(functions.iter().map(|function| (function.instance, function.code)));
+        pairs.extend(functions.iter().map(|function| (function.instance, function.code)));
         pairs.sort_unstable_by_key(|(instance, _)| *instance);
         if let Some(at) = pairs.iter().zip(pairs.iter().skip(1)).position(|(a, b)| a.0 >= b.0) {
             return Err(Error::Config {

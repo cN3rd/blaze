@@ -102,7 +102,7 @@ fn example_as_json() {
     {
         let text = json(&example(), alloc);
         assert_eq!(text.as_str(), expected);
-        text.free();
+        drop(text);
     }
     let Ok(back) = blaze_json::from_slice_in::<Report, _>(expected.as_bytes(), blaze_json::Limits::SHIPPED, alloc) else {
         panic!("the golden report must decode");
@@ -112,7 +112,7 @@ fn example_as_json() {
     {
         let line = crate::json_message(&example(), alloc);
         assert_eq!(line.as_str(), format!("{{\"reason\":\"blaze-report\",\"report\":{expected}}}"));
-        line.free();
+        drop(line);
     }
 }
 
@@ -151,7 +151,7 @@ fn causes_keep_sibling_and_footer_order() {
             panic!("a report with causes must decode");
         };
         assert_eq!(back, report);
-        text.free();
+        drop(text);
     }
 }
 
@@ -198,7 +198,7 @@ fn deep_causes_have_bounded_indentation() {
     {
         let text = json(&report, alloc);
         encoded = text.as_str().matches("\"causes\"").count();
-        text.free();
+        drop(text);
     }
     // Release the fixture one node at a time, independently of the renderer.
     while let Some(cause) = report.causes.pop() {
@@ -387,8 +387,8 @@ fn witness_and_patch_json() {
         assert_eq!(back, report);
         let line = crate::json_message(&report, alloc);
         assert!(line.as_str().contains(text.as_str()));
-        line.free();
-        text.free();
+        drop(line);
+        drop(text);
     }
 }
 

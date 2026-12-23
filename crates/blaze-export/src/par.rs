@@ -154,7 +154,7 @@ impl SliceOutputSink for MemSliceSink<'_, '_> {
             if result.is_ok() {
                 let additional = len.saturating_sub(self.bytes.len());
                 if let Err(cause) = self.bytes.try_reserve_exact(additional) {
-                    cells.free();
+                    drop(cells);
                     return Ok(Err(ExportError::Allocation { what: "published image", cause: cause.into() }));
                 }
                 self.bytes.clear();
@@ -162,7 +162,7 @@ impl SliceOutputSink for MemSliceSink<'_, '_> {
                     self.bytes.push(*cell.get_mut());
                 }
             }
-            cells.free();
+            drop(cells);
             Ok(result)
         }
     }
@@ -717,7 +717,7 @@ fn parallel_blake3_seeded_from_reader<R: ExportRunner, W: BulkSliceWriter + ?Siz
         let head = cvs.get(..full).ok_or_else(|| bad_image_range(usize_to_u64(full)))?;
         Ok(b3::finalize_subtrees_from_context_key(&key, usize_to_u64(STRIPE_CHUNKS), head, cvs.get(full).copied()))
     });
-    cvs.free();
+    drop(cvs);
     digest
 }
 

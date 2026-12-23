@@ -1006,11 +1006,11 @@ fn parse_item_tree<A: Allocator + Copy>(
                                 decode_str_into(k, &mut key)?;
                                 match key.as_str() {
                                     "words" => {
-                                        let node = arena.get_mut_at(cur_idx).ok_or(SiteError::InvalidModel)?;
+                                        let node = arena.get_mut(cur_idx).ok_or(SiteError::InvalidModel)?;
                                         parse_word_list(r, &mut node.words, storage, alloc)?;
                                     }
                                     "race" => {
-                                        let node = arena.get_mut_at(cur_idx).ok_or(SiteError::InvalidModel)?;
+                                        let node = arena.get_mut(cur_idx).ok_or(SiteError::InvalidModel)?;
                                         let race = parse_race(r, storage, alloc)?;
                                         replace_linear(&mut node.race, Some(race)).drop_with(alloc);
                                     }
@@ -1041,7 +1041,7 @@ fn parse_item_tree<A: Allocator + Copy>(
                 match parent_opt {
                     None => root_out.try_push(my_idx).map_err(|e| SiteError::Alloc(e.why))?,
                     Some(p_idx) => {
-                        let p = arena.get_mut_at(p_idx).ok_or(SiteError::InvalidModel)?;
+                        let p = arena.get_mut(p_idx).ok_or(SiteError::InvalidModel)?;
                         p.children.try_push(my_idx).map_err(|e| SiteError::Alloc(e.why))?;
                     }
                 }
@@ -1053,11 +1053,11 @@ fn parse_item_tree<A: Allocator + Copy>(
                             decode_str_into(k, &mut key)?;
                             match key.as_str() {
                                 "words" => {
-                                    let node = arena.get_mut_at(my_idx).ok_or(SiteError::InvalidModel)?;
+                                    let node = arena.get_mut(my_idx).ok_or(SiteError::InvalidModel)?;
                                     parse_word_list(r, &mut node.words, storage, alloc)?;
                                 }
                                 "race" => {
-                                    let node = arena.get_mut_at(my_idx).ok_or(SiteError::InvalidModel)?;
+                                    let node = arena.get_mut(my_idx).ok_or(SiteError::InvalidModel)?;
                                     let race = parse_race(r, storage, alloc)?;
                                     replace_linear(&mut node.race, Some(race)).drop_with(alloc);
                                 }

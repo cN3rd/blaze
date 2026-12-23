@@ -133,7 +133,7 @@ impl<'a> DenseShardWorld<'a> {
 
     pub(super) fn release(&mut self, alloc: Alloc<'_>) {
         replace_linear(&mut self.shards, Vec::new()).drop_with_alloc_elems(alloc);
-        self.crates.clear_and_free();
+        self.crates.clear(); self.crates.shrink_to_fit();
     }
 
     pub(super) fn unfinished(&self) -> usize {
@@ -189,7 +189,7 @@ impl<'a> DenseShardWorld<'a> {
         alloc: Alloc<'_>,
     ) -> Result<Option<DenseShardId>, InsertError> {
         let Slot { id, index, count, row } = self.slot(krate, item, phase).ok_or(InsertError::InvalidIndex)?;
-        let Some(storage) = self.shards.get_mut_at(index) else {
+        let Some(storage) = self.shards.get_mut(index) else {
             return Err(InsertError::InvalidIndex);
         };
         if matches!(storage, Storage::Vacant) {
@@ -266,7 +266,7 @@ impl<'a> DenseShardWorld<'a> {
         alloc: Alloc<'_>,
     ) -> WorldResult<()> {
         let (index, count) = self.locate(id).ok_or(Invalid("dense shard id"))?;
-        let Some(storage) = self.shards.get_mut_at(index) else {
+        let Some(storage) = self.shards.get_mut(index) else {
             return Err(Invalid("dense shard id"));
         };
         if !matches!(storage, Storage::Vacant) {

@@ -263,23 +263,23 @@ impl Drop for Emitted<'_> {
     fn drop(&mut self) {
         { let alloc = self.alloc;
             self.name_index.clear(alloc);
-            self.relro.clear_and_free();
-            self.targets.clear_and_free();
-            self.relocs.clear_and_free();
-            self.words.clear_and_free();
-            self.pads.clear_and_free();
-            self.unwind.clear_and_free();
-            self.loops.clear_and_free();
-            self.live.clear_and_free();
-            self.polls.clear_and_free();
-            self.frames.clear_and_free();
-            self.positions.clear_and_free();
-            self.reads.clear_and_free();
-            self.names.clear_and_free();
-            self.declared.clear_and_free();
-            self.text.clear_and_free();
-            self.traps.clear_and_free();
-            self.position_slots.clear_and_free();
+            self.relro.clear(); self.relro.shrink_to_fit();
+            self.targets.clear(); self.targets.shrink_to_fit();
+            self.relocs.clear(); self.relocs.shrink_to_fit();
+            self.words.clear(); self.words.shrink_to_fit();
+            self.pads.clear(); self.pads.shrink_to_fit();
+            self.unwind.clear(); self.unwind.shrink_to_fit();
+            self.loops.clear(); self.loops.shrink_to_fit();
+            self.live.clear(); self.live.shrink_to_fit();
+            self.polls.clear(); self.polls.shrink_to_fit();
+            self.frames.clear(); self.frames.shrink_to_fit();
+            self.positions.clear(); self.positions.shrink_to_fit();
+            self.reads.clear(); self.reads.shrink_to_fit();
+            self.names.clear(); self.names.shrink_to_fit();
+            self.declared.clear(); self.declared.shrink_to_fit();
+            self.text.clear(); self.text.shrink_to_fit();
+            self.traps.clear(); self.traps.shrink_to_fit();
+            self.position_slots.clear(); self.position_slots.shrink_to_fit();
         }
     }
 }

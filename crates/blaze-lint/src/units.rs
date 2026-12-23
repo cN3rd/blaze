@@ -515,7 +515,7 @@ use blaze_own::cap::Vec;
             let linted = units.lint_all(&RuleSet::ALL, text, file, alloc, &mut out, &mut scratch, |_| {});
             assert_eq!(linted, Err(LintError::BadZirUnit { unit: 0 }));
         }
-        { scratch.free(); }
+        { drop(scratch); }
         assert!(matches!(units.own(1, "x", alloc), Err(LintError::BadZirUnit { unit: 1 })));
     }
 
@@ -533,7 +533,7 @@ use blaze_own::cap::Vec;
         let mut scratch = Vec::new();
         let file = Scope::file(TestBits::NONE, false, false);
         let linted = units.lint_all_zir(&RuleSet::ALL, view, file, alloc, &mut out, &mut scratch, |_| {});
-        scratch.free();
+        drop(scratch);
         let Err(LintError::BadZirUtf8 { unit: 2, cause }) = linted else {
             panic!("expected invalid source in the second item");
         };
@@ -555,7 +555,7 @@ use blaze_own::cap::Vec;
         let mut scratch = Vec::new();
         let file = Scope::file(TestBits::NONE, false, false);
         let linted = units.lint_all_zir(&RuleSet::ALL, view, file, alloc, &mut out, &mut scratch, |_| {});
-        scratch.free();
+        drop(scratch);
         assert_eq!(linted, Err(LintError::BadZirUnit { unit: 0 }));
     }
 

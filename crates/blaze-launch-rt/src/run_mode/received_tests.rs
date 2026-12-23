@@ -45,7 +45,7 @@ impl RecordSource for OneFile {
 /// Record `n`'s bytes: distinct per `n`, of a length that takes several parts of `part`.
 fn record<'a>(n: u8, len: usize, alloc: Alloc<'a>) -> Guarded<'a, cap::Vec<u8>> {
     let mut bytes = guard(cap::Vec::with_capacity(len), alloc);
-    bytes.get_mut().0.extend_from_iter((0..len).map(|i| {
+    bytes.get_mut().0.extend((0..len).map(|i| {
         blaze_own::blaze_int::Cast::<usize, u8>::truncate(i).wrapping_mul(31).wrapping_add(n)
     }));
     bytes

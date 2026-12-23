@@ -2321,7 +2321,7 @@ impl<M> SuiteMakersCache<M> {
             None => {
                 let maker = make()?;
                 if self.kept.0.len() >= self.cap {
-                    drop(self.kept.0.remove_shift(0));
+                    drop(self.kept.0.remove(0));
                     self.evicted = true;
                 }
                 { 

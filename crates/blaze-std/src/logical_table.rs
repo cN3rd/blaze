@@ -508,7 +508,7 @@ impl<T> Table<T> {
     pub fn remove_swap(&mut self, id: RowId<T>) -> Option<T> {
         let idx = id.index();
         if idx < self.rows.len() {
-            Some(self.rows.remove_swap(idx))
+            Some(self.rows.swap_remove(idx))
         } else {
             None
         }
@@ -629,7 +629,7 @@ impl<T> Table<T> {
         let mut out = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.rows.len())?;
         for row in self.rows.as_slice() {
             if let Err(refused) = out.try_push(*lens.get(row)) {
-                out.free();
+                drop(out);
                 return Err(refused.why);
             }
         }
@@ -639,7 +639,7 @@ impl<T> Table<T> {
     /// Drops every row and deallocates the table's backing storage through `using alloc`.
     #[inline]
     pub fn free(self) {
-        self.rows.free();
+        drop(self.rows);
     }
 }
 
@@ -924,7 +924,7 @@ use core::mem::size_of;
 
             let xs = tbl.materialize_field(LENS_X).expect("materialize");
             assert_eq!(xs.as_slice(), &[1, 5]);
-            xs.free();
+            drop(xs);
 
             let removed = tbl.remove_swap(a).expect("swap remove");
             assert_eq!(removed.hp, 110);

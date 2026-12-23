@@ -138,13 +138,13 @@ pub(crate) struct DropAnalysis<A: Allocator> {
 impl<A: Allocator> Drop for DropAnalysis<A> {
     fn drop(&mut self) {
         { 
-            self.states.clear_and_free();
-            self.obligations.clear_and_free();
-            self.linear_violations.clear_and_free();
-            self.steps.clear_and_free();
-            self.variants.clear_and_free();
-            self.flags.clear_and_free();
-            self.affected.clear_and_free();
+            self.states.clear(); self.states.shrink_to_fit();
+            self.obligations.clear(); self.obligations.shrink_to_fit();
+            self.linear_violations.clear(); self.linear_violations.shrink_to_fit();
+            self.steps.clear(); self.steps.shrink_to_fit();
+            self.variants.clear(); self.variants.shrink_to_fit();
+            self.flags.clear(); self.flags.shrink_to_fit();
+            self.affected.clear(); self.affected.shrink_to_fit();
         }
     }
 }

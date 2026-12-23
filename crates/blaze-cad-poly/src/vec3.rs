@@ -414,7 +414,7 @@ fn ear_clip_2d(
                     active.as_mut_slice().get_mut(pos).ok_or(PolyError::DegenerateFace)?.blockers = None;
                 }
                 // `cut` was resolved in this iteration, before any removal.
-                removed = Some(active.remove_shift(cut));
+                removed = Some(active.remove(cut));
             }
             let [a, b, c] = active.as_slice() else {
                 return Err(PolyError::DegenerateFace);
@@ -426,7 +426,7 @@ fn ear_clip_2d(
             push_cap(out, [a.id, b.id, c.id])?;
             Ok(())
         })();
-        active.free();
+        drop(active);
         result
     }
 }
@@ -562,11 +562,11 @@ pub(crate) fn triangulate_polygon_with_holes(
             }
             ear_clip_2d(ring_pts2.as_slice(), ring_global.as_slice(), out)
         })();
-        ring_pts2.free();
-        ring_global.free();
-        hole_order.free();
-        next.free();
-        combined.free();
+        drop(ring_pts2);
+        drop(ring_global);
+        drop(hole_order);
+        drop(next);
+        drop(combined);
         result
     }
 }
@@ -603,7 +603,7 @@ pub(crate) fn triangulate_face_3d(
             }
             ear_clip_2d(pts2.as_slice(), face, out)
         })();
-        pts2.free();
+        drop(pts2);
         result
     }
 }

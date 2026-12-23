@@ -169,7 +169,7 @@ fn find_inner_loop_guard_candidate<'a, A: Allocator + Copy>(
         let mut outer_entry_blk = NONE;
         let mut inner_latches = blaze_own::LinearGuard::new(
             { blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<u32>| {  v.free() },
+            move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
         );
         let mut self_loop = false;
         for &p in preds.get(ih_idx).unwrap_or(&[]) {
@@ -216,7 +216,7 @@ fn find_inner_loop_guard_candidate<'a, A: Allocator + Copy>(
         let mut inner_blocks: GuardedVec<'_, u32> = scratch_vec(0, wave_alloc);
         let mut work = blaze_own::LinearGuard::new(
             { blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<u32>| {  v.free() },
+            move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
         );
         set_at(in_inner, ih_idx, true);
         { inner_blocks.push(ih) };
@@ -911,7 +911,7 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
         let header = to_u32(h);
         let mut latches = blaze_own::LinearGuard::new(
             { blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<u32>| {  v.free() },
+            move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
         );
         let mut outside_preds = 0u32;
         let mut preheader = NONE;
@@ -1435,7 +1435,7 @@ pub fn unswitch_loops<A: Allocator + Copy>(
                         }
                         let mut pre_aliases = blaze_own::LinearGuard::new(
                             { blaze_own::cap::Vec::new() },
-                            move |v: blaze_own::cap::Vec<(u32, u32)>| {  v.free() },
+                            move |v: blaze_own::cap::Vec<(u32, u32)>| {  drop(v) },
                         );
                         let mut pre_fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
                         let ih_params = v.params(Block(*inner_header));
@@ -1695,7 +1695,7 @@ pub fn unswitch_loops<A: Allocator + Copy>(
                         // passing those params back to `inner_body_true` (or exiting to `inner_exit_true`).
                         let mut ih_true_params = blaze_own::LinearGuard::new(
                             {  blaze_own::cap::Vec::with_capacity(ih_params.len()) },
-                            move |v: blaze_own::cap::Vec<u32>| {  v.free() },
+                            move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
                         );
                         for k in 0..ih_params.len() {
                             let hp = ih_params.start + k;
@@ -1828,7 +1828,7 @@ pub fn unswitch_loops<A: Allocator + Copy>(
                         // Substitute `ih_params` with mapped `init_args`, then jump straight to `inner_exit_false`!
                         let mut false_aliases = blaze_own::LinearGuard::new(
                             { blaze_own::cap::Vec::new() },
-                            move |v: blaze_own::cap::Vec<(u32, u32)>| {  v.free() },
+                            move |v: blaze_own::cap::Vec<(u32, u32)>| {  drop(v) },
                         );
                         let mut local_false_fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
                         for (k, &arg) in init_args.iter().enumerate() {

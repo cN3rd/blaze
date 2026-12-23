@@ -89,7 +89,7 @@ pub fn fetch<O: Origin + ?Sized>(reader: &mut Reader<'_>, origin: &mut O, clock:
                 reader.fail_all(blaze_own::AllocFailure::from(error).into());
                 return Ok(());
             }
-            ids.extend_from_iter(asks.iter().map(|ask| ask.id));
+            ids.extend(asks.iter().map(|ask| ask.id));
             outcomes.resize(
                 ids.len(),
                 BatchOutcome { result: Err(OriginError::Unreadable), at_ns: clock() },

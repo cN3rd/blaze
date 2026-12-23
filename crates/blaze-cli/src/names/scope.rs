@@ -678,7 +678,7 @@ impl Par for FilePar<'_> {
                     }
                     let mut failed = None;
                     // The drain is LIFO. Keep the earliest spawned worker's failure.
-                    jobs.drop_with_fn(|job| {
+                    jobs.into_iter().rev().for_each(|job| {
                         match job.join(self.cx) {
                             Ok(local) => {
                                 for (m, parsed) in local {
@@ -770,7 +770,7 @@ impl Par for FilePar<'_> {
         }
         let mut failed = None;
         // The drain is LIFO. Keep the earliest spawned worker's failure.
-        jobs.drop_with_fn(|job| {
+        jobs.into_iter().rev().for_each(|job| {
             match job.join(self.cx) {
                 Ok(local) => {
                     for (idx, parsed) in local {
@@ -914,7 +914,7 @@ fn blocks_differential(
             // off the command's (`--block-scopes=bodies` only).
             let deps = {
                 let mut deps = crate::guarded::Scratch::with_capacity(job.deps.len(), alloc);
-                deps.extend_from_iter(job.deps.iter().map(|proof| proof.bytes()));
+                deps.extend(job.deps.iter().map(|proof| proof.bytes()));
                 deps
             };
             let solved = blaze_scope::crate_scope::block_scopes_modules_side(&job.input, &deps, job.sysroot, &texts, job.at, &par, Prepares::new_in(bump), bump, out);
@@ -970,7 +970,7 @@ fn blocks_differential(
         let par = FilePar { bump, cx: &span, meter: metered, heap: job.kept, workers: job.workers, oracle: NamesOracle::Off, now, seen: RefCell::new(None), in_par_map: AtomicUsize::new(0), failure: blaze_core::lock::Lock::new("names.parallel_failure", None), block_scopes: blaze_scope::surface::BlockScopes::Modules, outlines: None };
         let deps = {
             let mut deps = crate::guarded::Scratch::with_capacity(job.deps.len(), alloc);
-            deps.extend_from_iter(job.deps.iter().map(|proof| proof.bytes()));
+            deps.extend(job.deps.iter().map(|proof| proof.bytes()));
             deps
         };
         let solved = blaze_scope::crate_scope::block_scopes_bodies_side(&modules, &job.input, &deps, job.sysroot, &texts, job.at, &par, Prepares::new_in(bump), bump);
@@ -1231,7 +1231,7 @@ fn resolve_single_pass(
     // waits on it, counted, never a finding (plan row A8, rule 19; blaze-scope waits_on.rs).
     let failed_deps = {
         let mut failed_deps = crate::guarded::Scratch::new(alloc);
-        failed_deps.extend_from_iter(job.input.deps.iter().filter_map(|(called, at)| {
+        failed_deps.extend(job.input.deps.iter().filter_map(|(called, at)| {
             let (key, name) = blaze_scope::crate_scope::error_record_crate(job.deps.get(*at)?.bytes())?;
             Some(blaze_scope::waits_on::FailedDep { called: Some(*called), name, key })
         }));

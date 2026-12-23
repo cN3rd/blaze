@@ -40,14 +40,14 @@ fn apply_edits(text: &str, edits: &[(Span, &str)]) -> Result<String, FixError> {
         }
     }
     let mut order = Vec::with_capacity(edits.len());
-    order.extend_from_iter(0..edits.len());
+    order.extend(0..edits.len());
     order.sort_unstable_by_key(|at| (edits[*at].0.start, edits[*at].0.end));
     for pair in order.windows(2) {
         let (first, second) = (edits[pair[0]].0, edits[pair[1]].0);
         // Touching ends are apart, unless both are one point (two insertions there).
         let apart = first.end < second.start || (first.end == second.start && !(first.is_empty() && second.is_empty()));
         if !apart {
-            order.free();
+            drop(order);
             return Err(FixError::Overlap { first, second });
         }
     }
@@ -56,7 +56,7 @@ fn apply_edits(text: &str, edits: &[(Span, &str)]) -> Result<String, FixError> {
     let retained = edits.iter().fold(text.len(), |len, (range, _)| len - crate::index(range.len()));
     let size = edits.iter().try_fold(retained, |len, (_, new)| len.checked_add(new.len()));
     let Some(size) = size.filter(|&len| isize::try_from(len).is_ok()) else {
-        order.free();
+        drop(order);
         return Err(FixError::OutputTooLarge);
     };
     let mut out = String::with_capacity(size);
@@ -67,7 +67,7 @@ fn apply_edits(text: &str, edits: &[(Span, &str)]) -> Result<String, FixError> {
         out.push_str(new);
         at = crate::index(range.end);
     }
-    order.free();
+    drop(order);
     out.push_str(&text[at..]);
     Ok(out)
 }
@@ -86,7 +86,7 @@ pub fn apply_all(text: &str, findings: &Findings<'_>) -> Result<String, FixError
             }
         }
         let result = apply_edits(text, &edits);
-        edits.free();
+        drop(edits);
         result
     }
 }

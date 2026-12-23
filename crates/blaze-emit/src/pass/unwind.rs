@@ -80,9 +80,9 @@ impl<A: Allocator> Rows<A> {
     #[blaze::consumes]
     pub(crate) fn free(self) {
         { 
-            self.calls.free();
-            self.cleanup.free();
-            self.rows.free();
+            drop(self.calls);
+            drop(self.cleanup);
+            drop(self.rows);
         }
     }
 }
@@ -122,7 +122,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
         rows.cleanup.clear();
         {  rows.cleanup.resize(blocks, false); }
         let mut todo = blaze_own::LinearGuard::new(blaze_own::cap::Vec::<Block>::new(), |v| {
-            {  v.free(); }
+            {  drop(v); }
         });
         for (block, cleanup) in (0..count).map(Block).zip(rows.cleanup.iter_mut()) {
             if matches!(view.block_kind(block), BlockKind::Cleanup | BlockKind::Terminate) {

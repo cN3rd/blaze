@@ -120,7 +120,7 @@ fn set<'a>(bits: &mut CompactVec<u64>, at: usize, root: LockId) -> Result<bool, 
     if bits.len() <= word {
         bits.try_resize(word + 1, 0).map_err(UnitError::Allocation)?;
     }
-    let slot = bits.get_mut_at(word).ok_or(UnitError::RootUnanswered { root })?;
+    let slot = bits.get_mut(word).ok_or(UnitError::RootUnanswered { root })?;
     let new = *slot & bit == 0;
     *slot |= bit;
     Ok(new)
@@ -557,7 +557,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
     }
 
     fn set_answer(&mut self, id: LockId, #[blaze::consumes] mut answer: Answer<'a>) -> Result<(), UnitError<'a>> {
-        let slot = self.answers.values.get_mut_at(id.index()).ok_or(UnitError::RootUnanswered { root: id })?;
+        let slot = self.answers.values.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?;
         // The displaced package leaves in the owned local. Its Scratch columns
         // each carry their own teardown grant, including after a pass transfer.
         swap_linear(slot, &mut answer);
@@ -656,10 +656,10 @@ impl<'l, 'a> Resolution<'l, 'a> {
         }
         aliases.try_extend_from_iter(0..package.deps.len()).map_err(UnitError::Allocation)?;
         aliases.as_mut_slice().sort_unstable_by_key(|&e| (package.deps.get(e).map(|dep| dep.key.as_str()), e));
-        swap_linear(self.aliases.0.get_mut_at(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, aliases);
-        swap_linear(self.patch_paths.0.get_mut_at(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, paths);
-        swap_linear(self.cached_locked.0.get_mut_at(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, cached);
-        swap_linear(self.holds.0.get_mut_at(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, holds);
+        swap_linear(self.aliases.0.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, aliases);
+        swap_linear(self.patch_paths.0.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, paths);
+        swap_linear(self.cached_locked.0.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, cached);
+        swap_linear(self.holds.0.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, holds);
         self.set_answer(id, Answer::Read(package))
     }
 
@@ -1111,7 +1111,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
                     }
                     return Err(self.no_feature(package, name, by));
                 };
-                let bits = st.feats.0.get_mut_at(index).ok_or(UnitError::RootUnanswered { root: id })?;
+                let bits = st.feats.0.get_mut(index).ok_or(UnitError::RootUnanswered { root: id })?;
                 if set(bits, f, id)? {
                     // The worklist may visit the host before this script feature arrives.
                     if !self.decouple() && side == Side::Target && st.visited.get(node(id, Side::Host).index()) == Some(&true) {
@@ -1134,7 +1134,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
                         continue;
                     }
                     // Visit owns unconditional edges. Only the first activation drains a list.
-                    let active = st.active.0.get_mut_at(index).ok_or(UnitError::RootUnanswered { root: id })?;
+                    let active = st.active.0.get_mut(index).ok_or(UnitError::RootUnanswered { root: id })?;
                     if !dep.optional || !set(active, e, id)? {
                         continue;
                     }
@@ -1162,11 +1162,11 @@ impl<'l, 'a> Resolution<'l, 'a> {
                     if dep.optional {
                         let on = get(st.active.0.get(index).ok_or(UnitError::RootUnanswered { root: id })?.as_slice(), e);
                         if weak && !on && self.plant != Plant::WeakEnables {
-                            let heads = st.waiting.0.get_mut_at(index).ok_or(UnitError::RootUnanswered { root: id })?;
+                            let heads = st.waiting.0.get_mut(index).ok_or(UnitError::RootUnanswered { root: id })?;
                             if heads.len() <= e {
                                 heads.try_resize(e + 1, 0).map_err(UnitError::Allocation)?;
                             }
-                            let head = heads.get_mut_at(e).ok_or(UnitError::RootUnanswered { root: id })?;
+                            let head = heads.get_mut(e).ok_or(UnitError::RootUnanswered { root: id })?;
                             st.deferred.try_push((feature, *head))?;
                             *head = st.deferred.len();
                             continue;
@@ -1472,7 +1472,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
                 (true, Some(script)) => Some(add(id, Target::BuildScript(script), Side::Host, key.fside, &mut keys, &mut tmp)?),
                 (false, Some(_) | None) | (true, None) => None,
             };
-            let unit = tmp.values.get_mut_at(at).ok_or(UnitError::RootUnanswered { root: id })?;
+            let unit = tmp.values.get_mut(at).ok_or(UnitError::RootUnanswered { root: id })?;
             swap_linear(&mut unit.deps, &mut deps);
             unit.build_script = build_script;
         }

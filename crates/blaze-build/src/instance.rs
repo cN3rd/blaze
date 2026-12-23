@@ -127,9 +127,9 @@ struct Digests<'s> {
 impl Drop for Digests<'_> {
     fn drop(&mut self) {
         { 
-            self.open.clear_and_free();
-            self.kids.clear_and_free();
-            self.done.clear_and_free();
+            self.open.clear(); self.open.shrink_to_fit();
+            self.kids.clear(); self.kids.shrink_to_fit();
+            self.done.clear(); self.done.shrink_to_fit();
         }
     }
 }
@@ -976,7 +976,7 @@ const MAP_LINEAR_LIMIT: usize = 8;
 impl<V, A: Allocator> Drop for PtyMap<V, A> {
     fn drop(&mut self) {
         { 
-            self.entries.clear_and_free();
+            self.entries.clear(); self.entries.shrink_to_fit();
         }
     }
 }
@@ -1063,7 +1063,7 @@ pub(crate) struct IndexSlots<A: Allocator> {
 
 impl<A: Allocator> Drop for IndexSlots<A> {
     fn drop(&mut self) {
-        {  self.slots.clear_and_free(); }
+        {  self.slots.clear(); self.slots.shrink_to_fit(); }
     }
 }
 
@@ -1202,8 +1202,8 @@ pub(crate) struct SparseReach<'s> {
 impl Drop for SparseReach<'_> {
     fn drop(&mut self) {
         { 
-            self.stack.clear_and_free();
-            self.children.clear_and_free();
+            self.stack.clear(); self.stack.shrink_to_fit();
+            self.children.clear(); self.children.shrink_to_fit();
         }
     }
 }

@@ -153,7 +153,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
     pub fn remove_shift(&mut self, index: usize) -> Option<T> {
         self.get(index)?;
-        Some(self.0.0.remove_shift(index))
+        Some(self.0.0.remove(index))
     }
 
     pub(crate) fn truncate(&mut self, len: usize) {

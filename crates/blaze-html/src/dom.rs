@@ -573,13 +573,13 @@ impl Document {
         alloc)?;
         let prev_last = self.nodes.get(parent.index()).and_then(|p| p.last_child);
         if let Some(prev_id) = prev_last {
-            if let Some(prev) = self.nodes.get_mut_at(prev_id.index()) {
+            if let Some(prev) = self.nodes.get_mut(prev_id.index()) {
                 prev.next_sibling = Some(new_id);
             }
-            if let Some(p) = self.nodes.get_mut_at(parent.index()) {
+            if let Some(p) = self.nodes.get_mut(parent.index()) {
                 p.last_child = Some(new_id);
             }
-        } else if let Some(p) = self.nodes.get_mut_at(parent.index()) {
+        } else if let Some(p) = self.nodes.get_mut(parent.index()) {
             p.first_child = Some(new_id);
             p.last_child = Some(new_id);
         }

@@ -520,7 +520,7 @@ fn export_trie<'a>(image: &Image<'a>, thread_vars: &Placed, alloc: Alloc<'_>) ->
         entries.push((name, flags, at));
     }
     let result = encode_export_trie(&entries, alloc);
-    entries.free();
+    drop(entries);
     result.map_err(|e| match e {
         TrieError::Shape { what, at } => shape(what, at),
         TrieError::TooLarge { what, len } => DylibError::TooLarge { what, len },

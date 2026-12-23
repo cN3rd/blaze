@@ -4291,7 +4291,7 @@ use super::{
                     }
                 }
                 // Every worker makes the same request, so join in drain order.
-                handles.drop_with_fn(|handle| results.push(handle.join(pool_cx)));
+                handles.into_iter().rev().for_each(|handle| results.push(handle.join(pool_cx)));
                 scope.join(pool_cx).expect("singleflight test scope must join");
                 spawned.expect("8 workers must overlap in test pool");
             },

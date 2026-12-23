@@ -56,9 +56,9 @@ impl<'u> Bindings<'u> {
 
     pub(crate) fn free(self, alloc: Alloc<'_>) {
         self.active.free(alloc);
-        self.restore.free();
-        self.scopes.free();
-        self.functions.free();
+        drop(self.restore);
+        drop(self.scopes);
+        drop(self.functions);
         self.last_use.free(alloc);
         self.declarations.free(alloc);
     }

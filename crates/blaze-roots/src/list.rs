@@ -321,7 +321,7 @@ impl<'a> Checked<'a> {
                     row.at = write;
                     write += row.len;
                 }
-                core::mem::replace(text, compact).free();
+                drop(core::mem::replace(text, compact));
             }
         }
         list

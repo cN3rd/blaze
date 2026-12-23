@@ -145,7 +145,7 @@ impl<F> Drop for Import<'_, F> {
     fn drop(&mut self) {
         replace_linear(&mut self.probe, String::new()).drop_with(self.alloc);
         replace_linear(&mut self.opened, String::new()).drop_with(self.alloc);
-        self.opened_at.clear_and_free();
+        self.opened_at.clear(); self.opened_at.shrink_to_fit();
     }
 }
 

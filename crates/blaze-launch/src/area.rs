@@ -33,7 +33,7 @@ pub struct Area<A: Allocator> {
 
 impl<A: Allocator> Drop for Area<A> {
     fn drop(&mut self) {
-        {  self.live.clear_and_free(); }
+        {  self.live.clear(); self.live.shrink_to_fit(); }
     }
 }
 

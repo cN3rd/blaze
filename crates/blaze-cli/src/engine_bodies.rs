@@ -615,7 +615,7 @@ struct Took<'f> {
 /// key's first 16 bytes, so no method of the workspace was ever found (`<impl S>::name`: "the
 /// body ids hold nothing for" it, base row and view row alike).
 fn asked_keys<'n>(records: &'n blaze_ladder::front2::source::Records<'n>, keys: &[ItemKey], into: &mut CapVec<blaze_typeck::ItemKey>) {
-    into.extend_from_iter(keys.iter().map(|key| blaze_ladder::front2::keys::asked_key(records, *key)));
+    into.extend(keys.iter().map(|key| blaze_ladder::front2::keys::asked_key(records, *key)));
 }
 
 /// A facts record has one typed slot. `decode_body_source` bypasses that
@@ -2426,7 +2426,7 @@ fn execute_member_job<'f, 'r, 'snap>(
             let mut list_mark = ctx.clock.now();
             let items = ItemsRecord::from_verified(job.items_proof, worker_g);
             let mut owed_in: Scratch<'static, u32> = { let alloc = worker_g; Scratch::with_capacity(job.owed_files.len(), alloc) };
-            {  owed_in.extend_from_iter(job.owed_files.iter().map(|(file, _)| *file)); }
+            {  owed_in.extend(job.owed_files.iter().map(|(file, _)| *file)); }
             if owed_in.len() > 1 {
                 owed_in.sort_unstable();
                 owed_in.dedup();
@@ -2772,7 +2772,7 @@ fn execute_member_job<'f, 'r, 'snap>(
                             matched.sort_unstable_by_key(|row| row.0);
                             crate::guarded::dedup_sorted_by_key(&mut matched, |row| row.0);
                             wanted_entries.clear();
-                            {  wanted_entries.extend_from_iter(matched.iter().filter(|row| row.2).map(|row| row.0)); }
+                            {  wanted_entries.extend(matched.iter().filter(|row| row.2).map(|row| row.0)); }
                             let mut chain_mark = ctx.clock.now();
                             let chains = index_view_by_chain(file, run, view, Some(&wanted_entries), &crate::signature::stored_chain, worker_g);
                             *chains_ns = chains_ns.saturating_add(lap(ctx.clock, &mut chain_mark));
@@ -3932,7 +3932,7 @@ fn run_member_setup_stage2<'f, 'r, 'snap>(
 ) -> Result<Scratch<'static, Option<MemberJobOut<'f>>>, CliError> {
     let g = ctx.heap.alloc();
     let mut results: Scratch<'static, Option<MemberJobOut<'f>>> = { let alloc = g; Scratch::with_capacity(jobs.len(), alloc) };
-    {  results.extend_from_iter((0..jobs.len()).map(|_| None)); }
+    {  results.extend((0..jobs.len()).map(|_| None)); }
     let workers_usize = usize::try_from(workers.get()).unwrap_or(1).max(1);
     let worker_count = workers_usize.min(jobs.len());
     let mut parallel_mark = ctx.clock.now();
@@ -4055,7 +4055,7 @@ fn emit_deferred_member_record<'h>(
     if kept && has_row && record.all_outlined {
         let named = { 
             let mut named = Covariant::new(CapVec::with_capacity(row_named.len()), g);
-            named.extend_from_iter(row_named.iter().map(blaze_own::String::as_str));
+            named.extend(row_named.iter().map(blaze_own::String::as_str));
             named
         };
         members_out.member(&rec::Member {
@@ -7295,7 +7295,7 @@ impl<'f> BodiesStage<'f> {
     /// whose files a body entered is in, from the members record ([`StandingMembers`]).
     pub(crate) fn stand_members(&mut self, entering: &[Name], plant: crate::engine_ready_edit::CommitPlant, heap: blaze_own::Alloc<'static>) {
         let mut moved: Scratch<'static, Name> = { let alloc = heap; Scratch::new(alloc) };
-        {  moved.extend_from_iter(entering.iter().copied().filter(|name| name.kind == Kind::FileItems)); }
+        {  moved.extend(entering.iter().copied().filter(|name| name.kind == Kind::FileItems)); }
         moved.sort_unstable();
         moved.dedup();
         self.outlines_moved = Some(moved);
@@ -7676,7 +7676,7 @@ impl<'f> BodiesStage<'f> {
             let undecided = rows.iter().filter(|row| reach.undecided(row.rank, row.cut)).count();
             self.outside.undecided = self.outside.undecided.saturating_add(u32::try_from(undecided).unwrap_or(u32::MAX));
             let shared = self.shared_rows.get_or_insert_with(|| Covariant::new(CapVec::new(), heap.alloc()));
-            {  shared.extend_from_iter(rows.iter().filter(|row| row.rows >= 2).copied()); }
+            {  shared.extend(rows.iter().filter(|row| row.rows >= 2).copied()); }
             shared.sort_unstable_by_key(|row| row.name);
             crate::engine_listing_record::dedup_sorted_by_key(shared, |row| row.name);
         }
@@ -7717,7 +7717,7 @@ impl<'f> BodiesStage<'f> {
         let mut by_rank: Scratch<'static, Option<u32>> = { let alloc = heap.alloc(); Scratch::new(alloc) };
         let mut outside_seen = blaze_hash::HashSet::new_in(heap.alloc());
         if let (Some(found), Some(reach)) = (found.as_ref(), reach.as_ref()) {
-            {  by_rank.extend_from_iter((0..reach.len()).map(|rank| reach.unit(rank).and_then(|one| found.holders.unit_named(one.unit)))); }
+            {  by_rank.extend((0..reach.len()).map(|rank| reach.unit(rank).and_then(|one| found.holders.unit_named(one.unit)))); }
         }
         if handles.board.stopping().is_some() {
             return stopped_out(self, reach, snapshot_owner, expansion_keys);
@@ -8563,8 +8563,8 @@ impl<'f> BodiesStage<'f> {
         tally.parts.members_record_ns = lap(handles.clock, &mut mark);
         let mut moved: Scratch<'static, Name> = { let alloc = g; Scratch::new(alloc) };
         if S::STANDING {
-            {  moved.extend_from_iter(self.outlines_moved.iter().flat_map(|rows| rows.iter()).copied()); }
-            {  moved.extend_from_iter(owed.iter().filter_map(|at| handles.outlined.get(bstd::int::idx(*at))).map(|one| one.name)); }
+            {  moved.extend(self.outlines_moved.iter().flat_map(|rows| rows.iter()).copied()); }
+            {  moved.extend(owed.iter().filter_map(|at| handles.outlined.get(bstd::int::idx(*at))).map(|one| one.name)); }
             moved.sort_unstable();
             moved.dedup();
         }
@@ -9558,7 +9558,7 @@ impl<'a> FrozenScope<'a> {
         let mut first_by_prefix = blaze_hash::Map::with_capacity_and_hasher_in(crate_count, blaze_hash::BuildKeyHasher::default(), shared);
         let mut keys = {
             let mut keys = crate::guarded::Scratch::with_capacity(crate_count, alloc);
-            keys.extend_from_iter((0..crate_count).filter_map(|k| {
+            keys.extend((0..crate_count).filter_map(|k| {
                 let key = records.crate_key(k)?;
                 let prefix = u64::from_ne_bytes(key.prefix());
                 first_by_prefix.entry(prefix).or_insert(k);
@@ -11579,7 +11579,7 @@ where
         }
         { let alloc = fa;
             let mut out = Scratch::with_capacity(keys.len(), alloc);
-            out.extend_from_iter(keys.iter().copied().zip(placed.iter()));
+            out.extend(keys.iter().copied().zip(placed.iter()));
             front.collect_semantic_deps(own_prefix, &mut front_deps);
             front_blooms.extend_from_slice(&front.mod_blooms());
             Some(Ok(out))
@@ -15734,7 +15734,7 @@ use super::{
             let mut mem = BodyMem::default();
             final_widener.emit_into(&mut wide, &mut mem);
             let mut out: Scratch<'_, CellId> = { Scratch::with_capacity(wide.len(), alloc) };
-            out.extend_from_iter(wide.into_iter());
+            out.extend(wide.into_iter());
             out.sort_unstable();
             out
         };

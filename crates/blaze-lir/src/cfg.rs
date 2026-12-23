@@ -122,7 +122,7 @@ pub struct LoopAnalysis<A: Allocator> {
 
 impl<A: Allocator> Drop for LoopAnalysis<A> {
     fn drop(&mut self) {
-        {  self.flags.clear_and_free() }
+        {  self.flags.clear(); self.flags.shrink_to_fit() }
     }
 }
 
@@ -187,14 +187,14 @@ pub struct CfgAnalysis<A: Allocator> {
 impl<A: Allocator> Drop for CfgAnalysis<A> {
     fn drop(&mut self) {
         { 
-            self.dom_slab.clear_and_free();
-            self.succ_off.clear_and_free();
-            self.succ_data.clear_and_free();
-            self.pred_off.clear_and_free();
-            self.pred_data.clear_and_free();
-            self.idom.clear_and_free();
-            self.dom_child_off.clear_and_free();
-            self.dom_child_data.clear_and_free();
+            self.dom_slab.clear(); self.dom_slab.shrink_to_fit();
+            self.succ_off.clear(); self.succ_off.shrink_to_fit();
+            self.succ_data.clear(); self.succ_data.shrink_to_fit();
+            self.pred_off.clear(); self.pred_off.shrink_to_fit();
+            self.pred_data.clear(); self.pred_data.shrink_to_fit();
+            self.idom.clear(); self.idom.shrink_to_fit();
+            self.dom_child_off.clear(); self.dom_child_off.shrink_to_fit();
+            self.dom_child_data.clear(); self.dom_child_data.shrink_to_fit();
         }
     }
 }
@@ -329,8 +329,8 @@ pub(crate) struct AllPreds<A: Allocator> {
 impl<A: Allocator> Drop for AllPreds<A> {
     fn drop(&mut self) {
         { 
-            self.offsets.clear_and_free();
-            self.data.clear_and_free();
+            self.offsets.clear(); self.offsets.shrink_to_fit();
+            self.data.clear(); self.data.shrink_to_fit();
         }
     }
 }
@@ -556,12 +556,12 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
         let unseen: DomNode = DomNode { semi: NONE, label: NONE, ancestor: NONE };
         let mut nodes = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(unseen, blocks)) },
-            move |v: blaze_own::cap::Vec<_>| {  v.free() },
+            move |v: blaze_own::cap::Vec<_>| {  drop(v) },
         );
         let mut rpo: Vec<u32, A> = Vec::with_capacity_in(blocks, alloc);
         let mut stack = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(blocks) },
-            move |v: blaze_own::cap::Vec<(u32, usize)>| {  v.free() },
+            move |v: blaze_own::cap::Vec<(u32, usize)>| {  drop(v) },
         );
         if root_ix < blocks {
             *nodes.get_mut(root_ix)? = DomNode::discovered(root, 0);
@@ -732,11 +732,11 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
         if self.blocks <= EXACT_LOOP_MAX_BLOCKS {
             let mut stamp = blaze_own::LinearGuard::new(
                 {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0u32, self.blocks)) },
-                move |v: blaze_own::cap::Vec<_>| {  v.free() },
+                move |v: blaze_own::cap::Vec<_>| {  drop(v) },
             );
             let mut work = blaze_own::LinearGuard::new(
                 { blaze_own::cap::Vec::new() },
-                move |v: blaze_own::cap::Vec<u32>| {  v.free() },
+                move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
             );
             let mut cur_stamp = 0u32;
 
@@ -803,7 +803,7 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
             let rpo_len = self.rpo.len();
             let mut max_latch_rank = blaze_own::LinearGuard::new(
                 {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(NONE, rpo_len)) },
-                move |v: blaze_own::cap::Vec<_>| {  v.free() },
+                move |v: blaze_own::cap::Vec<_>| {  drop(v) },
             );
             for (rank, &b) in self.rpo.iter().enumerate() {
                 let rank_u32 = usize_u32(rank);
@@ -820,7 +820,7 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
             }
             let mut depth_diff = blaze_own::LinearGuard::new(
                 {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0i32, rpo_len.saturating_add(1))) },
-                move |v: blaze_own::cap::Vec<_>| {  v.free() },
+                move |v: blaze_own::cap::Vec<_>| {  drop(v) },
             );
             for (sr, &latch) in max_latch_rank.iter().enumerate() {
                 if latch != NONE {

@@ -110,8 +110,8 @@ pub struct DagBuilder<A: Allocator + Copy> {
 impl<A: Allocator + Copy> Drop for DagBuilder<A> {
     fn drop(&mut self) {
         { 
-            self.nodes.clear_and_free();
-            self.edges.clear_and_free();
+            self.nodes.clear(); self.nodes.shrink_to_fit();
+            self.edges.clear(); self.edges.shrink_to_fit();
         }
     }
 }
@@ -190,7 +190,7 @@ impl<A: Allocator + Copy> DagBuilder<A> {
         let n = nodes.len();
         let edges = &self.edges;
         if priority == PriorityMode::CriticalPathLpt {
-            paths.extend_from_iter(nodes.iter().map(|node| CriticalPath {
+            paths.extend(nodes.iter().map(|node| CriticalPath {
                 weight_ns: node.priority, staged: 0, rank: 0,
             }));
         }
@@ -333,15 +333,15 @@ struct Dispatch {
 impl<A: Allocator + Copy> Drop for KahnLptScheduler<A> {
     fn drop(&mut self) {
         { 
-            self.paths.clear_and_free();
-            self.extra.clear_and_free();
-            self.nodes.clear_and_free();
-            self.offsets.clear_and_free();
-            self.targets.clear_and_free();
-            self.starts.clear_and_free();
-            self.prerequisites.clear_and_free();
-            self.work.clear_and_free();
-            self.dispatch.ready.clear_and_free();
+            self.paths.clear(); self.paths.shrink_to_fit();
+            self.extra.clear(); self.extra.shrink_to_fit();
+            self.nodes.clear(); self.nodes.shrink_to_fit();
+            self.offsets.clear(); self.offsets.shrink_to_fit();
+            self.targets.clear(); self.targets.shrink_to_fit();
+            self.starts.clear(); self.starts.shrink_to_fit();
+            self.prerequisites.clear(); self.prerequisites.shrink_to_fit();
+            self.work.clear(); self.work.shrink_to_fit();
+            self.dispatch.ready.clear(); self.dispatch.ready.shrink_to_fit();
         }
     }
 }
@@ -570,7 +570,7 @@ impl<A: Allocator + Copy> KahnLptScheduler<A> {
         if self.dispatch.ready.is_empty() {
             return None;
         }
-        let id = self.dispatch.ready.remove_swap(0);
+        let id = self.dispatch.ready.swap_remove(0);
         if let Some(&first) = self.dispatch.ready.first() {
             self.nodes.get_mut(u32_to_usize(first.0))?.heap_index = 0;
             self.sift_down(0)?;

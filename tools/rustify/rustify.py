@@ -2180,6 +2180,8 @@ def orphan_generic(node, source, site):
     return None
 
 
+# A place, indexed only by a name or literal, so naming it twice reads the same element.
+INDEXED_PLACE = re.compile(r"[&*]*\s*(?:[A-Za-z_]\w*(?:\(\))?|\d+)(?:(?:::|\.)(?:[A-Za-z_]\w*(?:\(\))?|\d+)|\[\s*(?:[A-Za-z_]\w*|\d+)\s*\])*")
 STD_NAMES = {"get_mut_at": "get_mut", "remove_shift": "remove", "remove_swap": "swap_remove",
              "insert_shift": "insert", "extend_from_iter": "extend", "clone_in": "clone"}
 
@@ -2225,9 +2227,12 @@ def own_std_edits(diagnostics):
             arg = source[args[0].start_byte:args[0].end_byte].decode()
             text = f"drop({recv_text})" if arg in ("drop", "core::mem::drop", "std::mem::drop") else f"{recv_text}.into_iter().rev().for_each({arg})"
             edits.setdefault(path, []).append((call.start_byte, call.end_byte, text))
-        elif name == "clear_and_free" and not args and call.parent is not None and call.parent.type == "expression_statement" and PLACE_CHAIN.fullmatch(recv_text):
-            stmt = call.parent
-            edits.setdefault(path, []).append((stmt.start_byte, stmt.end_byte, f"{recv_text}.clear(); {recv_text}.shrink_to_fit();"))
+        elif name == "clear_and_free" and not args and call.parent is not None and INDEXED_PLACE.fullmatch(recv_text):
+            if call.parent.type == "expression_statement":
+                stmt = call.parent
+                edits.setdefault(path, []).append((stmt.start_byte, stmt.end_byte, f"{recv_text}.clear(); {recv_text}.shrink_to_fit();"))
+            elif call.parent.type == "block" and call.next_named_sibling is None:
+                edits.setdefault(path, []).append((call.start_byte, call.end_byte, f"{recv_text}.clear(); {recv_text}.shrink_to_fit()"))
     return edits
 
 

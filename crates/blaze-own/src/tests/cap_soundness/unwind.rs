@@ -17,7 +17,7 @@ fn vec_keeps_the_initialized_prefix_and_unvisited_suffix() {
     let cx = erased.handle();
     let mut values = cap::SmallVec::new();
     require_success(panics(|| {
-        values.extend_from_iter((0..10).map(|i| {
+        values.extend((0..10).map(|i| {
             assert_ne!(i, 8, "iterator panic");
             Token::new(i)
         }));
@@ -61,7 +61,7 @@ fn clone_unwind_commits_only_successful_clones() {
     let mut values = { <[_]>::to_vec(&source) };
     tokens::panic_on_clone(3);
     require_success(panics(|| {
-        values.clone_in().free();
+        drop(values.clone());
     }));
     require_success(tokens::check(6));
 
@@ -80,7 +80,7 @@ fn clone_unwind_commits_only_successful_clones() {
     values.drop_with(cx);
     tokens::panic_on_clone(5);
     require_success(panics(|| {
-        cap::Vec::from_iter(core::iter::repeat_n(Token::new(5), 4)).free();
+        drop(cap::Vec::from_iter(core::iter::repeat_n(Token::new(5), 4)));
     }));
     require_success(tokens::check(3));
     counting.assert_empty();

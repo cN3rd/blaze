@@ -84,22 +84,22 @@ impl Top100World {
 
     #[blaze::consumes]
     fn free(self) {
-        self.adts.free();
-        self.deref_impls.free();
-        self.copy_args_none.free();
-        self.field_counts.free();
-        self.variant_field_counts.free();
-        self.assoc_items.free();
-        self.implied_params.free();
-        self.implied_regions.free();
-        self.variances.free();
-        self.c_variadics.free();
-        self.fn_traits.free();
-        self.owner_trait_impls.free();
-        self.trait_lts.free();
-        self.alias_lts.free();
-        self.drop_args.free();
-        self.drop_strict.free();
+        drop(self.adts);
+        drop(self.deref_impls);
+        drop(self.copy_args_none);
+        drop(self.field_counts);
+        drop(self.variant_field_counts);
+        drop(self.assoc_items);
+        drop(self.implied_params);
+        drop(self.implied_regions);
+        drop(self.variances);
+        drop(self.c_variadics);
+        drop(self.fn_traits);
+        drop(self.owner_trait_impls);
+        drop(self.trait_lts);
+        drop(self.alias_lts);
+        drop(self.drop_args);
+        drop(self.drop_strict);
     }
 }
 

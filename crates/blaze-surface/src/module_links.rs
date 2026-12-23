@@ -343,7 +343,7 @@ impl<'n> LinksBuilder<'n> {
 
     fn take_path<I: IntoIterator<Item = &'n str>>(&mut self, kind: PathKind, segments: I) -> To {
         let at = self.segs.len();
-        self.segs.extend_from_iter(segments);
+        self.segs.extend(segments);
         To::Path { kind, at, len: self.segs.len() - at }
     }
 

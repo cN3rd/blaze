@@ -367,8 +367,8 @@ struct HybridRegSet<'a> {
 impl Drop for HybridRegSet<'_> {
     fn drop(&mut self) {
         { 
-            self.vwords.clear_and_free();
-            self.dirty_words.clear_and_free();
+            self.vwords.clear(); self.vwords.shrink_to_fit();
+            self.dirty_words.clear(); self.dirty_words.shrink_to_fit();
         }
     }
 }
@@ -1040,12 +1040,12 @@ const _: () = assert!(core::mem::size_of::<SsaLiveness<'static>>() <= 160);
 impl Drop for SsaLiveness<'_> {
     fn drop(&mut self) {
         { 
-            self.gpr_mask.clear_and_free();
-            self.fp_mask.clear_and_free();
-            self.block_live_out_v.clear_and_free();
-            self.cur_live_v.clear_and_free();
-            self.rem_uses.clear_and_free();
-            self.vreg_live.clear_and_free();
+            self.gpr_mask.clear(); self.gpr_mask.shrink_to_fit();
+            self.fp_mask.clear(); self.fp_mask.shrink_to_fit();
+            self.block_live_out_v.clear(); self.block_live_out_v.shrink_to_fit();
+            self.cur_live_v.clear(); self.cur_live_v.shrink_to_fit();
+            self.rem_uses.clear(); self.rem_uses.shrink_to_fit();
+            self.vreg_live.clear(); self.vreg_live.shrink_to_fit();
         }
     }
 }

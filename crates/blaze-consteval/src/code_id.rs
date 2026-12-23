@@ -43,7 +43,7 @@ impl<'a> Deref for MacroInputs<'a> {
 impl Drop for MacroInputs<'_> {
     fn drop(&mut self) {
         let reads = replace_linear(&mut self.0, Vec::new());
-        reads.drop_with_fn(|read| {
+        reads.into_iter().rev().for_each(|read| {
             let (MacroInput::Include(text) | MacroInput::Source(text) | MacroInput::Env(text)) = read;
             text.0.drop_with(self.1);
         });
@@ -747,7 +747,7 @@ fn write_rows(
             }
             for &(key, value) in rows.iter() {
                 let at = next.get_mut(usize::from(*key.0.get(byte)?))?;
-                *scratch.get_mut_at(*at)? = (key, value);
+                *scratch.get_mut(*at)? = (key, value);
                 *at += 1;
             }
             rows.copy_from_slice(&scratch);

@@ -664,7 +664,7 @@ use blaze_own::Erased;
             assert!(src.contains("_bz_ct_0.store(t_out);"), "{src}");
             assert!(!src.contains("get_left_input_cooperative_tensor"), "{src}");
             assert!(!src.contains("threadgroup "), "{src}");
-            msl.free();
+            drop(msl);
         }
         counting.assert_empty();
         Ok(())
@@ -712,7 +712,7 @@ use blaze_own::Erased;
                 !src.contains("threadgroup "),
                 "direct-chained QK^T -> softmax -> PV must have zero threadgroup-memory spills:\n{src}"
             );
-            msl.free();
+            drop(msl);
         }
         counting.assert_empty();
         Ok(())
@@ -729,7 +729,7 @@ use blaze_own::Erased;
             let expect_invalid = |spec: &MslCoopMatmulSpec<'_>| match emit_msl41_coop_matmul_chain(spec, alloc) {
                 Err(MslCoopError::InvalidSpec { .. }) => {}
                 Ok(msl) => {
-                    msl.free();
+                    drop(msl);
                     panic!("expected InvalidSpec for {}", spec.kernel_name);
                 }
             };
@@ -760,7 +760,7 @@ use blaze_own::Erased;
             ));
             let ok = emit_msl41_coop_matmul_chain(&v40_single, alloc)?;
             assert!(ok.as_str().contains("-std=metal4.0"));
-            ok.free();
+            drop(ok);
 
             // Multi-simdgroup direct chaining must be refused (`get_left_input_cooperative_tensor` requires `execution_simdgroup`).
             let bad_sg = MslCoopMatmulSpec::chained_attention("attn_sg4", qk, pv).with_simdgroups(4);

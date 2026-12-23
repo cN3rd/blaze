@@ -118,8 +118,8 @@ impl<'a> Requirements<'a> {
             Err(i) => lo + i,
         };
         { 
-            self.closures.insert_shift(at, closure);
-            self.needs.insert_shift(at, r);
+            self.closures.insert(at, closure);
+            self.needs.insert(at, r);
         }
     }
 

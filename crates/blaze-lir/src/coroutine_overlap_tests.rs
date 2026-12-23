@@ -46,7 +46,7 @@ fn awaits_body(t: &Tape) -> Result<(Func<TestHeap>, Shape), BuildError> {
     let count = 2 + must_ok_msg(usize::try_from(t.below(3, "futures")), "future count");
     let mut futures = blaze_own::LinearGuard::new(
         blaze_own::cap::Vec::new(),
-        move |v: blaze_own::cap::Vec<(SlotId, u32)>| {  v.free() },
+        move |v: blaze_own::cap::Vec<(SlotId, u32)>| {  drop(v) },
     );
     for _ in 0..count {
         let cells = 1 + must_ok_msg(u32::try_from(t.below(FUTURE_CELLS_MOST, "a future's cells")), "test cell count");
@@ -54,7 +54,7 @@ fn awaits_body(t: &Tape) -> Result<(Func<TestHeap>, Shape), BuildError> {
     }
     let mut live = blaze_own::LinearGuard::new(
         blaze_own::cap::Vec::new(),
-        move |v: blaze_own::cap::Vec<bool>| {  v.free() },
+        move |v: blaze_own::cap::Vec<bool>| {  drop(v) },
     );
     for _ in 0..count {
         {  live.push(false) };

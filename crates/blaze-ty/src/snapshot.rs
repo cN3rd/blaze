@@ -82,7 +82,7 @@ pub struct TySnapshot<'a>(Vec<u8>, Alloc<'a>);
 
 impl Drop for TySnapshot<'_> {
     fn drop(&mut self) {
-        {  self.0.clear_and_free(); }
+        {  self.0.clear(); self.0.shrink_to_fit(); }
     }
 }
 

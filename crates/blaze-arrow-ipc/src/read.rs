@@ -50,7 +50,7 @@ struct Layout<A: Allocator> {
 
 impl<A: Allocator> Drop for Layout<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.leaves, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.leaves, cap::Vec::new()));
     }
 }
 
@@ -719,8 +719,8 @@ pub fn read_file<A: Allocator + Clone>(bytes: &[u8], alloc: A) -> Result<Read<A>
     let mut schema = read_schema(schema, &alloc)?;
     let mut batches = Vec::new_in(alloc.clone());
     let bad = IpcError::NotArrow { why: "invalid block lengths or offset" };
-    let mut blocks_in_order = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with_fn(drop));
-    let mut ranges = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with_fn(drop));
+    let mut blocks_in_order = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
+    let mut ranges = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
     for (slot, want) in [(2, header::DICTIONARY), (3, header::RECORD)] {
         let blocks = footer.structs(slot, 24)?;
         for block in blocks.chunks_exact(24) {
@@ -740,7 +740,7 @@ pub fn read_file<A: Allocator + Clone>(bytes: &[u8], alloc: A) -> Result<Read<A>
     // Validate in physical order without changing footer order for decoding.
     // Stable passes from low to high bytes take at most one pass per offset byte.
     if ranges.windows(2).any(|pair| matches!(pair, [a, b] if a.0 > b.0)) {
-        let mut scratch = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with_fn(drop));
+        let mut scratch = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
         {  scratch.try_extend_from_slice(ranges.as_slice())?; }
         let mut upper = start;
         for byte in 0..core::mem::size_of::<usize>() {

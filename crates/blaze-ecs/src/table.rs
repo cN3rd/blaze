@@ -264,7 +264,7 @@ impl<'a> Table<'a> {
     #[inline]
     fn entry_mut(&mut self, cid: ComponentId) -> Option<&mut TableColumn<'a>> {
         let idx = self.column_index(cid)?;
-        self.columns.get_mut_at(idx)
+        self.columns.get_mut(idx)
     }
 
     /// Contiguous read-only slice for component `cid`.
@@ -616,7 +616,7 @@ impl<'a> Table<'a> {
         for entry in self.columns.as_mut_slice() {
             entry.col.swap_remove_drop(tid, row)?;
         }
-        let _: Entity = self.entities.remove_swap(row);
+        let _: Entity = self.entities.swap_remove(row);
         Ok(self.entities.as_slice().get(row).copied())
     }
 }
@@ -674,7 +674,7 @@ pub(crate) fn move_row_between_tables<'a>(
         sc.col.swap_remove_drop(src_tid, src_row)?;
         si += 1;
     }
-    let _: Entity = src.entities.remove_swap(src_row);
+    let _: Entity = src.entities.swap_remove(src_row);
     let moved_in_src = src.entities.as_slice().get(src_row).copied();
     let dst_row = dst.entities.len();
     dst.entities.try_push(entity).map_err(|r| EcsError::Alloc(r.why))?;

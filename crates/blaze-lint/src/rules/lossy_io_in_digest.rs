@@ -211,9 +211,9 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
         }
         at += 1;
     }
-    blocks.free();
-    undo.free();
-    pending.free();
+    drop(blocks);
+    drop(undo);
+    drop(pending);
     locals.free(alloc);
 }
 

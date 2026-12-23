@@ -198,8 +198,8 @@ impl<A: Allocator> BlockScratch<A> {
 impl<A: Allocator> Drop for BlockScratch<A> {
     fn drop(&mut self) {
         { 
-            self.tags.clear_and_free();
-            self.indices.clear_and_free();
+            self.tags.clear(); self.tags.shrink_to_fit();
+            self.indices.clear(); self.indices.shrink_to_fit();
         }
     }
 }

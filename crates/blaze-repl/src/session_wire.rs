@@ -209,7 +209,7 @@ impl SessionRequest {
     #[blaze::consumes]
     pub fn free(self) {
         if let Self::Eval { code, .. } = self {
-            code.free();
+            drop(code);
         }
     }
 }
@@ -259,7 +259,7 @@ impl SessionReply {
         match self {
             Self::Eval(resp) => resp.drop_with(alloc),
             Self::Pong { .. } | Self::Closed => {}
-            Self::Error(msg) => msg.free(),
+            Self::Error(msg) => drop(msg),
         }
     }
 }

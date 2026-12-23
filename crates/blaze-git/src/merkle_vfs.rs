@@ -1282,7 +1282,7 @@ fn remove_rec<'a>(
         if entry.is_dir() && entry.subtree_files > 0 && !recursive {
             return Err(VfsError::NotEmpty);
         }
-        entries.remove_swap(idx);
+        entries.swap_remove(idx);
     } else {
         if !entry.is_dir() {
             return Err(VfsError::NotDir);
@@ -1301,7 +1301,7 @@ fn remove_rec<'a>(
                 entry.subtree_bytes = sb;
             }
             None => {
-                entries.remove_swap(idx);
+                entries.swap_remove(idx);
             }
         }
     }
@@ -1348,7 +1348,7 @@ fn prune_empty_rec<'a>(
             match prune_empty_rec(store, e.child_b3, depth + 1, len, remaining, alloc)? {
                 None => {
                     changed = true;
-                    entries.remove_swap(index);
+                    entries.swap_remove(index);
                     continue;
                 }
                 Some(pruned) => {
@@ -1572,7 +1572,7 @@ fn merge_trees_rec<'a>(
     let mut entries = Scratch::new(alloc);
     for (side, slice) in [&b_entries, &o_entries, &t_entries].into_iter().enumerate() {
         *remaining = remaining.checked_sub(slice.len()).ok_or(VfsError::NoSpc)?;
-        entries.extend_from_iter(slice.iter().map(|e| (side, e)));
+        entries.extend(slice.iter().map(|e| (side, e)));
     }
     entries.sort_unstable_by(|a, b| a.1.name.as_slice().cmp(b.1.name.as_slice()));
 

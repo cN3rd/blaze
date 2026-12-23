@@ -349,15 +349,15 @@ pub struct Laid<'a, 'r> {
 impl Laid<'_, '_> {
     #[blaze::consumes]
     pub fn free(self) {
-        self.text.free();
-        self.konst.free();
-        self.data.free();
-        self.imports.free();
-        self.fixups.free();
-        self.placed.free();
-        self.placed_data.free();
-        self.placed_sections.free();
-        self.placed_member.free();
+        drop(self.text);
+        drop(self.konst);
+        drop(self.data);
+        drop(self.imports);
+        drop(self.fixups);
+        drop(self.placed);
+        drop(self.placed_data);
+        drop(self.placed_sections);
+        drop(self.placed_member);
     }
 
     /// Byte length of `__text` (whether materialized in `self.text` or deferred to direct-write).
@@ -630,7 +630,7 @@ pub fn count_shared_stencils(members: &[Member<'_>], alloc: Alloc<'_>) -> usize 
         }
         digests.sort_unstable();
         let duplicates = digests.windows(2).filter(|pair| pair.first() == pair.last()).count();
-        digests.free();
+        drop(digests);
         duplicates
     }
 }
@@ -914,12 +914,12 @@ pub(crate) struct ConstAndData<'r> {
 impl ConstAndData<'_> {
     #[blaze::consumes]
     fn free(self) {
-        self.konst.free();
-        self.tls_targets.free();
-        self.relro_at.free();
-        self.data_home.free();
-        self.placed_sections.free();
-        self.data.free();
+        drop(self.konst);
+        drop(self.tls_targets);
+        drop(self.relro_at);
+        drop(self.data_home);
+        drop(self.placed_sections);
+        drop(self.data);
     }
 
     /// Returns the 0-based index of thread-local `symbol`, or `None` if no `Space::Tls` datum
@@ -965,11 +965,11 @@ struct DatumSections<'r> {
 impl DatumSections<'_> {
     #[blaze::consumes]
     fn free(self) {
-        self.is_init.free();
-        self.is_custom.free();
-        self.sorted_inits.free();
-        self.custom_entries.free();
-        self.custom_groups.free();
+        drop(self.is_init);
+        drop(self.is_custom);
+        drop(self.sorted_inits);
+        drop(self.custom_entries);
+        drop(self.custom_groups);
     }
 }
 
@@ -1615,9 +1615,9 @@ impl FastIndices {
 
     #[blaze::consumes]
     fn free(self) {
-        self.sym_to_member.free();
-        self.target_to_data.free();
-        self.import_to_idx.free();
+        drop(self.sym_to_member);
+        drop(self.target_to_data);
+        drop(self.import_to_idx);
     }
 }
 
@@ -1931,7 +1931,7 @@ impl<'r> ConstAndData<'r> {
         if let Some((symbol, at)) = tls_desc {
             let target = Target { space: Space::Static, symbol };
             let pos = placed_data.partition_point(|p| p.target < target);
-            placed_data.insert_shift(pos, PlacedData { target, at });
+            placed_data.insert(pos, PlacedData { target, at });
         }
         let placed_member = blaze_own::cap::try_to_vec(order)
             .map_err(|cause| ExportError::Allocation { what: "placed members", cause })?;
@@ -2170,14 +2170,14 @@ fn pack_tier_ext_tsp(
             }
         }
     }
-    LinearGuard::dismiss(slot).free();
+    drop(LinearGuard::dismiss(slot));
     let packed = crate::exttsp::order_functions_with_cap(&sizes, &hotness, &edges, page);
     for &index in packed.iter() {
         order.push(*layout_row(tier, to_idx(index), "tier member")?);
     }
-    LinearGuard::dismiss(edges).free();
-    LinearGuard::dismiss(hotness).free();
-    LinearGuard::dismiss(sizes).free();
+    drop(LinearGuard::dismiss(edges));
+    drop(LinearGuard::dismiss(hotness));
+    drop(LinearGuard::dismiss(sizes));
     Ok(())
 }
 
@@ -2253,10 +2253,10 @@ fn order_members<R: ExportRunner>(
         counts.push(count);
         reach.push(state);
     }
-    LinearGuard::dismiss(scan).free();
+    drop(LinearGuard::dismiss(scan));
     let mut offsets = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0usize, n + 1)), move |v| v.drop_with(alloc));
     let total = parallel_prefix_sum_usize(&counts, &mut offsets, runner, alloc);
-    counts.free();
+    drop(counts);
     let total = total?;
     *layout_row_mut(&mut offsets, n, "callee limit")? = total;
     let mut callees = LinearGuard::new(
@@ -2288,8 +2288,8 @@ fn order_members<R: ExportRunner>(
             filled && output.next().is_none()
         });
         let complete = done.iter().all(|result| *result == Some(true));
-        done.free();
-        splits.free();
+        drop(done);
+        drop(splits);
         filled.map_err(|error| ExportError::Runner { what: "callee ranges", error })?;
         if !complete {
             return Err(ExportError::IncompleteWorker { what: "callee ranges" });
@@ -2349,7 +2349,7 @@ fn order_members<R: ExportRunner>(
             }
         }
     }
-    LinearGuard::dismiss(queue).free();
+    drop(LinearGuard::dismiss(queue));
     let mut hot = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
     let mut warm = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
     let mut cold = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
@@ -2362,13 +2362,13 @@ fn order_members<R: ExportRunner>(
             Reach::Trap | Reach::Unseen => cold.push(raw),
         }
     }
-    LinearGuard::dismiss(reach).free();
+    drop(LinearGuard::dismiss(reach));
     for tier in [hot.as_slice(), warm.as_slice()] {
         pack_tier_ext_tsp(tier, members, &offsets, &callees, &ranks, plan.page, incremental, &mut order, alloc)?;
     }
-    LinearGuard::dismiss(warm).free();
-    LinearGuard::dismiss(hot).free();
-    LinearGuard::dismiss(ranks).free();
+    drop(LinearGuard::dismiss(warm));
+    drop(LinearGuard::dismiss(hot));
+    drop(LinearGuard::dismiss(ranks));
 
     // Stack order preserves the original cold affinity walk. Roots follow
     // hot/warm callers, then unreferenced symbols. Visit each body once.
@@ -2412,9 +2412,9 @@ fn order_members<R: ExportRunner>(
                 push_refs(u, false, &mut cold, &pending)?;
             }
         }
-        LinearGuard::dismiss(pending).free();
+        drop(LinearGuard::dismiss(pending));
     }
-    LinearGuard::dismiss(cold).free();
+    drop(LinearGuard::dismiss(cold));
     Ok(LinearGuard::dismiss(order))
 }
 
@@ -2842,13 +2842,13 @@ impl<'id> TextEmitPlan<'id> {
     /// Frees every backing buffer held by this plan.
     #[blaze::consumes]
     pub(crate) fn free(self) {
-        self.unique_placed.free();
-        self.home.free();
-        self.relro_at.free();
-        self.data_home.free();
-        self.tls_targets.free();
-        self.stub_at.free();
-        self.veneers.free();
+        drop(self.unique_placed);
+        drop(self.home);
+        drop(self.relro_at);
+        drop(self.data_home);
+        drop(self.tls_targets);
+        drop(self.stub_at);
+        drop(self.veneers);
         self.indices.free();
     }
 
@@ -3003,7 +3003,7 @@ impl<'id> TextEmitPlan<'id> {
         let result = results.iter_mut().try_for_each(|result| {
             result.take().ok_or(ExportError::IncompleteWorker { what: "positioned text emission" })?
         });
-        LinearGuard::dismiss(results).free();
+        drop(LinearGuard::dismiss(results));
         result?;
 
         for v in self.veneers.iter() {
@@ -3127,9 +3127,9 @@ impl<'id> TextEmitPlan<'id> {
                 result.take().ok_or(ExportError::IncompleteWorker { what: "contiguous text emission" })?
             })
         });
-        part_results.free();
-        splits.free();
-        part_fn_ranges.free();
+        drop(part_results);
+        drop(splits);
+        drop(part_fn_ranges);
         result?;
 
         // Write synthesized AArch64 `> 128 MiB` range-extension veneers (`adrp x16; add x16; br x16; nop`).
@@ -3541,7 +3541,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
             data_dedup, init_plan.pinned_exports, is_x86_64, runner, crate::plant::NoPlant,
             alloc,
         )?;
-        icf_plan.param_groups.free();
+        drop(icf_plan.param_groups);
         (icf_plan.rep, icf_plan.stats)
     };
     let rep = LinearGuard::new(rep, move |v| v.drop_with(alloc));
@@ -3583,7 +3583,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
     } else {
         parallel_prefix_sum_u64(aligned_sizes.as_slice(), aligned_offsets.as_mut_slice(), runner, alloc)?
     };
-    LinearGuard::dismiss(aligned_sizes).free();
+    drop(LinearGuard::dismiss(aligned_sizes));
     if total_aligned > IMAGE_LIMIT.saturating_sub(first_at) {
         return Err(ExportError::TooLarge { what: "the function slots", len: total_aligned });
     }
@@ -3602,7 +3602,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
             }
         }
     }).map_err(|error| ExportError::Runner { what: "function addresses", error })?;
-    LinearGuard::dismiss(aligned_offsets).free();
+    drop(LinearGuard::dismiss(aligned_offsets));
     let pos_home_slice = pos_home.as_slice();
     let mut placed = LinearGuard::new(
         CapVec::from_iter(core::iter::repeat_n(Placed { symbol: Symbol([0; 32]), at: 0, len: 0, tier: None, folded: false }, n)),
@@ -3643,7 +3643,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
             }
         }
     }
-    LinearGuard::dismiss(pos_home).free();
+    drop(LinearGuard::dismiss(pos_home));
     let mut fns_text_len = usize::try_from(text_cursor)
         .map_err(|cause| ExportError::Integer { cause, what: "the code region", len: text_cursor })?;
 
@@ -4023,7 +4023,7 @@ pub(crate) fn lay_out_with_tls_par<'a, 'r, R: ExportRunner>(
         let mut text = LinearGuard::new(alloc_zeroed(text_plan.total_text_len(), alloc)?, move |v| v.drop_with(alloc));
         text_plan.emit_into_par(members, laid.imports.as_slice(), text.as_mut_slice(), runner)?;
         let mut laid = LinearGuard::dismiss(laid);
-        laid.text.free();
+        drop(laid.text);
         laid.text = LinearGuard::dismiss(text);
         times.reloc_ns = times.reloc_ns.saturating_add(runner.now_ns().saturating_sub(t_emit));
         Ok(laid)
@@ -4437,14 +4437,14 @@ impl SlotRows {
     fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
         let (rows, alloc) = owned;
         let Self { slots, slot_meta, reloc_sums, got_imports, data_homes, tls_symbols, free_holes, stub_homes } = rows;
-        slots.free();
-        slot_meta.free();
-        reloc_sums.free();
-        got_imports.free();
-        data_homes.free();
-        tls_symbols.free();
-        free_holes.free();
-        stub_homes.free();
+        drop(slots);
+        drop(slot_meta);
+        drop(reloc_sums);
+        drop(got_imports);
+        drop(data_homes);
+        drop(tls_symbols);
+        drop(free_holes);
+        drop(stub_homes);
     }
 }
 
@@ -4735,7 +4735,7 @@ fn slot_address_counts(placed: &[Placed]) -> CapVec<(u64, u32)> {
             counts.push((at, 1));
         }
     }
-    addresses.free();
+    drop(addresses);
     counts
 }
 
@@ -5001,7 +5001,7 @@ impl<'a> SlotTable<'a> {
         if let Some((symbol, at)) = text_plan.tls_desc {
             let target = Target { space: Space::Static, symbol };
             if let Err(i) = rows.0.data_homes.binary_search_by_key(&target, |row| row.target) {
-                rows.0.data_homes.insert_shift(i, PlacedData { target, at });
+                rows.0.data_homes.insert(i, PlacedData { target, at });
             }
         }
         for (imp, &at) in laid.imports.iter().zip(text_plan.stub_at.iter()) {
@@ -5775,7 +5775,7 @@ impl<'a> SlotTable<'a> {
         if let Some(i) = holes.iter().position(|hole| hole.cap >= cap) {
             let hole = *holes.get(i)?;
             if hole.cap == cap {
-                let _ = holes.remove_shift(i);
+                let _ = holes.remove(i);
             } else {
                 *holes.get_mut(i)? = FreeHole { at: hole.at.checked_add(cap)?, cap: hole.cap - cap };
             }
@@ -5818,7 +5818,7 @@ impl<'a> SlotTable<'a> {
                 let Some(slot) = i.checked_sub(1).and_then(|j| holes.get_mut(j)) else { return false };
                 *slot = merged;
                 if neighbor.is_some() {
-                    let _ = holes.remove_shift(i);
+                    let _ = holes.remove(i);
                 }
             }
             (None, Some(_)) => {
@@ -5826,7 +5826,7 @@ impl<'a> SlotTable<'a> {
                 *slot = merged;
             }
             (None, None) => {
-                holes.insert_shift(i, merged);
+                holes.insert(i, merged);
             }
         }
         true
@@ -6022,8 +6022,8 @@ type PatchBuffersGuard<'a> = LinearGuard<(PatchBuffers, Alloc<'a>), fn((PatchBuf
 impl PatchBuffers {
     fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
         let (Self { spans, bytes }, alloc) = owned;
-        spans.free();
-        bytes.free();
+        drop(spans);
+        drop(bytes);
     }
 }
 
@@ -6171,8 +6171,8 @@ impl<'a> DeltaPlan<'a> {
     #[blaze::consumes]
     pub fn free(self) {
         let Self { patches, patch_bytes, .. } = self;
-        patches.free();
-        patch_bytes.free();
+        drop(patches);
+        drop(patch_bytes);
     }
 
     /// Number of changed function slots to overwrite.
@@ -6996,7 +6996,7 @@ use blaze_code::record::{Space, Symbol, Target, Word};
             }
         }
         let count = pages.len();
-        pages.free();
+        drop(pages);
         count
     }
 

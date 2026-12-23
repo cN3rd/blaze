@@ -1112,7 +1112,7 @@ impl OwnedFileItems {
             return Err(FormatError::Header("a FileItems buffer length that is not aligned"));
         }
         let mut blocks = Vec::new();
-        blocks.extend_from_iter(chunks.map(|chunk| {
+        blocks.extend(chunks.map(|chunk| {
             let mut block = [0; 16];
             block.copy_from_slice(chunk);
             u128::from_ne_bytes(block)

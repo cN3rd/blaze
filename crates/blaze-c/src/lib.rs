@@ -167,7 +167,7 @@ impl RecordBytes<'_> {
 
 impl Drop for RecordBytes<'_> {
     fn drop(&mut self) {
-        self.bytes.clear_and_free()
+        self.bytes.clear(); self.bytes.shrink_to_fit()
     }
 }
 

@@ -1926,7 +1926,7 @@ impl Buckets {
         }
         // `#![feature(rustc_attrs)]` is an inner attribute of the crate root, the first file
         // read; a mention anywhere in that text keeps the crate on the wide side.
-        b.crate_state.extend_from_iter(names.crates().iter().map(|c| CrateState {
+        b.crate_state.extend(names.crates().iter().map(|c| CrateState {
             incoherent: blaze_scope::items_record::root_may_write_incoherent(c),
             linked: None,
         }));

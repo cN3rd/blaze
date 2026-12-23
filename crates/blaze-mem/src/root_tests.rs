@@ -260,7 +260,7 @@ fn the_same_calls_give_the_same_offsets() {
             state ^= state << 17;
             if state % 3 == 0 && !live.is_empty() {
                 let idx = crate::tests::low_word(state) / 3 % live.len();
-                let (at, layout) = live.remove_swap(idx);
+                let (at, layout) = live.swap_remove(idx);
                 // SAFETY: live, made with `layout`.
                 unsafe { alloc.deallocate(at, layout) };
                 continue;
@@ -699,7 +699,7 @@ fn dst_mixed_small_large_alloc_grow_shrink_free_coalesce_purge_reset() {
             } else {
                 // Deallocate
                 let idx = crate::tests::low_word(next_rng(&mut rng)) % live.len();
-                let entry = live.remove_swap(idx);
+                let entry = live.swap_remove(idx);
                 verify_stamp(entry.ptr, entry.layout.size(), entry.seed);
                 // SAFETY: `entry.ptr` is live with `entry.layout`.
                 unsafe { r.alloc().deallocate(entry.ptr, entry.layout) };
@@ -822,7 +822,7 @@ fn dst_multithread_mixed_small_medium_large_churn_and_purge() {
                         held[idx] = (new_ptr, new_layout, new_seed);
                     } else {
                         let idx = crate::tests::low_word(next()) % held.len();
-                        let (ptr, layout, seed) = held.remove_swap(idx);
+                        let (ptr, layout, seed) = held.swap_remove(idx);
                         assert!(holds(ptr, (layout.size() - 1).min(64), seed));
                         // SAFETY: allocation and every resize stamp the live final byte before insertion.
                         let last = unsafe { ptr.as_ptr().add(layout.size() - 1).read() };

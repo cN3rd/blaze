@@ -70,7 +70,7 @@ pub(super) fn today_rows<'b>(bytes: &'b [u8], alloc: Alloc<'_>) -> TodayRows<'b>
 /// The groups of the list in `bytes`, under its own certificate.
 fn today_groups<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Covariant<'a, CapVec<TodayGroup<'b>>> {
     let mut out = Covariant::new(CapVec::new(), alloc);
-    out.extend_from_iter(today_rows(bytes, alloc).groups());
+    out.extend(today_rows(bytes, alloc).groups());
     out
 }
 
@@ -210,7 +210,7 @@ fn a_symbol_is_resolved_once_and_declared_before_published() {
     counting.asks.sort_unstable();
     assert_eq!(counting.asks.as_slice(), [(1, 1), (2, 1), (9, 1)], "a symbol was resolved more than once, or 3 (never needed) was resolved");
     let mut first = Covariant::new(CapVec::new(), alloc);
-    first.extend_from_iter(first_lines(&needs).iter().filter_map(Line::code).map(|row| (row.symbol.0[0], row.key.0.0[0], row.record.0[0])));
+    first.extend(first_lines(&needs).iter().filter_map(Line::code).map(|row| (row.symbol.0[0], row.key.0.0[0], row.record.0[0])));
     assert_eq!(first.as_slice(), [(1, 1, 10), (2, 2, 20)], "the first-answer order");
 
     let rows = [
@@ -843,7 +843,7 @@ fn a_list_under_todays_certificate_starts_cold() {
     let entry = ahead_of(Some(placed), &mut lazy, &mut needs, &mut kept, &mut out).expect("placed");
     assert_eq!(entry, line, "the list's head is not the one written");
     let mut kept_lines = Covariant::new(CapVec::new(), alloc);
-    kept_lines.extend_from_iter(kept.iter().flat_map(|group| group.view().lines()));
+    kept_lines.extend(kept.iter().flat_map(|group| group.view().lines()));
     assert_eq!(kept_lines.as_slice(), &rows[..1], "a row whose record's file is gone was placed");
     // The routine named from the list's head, first: its slot declared, then `Personality`,
     // before the placed row's `Publish`.
@@ -940,7 +940,7 @@ fn a_records_statics_are_told_once_before_its_publish() {
     };
     assert_eq!(declares, [symbol_of(LEAF)], "a static was declared as a slot");
     let mut told = Covariant::new(CapVec::new(), alloc);
-    told.extend_from_iter(data.iter().map(|d| d.symbol));
+    told.extend(data.iter().map(|d| d.symbol));
     assert_eq!(told.as_slice(), [static_of(S), static_of(T)], "the record's statics, its own first, the cycle once");
     assert_eq!(calls.get(), 3, "shout, S and T each made once");
     assert_eq!(lazy.tally(), Tally { reached: 3, found: 0, made: 3, unkeyed: 0, ..Tally::default() });
@@ -964,14 +964,14 @@ fn a_records_statics_are_told_once_before_its_publish() {
     needs.serve(&mut again, &need(Needed::Symbol(symbol_of(SHOUT))), &mut out).expect("served");
     let said = frames(&out);
     let mut kinds = Covariant::new(CapVec::new(), alloc);
-    kinds.extend_from_iter(said.iter().map(|frame| frame.split(' ').next().unwrap_or("")));
+    kinds.extend(said.iter().map(|frame| frame.split(' ').next().unwrap_or("")));
     assert_eq!(kinds.as_slice(), ["Declare", "Data", "Publish"], "{said:?}");
     let datum = |s: u128| data.iter().find(|d| d.symbol == static_of(s)).map(|d| (d.symbol.0[0], d.record.0[0])).expect("told");
     assert_eq!(said[1], format!("Data {:?}", [datum(S), datum(T)]), "the found data are the made data");
     let mut codes = Covariant::new(CapVec::new(), alloc);
-    codes.extend_from_iter(first_lines(&needs).iter().filter_map(Line::code).map(|row| row.symbol));
+    codes.extend(first_lines(&needs).iter().filter_map(Line::code).map(|row| row.symbol));
     let mut kept = Covariant::new(CapVec::new(), alloc);
-    kept.extend_from_iter(first_lines(&needs).iter().filter_map(|line| match line {
+    kept.extend(first_lines(&needs).iter().filter_map(|line| match line {
         Line::Datum(datum) => Some(datum.symbol),
         Line::Code(_) | Line::Named(_) | Line::Values(_) => None,
     }));
@@ -1027,7 +1027,7 @@ fn a_record_naming_a_static_told_before_is_a_group_after_its_datum() {
     needs.serve(&mut namers, &inbox, &mut out).expect("served");
     let said = frames(&out);
     let mut kinds = Covariant::new(CapVec::new(), alloc);
-    kinds.extend_from_iter(said.iter().map(|frame| frame.split(' ').next().unwrap_or("")));
+    kinds.extend(said.iter().map(|frame| frame.split(' ').next().unwrap_or("")));
     assert_eq!(kinds.as_slice(), ["Declare", "Data", "Publish", "Declare", "Publish", "Declare", "Publish"], "{said:?}");
     let (one, two, three) = (Symbol([1; 32]), Symbol([2; 32]), Symbol([3; 32]));
     let row = |symbol: Symbol| {
@@ -1181,7 +1181,7 @@ fn every_publish_stands_on_its_statics_on_the_wire() {
     assert!(said.iter().any(|frame| frame.starts_with("Personality")) && said.iter().any(|frame| frame.starts_with("Failed")), "{said:?}");
     assert_eq!(statics_before_publish(&out, &folder), Ok(5), "run 1: {said:?}");
     let mut rows = Covariant::new(CapVec::new(), alloc);
-    rows.extend_from_iter(first.iter().filter_map(Line::code).map(|row| row.symbol));
+    rows.extend(first.iter().filter_map(Line::code).map(|row| row.symbol));
     assert_eq!(rows.as_slice(), [symbol_of(HUB), symbol_of(ECHO), symbol_of(SHOUT), symbol_of(LEAF)], "the start list lost a first answer, a namer of a static or not");
 
     let mut again = wire_out(alloc);
@@ -1209,7 +1209,7 @@ fn every_publish_stands_on_its_statics_on_the_wire() {
     }
     let said = frames(&thready);
     let mut kinds = Covariant::new(CapVec::new(), alloc);
-    kinds.extend_from_iter(said.iter().map(|frame| frame.split(' ').next().unwrap_or("")));
+    kinds.extend(said.iter().map(|frame| frame.split(' ').next().unwrap_or("")));
     assert_eq!(kinds.as_slice(), ["Declare", "Data", "ThreadLocals", "Publish"], "run 3: {said:?}");
     assert_eq!(statics_before_publish(&thready, &folder), Ok(1), "run 3: {said:?}");
     // The control: the same messages with the `ThreadLocals` cut out.
@@ -1252,7 +1252,7 @@ fn a_record_naming_a_vtable_stands_on_its_datum() {
         inbox.extend_from_slice(&need(Needed::Symbol(symbol_of(DYN))));
         needs.serve(&mut lazy, &inbox, &mut out).expect("a record naming a vtable served");
         let mut rows = Covariant::new(CapVec::new(), alloc);
-        rows.extend_from_iter(first_lines(&needs).iter().map(|line| match line {
+        rows.extend(first_lines(&needs).iter().map(|line| match line {
             Line::Datum(datum) => ('d', datum.symbol),
             Line::Named(symbol) => ('n', *symbol),
             Line::Code(row) => ('c', row.symbol),
@@ -1262,7 +1262,7 @@ fn a_record_naming_a_vtable_stands_on_its_datum() {
     };
     let said = frames(&out);
     let mut kinds = Covariant::new(CapVec::new(), alloc);
-    kinds.extend_from_iter(said.iter().map(|frame| frame.split(' ').next().unwrap_or("")));
+    kinds.extend(said.iter().map(|frame| frame.split(' ').next().unwrap_or("")));
     assert_eq!(kinds.as_slice(), ["Declare", "Data", "Publish", "Publish"], "{said:?}");
     assert_eq!(first.as_slice(), [('d', vtable_of(W)), ('n', vtable_of(W)), ('c', symbol_of(DYN))], "a record naming a vtable is not a group with the vtable's datum before its row");
     let mut sent = Covariant::new(CapVec::new(), alloc);
@@ -1270,7 +1270,7 @@ fn a_record_naming_a_vtable_stands_on_its_datum() {
     while let Some((item, len)) = split(&out[at..]).expect("the frames") {
         match Down::decode(item).expect("a message").1 {
             Down::Declare { pairs } => assert!(pairs.iter().any(|it| it.symbol == symbol_of(LEAF)), "the method word's instance was not declared: {said:?}"),
-            Down::Data { data } => { sent.extend_from_iter(data.iter().map(|it| (it.symbol, it.record))) },
+            Down::Data { data } => { sent.extend(data.iter().map(|it| (it.symbol, it.record))) },
             Down::Publish { .. }
             | Down::Positioned { .. }
             | Down::Failed { .. }
@@ -1547,7 +1547,7 @@ fn a_recorded_run_emits_each_first_call_and_how_it_was_answered() {
     let r_a = resolving(A);
     let first_seen = first.seen.borrow();
     let mut first_strs = Covariant::new(CapVec::new(), alloc);
-    first_strs.extend_from_iter(first_seen.iter().map(|s| s.as_str()));
+    first_strs.extend(first_seen.iter().map(|s| s.as_str()));
     assert_eq!(first_strs.as_slice(), [r_main.as_str(), "Answered(Made)", r_a.as_str(), "Answered(Made)", "Answers"]);
     assert_eq!(named.get(), 2, "each fn stepped is named once");
 
@@ -1557,7 +1557,7 @@ fn a_recorded_run_emits_each_first_call_and_how_it_was_answered() {
     drop(again);
     let second_seen = second.seen.borrow();
     let mut second_strs = Covariant::new(CapVec::new(), alloc);
-    second_strs.extend_from_iter(second_seen.iter().map(|s| s.as_str()));
+    second_strs.extend(second_seen.iter().map(|s| s.as_str()));
     assert_eq!(second_strs.as_slice(), ["Resolving { path: None }", "Answered(Found)"]);
     assert_eq!(named.get(), 2, "a sink that wants no paths had one named");
     println!("run events: first run {:?}; second run {:?}", first_strs.as_slice(), second_strs.as_slice());
@@ -1583,7 +1583,7 @@ fn the_native_library_is_the_first_frame() {
     let (_, first) = Down::decode(split(&out).expect("a frame").expect("one frame").0).expect("a run wire message");
     let Down::Native { words: told, .. } = first else { panic!("the first frame is no Native") };
     let mut pairs = Covariant::new(CapVec::new(), alloc);
-    pairs.extend_from_iter(told.iter().map(|it| (it.symbol, it.slot.0)));
+    pairs.extend(told.iter().map(|it| (it.symbol, it.slot.0)));
     assert_eq!(pairs.as_slice(), [(words[0], 0), (words[1], 1)], "the words were not numbered in word order");
 
     let mut late = Needs::new(alloc);
@@ -1902,8 +1902,8 @@ fn multi_demand_lazy_supports_concurrent_in_flight_pgo_ranking_and_held_speculat
         panic!("expected AlreadyInFlight(B)");
     };
     assert_eq!(waiting_on, b_sym.0);
-    let b_job = callees.remove_shift(0).0;
-    let a_job = callees.remove_shift(0).0;
+    let b_job = callees.remove(0).0;
+    let a_job = callees.remove(0).0;
     let mut b_entry = EntryBuffer::new(CapVec::new(), alloc);
     b_job.order.make(&mut worker_maker, &crate::code_pool::PoolGrant::for_tests(b_job.proof), b_job.name.as_slice(), &mut b_entry).expect("make B");
     let mut b_callees = Covariant::new(CapVec::new(), alloc);
@@ -2007,8 +2007,8 @@ fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_dr
         .iter()
         .position(|(j, _)| j.symbol == first_wait)
         .expect("first_wait in callees");
-    let first_job = callees.remove_shift(first_pos).0;
-    let second_job = callees.remove_shift(0).0;
+    let first_job = callees.remove(first_pos).0;
+    let second_job = callees.remove(0).0;
     let second_sym = second_job.symbol;
     let mut first_entry = EntryBuffer::new(CapVec::new(), alloc);
     first_job
@@ -2596,7 +2596,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             let mut cached_ready = Covariant::new(CapVec::new(), alloc);
             assert!(must_ok(lazy.finish_pooled_symbol(d0_job.symbol, d0_entry.as_slice(), None, None, None, 136, shared, &mut d0_callees, &mut cached_ready), "finish D0"));
             assert_eq!(d0_callees.len(), 1, "Demand D0 (depth 0) must prefetch depth-1 D1");
-            let d1_job = d0_callees.remove_shift(0).0;
+            let d1_job = d0_callees.remove(0).0;
             assert_eq!(d1_job.symbol, symbol_of(D1).0);
 
             // Finishing depth-1 speculative D1 prefetches small depth-2 D2, while skipping >4 KiB D2_BIG.
@@ -2605,7 +2605,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             let mut d1_callees = Covariant::new(CapVec::new(), alloc);
             assert!(must_ok(lazy.finish_pooled_symbol(d1_job.symbol, d1_entry.as_slice(), None, None, None, 136, shared, &mut d1_callees, &mut cached_ready), "finish D1"));
             assert_eq!(d1_callees.len(), 1, "depth-1 cold speculative D1 must prefetch small depth-2 D2 only");
-            let d2_job = d1_callees.remove_shift(0).0;
+            let d2_job = d1_callees.remove(0).0;
             assert_eq!(d2_job.symbol, symbol_of(D2).0);
             assert!(!lazy.has_in_flight(symbol_of(D2_BIG).0), "depth-2 > 4 KiB callee must be skipped");
 
@@ -2616,7 +2616,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             let mut d2_callees = Covariant::new(CapVec::new(), alloc);
             assert!(must_ok(lazy.finish_pooled_symbol(d2_job.symbol, d2_entry.as_slice(), None, None, None, 136, shared, &mut d2_callees, &mut cached_ready), "finish D2"));
             assert_eq!(d2_callees.len(), 1, "depth-2 cold speculative D2 must prefetch depth-3 D3 under COLD_SPEC_MAX_DEPTH = 4");
-            let d3_job = d2_callees.remove_shift(0).0;
+            let d3_job = d2_callees.remove(0).0;
             assert_eq!(d3_job.symbol, symbol_of(D3).0);
 
             let mut d3_entry = EntryBuffer::new(CapVec::new(), alloc);
@@ -2624,7 +2624,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             let mut d3_callees = Covariant::new(CapVec::new(), alloc);
             assert!(must_ok(lazy.finish_pooled_symbol(d3_job.symbol, d3_entry.as_slice(), None, None, None, 136, shared, &mut d3_callees, &mut cached_ready), "finish D3"));
             assert_eq!(d3_callees.len(), 1, "depth-3 cold speculative D3 must prefetch depth-4 D4 under COLD_SPEC_MAX_DEPTH = 4");
-            let d4_job = d3_callees.remove_shift(0).0;
+            let d4_job = d3_callees.remove(0).0;
             assert_eq!(d4_job.symbol, symbol_of(D4).0);
 
             let mut d4_entry = EntryBuffer::new(CapVec::new(), alloc);
@@ -2695,7 +2695,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             "finish MAIN",
         ));
         let a_pos = callees.iter().position(|(j, _)| j.symbol == symbol_of(A).0).expect("A prefetched");
-        let a_job = callees.remove_shift(a_pos).0;
+        let a_job = callees.remove(a_pos).0;
 
         let mut a_entry = EntryBuffer::new(CapVec::new(), alloc);
         a_job.order.make(&mut worker_maker, &crate::code_pool::PoolGrant::for_tests(a_job.proof), a_job.name.as_slice(), &mut a_entry).expect("make A");
@@ -3770,7 +3770,7 @@ fn speculative_prefetch_does_not_snowball_start_list_or_bpg1_across_five_runs() 
 
             // Complete B BEFORE A, including static S, and publish B unsolicited!
             let b_idx = callees.iter().position(|(j, _)| j.symbol == symbol_of(S_B).0).expect("B prefetched");
-            let b_job = callees.remove_shift(b_idx).0;
+            let b_job = callees.remove(b_idx).0;
             let mut b_callees = Covariant::new(CapVec::new(), alloc);
             finish_job(b_job, &mut lazy, &mut b_callees);
             // Make static S (discovered by demanding B's readiness) so B can publish unsolicited
@@ -3788,7 +3788,7 @@ fn speculative_prefetch_does_not_snowball_start_list_or_bpg1_across_five_runs() 
 
             // Now complete speculative A and publish it unsolicited too, then child executes A!
             if let Some(a_idx) = callees.iter().position(|(j, _)| j.symbol == symbol_of(S_A).0) {
-                let a_job = callees.remove_shift(a_idx).0;
+                let a_job = callees.remove(a_idx).0;
                 let mut a_callees = Covariant::new(CapVec::new(), alloc);
                 finish_job(a_job, &mut lazy, &mut a_callees);
             }

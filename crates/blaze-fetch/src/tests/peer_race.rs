@@ -176,7 +176,7 @@ fn run_race<'p, 'l>(
         let mut i = 0;
         while i < events.len() {
             if events[i].at_ns <= now {
-                let ev = events.remove_shift(i);
+                let ev = events.remove(i);
                 match ev.kind {
                     SimEventKind::UdpHas { peer, has } => machine.peer_replied(peer, has, now),
                     SimEventKind::HttpReply { ask, status, body, failed } => {

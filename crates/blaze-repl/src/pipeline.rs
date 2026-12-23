@@ -101,7 +101,7 @@ impl ActionExecution {
 
     #[blaze::consumes]
     pub fn free(self) {
-        self.summary.free();
+        drop(self.summary);
     }
 }
 
@@ -255,7 +255,7 @@ impl RecordField {
 
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.key.free();
+        drop(self.key);
         self.value.free(alloc);
     }
 }
@@ -286,7 +286,7 @@ impl CapturedBinding {
 
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.name.free();
+        drop(self.name);
         self.value.free(alloc);
     }
 }
@@ -329,7 +329,7 @@ impl CompiledClosureRef {
     }
 
     pub fn clone_in(&self) -> Self {
-        let env_bytes = self.env_bytes.clone_in();
+        let env_bytes = self.env_bytes.clone();
         let mut using_caps = CompactVec::with_capacity(self.using_caps.len().min(MAX_PREALLOC));
         for c in self.using_caps.iter() {
             using_caps.push(CompactString::from(c.as_str()));
@@ -339,7 +339,7 @@ impl CompiledClosureRef {
 
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.env_bytes.free();
+        drop(self.env_bytes);
         self.using_caps.drop_with_alloc_elems(alloc);
     }
 }
@@ -393,7 +393,7 @@ impl PersistedClosure {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         self.params.drop_with_alloc_elems(alloc);
-        self.body_src.free();
+        drop(self.body_src);
         self.captures.drop_with_alloc_elems(alloc);
         self.using_caps.drop_with_alloc_elems(alloc);
         self.compiled.drop_with(alloc);
@@ -535,30 +535,30 @@ impl PipelineValue {
         while let Some(value) = current {
             match value {
                 Self::Null | Self::Bool(_) | Self::Int(_) | Self::Float(_) => {}
-                Self::Text(s) => s.free(),
+                Self::Text(s) => drop(s),
                 Self::List(mut items) => {
                     if let Some(child) = items.pop() {
                         parents.push(Self::List(items));
                         current = Some(child);
                         continue;
                     }
-                    items.free();
+                    drop(items);
                 }
                 Self::Record { type_tag, mut fields } => {
                     if let Some(field) = fields.pop() {
-                        field.key.free();
+                        drop(field.key);
                         parents.push(Self::Record { type_tag, fields });
                         current = Some(field.value);
                         continue;
                     }
                     type_tag.drop_with(alloc);
-                    fields.free();
+                    drop(fields);
                 }
                 Self::CrateSet(cs) => cs.free(),
                 Self::Table(tb) => tb.free(alloc),
                 Self::Closure(mut cl) => {
                     if let Some(cap) = cl.captures.pop() {
-                        cap.name.free();
+                        drop(cap.name);
                         parents.push(Self::Closure(cl));
                         current = Some(cap.value);
                         continue;
@@ -566,13 +566,13 @@ impl PipelineValue {
                     cl.free(alloc);
                 }
                 Self::EphemeralHandle { kind, label } => {
-                    kind.free();
-                    label.free();
+                    drop(kind);
+                    drop(label);
                 }
             }
             current = parents.pop();
         }
-        parents.free();
+        drop(parents);
     }
 }
 
@@ -594,7 +594,7 @@ pub struct PipelineBinding {
 impl PipelineBinding {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.name.free();
+        drop(self.name);
         self.value.free(alloc);
     }
 }
@@ -834,7 +834,7 @@ impl PipelineError {
 
     #[blaze::consumes]
     pub fn free(self) {
-        self.message.free();
+        drop(self.message);
     }
 }
 
@@ -870,7 +870,7 @@ pub struct PipelineOutcome {
 impl PipelineOutcome {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.rendered.free();
+        drop(self.rendered);
         self.bound_name.drop_with(alloc);
     }
 }
@@ -944,8 +944,8 @@ fn pipeline_tokens<'s>(
     let mut tokens = TokenIter::new(src);
     for tok in tokens.by_ref() {
         if toks.len() == MAX_TOKENS {
-            open.free();
-            toks.free();
+            drop(open);
+            drop(toks);
             return Err(PipelineError::new_in("pipeline token limit exceeded"));
         }
         match tok.kind {
@@ -955,8 +955,8 @@ fn pipeline_tokens<'s>(
                     (open.pop(), tok.text),
                     (Some("("), ")") | (Some("["), "]") | (Some("{"), "}")
                 ) {
-                    open.free();
-                    toks.free();
+                    drop(open);
+                    drop(toks);
                     return Err(PipelineError::new_in("mismatched pipeline delimiter"));
                 }
             }
@@ -965,13 +965,13 @@ fn pipeline_tokens<'s>(
         toks.push(tok);
     }
     let complete = open.is_empty();
-    open.free();
+    drop(open);
     if tokens.unterminated() {
-        toks.free();
+        drop(toks);
         return Err(PipelineError::new_in("unterminated pipeline literal or comment"));
     }
     if !complete {
-        toks.free();
+        drop(toks);
         return Err(PipelineError::new_in("unclosed pipeline delimiter"));
     }
     Ok(toks)
@@ -1049,7 +1049,7 @@ pub fn eval_pipeline<H: PipelineHost>(
     let trimmed = raw.trim().trim_end_matches(';').trim();
     let toks = pipeline_tokens(trimmed)?;
     if toks.is_empty() {
-        toks.free();
+        drop(toks);
         return Ok(PipelineOutcome {
             ok: true,
             rendered: CompactString::new(),
@@ -1067,11 +1067,11 @@ pub fn eval_pipeline<H: PipelineHost>(
             let _ = parser.bump();
         }
         let Some(id) = parser.bump().filter(|t| t.kind == TokKind::Ident) else {
-            toks.free();
+            drop(toks);
             return Err(PipelineError::new_in("expected identifier after `let`"));
         };
         if !parser.eat_punct("=") {
-            toks.free();
+            drop(toks);
             return Err(PipelineError::new_in("expected `=` in `let` binding"));
         }
         Some(id.text)
@@ -1081,7 +1081,7 @@ pub fn eval_pipeline<H: PipelineHost>(
 
     if let Some(name) = bind_name {
         if env.len() >= MAX_PIPELINE_BINDINGS && env.get(name).is_none() {
-            toks.free();
+            drop(toks);
             return Err(PipelineError::new_in("pipeline binding count limit exceeded"));
         }
     }
@@ -1106,7 +1106,7 @@ pub fn eval_pipeline<H: PipelineHost>(
 
     let trailing = parser.peek();
     let bind_owned = bind_name.filter(|_| all_actions_ok).map(|s| CompactString::from(s));
-    toks.free();
+    drop(toks);
 
     let val = match val_res {
         Ok(v) => v,
@@ -1184,8 +1184,8 @@ const _: () = assert!(core::mem::size_of::<ActionLogRow>() == 72);
 impl ActionLogRow {
     #[blaze::consumes]
     fn free(self) {
-        self.mode.free();
-        self.summary.free();
+        drop(self.mode);
+        drop(self.summary);
     }
 }
 
@@ -1277,7 +1277,7 @@ fn render_record(
         out.push_str(": ");
         let vs = render_tab_member(&f.value, catalog, depth + 1, alloc);
         out.push_str(vs.as_str());
-        vs.free();
+        drop(vs);
     }
     out.push('}');
     out
@@ -1337,7 +1337,7 @@ fn render_at(
                 }
                 let s = render_tab_member(item, catalog, depth + 1, alloc);
                 out.push_str(s.as_str());
-                s.free();
+                drop(s);
             }
             out.push(']');
             out
@@ -1390,7 +1390,7 @@ fn typed_records_are_single_tab_maps_inside_records_and_lists() {
         };
         let root = render_pipeline_value(&spec, &catalog, OutputFormat::Tab, alloc);
         assert_eq!(root.as_str(), "BuildSpec {profile: Release}");
-        root.free();
+        drop(root);
 
         let mut items = CompactVec::new();
         items.push(spec.clone_in(alloc));
@@ -1414,7 +1414,7 @@ fn typed_records_are_single_tab_maps_inside_records_and_lists() {
         for value in [spec, listed] {
             assert_eq!(value.get("profile").and_then(|v| v.as_str()), Some("Release"));
         }
-        text.free();
+        drop(text);
         record.free(alloc);
         catalog.free(alloc);
     }
@@ -1462,7 +1462,7 @@ struct LocalBinding {
 impl LocalBinding {
     #[blaze::consumes]
     fn free(self, alloc: Alloc<'_>) {
-        self.name.free();
+        drop(self.name);
         self.value.free(alloc);
     }
 }
@@ -2419,7 +2419,7 @@ fn eval_text_method<H: PipelineHost>(
     let args = match parse_call_args(p, ctx, alloc) {
         Ok(a) => a,
         Err(e) => {
-            text.free();
+            drop(text);
             return Err(e);
         }
     };
@@ -2453,7 +2453,7 @@ fn eval_text_method<H: PipelineHost>(
             Err(PipelineError { message: msg })
         }
     };
-    text.free();
+    drop(text);
     args.drop_with_alloc_elems(alloc);
     res
 }
@@ -2558,7 +2558,7 @@ fn eval_crate_set_method<H: PipelineHost>(
                         let matched = ctx.catalog.crates_for_changed_files(slices.as_slice(), alloc);
                         let scoped = cs.intersect(&matched, alloc);
                         matched.free();
-                        slices.free();
+                        drop(slices);
                         files.drop_with_alloc_elems(alloc);
                         Ok(PipelineValue::CrateSet(scoped))
                     }
@@ -2926,7 +2926,7 @@ fn eval_runs_method_call<H: PipelineHost>(
                             } else {
                                 Err(PipelineError::new_in("invalid or incomplete runs.ab observations"))
                             };
-                            obs.free();
+                            drop(obs);
                             req.free();
                             result
                         }
@@ -3254,7 +3254,7 @@ fn eval_crate_where<H: PipelineHost>(
         let v = match res {
             Ok(v) => v,
             Err(e) => {
-                kept.free();
+                drop(kept);
                 ctx.pop_locals(outer, alloc);
                 return Err(e);
             }
@@ -3263,7 +3263,7 @@ fn eval_crate_where<H: PipelineHost>(
             Ok(b) => b,
             Err(e) => {
                 v.free(alloc);
-                kept.free();
+                drop(kept);
                 ctx.pop_locals(outer, alloc);
                 return Err(e);
             }
@@ -3318,7 +3318,7 @@ fn eval_table_method<H: PipelineHost>(
                     step.push_str(col.as_str());
                     step.push_str(if desc { " DESC)" } else { " ASC)" });
                     out.push_plan_step(step.as_str());
-                    step.free();
+                    drop(step);
                     Ok(PipelineValue::Table(out))
                 }
             } else {
@@ -3338,7 +3338,7 @@ fn eval_table_method<H: PipelineHost>(
                         push_i64(&mut step, n);
                         step.push(')');
                         out.push_plan_step(step.as_str());
-                        step.free();
+                        drop(step);
                         Ok(PipelineValue::Table(out))
                     }
                     Err(_) => Err(PipelineError::new_in(
@@ -3393,12 +3393,12 @@ fn eval_table_method<H: PipelineHost>(
                     }
                     step.push_str("])");
                     proj.push_plan_step(step.as_str());
-                    step.free();
+                    drop(step);
                     Ok(PipelineValue::Table(proj))
                 } else {
                     Err(PipelineError::new_in("`project`: unknown column name"))
                 };
-                cols.free();
+                drop(cols);
                 out
             } else {
                 Err(PipelineError::new_in("`project` expects a list of column name strings"))
@@ -3422,7 +3422,7 @@ fn eval_table_method<H: PipelineHost>(
                         step.push_str(rcol.as_str());
                         step.push(')');
                         joined.push_plan_step(step.as_str());
-                        step.free();
+                        drop(step);
                         Ok(PipelineValue::Table(joined))
                     }
                     None => Err(PipelineError::new_in(
@@ -3571,7 +3571,7 @@ fn eval_table_where<H: PipelineHost>(
     step.push_str(body);
     step.push(')');
     out.push_plan_step(step.as_str());
-    step.free();
+    drop(step);
     Ok(out)
 }
 
@@ -3590,7 +3590,7 @@ fn eval_snippet_expr<H: PipelineHost>(
     let res = eval_expr(&mut p, ctx, alloc);
     ctx.in_pure_callback = prev_pure;
     let trailing = p.peek();
-    toks.free();
+    drop(toks);
     match res {
         Ok(v) => {
             if let Some(extra) = trailing {
@@ -4452,7 +4452,7 @@ fn encode_pipeline_value<'a>(
             // Hosts can insert closures without parsing them. Skip the whole
             // binding if any nested body would prevent restoring the snapshot.
             match pipeline_tokens(cl.body_src.as_str()) {
-                Ok(toks) => toks.free(),
+                Ok(toks) => drop(toks),
                 Err(err) => {
                     err.free();
                     return None;
@@ -4684,7 +4684,7 @@ fn decode_pipeline_value<'a>(
                 });
                 let body_s = f.cursor("body_src")?.text()?;
                 match pipeline_tokens(body_s) {
-                    Ok(toks) => toks.free(),
+                    Ok(toks) => drop(toks),
                     Err(err) => {
                         let cause = c.invalid("closure.body_src", &err);
                         err.free();
@@ -4928,7 +4928,7 @@ fn parse_f64_literal(s: &str) -> Option<f64> {
             }
         }
         let parsed = clean.as_str().parse::<f64>();
-        clean.free();
+        drop(clean);
         parsed
     } else {
         s.parse::<f64>()
@@ -4959,7 +4959,7 @@ fn unescape_str_literal(
                     out.push(other);
                 }
                 None => {
-                    out.free();
+                    drop(out);
                     return Err(PipelineError::new_in("unterminated string literal"));
                 }
             }
@@ -5024,11 +5024,11 @@ fn decode_hex_bytes(
     let mut out = CompactVec::with_capacity((bytes.len() / 2).min(MAX_PREALLOC));
     for chunk in bytes.chunks_exact(2) {
         let Some(hi) = chunk.first().copied().and_then(hex_nibble) else {
-            out.free();
+            drop(out);
             return None;
         };
         let Some(lo) = chunk.last().copied().and_then(hex_nibble) else {
-            out.free();
+            drop(out);
             return None;
         };
         out.push((hi << 4) | lo);

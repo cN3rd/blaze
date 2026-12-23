@@ -184,7 +184,7 @@ impl Coerced {
                         { pairs.push((*x, *y)) },
                     (PNode::Adt(ka, la), PNode::Adt(kb, lb)) if ka == kb => match (t.list(*la), t.list(*lb)) {
                         (Ok(xs), Ok(ys)) if xs.len() == ys.len() => {
-                            pairs.extend_from_iter(xs.iter().copied().zip(ys.iter().copied()));
+                            pairs.extend(xs.iter().copied().zip(ys.iter().copied()));
                         }
                         (Ok(_), Ok(_)) | (Err(_), _) | (Ok(_), Err(_)) => {
                             self.open_all = true;
@@ -360,8 +360,8 @@ impl Instances {
         });
         open.0.sort_unstable();
         let mut coerced = guard(CapVec::new(), alloc);
-        coerced.0.extend_from_iter(self.coerced.shapes.iter().copied());
-        coerced.0.extend_from_iter(inits.shapes.iter().copied());
+        coerced.0.extend(self.coerced.shapes.iter().copied());
+        coerced.0.extend(inits.shapes.iter().copied());
         coerced.0.sort_unstable();
         dedup_sorted(&mut coerced.0);
         let mut met_sorted = guard(CapVec::new(), alloc);
@@ -375,7 +375,7 @@ impl Instances {
                 shapes.push(Shape::Param);
                 if self.every_met_shape(r, m.trait_) {
                     if met_sorted.0.is_empty() {
-                        met_sorted.0.extend_from_iter(self.shapes.iter().copied());
+                        met_sorted.0.extend(self.shapes.iter().copied());
                         met_sorted.0.sort_unstable();
                     }
                     shapes.extend_from_slice(met_sorted.0.as_slice());
@@ -386,7 +386,7 @@ impl Instances {
                         Some(AtParam::Lowered(v)) => v.as_slice(),
                         Some(AtParam::Gap) | None => &[],
                     };
-                    shapes.extend_from_iter(filed.iter().chain(self.unread_shapes.iter()).chain(lowered.iter()).copied().filter(|s| met.contains(s)));
+                    shapes.extend(filed.iter().chain(self.unread_shapes.iter()).chain(lowered.iter()).copied().filter(|s| met.contains(s)));
                 }
             } else if m.how & AT_OBJECT != 0 {
                 shapes.extend_from_slice(coerced.0.as_slice());
@@ -570,7 +570,7 @@ impl Instances {
                     {
                         let mut ks = guard(CapVec::new(), alloc);
                         if let Some(b) = r.buckets.as_ref() {
-                            ks.0.extend_from_iter(b.shapeless_unread().into_items());
+                            ks.0.extend(b.shapeless_unread().into_items());
                             // Narrowed as the `(trait_, Param)` question just answered was.
                             ks.0.extend_from_slice(&b.negative_of(trait_, Shape::Param, b.home_of(trait_, Shape::Param)));
                         }

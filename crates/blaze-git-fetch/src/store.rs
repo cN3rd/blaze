@@ -802,7 +802,7 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
     ) -> Result<(EntryHead, Oid), (u64, StoreWhy)> {
         let storage = Erased::new(self.alloc);
         let (end, want) = {
-            let table = self.packs.get_mut_at(pack_idx).ok_or((at, StoreWhy::IdxShort))?;
+            let table = self.packs.get_mut(pack_idx).ok_or((at, StoreWhy::IdxShort))?;
             table.locate(at, storage.handle())?
         };
         let len = end.saturating_sub(at);

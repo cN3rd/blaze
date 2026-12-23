@@ -201,7 +201,7 @@ fn parallel_cuts<'a>(
     }
     let mut jobs = vector::<Job<'a>>(shared.local());
     { 
-        jobs.extend_from_iter(starts.iter().enumerate().map(|(i, &start)| Job {
+        jobs.extend(starts.iter().enumerate().map(|(i, &start)| Job {
             start,
             until: starts.get(i + 1).copied().unwrap_or(end),
             scan: None,
@@ -237,7 +237,7 @@ fn collect_ranges<'a>(cuts: &[u32], len: usize, alloc: Alloc<'a>) -> crate::Guar
     let mut parts = vector::<Range>(alloc);
     if u32::try_from(len).is_err() { return parts.freeze(); }
     parts.reserve_exact(cuts.len().saturating_add(1));
-    parts.extend_from_iter(ranges(cuts, len));
+    parts.extend(ranges(cuts, len));
     parts.freeze()
 }
 

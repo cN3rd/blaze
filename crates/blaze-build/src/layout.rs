@@ -1621,12 +1621,12 @@ pub struct Layouts<A: Allocator + Clone> {
 impl<A: Allocator + Clone> Drop for Layouts<A> {
     fn drop(&mut self) {
         { 
-            self.rows.clear_and_free();
-            self.offsets.clear_and_free();
-            self.bit_fields.clear_and_free();
-            self.variant_rows.clear_and_free();
-            self.discrs.clear_and_free();
-            self.dyn_inner.clear_and_free();
+            self.rows.clear(); self.rows.shrink_to_fit();
+            self.offsets.clear(); self.offsets.shrink_to_fit();
+            self.bit_fields.clear(); self.bit_fields.shrink_to_fit();
+            self.variant_rows.clear(); self.variant_rows.shrink_to_fit();
+            self.discrs.clear(); self.discrs.shrink_to_fit();
+            self.dyn_inner.clear(); self.dyn_inner.shrink_to_fit();
         }
     }
 }

@@ -1617,7 +1617,7 @@ fn target_and_macro_side_member_units_get_distinct_views_and_walk_without_clash(
                 assert_eq!(rows.len() - start, ROW);
             }
             let mut by_key = crate::guarded::Scratch::with_capacity(specs.len(), alloc);
-            by_key.extend_from_iter(0..specs.len());
+            by_key.extend(0..specs.len());
             by_key.sort_unstable_by_key(|&i| [specs[i].key_byte; 32]);
             let mut out = crate::guarded::Scratch::with_capacity(HEADER_LEN + rows.len() + specs.len() * 4 + str_heap.len(), alloc);
             out.extend_from_slice(b"BZCL");

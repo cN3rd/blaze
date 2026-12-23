@@ -536,7 +536,7 @@ impl<'a, R: Ring> Pump<'a, R> {
                         self.actions.get_mut().0.push(Action::Report { error: PumpError::TooManyBuilds { name } });
                         return;
                     }
-                    self.builds.get_mut().0.insert_shift(at, Build { name, modified, json });
+                    self.builds.get_mut().0.insert(at, Build { name, modified, json });
                 }
             }
             self.builds_changed = true;
@@ -556,7 +556,7 @@ impl<'a, R: Ring> Pump<'a, R> {
                 self.actions.get_mut().0.push(Action::WatchExit { pid: meta.pid });
             }
             let id = guard(String::from(stem), self.alloc);
-            self.runs.get_mut().0.insert_shift(at, Run { id, meta, ring, alive: true, ended: false, dead_since: None });
+            self.runs.get_mut().0.insert(at, Run { id, meta, ring, alive: true, ended: false, dead_since: None });
             let mut text = guard(String::new(), self.alloc);
             text.get_mut().0.push_str(r#"{"type":"run_started","run":"#);
             if let Some(run) = self.runs.get().0.get(at) {
@@ -586,7 +586,7 @@ impl<'a, R: Ring> Pump<'a, R> {
             if attaching.tries < most {
                 attaching.at = Some(now.saturating_add(wait));
             } else {
-                let attaching = self.attaching.get_mut().0.remove_shift(at);
+                let attaching = self.attaching.get_mut().0.remove(at);
                 let why = guard(String::from(why), self.alloc);
                 let stem = attaching.stem;
                 let error = PumpError::AttachRefused { stem, tries: attaching.tries, why };

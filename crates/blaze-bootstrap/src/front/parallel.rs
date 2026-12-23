@@ -365,11 +365,11 @@ struct Delta<'a> {
 
 impl Drop for Delta<'_> {
     fn drop(&mut self) {
-        self.nodes.clear_and_free();
-        self.entries.clear_and_free();
-        self.lists.clear_and_free();
-        self.schemas.clear_and_free();
-        self.names.clear_and_free();
+        self.nodes.clear(); self.nodes.shrink_to_fit();
+        self.entries.clear(); self.entries.shrink_to_fit();
+        self.lists.clear(); self.lists.shrink_to_fit();
+        self.schemas.clear(); self.schemas.shrink_to_fit();
+        self.names.clear(); self.names.shrink_to_fit();
     }
 }
 

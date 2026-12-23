@@ -703,8 +703,8 @@ impl<'a> PageMetadata<'a> {
 impl Drop for PageMetadata<'_> {
     fn drop(&mut self) {
         { 
-            self.rows.clear_and_free();
-            self.files.clear_and_free();
+            self.rows.clear(); self.rows.shrink_to_fit();
+            self.files.clear(); self.files.shrink_to_fit();
         }
     }
 }
@@ -735,7 +735,7 @@ impl Drop for RecordIndex<'_> {
         while let Some((_, worker, rows)) = self.pages.pop() {
             rows.drop_with(worker.local());
         }
-        {  self.pages.clear_and_free() };
+        {  self.pages.clear(); self.pages.shrink_to_fit() };
     }
 }
 
@@ -906,9 +906,9 @@ impl Drop for PageBuf<'_, '_, '_> {
         let local = self.alloc.local();
         { 
             for section in &mut self.entries {
-                section.clear_and_free();
+                section.clear(); section.shrink_to_fit();
             }
-            self.merged_readers.clear_and_free();
+            self.merged_readers.clear(); self.merged_readers.shrink_to_fit();
         }
     }
 }
@@ -1515,8 +1515,8 @@ struct Partitioned<'a, T> {
 impl<T> Drop for Partitioned<'_, T> {
     fn drop(&mut self) {
         { 
-            self.items.clear_and_free();
-            self.offsets.clear_and_free();
+            self.items.clear(); self.items.shrink_to_fit();
+            self.offsets.clear(); self.offsets.shrink_to_fit();
         }
     }
 }
@@ -1802,10 +1802,10 @@ impl<'k, 'a> Collected<'k, 'a> {
 impl Drop for Collected<'_, '_> {
     fn drop(&mut self) {
         { 
-            self.names.clear_and_free();
-            self.cells.clear_and_free();
-            self.extra_names.clear_and_free();
-            self.extra_cells.clear_and_free();
+            self.names.clear(); self.names.shrink_to_fit();
+            self.cells.clear(); self.cells.shrink_to_fit();
+            self.extra_names.clear(); self.extra_names.shrink_to_fit();
+            self.extra_cells.clear(); self.extra_cells.shrink_to_fit();
         }
     }
 }
@@ -2165,8 +2165,8 @@ fn intern_from_collected<'k, 'a>(
         },
     );
     drop(names);
-    {  cells.names.clear_and_free() };
-    {  extras.extra_names.clear_and_free() };
+    {  cells.names.clear(); cells.names.shrink_to_fit() };
+    {  extras.extra_names.clear(); extras.extra_names.shrink_to_fit() };
     tasks.intern_sorted_names(&names_to_intern)?;
     drop(names_to_intern);
 
@@ -5125,8 +5125,8 @@ use super::{
         let mut shard_locks = job_buffer(root.page_shards.len(), alloc);
         let mut page_locks = job_buffer(root.page_count(), alloc);
         { 
-            shard_locks.extend_from_iter((0..root.page_shards.len()).map(|_| OnceLock::new()));
-            page_locks.extend_from_iter((0..root.page_count()).map(|_| OnceLock::new()));
+            shard_locks.extend((0..root.page_shards.len()).map(|_| OnceLock::new()));
+            page_locks.extend((0..root.page_count()).map(|_| OnceLock::new()));
         }
         let counting = CountingStored {
             root: &root,

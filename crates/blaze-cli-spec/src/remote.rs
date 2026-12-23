@@ -739,7 +739,7 @@ fn detect_blaze<'s>(
     }
     words.push(active_text);
     let target = resolve_blaze_target(words.as_mut_slice());
-    words.free();
+    drop(words);
     let Some(CompleteTarget::Positional { positional: Some(pos), .. }) = target else {
         return None;
     };
@@ -952,7 +952,7 @@ fn parse_github_item<'a>(
         }
         emit(row);
     }
-    language.free();
+    drop(language);
     ok
 }
 
@@ -986,9 +986,9 @@ fn parse_crate<'a>(
         row.insert.push_str(&row.label);
         emit(row);
     }
-    stable.free();
-    max_ver.free();
-    newest.free();
+    drop(stable);
+    drop(max_ver);
+    drop(newest);
     ok
 }
 
@@ -1032,7 +1032,7 @@ fn parse_npm_item<'a>(
         row.insert.push_str(&row.label);
         emit(row);
     }
-    version.free();
+    drop(version);
     ok
 }
 
@@ -1068,7 +1068,7 @@ fn parse_formula<'a>(
         row.insert.push_str(&row.label);
         emit(row);
     }
-    stable.free();
+    drop(stable);
     ok
 }
 

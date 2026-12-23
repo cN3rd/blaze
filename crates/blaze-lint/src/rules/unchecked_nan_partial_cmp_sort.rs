@@ -255,7 +255,7 @@ fn comparator(v: &View<'_, '_>, method: usize) -> Option<()> {
         let Some(next) = pending.pop() else { break };
         expr = next;
     }
-    pending.free();
+    drop(pending);
     (projected || (direct && !total_a && !total_b && !total_receiver(v, method))).then_some(())
 }
 
@@ -308,7 +308,7 @@ use super::RULE;
             }
             src.push_str("xs |> sort_by(|a,b| a |> partial_cmp(b) |> unwrap); }");
             assert_eq!(found(RULE.rule, src.as_str(), FILE).len(), 1);
-            src.free();
+            drop(src);
         }
     }
 

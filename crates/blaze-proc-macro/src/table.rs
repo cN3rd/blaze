@@ -692,7 +692,7 @@ impl Verdicts {
     pub fn of(results: &CrateResults) -> Verdicts {
         let mut lists = shared_guard(CapVec::new(), results.alloc);
         { 
-            lists.0.extend_from_iter((0..results.table.lists).map(|_| AtomicU8::new(UNKNOWN)));
+            lists.0.extend((0..results.table.lists).map(|_| AtomicU8::new(UNKNOWN)));
         }
         Verdicts { lists }
     }

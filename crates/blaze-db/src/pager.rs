@@ -431,7 +431,7 @@ impl ClockCache {
         let blocks = match blaze_own::cap::try_from_elem(Block4K::ZERO, cap) {
             Ok(blocks) => blocks,
             Err(err) => {
-                slots.clear_and_free();
+                slots.clear(); slots.shrink_to_fit();
                 return Err(err.into());
             }
         };
@@ -642,9 +642,9 @@ pub struct PreparedPagerCommit<A: Allocator> {
 impl<A: Allocator> Drop for PreparedPagerCommit<A> {
     fn drop(&mut self) {
         { 
-            self.pages_to_write.clear_and_free();
-            self.retired_to_trim.clear_and_free();
-            self.next_bitmap.clear_and_free();
+            self.pages_to_write.clear(); self.pages_to_write.shrink_to_fit();
+            self.retired_to_trim.clear(); self.retired_to_trim.shrink_to_fit();
+            self.next_bitmap.clear(); self.next_bitmap.shrink_to_fit();
         }
     }
 }
@@ -751,13 +751,13 @@ impl<A: Allocator + Copy> PagerBuffers<A> {
 impl<A: Allocator + Copy> Drop for PagerBuffers<A> {
     fn drop(&mut self) {
         { 
-            self.tx_retired.clear_and_free();
-            self.dirty_pages.clear_and_free();
-            self.tx_slots.clear_and_free();
-            self.working_bitmap.clear_and_free();
-            self.committed_bitmap.clear_and_free();
-            self.cache.slots.clear_and_free();
-            self.cache.blocks.clear_and_free();
+            self.tx_retired.clear(); self.tx_retired.shrink_to_fit();
+            self.dirty_pages.clear(); self.dirty_pages.shrink_to_fit();
+            self.tx_slots.clear(); self.tx_slots.shrink_to_fit();
+            self.working_bitmap.clear(); self.working_bitmap.shrink_to_fit();
+            self.committed_bitmap.clear(); self.committed_bitmap.shrink_to_fit();
+            self.cache.slots.clear(); self.cache.slots.shrink_to_fit();
+            self.cache.blocks.clear(); self.cache.blocks.shrink_to_fit();
         }
     }
 }
@@ -1282,7 +1282,7 @@ impl<D: BlockDriver, A: Allocator + Copy> Pager<D, A> {
                 if self.buffers.dirty_pages.get(pos).map(|entry| entry.0) != Some(pba) {
                     return Err(DbError::CorruptPage { page: pba, reason: "wrong dirty slot" });
                 }
-                self.buffers.dirty_pages.remove_swap(pos);
+                self.buffers.dirty_pages.swap_remove(pos);
                 if let Some((moved, _)) = self.buffers.dirty_pages.get(pos) {
                     *self.buffers.tx_slots.get_mut((*moved).truncate_to::<usize>())
                         .ok_or(DbError::PageOutOfRange { page: *moved, capacity: self.capacity })? = slot;

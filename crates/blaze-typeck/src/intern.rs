@@ -22,7 +22,7 @@ pub(crate) struct ListIndex<'a> {
 
 impl Drop for ListIndex<'_> {
     fn drop(&mut self) {
-        {  self.prev.clear_and_free(); }
+        {  self.prev.clear(); self.prev.shrink_to_fit(); }
     }
 }
 
@@ -78,7 +78,7 @@ impl<'a> ListIndex<'a> {
         }
         self.prev.clear();
         if self.prev.capacity() > 2048 {
-            {  self.prev.clear_and_free(); }
+            {  self.prev.clear(); self.prev.shrink_to_fit(); }
         }
     }
 }

@@ -63,7 +63,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
     pub fn remove_shift(&mut self, index: usize) -> Option<T> {
         self.as_slice().get(index)?;
-        Some(self.0.0.remove_shift(index))
+        Some(self.0.0.remove(index))
     }
 
     pub fn clear(&mut self) {
@@ -123,7 +123,7 @@ impl<'a, T: Clone> GuardedVec<'a, T> {
 
 impl<T> Extend<T> for GuardedVec<'_, T> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
-        {  self.0.0.extend_from_iter(iter) }
+        {  self.0.0.extend(iter) }
     }
 }
 
@@ -244,7 +244,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
     pub fn remove_swap(&mut self, index: usize) -> Option<T> {
         self.as_slice().get(index)?;
-        Some(self.0.0.remove_swap(index))
+        Some(self.0.0.swap_remove(index))
     }
 
     pub fn truncate(&mut self, len: usize) {

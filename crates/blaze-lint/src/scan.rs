@@ -55,7 +55,7 @@ fn source_tokens(text: &str) -> Vec<SourceToken> {
         }
         toks.push(SourceToken { kind: raw.kind, start, end: offset, close: None });
     }
-    opens.free();
+    drop(opens);
     toks
 }
 
@@ -256,7 +256,7 @@ use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
             }
             out.push(Tok { kind, start, end, close: 0 });
         }
-        opens.free();
+        drop(opens);
         out
     }
 
@@ -442,7 +442,7 @@ use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
         }
 
         members.free();
-        toks.free();
+        drop(toks);
     }
 }
 
@@ -727,7 +727,7 @@ use blaze_lex::{LiteralKind, TokenKind};
             i += 1;
         }
 
-        toks.free();
+        drop(toks);
         deduplicate(hits, data);
     }
 }
@@ -928,7 +928,7 @@ use blaze_lex::{LiteralKind, TokenKind};
             i += 1;
         }
 
-        toks.free();
+        drop(toks);
     }
 }
 

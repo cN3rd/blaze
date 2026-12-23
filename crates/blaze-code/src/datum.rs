@@ -195,9 +195,9 @@ fn release_names(#[blaze::consumes] names: Names<'_>) {
 impl Drop for Datum<'_> {
     fn drop(&mut self) {
         { 
-            self.bytes.clear_and_free();
-            self.targets.clear_and_free();
-            self.words.clear_and_free();
+            self.bytes.clear(); self.bytes.shrink_to_fit();
+            self.targets.clear(); self.targets.shrink_to_fit();
+            self.words.clear(); self.words.shrink_to_fit();
         }
     }
 }

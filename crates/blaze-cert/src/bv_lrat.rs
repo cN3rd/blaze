@@ -686,7 +686,7 @@ fn verify_lrat_unsat<'a>(
                     saw_zero = true;
                     break;
                 }
-                if clauses.get_mut().get_mut_at(idx(del_id)).and_then(Option::take).is_none() {
+                if clauses.get_mut().get_mut(idx(del_id)).and_then(Option::take).is_none() {
                     return Err(format_scratch(
                         alloc,
                         format_args!("LRAT delete {id}: inactive clause {del_id}"),
@@ -842,7 +842,7 @@ fn verify_lrat_unsat<'a>(
         for &lit in step_lits.as_slice() {
             lit_pool.get_mut().push(lit);
         }
-        *clauses.get_mut().get_mut_at(idx(id)).ok_or_else(|| {
+        *clauses.get_mut().get_mut(idx(id)).ok_or_else(|| {
             format_scratch(alloc, format_args!("LRAT step {id}: invalid clause slot"))
         })? = Some((start, len));
         max_id = id;
@@ -1080,7 +1080,7 @@ pub fn trim_lrat_proof<'a>(
     // Backward-mark reachable derived clauses starting from the first empty-clause derivation.
     let mut used: Guarded<'a, Vec<bool>> = guard(Vec::from_iter(core::iter::repeat_n(false, empty_idx + 1)), alloc);
     let mut work: Guarded<'a, Vec<usize>> = guard(Vec::new(), alloc);
-    if let Some(slot) = used.get_mut().get_mut_at(empty_idx) {
+    if let Some(slot) = used.get_mut().get_mut(empty_idx) {
         *slot = true;
     }
     work.get_mut().push(empty_idx);
@@ -1105,7 +1105,7 @@ pub fn trim_lrat_proof<'a>(
                     format_args!("trim_lrat_proof: step {} references missing or non-preceding hint clause {h}", step.orig_id),
                 ));
             };
-            if let Some(slot) = used.get_mut().get_mut_at(dep_idx) {
+            if let Some(slot) = used.get_mut().get_mut(dep_idx) {
                 if !*slot {
                     *slot = true;
                     work.get_mut().push(dep_idx);
@@ -2125,7 +2125,7 @@ impl<'a> BitBlaster<'a> {
                 out
             }
         };
-        *self.term_memo.get_mut().get_mut_at(idx(id.0))? = Some(res);
+        *self.term_memo.get_mut().get_mut(idx(id.0))? = Some(res);
         Some(res)
     }
 
@@ -2179,7 +2179,7 @@ impl<'a> BitBlaster<'a> {
                 }
             }
         };
-        *self.pred_memo.get_mut().get_mut_at(idx(id.0))? = Some(res);
+        *self.pred_memo.get_mut().get_mut(idx(id.0))? = Some(res);
         Some(res)
     }
 
@@ -2245,7 +2245,7 @@ impl<'a> VarHeap<'a> {
     }
 
     fn insert(&mut self, v: u32, act: &[f64]) -> Option<()> {
-        let pos = self.pos.get_mut().get_mut_at(idx(v))?;
+        let pos = self.pos.get_mut().get_mut(idx(v))?;
         if *pos != NOT_IN_HEAP {
             return Some(());
         }
@@ -2266,10 +2266,10 @@ impl<'a> VarHeap<'a> {
     fn pop_max(&mut self, act: &[f64]) -> Option<u32> {
         let top = *self.heap.as_slice().first()?;
         let last = self.heap.get_mut().pop()?;
-        *self.pos.get_mut().get_mut_at(idx(top))? = NOT_IN_HEAP;
+        *self.pos.get_mut().get_mut(idx(top))? = NOT_IN_HEAP;
         if !self.heap.is_empty() {
-            *self.heap.get_mut().get_mut_at(0)? = last;
-            *self.pos.get_mut().get_mut_at(idx(last))? = 0;
+            *self.heap.get_mut().get_mut(0)? = last;
+            *self.pos.get_mut().get_mut(idx(last))? = 0;
             self.sift_down(0, act)?;
         }
         Some(top)
@@ -2284,12 +2284,12 @@ impl<'a> VarHeap<'a> {
             if v_act <= *act.get(idx(pv))? {
                 break;
             }
-            *self.heap.get_mut().get_mut_at(i)? = pv;
-            *self.pos.get_mut().get_mut_at(idx(pv))? = count32(i);
+            *self.heap.get_mut().get_mut(i)? = pv;
+            *self.pos.get_mut().get_mut(idx(pv))? = count32(i);
             i = parent;
         }
-        *self.heap.get_mut().get_mut_at(i)? = v;
-        *self.pos.get_mut().get_mut_at(idx(v))? = count32(i);
+        *self.heap.get_mut().get_mut(i)? = v;
+        *self.pos.get_mut().get_mut(idx(v))? = count32(i);
         Some(())
     }
 
@@ -2314,12 +2314,12 @@ impl<'a> VarHeap<'a> {
             if *act.get(idx(bv))? <= v_act {
                 break;
             }
-            *self.heap.get_mut().get_mut_at(i)? = bv;
-            *self.pos.get_mut().get_mut_at(idx(bv))? = count32(i);
+            *self.heap.get_mut().get_mut(i)? = bv;
+            *self.pos.get_mut().get_mut(idx(bv))? = count32(i);
             i = best;
         }
-        *self.heap.get_mut().get_mut_at(i)? = v;
-        *self.pos.get_mut().get_mut_at(idx(v))? = count32(i);
+        *self.heap.get_mut().get_mut(i)? = v;
+        *self.pos.get_mut().get_mut(idx(v))? = count32(i);
         Some(())
     }
 }
@@ -2460,8 +2460,8 @@ impl<'a> CdclSolver<'a> {
 
     fn watch_pair(&mut self, clause: u32, a: Lit, b: Lit) -> Option<()> {
         { 
-            self.watches.get_mut().get_mut_at(idx(a.0))?.get_mut().push(Watch { clause, blocker: b });
-            self.watches.get_mut().get_mut_at(idx(b.0))?.get_mut().push(Watch { clause, blocker: a });
+            self.watches.get_mut().get_mut(idx(a.0))?.get_mut().push(Watch { clause, blocker: b });
+            self.watches.get_mut().get_mut(idx(b.0))?.get_mut().push(Watch { clause, blocker: a });
             Some(())
         }
     }
@@ -2483,10 +2483,10 @@ impl<'a> CdclSolver<'a> {
             let var = lit.var();
             let pos = count32(self.trail.len());
             let level = self.decision_level();
-            *self.assigns.get_mut().get_mut_at(idx(var))? = if lit.is_neg() { -1 } else { 1 };
-            *self.level.get_mut().get_mut_at(idx(var))? = level;
-            *self.reason.get_mut().get_mut_at(idx(var))? = reason;
-            *self.trail_pos.get_mut().get_mut_at(idx(var))? = pos;
+            *self.assigns.get_mut().get_mut(idx(var))? = if lit.is_neg() { -1 } else { 1 };
+            *self.level.get_mut().get_mut(idx(var))? = level;
+            *self.reason.get_mut().get_mut(idx(var))? = reason;
+            *self.trail_pos.get_mut().get_mut(idx(var))? = pos;
             self.trail.get_mut().push(lit);
             Some(())
         }
@@ -2500,9 +2500,9 @@ impl<'a> CdclSolver<'a> {
         while self.trail.len() > cut {
             let lit = self.trail.get_mut().pop()?;
             let var = lit.var();
-            *self.saved_phase.get_mut().get_mut_at(idx(var))? = !lit.is_neg();
-            *self.assigns.get_mut().get_mut_at(idx(var))? = 0;
-            *self.reason.get_mut().get_mut_at(idx(var))? = None;
+            *self.saved_phase.get_mut().get_mut(idx(var))? = !lit.is_neg();
+            *self.assigns.get_mut().get_mut(idx(var))? = 0;
+            *self.reason.get_mut().get_mut(idx(var))? = None;
             let act = self.activity.as_slice();
             { 
                 self.order.insert(var, act)?;
@@ -2515,7 +2515,7 @@ impl<'a> CdclSolver<'a> {
 
     fn bump_var_activity(&mut self, v: u32) -> Option<()> {
         let vi = idx(v);
-        *self.activity.get_mut().get_mut_at(vi)? += self.var_inc;
+        *self.activity.get_mut().get_mut(vi)? += self.var_inc;
         if *self.activity.as_slice().get(vi)? > 1e100 {
             for a in self.activity.get_mut().as_mut_slice() {
                 *a *= 1e-100;
@@ -2537,7 +2537,7 @@ impl<'a> CdclSolver<'a> {
                 self.qhead += 1;
                 let false_lit = p.not();
                 let false_idx = idx(false_lit.0);
-                let mut ws = core::mem::replace(self.watches.get_mut().get_mut_at(false_idx)?, guard(Vec::new(), self.alloc));
+                let mut ws = core::mem::replace(self.watches.get_mut().get_mut(false_idx)?, guard(Vec::new(), self.alloc));
                 let mut i = 0usize;
                 let mut j = 0usize;
                 let mut conflict: Option<u32> = None;
@@ -2546,7 +2546,7 @@ impl<'a> CdclSolver<'a> {
                     let w = *ws.as_slice().get(i)?;
                     i += 1;
                     if self.lit_val(w.blocker)? > 0 {
-                        *ws.get_mut().get_mut_at(j)? = w;
+                        *ws.get_mut().get_mut(j)? = w;
                         j += 1;
                         continue;
                     }
@@ -2561,7 +2561,7 @@ impl<'a> CdclSolver<'a> {
                     }
                     let first = *self.clause_lits.as_slice().get(start)?;
                     if self.lit_val(first)? > 0 {
-                        *ws.get_mut().get_mut_at(j)? = Watch { clause: w.clause, blocker: first };
+                        *ws.get_mut().get_mut(j)? = Watch { clause: w.clause, blocker: first };
                         j += 1;
                         continue;
                     }
@@ -2570,7 +2570,7 @@ impl<'a> CdclSolver<'a> {
                         let cand = *self.clause_lits.as_slice().get(start + k)?;
                         if self.lit_val(cand)? >= 0 {
                             self.clause_lits.get_mut().swap(start + 1, start + k);
-                            self.watches.get_mut().get_mut_at(idx(cand.0))?.get_mut().push(Watch { clause: w.clause, blocker: first });
+                            self.watches.get_mut().get_mut(idx(cand.0))?.get_mut().push(Watch { clause: w.clause, blocker: first });
                             moved = true;
                             break;
                         }
@@ -2578,13 +2578,13 @@ impl<'a> CdclSolver<'a> {
                     if moved {
                         continue;
                     }
-                    *ws.get_mut().get_mut_at(j)? = Watch { clause: w.clause, blocker: first };
+                    *ws.get_mut().get_mut(j)? = Watch { clause: w.clause, blocker: first };
                     j += 1;
                     if self.lit_val(first)? < 0 {
                         conflict = Some(w.clause);
                         self.qhead = self.trail.len();
                         while i < ws.len() {
-                            *ws.get_mut().get_mut_at(j)? = *ws.as_slice().get(i)?;
+                            *ws.get_mut().get_mut(j)? = *ws.as_slice().get(i)?;
                             i += 1;
                             j += 1;
                         }
@@ -2593,7 +2593,7 @@ impl<'a> CdclSolver<'a> {
                     self.enqueue(first, Some(w.clause))?;
                 }
                 ws.get_mut().truncate(j);
-                *self.watches.get_mut().get_mut_at(false_idx)? = ws;
+                *self.watches.get_mut().get_mut(false_idx)? = ws;
                 if conflict.is_some() {
                     return Some(conflict);
                 }
@@ -2613,9 +2613,9 @@ impl<'a> CdclSolver<'a> {
             while let Some(cur) = stack.get_mut().pop() {
                 let Some(c_idx) = *self.reason.as_slice().get(idx(cur))? else {
                     for &u in added.as_slice() {
-                        *self.min_status.get_mut().get_mut_at(idx(u))? = 0;
+                        *self.min_status.get_mut().get_mut(idx(u))? = 0;
                     }
-                    *self.min_status.get_mut().get_mut_at(idx(root))? = 2;
+                    *self.min_status.get_mut().get_mut(idx(root))? = 2;
                     self.min_touched.get_mut().push(root);
                     return Some(false);
                 };
@@ -2634,22 +2634,22 @@ impl<'a> CdclSolver<'a> {
                     }
                     if st == 2 || self.reason.as_slice().get(idx(u))?.is_none() {
                         for &a in added.as_slice() {
-                            *self.min_status.get_mut().get_mut_at(idx(a))? = 0;
+                            *self.min_status.get_mut().get_mut(idx(a))? = 0;
                         }
-                        *self.min_status.get_mut().get_mut_at(idx(root))? = 2;
+                        *self.min_status.get_mut().get_mut(idx(root))? = 2;
                         self.min_touched.get_mut().push(root);
                         return Some(false);
                     }
-                    *self.min_status.get_mut().get_mut_at(idx(u))? = 3;
+                    *self.min_status.get_mut().get_mut(idx(u))? = 3;
                     added.get_mut().push(u);
                     stack.get_mut().push(u);
                 }
             }
             for &u in added.as_slice() {
-                *self.min_status.get_mut().get_mut_at(idx(u))? = 1;
+                *self.min_status.get_mut().get_mut(idx(u))? = 1;
                 self.min_touched.get_mut().push(u);
             }
-            *self.min_status.get_mut().get_mut_at(idx(root))? = 1;
+            *self.min_status.get_mut().get_mut(idx(root))? = 1;
             self.min_touched.get_mut().push(root);
             Some(true)
         }
@@ -2661,7 +2661,7 @@ impl<'a> CdclSolver<'a> {
             // Collect transitive closure over `reason[v]` for all non-kept variables reachable from
             // `c_conf` and `initial_elim`, then sort ascending by `trail_pos[v]`.
             for &lit in learned {
-                *self.kept_mark.get_mut().get_mut_at(idx(lit.var()))? = true;
+                *self.kept_mark.get_mut().get_mut(idx(lit.var()))? = true;
             }
             self.elim_vars.get_mut().clear();
             self.elim_work.get_mut().clear();
@@ -2672,14 +2672,14 @@ impl<'a> CdclSolver<'a> {
             for pos in conf_start..conf_end {
                 let u = self.clause_lits.as_slice().get(pos)?.var();
                 if !*self.kept_mark.as_slice().get(idx(u))? && !*self.elim_mark.as_slice().get(idx(u))? {
-                    *self.elim_mark.get_mut().get_mut_at(idx(u))? = true;
+                    *self.elim_mark.get_mut().get_mut(idx(u))? = true;
                     self.elim_vars.get_mut().push(u);
                     self.elim_work.get_mut().push(u);
                 }
             }
             for &v in initial_elim {
                 if !*self.kept_mark.as_slice().get(idx(v))? && !*self.elim_mark.as_slice().get(idx(v))? {
-                    *self.elim_mark.get_mut().get_mut_at(idx(v))? = true;
+                    *self.elim_mark.get_mut().get_mut(idx(v))? = true;
                     self.elim_vars.get_mut().push(v);
                     self.elim_work.get_mut().push(v);
                 }
@@ -2692,7 +2692,7 @@ impl<'a> CdclSolver<'a> {
                 for pos in start..end {
                     let u = self.clause_lits.as_slice().get(pos)?.var();
                     if u != v && !*self.kept_mark.as_slice().get(idx(u))? && !*self.elim_mark.as_slice().get(idx(u))? {
-                        *self.elim_mark.get_mut().get_mut_at(idx(u))? = true;
+                        *self.elim_mark.get_mut().get_mut(idx(u))? = true;
                         self.elim_vars.get_mut().push(u);
                         self.elim_work.get_mut().push(u);
                     }
@@ -2730,10 +2730,10 @@ impl<'a> CdclSolver<'a> {
             self.lrat_text.get_mut().push_str(" 0\n");
 
             for &lit in learned {
-                *self.kept_mark.get_mut().get_mut_at(idx(lit.var()))? = false;
+                *self.kept_mark.get_mut().get_mut(idx(lit.var()))? = false;
             }
             for &v in self.elim_vars.as_slice() {
-                *self.elim_mark.get_mut().get_mut_at(idx(v))? = false;
+                *self.elim_mark.get_mut().get_mut(idx(v))? = false;
             }
             Some(lrat_id)
         }
@@ -2759,7 +2759,7 @@ impl<'a> CdclSolver<'a> {
                     let q = *self.clause_lits.as_slice().get(pos)?;
                     let v = q.var();
                     if !*self.seen.as_slice().get(idx(v))? {
-                        *self.seen.get_mut().get_mut_at(idx(v))? = true;
+                        *self.seen.get_mut().get_mut(idx(v))? = true;
                         self.seen_vars.get_mut().push(v);
                         self.bump_var_activity(v)?;
                         let lv = *self.level.as_slice().get(idx(v))?;
@@ -2781,7 +2781,7 @@ impl<'a> CdclSolver<'a> {
                 };
                 path_c = path_c.checked_sub(1)?;
                 if path_c == 0 {
-                    *learned.get_mut().get_mut_at(0)? = pivot.not();
+                    *learned.get_mut().get_mut(0)? = pivot.not();
                     break;
                 }
                 let pv = pivot.var();
@@ -2798,17 +2798,17 @@ impl<'a> CdclSolver<'a> {
                 if self.lit_redundant(v)? {
                     resolved_vars.get_mut().push(v);
                 } else {
-                    *learned.get_mut().get_mut_at(write_idx)? = lit;
+                    *learned.get_mut().get_mut(write_idx)? = lit;
                     write_idx += 1;
                 }
             }
             learned.get_mut().truncate(write_idx);
 
             for &u in self.min_touched.as_slice() {
-                *self.min_status.get_mut().get_mut_at(idx(u))? = 0;
+                *self.min_status.get_mut().get_mut(idx(u))? = 0;
             }
             for &v in self.seen_vars.as_slice() {
-                *self.seen.get_mut().get_mut_at(idx(v))? = false;
+                *self.seen.get_mut().get_mut(idx(v))? = false;
             }
             self.decay_var_activity();
 

@@ -2346,7 +2346,7 @@ impl DeltaSyncMachine {
         }) else {
             return false;
         };
-        self.actions.remove_swap(index);
+        self.actions.swap_remove(index);
         true
     }
 

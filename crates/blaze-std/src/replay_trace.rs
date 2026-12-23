@@ -812,7 +812,7 @@ use blaze_own::cap::Vec;
 
         // 6. Any tampered byte (payload, header code_id, or magic) is refused on open.
         let mut tampered_payload = LinearGuard::new(
-            { sealed.clone_in() },
+            { sealed.clone() },
             |v: Vec<u8>| v.drop_with(alloc),
         );
         let last_idx = tampered_payload.len() - 1;
@@ -823,7 +823,7 @@ use blaze_own::cap::Vec;
         assert!(matches!(payload_err, ReplayError::DigestMismatch { .. }));
 
         let mut tampered_header = LinearGuard::new(
-            { sealed.clone_in() },
+            { sealed.clone() },
             |v: Vec<u8>| v.drop_with(alloc),
         );
         tampered_header.as_mut_slice()[8] ^= 0x80;
@@ -833,7 +833,7 @@ use blaze_own::cap::Vec;
         assert!(matches!(header_err, ReplayError::DigestMismatch { .. }));
 
         let mut bad_magic = LinearGuard::new(
-            { sealed.clone_in() },
+            { sealed.clone() },
             |v: Vec<u8>| v.drop_with(alloc),
         );
         bad_magic.as_mut_slice()[0] = b'X';

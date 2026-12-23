@@ -494,7 +494,7 @@ impl<'a> Reader<'a> {
     /// in flight (answered, or past its deadline).
     pub fn buffer(&mut self, id: u32) -> Option<&mut [u8]> {
         let index = self.slots.iter().position(|slot| slot.ask.id == id)?;
-        Some(self.slots.get_mut_at(index)?.buf.as_mut_slice())
+        Some(self.slots.get_mut(index)?.buf.as_mut_slice())
     }
 
     /// Borrows the disjoint reply buffers of every active slot whose id appears in `ids`
@@ -620,7 +620,7 @@ impl<'a> Reader<'a> {
             self.report.late = self.report.late.saturating_add(1);
             return;
         };
-        let mut slot = self.slots.remove_swap(at);
+        let mut slot = self.slots.swap_remove(at);
         let object = slot.ask.object;
         let outcome = if now >= slot.ask.deadline_ns {
             self.report.late = self.report.late.saturating_add(1);
@@ -651,7 +651,7 @@ impl<'a> Reader<'a> {
         let mut i = 0;
         while let Some(slot) = self.slots.as_slice().get(i) {
             if slot.ask.deadline_ns <= now {
-                let slot = self.slots.remove_swap(i);
+                let slot = self.slots.swap_remove(i);
                 let late = Unfetched::Late { object: slot.ask.object, waited_ns: now.saturating_sub(slot.asked_ns) };
                 if let Err(why) = self.take(slot.want, slot.into_buf(), Err(late)) {
                     self.fail_all(why);
@@ -740,7 +740,7 @@ impl<'a> Reader<'a> {
             Want::Payload(range) => {
                 let index = crate::index(range);
                 let previous = index.checked_sub(1).and_then(|i| self.ranges.as_slice().get(i)).map(|r| r.row);
-                let current = self.ranges.get_mut_at(index).ok_or_else(|| Self::invalid("missing payload range", u64::from(range)))?;
+                let current = self.ranges.get_mut(index).ok_or_else(|| Self::invalid("missing payload range", u64::from(range)))?;
                 let (row, at) = (current.row, current.at);
                 let parts = self.parts.as_slice().get(current.first..current.end).ok_or_else(|| Self::invalid("missing payload parts", at))?;
                 let description = self.rows.as_slice().get(crate::index(row)).ok_or_else(|| Self::invalid("missing payload row", u64::from(row)))?;

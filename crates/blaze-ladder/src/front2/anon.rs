@@ -817,7 +817,7 @@ pub(super) fn head_marks_with_edits(
             return Ok(None);
         }
         {
-            rows.extend_from_iter(item.marked());
+            rows.extend(item.marked());
         }
         return Ok(Some(rows));
     }

@@ -221,7 +221,7 @@ pub fn impl_tables_task<'n, 'a>(records: &'n Records<'n>, krate: usize, rows: &[
         (Ok(t), Ok(reads)) => {
             let out = impl_tables_out(&t.records);
             let mut defines = { Covariant::new(CapVec::with_capacity(t.defines.len()), alloc) };
-            defines.extend_from_iter(t.defines.iter().map(|(cell, digest)| (drive::Cell(*cell), *digest)));
+            defines.extend(t.defines.iter().map(|(cell, digest)| (drive::Cell(*cell), *digest)));
             return ImplTablesDone { name: impl_tables_name(t.krate), key: drive::Key(t.key), out, records: Some(t.records), defines, reads, counts: t.counts, failed: None };
         }
         (Err(e), _) => ImplTablesFailed::Tables(e),
@@ -455,8 +455,8 @@ pub fn write_impl_tables<'n, 'a, S: NamesSource<'n>>(names: S, krate: usize, row
 /// and [`delta_impl_tables`], Rule 30).
 fn defines_of<'a>(records: &CrateImpls<'_>, alloc: Alloc<'a>) -> Covariant<'a, CapVec<([u8; 16], ContentId)>> {
     let mut defines = { Covariant::new(CapVec::with_capacity(records.buckets.len().saturating_mul(2) + 1), alloc) };
-    defines.extend_from_iter(records.buckets.iter().map(|b| (bucket_cell(b.hash), b.id)));
-    defines.extend_from_iter(records.buckets.iter().filter_map(|b| b.key.trait_()).map(|t| (trait_cell(t), TRAIT_HELD)));
+    defines.extend(records.buckets.iter().map(|b| (bucket_cell(b.hash), b.id)));
+    defines.extend(records.buckets.iter().filter_map(|b| b.key.trait_()).map(|t| (trait_cell(t), TRAIT_HELD)));
     if records.buckets.iter().any(|b| b.key.is_unread()) {
         defines.push((UNREAD_TRAIT_CELL, TRAIT_HELD));
     }
@@ -485,7 +485,7 @@ fn align_16<'b>(bytes: &'b [u8], scratch: &'b mut Covariant<'_, CapVec<FramedBlo
     }
     scratch.clear();
     { 
-        scratch.extend_from_iter(bytes.chunks(FRAMED_ALIGN).map(|chunk| {
+        scratch.extend(bytes.chunks(FRAMED_ALIGN).map(|chunk| {
             let mut block = FramedBlock([0; FRAMED_ALIGN]);
             for (dst, &src) in block.0.iter_mut().zip(chunk) {
                 *dst = src;
@@ -2543,13 +2543,13 @@ impl<'a> TableSet<'a> {
             return self.refuse_put(tables);
         };
         let mut ids = {  Covariant::new(CapVec::with_capacity(tables.records.buckets.len()), self.alloc) };
-        {  ids.extend_from_iter(tables.records.buckets.iter().enumerate().map(|(at, b)| (b.id, at))); }
+        {  ids.extend(tables.records.buckets.iter().enumerate().map(|(at, b)| (b.id, at))); }
         ids.sort_unstable();
         match held.binary_search_by_key(&tables.krate, |t| t.krate) {
             Ok(at) => {
                 // The old index and its defines share the writer's allocator,
                 // which need not be the allocator of the table set.
-                if let (Some(slot), Some(index)) = (held.get_mut_at(at), held_ids.get_mut_at(at)) {
+                if let (Some(slot), Some(index)) = (held.get_mut(at), held_ids.get_mut(at)) {
                     let _owner = slot.defines.get().1;
                     { *slot = tables; }
                     *index = (ids, OnceCell::new());
@@ -2558,8 +2558,8 @@ impl<'a> TableSet<'a> {
                 }
             }
             Err(at) => {
-                {  held.insert_shift(at, tables); }
-                {  held_ids.insert_shift(at, (ids, OnceCell::new())); }
+                {  held.insert(at, tables); }
+                {  held_ids.insert(at, (ids, OnceCell::new())); }
             }
         }
     }

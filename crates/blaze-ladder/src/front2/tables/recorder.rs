@@ -936,7 +936,7 @@ impl<'a> Recorder<'a> {
         rows.clear();
         self.allocating.set(Some("the sorted module bloom list"));
         { 
-            rows.extend_from_iter(masks.iter().map(|(&module, &mask)| (module, mask)));
+            rows.extend(masks.iter().map(|(&module, &mask)| (module, mask)));
         }
         self.allocating.set(None);
         rows.as_mut_slice().sort_unstable_by_key(|row| row.0);

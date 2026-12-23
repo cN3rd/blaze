@@ -302,7 +302,7 @@ fn place(tape: &Tape, text: &str, alloc: Alloc<'_>) -> usize {
         });
     } else {
         let needle = ["\"", "/*", "//"][kind - 1];
-        choices.extend_from_iter(text.match_indices(needle).map(|(at, _)| at + needle.len()));
+        choices.extend(text.match_indices(needle).map(|(at, _)| at + needle.len()));
     }
     let at = match tape.pick(&choices, "at") {
         Some(&at) => at,

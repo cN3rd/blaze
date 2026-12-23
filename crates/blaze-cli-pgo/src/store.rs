@@ -91,7 +91,7 @@ impl<'a> WitnessSpecializationPlanner<'a> {
         if let Some(profile) = profile.filter(|_| budget != 0) {
             let mut candidates = {
                 let mut candidates = Scratch::new(alloc);
-                candidates.extend_from_iter(profile.contexts().filter(|&(_, weight)| weight >= threshold));
+                candidates.extend(profile.contexts().filter(|&(_, weight)| weight >= threshold));
                 candidates
             };
             let rank = |a: &(CallContextKey, u64), b: &(CallContextKey, u64)| {
@@ -102,7 +102,7 @@ impl<'a> WitnessSpecializationPlanner<'a> {
                 candidates.truncate(budget);
             }
             {
-                selected.extend_from_iter(candidates.iter().filter_map(|&(key, weight)| {
+                selected.extend(candidates.iter().filter_map(|&(key, weight)| {
                     GuardPolicy::should_admit_hot(&mut guard, key, weight, threshold).then_some(key)
                 }));
             }
@@ -674,7 +674,7 @@ fn ranked_body_entries<'a>(
     alloc: Alloc<'a>,
 ) -> Scratch<'a, ([u8; 32], u64)> {
     let mut entries = Scratch::with_capacity(weights.size_hint().0, alloc);
-    entries.extend_from_iter(weights);
+    entries.extend(weights);
     entries.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     entries
 }

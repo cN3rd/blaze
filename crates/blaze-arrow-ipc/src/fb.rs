@@ -31,7 +31,7 @@ pub(crate) struct Builder<A: Allocator> {
 
 impl<A: Allocator> Drop for Builder<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.rev, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.rev, cap::Vec::new()));
     }
 }
 
@@ -52,7 +52,7 @@ impl<A: Allocator> Builder<A> {
     /// `bytes`, in their order, before what is there.
     fn raw(&mut self, bytes: &[u8]) {
         { 
-            self.rev.extend_from_iter(bytes.iter().rev().copied());
+            self.rev.extend(bytes.iter().rev().copied());
         }
     }
 

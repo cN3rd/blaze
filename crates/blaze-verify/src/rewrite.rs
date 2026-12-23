@@ -109,7 +109,7 @@ pub(crate) fn conjunction<'id, 'a>(
                 Some(&second) => ir.and(first, second)?,
                 None => first,
             };
-            *definitions.get_mut_at(written).ok_or(VerifyError::AllocFailure)? = both;
+            *definitions.get_mut(written).ok_or(VerifyError::AllocFailure)? = both;
             written += 1;
         }
         definitions.truncate(written);

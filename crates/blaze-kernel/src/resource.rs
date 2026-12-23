@@ -555,7 +555,7 @@ impl ResourceSolver {
     /// Frees the trace buffer back to `alloc`.
     #[blaze::consumes]
     pub fn free(self) {
-        self.trace.free();
+        drop(self.trace);
     }
 }
 

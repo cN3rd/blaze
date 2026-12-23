@@ -247,9 +247,9 @@ pub struct LazyModuleGraph<A: Allocator> {
 
 impl<A: Allocator> Drop for LazyModuleGraph<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.modules, cap::Vec::new()).drop_with_fn(drop);
-        replace_linear(&mut self.items, cap::Vec::new()).drop_with_fn(drop);
-        replace_linear(&mut self.crate_mods, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.modules, cap::Vec::new()));
+        drop(replace_linear(&mut self.items, cap::Vec::new()));
+        drop(replace_linear(&mut self.crate_mods, cap::Vec::new()));
     }
 }
 
@@ -1098,7 +1098,7 @@ where
             if declared_children.try_reserve(local_mod_map.len()).is_err() {
                 return None;
             }
-            declared_children.extend_from_iter(local_mod_map.iter().map(|&(name, child)| (idx, name, child)));
+            declared_children.extend(local_mod_map.iter().map(|&(name, child)| (idx, name, child)));
             // Keep source order among duplicate bindings, including ambiguous aliases.
             if local_mod_map.try_sort_stable_by(|a, b| a.0.cmp(b.0), alloc).is_err()
                 || local_crate_aliases.try_sort_stable_by(|a, b| a.0.cmp(b.0), alloc).is_err()
@@ -1570,12 +1570,12 @@ pub struct StreamingCoordinator<A: Allocator> {
 
 impl<A: Allocator> Drop for StreamingCoordinator<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.units, cap::Vec::new()).drop_with_fn(drop);
-        replace_linear(&mut self.id_to_slot, cap::Vec::new()).drop_with_fn(drop);
-        replace_linear(&mut self.statuses, cap::Vec::new()).drop_with_fn(drop);
-        replace_linear(&mut self.remaining_deps, cap::Vec::new()).drop_with_fn(drop);
-        replace_linear(&mut self.critical_height, cap::Vec::new()).drop_with_fn(drop);
-        replace_linear(&mut self.ready_heap, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.units, cap::Vec::new()));
+        drop(replace_linear(&mut self.id_to_slot, cap::Vec::new()));
+        drop(replace_linear(&mut self.statuses, cap::Vec::new()));
+        drop(replace_linear(&mut self.remaining_deps, cap::Vec::new()));
+        drop(replace_linear(&mut self.critical_height, cap::Vec::new()));
+        drop(replace_linear(&mut self.ready_heap, cap::Vec::new()));
     }
 }
 
@@ -1923,7 +1923,7 @@ pub struct LiveStreamingSession<A: Allocator> {
 
 impl<A: Allocator> Drop for LiveStreamingSession<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.name_to_unit, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.name_to_unit, cap::Vec::new()));
     }
 }
 
@@ -2130,8 +2130,8 @@ struct Adjacency<T, A: Allocator> {
 
 impl<T, A: Allocator> Drop for Adjacency<T, A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.offsets, cap::Vec::new()).drop_with_fn(drop);
-        replace_linear(&mut self.values, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.offsets, cap::Vec::new()));
+        drop(replace_linear(&mut self.values, cap::Vec::new()));
     }
 }
 

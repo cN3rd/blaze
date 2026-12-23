@@ -2023,7 +2023,7 @@ impl<'a, 'b, A: Allocator + Copy> Lower<'a, 'b, '_, '_, '_, '_, '_, A> {
             let count = usize::try_from(def.fields.len).map_err(|_| malformed("variant length"))?;
             let fields = adt.fields.get(start..).and_then(|tail| tail.get(..count))
                 .ok_or(malformed("variant field types"))?;
-            self.expr_scratch.0.fields.extend_from_iter(fields.iter().map(|field| StructField::new(field.name)));
+            self.expr_scratch.0.fields.extend(fields.iter().map(|field| StructField::new(field.name)));
             (variant, adt.kind == AdtKind::Union)
         } else if let PNode::Record(schema, _) = node {
             let fields = self
@@ -2032,7 +2032,7 @@ impl<'a, 'b, A: Allocator + Copy> Lower<'a, 'b, '_, '_, '_, '_, '_, A> {
                 .view()
                 .record_names(schema)
                 .ok_or(malformed("record field names"))?;
-            self.expr_scratch.0.fields.extend_from_iter(fields.iter().copied().map(StructField::new));
+            self.expr_scratch.0.fields.extend(fields.iter().copied().map(StructField::new));
             (0, false)
         } else {
             return Err(malformed("a struct literal of non-aggregate type"));

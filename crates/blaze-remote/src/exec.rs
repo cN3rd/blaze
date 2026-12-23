@@ -451,7 +451,7 @@ pub fn run<'a>(
     LinearGuard<cap::Vec<Outcome<'a>>, impl FnOnce(cap::Vec<Outcome<'a>>) + 'a>,
 ), RunError> {
     let mut made = LinearGuard::new(cap::Vec::new(), |v: cap::Vec<(RecordRef, cap::Vec<u8>)>| {
-        v.drop_with_fn(|(_, bytes)| bytes.drop_with(alloc));
+        v.into_iter().rev().for_each(|(_, bytes)| bytes.drop_with(alloc));
     });
     made.try_reserve_exact(batch.actions.len()).map_err(blaze_own::AllocFailure::from).map_err(RunError::Allocate)?;
     let mut outcomes = buffer(batch.actions.len(), alloc).map_err(RunError::Allocate)?;

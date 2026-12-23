@@ -704,7 +704,7 @@ impl ActionGraphBuilder {
                 let Ok(idx) = usize::try_from(consumer.0) else {
                     return Err(SchedError::InvalidIndex(consumer));
                 };
-                let degree = degrees.get_mut_at(idx).ok_or(SchedError::InvalidEndpoint {
+                let degree = degrees.get_mut(idx).ok_or(SchedError::InvalidEndpoint {
                     producer: id, consumer, node_count: node_count_u32,
                 })?;
                 *degree = degree.checked_add(1).ok_or(SchedError::TooManyEdges)?;
@@ -782,7 +782,7 @@ fn verify_acyclic(
             let Ok(idx) = usize::try_from(dep.0) else {
                 return Err(SchedError::InvalidIndex(dep));
             };
-            let d = deg.get_mut_at(idx).ok_or(SchedError::TooManyNodes)?;
+            let d = deg.get_mut(idx).ok_or(SchedError::TooManyNodes)?;
             *d = d.checked_sub(1).ok_or(SchedError::TooManyEdges)?;
             if *d == 0 {
                 queue.try_push(dep).map_err(|refused| SchedError::AllocFailed(refused.why))?;
@@ -1032,7 +1032,7 @@ impl FinalizedDeltas {
                     index.drop_with(alloc);
                     return Err(SchedError::InvalidDelta { action, action_count });
                 };
-                let Some(slot) = index.get_mut_at(action_idx) else {
+                let Some(slot) = index.get_mut(action_idx) else {
                     index.drop_with(alloc);
                     return Err(SchedError::InvalidDelta { action, action_count });
                 };
@@ -1612,8 +1612,8 @@ impl ActionScheduler {
             && state.remaining.value.load(Ordering::Acquire) > 0
         {
             let worker_id = picker.pick_worker(p) % p;
-            let slot = slots.get_mut_at(worker_id).ok_or(SchedError::TooManyNodes)?;
-            let rng = rngs.get_mut_at(worker_id).ok_or(SchedError::TooManyNodes)?;
+            let slot = slots.get_mut(worker_id).ok_or(SchedError::TooManyNodes)?;
+            let rng = rngs.get_mut(worker_id).ok_or(SchedError::TooManyNodes)?;
 
             match claim_next_action(worker_id, p, rng, state, nodes, slot) {
                 Some(action) => {
@@ -1638,7 +1638,7 @@ impl ActionScheduler {
                         for s in slots.as_slice() {
                             total_exec = total_exec.saturating_add(s.actions_executed);
                         }
-                        let stalled = slots.get_mut_at(worker_id).ok_or(SchedError::TooManyNodes)?;
+                        let stalled = slots.get_mut(worker_id).ok_or(SchedError::TooManyNodes)?;
                         stalled.error = Some(SchedError::Stalled {
                             remaining: rem,
                             executed: total_exec,

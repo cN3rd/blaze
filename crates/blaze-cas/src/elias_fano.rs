@@ -554,7 +554,7 @@ use super::{BLOCK, DIRECTORY, EliasFano, EliasFanoView, Error, HEADER, directory
             // Includes the complete header, directory and padding, not just payload.
             assert!(encoded.as_bytes().len() * 8 < units.len() * 5);
             let mut byte_offsets = Vec::with_capacity(units.len());
-            byte_offsets.extend_from_iter(units.iter().map(|&v| v * 64));
+            byte_offsets.extend(units.iter().map(|&v| v * 64));
             let unscaled = must_ok(EliasFano::encode(&byte_offsets, &alloc), "encode offsets");
             assert!(unscaled.as_bytes().len() > encoded.as_bytes().len() + units.len() * 5 / 8);
             units.push(u64::MAX);
@@ -575,7 +575,7 @@ use super::{BLOCK, DIRECTORY, EliasFano, EliasFanoView, Error, HEADER, directory
         let erased = Erased::new(&alloc);
         { let alloc = erased.handle();
             let mut units = Vec::with_capacity(8192);
-            units.extend_from_iter((0..8192u64).map(|i| (1u64 << 35) + i + i / 4));
+            units.extend((0..8192u64).map(|i| (1u64 << 35) + i + i / 4));
             let encoded = must_ok(EliasFano::encode(&units, &alloc), "encode offsets");
             let view = must_ok(EliasFanoView::new(encoded.as_bytes()), "validate offsets");
             let encoded_bits = view.as_bytes().len() * 8;

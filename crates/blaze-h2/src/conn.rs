@@ -1019,7 +1019,7 @@ impl<'a> Connection<'a> {
         if i >= self.streams.as_slice().len() {
             return Err(missing_stream());
         }
-        let s = self.streams.vec_mut().remove_shift(i);
+        let s = self.streams.vec_mut().remove(i);
         if s.state != State::Closed {
             self.active = self.active.saturating_sub(1);
         }
@@ -1032,7 +1032,7 @@ impl<'a> Connection<'a> {
     fn settle(&mut self, id: StreamId) {
         if let Some(i) = self.find(id) {
             if self.streams.as_slice().get(i).is_some_and(|s| s.state == State::Closed && s.buffered() == 0) {
-                drop(self.streams.vec_mut().remove_shift(i));
+                drop(self.streams.vec_mut().remove(i));
             }
         }
     }
@@ -1641,7 +1641,7 @@ impl<'a> Connection<'a> {
             // Section 6.7: "Receivers of a PING frame that has the ACK flag set MUST NOT respond";
             // one we did not ask for is told to nobody.
             if let Some(i) = self.pings_out.as_slice().iter().position(|&(sent, end)| sent == data && end <= self.out_at) {
-                let _ = self.pings_out.vec_mut().remove_shift(i);
+                let _ = self.pings_out.vec_mut().remove(i);
                 return self.push_event(Event::Pong { data });
             }
             return Ok(());

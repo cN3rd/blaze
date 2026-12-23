@@ -103,7 +103,7 @@ impl<'a> MemSurface<'a> {
         };
         let existing = self.records.iter().position(|(held, at, _)| (*held, *at) == (fact, key));
         if let Some(at) = existing {
-            self.records.remove_shift(at);
+            self.records.remove(at);
         }
         { 
             self.records.push((fact, key, buffer));
@@ -115,7 +115,7 @@ impl<'a> MemSurface<'a> {
     pub fn insert_text(&mut self, file: ContentId, text: &str) {
         let existing = self.texts.iter().position(|(at, _)| *at == file);
         if let Some(at) = existing {
-            self.texts.remove_shift(at);
+            self.texts.remove(at);
         }
         let bytes = ScratchVec::from_slice_in(text.as_bytes(), self.alloc);
         { 

@@ -389,7 +389,7 @@ impl Pipes {
     // still holds a writer. The driver queues each row exactly once.
     fn retire(pipes: &mut cap::Vec<Pipes>, row: u32) {
         if let Some(at) = pipes.iter().position(|one| one.row == row) {
-            drop(pipes.remove_swap(at));
+            drop(pipes.swap_remove(at));
         }
     }
 
@@ -734,7 +734,7 @@ pub fn run<'s, S: Suite>(
             pool.exited(ChildId(pid), status, read_clock(clock)?, &mut effects).map_err(DriverError::Pool)?;
             flush_kills(&mut effects.get_mut().0)?;
             child.reap().map_err(|err| sys_err("waitpid", err, None))?;
-            drop(children.get_mut().0.remove_swap(at));
+            drop(children.get_mut().0.swap_remove(at));
         }
     }
     }

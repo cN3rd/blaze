@@ -55,7 +55,7 @@ pub(crate) fn sorted_map_try_insert<K: Ord + Copy, V>(
     #[blaze::consumes] value: V
 ) -> Result<Option<V>, Refused<(K, V)>> {
     let at = match map.as_slice().binary_search_by(|(k, _)| k.cmp(&key)) {
-        Ok(at) => match map.get_mut_at(at) {
+        Ok(at) => match map.get_mut(at) {
             Some((_, existing)) => return Ok(Some(replace_linear(existing, value))),
             None => at,
         },

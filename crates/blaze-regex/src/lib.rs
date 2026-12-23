@@ -303,7 +303,7 @@ impl<A: Allocator + fmt::Debug> fmt::Debug for Captures<A> {
 
 impl<A: Allocator> Drop for Captures<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.groups, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.groups, cap::Vec::new()));
     }
 }
 

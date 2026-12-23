@@ -419,7 +419,7 @@ pub fn resolve_tool_with<'a>(
 impl<'a> CandidatePaths<'a> {
     pub fn take_first(&mut self, mut exists: impl FnMut(&str) -> bool) -> Option<Guarded<'a, String>> {
         let index = self.paths.as_slice().iter().position(|cand| exists(cand.as_str()))?;
-        Some(self.paths.remove_swap(index))
+        Some(self.paths.swap_remove(index))
     }
 }
 

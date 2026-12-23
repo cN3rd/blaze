@@ -701,16 +701,16 @@ impl EGraph {
     /// Frees all e-graph buffers back to `alloc`.
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.rebuild_worklist.free();
-        self.use_next.free();
-        self.use_node.free();
-        self.use_head.free();
+        drop(self.rebuild_worklist);
+        drop(self.use_next);
+        drop(self.use_node);
+        drop(self.use_head);
         self.hashcons.free(alloc);
-        self.proof_parent.free();
+        drop(self.proof_parent);
         self.concrete.free(alloc);
-        self.class_size.free();
-        self.uf_parent.free();
-        self.nodes.free();
+        drop(self.class_size);
+        drop(self.uf_parent);
+        drop(self.nodes);
     }
 }
 
@@ -1483,20 +1483,20 @@ impl EgglogEngine {
     /// Frees all engine buffers back to `alloc`.
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.axioms.free();
+        drop(self.axioms);
         self.rule_ids.free(alloc);
-        self.eq_rules.free();
-        self.rules.free();
-        self.col_next_3.free();
-        self.col_next_2.free();
-        self.col_next_1.free();
-        self.col_next_0.free();
+        drop(self.eq_rules);
+        drop(self.rules);
+        drop(self.col_next_3);
+        drop(self.col_next_2);
+        drop(self.col_next_1);
+        drop(self.col_next_0);
         self.col_head.free(alloc);
-        self.rel_next.free();
+        drop(self.rel_next);
         self.rel_head.free(alloc);
         self.fact_map.free(alloc);
-        self.derivs.free();
-        self.facts.free();
+        drop(self.derivs);
+        drop(self.facts);
         self.egraph.free(alloc);
     }
 }

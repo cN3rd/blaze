@@ -349,10 +349,10 @@ impl ComputeGraph {
     /// Releases the graph and all parallel node and output buffers.
     #[blaze::consumes]
     pub fn free(self) {
-        self.nodes.free();
-        self.outputs.free();
-        self.dead.free();
-        self.tiles.free();
+        drop(self.nodes);
+        drop(self.outputs);
+        drop(self.dead);
+        drop(self.tiles);
     }
 
     /// All nodes in topological insertion order (including dead nodes retained for stable IDs).
@@ -405,14 +405,14 @@ impl ComputeGraph {
                 entry.1 = tile;
             }
             (Ok(index), None) => {
-                self.tiles.remove_shift(index);
+                self.tiles.remove(index);
             }
             (Err(index), Some(tile)) => {
                 if self.tiles.try_reserve(1).is_err() {
                     self.mutation_error = Some(ComputeGraphError::InvalidBound { node: id });
                     return false;
                 }
-                self.tiles.insert_shift(index, (id, tile));
+                self.tiles.insert(index, (id, tile));
             }
             (Err(_), None) => {}
         }
@@ -1420,7 +1420,7 @@ impl LoopletProgram {
     /// Frees the node buffer in its original allocator.
     #[blaze::consumes]
     pub fn free(self) {
-        self.nodes.free();
+        drop(self.nodes);
     }
 
     /// Creates an empty [`LoopletProgram`] (zero allocation until nodes are pushed).
@@ -1708,8 +1708,8 @@ impl LoopletProgram {
             match step {
                 Work::Visit { id, depth } => {
                     if *remaining == 0 {
-                        work.free();
-                        results.free();
+                        drop(work);
+                        drop(results);
                         return root_id;
                     }
                     *remaining -= 1;
@@ -1892,8 +1892,8 @@ impl LoopletProgram {
         }
 
         let final_id = results.pop().unwrap_or(root_id);
-        work.free();
-        results.free();
+        drop(work);
+        drop(results);
         final_id
     }
 
@@ -1965,7 +1965,7 @@ impl LoopletProgram {
             }
         }
 
-        stack.free();
+        drop(stack);
         ok.then_some(total)
     }
 
@@ -2002,8 +2002,8 @@ impl LoopletProgram {
                         self.nodes.as_slice().get(sa.index()).copied(),
                         self.nodes.as_slice().get(sb.index()).copied(),
                     ) else {
-                        work.free();
-                        results.free();
+                        drop(work);
+                        drop(results);
                         return LoopletId(u32::MAX);
                     };
 
@@ -2121,8 +2121,8 @@ impl LoopletProgram {
         }
 
         let final_id = results.pop().unwrap_or(root_a);
-        work.free();
-        results.free();
+        drop(work);
+        drop(results);
         final_id
     }
 

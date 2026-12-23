@@ -252,7 +252,7 @@ fn sort_symbols_by(
     while let Some((_, symbol)) = rows.pop() {
         symbols.push(symbol);
     }
-    rows.free();
+    drop(rows);
     Ok(())
 }
 
@@ -263,7 +263,7 @@ fn size_symbols(image: &mut BinaryImage) -> Result<(), DiffError> {
     let mut next = None;
     let mut this = None;
     for index in (0..image.symbols.len()).rev() {
-        let symbol = image.symbols.get_mut_at(index).ok_or(DiffError::Malformed("Mach-O symbol index"))?;
+        let symbol = image.symbols.get_mut(index).ok_or(DiffError::Malformed("Mach-O symbol index"))?;
         if symbol.kind == SymbolKind::Imported || symbol.section_index == 0 {
             continue;
         }

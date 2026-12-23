@@ -126,11 +126,11 @@ impl<T> Flight<T> {
         #[cfg(test)]
         {
             if self.plant == Plant::SwapRemove {
-                return Some(self.waiting.remove_swap(place).1);
+                return Some(self.waiting.swap_remove(place).1);
             }
         }
         // `remove_shift`, not `remove_swap`: the others keep the order they were asked in.
-        Some(self.waiting.remove_shift(place).1)
+        Some(self.waiting.remove(place).1)
     }
 
     /// A kill: everything in flight is gone. How many were.

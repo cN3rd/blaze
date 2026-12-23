@@ -823,7 +823,7 @@ impl LocalMacros {
     }
 
     fn free(self) {
-        self.masks.free();
+        drop(self.masks);
     }
 }
 
@@ -1055,7 +1055,7 @@ fn macro_masks(view: &View<'_, '_>, set: MacroSet) -> Result<LocalMacros, LintEr
             bindings = collect_macro_bindings(view, &mut local, &mut blocks);
         }
     }
-    blocks.free();
+    drop(blocks);
     if let Err(error) = bindings {
         local.free();
         return Err(error);
@@ -1219,7 +1219,7 @@ impl StreamFindings {
             if result.is_ok() {
                 result = cands.try_extend_from_slice(&findings);
             }
-            findings.free();
+            drop(findings);
         }
         result.map_err(LintError::Refused)
     }
@@ -2038,7 +2038,7 @@ impl ClosureBounds {
     }
 
     fn free(self) {
-        self.groups.free();
+        drop(self.groups);
     }
 
     /// Called in increasing token order. A pipe immediately after a parameter

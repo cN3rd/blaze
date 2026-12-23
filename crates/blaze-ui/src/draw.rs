@@ -148,7 +148,7 @@ impl<A: Allocator + Copy> ClipStack<A> {
 impl<A: Allocator + Copy> Drop for ClipStack<A> {
     fn drop(&mut self) {
         { 
-            self.ids.clear_and_free();
+            self.ids.clear(); self.ids.shrink_to_fit();
         }
     }
 }
@@ -177,15 +177,15 @@ pub struct DrawList<A: Allocator + Copy> {
 impl<A: Allocator + Copy> Drop for DrawList<A> {
     fn drop(&mut self) {
         { 
-            self.clips.clear_and_free();
-            self.rects.clear_and_free();
-            self.glyphs.clear_and_free();
-            self.overlay_rects.clear_and_free();
-            self.overlay_glyphs.clear_and_free();
-            self.rect_patches.clear_and_free();
-            self.glyph_patches.clear_and_free();
-            self.ov_rect_patches.clear_and_free();
-            self.ov_glyph_patches.clear_and_free();
+            self.clips.clear(); self.clips.shrink_to_fit();
+            self.rects.clear(); self.rects.shrink_to_fit();
+            self.glyphs.clear(); self.glyphs.shrink_to_fit();
+            self.overlay_rects.clear(); self.overlay_rects.shrink_to_fit();
+            self.overlay_glyphs.clear(); self.overlay_glyphs.shrink_to_fit();
+            self.rect_patches.clear(); self.rect_patches.shrink_to_fit();
+            self.glyph_patches.clear(); self.glyph_patches.shrink_to_fit();
+            self.ov_rect_patches.clear(); self.ov_rect_patches.shrink_to_fit();
+            self.ov_glyph_patches.clear(); self.ov_glyph_patches.shrink_to_fit();
         }
     }
 }

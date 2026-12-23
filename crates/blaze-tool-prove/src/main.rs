@@ -447,7 +447,7 @@ fn run(cx: &Cx, io: Io, heap: bstd::mem::Heap) -> Result<Status, Error> {
 
     let frame_alloc = Alloc::of(cx.frame());
     let mut raw = { let alloc = frame_alloc; Scratch::with_capacity(args.len(), alloc) };
-    {  raw.extend_from_iter(args.each()) };
+    {  raw.extend(args.each()) };
     let norm = normalize_tool_argv("prove", &["prove"], raw.as_slice(), frame_alloc);
     let arg_list = ArgList::from_slices_in(norm.as_slice(), heap.shared());
     let norm_args = Args::from_list(arg_list);

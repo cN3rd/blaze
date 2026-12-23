@@ -26,7 +26,7 @@ pub fn joined<'w>(input: &CrateInput<'w>, outputs: OutputsRef<'w>, alloc: Bump<'
     let mut cfg = crate::Scoped::new(Vec::new(), alloc.alloc());
     { 
         cfg.extend_from_slice(input.cfg);
-        cfg.extend_from_iter(outputs.cfgs());
+        cfg.extend(outputs.cfgs());
     }
     cfg.sort_unstable();
     cfg.dedup();

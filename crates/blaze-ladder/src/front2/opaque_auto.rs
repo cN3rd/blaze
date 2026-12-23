@@ -322,7 +322,7 @@ impl<'a> HiddenTable<'a> {
         // superset, one root, or the exact interior's parts, one root each).
         let mut roots = Covariant::new(CapVec::with_capacity(done.hidden.len()), alloc);
         let mut blocks = Covariant::new(CapVec::new(), alloc);
-        roots.extend_from_iter(done.hidden.iter().map(|&(_, t)| t));
+        roots.extend(done.hidden.iter().map(|&(_, t)| t));
         for i in 0..body.exprs.len() {
             let e = tc::ExprId(u32::try_from(i).map_err(|_| HiddenFail::Copy { owner, why: "too many expressions in the defining body" })?);
             if let Some((at, output, interior)) = done.coroutine_at(body, e).map_err(HiddenFail::Coroutine)? {
@@ -425,7 +425,7 @@ impl<'a> HiddenTable<'a> {
                 return Err(HiddenFail::Copy { owner, why: "distinct coroutine interior types have one content digest" });
             }
             elems.clear();
-            elems.extend_from_iter(ordered.iter().map(|&(_, ty)| ty));
+            elems.extend(ordered.iter().map(|&(_, ty)| ty));
         }
         let list = self.tys.intern_list(elems).map_err(|_| full())?;
         self.tys.intern(PNode::Tuple(list)).map_err(|_| full())
@@ -849,7 +849,7 @@ fn copy_reached<'a>(
     let work = &mut work.0;
     while let Some(t) = work.pop() {
         let at = usize::try_from(t.0).map_err(|_| PAST)?;
-        let visited = seen.get_mut_at(at).ok_or(PAST)?;
+        let visited = seen.get_mut(at).ok_or(PAST)?;
         if *visited {
             continue;
         }
@@ -929,7 +929,7 @@ fn copy_reached<'a>(
             PNode::ExTrait(k, a) => PNode::ExTrait(k, l(a, &mapped, out)?),
             PNode::ExProj { trait_, name, args, term } => PNode::ExProj { trait_, name, args: l(args, &mapped, out)?, term: m(term, &mapped)? },
         };
-        *mapped.get_mut_at(i).ok_or(PAST)? = Some(out.intern(copied).map_err(|_| FULL)?);
+        *mapped.get_mut(i).ok_or(PAST)? = Some(out.intern(copied).map_err(|_| FULL)?);
     }
     let mut got = Covariant::new(CapVec::with_capacity(roots.len()), alloc);
     for &t in roots {

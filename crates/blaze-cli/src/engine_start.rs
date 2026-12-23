@@ -2371,7 +2371,7 @@ pub(crate) fn native_image_for_cached<'r>(
         let scratch = erased.handle();
         let mut handed = { let alloc = scratch;
             let mut handed = crate::guarded::Scratch::with_capacity(closure.len(), alloc);
-            handed.extend_from_iter(closure.iter().map(|c| c.key.0.0));
+            handed.extend(closure.iter().map(|c| c.key.0.0));
             handed
         };
         handed.sort_unstable();
@@ -3119,7 +3119,7 @@ fn suite_closure<'a>(list: &blaze_world::crate_list::CrateList<'_>, test: usize,
     {
         let mut closure = crate::guarded::Scratch::with_capacity(list.len(), alloc);
         closure.push(at_of(test));
-        closure.extend_from_iter((0..list.len()).filter(|at| *at != test).map(at_of));
+        closure.extend((0..list.len()).filter(|at| *at != test).map(at_of));
         closure
     }
 }

@@ -167,9 +167,9 @@ pub fn load_workspace_catalog(
     }
     seen.free(alloc);
     while let Some(i) = duplicates.pop() {
-        records.remove_swap(i).free(alloc);
+        records.swap_remove(i).free(alloc);
     }
-    duplicates.free();
+    drop(duplicates);
     Ok(WorkspaceCatalog::from_crates(LinearGuard::dismiss(records), alloc))
 }
 
@@ -345,8 +345,8 @@ impl PipelineHost for CliPipelineHost<'_> {
             ) {
                 Ok(ms) => ms,
                 Err(err) => {
-                    obs.free();
-                    schedule.free();
+                    drop(obs);
+                    drop(schedule);
                     return Err(err);
                 }
             };
@@ -364,8 +364,8 @@ impl PipelineHost for CliPipelineHost<'_> {
             ) {
                 Ok(ms) => ms,
                 Err(err) => {
-                    obs.free();
-                    schedule.free();
+                    drop(obs);
+                    drop(schedule);
                     return Err(err);
                 }
             };
@@ -377,7 +377,7 @@ impl PipelineHost for CliPipelineHost<'_> {
             obs.push(AbPairObs { pair_index, order_ab, a_wall_ms, b_wall_ms });
         }
 
-        schedule.free();
+        drop(schedule);
         Ok(obs)
     }
 }
@@ -391,10 +391,10 @@ impl CliPipelineHost<'_> {
         // Keep machine output clean and preserve arguments after the passthrough marker.
         let mut final_argv: Scratch<'_, &str> = Scratch::new(alloc);
         let insert_at = argv_owned.iter().position(|w| w.as_ref() == "--").unwrap_or(argv_owned.len());
-        final_argv.extend_from_iter(argv_owned.iter().take(insert_at).map(|w| w.as_ref()));
+        final_argv.extend(argv_owned.iter().take(insert_at).map(|w| w.as_ref()));
         final_argv.push("--color");
         final_argv.push("never");
-        final_argv.extend_from_iter(argv_owned.iter().skip(insert_at).map(|w| w.as_ref()));
+        final_argv.extend(argv_owned.iter().skip(insert_at).map(|w| w.as_ref()));
 
         let started = self.phases.now();
         let sub_args = final_argv.as_slice().get(1..).unwrap_or(&[]);
@@ -657,7 +657,7 @@ fn run_git_diff_names(
     )?;
     let resolved_oid = oid_out.as_str().trim();
     if !matches!(resolved_oid.len(), 40 | 64) || !resolved_oid.bytes().all(|b| b.is_ascii_hexdigit()) {
-        oid_out.free();
+        drop(oid_out);
         return Err(CompactString::from("invalid resolved git commit OID"));
     }
     let diff_res = run_git_bounded(
@@ -668,7 +668,7 @@ fn run_git_diff_names(
         host,
         &["diff", "--name-only", "--no-renames", "-z", resolved_oid, "--"],
     );
-    oid_out.free();
+    drop(oid_out);
     diff_res
 }
 
@@ -700,7 +700,7 @@ pub fn eval_pipeline_in_process(
             let blaze_repl::PipelineOutcome { ok, rendered, bound_name, actions_dispatched: _ } = outcome;
             bound_name.drop_with(alloc);
             let value = if rendered.is_empty() {
-                rendered.free();
+                drop(rendered);
                 None
             } else {
                 Some(rendered)
@@ -848,12 +848,12 @@ fn save_snapshot_from_driver(
         alloc,
     );
     if json.as_bytes().len() > MAX_SESSION_FRAME_BYTES {
-        json.free();
+        drop(json);
         return Err(CliError::Text { what: "REPL snapshot exceeds the session size limit" });
     }
     // The native lock publishes via a private 0600 temporary under the pinned root.
     let pub_res = owner.publish_synced(cx, &path, json.as_bytes());
-    json.free();
+    drop(json);
     pub_res?;
     Ok(())
 }
@@ -960,12 +960,12 @@ fn send_session_rpc(
                 bstd::error::ignored(e, Ignore::FinishConn);
             }
             let msg = crate::format_usage_text(&err.as_str());
-            err.free();
+            drop(err);
             return Err(SessionRpcError::Failed(CliError::UsageText(msg)));
         }
     };
     let send_res = conn.send_vectored(&cx.until(clock.after(timeout)), &[payload.as_bytes(), b"\n"]);
-    payload.free();
+    drop(payload);
     if let Err(err) = send_res {
         if let Err(e) = conn.finish(&cx.until(clock.after(CONNECT_TIMEOUT))) {
             bstd::error::ignored(e, Ignore::FinishConn);
@@ -993,7 +993,7 @@ fn send_session_rpc(
         Ok(reply) => Ok(reply),
         Err(err) => {
             let msg = crate::format_usage_text(&err.as_str());
-            err.free();
+            drop(err);
             Err(SessionRpcError::Failed(CliError::UsageText(msg)))
         }
     }
@@ -1435,7 +1435,7 @@ fn finish_session_reply(
         }
         SessionReply::Error(msg) => {
             let err = CliError::UsageText(crate::format_usage_text(&msg.as_str()));
-            msg.free();
+            drop(msg);
             Err(err)
         }
         other @ (SessionReply::Closed | SessionReply::Pong { .. }) => {
@@ -1650,13 +1650,13 @@ fn serve_session_worker(
                         error.free(alloc);
                         result.map_err(|msg| {
                             let err = CliError::UsageText(crate::format_usage_text(&msg.as_str()));
-                            msg.free();
+                            drop(msg);
                             err
                         })?
                     }
                 };
                 let result = conn.send_vectored(&cx.until(clock.after(RPC_TIMEOUT)), &[payload.as_bytes(), b"\n"]);
-                payload.free();
+                drop(payload);
                 result.map_err(|err| CliError::UsageText(crate::format_usage_text(&err)))
             });
             let finish = conn.finish(&cx.until(clock.after(CONNECT_TIMEOUT)));
@@ -2008,7 +2008,7 @@ fn list_sessions(
                         alloc,
                     );
                     ping.free();
-                    sock_rel.free();
+                    drop(sock_rel);
                     result
                 }
                 Err(msg) => Err(SessionRpcError::Failed(CliError::Usage(msg))),
@@ -2068,7 +2068,7 @@ fn list_sessions(
         } else {
             let rendered = tbl.render_in(format, alloc);
             let res = out.line(cx, rendered.as_str()).map_err(CliError::from);
-            rendered.free();
+            drop(rendered);
             res
         };
         tbl.free(alloc);
@@ -2222,7 +2222,7 @@ fn emit_eval_output(
     if json_mode {
         let encoded = encode_eval_response_json(resp, alloc);
         let res = out.line(cx, encoded.as_str());
-        encoded.free();
+        drop(encoded);
         res?;
         return Ok(());
     }

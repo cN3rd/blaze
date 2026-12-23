@@ -1481,7 +1481,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         while let Some(&(owner, op)) = cc.fix.get(i) {
             if owner == list {
                 self.patch_one(code, op)?;
-                cc.fix.remove_swap(i);
+                cc.fix.swap_remove(i);
             } else {
                 i += 1;
             }

@@ -579,7 +579,7 @@ fn find_loop_hint(
     ({ modified.try_resize(n, false) }).map_err(|_| VerifyError::AllocFailure)?;
     walk_statements(ir, body, alloc, |stmt| {
         if let Stmt::Assign { var, .. } = stmt {
-            *modified.get_mut_at(index(var.0)?).ok_or(VerifyError::AllocFailure)? = true;
+            *modified.get_mut(index(var.0)?).ok_or(VerifyError::AllocFailure)? = true;
         }
         Ok(false)
     })?;

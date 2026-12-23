@@ -174,7 +174,7 @@ pub fn insert(spans: &mut cap::Vec<Span>, span: Span) -> Result<(), RegError> {
     if at == spans.len() {
         spans.push(span);
     } else {
-        spans.insert_shift(at, span);
+        spans.insert(at, span);
     }
     Ok(())
 }
@@ -206,7 +206,7 @@ fn insertion_at(spans: &[Span], capacity: usize, span: Span) -> Result<usize, Re
 /// Takes the span starting at `code_lo` out of `spans`.
 pub fn remove(spans: &mut cap::Vec<Span>, code_lo: u64) -> Result<Span, RegError> {
     match spans.binary_search_by_key(&code_lo, |span| span.code_lo) {
-        Ok(at) => Ok(spans.remove_shift(at)),
+        Ok(at) => Ok(spans.remove(at)),
         Err(_) => Err(RegError::NotRegistered { code_lo }),
     }
 }

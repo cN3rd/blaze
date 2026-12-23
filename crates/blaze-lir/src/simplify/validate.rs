@@ -160,7 +160,7 @@ impl ValidationReport {
     /// Release the witness with the allocator supplied to validation.
     pub fn free_with<A: Allocator>(self, alloc: A) {
         if let Some(ce) = self.counterexample {
-            {  ce.args.free() }
+            {  drop(ce.args) }
         }
     }
 
@@ -184,7 +184,7 @@ impl ValidationReport {
             EvalOutcome::Inconclusive => self.inconclusive_cases += 1,
             EvalOutcome::Counterexample(ce) => {
                 if let Some(old) = blaze_own::replace_linear(&mut self.counterexample, Some(ce)) {
-                    old.args.free()
+                    drop(old.args)
                 }
             }
         }

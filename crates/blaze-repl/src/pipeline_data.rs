@@ -131,9 +131,9 @@ impl CrateRecord {
 
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.name.free();
-        self.path.free();
-        self.edition.free();
+        drop(self.name);
+        drop(self.path);
+        drop(self.edition);
         self.deps.drop_with_alloc_elems(alloc);
     }
 }
@@ -230,7 +230,7 @@ impl WorkspaceCatalog {
         }
 
         // Kahn's algorithm with deterministic alphabetical tie-breaking (indices are name-sorted).
-        let mut in_degree = ws_deps_count.clone_in();
+        let mut in_degree = ws_deps_count.clone();
         let mut ready = Heap4::new();
         for (idx, &degree) in in_degree.iter().enumerate() {
             if degree == 0 {
@@ -266,7 +266,7 @@ impl WorkspaceCatalog {
         }
 
         ready.free();
-        in_degree.free();
+        drop(in_degree);
 
         let fingerprint = compute_catalog_fingerprint(crates.as_slice());
 
@@ -354,13 +354,13 @@ impl WorkspaceCatalog {
         }
         let mut dependents = CompactVec::with_capacity(self.dependents.len().min(MAX_CATALOG_CRATES));
         for edges in self.dependents.iter() {
-            dependents.push(edges.clone_in());
+            dependents.push(edges.clone());
         }
         Self {
             crates,
-            topo_order: self.topo_order.clone_in(),
-            topo_rank: self.topo_rank.clone_in(),
-            ws_deps_count: self.ws_deps_count.clone_in(),
+            topo_order: self.topo_order.clone(),
+            topo_rank: self.topo_rank.clone(),
+            ws_deps_count: self.ws_deps_count.clone(),
             dependents,
             fingerprint: self.fingerprint,
         }
@@ -369,9 +369,9 @@ impl WorkspaceCatalog {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         self.crates.drop_with_alloc_elems(alloc);
-        self.topo_order.free();
-        self.topo_rank.free();
-        self.ws_deps_count.free();
+        drop(self.topo_order);
+        drop(self.topo_rank);
+        drop(self.ws_deps_count);
         self.dependents.drop_with_alloc_elems(alloc);
     }
 }
@@ -419,7 +419,7 @@ impl CrateSet {
 
     /// All workspace crates in deterministic topological order.
     pub fn all(catalog: &WorkspaceCatalog) -> Self {
-        Self { indices: catalog.topo_order.clone_in() }
+        Self { indices: catalog.topo_order.clone() }
     }
 
     /// Normalize a raw list of catalog indices (deduplicate + sort by topological rank).
@@ -433,7 +433,7 @@ impl CrateSet {
         indices.retain_mut(|idx| *idx < catalog.len());
         indices.dedup();
         if indices.is_empty() {
-            indices.clear_and_free();
+            indices.clear(); indices.shrink_to_fit();
         }
         Self { indices }
     }
@@ -476,7 +476,7 @@ impl CrateSet {
 
     /// Deep-clone into `alloc`.
     pub fn clone_in(&self) -> Self {
-        Self { indices: self.indices.clone_in() }
+        Self { indices: self.indices.clone() }
     }
 
     /// Collect package names in deterministic topological order into `alloc`.
@@ -662,7 +662,7 @@ impl CrateSet {
                 *mark = false;
             }
         }
-        queue.free();
+        drop(queue);
         let ordered = if seed_name.is_some() { self.indices() } else { catalog.topo_order() };
         let mut indices = CompactVec::new();
         for &idx in ordered {
@@ -670,7 +670,7 @@ impl CrateSet {
                 indices.push(idx);
             }
         }
-        visited.free();
+        drop(visited);
         Self { indices }
     }
 
@@ -751,7 +751,7 @@ impl CrateSet {
 
     #[blaze::consumes]
     pub fn free(self) {
-        self.indices.free();
+        drop(self.indices);
     }
 }
 
@@ -844,7 +844,7 @@ pub fn reachable_from_edge<E>(
             remaining.push(idx);
         }
     }
-    visited.free();
+    drop(visited);
     let mut head = 0usize;
     while head < queue.len() && !remaining.is_empty() {
         let Some(&from) = queue.get(head) else { break };
@@ -860,8 +860,8 @@ pub fn reachable_from_edge<E>(
                     kept += 1;
                 }
                 Err(err) => {
-                    remaining.free();
-                    queue.free();
+                    drop(remaining);
+                    drop(queue);
                     return Err(err);
                 }
             }
@@ -869,7 +869,7 @@ pub fn reachable_from_edge<E>(
         remaining.truncate(kept);
     }
 
-    remaining.free();
+    drop(remaining);
     Ok(CrateSet::from_indices_topo(catalog, queue))
 }
 
@@ -1005,11 +1005,11 @@ pub fn tarjan_sccs_table(
     }
 
     components.drop_with_alloc_elems(alloc);
-    dfs_stack.free();
-    tarjan_stack.free();
-    nodes.free();
+    drop(dfs_stack);
+    drop(tarjan_stack);
+    drop(nodes);
     adj.drop_with_alloc_elems(alloc);
-    in_subset.free();
+    drop(in_subset);
 
     TableValue::new(columns, rows)
 }
@@ -1041,7 +1041,7 @@ pub fn edges_table(
             }
         }
     }
-    members.free();
+    drop(members);
     TableValue::new(columns, rows)
 }
 
@@ -1174,7 +1174,7 @@ impl CellValue {
     pub fn free(self, alloc: Alloc<'_>) {
         match self {
             Self::Null | Self::Bool(_) | Self::Int(_) | Self::Float(_) => {}
-            Self::Text(s) => s.free(),
+            Self::Text(s) => drop(s),
             Self::List(items) => items.drop_with_alloc_elems(alloc),
         }
     }
@@ -1355,11 +1355,11 @@ impl TableValue {
         push_i64(&mut out, i64::try_from(self.rows.len()).unwrap_or(i64::MAX));
         out.push_str("]");
 
-        filters.free();
-        projects.free();
-        sorts.free();
-        limits.free();
-        others.free();
+        drop(filters);
+        drop(projects);
+        drop(sorts);
+        drop(limits);
+        drop(others);
         out
     }
 
@@ -1376,7 +1376,7 @@ impl TableValue {
         if let Some(old) =
             replace_linear(&mut out.tty_view, self.tty_view.as_ref().map(|v| CompactString::from(v.as_str())))
         {
-            old.free();
+            drop(old);
         }
         out
     }
@@ -1471,7 +1471,7 @@ impl TableValue {
         for &name in col_names {
             let Some(idx) = remaining.remove(name, alloc) else {
                 remaining.free(alloc);
-                col_indices.free();
+                drop(col_indices);
                 return None;
             };
             col_indices.push(idx);
@@ -1493,7 +1493,7 @@ impl TableValue {
             }
             rows.push(row);
         }
-        col_indices.free();
+        drop(col_indices);
         Some(Self::new(columns, rows))
     }
 
@@ -1586,7 +1586,7 @@ impl TableValue {
         let mut prefix = match <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(prefix_count.min(MAX_PREALLOC)) {
             Ok(prefix) => prefix,
             Err(_) => {
-                right.free();
+                drop(right);
                 columns.drop_with_alloc_elems(alloc);
                 return None;
             }
@@ -1610,9 +1610,9 @@ impl TableValue {
         let mut ranges = CompactVec::with_capacity(self.rows.len().min(MAX_PREALLOC));
         for lr in self.rows.iter() {
             let Some(lk) = lr.get(l_idx) else {
-                ranges.free();
-                prefix.free();
-                right.free();
+                drop(ranges);
+                drop(prefix);
+                drop(right);
                 columns.drop_with_alloc_elems(alloc);
                 return None;
             };
@@ -1624,9 +1624,9 @@ impl TableValue {
                 .unwrap_or(usize::MAX);
             let cost = left.saturating_mul(end - start).saturating_add(right_cost);
             if total == usize::MAX || cost > budget {
-                ranges.free();
-                prefix.free();
-                right.free();
+                drop(ranges);
+                drop(prefix);
+                drop(right);
                 columns.drop_with_alloc_elems(alloc);
                 return None;
             }
@@ -1634,7 +1634,7 @@ impl TableValue {
             count += end - start;
             ranges.push((start, end));
         }
-        prefix.free();
+        drop(prefix);
         let mut rows = CompactVec::with_capacity(count.min(MAX_PREALLOC));
         for (lr, &(start, end)) in self.rows.iter().zip(ranges.iter()) {
             for &(_, _, rr) in right.iter().skip(start).take(end - start) {
@@ -1651,8 +1651,8 @@ impl TableValue {
                 rows.push(joined);
             }
         }
-        ranges.free();
-        right.free();
+        drop(ranges);
+        drop(right);
         Some(Self::new(columns, rows))
     }
 
@@ -1780,8 +1780,8 @@ impl TableValue {
         while let Some(row) = formatted_rows.pop() {
             row.drop_with_alloc_elems(alloc);
         }
-        formatted_rows.free();
-        widths.free();
+        drop(formatted_rows);
+        drop(widths);
         out
     }
 
@@ -1807,7 +1807,7 @@ impl TableValue {
         while let Some(row) = rows.pop() {
             row.drop_with_alloc_elems(alloc);
         }
-        rows.free();
+        drop(rows);
         self.tty_view.drop_with(alloc);
         self.plan_steps.drop_with_alloc_elems(alloc);
     }

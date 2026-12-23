@@ -1310,7 +1310,7 @@ fn plan_opt_probes<'id>(
         WarmLaunchAction::PatchImage { recompile, promote, .. } => {
             probes.clear();
             { 
-                probes.extend_from_iter(recompile.iter().chain(promote.iter()).map(|slot| CurrentSlotSpec {
+                probes.extend(recompile.iter().chain(promote.iter()).map(|slot| CurrentSlotSpec {
                     symbol_digest: slot.symbol_digest,
                     code_key: slot.code_key,
                     desired_tier: slot.tier,
@@ -1868,7 +1868,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                         identity: current_identity,
                         closed_crates_digest,
                     });
-                    placed.extend_from_iter(rows.groups());
+                    placed.extend(rows.groups());
                     let extent = crate::boot_image::find_and_materialize(cx, &extent_dir, lent, img_key)
                         .map_err(OwnError::BootImage)?;
                     let extent = match extent {
@@ -2144,9 +2144,9 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             for g in closed_groups.iter() {
                                 let v = g.view();
                                 let mut data = Covariant::new(CapVec::new(), alloc);
-                                data.extend_from_iter(v.data());
+                                data.extend(v.data());
                                 let mut named = Covariant::new(CapVec::new(), alloc);
-                                named.extend_from_iter(v.named());
+                                named.extend(v.named());
                                 let mut values = Covariant::new(CapVec::new(), alloc);
                                 for chunk in v.values() {
                                     values.extend_from_slice(chunk);
@@ -2268,7 +2268,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                                     }
                                 }
                                 unchanged_ws.truncate(kept);
-                                placed.extend_from_iter(closed_groups.iter().copied().filter(|g| bound.contains_key(&g.code().symbol.0)));
+                                placed.extend(closed_groups.iter().copied().filter(|g| bound.contains_key(&g.code().symbol.0)));
                                 lazy.note_boot_image_loaded(placed.as_slice());
                                 lazy.note_boot_image_overlay_loaded(unchanged_ws.as_slice());
                                 boot_image_keys.extend_from_slice(&overlay_key.rooted(keys.all()));
@@ -4545,7 +4545,7 @@ struct PromotedOpt<'a, 't> {
 
 fn inlined_symbols<'a>(deps: &[([u8; 32], [u8; 32])], alloc: Alloc<'a>) -> Scratch<'a, [u8; 32]> {
     let mut symbols = { Scratch::with_capacity(deps.len(), alloc) };
-    symbols.extend_from_iter(deps.iter().map(|&(sym, _)| sym));
+    symbols.extend(deps.iter().map(|&(sym, _)| sym));
     symbols
 }
 
@@ -9332,7 +9332,7 @@ use core::num::NonZeroUsize;
                         self.in_flight[i].2 -= 1;
                     }
                     if self.in_flight[i].2 == 0 {
-                        let (worker, job, _) = self.in_flight.remove_swap(i);
+                        let (worker, job, _) = self.in_flight.swap_remove(i);
                         if self.refuse_main && job.order.tabled == ItemKey(C_MAIN) {
                             return Ok(Some(CompileDone {
                                 worker,
@@ -10390,7 +10390,7 @@ use core::num::NonZeroUsize;
                 ).must("no rescan or rebuild"));
                 let mut needs = Needs::new(alloc);
                 let mut placed = { Scratch::new(alloc) };
-                placed.extend_from_iter(rows.groups());
+                placed.extend(rows.groups());
                 let mut build = BootImageBuild::default();
                 let outcome = attach_image(&view, &mut build, &mut placed, &mut needs, &mut tiers, branded, alloc)
                     .must("attach without wire placement");

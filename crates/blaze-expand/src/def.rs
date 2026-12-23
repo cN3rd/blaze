@@ -82,8 +82,8 @@ impl<'a> Names<'a> {
 
     fn clone_in<'b>(&self, alloc: Alloc<'b>) -> Names<'b> {
         Names {
-            bytes: guard(self.bytes.0.clone_in(), alloc),
-            helpers: guard(self.helpers.0.clone_in(), alloc),
+            bytes: guard(self.bytes.0.clone(), alloc),
+            helpers: guard(self.helpers.0.clone(), alloc),
         }
     }
 }

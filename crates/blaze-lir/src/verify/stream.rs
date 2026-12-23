@@ -81,26 +81,26 @@ pub struct StreamVerifier<A: Allocator + Copy> {
 impl<A: Allocator + Copy> Drop for StreamVerifier<A> {
     fn drop(&mut self) {
         { 
-            self.tys.clear_and_free();
-            self.memory_facts.clear_and_free();
-            self.checked_slots.clear_and_free();
-            self.checked_refs.clear_and_free();
-            self.blocks.clear_and_free();
-            self.layout.clear_and_free();
-            self.successors.clear_and_free();
-            self.argument_types.clear_and_free();
-            self.edge_definitions.clear_and_free();
-            self.cross_block_uses.clear_and_free();
-            self.checked_sigs.clear_and_free();
-            self.checked_sig_params.clear_and_free();
-            self.checked_compounds.clear_and_free();
-            self.checked_compound_tys.clear_and_free();
-            self.checked_intrinsics.clear_and_free();
-            self.checked_names.clear_and_free();
-            self.checked_asms.clear_and_free();
-            self.checked_asm_operands.clear_and_free();
-            self.checked_asm_pieces.clear_and_free();
-            self.checked_asm_text.clear_and_free();
+            self.tys.clear(); self.tys.shrink_to_fit();
+            self.memory_facts.clear(); self.memory_facts.shrink_to_fit();
+            self.checked_slots.clear(); self.checked_slots.shrink_to_fit();
+            self.checked_refs.clear(); self.checked_refs.shrink_to_fit();
+            self.blocks.clear(); self.blocks.shrink_to_fit();
+            self.layout.clear(); self.layout.shrink_to_fit();
+            self.successors.clear(); self.successors.shrink_to_fit();
+            self.argument_types.clear(); self.argument_types.shrink_to_fit();
+            self.edge_definitions.clear(); self.edge_definitions.shrink_to_fit();
+            self.cross_block_uses.clear(); self.cross_block_uses.shrink_to_fit();
+            self.checked_sigs.clear(); self.checked_sigs.shrink_to_fit();
+            self.checked_sig_params.clear(); self.checked_sig_params.shrink_to_fit();
+            self.checked_compounds.clear(); self.checked_compounds.shrink_to_fit();
+            self.checked_compound_tys.clear(); self.checked_compound_tys.shrink_to_fit();
+            self.checked_intrinsics.clear(); self.checked_intrinsics.shrink_to_fit();
+            self.checked_names.clear(); self.checked_names.shrink_to_fit();
+            self.checked_asms.clear(); self.checked_asms.shrink_to_fit();
+            self.checked_asm_operands.clear(); self.checked_asm_operands.shrink_to_fit();
+            self.checked_asm_pieces.clear(); self.checked_asm_pieces.shrink_to_fit();
+            self.checked_asm_text.clear(); self.checked_asm_text.shrink_to_fit();
         }
     }
 }

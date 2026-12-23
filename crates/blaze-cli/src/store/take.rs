@@ -2930,13 +2930,13 @@ fn fetch_wave_from_lan_peer<'w>(
     }
     // At most four handles. Move them out in spawn order to preserve the first failure.
     while !tasks.is_empty() {
-        let task = tasks.remove_shift(0);
+        let task = tasks.remove(0);
         match task.join(cx) {
             Ok(chunk) => took(chunk, &mut wave),
             Err(_) => wave.add(LanWave::failed(PeerStep::Worker, None, PeerWhy::WorkerFailed)),
         }
     }
-    { tasks.free(); }
+    { drop(tasks); }
     if scope.join(cx).is_err() {
         wave.add(LanWave::failed(PeerStep::Worker, None, PeerWhy::WorkerFailed));
     }

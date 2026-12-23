@@ -128,12 +128,12 @@ impl<A: Allocator> Form<A> {
     #[blaze::consumes]
     pub(crate) fn free(self) {
         { 
-            self.sites.free();
-            self.relro.free();
-            self.words.free();
-            self.positions.free();
-            self.data_at.free();
-            self.unreachables.free();
+            drop(self.sites);
+            drop(self.relro);
+            drop(self.words);
+            drop(self.positions);
+            drop(self.data_at);
+            drop(self.unreachables);
         }
         self.unwind.free();
     }

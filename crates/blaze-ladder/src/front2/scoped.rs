@@ -306,7 +306,7 @@ impl<'d, 'n: 'd, S: NamesSource<'n>> ScopedBy<'d, 'n, S> {
         'd: 'a,
     {
         let mut segments = guard(Vec::new(), alloc);
-        segments.0.extend_from_iter(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()));
+        segments.0.extend(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()));
         let absolute = path.trim_start().starts_with(':');
         let Some(&first) = segments.0.first() else { return Err(NoMacro::NotAPath) };
         if segments.0.iter().skip(1).any(|s| matches!(*s, "$crate" | "crate")) {

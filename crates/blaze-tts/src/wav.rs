@@ -89,7 +89,7 @@ impl WavBuffer {
     /// Releases the byte buffer back into `alloc`.
     #[blaze::consumes]
     pub fn free(self) {
-        self.bytes.free();
+        drop(self.bytes);
     }
 }
 

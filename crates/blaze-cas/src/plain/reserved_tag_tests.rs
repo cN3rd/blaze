@@ -58,7 +58,7 @@ fn look_alike() -> Key {
 /// The targets' keys, sorted by their bytes, concatenated: an index's payload in form.
 fn targets_as_keys() -> Vec<u8> {
     let mut named = Vec::with_capacity(TARGETS.len());
-    named.extend_from_iter(TARGETS.map(key));
+    named.extend(TARGETS.map(key));
     named.sort_unstable_by(|a, b| a.0.0.cmp(&b.0.0));
     let mut bytes = Vec::with_capacity(named.len() * 32);
     for k in named.iter() {
@@ -89,7 +89,7 @@ fn history(tag: Tag, root: &Frame) -> Result<Walk, String> {
     { 
         let payload = targets_as_keys();
         let mut puts = Vec::new();
-        puts.extend_from_iter(core::iter::once(OWNER).chain(TARGETS).chain(DEAD));
+        puts.extend(core::iter::once(OWNER).chain(TARGETS).chain(DEAD));
         puts.sort_unstable();
         let first = w.command(
             &puts,
@@ -108,7 +108,7 @@ fn history(tag: Tag, root: &Frame) -> Result<Walk, String> {
         }
         for g in 0..6u32 {
             let mut garbage = Vec::with_capacity(32);
-            garbage.extend_from_iter(30_000 + g * 32..30_000 + (g + 1) * 32);
+            garbage.extend(30_000 + g * 32..30_000 + (g + 1) * 32);
             if fold(&mut w, &garbage)? {
                 return Ok(Walk::Refused);
             }

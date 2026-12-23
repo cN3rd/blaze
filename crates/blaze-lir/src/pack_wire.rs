@@ -923,7 +923,7 @@ pub fn pack_lir(view: &View<'_>) -> Result<cap::Vec<u8>> {
     let bytes = ({  <cap::Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }).map_err(blaze_own::AllocFailure::from)
         .map_err(Error::Allocation)?;
     let mut bytes = LinearGuard::new(bytes, move |v: cap::Vec<u8>| {
-        {  v.free() }
+        {  drop(v) }
     });
     ({  bytes.try_resize(capacity, 0) }).map_err(Error::Allocation)?;
     let content = bytes.as_mut_slice().get_mut(..HEADER + size).ok_or(Error::CorruptStream)?;
@@ -1272,7 +1272,7 @@ type PackedSample = LinearGuard<cap::Vec<u8>, fn(cap::Vec<u8>)>;
 #[cfg(test)]
 fn pack_sample(view: &View<'_>) -> Result<PackedSample> {
     fn release(bytes: cap::Vec<u8>) {
-        {  bytes.free() }
+        {  drop(bytes) }
     }
     let bytes = pack_lir(view)?;
     Ok(LinearGuard::new(bytes, release))

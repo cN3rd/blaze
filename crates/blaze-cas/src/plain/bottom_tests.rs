@@ -118,7 +118,7 @@ fn key(n: u32) -> Key {
 fn value(n: u32) -> cap::Vec<u8> {
     let len = 1 + (blaze_int::idx(n) * 37) % 700;
     let mut bytes = cap::Vec::with_capacity(len);
-    bytes.extend_from_iter((0..len).map(|i| blaze_int::idx(n).wrapping_mul(31).wrapping_add(i).to_le_bytes()[0]));
+    bytes.extend((0..len).map(|i| blaze_int::idx(n).wrapping_mul(31).wrapping_add(i).to_le_bytes()[0]));
     bytes
 }
 

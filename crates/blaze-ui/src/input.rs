@@ -107,8 +107,8 @@ pub struct InputState<A: Allocator + Copy> {
 impl<A: Allocator + Copy> Drop for InputState<A> {
     fn drop(&mut self) {
         { 
-            self.events.clear_and_free();
-            self.dirty_paint.clear_and_free();
+            self.events.clear(); self.events.shrink_to_fit();
+            self.dirty_paint.clear(); self.dirty_paint.shrink_to_fit();
         }
     }
 }

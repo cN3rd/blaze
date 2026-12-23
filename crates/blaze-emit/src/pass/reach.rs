@@ -150,10 +150,10 @@ impl Far<'_> {
     #[blaze::consumes]
     pub(super) fn free(self) {
         { 
-            self.pending.free();
-            self.fixups.free();
-            self.literal_copies.free();
-            self.word_copies.free();
+            drop(self.pending);
+            drop(self.fixups);
+            drop(self.literal_copies);
+            drop(self.word_copies);
         }
     }
 }

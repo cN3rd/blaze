@@ -254,7 +254,7 @@ impl<T, A: Allocator> DfaTable<T, A> {
 
 impl<T, A: Allocator> Drop for DfaTable<T, A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.rows, CapVec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.rows, CapVec::new()));
     }
 }
 

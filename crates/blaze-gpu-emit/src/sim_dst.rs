@@ -34,7 +34,7 @@ fn oracle_error(error: impl core::fmt::Debug, alloc: Alloc<'_>) -> Broke {
         Ok(()) => Broke::oracle(message.as_str()),
         Err(_) => Broke::oracle("failed to format GPU oracle error"),
     };
-    message.free();
+    drop(message);
     failure
 }
 
@@ -282,8 +282,8 @@ fn dst_gpu_air_kernels_verify_spirv_and_cpu_oracle() {
             assert_eq!(safe.cert().shared_memory_bytes, u32::from(case.width) * 8);
 
             let opts = GpuEmitOpts::new().with_msl_version(MslTargetVersion::V4_1);
-            emit_msl(&module, safe.verified(), gpu, opts, alloc).map_err(|err| oracle_error(err, alloc))?.free();
-            emit_wgsl(&module, safe.verified(), gpu, opts, alloc).map_err(|err| oracle_error(err, alloc))?.free();
+            drop(emit_msl(&module, safe.verified(), gpu, opts, alloc).map_err(|err| oracle_error(err, alloc))?);
+            drop(emit_wgsl(&module, safe.verified(), gpu, opts, alloc).map_err(|err| oracle_error(err, alloc))?);
             let portable_safe =
                 verify_safe_gpu_air(&module, &verified, portable, policy, alloc).map_err(|err| oracle_error(err, alloc))?;
             let ptx_error = match emit_ptx(
@@ -294,7 +294,7 @@ fn dst_gpu_air_kernels_verify_spirv_and_cpu_oracle() {
                 alloc,
             ) {
                 Ok(ptx) => {
-                    ptx.free();
+                    drop(ptx);
                     panic!("PTX unexpectedly accepted CuTe tile storage");
                 }
                 Err(error) => error,
@@ -328,7 +328,7 @@ fn dst_gpu_air_kernels_verify_spirv_and_cpu_oracle() {
                 )
                 .map_err(|err| oracle_error(err, alloc))?;
                 assert!(ptx.as_str().contains(target.sm_arch()));
-                ptx.free();
+                drop(ptx);
             }
             let mut spirv = LinearGuard::new(
                 emit_spirv(&module, portable_safe.verified(), portable, opts, alloc)

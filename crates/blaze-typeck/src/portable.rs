@@ -1230,11 +1230,11 @@ impl Drop for Own<'_> {
     fn drop(&mut self) {
         if let Own::Owned { nodes, lists, record_schemas, record_names, record_defaults, index } = self {
             { 
-                nodes.clear_and_free();
-                lists.clear_and_free();
-                record_schemas.clear_and_free();
-                record_names.clear_and_free();
-                record_defaults.clear_and_free();
+                nodes.clear(); nodes.shrink_to_fit();
+                lists.clear(); lists.shrink_to_fit();
+                record_schemas.clear(); record_schemas.shrink_to_fit();
+                record_names.clear(); record_names.shrink_to_fit();
+                record_defaults.clear(); record_defaults.shrink_to_fit();
             }
         }
     }
@@ -1313,7 +1313,7 @@ impl NodeIndex {
 
     fn clear(&mut self) {
         if self.slots.capacity() > 2048 {
-            self.slots.clear_and_free();
+            self.slots.clear(); self.slots.shrink_to_fit();
         } else {
             self.slots.as_mut_slice().fill(Self::EMPTY);
         }
@@ -1340,8 +1340,8 @@ struct OwnIndex<'a> {
 impl Drop for OwnIndex<'_> {
     fn drop(&mut self) {
         { 
-            self.node_index.slots.clear_and_free();
-            self.list_rows.clear_and_free();
+            self.node_index.slots.clear(); self.node_index.slots.shrink_to_fit();
+            self.list_rows.clear(); self.list_rows.shrink_to_fit();
         }
     }
 }
@@ -1410,7 +1410,7 @@ impl<'a> OwnIndex<'a> {
         self.list_index.clear();
         self.list_rows.clear();
         if self.list_rows.capacity() > 2048 {
-            {  self.list_rows.clear_and_free(); }
+            {  self.list_rows.clear(); self.list_rows.shrink_to_fit(); }
         }
     }
 }
@@ -2141,11 +2141,11 @@ impl<'a> PortableTys<'a> {
             Own::Owned { nodes, lists, record_schemas, record_names, record_defaults, index } => {
                 nodes.clear();
                 if nodes.capacity() > 2048 {
-                    {  nodes.clear_and_free(); }
+                    {  nodes.clear(); nodes.shrink_to_fit(); }
                 }
                 lists.clear();
                 if lists.capacity() > 2048 {
-                    {  lists.clear_and_free(); }
+                    {  lists.clear(); lists.shrink_to_fit(); }
                 }
                 record_schemas.clear();
                 record_names.clear();

@@ -506,8 +506,8 @@ fn symbol_spans<'a>(
             cursor = next;
         }
     }
-    starts.free();
-    stack.free();
+    drop(starts);
+    drop(stack);
 }
 
 fn diff_sections(
@@ -574,8 +574,8 @@ fn diff_sections(
         }
     },
     alloc);
-    left_spans.free();
-    right_spans.free();
+    drop(left_spans);
+    drop(right_spans);
 }
 
 fn diff_symbols(left: &[SymbolInfo], right: &[SymbolInfo], items: &mut Vec<DiffItem>, alloc: Alloc<'_>) {
@@ -831,7 +831,7 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
     fn elf_diff_images_pinpoints_text_in_load_segment() -> TestResult {
         let alloc = blaze_own::testing::heap().alloc();
         let clean = fixture(Platform::LinuxArm64)?;
-        let copy = { clean.clone_in() };
+        let copy = { clean.clone() };
         let mut changed = LinearGuard::new(copy, move |v| v.drop_with(alloc));
         let left = LinearGuard::new(parse_binary(&clean, alloc)?, move |image| image.drop_with(alloc));
         let right = LinearGuard::new(parse_binary(&changed, alloc)?, move |image| image.drop_with(alloc));

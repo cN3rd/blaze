@@ -2943,11 +2943,11 @@ fn extract_canonical_dag<A: Allocator + Copy>(
 
     let mut stack = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(16) },
-        move |v: blaze_own::cap::Vec<Frame>| {  v.free() },
+        move |v: blaze_own::cap::Vec<Frame>| {  drop(v) },
     );
     let mut results = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(16) },
-        move |v: blaze_own::cap::Vec<u8>| {  v.free() },
+        move |v: blaze_own::cap::Vec<u8>| {  drop(v) },
     );
     let mut visited_eids: [EId; MAX_DAG_INPUTS + MAX_DAG_OPS] = [NONE; MAX_DAG_INPUTS + MAX_DAG_OPS];
     let mut visited_refs: [u8; MAX_DAG_INPUTS + MAX_DAG_OPS] = [0; MAX_DAG_INPUTS + MAX_DAG_OPS];
@@ -4043,7 +4043,7 @@ fn materialize_class<A: Allocator + Copy>(
     let mut frames = scratch_vec(32, wave_alloc);
     let mut results = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(32) },
-        move |v: blaze_own::cap::Vec<u32>| {  v.free() },
+        move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
     );
     let mut active = scratch_vec(32, wave_alloc);
 
@@ -4345,7 +4345,7 @@ pub fn optimize_mach_egraph_hot<A: Allocator + Copy>(
 
     let mut hot_blocks = blaze_own::LinearGuard::new(
         { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<bool>| {  v.free() },
+        move |v: blaze_own::cap::Vec<bool>| {  drop(v) },
     );
     if opts.hot_only {
         {  hot_blocks.reserve(view.blocks()) };
@@ -5091,7 +5091,7 @@ use blaze_own::testing::TestHeap;
         assert!(out.stats.cost_after < out.stats.cost_before);
 
         // Reject corrupted magic.
-        let mut bad_magic = crate::guard_vec({  bytes1.clone_in() }, scratch);
+        let mut bad_magic = crate::guard_vec({  bytes1.clone() }, scratch);
         bad_magic.as_mut_slice()[0] = b'X';
         assert_eq!(
             must_err(SuperoptCache::decode_bytes(bad_magic.as_slice(), alloc)),
@@ -5099,7 +5099,7 @@ use blaze_own::testing::TestHeap;
         );
 
         // Reject corrupted payload (BLAKE3 integrity seal mismatch).
-        let mut bad_payload = crate::guard_vec({  bytes1.clone_in() }, scratch);
+        let mut bad_payload = crate::guard_vec({  bytes1.clone() }, scratch);
         let mid = bad_payload.len() / 2;
         bad_payload.as_mut_slice()[mid] ^= 0x01;
         assert_eq!(
@@ -5108,7 +5108,7 @@ use blaze_own::testing::TestHeap;
         );
 
         // Reject corrupted digest byte.
-        let mut bad_digest = crate::guard_vec({  bytes1.clone_in() }, scratch);
+        let mut bad_digest = crate::guard_vec({  bytes1.clone() }, scratch);
         let last = bad_digest.len() - 1;
         bad_digest.as_mut_slice()[last] ^= 0x80;
         assert_eq!(

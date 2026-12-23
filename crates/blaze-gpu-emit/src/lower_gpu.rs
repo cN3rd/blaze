@@ -3839,7 +3839,7 @@ use blaze_own::testing::{Counting, TestHeap};
                 assert_eq!(out.as_str(), label);
                 out.clear();
             }
-            out.free();
+            drop(out);
         }
         assert_eq!(counting.live(), 0);
     }
@@ -3887,7 +3887,7 @@ use blaze_own::testing::{Counting, TestHeap};
                 assert_eq!(out.as_str().matches("& 0x7fffffffu) > 0x7f800000u").count(), 2);
                 out.clear();
             }
-            out.free();
+            drop(out);
         }
         assert_eq!(counting.live(), 0);
     }
@@ -4214,7 +4214,7 @@ use blaze_own::testing::{Counting, TestHeap};
             match emit_msl41_coop_chain(&m_relu, &ver_relu, 0, GpuEmitOpts::new(), alloc) {
                 Err(LowerGpuError::UnsupportedMslCoopChain { .. }) => {}
                 Ok(unexpected) => {
-                    unexpected.free();
+                    drop(unexpected);
                     panic!("pre-Metal 4.1 must refuse direct cooperative_tensor chaining");
                 }
                 Err(other) => {
@@ -4222,7 +4222,7 @@ use blaze_own::testing::{Counting, TestHeap};
                 }
             }
 
-            msl_via_emit.free();
+            drop(msl_via_emit);
 
             // A pointwise scaled exponential has no normalization or row reduction.
             let m_attn = LinearGuard::new(build_chained_tile_matmul(true, alloc), |v| v.drop_with(alloc));
@@ -4231,7 +4231,7 @@ use blaze_own::testing::{Counting, TestHeap};
             match emit_msl41_coop_chain(&m_attn, &ver_attn, 0, opts41, alloc) {
                 Err(LowerGpuError::UnsupportedMslCoopChain { .. }) => {}
                 Ok(unexpected) => {
-                    unexpected.free();
+                    drop(unexpected);
                     panic!("pointwise exp cannot be lowered to softmax");
                 }
                 Err(other) => panic!("unexpected error: {other:?}"),

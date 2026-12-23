@@ -168,7 +168,7 @@ struct Run {
 impl Drop for Run {
     fn drop(&mut self) {
         { 
-            replace_linear(&mut self.ids, cap::Vec::new()).free();
+            drop(replace_linear(&mut self.ids, cap::Vec::new()));
         }
     }
 }
@@ -397,7 +397,7 @@ fn length_first_paths_follow_the_open_maps() {
             }
         }
         assert_eq!(paths.as_slice(), &[text("a[0].b"), text("a[0].long"), text("last")]);
-        paths.free();
+        drop(paths);
     }
 }
 
@@ -541,9 +541,9 @@ fn map_agrees(tape: &Tape, plant: impl Planted<DataPlant>) -> Result<(), Broken<
             }
         }
         let mut sorted = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(heap()));
-        sorted.extend_from_iter(map.sorted().map(|(k, v)| (k, v.as_u64().unwrap_or(u64::MAX))));
+        sorted.extend(map.sorted().map(|(k, v)| (k, v.as_u64().unwrap_or(u64::MAX))));
         let mut want = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(heap()));
-        want.extend_from_iter(model.iter().filter_map(|(k, v)| v.map(|n| (*k, n))));
+        want.extend(model.iter().filter_map(|(k, v)| v.map(|n| (*k, n))));
         if sorted.as_slice() != want.as_slice() {
             return Err(Broken::Oracle(MapBroken::SortedDiffers {
                 sorted: format(heap(), format_args!("{:?}", sorted.as_slice())),
@@ -551,7 +551,7 @@ fn map_agrees(tape: &Tape, plant: impl Planted<DataPlant>) -> Result<(), Broken<
             }));
         }
         let mut order = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(heap()));
-        order.extend_from_iter(map.iter().map(|(k, _)| k));
+        order.extend(map.iter().map(|(k, _)| k));
         if order.as_slice() != first_seen.as_slice() {
             return Err(Broken::Oracle(MapBroken::OrderDiffers {
                 order: format(heap(), format_args!("{:?}", order.as_slice())),

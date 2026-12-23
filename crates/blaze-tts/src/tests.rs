@@ -595,7 +595,7 @@ fn oov_g2p_stereo_wav_and_typed_refusals() {
         let mut weights = LinearGuard::new(weights, |v| v.drop_with(erased.handle()));
         let empty_rejected = match run_vocoder_cpu_reference(&weights, &[], alloc) {
             Ok(v) => {
-                v.free();
+                drop(v);
                 false
             }
             Err(_) => true,
@@ -605,7 +605,7 @@ fn oov_g2p_stereo_wav_and_typed_refusals() {
         let truncated_result = weights.dequantize_tensor("conv1d.weight", alloc);
         let truncated_rejected = match truncated_result {
             Ok(v) => {
-                v.free();
+                drop(v);
                 false
             }
             Err(error) => matches!(error, crate::TtsError::InvalidVocoderConfig),

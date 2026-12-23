@@ -163,7 +163,7 @@ fn scope_bytes(module: ItemKey, entries: &[(Namespace, &str, Binding)], globs: &
     let mut storage = crate::guarded::guard(ScopeBuilder::new(module), g);
     let s = &mut storage.0;
     { 
-        s.bindings.extend_from_iter(entries.iter().map(|&(ns, name, binding)| ScopeEntry { ns, name, binding }));
+        s.bindings.extend(entries.iter().map(|&(ns, name, binding)| ScopeEntry { ns, name, binding }));
         s.globs.extend_from_slice(globs);
     }
     s.bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));

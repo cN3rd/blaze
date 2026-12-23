@@ -133,7 +133,7 @@ fn records_prog<'r>(
 /// Exports `bzcode10` records both sequentially and in parallel, checking byte-for-byte determinism.
 fn export_seq_and_par(named: &[(&str, &[u8])], data: &[Data<'_>], platform: Platform) -> crate::TestResult<(TestBytes, TestBytes)> {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut v2s = LinearGuard::new(CapVec::new(), move |v: CapVec<RecordFunction<'_>>| { v.free() });
+    let mut v2s = LinearGuard::new(CapVec::new(), move |v: CapVec<RecordFunction<'_>>| { drop(v) });
     for &(name, bytes) in named {
         v2s.push(RecordFunction { symbol: sym(name), record: read(bytes)?, tier: Tier::Fast });
     }
@@ -716,7 +716,7 @@ fn x86_64_native_so_writes_em_x86_64_and_roundtrips_descriptor() -> crate::TestR
     // Verify `.rela.dyn` contains x86-64 relocation codes (RELATIVE=8, GLOB_DAT=6, 64=1, TPOFF64=18).
     let shoff = usize::try_from(u64::from_le_bytes(so[40..48].try_into()?))?;
     let shnum = usize::from(u16::from_le_bytes([so[60], so[61]]));
-    let mut rel_types = LinearGuard::new(CapVec::new(), move |v: CapVec<u64>| { v.free() });
+    let mut rel_types = LinearGuard::new(CapVec::new(), move |v: CapVec<u64>| { drop(v) });
     for s in 0..shnum {
         let h = shoff + s * 64;
         let kind = u32::from_le_bytes(so[h + 4..h + 8].try_into()?);

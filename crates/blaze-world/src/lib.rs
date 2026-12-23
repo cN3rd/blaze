@@ -118,7 +118,7 @@ impl<T> core::ops::DerefMut for Scoped<'_, T> {
 
 impl<T> Drop for Scoped<'_, T> {
     fn drop(&mut self) {
-        {  self.0.clear_and_free(); }
+        {  self.0.clear(); self.0.shrink_to_fit(); }
     }
 }
 
@@ -476,7 +476,7 @@ pub struct Texts<'w> {
 
 impl Drop for Texts<'_> {
     fn drop(&mut self) {
-        {  self.envs.clear_and_free(); }
+        {  self.envs.clear(); self.envs.shrink_to_fit(); }
     }
 }
 

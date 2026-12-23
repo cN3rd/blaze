@@ -66,7 +66,7 @@ pub(crate) struct PageAlignedSegment<A: Allocator> {
 impl<A: Allocator> Drop for PageAlignedSegment<A> {
     fn drop(&mut self) {
         { 
-            self.storage.clear_and_free();
+            self.storage.clear(); self.storage.shrink_to_fit();
         }
     }
 }
@@ -691,7 +691,7 @@ impl<A: Allocator> ReleaseManifest<A> {
 impl<A: Allocator> Drop for ReleaseManifest<A> {
     fn drop(&mut self) {
         { 
-            self.bytes.clear_and_free();
+            self.bytes.clear(); self.bytes.shrink_to_fit();
         }
     }
 }
@@ -802,9 +802,9 @@ impl<A: Allocator + Copy> Drop for BootstrapUnpacker<A> {
     fn drop(&mut self) {
         let erased = Erased::new(self.alloc);
         { let alloc = erased.handle();
-            self.cached_flags.clear_and_free();
-            self.seen_segment_ids.clear_and_free();
-            self.staged_segments.clear_and_free();
+            self.cached_flags.clear(); self.cached_flags.shrink_to_fit();
+            self.seen_segment_ids.clear(); self.seen_segment_ids.shrink_to_fit();
+            self.staged_segments.clear(); self.staged_segments.shrink_to_fit();
             replace_linear(&mut self.effects, VecDeque::new()).free(alloc);
         }
     }

@@ -1030,7 +1030,7 @@ impl<'t, 'a> Parser<'t, 'a> {
                         }
                     }
                     let result = clean.as_str().parse::<f64>();
-                    clean.free();
+                    drop(clean);
                     result
                 }
             } else {

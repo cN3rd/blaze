@@ -253,8 +253,8 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
         }
         guards.free(alloc);
         latest.free(alloc);
-        writes.free();
-        blocks.free();
+        drop(writes);
+        drop(blocks);
     }
 }
 

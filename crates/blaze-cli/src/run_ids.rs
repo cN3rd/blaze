@@ -374,7 +374,7 @@ impl<'a> BodyScratch<'a> {
     }
 
     pub(crate) fn extend_covers(&mut self, keys: impl IntoIterator<Item = ItemKey>) {
-        {  self.covers.extend_from_iter(keys); }
+        {  self.covers.extend(keys); }
     }
 
     pub(crate) fn clear(&mut self) {
@@ -1113,7 +1113,7 @@ fn views_of_for<'a>(edges: &[Edge], units: &[UnitRoot], from: WalkFrom, alloc: A
             if !active.is_empty() {
                 for child in parts_of(edges, file) {
                     if child.kind == Kind::BodyCheck {
-                        asks.extend_from_iter(active.iter().map(|&(_, _, _, view, prefix)| (at_view(child, UnitView::At(view)), prefix)));
+                        asks.extend(active.iter().map(|&(_, _, _, view, prefix)| (at_view(child, UnitView::At(view)), prefix)));
                     }
                 }
             }
@@ -1255,7 +1255,7 @@ impl<'a> CutCache<'a> {
             return Ok(false);
         }
         let mut check_parents: Scratch<'a, Name> = { let alloc = self.alloc; Scratch::new(alloc) };
-        {  check_parents.extend_from_iter(self.parents_of(check)); }
+        {  check_parents.extend(self.parents_of(check)); }
         if check_parents.is_empty() {
             return Ok(false);
         }
@@ -1450,7 +1450,7 @@ pub(crate) fn workspace_of_scoped<'a>(cx: &Cx, answer: &mut dyn Answer, tool: To
     let mut checks: Scratch<'a, Name> = { Scratch::new(alloc) };
     match from {
         WalkFrom::Workspace => frontier.push(Name::units()),
-        WalkFrom::UnitRoots => frontier.extend_from_iter(units.iter().map(|unit| unit.root)),
+        WalkFrom::UnitRoots => frontier.extend(units.iter().map(|unit| unit.root)),
     }
     while !frontier.is_empty() {
         prepare_frontier(&mut frontier, &mut visited.0, |name| answer.skipped(name), alloc);
@@ -1614,7 +1614,7 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
     let mut checks: Scratch<'a, Name> = { Scratch::new(alloc) };
     match from {
         WalkFrom::Workspace => frontier.push(Name::units()),
-        WalkFrom::UnitRoots => frontier.extend_from_iter(units.iter().map(|unit| unit.root)),
+        WalkFrom::UnitRoots => frontier.extend(units.iter().map(|unit| unit.root)),
     }
 
     struct FrontierChunk {
@@ -1964,7 +1964,7 @@ pub(crate) fn workspace_of_delta<'a>(
     let mut checks: Scratch<'a, Name> = { Scratch::new(alloc) };
     match from {
         WalkFrom::Workspace => frontier.push(Name::units()),
-        WalkFrom::UnitRoots => frontier.extend_from_iter(units.iter().map(|unit| unit.root)),
+        WalkFrom::UnitRoots => frontier.extend(units.iter().map(|unit| unit.root)),
     }
     while !frontier.is_empty() {
         prepare_frontier(&mut frontier, &mut visited.0, |name| answer.skipped(name), alloc);
@@ -4243,7 +4243,7 @@ impl<'a> RunIds<'a> {
                 let mut views_by_prefix = None;
                 let index_views = || {
                     let mut index = Scratch::with_capacity(units.len(), alloc);
-                    index.extend_from_iter(units.iter().map(|unit| (unit.prefix, unit.view)));
+                    index.extend(units.iter().map(|unit| (unit.prefix, unit.view)));
                     index.sort_unstable();
                     dedup_sorted(&mut index);
                     index
@@ -5862,7 +5862,7 @@ use super::{
 
         fn remove_check(&mut self, name: Name) {
             if let Some(at) = self.checks.iter().position(|entry| entry.name == name) {
-                self.checks.remove_swap(at);
+                self.checks.swap_remove(at);
             }
         }
 

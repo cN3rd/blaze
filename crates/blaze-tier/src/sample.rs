@@ -51,8 +51,8 @@ pub struct Profile<'a> {
 impl Drop for Profile<'_> {
     fn drop(&mut self) {
         { 
-            self.rows.clear_and_free();
-            self.edges.clear_and_free();
+            self.rows.clear(); self.rows.shrink_to_fit();
+            self.edges.clear(); self.edges.shrink_to_fit();
         }
     }
 }
@@ -74,7 +74,7 @@ pub struct Startup<'a> {
 impl Drop for Startup<'_> {
     fn drop(&mut self) {
         { 
-            self.order.clear_and_free();
+            self.order.clear(); self.order.shrink_to_fit();
         }
     }
 }

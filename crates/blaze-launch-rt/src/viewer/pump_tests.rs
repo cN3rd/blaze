@@ -318,7 +318,7 @@ fn history(tape: &Tape) {
                     if !conns.as_slice().is_empty() {
                         let len = conns.as_slice().len();
                         let at = usize::try_from(tape.below(u64::try_from(len).unwrap_or(1), "who")).unwrap_or(0);
-                        let conn = conns.get_mut().0.remove_swap(at.min(len - 1));
+                        let conn = conns.get_mut().0.swap_remove(at.min(len - 1));
                         pump.viewer_left(conn);
                     }
                 }

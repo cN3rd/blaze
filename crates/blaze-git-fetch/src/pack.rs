@@ -254,15 +254,15 @@ impl<A: Allocator + Clone, P: Planted<GitFetchPlant>> Drop for PlantedIndex<'_, 
     fn drop(&mut self) {
         { 
             while let Some(slot) = self.slots.pop() {
-                slot.bytes.free();
+                drop(slot.bytes);
             }
-            self.slots.clear_and_free();
-            self.now.clear_and_free();
-            self.next.clear_and_free();
-            self.delta.clear_and_free();
-            self.chain.clear_and_free();
-            self.by_oid.clear_and_free();
-            self.entries.clear_and_free();
+            self.slots.clear(); self.slots.shrink_to_fit();
+            self.now.clear(); self.now.shrink_to_fit();
+            self.next.clear(); self.next.shrink_to_fit();
+            self.delta.clear(); self.delta.shrink_to_fit();
+            self.chain.clear(); self.chain.shrink_to_fit();
+            self.by_oid.clear(); self.by_oid.shrink_to_fit();
+            self.entries.clear(); self.entries.shrink_to_fit();
         }
     }
 }
@@ -587,10 +587,10 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
         while self.slots.len() >= SLOTS || self.held > self.limits.most_cache - len {
             let (oldest, _) =
                 self.slots.iter().enumerate().min_by_key(|(_, slot)| slot.used).expect("a full cache has a slot");
-            let gone = self.slots.remove_swap(oldest);
+            let gone = self.slots.swap_remove(oldest);
             self.held -= gone.bytes.len().widen_to::<u64>();
             { 
-                gone.bytes.free();
+                drop(gone.bytes);
             }
         }
         { 

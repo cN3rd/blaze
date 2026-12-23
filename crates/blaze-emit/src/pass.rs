@@ -395,9 +395,9 @@ pub(crate) struct A64MemOperands<'a> {
 impl Drop for A64MemOperands<'_> {
     fn drop(&mut self) {
         { 
-            self.ops.clear_and_free();
-            self.data.clear_and_free();
-            self.extra.clear_and_free();
+            self.ops.clear(); self.ops.shrink_to_fit();
+            self.data.clear(); self.data.shrink_to_fit();
+            self.extra.clear(); self.extra.shrink_to_fit();
         }
     }
 }
@@ -472,15 +472,15 @@ impl<A: Allocator> Pass<'_, '_, A> {
     #[blaze::consumes]
     fn free(self) {
         { 
-            self.words.free();
-            self.byval_fixes.free();
-            self.patches.free();
-            self.block_at.free();
-            self.pool.free();
-            self.edge_writes.free();
-            self.data_index.free();
-            self.placed.free();
-            self.sp_fixes.free();
+            drop(self.words);
+            drop(self.byval_fixes);
+            drop(self.patches);
+            drop(self.block_at);
+            drop(self.pool);
+            drop(self.edge_writes);
+            drop(self.data_index);
+            drop(self.placed);
+            drop(self.sp_fixes);
         }
         self.far.free();
     }

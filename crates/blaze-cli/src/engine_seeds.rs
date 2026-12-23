@@ -1545,7 +1545,7 @@ fn fresh_digest(fresh: &blaze_core::SharedMap<ContentId, Fresh, SharedAlloc<'sta
     let pinned = fresh.pin();
     let mut each = {
         let mut each = crate::guarded::Scratch::with_capacity(pinned.len(), alloc);
-        each.extend_from_iter(pinned.iter().map(|(_, one)| (want_bytes(one.cell), ContentId::of(CELL_DOMAIN, one.bytes))));
+        each.extend(pinned.iter().map(|(_, one)| (want_bytes(one.cell), ContentId::of(CELL_DOMAIN, one.bytes))));
         each
     };
     each.sort_unstable();

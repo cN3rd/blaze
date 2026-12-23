@@ -749,7 +749,7 @@ impl ComputeCluster {
         if let Some(&existing_idx) =
             sorted_map_get(self.peer_index.as_slice(), &normalized_desc.peer_id)
         {
-            if let Some(slot) = self.peers.get_mut_at(existing_idx) {
+            if let Some(slot) = self.peers.get_mut(existing_idx) {
                 if slot.state == PeerState::Disconnected {
                     slot.desc = normalized_desc;
                     slot.state = PeerState::Healthy;
@@ -798,7 +798,7 @@ impl ComputeCluster {
         let Some(&peer_idx) = sorted_map_get(self.peer_index.as_slice(), &peer_id) else {
             return Ok(());
         };
-        let Some(peer) = self.peers.get_mut_at(peer_idx) else {
+        let Some(peer) = self.peers.get_mut(peer_idx) else {
             return Ok(());
         };
         if peer.state != PeerState::Healthy {
@@ -1145,12 +1145,12 @@ impl ComputeCluster {
         )?;
         actions.try_reserve(action_count)?;
         let max_known = self.config.max_known_blobs_per_peer;
-        let Some(peer) = self.peers.get_mut_at(peer_idx) else {
+        let Some(peer) = self.peers.get_mut(peer_idx) else {
             return Ok(());
         };
         let known = peer.known_blobs.len();
         peer.known_blobs.try_reserve(max_known.saturating_sub(known).min(offered_digests.len()))?;
-        let Some(slice) = self.slices.get_mut_at(slice_pos) else {
+        let Some(slice) = self.slices.get_mut(slice_pos) else {
             return Ok(());
         };
         let Some(offered) = replace_linear(&mut slice.phase, SlicePhase::Running).into_offered() else {
@@ -1329,11 +1329,11 @@ impl ComputeCluster {
         }
         actions.try_reserve(action_count)?;
         if let Some(finished_slice) = self.retire_slice(slice_pos, alloc) {
-            if let Some(peer) = self.peers.get_mut_at(peer_idx) {
+            if let Some(peer) = self.peers.get_mut(peer_idx) {
                 peer.in_flight = peer.in_flight.saturating_sub(1);
             }
             for &task_idx in finished_slice.task_indices.as_slice() {
-                if let Some(task) = self.tasks.get_mut_at(task_idx) {
+                if let Some(task) = self.tasks.get_mut(task_idx) {
                     task.active_slices.retain_mut(|id| *id != slice_id);
                 }
             }
@@ -1350,7 +1350,7 @@ impl ComputeCluster {
                 record.drop_with(alloc);
                 continue;
             };
-            let Some(task) = self.tasks.get_mut_at(task_idx) else {
+            let Some(task) = self.tasks.get_mut(task_idx) else {
                 record.drop_with(alloc);
                 continue;
             };
@@ -1404,12 +1404,12 @@ impl ComputeCluster {
         };
         let peer_id = slice.peer_id;
         if let Some(&peer_idx) = sorted_map_get(self.peer_index.as_slice(), &peer_id) {
-            if let Some(peer) = self.peers.get_mut_at(peer_idx) {
+            if let Some(peer) = self.peers.get_mut(peer_idx) {
                 peer.in_flight = peer.in_flight.saturating_sub(1);
             }
         }
         for &task_idx in slice.task_indices.as_slice() {
-            if let Some(task) = self.tasks.get_mut_at(task_idx) {
+            if let Some(task) = self.tasks.get_mut(task_idx) {
                 task.active_slices.retain_mut(|id| *id != slice_id);
             }
         }
@@ -1426,7 +1426,7 @@ impl ComputeCluster {
         actions: &mut Vec<ClusterAction>,
         alloc: Alloc<'_>,
     ) -> Result<(), AllocFailure> {
-        let Some(peer) = self.peers.get_mut_at(peer_idx) else {
+        let Some(peer) = self.peers.get_mut(peer_idx) else {
             return Ok(());
         };
         if peer.state == PeerState::Quarantined {
@@ -1456,7 +1456,7 @@ impl ComputeCluster {
             if self.slices.get(pos).is_some_and(|slice| slice.peer_id == peer_id) {
                 let Some(removed) = self.retire_slice(pos, alloc) else { break };
                 for &task_idx in removed.task_indices.as_slice() {
-                    if let Some(task) = self.tasks.get_mut_at(task_idx) {
+                    if let Some(task) = self.tasks.get_mut(task_idx) {
                         task.active_slices.retain_mut(|id| *id != removed.slice_id);
                         if task.completed.is_none() && task.active_slices.is_empty() {
                             self.pending.push((Reverse(task.spec.estimated_cost), task.spec.task_id, task_idx), alloc);
@@ -1607,10 +1607,10 @@ impl ComputeCluster {
         actions: &mut Vec<ClusterAction>,
         alloc: Alloc<'_>,
     ) -> Result<(), AllocFailure> {
-        let Some(peer) = self.peers.get_mut_at(peer_idx) else {
+        let Some(peer) = self.peers.get_mut(peer_idx) else {
             return Ok(());
         };
-        let Some(task) = self.tasks.get_mut_at(task_idx) else {
+        let Some(task) = self.tasks.get_mut(task_idx) else {
             return Ok(());
         };
 

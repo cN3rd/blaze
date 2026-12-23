@@ -166,9 +166,9 @@ impl<A: Allocator> Drop for Buckets<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
         let alloc = erased.handle();
-        self.ctrl.clear_and_free();
+        self.ctrl.clear(); self.ctrl.shrink_to_fit();
         replace_linear(&mut self.indices, TableIndices::U32(CapVec::new())).drop_with(alloc);
-        self.shifts.clear_and_free();
+        self.shifts.clear(); self.shifts.shrink_to_fit();
     }
 }
 
@@ -376,7 +376,7 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
             hole = next;
         }
         *self.buckets.ctrl.get_mut(hole)? = EMPTY;
-        let (_, value) = self.entries.remove_swap(removed_idx);
+        let (_, value) = self.entries.swap_remove(removed_idx);
         Some(value)
     }
 

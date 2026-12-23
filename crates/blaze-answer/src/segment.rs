@@ -243,7 +243,7 @@ impl DictBuilder {
             out.extend_from_slice(subject);
         }
         let mut sorted = Vec::with_capacity(n.max(m).min(1 << 18));
-        sorted.extend_from_iter(0..tasks);
+        sorted.extend(0..tasks);
         sorted.sort_unstable_by(|&a, &b| {
             let key = |i: u32| (self.kinds.get(i.to_usize()), self.subjects.get(i.to_usize()));
             key(a).cmp(&key(b))
@@ -265,7 +265,7 @@ impl DictBuilder {
             out.extend_from_slice(cell);
         }
         sorted.clear();
-        sorted.extend_from_iter(0..cells);
+        sorted.extend(0..cells);
         sorted.sort_unstable_by(|&a, &b| {
             let key = |i: u32| (self.definers.get(i.to_usize()), self.cells.get(i.to_usize()));
             key(a).cmp(&key(b))
@@ -571,7 +571,7 @@ impl RowsBuilder {
         let r0 = self.reads.len();
         self.reads.extend_from_slice(reads);
         let d0 = self.defines.len();
-        self.defines.extend_from_iter(defines);
+        self.defines.extend(defines);
         self.recs.push(RowRec { head, reads_at: r0, defines: (d0, self.defines.len()), meta });
     }
 

@@ -3284,7 +3284,7 @@ impl<'s> NamesReadiness<'s> {
             let still_blocked = !drop_producers
                 && (unsettled_fn(producer) || !scripts.producers_ready(producer, unsettled_fn, script_reads));
             if still_blocked {
-                if let Some(dst) = self.script_blocked.get_mut_at(kept) {
+                if let Some(dst) = self.script_blocked.get_mut(kept) {
                     *dst = (u, producer);
                 }
                 kept = kept.saturating_add(1);

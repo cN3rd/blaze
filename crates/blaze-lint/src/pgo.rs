@@ -119,7 +119,7 @@ impl PgoHints {
     #[blaze::consumes]
     pub fn free(self) {
         let Self { sites, .. } = self;
-        sites.free();
+        drop(sites);
     }
 
     #[inline]
@@ -294,7 +294,7 @@ fn function_runs(spans: &[FnSpan], alloc: Alloc<'_>) -> Vec<FnSpan> {
         }
     }
     active.free(alloc);
-    edges.free();
+    drop(edges);
     runs
 }
 
@@ -351,7 +351,7 @@ pub fn rank_findings(
             level,
         });
     }
-    runs.free();
+    drop(runs);
     out.sort_unstable_by(|a, b| {
         b.level
             .cmp(&a.level)
@@ -826,8 +826,8 @@ pub fn suggest_from_pgo(
         }
     }
 
-    runs.free();
-    loop_depths.free();
+    drop(runs);
+    drop(loop_depths);
     out.sort_unstable_by(|a, b| {
         b.heat
             .cmp(&a.heat)
@@ -863,7 +863,7 @@ use super::{FnSpan, Heat, HotSite, PgoHints, enclosing_fn, function_runs, sugges
             ] {
                 assert_eq!(enclosing_fn(&runs, pos).map(|sp| sp.symbol_hash), expected);
             }
-            runs.free();
+            drop(runs);
         }
     }
 
@@ -878,7 +878,7 @@ use super::{FnSpan, Heat, HotSite, PgoHints, enclosing_fn, function_runs, sugges
             assert_eq!(advice.len(), 1);
             assert_eq!(advice.first().map(|a| a.kind), Some(super::AdviceKind::UseGenMapForHotClear));
             assert_eq!(advice.first().map(|a| crate::index(a.range.start)), src.rfind("clear"));
-            advice.free();
+            drop(advice);
             hints.free();
         }
         Ok(())
@@ -895,7 +895,7 @@ use super::{FnSpan, Heat, HotSite, PgoHints, enclosing_fn, function_runs, sugges
             assert_eq!(advice.len(), 2);
             assert_eq!(advice[0].range.of(src), "binary_search/*é1234567890*/(");
             assert_eq!(advice[1].range.of(src), "r#new (");
-            advice.free();
+            drop(advice);
             hints.free();
         }
         Ok(())

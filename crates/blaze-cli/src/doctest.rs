@@ -993,7 +993,7 @@ pub(crate) fn discover_lib_targets<'a>(
                                 let listing = crate::sweep::list_dir(cx, root, dir.as_str(), frame)?;
                                 let entries = listing.as_ref().map(|listing| { let alloc = erased.handle();
                                     let mut entries = Scratch::with_capacity(listing.len(), alloc);
-                                    entries.extend_from_iter(listing.entries().map(|(name, is_dir)| Entry { name, is_dir }));
+                                    entries.extend(listing.entries().map(|(name, is_dir)| Entry { name, is_dir }));
                                     entries
                                 });
                                 layout.listing(dir.as_str(), entries.as_ref().map(|rows| rows.as_slice()));

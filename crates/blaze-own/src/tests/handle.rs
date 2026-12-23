@@ -203,13 +203,13 @@ fn a_vector_over_a_shared_handle_crosses_threads() -> Result<(), Broke> {
 fn the_global_handle_allocates() -> Result<(), Broke> {
     { let alloc = Alloc::global();
         let mut v = cap::Vec::<u32>::new();
-        v.extend_from_iter(0..10_000);
+        v.extend(0..10_000);
         let mut text = cap::String::new();
         text.push_str("global");
         let sum = cap::Box::new(v.iter().map(|&n| u64::from(n)).sum::<u64>(), alloc);
         let correct = sum.into_inner(alloc) == 49_995_000 && text.as_str() == "global";
-        text.free();
-        v.free();
+        drop(text);
+        drop(v);
         if !correct {
             return Err(Broke::Oracle(String::from("the global handle's collections read wrong")));
         }
@@ -230,7 +230,7 @@ fn heap_is_the_global_allocator() {
     }
     { 
         assert_eq!(v.as_slice(), &[1, 2, 3]);
-        v.free();
+        drop(v);
     }
     std::println!("heap: one allocator");
 }

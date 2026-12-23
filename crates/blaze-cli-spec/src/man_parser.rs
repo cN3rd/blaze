@@ -198,8 +198,8 @@ fn parse_man<'a>(cmd: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
             }
         }
     }
-    lines.free();
-    clean.free();
+    drop(lines);
+    drop(clean);
     deduplicate(&mut spec, alloc);
     spec
 }
@@ -216,8 +216,8 @@ pub fn parse_man_summary_in(src: &str) -> Option<String> {
         let mut joined = String::new();
         let summary = summary_text(clean.as_str(), &mut joined)
             .map(|text| String::from(text));
-        joined.free();
-        clean.free();
+        drop(joined);
+        drop(clean);
         summary
     }
 }
@@ -335,7 +335,7 @@ fn split_shell_words(line: &str, alloc: Alloc<'_>) -> Vec<String> {
     while let Some(ch) = chars.next() {
         if ch == '\\' {
             let Some(next) = chars.next() else {
-                cur.free();
+                drop(cur);
                 out.drop_with_alloc_elems(alloc);
                 return Vec::new();
             };
@@ -372,14 +372,14 @@ fn split_shell_words(line: &str, alloc: Alloc<'_>) -> Vec<String> {
         }
     }
     if quote.is_some() {
-        cur.free();
+        drop(cur);
         out.drop_with_alloc_elems(alloc);
         return Vec::new();
     }
     if started {
         out.push(cur);
     } else {
-        cur.free();
+        drop(cur);
     }
     out
 }
@@ -510,7 +510,7 @@ complete -c fd -n __fish_use_subcommand -a 'show|more'
             }
             long_page.push_str("\n\nDESCRIPTION\n");
             let summary = parse_man_summary_in(long_page.as_str());
-            long_page.free();
+            drop(long_page);
             must_some(summary)
         };
         assert!(s4.as_str().len() <= 220);

@@ -2118,7 +2118,7 @@ impl<'n> ConstValues<'n> for OnceConsts<'_, 'n> {
                         None
                     };
                     check_owner(&scope.opened)?;
-                    {  self.scopes.insert_shift(at, (unit, scope, tables, index)); }
+                    {  self.scopes.insert(at, (unit, scope, tables, index)); }
                     at
                 }
             };
@@ -2218,7 +2218,7 @@ impl<'n> ConstValues<'n> for OnceConsts<'_, 'n> {
             if let Some(owners) = self.owners {
                 let (owner, _) = current.ok_or_else(|| refuse("constant evaluated outside a head"))?;
                 let mut data = owners.data_owners.borrow_mut();
-                {  data.extend_from_iter((data_before..data_after).map(|at| (at, Some(owner)))); }
+                {  data.extend((data_before..data_after).map(|at| (at, Some(owner)))); }
             }
         }
         if res.is_ok() && data_after == data_before {
@@ -2681,7 +2681,7 @@ fn publish_since<'n, 's: 'n>(job: &JobCx<'_, '_, 'n, '_, '_>, owners: &mut Owner
         let key = want_bytes(want);
         let start = data_cells.partition_point(|&(owner, _)| want_bytes(owner) < key);
         let before = reads.len();
-        {  reads.extend_from_iter(data_cells.iter().skip(start).take_while(|row| row.0 == want).map(|row| row.1)); }
+        {  reads.extend(data_cells.iter().skip(start).take_while(|row| row.0 == want).map(|row| row.1)); }
         if reads.len() != before {
             reads.sort_unstable();
             reads.dedup();
@@ -2701,7 +2701,7 @@ fn publish_since<'n, 's: 'n>(job: &JobCx<'_, '_, 'n, '_, '_>, owners: &mut Owner
         publish_head(job.once.local, job.refusal, Err(entry), g)?;
     }
     let mut fresh: Scratch<'static, Want> = { let alloc = g; Scratch::new(alloc) };
-    {  fresh.extend_from_iter(source.frozen_from(mark).map(|(w, _)| w)); }
+    {  fresh.extend(source.frozen_from(mark).map(|(w, _)| w)); }
     for w in fresh.iter().copied() {
         let (frozen, read) = source.cell(w).map_err(|_| "a cell its job's source froze could not be read back (front2 tables/head.rs `HeadCells::cell`)")?;
         // A CLOSED dependency's head (lane H9): valid by its key, read as its crate's `WHOLE`
@@ -3135,7 +3135,7 @@ fn cover<'j, 'n, 's: 'n>(job: &JobCx<'j, '_, 'n, '_, '_>, owners: &mut Owners<'s
         let Some((read, read_heads)) = job.once.read_of(x) else {
             return Err("a head a dependency head's freeze read is not in the request's table of heads (engine_heads_once.rs `cover`)");
         };
-        {  cells.extend_from_iter(read.iter().map(|id| coarse(job.members, *id))); }
+        {  cells.extend(read.iter().map(|id| coarse(job.members, *id))); }
         {  next.extend_from_slice(read_heads); }
     }
     cells.sort_unstable();
@@ -3199,8 +3199,8 @@ fn alone<'n, 's: 'n>(job: &JobCx<'_, '_, 'n, '_, '_>, owners: &mut Owners<'s>, w
             push(id);
         }
         if let Ok((_, read)) = source.cell(w) {
-            {  next.extend_from_iter(read.heads.iter().copied()); }
-            {  values.extend_from_iter(read.consts.iter().map(|(c, _)| *c)); }
+            {  next.extend(read.heads.iter().copied()); }
+            {  values.extend(read.consts.iter().map(|(c, _)| *c)); }
         } else if let Some((_, heads)) = source.failure(w) {
             {  next.extend_from_slice(heads); }
         }

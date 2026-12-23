@@ -269,7 +269,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         if self.walk.first().map(|&(n, _)| n) != Some(r) {
             // A different request interrupted a pending walk. Keep all completed components.
             while let Some(n) = self.stack.pop() {
-                self.nodes.get_mut_at(usize_of(n)).ok_or(SolveError::TooManyInstances)?.mark = None;
+                self.nodes.get_mut(usize_of(n)).ok_or(SolveError::TooManyInstances)?.mark = None;
             }
             self.walk.clear();
             self.counter = 0;
@@ -313,7 +313,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                         // Discard the whole component on allocation or index failure.
                         self.walk.clear();
                         for &member in members.iter() {
-                            if let Some(node) = self.nodes.get_mut_at(usize_of(member)) {
+                            if let Some(node) = self.nodes.get_mut(usize_of(member)) {
                                 node.mark = None;
                             }
                             if let Some(slot) = self.settled.get_mut(usize_of(member)) {
@@ -343,14 +343,14 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         }
         let index = self.counter;
         self.counter = index.checked_add(1)?;
-        self.nodes.get_mut_at(usize_of(n))?.mark = Some(Mark { index, low: index });
+        self.nodes.get_mut(usize_of(n))?.mark = Some(Mark { index, low: index });
         self.stack.push(n);
         self.walk.push((n, 0));
         Some(())
     }
 
     fn lower(&mut self, n: u32, to: u32) -> Option<()> {
-        let mark = self.nodes.get_mut_at(usize_of(n))?.mark.as_mut()?;
+        let mark = self.nodes.get_mut(usize_of(n))?.mark.as_mut()?;
         mark.low = mark.low.min(to);
         Some(())
     }
@@ -477,7 +477,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
             }
         }
         for &n in members {
-            self.nodes.get_mut_at(usize_of(n))?.mark = None;
+            self.nodes.get_mut(usize_of(n))?.mark = None;
             let summary = self.settled.get_mut(usize_of(n))?.as_mut()?;
             summary.via.sort_unstable_by_key(|v| v.param);
             for (slot, v) in summary.via.iter().enumerate() {

@@ -218,7 +218,7 @@ use crate::rules::tests::{FILE, found, kinds, none};
             }
             src.push_str("] fn f() {}");
             assert_eq!(kinds(R, src.as_str()), ["expect-too-many-args"]);
-            src.free();
+            drop(src);
         }
     }
 

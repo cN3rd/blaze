@@ -354,7 +354,7 @@ fn fmt_pat_lean<A: Allocator + Copy>(
             stack.push(LeanFmtStep::Bind(idx));
         }
         for child in node.children().into_iter().flatten() {
-            let count = uses.get_mut_at(child)?;
+            let count = uses.get_mut(child)?;
             *count = count.saturating_add(1);
         }
     }

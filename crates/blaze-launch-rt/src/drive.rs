@@ -567,7 +567,7 @@ impl Driver {
     ) -> Result<Committed, EditError> {
         self.binds.get_mut().clear();
         { 
-            self.binds.get_mut().extend_from_iter(binds.iter().map(|bind| blaze_launch::Bind {
+            self.binds.get_mut().extend(binds.iter().map(|bind| blaze_launch::Bind {
                 slot: bind.slot,
                 len: bind.len,
                 align: u64::from(bind.align),
@@ -666,7 +666,7 @@ impl Driver {
             let txn = Txn(0);
             self.binds.get_mut().clear();
             { 
-                self.binds.get_mut().extend_from_iter(image.bodies.iter().map(|body| blaze_launch::Bind {
+                self.binds.get_mut().extend(image.bodies.iter().map(|body| blaze_launch::Bind {
                     slot: body.slot,
                     len: body.len,
                     align: u64::from(body.align),

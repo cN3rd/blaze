@@ -2938,7 +2938,7 @@ fn build_eligible_witness_trampoline<'f, P: FrontEnd, T: Typing<P>>(
         let mut roots = Covariant::new(CapVec::new(), fn_alloc);
         let mut lists = Covariant::new(CapVec::new(), fn_alloc);
         { 
-            lists.extend_from_iter(target_body.refs.iter().map(|callee| callee.args));
+            lists.extend(target_body.refs.iter().map(|callee| callee.args));
             for table in &target_body.vtables {
                 roots.push(table.concrete);
                 lists.push(table.args);
@@ -6639,7 +6639,7 @@ fn cached_witness_free_adt_summary<P: FrontEnd>(
         field_roots.clear();
         { 
             field_roots.reserve(adt.fields.len());
-            field_roots.extend_from_iter(adt.fields.iter().map(|f| f.ty));
+            field_roots.extend(adt.fields.iter().map(|f| f.ty));
         }
         walk_ty_roots(adt.types, field_roots.as_slice(), &[], scratch, |node| {
             if let PNode::Adt(inner, args) = node {
@@ -7017,9 +7017,9 @@ fn try_load_shared_poly_summary<P: FrontEnd>(
     {
         let usage = Covariant::new(<[_]>::to_vec(&entry.usage), alloc);
         let mut deps = Covariant::new(CapVec::with_capacity(entry.deps.len().min(MAX_POLY_CALLEES)), alloc);
-        deps.extend_from_iter(entry.deps.iter().map(|item| item.key));
+        deps.extend(entry.deps.iter().map(|item| item.key));
         let mut adt_deps = Covariant::new(CapVec::with_capacity(entry.adt_deps.len().min(MAX_POLY_ADTS)), alloc);
-        adt_deps.extend_from_iter(entry.adt_deps.iter().map(|item| item.key));
+        adt_deps.extend(entry.adt_deps.iter().map(|item| item.key));
         core.work.poly_cache.insert(
             root_key,
             PolyCached { usage, deps, adt_deps, can_canon: entry.can_canon, analyzed: true },
@@ -7289,7 +7289,7 @@ fn finish_poly_summary<P: FrontEnd>(
                         field_roots.clear();
                         { 
                             field_roots.reserve(adt.fields.len());
-                            field_roots.extend_from_iter(adt.fields.iter().map(|f| f.ty));
+                            field_roots.extend(adt.fields.iter().map(|f| f.ty));
                         }
                         walk_ty_roots(adt.types, field_roots.as_slice(), &[], fn_alloc, |node| {
                             if let PNode::Adt(inner, args) = node {
@@ -7411,7 +7411,7 @@ fn finish_poly_summary<P: FrontEnd>(
     let usage = {
         if can_canon {
             deps.reserve(analyses.len());
-            deps.extend_from_iter(analyses.iter().map(|a| a.item));
+            deps.extend(analyses.iter().map(|a| a.item));
             deps.sort_unstable();
             dedup_sorted(&mut deps);
             adt_deps.extend_from_slice(adt_keys.as_slice());
@@ -8358,7 +8358,7 @@ fn write_merged_read_trailer<'a>(
             }
         }
     }
-    merged.0.extend_from_iter(canon.chain(extra));
+    merged.0.extend(canon.chain(extra));
     if merged.0.len() > reads::READS_CAP {
         return Err(CodeRecordError::Reads(ReadsError::TooMany));
     }
@@ -9784,7 +9784,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
         let mut args = { Covariant::new(CapVec::with_capacity(capacity), alloc) };
         if count != 0 {
             let mut params = { Covariant::new(CapVec::with_capacity(capacity), alloc) };
-            params.extend_from_iter((0..count).map(PNode::Param));
+            params.extend((0..count).map(PNode::Param));
             for &node in sig.types.nodes().chain(done.types.view().nodes()) {
                 if let PNode::ConstParam(index) = node {
                     let Ok(index) = usize::try_from(index) else { return None };
@@ -10265,7 +10265,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
                 extra_declared.0.push(row?);
             }
             let mut carried = guard(CapVec::with_capacity(vtable_data.len()), fn_alloc);
-            carried.0.extend_from_iter(vtable_data.iter().map(|(symbol, datum)| VtableDatum { symbol: *symbol, datum: datum.as_slice() }));
+            carried.0.extend(vtable_data.iter().map(|(symbol, datum)| VtableDatum { symbol: *symbol, datum: datum.as_slice() }));
             (extra_declared, carried)
         };
         let value = program.static_value(item).map_err(|e| RunError::Front2(Front2Refusal::Lazy(e)))?;

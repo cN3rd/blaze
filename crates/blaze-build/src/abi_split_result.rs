@@ -97,7 +97,7 @@ pub struct SplitColdVariantPlan<A: Allocator> {
 
 impl<A: Allocator> Drop for SplitColdVariantPlan<A> {
     fn drop(&mut self) {
-        {  self.arms.clear_and_free(); }
+        {  self.arms.clear(); self.arms.shrink_to_fit(); }
     }
 }
 
@@ -741,7 +741,7 @@ pub(crate) fn lower<R, P: Allocator>(
     { 
         places.extend_from_slice(view.places);
         blocks.extend_from_slice(view.blocks);
-        statements.extend_from_iter((0..view.stmt_len()).map(|i| *view.statement_at(i)));
+        statements.extend((0..view.stmt_len()).map(|i| *view.statement_at(i)));
         operands.extend_from_slice(view.operands);
         callees.extend_from_slice(view.callees);
     }

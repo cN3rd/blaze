@@ -511,7 +511,7 @@ pub(crate) fn register_toolchain_targets<D: Driver>(lent: &Lent<D, StoreAlloc>) 
         let life = expires.saturating_sub(lent.wall_ns());
         if !missing.0.is_empty() && life > 0 {
             let mut targets = { Scratch::with_capacity(missing.0.len(), alloc) };
-            targets.extend_from_iter(missing.0.iter().map(|&raw| CasKey(blaze_ids::ContentId(raw))));
+            targets.extend(missing.0.iter().map(|&raw| CasKey(blaze_ids::ContentId(raw))));
             targets.as_mut_slice().sort_unstable();
             let mut added = { Scratch::new(alloc) };
             for chunk in targets.as_slice().chunks(INDEX_KEYS_MOST) {
@@ -557,7 +557,7 @@ pub(crate) fn keep_toolchain<D: Driver>(lent: &Lent<D, StoreAlloc>, toolchain: T
     let expected_base = lent.root_named(root.as_str());
     if let Some(key) = expected_base {
         let held = toolchain_keys(lent, root, key, TagReach::Indexes)?.ok_or_else(|| missing_record(key))?;
-        indexes.extend_from_iter(held.iter().map(|&raw| CasKey(blaze_ids::ContentId(raw))));
+        indexes.extend(held.iter().map(|&raw| CasKey(blaze_ids::ContentId(raw))));
     }
     // Partition only after deduplication so repeated keys cannot spill into another index.
     let append_indexes = |keys: &mut blaze_own::cap::Vec<CasKey>,
@@ -601,7 +601,7 @@ pub(crate) fn keep_toolchain<D: Driver>(lent: &Lent<D, StoreAlloc>, toolchain: T
             if held.len() >= INDEX_KEYS_MOST {
                 added.push(index);
             } else {
-                keys.extend_from_iter(held.iter().map(|&raw| CasKey(blaze_ids::ContentId(raw))));
+                keys.extend(held.iter().map(|&raw| CasKey(blaze_ids::ContentId(raw))));
             }
         }
         append_indexes(&mut keys, &mut added)?;

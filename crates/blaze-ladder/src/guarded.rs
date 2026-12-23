@@ -93,7 +93,7 @@ impl<T: Clone> Clone for Covariant<'_, Vec<T>> {
     fn clone(&self) -> Self {
         let (values, owner) = self.get();
         { 
-            Self::new(values.clone_in(), *owner)
+            Self::new(values.clone(), *owner)
         }
     }
 }
@@ -136,7 +136,7 @@ impl<'a, T> Covariant<'a, Vec<T>> {
     }
 
     pub fn insert_shift_in(&mut self, index: usize, #[blaze::consumes] value: T) {
-        {  self.insert_shift(index, value); }
+        {  self.insert(index, value); }
     }
 
     pub fn extend_from_slice_in(&mut self, items: &[T]) where T: Clone {
@@ -144,7 +144,7 @@ impl<'a, T> Covariant<'a, Vec<T>> {
     }
 
     pub fn extend_in(&mut self, items: impl IntoIterator<Item = T>) {
-        {  self.extend_from_iter(items); }
+        {  self.extend(items); }
     }
 
     pub fn reserve_in(&mut self, additional: usize) {
@@ -317,7 +317,7 @@ pub(crate) struct ExtendScratch<'v, 'a, T>(pub(crate) &'v mut Vec<T>, pub(crate)
 impl<T> Extend<T> for ExtendScratch<'_, '_, T> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
         { 
-            self.0.extend_from_iter(iter);
+            self.0.extend(iter);
         }
     }
 }
@@ -398,7 +398,7 @@ impl<T, A: Allocator + Copy> SharedVec<T, A> {
     }
 
     pub fn extend_in(&mut self, items: impl IntoIterator<Item = T>) {
-        {  self.values.extend_from_iter(items); }
+        {  self.values.extend(items); }
     }
 
     pub fn extend_from_slice_in(&mut self, items: &[T]) where T: Clone {
@@ -436,7 +436,7 @@ impl<T, A: Allocator + Copy> SharedVec<T, A> {
 
 impl<T, A: Allocator + Copy> Drop for SharedVec<T, A> {
     fn drop(&mut self) {
-        {  self.values.clear_and_free(); }
+        {  self.values.clear(); self.values.shrink_to_fit(); }
     }
 }
 

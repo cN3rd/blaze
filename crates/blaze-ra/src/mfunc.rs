@@ -1426,8 +1426,8 @@ struct MFuncMetadata<'a> {
 impl Drop for MFuncMetadata<'_> {
     fn drop(&mut self) {
         { 
-            self.notes.clear_and_free();
-            self.vreg_class.clear_and_free();
+            self.notes.clear(); self.notes.shrink_to_fit();
+            self.vreg_class.clear(); self.vreg_class.shrink_to_fit();
         }
     }
 }
@@ -1486,19 +1486,19 @@ const _: () = assert!(core::mem::size_of::<MFunc<'static>>() <= 392);
 impl Drop for MFunc<'_> {
     fn drop(&mut self) {
         { 
-            self.ops.clear_and_free();
-            self.flags.clear_and_free();
-            self.vflag_def.clear_and_free();
-            self.vflag_use.clear_and_free();
-            self.note_idx.clear_and_free();
-            self.block_insts.clear_and_free();
-            self.block_order.clear_and_free();
-            self.block_align16.clear_and_free();
-            self.block_preds_off.clear_and_free();
-            self.block_preds_data.clear_and_free();
-            self.block_succs_off.clear_and_free();
-            self.block_succs_data.clear_and_free();
-            self.copy_pairs.clear_and_free();
+            self.ops.clear(); self.ops.shrink_to_fit();
+            self.flags.clear(); self.flags.shrink_to_fit();
+            self.vflag_def.clear(); self.vflag_def.shrink_to_fit();
+            self.vflag_use.clear(); self.vflag_use.shrink_to_fit();
+            self.note_idx.clear(); self.note_idx.shrink_to_fit();
+            self.block_insts.clear(); self.block_insts.shrink_to_fit();
+            self.block_order.clear(); self.block_order.shrink_to_fit();
+            self.block_align16.clear(); self.block_align16.shrink_to_fit();
+            self.block_preds_off.clear(); self.block_preds_off.shrink_to_fit();
+            self.block_preds_data.clear(); self.block_preds_data.shrink_to_fit();
+            self.block_succs_off.clear(); self.block_succs_off.shrink_to_fit();
+            self.block_succs_data.clear(); self.block_succs_data.shrink_to_fit();
+            self.copy_pairs.clear(); self.copy_pairs.shrink_to_fit();
         }
     }
 }

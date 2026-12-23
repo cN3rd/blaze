@@ -574,7 +574,7 @@ fn quoted_strings_borrow_unless_escaped() {
         match parse_quoted("\"a\\n\\u{e9}\\x41\\\"z\" tail") {
             Ok((Unquoted::Owned(owned), rest)) => {
                 assert_eq!((owned.as_str(), rest), ("a\néA\"z", " tail"));
-                owned.free();
+                drop(owned);
             }
             Ok((Unquoted::Borrowed(_), _)) => panic!("expected owned"),
             Err(_) => panic!("not unescaped"),
@@ -713,7 +713,7 @@ fn human_units() {
 fn check_vec<T>(items: impl IntoIterator<Item = T>, check: impl FnOnce(&cap::Vec<T>)) {
     let cx = heap();
     let mut v = LinearGuard::new(cap::Vec::new(), |v: cap::Vec<T>| v.drop_with(cx));
-    {  v.extend_from_iter(items) };
+    {  v.extend(items) };
     check(&v);
 }
 

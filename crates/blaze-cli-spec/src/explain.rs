@@ -839,7 +839,7 @@ fn explain_subcommand_in<'a>(
         });
     }
 
-    title.free();
+    drop(title);
     None
 }
 

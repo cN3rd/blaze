@@ -255,7 +255,7 @@ impl<'a> CliSpec<'a> {
                     flag.short.as_deref().and_then(|key| shorts.get_mut(key))
                 };
                 let i = if let Some(i) = slot.as_deref().copied().flatten()
-                    && let Some(existing) = self.flags.get_mut_at(i)
+                    && let Some(existing) = self.flags.get_mut(i)
                 {
                     { 
                         if existing.description.is_empty() {
@@ -301,7 +301,7 @@ impl<'a> CliSpec<'a> {
             for sub in other.subcommands.iter() {
                 let key = sub.name.as_str();
                 if let Some(existing) = names.get(key).copied().flatten()
-                    .and_then(|i| self.subcommands.get_mut_at(i))
+                    .and_then(|i| self.subcommands.get_mut(i))
                 {
                     if existing.description.is_empty() {
                         { 

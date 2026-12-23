@@ -677,7 +677,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         let Some((body, result)) = main_rs.as_str().strip_suffix("}\n")
             .and_then(|text| text.rsplit_once("    match res {\n"))
         else {
-            main_rs.free();
+            drop(main_rs);
             cleanup_written_cells(cx, &session_dir, &written_cells);
             return error_eval_response(
                 self.turn(), "unexpected REPL entry point layout", "", "", elapsed_ms(phases, started),
@@ -692,7 +692,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         main_rs.push_str(end_marker.as_str());
         main_rs.push_str("\");\n}\n");
         let main_write = write_file(cx, &stage, "src/main.rs", main_rs.as_str(), alloc);
-        main_rs.free();
+        drop(main_rs);
         if let Err(msg) = main_write {
             cleanup_written_cells(cx, &session_dir, &written_cells);
             return error_eval_response(self.turn(), msg.0.as_str(), "", "", elapsed_ms(phases, started));

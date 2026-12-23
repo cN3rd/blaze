@@ -387,7 +387,7 @@ fn parse_prove_args<'a, 'f>(
     let mut argv: Scratch<'f, &'a str> = { let alloc = Alloc::of(frame);
         Scratch::with_capacity(args.len().min(MAX_INITIAL_ITEMS), alloc)
     };
-    {  argv.extend_from_iter(args.each()) };
+    {  argv.extend(args.each()) };
     let erased = Erased::new(frame);
     let parsed = match bstd::cli::parse_in(
         &blaze_cli_spec::blaze_app::BLAZE_APP,
@@ -431,7 +431,7 @@ fn parse_prove_args<'a, 'f>(
     let positionals = parsed.positionals();
     let mut paths: Scratch<'f, &'a str> =
         { let alloc = Alloc::of(frame); Scratch::with_capacity(positionals.len().min(MAX_INITIAL_ITEMS), alloc) };
-    {  paths.extend_from_iter(positionals.iter().copied()) };
+    {  paths.extend(positionals.iter().copied()) };
 
     Ok(ProveCliArgs {
         paths,

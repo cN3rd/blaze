@@ -8957,12 +8957,12 @@ struct Reachability<'s, 'a> {
 
 impl Drop for Reachability<'_, '_> {
     fn drop(&mut self) {
-        self.queue.clear_and_free();
-        self.bindings.clear_and_free();
-        self.refs.clear_and_free();
-        self.ends.clear_and_free();
-        self.paths.clear_and_free();
-        self.nodes.clear_and_free();
+        self.queue.clear(); self.queue.shrink_to_fit();
+        self.bindings.clear(); self.bindings.shrink_to_fit();
+        self.refs.clear(); self.refs.shrink_to_fit();
+        self.ends.clear(); self.ends.shrink_to_fit();
+        self.paths.clear(); self.paths.shrink_to_fit();
+        self.nodes.clear(); self.nodes.shrink_to_fit();
     }
 }
 

@@ -174,7 +174,7 @@ where
 /// call key at this boundary (rule 25).
 fn failed_section<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>) -> Result<RecordBytes<'b>, NamesRecordError> {
     let mut keys = guard(Vec::new(), alloc);
-    keys.0.extend_from_iter(names.expansions.iter().filter(|(_, e)| e.refused().is_some()).map(|(call, _)| *call));
+    keys.0.extend(names.expansions.iter().filter(|(_, e)| e.refused().is_some()).map(|(call, _)| *call));
     keys.0.sort_unstable();
     let mut calls = guard(Vec::with_capacity(keys.0.len()), alloc);
     for call in keys.0.iter() {
@@ -319,7 +319,7 @@ fn write_planted<'a>(
     let mut changed = guard(ScopeBuilder::from(&view, alloc), alloc);
     match plant {
         Plant::DropEntry => {
-            changed.0.bindings.remove_shift(0);
+            changed.0.bindings.remove(0);
         }
         Plant::FlipVis => {
             let vis = &mut changed.0.bindings[0].binding.vis;
@@ -342,8 +342,8 @@ fn encode_in<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>) -> 
     let too_big = || NamesRecordError::TooBig { what: "names offsets" };
     let capacity = names.chains.len().checked_add(names.done.len()).ok_or_else(too_big)?;
     let mut modules = guard(Vec::with_capacity(capacity), alloc);
-    modules.0.extend_from_iter(names.chains.keys().copied());
-    modules.0.extend_from_iter(names.done.keys().copied());
+    modules.0.extend(names.chains.keys().copied());
+    modules.0.extend(names.done.keys().copied());
     modules.0.sort_unstable();
     dedup_sorted(&mut modules.0);
     let modules = modules.0.as_slice();
@@ -398,7 +398,7 @@ fn encode_in<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>) -> 
     }
 
     let mut owners = guard(Vec::with_capacity(names.tables.enums.len()), alloc);
-    owners.0.extend_from_iter(names.tables.enums.keys().copied());
+    owners.0.extend(names.tables.enums.keys().copied());
     owners.0.sort_unstable();
     let owners = owners.0.as_slice();
     let mut total_variants = 0usize;
@@ -776,7 +776,7 @@ impl<A: Allocator> Drop for VerificationWords<A> {
     fn drop(&mut self) {
         // Borrow the original allocator only for this operation. The cache can
         // move between construction and drop, so never retain a handle into it.
-        {  self.bits.clear_and_free(); }
+        {  self.bits.clear(); self.bits.shrink_to_fit(); }
     }
 }
 
@@ -787,7 +787,7 @@ impl<'m, A: Allocator> VerifiedModules<'m, A> {
         {
             { 
                 words.bits.reserve_exact(count);
-                words.bits.extend_from_iter((0..count).map(|_| AtomicU64::new(0)));
+                words.bits.extend((0..count).map(|_| AtomicU64::new(0)));
             }
         }
         Self { words, bytes_addr: bytes.as_ptr().addr(), bytes_len: bytes.len(), key, _borrow: PhantomData }
@@ -1365,7 +1365,7 @@ impl<'a, L: LoadNames<'a>> RecordNames<'a, L> {
     fn build(keys: &[CrateItemKey], load: L, alloc: Alloc<'a>) -> Self {
         let crates = RecordCrates::new(keys, alloc);
         let mut records = guard(Vec::with_capacity(keys.len()), alloc);
-        records.0.extend_from_iter((0..keys.len()).map(|_| OnceCell::new()));
+        records.0.extend((0..keys.len()).map(|_| OnceCell::new()));
         RecordNames { crates, records, load }
     }
 

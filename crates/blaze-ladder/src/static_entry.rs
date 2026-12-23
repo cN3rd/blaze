@@ -258,7 +258,7 @@ where
     let mut statics = guard(CapVec::new(), alloc);
     let mut declared = {
         let mut rows = guard(CapVec::with_capacity(extra_declared.len()), alloc);
-        rows.0.extend_from_iter(extra_declared.iter().map(|row| (row.tabled, DeclaredName::Borrowed(row.name))));
+        rows.0.extend(extra_declared.iter().map(|row| (row.tabled, DeclaredName::Borrowed(row.name))));
         rows
     };
     for (n, (a, &start)) in value.allocs.iter().zip(starts.0.iter()).enumerate() {

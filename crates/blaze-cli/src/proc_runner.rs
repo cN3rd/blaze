@@ -184,10 +184,10 @@ use super::{
             { 
                 let mut slots = heap_owner(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(list.len())
                     .map_err(|why| MakeError::Allocation("callers table", blaze_own::AllocFailure::from(why)))?, heap);
-                slots.0.extend_from_iter((0..list.len()).map(|_| bstd::sync::PublishOnce::new()));
+                slots.0.extend((0..list.len()).map(|_| bstd::sync::PublishOnce::new()));
                 let mut package_of = heap_owner(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(world.crates.len())
                     .map_err(|why| MakeError::Allocation("caller packages", blaze_own::AllocFailure::from(why)))?, heap);
-                package_of.0.extend_from_iter(world.crates.iter().map(|krate| match krate.origin {
+                package_of.0.extend(world.crates.iter().map(|krate| match krate.origin {
                     blaze_world::Origin::Unit(unit) => graph.units.get(unit.index()).map(|u| u.package),
                     blaze_world::Origin::Toolchain(_) => None,
                 }));
@@ -196,7 +196,7 @@ use super::{
                 let places = names.proc_places(heap.shared());
                 let mut placed = heap_owner(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(places.len())
                     .map_err(|why| MakeError::Allocation("caller package locations", blaze_own::AllocFailure::from(why)))?, heap);
-                placed.0.extend_from_iter(places);
+                placed.0.extend(places);
                 Ok(LazyCallers { slots, list, placed, package_of, checkout, heap })
             }
         }

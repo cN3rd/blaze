@@ -712,7 +712,7 @@ fn measure(text: &str, width: impl FnOnce(&str) -> usize) -> usize {
         plain.push_str(part);
     }
     let result = width(&plain);
-    plain.free();
+    drop(plain);
     result
 }
 
@@ -876,10 +876,10 @@ fn layout_rows(
         }
         start += advance;
     }
-    line.free();
-    active.free();
-    controls.free();
-    plain.free();
+    drop(line);
+    drop(active);
+    drop(controls);
+    drop(plain);
 }
 
 #[test]

@@ -129,9 +129,9 @@ impl<'u> Stream<'u> {
     }
 
     pub(crate) fn finish(self, cands: &mut Vec<Cand>, alloc: Alloc<'_>) -> Result<(), LintError> {
-        self.scopes.free();
+        drop(self.scopes);
         self.definitions.free(alloc);
-        self.errors.free();
+        drop(self.errors);
         if let Some(modules) = self.modules {
             modules.finish(cands, alloc)?;
         }

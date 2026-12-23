@@ -187,8 +187,8 @@ pub struct Board<A: Allocator> {
 impl<A: Allocator> Drop for Board<A> {
     fn drop(&mut self) {
         { 
-            self.slots.clear_and_free();
-            self.tops.clear_and_free();
+            self.slots.clear(); self.slots.shrink_to_fit();
+            self.tops.clear(); self.tops.shrink_to_fit();
         }
     }
 }

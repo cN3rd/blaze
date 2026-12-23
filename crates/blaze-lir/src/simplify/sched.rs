@@ -269,11 +269,11 @@ fn compute_cfg_liveness<'a>(
         let mut live_out = crate::simplify::scratch_filled(total_words, 0u64, wave_alloc);
         let mut succ_starts = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(blocks + 1) },
-            move |v: blaze_own::cap::Vec<usize>| {  v.free() },
+            move |v: blaze_own::cap::Vec<usize>| {  drop(v) },
         );
         let mut succ_blocks = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(blocks * 2) },
-            move |v: blaze_own::cap::Vec<usize>| {  v.free() },
+            move |v: blaze_own::cap::Vec<usize>| {  drop(v) },
         );
 
         for b in 0..blocks {
@@ -795,11 +795,11 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
     let (rpo_pos, blk_flags) = blk_meta.columns_mut();
     let mut postorder = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(blocks) },
-        move |v: blaze_own::cap::Vec<usize>| {  v.free() },
+        move |v: blaze_own::cap::Vec<usize>| {  drop(v) },
     );
     let mut stack = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(blocks * 2) },
-        move |v: blaze_own::cap::Vec<(usize, bool)>| {  v.free() },
+        move |v: blaze_own::cap::Vec<(usize, bool)>| {  drop(v) },
     );
     {  stack.push((0, false)) };
     while let Some((bb, done)) = stack.pop() {
@@ -839,7 +839,7 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
     let mut reps = Replacements::new(alloc, wave_alloc);
     let mut pending = blaze_own::LinearGuard::new(
         { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(usize, usize, u32)>| {  v.free() },
+        move |v: blaze_own::cap::Vec<(usize, usize, u32)>| {  drop(v) },
     );
     let mut seen_pairs = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
 
@@ -896,7 +896,7 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
     if !pending.is_empty() {
         let mut next_pending = blaze_own::LinearGuard::new(
             { blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<(usize, usize, u32)>| {  v.free() },
+            move |v: blaze_own::cap::Vec<(usize, usize, u32)>| {  drop(v) },
         );
         for _ in 0..MAX_PARAM_HOPS {
             if pending.is_empty() {
@@ -1064,7 +1064,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
 
     let mut blk_used = blaze_own::LinearGuard::new(
         { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<usize>| {  v.free() },
+        move |v: blaze_own::cap::Vec<usize>| {  drop(v) },
     );
     let mut cur_blk_stamp = 0u32;
     let mut cur_stamp = 0u32;
@@ -1660,7 +1660,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
 
             let mut ready = blaze_own::LinearGuard::new(
                 {  blaze_own::cap::Vec::with_capacity(seg_len) },
-                move |v: blaze_own::cap::Vec<usize>| {  v.free() },
+                move |v: blaze_own::cap::Vec<usize>| {  drop(v) },
             );
             {
                 let pred_rem = seg.pred_rems();
@@ -1831,7 +1831,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
                     }
                     best_idx
                 };
-                let pick = ready.remove_swap(best_idx);
+                let pick = ready.swap_remove(best_idx);
                 if pick != emitted_pos {
                     block_reordered = true;
                     stats.insts_reordered += 1;
@@ -3185,14 +3185,14 @@ use blaze_own::testing::TestHeap;
         let c1 = b.iconst(Ty::I64, 1);
         let mut ks = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(12) },
-            move |v: blaze_own::cap::Vec<crate::Value>| {  v.free() },
+            move |v: blaze_own::cap::Vec<crate::Value>| {  drop(v) },
         );
         for i in 0u128..12 {
             {  ks.push(b.iconst(Ty::I64, 3 + i * 2)) };
         }
         let mut init_args = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(16) },
-            move |v: blaze_own::cap::Vec<crate::Value>| {  v.free() },
+            move |v: blaze_own::cap::Vec<crate::Value>| {  drop(v) },
         );
         for i in 0u128..15 {
             let off = b.iconst(Ty::I64, i + 1);
@@ -3210,7 +3210,7 @@ use blaze_own::testing::TestHeap;
 
         let mut chain_outs = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(4) },
-            move |v: blaze_own::cap::Vec<crate::Value>| {  v.free() },
+            move |v: blaze_own::cap::Vec<crate::Value>| {  drop(v) },
         );
         for j in 0..4 {
             let ka = must_some(ks.get(j * 3).copied());
@@ -3235,7 +3235,7 @@ use blaze_own::testing::TestHeap;
         b.store(Flags::NONE, sum, out_p, 0, MemAttrs::aligned(3));
         let mut back_args = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(16) },
-            move |v: blaze_own::cap::Vec<crate::Value>| {  v.free() },
+            move |v: blaze_own::cap::Vec<crate::Value>| {  drop(v) },
         );
         for &p in live_params.iter() {
             {  back_args.push(p) };
@@ -3565,7 +3565,7 @@ use blaze_own::testing::TestHeap;
         let mask16 = b.iconst(Ty::I64, 0xffff);
         let mut init_args = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(17) },
-            move |v: blaze_own::cap::Vec<crate::Value>| {  v.free() },
+            move |v: blaze_own::cap::Vec<crate::Value>| {  drop(v) },
         );
         for i in 0u128..12 {
             let off = b.iconst(Ty::I64, i + 1);
@@ -3610,7 +3610,7 @@ use blaze_own::testing::TestHeap;
         b.store(Flags::NONE, of_val_64, out_p, 0, MemAttrs::aligned(3));
         let mut back_args = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(17) },
-            move |v: blaze_own::cap::Vec<crate::Value>| {  v.free() },
+            move |v: blaze_own::cap::Vec<crate::Value>| {  drop(v) },
         );
         for &p in live_params.iter() {
             {  back_args.push(p) };
@@ -4423,7 +4423,7 @@ use blaze_own::testing::TestHeap;
 
         let mut select_fams = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<bool>| {  v.free() },
+            move |v: blaze_own::cap::Vec<bool>| {  drop(v) },
         );
         for inst in sv.block(Block(1)) {
             if let Some((_, _, is_zero_eq)) = select_cmp_info(&sv, inst) {
@@ -4721,7 +4721,7 @@ use blaze_own::testing::TestHeap;
         let c8 = b.iconst(Ty::I64, 8);
         let mut init_args = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(23) },
-            move |v: blaze_own::cap::Vec<crate::Value>| {  v.free() },
+            move |v: blaze_own::cap::Vec<crate::Value>| {  drop(v) },
         );
         for i in 0u128..16 {
             let off = b.iconst(Ty::I64, i + 1);
@@ -4769,7 +4769,7 @@ use blaze_own::testing::TestHeap;
 
         let mut back_args = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(23) },
-            move |v: blaze_own::cap::Vec<crate::Value>| {  v.free() },
+            move |v: blaze_own::cap::Vec<crate::Value>| {  drop(v) },
         );
         for &p in live_params.iter() {
             {  back_args.push(p) };

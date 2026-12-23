@@ -46,7 +46,7 @@ pub struct VirtualList<A: Allocator + Copy + 'static> {
 impl<A: Allocator + Copy + 'static> Drop for VirtualList<A> {
     fn drop(&mut self) {
         { 
-            self.pool.clear_and_free();
+            self.pool.clear(); self.pool.shrink_to_fit();
         }
     }
 }
@@ -76,9 +76,9 @@ const _: () = assert!(core::mem::size_of::<RowStorage<Alloc<'static>>>() == 80);
 impl<A: Allocator + Copy> Drop for RowStorage<A> {
     fn drop(&mut self) {
         { 
-            self.heights.clear_and_free();
-            self.fenwick.clear_and_free();
-            self.bound_item.clear_and_free();
+            self.heights.clear(); self.heights.shrink_to_fit();
+            self.fenwick.clear(); self.fenwick.shrink_to_fit();
+            self.bound_item.clear(); self.bound_item.shrink_to_fit();
         }
     }
 }

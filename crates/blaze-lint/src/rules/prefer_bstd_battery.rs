@@ -1023,7 +1023,7 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
             }
             assert_eq!(found(R, src.as_str(), FILE), [("prefer-bstd-battery", "serde_json")]);
             assert_eq!(super::top_level_battery_bound(src.as_str()), expected);
-            src.free();
+            drop(src);
         }
     }
 
@@ -1402,7 +1402,7 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
                     hits.push(range.of(&src[crate::index(plan.base)..crate::index(plan.end)]));
                 }
             }
-            { scopes.free() };
+            { drop(scopes) };
             hits
         }
 

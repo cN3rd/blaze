@@ -70,8 +70,8 @@ pub struct Walk<'v, A: Allocator, S: Allocator + Clone> {
 
 impl<A: Allocator, S: Allocator + Clone> Drop for Walk<'_, A, S> {
     fn drop(&mut self) {
-        replace_linear(&mut self.stack, cap::Vec::new()).drop_with_fn(drop);
-        replace_linear(&mut self.indices, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.stack, cap::Vec::new()));
+        drop(replace_linear(&mut self.indices, cap::Vec::new()));
     }
 }
 
@@ -135,7 +135,7 @@ impl<'v, A: Allocator, S: Allocator + Clone> Walk<'v, A, S> {
                 let perm = self.indices.len();
                 { 
                     if self.order == Order::LengthFirst {
-                        self.indices.extend_from_iter(0..map.len());
+                        self.indices.extend(0..map.len());
                         // Sort only the newly appended indices, preserving the parent maps.
                         let (_, indices) = self.indices.as_mut_slice().split_at_mut(perm);
                         indices.sort_unstable_by_key(|&i| map.entry_at(i).map(|(key, _)| (key.len(), key)));
@@ -236,7 +236,7 @@ pub struct Build<A: Allocator + Clone, S: Allocator> {
 
 impl<A: Allocator + Clone, S: Allocator> Drop for Build<A, S> {
     fn drop(&mut self) {
-        replace_linear(&mut self.open, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.open, cap::Vec::new()));
     }
 }
 

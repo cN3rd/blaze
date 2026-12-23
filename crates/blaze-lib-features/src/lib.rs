@@ -114,9 +114,9 @@ pub struct LibFeatures<'t, 'a> {
 impl Drop for LibFeatures<'_, '_> {
     fn drop(&mut self) {
         { 
-            self.declared.clear_and_free();
-            self.mentioned.clear_and_free();
-            self.pending.clear_and_free();
+            self.declared.clear(); self.declared.shrink_to_fit();
+            self.mentioned.clear(); self.mentioned.shrink_to_fit();
+            self.pending.clear(); self.pending.shrink_to_fit();
         }
     }
 }

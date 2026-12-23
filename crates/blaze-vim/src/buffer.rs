@@ -78,7 +78,7 @@ impl TextBuffer for OwnedBuf<'_> {
             next.push_str(head);
             next.push_str(insert);
             next.push_str(tail);
-            replace_linear(&mut self.storage.0, next).free();
+            drop(replace_linear(&mut self.storage.0, next));
         }
     }
 }

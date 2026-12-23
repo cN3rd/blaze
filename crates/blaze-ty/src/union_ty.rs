@@ -1014,7 +1014,7 @@ impl<'a> UnionTy<'a> {
         for &ty in matched {
             let key = erase_regions(cx, ty, alloc);
             let pos = self.member_index(key)?;
-            let slot = keep.0.get_mut_at(pos).ok_or(UnionError::UnknownMember { key })?;
+            let slot = keep.0.get_mut(pos).ok_or(UnionError::UnknownMember { key })?;
             if !*slot {
                 return Err(UnionError::RedundantArm { key });
             }
@@ -1501,7 +1501,7 @@ pub fn check_match_exhaustiveness<A: Allocator>(
             MatchArmKind::Member(ty) => {
                 let key = erase_regions(cx, ty, scratch);
                 let pos = union_ty.member_index(key)?;
-                let slot = covered.get_mut_at(pos).ok_or(UnionError::UnknownMember { key })?;
+                let slot = covered.get_mut(pos).ok_or(UnionError::UnknownMember { key })?;
                 if *slot {
                     ({ dead_scratch.try_push(arm_idx) })?;
                 } else if !arm.guarded {
@@ -1564,7 +1564,7 @@ pub struct ParametricUnionTy<'a> {
 
 impl Drop for ParametricUnionTy<'_> {
     fn drop(&mut self) {
-        self.members.clear_and_free();
+        self.members.clear(); self.members.shrink_to_fit();
     }
 }
 
@@ -1622,7 +1622,7 @@ pub struct ErrorSetInfer<'a> {
 
 impl Drop for ErrorSetInfer<'_> {
     fn drop(&mut self) {
-        self.collected.clear_and_free();
+        self.collected.clear(); self.collected.shrink_to_fit();
     }
 }
 

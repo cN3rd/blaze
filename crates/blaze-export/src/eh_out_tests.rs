@@ -200,7 +200,7 @@ struct FdeRead {
 
 /// Every FDE of an `eh_frame` at image offset `section_at`, up to its zero terminator.
 fn read_eh_frame(b: &[u8], section_at: u64) -> crate::TestResult<Vec<FdeRead>> {
-    let mut fdes = LinearGuard::new(Vec::new(), |v: Vec<FdeRead>| v.free());
+    let mut fdes = LinearGuard::new(Vec::new(), |v: Vec<FdeRead>| drop(v));
     let mut at = 0usize;
     loop {
         let len = usize::try_from(get32(b, at))?;
@@ -246,7 +246,7 @@ fn read_lsda(b: &[u8], at: usize) -> crate::TestResult<Vec<(u32, u32, u32, u64)>
     p += 1;
     let table = usize::try_from(blaze_leb128::read_u64(b, &mut p)?)?;
     let end = p + table;
-    let mut rows = LinearGuard::new(Vec::new(), |v: Vec<(u32, u32, u32, u64)>| v.free());
+    let mut rows = LinearGuard::new(Vec::new(), |v: Vec<(u32, u32, u32, u64)>| drop(v));
     while p < end {
         let (start, len, lpad) = (get32(b, p), get32(b, p + 4), get32(b, p + 8));
         p += 12;
@@ -264,7 +264,7 @@ fn home(laid: &Laid<'_, '_>, name: &str) -> crate::TestResult<(u64, u64)> {
 /// The checks shared by both platforms; returns the FDEs read back.
 fn read_back(laid: &Laid<'_, '_>, eh: &EhSections) -> crate::TestResult<Vec<FdeRead>> {
     assert!(eh.eh_frame_at >= laid.text_end() && eh.end() <= laid.const_at, "the tables sit between the code and the const region");
-    let fdes = LinearGuard::new(read_eh_frame(&eh.eh_frame, eh.eh_frame_at)?, |v| v.free());
+    let fdes = LinearGuard::new(read_eh_frame(&eh.eh_frame, eh.eh_frame_at)?, |v| drop(v));
     let (main_at, main_len) = home(laid, "main")?;
     let (thrower_at, thrower_len) = home(laid, "thrower")?;
     let (personality_at, _) = home(laid, "personality")?;
@@ -285,7 +285,7 @@ fn read_back(laid: &Laid<'_, '_>, eh: &EhSections) -> crate::TestResult<Vec<FdeR
     assert!(lsda >= eh.except_tab_at && lsda < except_end, "the LSDA pointer points into except_tab");
     let rows = read_lsda(&eh.except_tab, usize::try_from(lsda - eh.except_tab_at)?)?;
     assert_eq!(&rows[..], &[(MAIN_ROW.start, MAIN_ROW.len, MAIN_ROW.landing, 0)], "the call site equals main's cleanup row");
-    rows.free();
+    drop(rows);
     if eh.platform != Platform::MacosArm64 {
         let thrower = fdes.iter().find(|f| f.pc_begin == thrower_at).ok_or("an FDE covers thrower")?;
         assert_eq!((thrower.pc_range, thrower.personality, thrower.lsda), (thrower_len, None, None));
@@ -308,7 +308,7 @@ fn laid_tables(platform: Platform, check_index: impl Fn(&Laid<'_, '_>, &EhSectio
         let room = eh_room(&members, personality, platform)?;
         let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), None, plan, room, blaze_own::testing::heap().alloc())?, |v| v.free());
         let eh = LinearGuard::new(eh_sections(&laid, &members, personality, platform)?, |v| v.free());
-        let fdes = LinearGuard::new(read_back(&laid, &eh)?, |v| v.free());
+        let fdes = LinearGuard::new(read_back(&laid, &eh)?, |v| drop(v));
         check_index(&laid, &eh, &fdes[..])?;
     }
     Ok(())

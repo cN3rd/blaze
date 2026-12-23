@@ -82,10 +82,10 @@ impl<K, V> Drop for Runs<'_, K, V> {
     fn drop(&mut self) {
         { 
             while let Some(run) = self.runs.pop() {
-                run.free();
+                drop(run);
             }
-            self.runs.clear_and_free();
-            self.tail.clear_and_free();
+            self.runs.clear(); self.runs.shrink_to_fit();
+            self.tail.clear(); self.tail.shrink_to_fit();
         }
     }
 }
@@ -171,7 +171,7 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
             }
             while self.runs.len() > keep {
                 if let Some(retired) = self.runs.pop() {
-                    retired.free();
+                    drop(retired);
                 }
             }
             self.runs.push(LinearGuard::dismiss(run));
@@ -181,7 +181,7 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
         LinearGuard::dismiss(tail);
         self.tail.clear();
         if self.tail.capacity().saturating_mul(size_of::<(K, u32, V)>()) > TAIL_RETAIN_BYTES {
-            {  self.tail.clear_and_free() };
+            {  self.tail.clear(); self.tail.shrink_to_fit() };
         }
         Ok(())
     }

@@ -547,7 +547,7 @@ pub fn lower_lir_to_cic<'a>(
     let mut val_env = {
         LinearGuard::new(
             {  Vec::with_capacity(view.len()) },
-            move |v: Vec<Option<CicExprId>>| {  v.free() },
+            move |v: Vec<Option<CicExprId>>| {  drop(v) },
         )
     };
     for _ in 0..view.len() {
@@ -566,7 +566,7 @@ pub fn lower_lir_to_cic<'a>(
     let mut tails = {
         LinearGuard::new(
             {  Vec::with_capacity(view.blocks()) },
-            move |v: Vec<Tail<CicExprId>>| {  v.free() },
+            move |v: Vec<Tail<CicExprId>>| {  drop(v) },
         )
     };
     for _ in 0..view.blocks() {
@@ -575,7 +575,7 @@ pub fn lower_lir_to_cic<'a>(
     let mut undo = {
         LinearGuard::new(
             { Vec::new() },
-            move |v: Vec<(usize, Option<CicExprId>)>| {  v.free() },
+            move |v: Vec<(usize, Option<CicExprId>)>| {  drop(v) },
         )
     };
 
@@ -615,7 +615,7 @@ fn lower_target<'a>(
     let mut arg_exprs = {
         LinearGuard::new(
             {  Vec::with_capacity(target.args.len()) },
-            move |v: Vec<CicExprId>| {  v.free() },
+            move |v: Vec<CicExprId>| {  drop(v) },
         )
     };
     for arg in target.args.iter() {
@@ -674,7 +674,7 @@ fn lower_block_inner<'a>(
     let mut assumes = {
         LinearGuard::new(
             { Vec::new() },
-            move |v: Vec<CicExprId>| {  v.free() },
+            move |v: Vec<CicExprId>| {  drop(v) },
         )
     };
     for inst in view.block(block) {
@@ -796,7 +796,7 @@ fn lower_block_inner<'a>(
                 let mut case_list = {
         LinearGuard::new(
             { Vec::new() },
-            move |v: Vec<(u64, Target<'_>)>| {  v.free() },
+            move |v: Vec<(u64, Target<'_>)>| {  drop(v) },
         )
     };
                 for (words, tgt) in cases {
@@ -1584,7 +1584,7 @@ fn lower_view_into_bv<'a>(
     let mut val_env = {
         LinearGuard::new(
             {  Vec::with_capacity(view.len()) },
-            move |v: Vec<Option<BvVal>>| {  v.free() },
+            move |v: Vec<Option<BvVal>>| {  drop(v) },
         )
     };
     for _ in 0..view.len() {
@@ -1599,7 +1599,7 @@ fn lower_view_into_bv<'a>(
     let mut tails = {
         LinearGuard::new(
             {  Vec::with_capacity(view.blocks()) },
-            move |v: Vec<Tail<BvOutcome>>| {  v.free() },
+            move |v: Vec<Tail<BvOutcome>>| {  drop(v) },
         )
     };
     for _ in 0..view.blocks() {
@@ -1608,7 +1608,7 @@ fn lower_view_into_bv<'a>(
     let mut undo = {
         LinearGuard::new(
             { Vec::new() },
-            move |v: Vec<(usize, Option<BvVal>)>| {  v.free() },
+            move |v: Vec<(usize, Option<BvVal>)>| {  drop(v) },
         )
     };
     let mut ctx = BvLowerCtx {
@@ -1645,7 +1645,7 @@ fn lower_bv_target<'a, 'b>(
     let mut arg_vals = {
         LinearGuard::new(
             {  Vec::with_capacity(target.args.len()) },
-            move |v: Vec<BvVal>| {  v.free() },
+            move |v: Vec<BvVal>| {  drop(v) },
         )
     };
     for arg in target.args.iter() {
@@ -1911,7 +1911,7 @@ fn lower_bv_block_inner<'a, 'b>(
             let mut case_list = {
         LinearGuard::new(
             { Vec::new() },
-            move |v: Vec<(u64, Target<'_>)>| {  v.free() },
+            move |v: Vec<(u64, Target<'_>)>| {  drop(v) },
         )
     };
             for (words, tgt) in cases {
@@ -2975,7 +2975,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
     let mut phi_tys = {
         LinearGuard::new(
             {  Vec::with_capacity(k) },
-            move |v: Vec<BvScalarTy>| {  v.free() },
+            move |v: Vec<BvScalarTy>| {  drop(v) },
         )
     };
     for (idx, (b_pi, a_pi)) in b_hdr_params.zip(a_hdr_params.take(k)).enumerate() {
@@ -3040,7 +3040,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
     let mut init_eqs = {
         LinearGuard::new(
             {  Vec::with_capacity(k) },
-            move |v: Vec<PredId>| {  v.free() },
+            move |v: Vec<PredId>| {  drop(v) },
         )
     };
     for j in 0..k {
@@ -3088,7 +3088,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
     let mut sym_phis = {
         LinearGuard::new(
             {  Vec::with_capacity(k) },
-            move |v: Vec<BvVal>| {  v.free() },
+            move |v: Vec<BvVal>| {  drop(v) },
         )
     };
     for (j, &ty) in phi_tys.as_slice().iter().enumerate() {
@@ -3116,7 +3116,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
     let mut after_sym_phis = {
         LinearGuard::new(
             {  Vec::with_capacity(k + 1) },
-            move |v: Vec<BvVal>| {  v.free() },
+            move |v: Vec<BvVal>| {  drop(v) },
         )
     };
     for &p in sym_phis.as_slice() {
@@ -3190,7 +3190,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
     let mut next_eqs = {
         LinearGuard::new(
             {  Vec::with_capacity(k + 1) },
-            move |v: Vec<PredId>| {  v.free() },
+            move |v: Vec<PredId>| {  drop(v) },
         )
     };
     for j in 0..k {

@@ -178,8 +178,8 @@ pub struct Pattern<'a, A: Allocator> {
 
 impl<A: Allocator> Drop for Pattern<'_, A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.tokens, cap::Vec::new()).drop_with_fn(drop);
-        replace_linear(&mut self.classes, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.tokens, cap::Vec::new()));
+        drop(replace_linear(&mut self.classes, cap::Vec::new()));
     }
 }
 
@@ -368,7 +368,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
         // Scan backwards, keeping the previous value of the next cell.
         let erased = Erased::new(&self.storage);
         let row = make_row(erased.handle(), middle.chars().count() + 1, free_end)?;
-        let mut row = LinearGuard::new(row, |v| v.drop_with_fn(drop));
+        let mut row = LinearGuard::new(row, |v| drop(v));
         let Some(end) = row.last_mut() else { return Ok(false) };
         *end = true;
         for token in rest.iter().rev() {
@@ -556,7 +556,7 @@ impl<'a> DropWith<Alloc<'a>> for WalkPath {
         if let Some(mut edges) = self.edges {
             { let alloc = cx;
                 while let Some(((_, name), _)) = edges.pop_last(alloc) {
-                    name.free();
+                    drop(name);
                 }
                 edges.free(alloc);
             };
@@ -582,12 +582,12 @@ impl WalkPath {
             let key = (parent.id, blaze_own::cap::try_to_owned(name)?);
             if let Some(id) = edges.get(&key) {
                 self.id = *id;
-                key.1.free();
+                drop(key.1);
             } else {
                 self.id = edges.len() + 1;
                 if let Err(refused) = edges.try_insert(key, self.id, alloc) {
                     let ((_, name), _) = refused.value;
-                    name.free();
+                    drop(name);
                     return Err(refused.why);
                 }
             }

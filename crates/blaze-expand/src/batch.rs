@@ -22,7 +22,7 @@ pub struct SerialPar;
 
 impl BatchPar for SerialPar {
     fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>, alloc: Alloc<'_>) {
-        out.extend_from_iter((0..n).map(f));
+        out.extend((0..n).map(f));
     }
 }
 
@@ -102,9 +102,9 @@ use super::{
     impl BatchPar for Shuffled<'_> {
         fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>, alloc: Alloc<'_>) {
             let mut order = guard(Vec::<usize>::with_capacity(n), alloc);
-            order.0.extend_from_iter(0..n);
+            order.0.extend(0..n);
             let mut slots = guard(Vec::<Option<T>>::with_capacity(n), alloc);
-            slots.0.extend_from_iter((0..n).map(|_| None));
+            slots.0.extend((0..n).map(|_| None));
             for remaining in (1..=n).rev() {
                 let bound = crate::ok(u64::try_from(remaining));
                 let selected = crate::ok(usize::try_from(self.0.below(bound, "next worker index")));

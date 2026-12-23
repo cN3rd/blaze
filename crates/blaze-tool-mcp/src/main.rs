@@ -224,7 +224,7 @@ fn run_over_reader(
                         alloc,
                     );
                     let res = out.line(cx, reply.as_str());
-                    reply.free();
+                    drop(reply);
                     res?;
                     out.flush(cx)?;
                     continue;
@@ -236,7 +236,7 @@ fn run_over_reader(
                         alloc,
                     );
                     let res = out.line(cx, reply.as_str());
-                    reply.free();
+                    drop(reply);
                     res?;
                     out.flush(cx)?;
                     break Ok(Status::FAILED);
@@ -253,7 +253,7 @@ fn run_over_reader(
                 no @ Step::NoReply => no.free(),
                 Step::Reply(reply) => {
                     let res = out.line(cx, reply.as_str());
-                    reply.free();
+                    drop(reply);
                     res?;
                 }
                 Step::CallEval { id, code, reset, edition } => {
@@ -277,10 +277,10 @@ fn run_over_reader(
                     let structured = eval_resp.to_value(raw_alloc);
                     let reply = encode_tool_result_in(&id, summary.as_str(), &structured, is_error, alloc);
                     let res = out.line(cx, reply.as_str());
-                    reply.free();
-                    summary.free();
+                    drop(reply);
+                    drop(summary);
                     eval_resp.free(brand_alloc);
-                    code.free();
+                    drop(code);
                     id.free();
                     res?;
                 }
@@ -294,8 +294,8 @@ fn run_over_reader(
                     let structured = rpc_resp.to_value(raw_alloc);
                     let reply = encode_tool_result_in(&id, summary.as_str(), &structured, is_error, alloc);
                     let res = out.line(cx, reply.as_str());
-                    reply.free();
-                    summary.free();
+                    drop(reply);
+                    drop(summary);
                     id.free();
                     drop(request);
                     res?;
@@ -357,7 +357,7 @@ fn run(cx: &Cx, io: Io, heap: bstd::mem::Heap) -> Result<Status, Error> {
     let erased = blaze_own::Erased::new(frame);
     let raw = { let alloc = erased.handle();
         let mut raw = guarded::Scratch::with_capacity(args.len().min(64), alloc);
-        raw.extend_from_iter(args.each());
+        raw.extend(args.each());
         raw
     };
     let norm = normalize_tool_argv("mcp", &["mcp"], raw.as_slice(), erased.handle());
@@ -576,7 +576,7 @@ use super::{
                         assert_eq!(index, 3);
                         assert_eq!(code.as_str(), ":help");
                         id.free();
-                        code.free();
+                        drop(code);
                     }
                     Step::CallRpc { id, request } => {
                         id.free();

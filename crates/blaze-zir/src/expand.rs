@@ -341,7 +341,7 @@ fn finish_input_map(file: &mut ZirFile, expansion: &Expansion<'_>) -> Result<(),
             usize::try_from(range.start) == Ok(word) && range.len() == 1
         })
     {
-        file.token_inputs.clear_and_free();
+        file.token_inputs.clear(); file.token_inputs.shrink_to_fit();
     }
     Ok(())
 }

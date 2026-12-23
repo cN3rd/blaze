@@ -134,7 +134,7 @@ pub(crate) fn names_digests<C: Compress>(
             let Some(digests) = digests.get_mut(..count) else { return };
             C::derive_many(NAMES.context_key(), inputs, digests);
             { 
-                out.extend_from_iter(digests.iter().map(|digest| ContentId(*digest)));
+                out.extend(digests.iter().map(|digest| ContentId(*digest)));
             }
             scratch.clear();
             count = 0;

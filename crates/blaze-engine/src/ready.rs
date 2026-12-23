@@ -570,7 +570,7 @@ impl Report<'_> {
 
 impl Drop for Report<'_> {
     fn drop(&mut self) {
-        {  self.kinds.clear_and_free() };
+        {  self.kinds.clear(); self.kinds.shrink_to_fit() };
     }
 }
 
@@ -623,8 +623,8 @@ struct TickQueues<'a> {
 impl Drop for TickQueues<'_> {
     fn drop(&mut self) {
         { 
-            self.queue.clear_and_free();
-            self.completed.clear_and_free();
+            self.queue.clear(); self.queue.shrink_to_fit();
+            self.completed.clear(); self.completed.shrink_to_fit();
         }
     }
 }
@@ -1713,7 +1713,7 @@ pub struct Learned<'a> {
 
 impl Drop for Learned<'_> {
     fn drop(&mut self) {
-        {  self.finals.clear_and_free() };
+        {  self.finals.clear(); self.finals.shrink_to_fit() };
     }
 }
 

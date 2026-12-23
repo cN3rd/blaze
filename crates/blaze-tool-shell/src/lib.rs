@@ -931,7 +931,7 @@ fn resolve_github_repos<'a>(
             if entry.key.as_str().strip_prefix("github-repo:") == Some(query) {
                 match entry.freshness(now_secs, GITHUB_CACHE_STALE_GRACE_SECS) {
                     CacheFreshness::Fresh => {
-                        out.extend_from_iter(entry.candidates);
+                        out.extend(entry.candidates);
                         return;
                     }
                     CacheFreshness::StaleUsable => stale_entry = Some(entry),
@@ -947,7 +947,7 @@ fn resolve_github_repos<'a>(
         alloc,
     ) else {
         if let Some(entry) = stale_entry {
-            out.extend_from_iter(entry.candidates);
+            out.extend(entry.candidates);
         }
         return;
     };
@@ -970,13 +970,13 @@ fn resolve_github_repos<'a>(
                 Err(err) => bstd::error::ignored(err, Ignore::CompletionCacheIo),
             }
         }
-        { out.extend_from_iter(entry.candidates); }
+        { out.extend(entry.candidates); }
         return;
     }
 
     // Timeout, offline, or simulated world: serve stale cache gracefully if available.
     if let Some(entry) = stale_entry {
-        out.extend_from_iter(entry.candidates);
+        out.extend(entry.candidates);
     }
 }
 

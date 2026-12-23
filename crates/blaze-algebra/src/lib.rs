@@ -300,7 +300,7 @@ pub struct ExprGraph<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for ExprGraph<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.nodes, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.nodes, cap::Vec::new()));
     }
 }
 

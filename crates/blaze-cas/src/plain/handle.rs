@@ -196,7 +196,7 @@ impl<D: Driver, S: Allocator + Clone> PlainStore<D, S> {
         let rows = core.named_rows();
         { 
             let mut live_ids = cap::Vec::with_capacity(rows.len());
-            live_ids.extend_from_iter(rows.iter().filter(|it| it.local && !core.is_segment_dropped(it.id)).map(|it| it.digest));
+            live_ids.extend(rows.iter().filter(|it| it.local && !core.is_segment_dropped(it.id)).map(|it| it.digest));
             live_ids.sort_unstable();
             let is_live = |seg: &Segment| live_ids.binary_search(&seg.digest).is_ok();
             let from = self.len.load(Ordering::Relaxed);
@@ -429,7 +429,7 @@ impl<D: Driver, S: Allocator + Clone> PlainStore<D, S> {
         let lanes = self.lanes.pin();
         { 
             let mut ordered = cap::Vec::new();
-            ordered.extend_from_iter(lanes.iter());
+            ordered.extend(lanes.iter());
             ordered.sort_unstable_by_key(|&(id, _)| *id);
             if ordered.iter().any(|(_, lane)| lane.lock().flushing.is_some()) {
                 return Err(StoreError::Busy { phase: "finishing a previous lane commit" });
@@ -450,7 +450,7 @@ impl<D: Driver, S: Allocator + Clone> PlainStore<D, S> {
             let outcome = {
                 let mut batches = cap::Vec::new();
                 for (_, held) in taken.iter() {
-                    batches.extend_from_iter(held.iter().map(|it| it.batch()).filter(|it| !it.is_empty()));
+                    batches.extend(held.iter().map(|it| it.batch()).filter(|it| !it.is_empty()));
                 }
                 writer.commit_with(&batches)
             };
@@ -586,7 +586,7 @@ impl<D: Driver, S: Allocator + Clone> Store for PlainStore<D, S> {
         let mut writer = self.writer.lock();
         { 
             let mut keys = cap::Vec::with_capacity(roots.len());
-            keys.extend_from_iter(roots.iter().map(|it| Key(it.key)));
+            keys.extend(roots.iter().map(|it| Key(it.key)));
             writer.root("compact", &keys)?;
         }
         writer.core_mut().set_cap(cap);

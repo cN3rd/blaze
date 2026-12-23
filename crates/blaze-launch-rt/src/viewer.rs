@@ -1262,7 +1262,7 @@ fn percent_decode(input: &str) -> String {
             out.push(if byte == b'+' { b' ' } else { byte });
         }
         let text = String::from_utf8_lossy(&out).into_owned();
-        out.free();
+        drop(out);
         text
     }
 }

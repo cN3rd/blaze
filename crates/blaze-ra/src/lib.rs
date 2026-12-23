@@ -50,7 +50,7 @@ impl<'a, T> ScratchVecGuard<'a, T> {
 
 impl<T> Drop for ScratchVecGuard<'_, T> {
     fn drop(&mut self) {
-        {  self.0.clear_and_free(); }
+        {  self.0.clear(); self.0.shrink_to_fit(); }
     }
 }
 

@@ -419,9 +419,9 @@ fn pointer(value: SimVal) -> Result<(u32, i64), EvalOutcome> {
 impl Buffer {
     fn kill(&mut self) {
         self.alive = false;
-        self.bytes.clear_and_free();
-        self.states.clear_and_free();
-        self.provenance.clear_and_free();
+        self.bytes.clear(); self.bytes.shrink_to_fit();
+        self.states.clear(); self.states.shrink_to_fit();
+        self.provenance.clear(); self.provenance.shrink_to_fit();
     }
 
     fn hash_bytes(&self, hash: &mut b3::Hasher, range: &Range<usize>) {

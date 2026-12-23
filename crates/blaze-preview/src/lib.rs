@@ -107,7 +107,7 @@ impl<'a> DropWith<Alloc<'a>> for PreviewTable {
         title.drop_with(alloc);
         subtitle.drop_with(alloc);
         headers.drop_with_alloc_elems(alloc);
-        rows.drop_with_fn(|row| row.drop_with_alloc_elems(alloc));
+        rows.into_iter().rev().for_each(|row| row.drop_with_alloc_elems(alloc));
     }
 }
 
@@ -389,7 +389,7 @@ fn preview_lockfile_packages(
         return Ok(None);
     }
     let mut rows = LinearGuard::new(Vec::<Vec<String>>::new(), |v| {
-        v.drop_with_fn(|row| row.drop_with_alloc_elems(alloc));
+        v.into_iter().rev().for_each(|row| row.drop_with_alloc_elems(alloc));
     });
     let mut in_pkg = false;
     let mut cur_name: Option<&str> = None;
@@ -537,7 +537,7 @@ fn preview_delimited(
 ) -> Result<Option<PreviewTable>, AllocFailure> {
     let mut headers = LinearGuard::new(Vec::<String>::new(), |v| v.drop_with_alloc_elems(alloc));
     let mut rows = LinearGuard::new(Vec::<Vec<String>>::new(), |v| {
-        v.drop_with_fn(|row| row.drop_with_alloc_elems(alloc));
+        v.into_iter().rev().for_each(|row| row.drop_with_alloc_elems(alloc));
     });
     let mut total = 0usize;
     let mut width = 0usize;
@@ -694,7 +694,7 @@ fn preview_jsonl(
 ) -> Result<Option<PreviewTable>, AllocFailure> {
     let mut headers = LinearGuard::new(Vec::<String>::new(), |v| v.drop_with_alloc_elems(alloc));
     let mut rows = LinearGuard::new(Vec::<Vec<String>>::new(), |v| {
-        v.drop_with_fn(|row| row.drop_with_alloc_elems(alloc));
+        v.into_iter().rev().for_each(|row| row.drop_with_alloc_elems(alloc));
     });
     let mut total = 0usize;
     for line in text.lines() {
@@ -764,7 +764,7 @@ fn preview_data_value(
                 return Ok(None);
             }
             let mut rows = LinearGuard::new(Vec::<Vec<String>>::new(), |v| {
-                v.drop_with_fn(|row| row.drop_with_alloc_elems(alloc));
+                v.into_iter().rev().for_each(|row| row.drop_with_alloc_elems(alloc));
             });
             for item in items.iter().take(limits.max_rows) {
                 let DataValue::Map(m) = item else { return Ok(None) };

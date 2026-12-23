@@ -656,7 +656,7 @@ impl<'alloc, 'a> DeclsBuilder<'alloc, &'a str> {
                 pos: ec.pos,
             });
         }
-        out.macro_rules.extend_from_iter(view.macro_rules());
+        out.macro_rules.extend(view.macro_rules());
         let calls = view.calls();
         out.calls.reserve(calls.len());
         for c in calls {

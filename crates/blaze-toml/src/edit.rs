@@ -110,7 +110,7 @@ impl<B: Allocator + Clone> Drop for Edit<'_, '_, '_, B> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
         let owner = erased.handle();
-        replace_linear(&mut self.splices, Vec::new()).drop_with_fn(|splice| splice.text.drop_with(owner));
+        replace_linear(&mut self.splices, Vec::new()).into_iter().rev().for_each(|splice| splice.text.drop_with(owner));
     }
 }
 

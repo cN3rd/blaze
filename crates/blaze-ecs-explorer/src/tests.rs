@@ -577,7 +577,7 @@ fn explorer_http_1_1_wire_framing_round_trip() -> Result<(), TestError> {
                 .and_then(|v| v.as_f64()),
             Some(7.5)
         );
-        raw_resp.free();
+        drop(raw_resp);
         assert_eq!(
             w.get::<Transform2D>(e)?,
             Some(&Transform2D { x: 7.5, y: 2.0, active: false })
@@ -589,12 +589,12 @@ fn explorer_http_1_1_wire_framing_round_trip() -> Result<(), TestError> {
         assert!(html_str.starts_with("HTTP/1.1 200 OK\r\n"));
         assert!(html_str.contains("Content-Type: text/html; charset=utf-8\r\n"));
         assert!(html_str.contains("Blaze ECS Explorer"));
-        html_resp.free();
+        drop(html_resp);
 
         let bad_resp = handle_http_request(&mut w, b"NOT_HTTP", a)?;
         let bad_str = core::str::from_utf8(bad_resp.as_slice()).map_err(TestError::Utf8)?;
         assert!(bad_str.starts_with("HTTP/1.1 400 Bad Request\r\n"));
-        bad_resp.free();
+        drop(bad_resp);
         w.free(a);
     }
     Ok(())

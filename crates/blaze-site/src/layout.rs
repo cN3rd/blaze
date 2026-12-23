@@ -257,7 +257,7 @@ fn measure_boxes<A: Allocator + Copy>(
     words: &[Word<A>],
     alloc: A,
 ) -> Result<LinearGuard<Vec<WordBox>, impl FnOnce(Vec<WordBox>)>, SiteError> {
-    let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with_fn(core::mem::drop));
+    let mut out = LinearGuard::new(Vec::new(), move |v| drop(v));
     { 
         out.try_reserve_exact(words.len().min(crate::MAX_INITIAL_CAPACITY)).map_err(blaze_own::AllocFailure::from)?;
         for (i, w) in words.iter().enumerate() {

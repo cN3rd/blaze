@@ -273,7 +273,7 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
                 continue;
             }
             if let Some(r) = self.names.done.get(&m) {
-                stack.0.extend_from_iter(r.scope.0.globs.iter().map(|edge| edge.source.key));
+                stack.0.extend(r.scope.0.globs.iter().map(|edge| edge.source.key));
             }
         }
         found

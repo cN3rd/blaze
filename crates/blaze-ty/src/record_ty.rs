@@ -196,7 +196,7 @@ pub struct RecordTy<'a, 's> {
 
 impl Drop for RecordTy<'_, '_> {
     fn drop(&mut self) {
-        self.fields.clear_and_free();
+        self.fields.clear(); self.fields.shrink_to_fit();
     }
 }
 

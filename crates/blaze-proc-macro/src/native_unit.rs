@@ -2050,7 +2050,7 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>, alloc: Alloc<'a>) ->
         }
 
         let mut confined_refs = Scratch::with_capacity(confined_files.len(), alloc);
-        confined_refs.extend_from_iter(confined_files.iter().map(|file| file.0.as_str()));
+        confined_refs.extend(confined_files.iter().map(|file| file.0.as_str()));
         confined_refs.sort_unstable();
         confined_refs.dedup();
         let mut cert_reads = Scratch::new(alloc);

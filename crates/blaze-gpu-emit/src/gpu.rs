@@ -224,7 +224,7 @@ impl EventArray {
     /// Frees the underlying event buffer in `alloc`.
     #[blaze::consumes]
     pub fn free(self) {
-        self.ops.free();
+        drop(self.ops);
     }
 }
 
@@ -2009,17 +2009,17 @@ impl AirGpuModule {
     /// Frees every SoA table and side pool owned by this module in `alloc`.
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.funcs.free();
-        self.shared_tiles.free();
-        self.names.free();
+        drop(self.funcs);
+        drop(self.shared_tiles);
+        drop(self.names);
         self.vals.free(alloc);
         self.nodes.free(alloc);
         self.regions.free(alloc);
-        self.val_pool.free();
-        self.type_pool.free();
-        self.node_pool.free();
-        self.switch_arms.free();
-        self.fused_stages.free();
+        drop(self.val_pool);
+        drop(self.type_pool);
+        drop(self.node_pool);
+        drop(self.switch_arms);
+        drop(self.fused_stages);
         self.events.free();
     }
 }

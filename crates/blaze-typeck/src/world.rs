@@ -3019,7 +3019,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
                 None => {
                     names.clear();
                     let Ok(segs) = body.segment_list(bp.segments) else { continue };
-                    names.extend_from_iter(segs.iter().map(|s| s.name));
+                    names.extend(segs.iter().map(|s| s.name));
                     let path = PathIdx(i);
                     self.ask_ahead(Question::Path(bp.scope, path), |w| w.resolve_path(Self::seal(), bp.scope, path, &names)).map(|r| r.ok().map(|r| r.def))
                 }

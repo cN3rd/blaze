@@ -172,7 +172,7 @@ fn recode<A: Allocator + Copy>(
 
 impl<B: AsRef<[u8]>, A: Allocator + Copy> Drop for Concat<'_, B, A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.out, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.out, cap::Vec::new()));
     }
 }
 
@@ -434,7 +434,7 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
             self.out.clear();
         }
         let out = replace_linear(&mut self.out, cap::Vec::new());
-        Ok(LinearGuard::new(out, move |bytes| bytes.drop_with_fn(drop)))
+        Ok(LinearGuard::new(out, move |bytes| drop(bytes)))
     }
 }
 

@@ -1429,7 +1429,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
 
     fn file_const(&mut self, k: ItemKey, record: DataRecord<Global>) {
         if let Err(at) = self.const_values.binary_search_by_key(&k, |(x, _)| *x) {
-            {  self.const_values.insert_shift(at, (k, record)); }
+            {  self.const_values.insert(at, (k, record)); }
         }
     }
 

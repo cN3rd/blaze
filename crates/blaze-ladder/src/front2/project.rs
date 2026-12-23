@@ -790,7 +790,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                 cause: super::consts::RequiredBodyCause::Check(CheckFail::Gap { gaps, .. }),
                 ..
             })) => {
-                verdict.gaps.extend_from_iter(gaps);
+                verdict.gaps.extend(gaps);
                 return verdict;
             }
             // A macro's own error at a call (`include_str!` of a missing file, `compile_error!`,

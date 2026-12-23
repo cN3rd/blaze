@@ -157,7 +157,7 @@ impl<'a> DiskFacts<'a> {
     fn keep(&self, key: ContentId, fact: Fact) -> Result<(), u16> {
         let mut memo = self.memo.try_lock_for(LOCK_MOST).ok_or(BUSY)?;
         if let Err(at) = memo.0.binary_search_by(|(k, _)| k.0.cmp(&key.0)) {
-            memo.0.insert_shift(at, (key, fact));
+            memo.0.insert(at, (key, fact));
         }
         Ok(())
     }
@@ -744,9 +744,9 @@ impl ShelfClang<'_> {
         let text_at;
         // What every run of this compile shares (the flags above), then each run's own tail.
         let mut first = Scratch::with_capacity(held.len() + 8, alloc);
-        first.extend_from_iter(held.iter().map(|a| a.0.as_str()));
+        first.extend(held.iter().map(|a| a.0.as_str()));
         let mut second = Scratch::new(alloc);
-        first.extend_from_iter(["-MD", "-MF", depfile.0.as_str()]);
+        first.extend(["-MD", "-MF", depfile.0.as_str()]);
         match jobs_of(unit.lang, self.sysroot) {
             // Assembly through the preprocessor (`.S`: aws-lc's, ring's) is two jobs in one
             // clang: the preprocessor writes its text to a TEMPORARY file, which the assembler
@@ -758,8 +758,8 @@ impl ShelfClang<'_> {
             // `OUT_DIR` by the prefix map below; it is not stored (only the object is). macOS:
             // Seatbelt lets the program exec itself, so the driver's two jobs run as it starts them.
             Jobs::One => {
-                first.extend_from_iter(lang_flags(unit.lang).iter().copied());
-                first.extend_from_iter(["-c", source.0.as_str(), "-o", object.0.as_str()]);
+                first.extend(lang_flags(unit.lang).iter().copied());
+                first.extend(["-c", source.0.as_str(), "-o", object.0.as_str()]);
             }
             // Linux: the driver runs `-fintegrated-cc1` in its own process only when it has ONE
             // job; with two (preprocess, then `-cc1as`) it `posix_spawn`s itself for each, and
@@ -774,11 +774,11 @@ impl ShelfClang<'_> {
             Jobs::PreprocessThenAssemble => {
                 let stem = preprocessed_stem(unit.source).ok_or_else(|| refused(alloc, &["a source with no file name: ", unit.source]))?;
                 text_at = text(&[self.task_out, "/", stem, ".s"]);
-                first.extend_from_iter(["-E", source.0.as_str(), "-o", text_at.0.as_str()]);
-                second.extend_from_iter(held.iter().map(|a| a.0.as_str()));
+                first.extend(["-E", source.0.as_str(), "-o", text_at.0.as_str()]);
+                second.extend(held.iter().map(|a| a.0.as_str()));
                 // The flags only the preprocessor reads (`-D`, `-std=`, warnings) are unused by
                 // the assembler's run; the driver would say so on each, and `-Werror` would fail it.
-                second.extend_from_iter(["-Wno-unused-command-line-argument", "-x", "assembler", "-c", text_at.0.as_str(), "-o", object.0.as_str()]);
+                second.extend(["-Wno-unused-command-line-argument", "-x", "assembler", "-c", text_at.0.as_str(), "-o", object.0.as_str()]);
             }
         }
 

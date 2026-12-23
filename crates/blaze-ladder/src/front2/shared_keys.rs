@@ -353,7 +353,7 @@ impl<'a, V> SharedRecords<'a, V> {
     pub fn file(&mut self, key: ContentId, reads: SharedReads<'a>, value: V) {
         let at = self.rows.partition_point(|(k, _, _)| k.0 <= key.0);
         { 
-            self.rows.insert_shift(at, (key, reads, value));
+            self.rows.insert(at, (key, reads, value));
         }
     }
 

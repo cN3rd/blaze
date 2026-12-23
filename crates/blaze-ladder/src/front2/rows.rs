@@ -484,8 +484,8 @@ use blaze_own::cap::Vec;
         let mut nodes = guard(Vec::new(), g);
         let mut lists = guard(Vec::new(), g);
         { 
-            nodes.0.extend_from_iter(old.nodes().copied());
-            lists.0.extend_from_iter(old.lists().copied());
+            nodes.0.extend(old.nodes().copied());
+            lists.0.extend(old.lists().copied());
         }
         let snapshot = PTys::flat(nodes.0.as_slice(), lists.0.as_slice());
         assert_eq!(snapshot.node(first).ok(), Some(unit));
@@ -539,7 +539,7 @@ use blaze_own::cap::Vec;
         assert_eq!(rows.len(), 99_998);
         // Live rows only, in the order filed: the replaced row of 1 and the removed 5 are not.
         let mut keys = guard(Vec::new(), g);
-        {  keys.0.extend_from_iter(rows.keys().copied().take(3)) };
+        {  keys.0.extend(rows.keys().copied().take(3)) };
         assert_eq!(&keys.0[..], &[2, 3, 4]);
         assert_eq!(rows.iter().count(), 99_998);
         // Control: a `Vec` grows, but the allocator may extend it in place.
@@ -547,7 +547,7 @@ use blaze_own::cap::Vec;
             let mut v = guard(Vec::with_capacity(1), alloc);
             v.0.push(0u64);
             let before = v.0.capacity();
-            v.0.extend_from_iter(1..100_000u64);
+            v.0.extend(1..100_000u64);
             assert!(v.0.capacity() > before);
         }
     }

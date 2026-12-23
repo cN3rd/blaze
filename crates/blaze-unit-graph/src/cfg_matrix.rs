@@ -1282,7 +1282,7 @@ fn collect_universe(
     order.try_extend_from_iter(0..raw.len())?;
     order.as_mut_slice().sort_unstable_by(|&a, &b| raw.as_slice().get(a).cmp(&raw.as_slice().get(b)));
     for &index in order.as_slice() {
-        let slot = raw.get_mut_at(index).ok_or(CfgMatrixError::SolverInvariant)?;
+        let slot = raw.get_mut(index).ok_or(CfgMatrixError::SolverInvariant)?;
         let Some(atom) = blaze_own::take_option(slot) else {
             return Err(CfgMatrixError::SolverInvariant);
         };
@@ -1463,7 +1463,7 @@ fn fill_plan(
             raw_models.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             let model_index = raw_models.len();
             raw_models.push(initial_model.into_inner());
-            let best_model = raw_models.get_mut_at(model_index).ok_or(CfgMatrixError::SolverInvariant)?;
+            let best_model = raw_models.get_mut(model_index).ok_or(CfgMatrixError::SolverInvariant)?;
 
             // Greedily pack every compatible uncovered obligation into `cube`.
             for (cand_idx, &cand_lit) in obligations.as_slice().iter().enumerate().skip(seed_idx + 1) {
@@ -1551,7 +1551,7 @@ fn fill_plan(
         let empty = CfgSlice { atoms: CapVec::new(), covered_branches: CapVec::new() };
         let slice_index = slices.len();
         push_owned(slices, empty, alloc)?;
-        let slice = slices.get_mut_at(slice_index).ok_or(CfgMatrixError::SolverInvariant)?;
+        let slice = slices.get_mut(slice_index).ok_or(CfgMatrixError::SolverInvariant)?;
         for (vi, atom) in universe.as_slice().iter().enumerate() {
             if *model.as_slice().get(vi).ok_or(CfgMatrixError::SolverInvariant)? != 0 {
                 let owned = OwnedCfgAtom::try_from_spec(atom.as_spec(), alloc)?;
@@ -1577,7 +1577,7 @@ fn fill_plan(
             .min_by(|(_, a), (_, b)| a.atoms.as_slice().cmp(b.atoms.as_slice()))
             .map(|(index, _)| index)
             .ok_or(CfgMatrixError::SolverInvariant)?;
-        let next = slices.remove_swap(best);
+        let next = slices.swap_remove(best);
         push_owned(&mut plan.slices, next, alloc)?;
     }
 

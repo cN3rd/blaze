@@ -885,7 +885,7 @@ impl World {
 
     fn any_fn(&mut self, name: &str, params: &[(&str, &str)], out: &str, body: &str, kind: FnKind) -> ItemKey {
         let mut inputs = scratch_vec(heap());
-        {  inputs.extend_from_iter(params.iter().map(|&(_, t)| self.ty(t))); }
+        {  inputs.extend(params.iter().map(|&(_, t)| self.ty(t))); }
         let o = self.ty(out);
         let k = self.fx.func(name, 0, &inputs, o, no_clauses());
         self.declare(name, k);
@@ -948,7 +948,7 @@ impl World {
     /// `struct NAME { fields }`, fields as `(name, type)`.
     pub fn strukt(&mut self, name: &str, fields: &[(&str, &str)]) -> ItemKey {
         let mut tys = scratch_vec(heap());
-        {  tys.extend_from_iter(fields.iter().map(|&(n, t)| (n, self.ty(t)))); }
+        {  tys.extend(fields.iter().map(|&(n, t)| (n, self.ty(t)))); }
         self.strukt_typed(name, &tys).unwrap_or_else(|why| self.invalid_declaration(why))
     }
 
@@ -961,7 +961,7 @@ impl World {
         let v = Variant { key: k, name: Name::of(name), ctor: CtorKind::Braces, is_cold: false, fields: List { start: 0, len } };
         let mut row = AdtRow { key: k, kind: AdtKind::Struct, variants: cap::Vec::new(), fields: cap::Vec::new() };
         { 
-            row.fields.extend_from_iter(tys.iter().map(|&(n, ty)| Field { name: Name::of(n), ty }));
+            row.fields.extend(tys.iter().map(|&(n, ty)| Field { name: Name::of(n), ty }));
             row.variants.push(v);
             self.tables.adts.push(row);
         }
@@ -977,7 +977,7 @@ impl World {
         { 
             for &(n, fs, _) in variants {
                 let mut ts = scratch_vec(heap());
-                ts.extend_from_iter(fs.iter().map(|t| self.ty(t)));
+                ts.extend(fs.iter().map(|t| self.ty(t)));
                 shaped.push((n, ts));
             }
         }
@@ -1008,7 +1008,7 @@ impl World {
             count = count.checked_add(len).ok_or(Skip::Signature("too many enum fields"))?;
         }
         let mut shaped = scratch_vec(heap());
-        {  shaped.extend_from_iter(variants.iter().map(|(n, t)| (*n, t.as_slice()))); }
+        {  shaped.extend(variants.iter().map(|(n, t)| (*n, t.as_slice()))); }
         let (k, vkeys) = self.fx.enum_(name, 0, &shaped);
         let mut row = AdtRow { key: k, kind: AdtKind::Enum, variants: cap::Vec::new(), fields: cap::Vec::new() };
         if vkeys.len() != variants.len() {
@@ -1228,7 +1228,7 @@ impl World {
                 {  fs.push((n, self.written(sig, f.ty)?)); }
             }
             let mut fields = scratch_vec(heap());
-            {  fields.extend_from_iter(fs.iter().map(|(n, t)| (n.as_str(), *t))); }
+            {  fields.extend(fs.iter().map(|(n, t)| (n.as_str(), *t))); }
             self.strukt_typed(name, &fields)?;
             return Ok(FixtureIter::new(cap::Vec::new()));
         }

@@ -583,7 +583,7 @@ fn scalarize_slot_memcpy_12b_seqop_eliminates_slot_via_sroa() {
     let view = after_sroa.view();
     let mut stores = blaze_own::LinearGuard::new(
         { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(u32, u32, i32)>| {  v.free() },
+        move |v: blaze_own::cap::Vec<(u32, u32, i32)>| {  drop(v) },
     );
     for inst in 0..view.len() {
         let op = view.op(inst);

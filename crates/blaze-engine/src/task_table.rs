@@ -166,8 +166,8 @@ pub struct TaskChunk<'a> {
 impl Drop for TaskChunk<'_> {
     fn drop(&mut self) {
         { 
-            self.names.clear_and_free();
-            self.cells.clear_and_free();
+            self.names.clear(); self.names.shrink_to_fit();
+            self.cells.clear(); self.cells.shrink_to_fit();
         }
     }
 }
@@ -604,11 +604,11 @@ impl Drop for EditBase<'_> {
     fn drop(&mut self) {
         // Both map generations use the table's allocator, including after a swap.
         { 
-            self.tails.clear_and_free();
-            self.slots.clear_and_free();
-            self.retired.clear_and_free();
+            self.tails.clear(); self.tails.shrink_to_fit();
+            self.slots.clear(); self.slots.shrink_to_fit();
+            self.retired.clear(); self.retired.shrink_to_fit();
             if let Some((_, _, buckets)) = take_option(&mut self.demoted) {
-                buckets.free();
+                drop(buckets);
             }
         }
     }
@@ -776,9 +776,9 @@ pub struct TaskTable<'a> {
 impl Drop for TaskTable<'_> {
     fn drop(&mut self) {
         { 
-            self.chunks.clear_and_free();
-            self.name_buckets.clear_and_free();
-            self.cell_offsets.clear_and_free();
+            self.chunks.clear(); self.chunks.shrink_to_fit();
+            self.name_buckets.clear(); self.name_buckets.shrink_to_fit();
+            self.cell_offsets.clear(); self.cell_offsets.shrink_to_fit();
         }
     }
 }
@@ -1317,7 +1317,7 @@ impl<'a> TaskTable<'a> {
                 self.cell_chunks_len = actual_chunks;
                 self.sorted_cells = written;
                 if written == 0 {
-                    {  self.cell_offsets.clear_and_free(); }
+                    {  self.cell_offsets.clear(); self.cell_offsets.shrink_to_fit(); }
                 } else {
                     swap_linear(&mut self.cell_offsets, &mut *offsets);
                 }
@@ -2071,7 +2071,7 @@ impl Drop for TaskEdit<'_, '_> {
             // A cold edit may have built both indexes directly, without delta entries.
             table.sorted_tasks = 0;
             table.kind_index = [KindIndex::default(); KINDS];
-            {  table.name_buckets.clear_and_free(); }
+            {  table.name_buckets.clear(); table.name_buckets.shrink_to_fit(); }
         } else if let Some((sorted, kinds, buckets)) = take_option(&mut base.demoted) {
             table.sorted_tasks = sorted;
             table.kind_index = kinds;
@@ -2079,7 +2079,7 @@ impl Drop for TaskEdit<'_, '_> {
         }
         if base.cell_chunks == 0 {
             table.sorted_cells = 0;
-            {  table.cell_offsets.clear_and_free(); }
+            {  table.cell_offsets.clear(); table.cell_offsets.shrink_to_fit(); }
         }
         // Restore overwritten slots before shortening either append stream.
         while let Some((id, name, tombstoned)) = base.slots.pop() {
@@ -2443,7 +2443,7 @@ use super::{
         cell_ids.sort_unstable();
         cell_ids.dedup();
         let mut cell_refs = guarded_column::<&CellId>(cell_ids.len(), alloc.local());
-        {  cell_refs.extend_from_iter(cell_ids.iter()); }
+        {  cell_refs.extend(cell_ids.iter()); }
 
         // Incremental reference table.
         let mut inc = TaskTable::new_in(alloc);
@@ -2675,7 +2675,7 @@ use super::{
         cell_ids.sort_unstable();
         cell_ids.dedup();
         let mut cell_refs = guarded_column::<&CellId>(cell_ids.len(), alloc.local());
-        {  cell_refs.extend_from_iter(cell_ids.iter()); }
+        {  cell_refs.extend(cell_ids.iter()); }
 
         // Incremental reference
         let mut inc = TaskTable::new_in(alloc);

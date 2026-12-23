@@ -74,7 +74,7 @@ impl ReplDefKey {
     /// Consume and free the key's name buffer in `alloc`.
     #[blaze::consumes]
     pub fn free(self) {
-        self.name.free();
+        drop(self.name);
     }
 }
 
@@ -128,7 +128,7 @@ impl MetaCommand {
     #[blaze::consumes]
     pub fn free(self) {
         match self {
-            Self::Unknown(s) => s.free(),
+            Self::Unknown(s) => drop(s),
             Self::Help | Self::Reset | Self::Items | Self::Bindings | Self::Edition(_) | Self::Quit => {}
         }
     }
@@ -212,15 +212,15 @@ impl Snippet {
             Self::Meta(m) => m.free(),
             Self::Item { key, src } => {
                 key.free();
-                src.free();
+                drop(src);
             }
             Self::Binding { name, ty_text, rhs, src, .. } => {
-                name.free();
+                drop(name);
                 ty_text.drop_with(alloc);
-                rhs.free();
-                src.free();
+                drop(rhs);
+                drop(src);
             }
-            Self::Expr { src } | Self::Stmts { src } => src.free(),
+            Self::Expr { src } | Self::Stmts { src } => drop(src),
         }
     }
 }
@@ -759,7 +759,7 @@ pub fn split_snippet_units(raw: &str) -> CompactVec<CompactString> {
 
     let toks = tokenize(trimmed);
     if toks.is_empty() {
-        toks.free();
+        drop(toks);
         return out;
     }
 
@@ -804,14 +804,14 @@ pub fn split_snippet_units(raw: &str) -> CompactVec<CompactString> {
         if !tail.is_empty() {
             let tail_toks = tokenize(tail);
             let non_empty = !tail_toks.is_empty();
-            tail_toks.free();
+            drop(tail_toks);
             if non_empty {
                 out.push(CompactString::from(tail));
             }
         }
     }
 
-    toks.free();
+    drop(toks);
     out
 }
 
@@ -843,12 +843,12 @@ pub fn classify_snippet(raw: &str) -> Snippet {
 
     let toks = tokenize(trimmed);
     if toks.is_empty() {
-        toks.free();
+        drop(toks);
         return Snippet::Empty;
     }
 
     if let Some(key) = try_classify_item(trimmed, toks.as_slice()) {
-        toks.free();
+        drop(toks);
         return Snippet::Item { key, src: CompactString::from(trimmed) };
     }
 
@@ -870,12 +870,12 @@ pub fn classify_snippet(raw: &str) -> Snippet {
 
     if single_stmt && toks.first().is_some_and(|t| t.kind == TokKind::Ident && t.text == "let") {
         if let Some(binding) = try_parse_simple_binding(trimmed, toks.as_slice()) {
-            toks.free();
+            drop(toks);
             return binding;
         }
     }
 
-    toks.free();
+    drop(toks);
 
     if has_semis {
         return Snippet::Stmts { src: CompactString::from(trimmed) };
@@ -1169,7 +1169,7 @@ pub fn infer_rhs_type_hint(
 ) -> CompactString {
     let toks = tokenize(rhs);
     let hint = infer_rhs_type_hint_str(toks.as_slice(), known_type_names);
-    toks.free();
+    drop(toks);
     CompactString::from(hint)
 }
 
@@ -1319,8 +1319,8 @@ pub fn infer_var_accesses(
             }
         }
     }
-    links.free();
-    toks.free();
+    drop(links);
+    drop(toks);
     let mut out = CompactVec::new();
     for (idx, var) in vars.iter().enumerate() {
         if let Some(&Some(access)) = accesses.get(&(var.name.as_str(), var.mutable)) {

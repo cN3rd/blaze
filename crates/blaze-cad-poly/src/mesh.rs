@@ -324,24 +324,24 @@ impl PolyMesh {
             let face_verts = match blaze_own::cap::try_to_vec(self.face_verts.as_slice()) {
                 Ok(v) => v,
                 Err(e) => {
-                    vertices.free();
+                    drop(vertices);
                     return Err(PolyError::Alloc(e));
                 }
             };
             let face_ends = match blaze_own::cap::try_to_vec(self.face_ends.as_slice()) {
                 Ok(v) => v,
                 Err(e) => {
-                    vertices.free();
-                    face_verts.free();
+                    drop(vertices);
+                    drop(face_verts);
                     return Err(PolyError::Alloc(e));
                 }
             };
             let face_meta = match blaze_own::cap::try_to_vec(self.face_meta.as_slice()) {
                 Ok(v) => v,
                 Err(e) => {
-                    vertices.free();
-                    face_verts.free();
-                    face_ends.free();
+                    drop(vertices);
+                    drop(face_verts);
+                    drop(face_ends);
                     return Err(PolyError::Alloc(e));
                 }
             };
@@ -582,7 +582,7 @@ impl PolyMesh {
                 let targets = fv.iter().cycle().skip(1);
                 for (slot, (&a, &b)) in fv.iter().zip(targets).enumerate() {
                     if a == b {
-                        halves.free();
+                        drop(halves);
                         return Err(PolyError::DegenerateFace);
                     }
                     let forward = a < b;
@@ -595,7 +595,7 @@ impl PolyMesh {
                         forward,
                     };
                     if let Err(e) = push_cap(&mut halves, he) {
-                        halves.free();
+                        drop(halves);
                         return Err(PolyError::Alloc(e));
                     }
                 }
@@ -610,7 +610,7 @@ impl PolyMesh {
             let mut edges: CompactVec<PolyEdge> = match <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(halves.len() / 2 + 1) {
                 Ok(v) => v,
                 Err(e) => {
-                    halves.free();
+                    drop(halves);
                     return Err(PolyError::Alloc(blaze_own::AllocFailure::from(e)));
                 }
             };
@@ -632,8 +632,8 @@ impl PolyMesh {
                     half_count: count,
                 };
                 if let Err(e) = push_cap(&mut edges, pe) {
-                    edges.free();
-                    halves.free();
+                    drop(edges);
+                    drop(halves);
                     return Err(PolyError::Alloc(e));
                 }
             }
@@ -739,12 +739,12 @@ impl PolyMesh {
                 }
                 Ok((components, used, non_manifold))
             })();
-            links.free();
-            v_used.free();
+            drop(links);
+            drop(v_used);
             let (connected_components, used_vertex_count, non_manifold_vertices) = match topology {
                 Ok(counts) => counts,
                 Err(err) => {
-                    parent.free();
+                    drop(parent);
                     return Err(err);
                 }
             };
@@ -759,8 +759,8 @@ impl PolyMesh {
             for f in 0..fc {
                 tris.clear();
                 if let Err(err) = triangulate_face_3d(verts, self.face_vertices(f), &mut tris) {
-                    tris.free();
-                    parent.free();
+                    drop(tris);
+                    drop(parent);
                     return Err(err);
                 }
                 // Each face contributes n - 2 triangles, bounded by the total corner count.
@@ -771,14 +771,14 @@ impl PolyMesh {
                     let root = match dsu_find(parent.as_mut_slice(), f) {
                         Ok(root) => root,
                         Err(err) => {
-                            tris.free();
-                            parent.free();
+                            drop(tris);
+                            drop(parent);
                             return Err(err);
                         }
                     };
                     let Some(&point) = self.face_vertices(root).first().and_then(|&v| verts.get(idx(v))) else {
-                        tris.free();
-                        parent.free();
+                        drop(tris);
+                        drop(parent);
                         return Err(PolyError::InvalidVertexIndex);
                     };
                     point
@@ -789,8 +789,8 @@ impl PolyMesh {
                     let [a, b, c] = match self.triangle_points(t) {
                         Ok(points) => points,
                         Err(err) => {
-                            tris.free();
-                            parent.free();
+                            drop(tris);
+                            drop(parent);
                             return Err(err);
                         }
                     };
@@ -799,8 +799,8 @@ impl PolyMesh {
                     area2 += len(normal);
                 }
             }
-            tris.free();
-            parent.free();
+            drop(tris);
+            drop(parent);
             if !area2.is_finite() || !signed_vol6.is_finite() {
                 return Err(PolyError::NonFiniteCoordinate);
             }
@@ -1072,8 +1072,8 @@ pub fn prism_poly(radius: Length, height: Length, sides: u32, alloc: Alloc<'_>) 
             }
             mesh.add_caps(bottom.as_slice(), top.as_slice(), op)
         })();
-        bottom.free();
-        top.free();
+        drop(bottom);
+        drop(top);
         result?;
         mesh.add_regular_walls(sides, None, op)?;
     }
@@ -1116,13 +1116,13 @@ pub fn cone_poly(
             for k in 0..segments {
                 let id = if tag == FaceTag::BOTTOM { segments - 1 - k } else { segments + k };
                 if let Err(e) = push_cap(&mut ring, id) {
-                    ring.free();
+                    drop(ring);
                     return Err(PolyError::Alloc(e));
                 }
             }
             let meta = FaceMeta { lineage, tag, op, mat: MatId(0) };
             let result = mesh.add_face(ring.as_slice(), meta);
-            ring.free();
+            drop(ring);
             result?;
         }
         Ok(())
@@ -1224,12 +1224,12 @@ pub fn extrude_polygon_2d(
                 let mut bot_face = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(outer_len).map_err(blaze_own::AllocFailure::from)?;
                 for &id in bot_ids.as_slice().iter().rev() {
                     if let Err(e) = push_cap(&mut bot_face, id) {
-                        bot_face.free();
+                        drop(bot_face);
                         return Err(PolyError::Alloc(e));
                     }
                 }
                 let result = mesh.add_caps(bot_face.as_slice(), top_ids.as_slice(), op);
-                bot_face.free();
+                drop(bot_face);
                 return result;
             }
 
@@ -1237,7 +1237,7 @@ pub fn extrude_polygon_2d(
             let mut local_indices = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_pts).map_err(blaze_own::AllocFailure::from)?;
             for k in 0..total_pts {
                 if let Err(e) = push_cap(&mut local_indices, k) {
-                    local_indices.free();
+                    drop(local_indices);
                     return Err(PolyError::Alloc(e));
                 }
             }
@@ -1264,13 +1264,13 @@ pub fn extrude_polygon_2d(
                 )?;
                 Ok(())
             })();
-            self_u32.free();
-            hole_slices.free();
-            local_indices.free();
+            drop(self_u32);
+            drop(hole_slices);
+            drop(local_indices);
             result
         })();
-        hole_ranges.free();
-        all_pts2.free();
+        drop(hole_ranges);
+        drop(all_pts2);
 
         let result = prepared.and_then(|()| {
             if !holes.is_empty() {
@@ -1286,9 +1286,9 @@ pub fn extrude_polygon_2d(
             }
             Ok(())
         });
-        local_tris.free();
-        bot_ids.free();
-        top_ids.free();
+        drop(local_tris);
+        drop(bot_ids);
+        drop(top_ids);
         result?;
     }
     Ok(LinearGuard::dismiss(mesh))

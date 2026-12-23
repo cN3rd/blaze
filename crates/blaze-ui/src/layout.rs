@@ -62,9 +62,9 @@ const _: () = assert!(core::mem::size_of::<LayoutEngine<Alloc<'static>>>() == 80
 impl<A: Allocator + Copy> Drop for LayoutEngine<A> {
     fn drop(&mut self) {
         { 
-            self.nodes.clear_and_free();
-            self.order.clear_and_free();
-            self.paint_order.clear_and_free();
+            self.nodes.clear(); self.nodes.shrink_to_fit();
+            self.order.clear(); self.order.shrink_to_fit();
+            self.paint_order.clear(); self.paint_order.shrink_to_fit();
         }
     }
 }

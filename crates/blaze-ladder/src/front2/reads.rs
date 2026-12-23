@@ -498,14 +498,14 @@ pub fn facts_with_buckets<'a>(
                         },
                     };
                     {
-                        rows.extend_from_iter(own.iter().filter(|bucket| sight.sees_read(bucket) && bucket_facts.keep_fact(bucket)).map(bucket_row));
+                        rows.extend(own.iter().filter(|bucket| sight.sees_read(bucket) && bucket_facts.keep_fact(bucket)).map(bucket_row));
                         if let Some((unread, trait_filter)) = shared {
                             if !unread_added {
                                 unread_added = true;
-                                rows.extend_from_iter(unread.iter().filter(|bucket| sight.sees_read(bucket) && bucket_facts.keep_fact(bucket)).map(bucket_row));
+                                rows.extend(unread.iter().filter(|bucket| sight.sees_read(bucket) && bucket_facts.keep_fact(bucket)).map(bucket_row));
                             }
                             if traits_added.0.insert(trait_, alloc) {
-                                rows.extend_from_iter(trait_filter.iter().filter(|bucket| sight.sees_read(bucket) && bucket_facts.keep_fact(bucket)).map(bucket_row));
+                                rows.extend(trait_filter.iter().filter(|bucket| sight.sees_read(bucket) && bucket_facts.keep_fact(bucket)).map(bucket_row));
                             }
                         }
                     }
@@ -515,7 +515,7 @@ pub fn facts_with_buckets<'a>(
                 }
             }
             Question::Inherent(shape, _) => {
-                rows.extend_from_iter(b.inherent_reads(shape).iter().filter(|bucket| bucket_facts.keep_fact(bucket)).map(bucket_row));
+                rows.extend(b.inherent_reads(shape).iter().filter(|bucket| bucket_facts.keep_fact(bucket)).map(bucket_row));
             },
             Question::FnSig(_) | Question::Predicates(_) | Question::Adt(_) | Question::ImplHeader(_)
             | Question::AssocItem(..) | Question::TraitsInScope(_) | Question::Path(..) | Question::Lang(_)

@@ -144,7 +144,7 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn extend_from_iter(&mut self, iter: impl IntoIterator<Item = T>) {
-        {  self.0.0.extend_from_iter(iter) }
+        {  self.0.0.extend(iter) }
     }
 
     pub fn truncate(&mut self, len: usize) {
@@ -162,11 +162,11 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn insert_shift(&mut self, index: usize, value: T) {
-        {  self.0.0.insert_shift(index, value) }
+        {  self.0.0.insert(index, value) }
     }
 
     pub fn remove_shift(&mut self, index: usize) -> T {
-        self.0.0.remove_shift(index)
+        self.0.0.remove(index)
     }
 
     pub fn clear(&mut self) {

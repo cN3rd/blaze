@@ -323,7 +323,7 @@ impl Bucket {
 
     fn write(&mut self, rows: &[ImplRow]) {
         self.impls.clear();
-        self.impls.extend_from_iter(rows.iter().map(|row| row.impl_def));
+        self.impls.extend(rows.iter().map(|row| row.impl_def));
         // Keep the complete support for retractions. Ask reports Limit::Table
         // for oversized views before filtering, so never truncate their length.
         self.stride = u32::try_from(rows.len()).map_or(0, prefilter::stride_for);
@@ -402,14 +402,14 @@ impl<'storage> TraitImpls<'storage> {
 
     fn append(&self, head: SelfHeadKey, rows: &mut Vec<ImplRow>) {
         if let Some(bucket) = self.rows.get(&head) {
-            rows.extend_from_iter(bucket.0.entries().map(|entry| entry.key));
+            rows.extend(bucket.0.entries().map(|entry| entry.key));
         }
     }
 
     fn refresh_blankets(&mut self, alloc: Alloc<'storage>) {
         self.blankets.clear();
         if let Some(bucket) = self.rows.get(&SelfHeadKey::BLANKET) {
-            self.blankets.extend_from_iter(bucket.0.entries().map(|entry| entry.key));
+            self.blankets.extend(bucket.0.entries().map(|entry| entry.key));
             self.blankets.sort_unstable_by_key(|row| row.impl_def);
         }
         if self.blankets.is_empty() {

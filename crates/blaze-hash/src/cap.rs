@@ -1819,7 +1819,7 @@ impl<K, V, S> OrderMap<K, V, S> {
             self.idx_slot_set(moved, self.idx_slot_get(slot));
         }
         self.idx_remove_slot(slot);
-        let removed = self.entries.remove_swap(index);
+        let removed = self.entries.swap_remove(index);
         Some((removed.key, removed.value))
     }
 
@@ -1829,7 +1829,7 @@ impl<K, V, S> OrderMap<K, V, S> {
         let slot = self.idx_find_slot(hash, |v| u32_usize(v) == index)?;
         let from = self.idx_slot_get(slot);
         self.idx_remove_slot(slot);
-        let removed = self.entries.remove_shift(index);
+        let removed = self.entries.remove(index);
         let mut live = Live::over(self.idx_ctrl, self.idx_groups_usize(), u32_usize(self.idx_items));
         while let Some(slot) = live.next_in(self.idx_ctrl, self.idx_groups_usize()) {
             let cur = self.idx_slot_get(slot);
@@ -1872,7 +1872,7 @@ impl<K, V, S> OrderMap<K, V, S> {
             // SAFETY: `c` was allocated via `raw::allocate::<u32, _>` in `alloc`.
             unsafe { raw::deallocate::<u32, _>(c, u32_usize(g), &alloc) };
         });
-        entries.free();
+        drop(entries);
     }
 
     /// Drops live entries without freeing backing memory (0 instructions when `!needs_drop::<(K, V)>()`).
@@ -3289,7 +3289,7 @@ use crate::tests::bounded;
                     seen.push(k);
                 }
                 assert_eq!(seen.as_slice(), &[30, 10, 50, 20, 40]);
-                seen.free();
+                drop(seen);
 
                 // shift_remove preserves order of remaining keys.
                 assert_eq!(map.shift_remove(&50), Some(500));
@@ -3298,7 +3298,7 @@ use crate::tests::bounded;
                     after_shift.push(k);
                 }
                 assert_eq!(after_shift.as_slice(), &[30, 10, 20, 40]);
-                after_shift.free();
+                drop(after_shift);
 
                 // swap_remove replaces removed slot with last entry in O(1).
                 assert_eq!(map.swap_remove(&30), Some(300));

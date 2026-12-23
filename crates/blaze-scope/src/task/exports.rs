@@ -34,11 +34,11 @@ pub fn publish_expanded_exports<'a>(
     let mut storage = guard(Vec::<(&'a str, ItemKey, MacroShapes, u16)>::new(), alloc);
     let written = &mut storage.0;
     for r in done.values() {
-        written.extend_from_iter(r.scope.0.macro_exports.iter().map(|d| (d.name, d.def, d.shapes, d.expansion)));
+        written.extend(r.scope.0.macro_exports.iter().map(|d| (d.name, d.def, d.shapes, d.expansion)));
     }
     // A made module's own text is inside the expansion that wrote its `mod` item: expansion 1,
     // macro-expanded as far as shadowing goes.
-    written.extend_from_iter(in_made.iter().map(|&(name, def, shapes)| (name, def, shapes, 1)));
+    written.extend(in_made.iter().map(|&(name, def, shapes)| (name, def, shapes, 1)));
     let mut twice: GuardedVec<'a, &'a str> = GuardedVec::new_in(alloc);
     if written.is_empty() {
         return twice;

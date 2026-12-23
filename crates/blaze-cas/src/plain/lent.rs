@@ -538,13 +538,13 @@ impl<A: Allocator> Drop for PutBuffers<A> {
     fn drop(&mut self) {
         let alloc = self.alloc.handle();
         replace_linear(&mut self.chunks, CapVec::new()).drop_with_alloc_elems(alloc);
-        replace_linear(&mut self.kept_held, CapVec::new()).drop_with_fn(|held| held.blocks.drop_with(alloc));
-        self.lent.clear_and_free();
-        self.order.clear_and_free();
-        self.shared.clear_and_free();
-        self.shared_lent.clear_and_free();
-        self.shared_pending.clear_and_free();
-        self.kept_arenas.clear_and_free();
+        replace_linear(&mut self.kept_held, CapVec::new()).into_iter().rev().for_each(|held| held.blocks.drop_with(alloc));
+        self.lent.clear(); self.lent.shrink_to_fit();
+        self.order.clear(); self.order.shrink_to_fit();
+        self.shared.clear(); self.shared.shrink_to_fit();
+        self.shared_lent.clear(); self.shared_lent.shrink_to_fit();
+        self.shared_pending.clear(); self.shared_pending.shrink_to_fit();
+        self.kept_arenas.clear(); self.kept_arenas.shrink_to_fit();
     }
 }
 
@@ -993,7 +993,7 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
             let par_hits = if !empty_store && inner.store.core().whole() && items.len() >= 32 && par.workers() > 1 {
                 let mut keys = CapVec::new();
                 keys.try_reserve_exact(items.len()).map_err(|why| (0, allocation(why.into())))?;
-                keys.extend_from_iter(items.iter().map(|row| row.0));
+                keys.extend(items.iter().map(|row| row.0));
                 match inner.store.core().probe_reads_batch_par(&keys, par) {
                     Ok(hits) => hits,
                     Err(why) => return Err((0, stopped("probing committed segments for a put batch")(why))),
@@ -1153,7 +1153,7 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
             }
             // The plant moves the lookup address. Preserve the old allocation
             // for any outstanding slice, even when a test keeps using it.
-            let first = inner.buffers.chunks.get_mut_at(0).ok_or_else(|| missing("growing the first chunk"))?;
+            let first = inner.buffers.chunks.get_mut(0).ok_or_else(|| missing("growing the first chunk"))?;
             let lent = inner.buffers.lent.first_mut().ok_or_else(|| missing("checking the first lend flag"))?;
             if *lent {
                 ({ inner.buffers.kept_held.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
@@ -1189,7 +1189,7 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
         inner.puts.try_reserve(1).map_err(allocation)?;
         ({ inner.buffers.order.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
         let index = arena_index("private arena chunks", chunk_at)?;
-        let chunk = inner.buffers.chunks.get_mut_at(chunk_at).ok_or_else(|| missing("opening a private chunk"))?;
+        let chunk = inner.buffers.chunks.get_mut(chunk_at).ok_or_else(|| missing("opening a private chunk"))?;
         let block = arena_index("private arena blocks", chunk.len())?;
         // Within the capacity reserved above: the buffer does not move (`lend`'s contract). A
         // block may take the end of one part and the start of the next.
@@ -1424,13 +1424,13 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
         let alloc = alloc.handle();
         // The lengths were checked before publication. Borrow one linear chunk at a time.
         let mut index = 0;
-        while let (Some(chunk), Some(&was_lent)) = (chunks.get_mut_at(index), lent.get(index)) {
+        while let (Some(chunk), Some(&was_lent)) = (chunks.get_mut(index), lent.get(index)) {
             if (!was_lent || free_lent) && chunk.capacity() > 0 {
                 counts.held_bytes = counts.held_bytes.saturating_sub(chunk.len().widen_to::<u64>() * 16);
                 counts.freed_chunks = counts.freed_chunks.saturating_add(1);
                 // FreesLent simulates premature release in the counters only.
                 if !was_lent {
-                    { chunk.clear_and_free(); }
+                    { chunk.clear(); chunk.shrink_to_fit(); }
                 }
             }
             index += 1;
@@ -1497,7 +1497,7 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
                 // The planted bug: the pointers laid apart, for a commit before their targets'.
                 let mut first = CapVec::new();
                 first.try_reserve_exact(records.len()).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
-                first.extend_from_iter(records.iter().filter(|it| it.tag == ReservedTag::Pointer.tag()).copied());
+                first.extend(records.iter().filter(|it| it.tag == ReservedTag::Pointer.tag()).copied());
                 records.retain_mut(|it| it.tag != ReservedTag::Pointer.tag());
                 store.commit_records_par(&[], &first, par).map_err(stopped("committing the pointers first (planted)"))?;
             }
@@ -1868,7 +1868,7 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
         let mut reclaimed = 0usize;
         let mut i = 0usize;
         while i < inner.buffers.kept_arenas.len() {
-            let arena = inner.buffers.kept_arenas.remove_swap(i);
+            let arena = inner.buffers.kept_arenas.swap_remove(i);
             match Arc::try_unwrap(arena) {
                 Ok(owned) => {
                     inner.counts.held_bytes = inner.counts.held_bytes.saturating_sub(u64::from(owned.blocks()) * 16);
@@ -1918,7 +1918,7 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
             reclaimed += 1;
         }
         if inner.buffers.kept_held.capacity() > 16 {
-            inner.buffers.kept_held.clear_and_free();
+            inner.buffers.kept_held.clear(); inner.buffers.kept_held.shrink_to_fit();
         }
         while let Some(chunk) = inner.buffers.chunks.pop() {
             inner.buffers.lent.truncate(inner.buffers.chunks.len());
@@ -1931,12 +1931,12 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
             chunk.drop_with(alloc);
         }
         if inner.buffers.chunks.capacity() > 16 {
-            inner.buffers.chunks.clear_and_free();
-            inner.buffers.lent.clear_and_free();
+            inner.buffers.chunks.clear(); inner.buffers.chunks.shrink_to_fit();
+            inner.buffers.lent.clear(); inner.buffers.lent.shrink_to_fit();
         }
         inner.buffers.order.clear();
         if inner.buffers.order.capacity() > 1024 {
-            inner.buffers.order.clear_and_free();
+            inner.buffers.order.clear(); inner.buffers.order.shrink_to_fit();
         }
         inner.committed = 0;
         inner.sealed = 0;

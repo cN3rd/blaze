@@ -339,7 +339,7 @@ pub struct LiteralUnionSet<'a, 's> {
 
 impl Drop for LiteralUnionSet<'_, '_> {
     fn drop(&mut self) {
-        self.atoms.clear_and_free();
+        self.atoms.clear(); self.atoms.shrink_to_fit();
     }
 }
 

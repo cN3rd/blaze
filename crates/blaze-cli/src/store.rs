@@ -501,7 +501,7 @@ impl blaze_cas::plain::Par for CxPar<'_> {
             if let Some((at, mine, result)) = first {
                 *result = Some(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(*at, mine))));
             }
-            handles.drop_with_fn(|handle| {
+            handles.into_iter().rev().for_each(|handle| {
                 if let Err(error) = handle.join(self.cx) {
                     bstd::error::ignored(error, StripeResults);
                 }
@@ -1878,11 +1878,11 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
     pub fn keep_toolchain(&mut self, toolchain: blaze_toolchain::ToolchainId, records: &[Key]) -> Result<(), CliError> {
         let alloc = *self.place.lent().alloc();
         let mut made = { Scratch::with_capacity(records.len() + self.toolchain_records.len(), alloc) };
-        made.extend_from_iter(records.iter().map(|key| blaze_cas::Key(key.0)));
+        made.extend(records.iter().map(|key| blaze_cas::Key(key.0)));
         // The records of the toolchain alone this command read or put (`keep_with_toolchain`):
         // sorted and once each, so an equal set is an equal index (rule 25).
         let mut alone = { Scratch::with_capacity(self.toolchain_records.len(), alloc) };
-        alone.extend_from_iter(self.toolchain_records.as_slice().iter().map(|key| blaze_cas::Key(key.0)));
+        alone.extend(self.toolchain_records.as_slice().iter().map(|key| blaze_cas::Key(key.0)));
         alone.as_mut_slice().sort_unstable();
         alone.dedup();
         made.extend_from_slice(alone.as_slice());

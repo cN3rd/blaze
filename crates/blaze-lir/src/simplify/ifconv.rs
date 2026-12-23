@@ -951,7 +951,7 @@ fn emit_switch_head<A: Allocator + Copy>(
     let j_params = view.params(Block(sw.join));
     let mut merged = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(j_params.len()) },
-        move |v: blaze_own::cap::Vec<EmitVal>| {  v.free() },
+        move |v: blaze_own::cap::Vec<EmitVal>| {  drop(v) },
     );
 
     for k in 0..j_params.len() {
@@ -1122,7 +1122,7 @@ fn apply_if_pattern<'a, A: Allocator + Copy>(
     let mut fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
     let mut param_aliases = blaze_own::LinearGuard::new(
         { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(usize, u32)>| {  v.free() },
+        move |v: blaze_own::cap::Vec<(usize, u32)>| {  drop(v) },
     );
     let mut canonicalized = 0u32;
 
@@ -1253,7 +1253,7 @@ fn apply_if_pattern<'a, A: Allocator + Copy>(
             let j_params = view.params(Block(join));
             let mut merged_vals = blaze_own::LinearGuard::new(
                 {  blaze_own::cap::Vec::with_capacity(t_args_old.len()) },
-                move |v: blaze_own::cap::Vec<EmitVal>| {  v.free() },
+                move |v: blaze_own::cap::Vec<EmitVal>| {  drop(v) },
             );
             for k in 0..t_args_old.len() {
                 let tv_old = at_u32(t_args_old, k);
@@ -1334,7 +1334,7 @@ fn apply_if_pattern<'a, A: Allocator + Copy>(
     } else {
         let mut func_taken = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(blocks) },
-            move |v: blaze_own::cap::Vec<u16>| {  v.free() },
+            move |v: blaze_own::cap::Vec<u16>| {  drop(v) },
         );
         for b in 0..blocks {
             let bias = if to_u32(b) == head {
@@ -1723,7 +1723,7 @@ fn balance_select_chains_once<A: Allocator + Copy>(
     let mut rewrite_idx = super::scratch_filled(len, NONE, wave_alloc);
     let mut rewrites = blaze_own::LinearGuard::new(
         { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<BalancedSelect>| {  v.free() },
+        move |v: blaze_own::cap::Vec<BalancedSelect>| {  drop(v) },
     );
 
     for b in 0..blocks {

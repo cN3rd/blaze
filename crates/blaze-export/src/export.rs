@@ -1738,7 +1738,7 @@ pub fn count_shared_stencils(functions: &[RecordFunction<'_>], alloc: Alloc<'_>)
             members.push(Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) });
         }
         let duplicates = layout_count_shared_stencils(members.as_slice(), alloc);
-        members.free();
+        drop(members);
         duplicates
     }
 }

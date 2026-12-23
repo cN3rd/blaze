@@ -146,7 +146,7 @@ impl<T> GuardedVec<'_, T> {
     }
 
     fn extend_from_iter(&mut self, iter: impl IntoIterator<Item = T>) {
-        {  self.0.extend_from_iter(iter) }
+        {  self.0.extend(iter) }
     }
 
     fn resize(&mut self, len: usize, value: T)
@@ -164,13 +164,13 @@ impl<T> GuardedVec<'_, T> {
     /// Release scratch storage before the next phase starts.
     #[blaze::consumes]
     fn free(self) {
-        self.into_inner().free()
+        drop(self.into_inner())
     }
 }
 
 impl<T> Drop for GuardedVec<'_, T> {
     fn drop(&mut self) {
-        {  self.0.clear_and_free() }
+        {  self.0.clear(); self.0.shrink_to_fit() }
     }
 }
 

@@ -154,9 +154,9 @@ fn shared(names: Src, sized: Option<LibKey>, frame: &'static blaze_mem::Frame, o
     let (lowered, reentered, eval_lowered) = (source.lowered, source.reentered, source.eval_lowered);
     let (past_own, made) = { let alloc = g;
         let mut past_own = Covariant::new(Vec::new(), alloc);
-        past_own.extend_from_iter(source.lowered_each().filter(|(w, n)| *n > own_wants(*w)).map(|(w, n)| (w, n, own_wants(w))));
+        past_own.extend(source.lowered_each().filter(|(w, n)| *n > own_wants(*w)).map(|(w, n)| (w, n, own_wants(w))));
         let mut made = Covariant::new(Vec::new(), alloc);
-        made.extend_from_iter(source.cells());
+        made.extend(source.cells());
         (past_own, made)
     };
     let mut bytes = Covariant::new(Vec::new(), g);
@@ -320,7 +320,7 @@ fn one_source_lowers_each_head_and_evaluates_each_constant_once() {
     let run = shared(names, sized, frame, &app, Owning::Each);
     let mut kept = { let alloc = a();
         let mut kept = Covariant::new(Vec::new(), alloc);
-        kept.extend_from_iter(run.reads.iter().map(|(w, _, _)| want_bytes(*w)));
+        kept.extend(run.reads.iter().map(|(w, _, _)| want_bytes(*w)));
         kept
     };
     let all = kept.len();

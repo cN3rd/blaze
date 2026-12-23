@@ -295,7 +295,7 @@ impl ProofTree {
     /// Frees the step buffer back to `alloc`.
     #[blaze::consumes]
     pub fn free(self) {
-        self.steps.free();
+        drop(self.steps);
     }
 }
 
@@ -440,8 +440,8 @@ impl EqualityProof {
     /// Frees the term and step buffers back to `alloc`.
     #[blaze::consumes]
     pub fn free(self) {
-        self.steps.free();
-        self.terms.free();
+        drop(self.steps);
+        drop(self.terms);
     }
 }
 
@@ -820,7 +820,7 @@ impl ResourceProof {
     /// Frees the operation buffer back to `alloc`.
     #[blaze::consumes]
     pub fn free(self) {
-        self.ops.free();
+        drop(self.ops);
     }
 }
 

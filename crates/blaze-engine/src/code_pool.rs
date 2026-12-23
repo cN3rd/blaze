@@ -346,12 +346,12 @@ impl Drop for CodePool<'_> {
         { 
             // Direct-call storage belongs to the pool, like the row array itself.
             for row in self.rows.iter_mut() {
-                row.direct.clear_and_free();
+                row.direct.clear(); row.direct.shrink_to_fit();
             }
-            self.rows.clear_and_free();
-            self.children.clear_and_free();
-            self.workers.clear_and_free();
-            self.worker_affinity.clear_and_free();
+            self.rows.clear(); self.rows.shrink_to_fit();
+            self.children.clear(); self.children.shrink_to_fit();
+            self.workers.clear(); self.workers.shrink_to_fit();
+            self.worker_affinity.clear(); self.worker_affinity.shrink_to_fit();
         }
     }
 }

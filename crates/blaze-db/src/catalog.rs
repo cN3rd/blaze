@@ -77,7 +77,7 @@ pub struct CatalogTable<A: Allocator> {
 
 impl<A: Allocator> Drop for CatalogTable<A> {
     fn drop(&mut self) {
-        {  self.columns.clear_and_free(); }
+        {  self.columns.clear(); self.columns.shrink_to_fit(); }
     }
 }
 
@@ -142,8 +142,8 @@ pub struct Catalog<A: Allocator> {
 impl<A: Allocator> Drop for Catalog<A> {
     fn drop(&mut self) {
         { 
-            self.indexes.clear_and_free();
-            self.tables.clear_and_free();
+            self.indexes.clear(); self.indexes.shrink_to_fit();
+            self.tables.clear(); self.tables.shrink_to_fit();
         }
     }
 }

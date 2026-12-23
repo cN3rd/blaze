@@ -48,7 +48,7 @@ const _: () = assert!(core::mem::size_of::<GuardedVec<'static, u8>>() <= 4 * cor
 impl<T> Drop for GuardedVec<'_, T> {
     #[inline]
     fn drop(&mut self) {
-        {  self.0.clear_and_free(); }
+        {  self.0.clear(); self.0.shrink_to_fit(); }
     }
 }
 

@@ -78,7 +78,7 @@ impl<A: Allocator> Stack<A> {
 
 impl<A: Allocator> Drop for Stack<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.frames, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.frames, cap::Vec::new()));
     }
 }
 
@@ -161,7 +161,7 @@ impl<'a, A: Allocator> Decoder<'a, A> {
         self.heads_due -= 1;
         if let Some(index) = parent {
             let error = Error { at, why: why::END_IN_VALUE };
-            let top = self.stack.frames.get_mut_at(index).ok_or(error)?;
+            let top = self.stack.frames.get_mut(index).ok_or(error)?;
             top.left = top.left.checked_sub(1).ok_or(error)?;
         }
         Ok(Some(item))

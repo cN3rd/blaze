@@ -38,10 +38,10 @@ fn history(beside: bool, root: &Frame) -> Result<cap::Vec<String>, String> {
     let mut w = World { sim: Sim::new(53, Faults::default()), next: 0, plant: Plant::None, root };
     let mut problems = cap::Vec::new();
     let mut puts = cap::Vec::new();
-    puts.extend_from_iter(core::iter::once(OWNER).chain(BESIDE).chain(DEAD));
+    puts.extend(core::iter::once(OWNER).chain(BESIDE).chain(DEAD));
     puts.sort_unstable();
     let mut extras = cap::Vec::with_capacity(BESIDE.len());
-    extras.extend_from_iter(BESIDE.map(key));
+    extras.extend(BESIDE.map(key));
     let mut filed = None;
     w.command(
         &puts,
@@ -68,7 +68,7 @@ fn history(beside: bool, root: &Frame) -> Result<cap::Vec<String>, String> {
     }
     for g in 0..6u32 {
         let mut garbage = cap::Vec::with_capacity(32);
-        garbage.extend_from_iter(30_000 + g * 32..30_000 + (g + 1) * 32);
+        garbage.extend(30_000 + g * 32..30_000 + (g + 1) * 32);
         w.command(&garbage, |_| Ok(()), true)?;
         w.sim.advance(MINUTE);
     }

@@ -2558,7 +2558,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 .ok_or_else(|| self.unsupported("tracked entry witness parameters"))?;
             let argument = arguments.len().checked_sub(witnesses)
                 .ok_or_else(|| self.unsupported("tracked entry witness arguments"))?;
-            params.insert_shift(param, Param::of(Ty::PTR));
+            params.insert(param, Param::of(Ty::PTR));
             Some(argument)
         } else {
             None
@@ -4876,9 +4876,9 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 }
             }
             let value = if pass.indirect() { self.capture_value(arg)? } else { self.operand(arg)? };
-            self.call_params.extend_from_iter(pass.registers(false).into_iter().filter(|param| !param.ty.is_none()));
+            self.call_params.extend(pass.registers(false).into_iter().filter(|param| !param.ty.is_none()));
             let words = self.read_passed(value, pass)?;
-            self.call_args.extend_from_iter(words.into_iter().filter(|&value| value != ZST));
+            self.call_args.extend(words.into_iter().filter(|&value| value != ZST));
         }
         if tracked {
             if dynamic_receiver.is_some() {
@@ -5071,8 +5071,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 if pass != CallPass::Ignore {
                     let value = self.read(place)?;
                     let words = self.read_passed(value, pass)?;
-                    self.call_args.extend_from_iter(words.into_iter().filter(|&value| value != ZST));
-                    self.call_params.extend_from_iter(pass.registers(false).into_iter().filter(|param| !param.ty.is_none()));
+                    self.call_args.extend(words.into_iter().filter(|&value| value != ZST));
+                    self.call_params.extend(pass.registers(false).into_iter().filter(|param| !param.ty.is_none()));
                 }
             }
         } else {

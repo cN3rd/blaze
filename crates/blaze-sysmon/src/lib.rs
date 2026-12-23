@@ -1347,10 +1347,10 @@ impl MonitorState {
             }
             path.clear();
             let mut cur = start;
-            while let Some(mark) = state.get_mut_at(cur) {
+            while let Some(mark) = state.get_mut(cur) {
                 *mark = 1;
                 path.push(cur);
-                let Some(parent) = parent_idx.get_mut_at(cur) else { break };
+                let Some(parent) = parent_idx.get_mut(cur) else { break };
                 let Some(p) = *parent else { break };
                 match state.as_slice().get(p) {
                     Some(0) => cur = p,
@@ -1363,7 +1363,7 @@ impl MonitorState {
                 }
             }
             for &node in path.iter() {
-                if let Some(mark) = state.get_mut_at(node) {
+                if let Some(mark) = state.get_mut(node) {
                     *mark = 2;
                 }
             }
@@ -1380,7 +1380,7 @@ impl MonitorState {
         let mut roots: Vec<usize> = Vec::new();
         for (i, parent) in parent_idx.as_mut_slice().iter_mut().enumerate() {
             if let Some(p) = *parent {
-                if let Some(list) = children.get_mut_at(p) {
+                if let Some(list) = children.get_mut(p) {
                     list.push(i);
                     continue;
                 }
@@ -1437,7 +1437,7 @@ impl MonitorState {
             if let (Some(&Some(p)), Some(&child)) =
                 (parent_idx.as_slice().get(idx), totals.as_slice().get(idx))
             {
-                if let Some(parent) = totals.get_mut_at(p) {
+                if let Some(parent) = totals.get_mut(p) {
                     parent.cpu += child.cpu;
                     parent.gpu += child.gpu;
                     parent.mem = parent.mem.saturating_add(child.mem);
@@ -1479,7 +1479,7 @@ impl MonitorState {
                 // The order before sorting is irrelevant. Each swap removes one invisible PID.
                 for pos in (0..list.len()).rev() {
                     if list.as_slice().get(pos).and_then(|&i| nodes.get(i)).is_some_and(|node| !node.visible) {
-                        list.remove_swap(pos);
+                        list.swap_remove(pos);
                     }
                 }
             }

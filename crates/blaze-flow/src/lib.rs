@@ -106,7 +106,7 @@ pub struct ScratchVec<T, A: Allocator> {
 impl<T, A: Allocator> Drop for ScratchVec<T, A> {
     fn drop(&mut self) {
         // Detach and free the buffer before Rust drops the allocator field.
-        {  self.values.clear_and_free(); }
+        {  self.values.clear(); self.values.shrink_to_fit(); }
     }
 }
 
@@ -145,7 +145,7 @@ impl<T, A: Allocator> ScratchVec<T, A> {
     pub fn clear(&mut self) { self.values.clear(); }
     pub fn truncate(&mut self, len: usize) { self.values.truncate(len); }
     pub fn pop(&mut self) -> Option<T> { self.values.pop() }
-    pub fn remove_shift(&mut self, index: usize) -> T { self.values.remove_shift(index) }
+    pub fn remove_shift(&mut self, index: usize) -> T { self.values.remove(index) }
     pub fn dedup(&mut self) where T: Copy + PartialEq { self.values.dedup(); }
     pub fn retain(&mut self, mut keep: impl FnMut(&T) -> bool) {
         self.values.retain_mut(|value| keep(value));
@@ -156,7 +156,7 @@ impl<T, A: Allocator> ScratchVec<T, A> {
     }
 
     pub fn insert_shift(&mut self, index: usize, value: T) {
-        {  self.values.insert_shift(index, value); }
+        {  self.values.insert(index, value); }
     }
 
     pub fn reserve(&mut self, additional: usize) {
@@ -174,7 +174,7 @@ impl<T, A: Allocator> ScratchVec<T, A> {
 
 impl<T, A: Allocator> Extend<T> for ScratchVec<T, A> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
-        {  self.values.extend_from_iter(iter); }
+        {  self.values.extend(iter); }
     }
 }
 

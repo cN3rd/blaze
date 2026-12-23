@@ -32,7 +32,7 @@ impl<'t, 'a> FeatureNames<'t, 'a> {
 
 impl Drop for FeatureNames<'_, '_> {
     fn drop(&mut self) {
-        {  self.0.clear_and_free(); }
+        {  self.0.clear(); self.0.shrink_to_fit(); }
     }
 }
 

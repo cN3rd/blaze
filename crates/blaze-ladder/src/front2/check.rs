@@ -3543,7 +3543,7 @@ fn eval_where_const<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, cond: It
     }
     let req = {
         let mut pending = r.store.where_const_pending.borrow_mut();
-        pending.iter().position(|p| p.cond == cond && p.digest == digest).map(|idx| pending.remove_shift(idx))
+        pending.iter().position(|p| p.cond == cond && p.digest == digest).map(|idx| pending.remove(idx))
     };
     let Some(req) = req else {
         r.store.where_const_answers.insert((cond, digest), tc::ConstHolds::Error).map_err(|error| MakeFail::Buckets(Unfilled::Rows(error)))?;

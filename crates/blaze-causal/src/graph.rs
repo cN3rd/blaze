@@ -64,7 +64,7 @@ pub struct CausalGraph<A: Allocator> {
 
 impl<A: Allocator> Drop for CausalGraph<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.rows, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.rows, cap::Vec::new()));
     }
 }
 
@@ -81,7 +81,7 @@ impl<A: Allocator> CausalRow<A> {
 impl<A: Allocator + Clone> Clone for CausalGraph<A> {
     fn clone(&self) -> Self {
         let alloc = self.alloc.clone();
-        let rows = {  self.rows.clone_in() };
+        let rows = {  self.rows.clone() };
         CausalGraph { rows, alloc, valid: self.valid }
     }
 }

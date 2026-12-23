@@ -135,7 +135,7 @@ impl<T, A: Allocator> Decoded<T, A> {
                     path.truncate(restore);
                 }
             }
-            stack.free();
+            drop(stack);
         }
         out
     }
@@ -388,7 +388,7 @@ impl<'f, 'v, 'p, A: Allocator + Clone> LossyFields<'f, 'v, 'p, A> {
                 }
             }
             unknown.append_disjoint(&mut pending);
-            pending.free();
+            drop(pending);
         }
 
         if plant.has(LossyPlant::DropDefaultedPath) {
@@ -482,8 +482,8 @@ pub fn merge_unknown_into_planted<A: Allocator + Clone>(
                 }
             }
         }
-        pending.free();
-        stack.free();
+        drop(pending);
+        drop(stack);
     }
 }
 

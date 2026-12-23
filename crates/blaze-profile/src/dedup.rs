@@ -1517,7 +1517,7 @@ impl<'id> SharedCodeRegistry<'id> {
         let mut removed_count = 0u64;
         for app_hash in dead_apps {
             if let Some(idx) = self.app_index.remove(app_hash) {
-                let manifest = LinearGuard::new(self.apps.remove_swap(idx), |m| m.free(alloc));
+                let manifest = LinearGuard::new(self.apps.swap_remove(idx), |m| m.free(alloc));
                 if let Some(swapped) = self.apps.as_slice().get(idx) {
                     if let Some(slot_ref) = self.app_index.get_mut(&swapped.root_hash) {
                         *slot_ref = idx;

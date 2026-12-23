@@ -1078,7 +1078,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
                 }))?;
                 all.push(a);
             }
-            all.extend_from_iter([k.arg(), solver_sig.arg(), env.arg()]);
+            all.extend([k.arg(), solver_sig.arg(), env.arg()]);
         }
         let l = self.terms.cx.tys.mk_list(&all);
         let made = self.terms.cx.tys.closure(def, l);

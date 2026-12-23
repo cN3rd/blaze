@@ -195,7 +195,7 @@ fn first_line<'a>(a: Alloc<'a>, v: &impl Display) -> Covariant<'a, String> {
 fn last_answers(log: &[Entry<'_>], a: Alloc<'static>) -> (Covariant<'static, CapVec<usize>>, usize) {
     let mut order = Covariant::new(CapVec::new(), a);
     { 
-        order.extend_from_iter(0..log.len());
+        order.extend(0..log.len());
     }
     // Unstable is enough: the index breaks every tie, so the order is total (and the sort
     // allocates nothing).

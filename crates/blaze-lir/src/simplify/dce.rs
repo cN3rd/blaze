@@ -393,7 +393,7 @@ pub(super) fn rebuild<A: Allocator + Copy>(view: View<'_>, edit: &Edit<'_>, allo
     let mut merged_into_pred = super::scratch_filled(blocks, false, wave_alloc);
     let mut resolved_stands = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(len) },
-        move |v: blaze_own::cap::Vec<_>| {  v.free() },
+        move |v: blaze_own::cap::Vec<_>| {  drop(v) },
     );
     {  resolved_stands.extend_from_slice(&edit.stands) };
 

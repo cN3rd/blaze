@@ -290,7 +290,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> B
 
         let mut required_by = crate::scratch(alloc);
         if let Some(parents) = reverse_deps.get(idx) {
-            required_by.extend_from_iter(
+            required_by.extend(
                 parents
                     .iter()
                     .filter_map(|&parent_idx| lock.packages.get(parent_idx))

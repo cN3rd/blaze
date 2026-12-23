@@ -177,7 +177,7 @@ pub struct IntPatTy<'a> {
 
 impl Drop for IntPatTy<'_> {
     fn drop(&mut self) {
-        self.ranges.clear_and_free();
+        self.ranges.clear(); self.ranges.shrink_to_fit();
     }
 }
 
@@ -621,7 +621,7 @@ pub struct ConstSetPatTy<'a, 's> {
 
 impl Drop for ConstSetPatTy<'_, '_> {
     fn drop(&mut self) {
-        self.values.clear_and_free();
+        self.values.clear(); self.values.shrink_to_fit();
     }
 }
 
@@ -1046,7 +1046,7 @@ pub struct SoaColumnLayout<'a, 's> {
 
 impl Drop for SoaColumnLayout<'_, '_> {
     fn drop(&mut self) {
-        self.columns.clear_and_free();
+        self.columns.clear(); self.columns.shrink_to_fit();
     }
 }
 

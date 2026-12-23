@@ -328,12 +328,12 @@ impl<'a> Promote<'a> {
         }
         // The batch's slots, sorted: an edge's caller is found in the batch by a search.
         let mut by_slot = LinearGuard::new(Vec::with_capacity(count), |v: Vec<(SlotId, usize)>| v.drop_with(alloc));
-        by_slot.extend_from_iter(self.ready.iter().enumerate().map(|(at, it)| (it.slot, at)));
+        by_slot.extend(self.ready.iter().enumerate().map(|(at, it)| (it.slot, at)));
         by_slot.sort_unstable();
         let mut nodes = GuardedVec::from_slice(clusters.as_slice(), alloc);
         nodes.sort_unstable_by(densest_first);
         let mut leader = LinearGuard::new(Vec::with_capacity(count), |v: Vec<usize>| v.drop_with(alloc));
-        leader.extend_from_iter(0..count);
+        leader.extend(0..count);
         let mut next = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(None, count)), |v: Vec<Option<usize>>| v.drop_with(alloc));
         for node in nodes.iter() {
             let callee = node.slot;

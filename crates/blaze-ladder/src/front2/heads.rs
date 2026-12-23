@@ -4223,7 +4223,7 @@ pub(super) fn anon_params(v: &ZirBodyView<'_>, base: u32, out: &mut OwnedVec<'st
         let mut todo = guard(CapVec::new(), alloc);
         let mut kids = guard(CapVec::new(), alloc);
         for &n in v.rows(v.list(head::PARAMS))?.iter().rev() {
-            todo.0.extend_from_iter(lf::Param::decode(n)?.ty);
+            todo.0.extend(lf::Param::decode(n)?.ty);
         }
         while let Some(t) = todo.0.pop() {
             kids.0.clear();
@@ -4245,7 +4245,7 @@ pub(super) fn anon_params(v: &ZirBodyView<'_>, base: u32, out: &mut OwnedVec<'st
                     kids.0.push(id);
                 })?;
             }
-            todo.0.extend_from_iter(kids.0.iter().rev().copied());
+            todo.0.extend(kids.0.iter().rev().copied());
         }
         Ok(())
     }
@@ -7431,7 +7431,7 @@ impl<'n> Store<'n> {
         let alloc = self.tys.alloc();
         let mut needing = guard(CapVec::new(), alloc);
         if let CacheHit::Loaded(def) = self.trait_defs.probe(ck) {
-            needing.0.extend_from_iter(def.assoc.iter().map(|a| a.item).filter(|&item| self.assoc_regions_unfiled(item)));
+            needing.0.extend(def.assoc.iter().map(|a| a.item).filter(|&item| self.assoc_regions_unfiled(item)));
         }
         if needing.0.is_empty() {
             return Ok(());
@@ -8242,7 +8242,7 @@ impl<'n> Store<'n> {
         let filed = {
             let written = {
                 let mut written = guard(CapVec::with_capacity(field_at.0.len()), alloc);
-                written.0.extend_from_iter(field_at.0.iter().map(|f| f.written));
+                written.0.extend(field_at.0.iter().map(|f| f.written));
                 written
             };
             let arity = HeadsArity { heads: &self.maps, opaques: &[], names };
@@ -8448,7 +8448,7 @@ impl<'n> Store<'n> {
     pub(super) fn pop_active_const(&self, key: LibKey) {
         let mut active = self.active_consts.borrow_mut();
         if let Some(pos) = active.iter().rposition(|&k| k == key) {
-            active.remove_shift(pos);
+            active.remove(pos);
         }
     }
 
@@ -8495,7 +8495,7 @@ impl<'n> Store<'n> {
         }
         let drop_keys = { let alloc = self.work_alloc();
             let mut keys = guard(CapVec::new(), alloc);
-            keys.0.extend_from_iter(self.provisional_impls.iter().filter_map(|(&ck, p)| {
+            keys.0.extend(self.provisional_impls.iter().filter_map(|(&ck, p)| {
                 (p.waiting_const == need).then_some(ck)
             }));
             keys
@@ -8514,7 +8514,7 @@ impl<'n> Store<'n> {
         }
         let drop_keys = { let alloc = self.work_alloc();
             let mut keys = guard(CapVec::new(), alloc);
-            keys.0.extend_from_iter(self.provisional_impls.iter().map(|(&ck, _)| ck));
+            keys.0.extend(self.provisional_impls.iter().map(|(&ck, _)| ck));
             keys
         };
         for &ck in drop_keys.0.iter() {
@@ -8950,7 +8950,7 @@ impl<'n> Store<'n> {
         let mut declared_consts = {
             guard(CapVec::with_capacity(const_texts.0.len()), alloc)
         };
-        declared_consts.0.extend_from_iter(const_texts.0.iter().map(|&(name, mk, ..)| (name, mk)));
+        declared_consts.0.extend(const_texts.0.iter().map(|&(name, mk, ..)| (name, mk)));
         for &(name, mk, m_lib, m_detail, text, written_by) in const_texts.0.iter() {
             match self.impl_const(names, keys, key, m_lib, m_detail, ck, mk, text, written_by, &env, (&preds.scope, preds.clauses.as_slice()), &bounds, generics) {
                 Ok(()) => {
@@ -9208,7 +9208,7 @@ impl<'n> Store<'n> {
                         let text = raw.strip_prefix("r#").unwrap_or(raw);
                         let name = Name::of(text);
                         if let Some(pos) = merged.0.iter().position(|(_, existing, _)| *existing == name) {
-                            let _ = merged.0.remove_shift(pos);
+                            let _ = merged.0.remove(pos);
                         }
                     }
                     continue;
@@ -9271,7 +9271,7 @@ impl<'n> Store<'n> {
             merged.0.sort_by(|a, b| a.0.cmp(b.0));
             let schema = {
                 let mut sorted_names = guard(CapVec::with_capacity(merged.0.len()), alloc);
-                sorted_names.0.extend_from_iter(merged.0.iter().map(|&(_, name, _)| name));
+                sorted_names.0.extend(merged.0.iter().map(|&(_, name, _)| name));
                 tc::RecordSchema::of_sorted_names(&sorted_names.0)
             };
             let defaults_tag = Self::scoped_record_defaults_tag(tag_owner, schema, ti, alloc);

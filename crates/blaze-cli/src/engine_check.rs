@@ -9256,9 +9256,9 @@ fn checking<'f, 's: 'f>(
         let mut merged_beside = heads.listing_keys(heap.alloc());
         { 
             merged_beside.extend_from_slice(&frames);
-            merged_beside.extend_from_iter(upstream.globals.keys());
+            merged_beside.extend(upstream.globals.keys());
             if let Some(names_stage) = names.as_ref() {
-                merged_beside.extend_from_iter(names_stage.global_keys());
+                merged_beside.extend(names_stage.global_keys());
                 merged_beside.extend_from_slice(names_stage.semantic_deps_keys());
             }
             merged_beside.extend_from_slice(bodies.member_row_keys());
@@ -11377,7 +11377,7 @@ impl ScopeIndex {
             for group in crate::adjacent_runs(pairs.as_slice(), |a, b| a.0 == b.0) {
                 let Some(first) = group.first() else { continue };
                 file_members_index.push((first.0, index(file_members_flat.len())?, index(group.len())?));
-                file_members_flat.extend_from_iter(group.iter().map(|row| row.1));
+                file_members_flat.extend(group.iter().map(|row| row.1));
             }
             let mut sig_to_file = Scratch::new(alloc);
             let mut body_to_file = Scratch::new(alloc);

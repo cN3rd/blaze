@@ -478,7 +478,7 @@ use super::{
         let alloc = blaze_own::testing::heap().alloc();
         let bodies = {
             let mut bodies = Scratch::with_capacity(6_000, alloc);
-            bodies.extend_from_iter((0..6_000).map(|id| body(id, 1)));
+            bodies.extend((0..6_000).map(|id| body(id, 1)));
             bodies
         };
         let policy = profile(bodies.as_slice(), &[], HotBundleConfig::DEFAULT);

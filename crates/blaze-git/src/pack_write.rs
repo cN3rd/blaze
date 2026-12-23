@@ -706,7 +706,7 @@ fn encode_pack_index(
     let pack_sha = pack_bytes.get(end..).ok_or(pack_error(crate::offset(end), ErrorKind::Malformed))?;
 
     let mut sorted = Scratch::with_capacity(entries.len(), alloc);
-    sorted.extend_from_iter(entries.iter().enumerate());
+    sorted.extend(entries.iter().enumerate());
     sorted.sort_unstable_by_key(|&(index, entry)| (entry.oid, index));
     if sorted.windows(2).any(|pair| matches!(pair, [a, b] if a.1.oid == b.1.oid)) {
         return Err(pack_error(8, ErrorKind::Malformed));

@@ -666,7 +666,7 @@ impl<'a> WalkEdgeCache<'a> {
     pub fn encode<'b>(&self, alloc: Alloc<'b>) -> Result<Covariant<'b, CapVec<u8>>, EntryError> {
         let mut order = {
             let mut order = Covariant::new(CapVec::with_capacity(self.entries.len()), alloc);
-            order.extend_from_iter(0..self.entries.len());
+            order.extend(0..self.entries.len());
             order
         };
         order.sort_unstable_by(|&a, &b| {
@@ -3095,9 +3095,9 @@ use super::{
             crate::must_ok(walk.run((ItemKey(MAIN), &entry), ids, store, &builder(), &producer, &mut model, &Toy, 64), "the statics model walks");
             let (statics, kinds) = {
                 let mut kinds = Covariant::new(CapVec::new(), alloc);
-                kinds.extend_from_iter((0..walk.len()).map(|r| (walk.kind(r), walk.symbol(r))));
+                kinds.extend((0..walk.len()).map(|r| (walk.kind(r), walk.symbol(r))));
                 let mut statics = Covariant::new(CapVec::new(), alloc);
-                statics.extend_from_iter(model.statics.iter().map(|k| k.0));
+                statics.extend(model.statics.iter().map(|k| k.0));
                 (statics, kinds)
             };
             (walk.counts(), model.fns, statics, kinds)
@@ -3610,7 +3610,7 @@ use super::{
             let declared = |walk: &Walk<'_>, row: usize| {
                 {
                     let mut out = Covariant::new(CapVec::new(), alloc);
-                    out.extend_from_iter(walk.declared(row).iter().map(|&c| walk.symbol(blaze_own::blaze_int::idx(c))));
+                    out.extend(walk.declared(row).iter().map(|&c| walk.symbol(blaze_own::blaze_int::idx(c))));
                     out
                 }
             };

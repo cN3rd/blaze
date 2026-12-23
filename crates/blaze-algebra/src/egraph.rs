@@ -172,7 +172,7 @@ impl<A: Allocator + Copy> Drop for EGraph<A> {
                 v.drop_with_alloc_elems(storage.handle());
             });
             while let Some(nodes) = classes.pop() {
-                nodes.free();
+                drop(nodes);
             }
         }
     }
@@ -317,7 +317,7 @@ impl<A: Allocator + Copy> EGraph<A> {
             (keep_idx, merge_len)
         };
         { 
-            let Some(grow) = self.classes.get_mut_at(grow_idx) else { return false };
+            let Some(grow) = self.classes.get_mut(grow_idx) else { return false };
             grow.reserve(add_len);
             let Some(parent) = self.parent.get_mut(merge_idx) else { return false };
             *parent = keep.0;
@@ -327,9 +327,9 @@ impl<A: Allocator + Copy> EGraph<A> {
             }
             // Keep the minimum representative but move only the smaller node list.
             // Hashconsing already guarantees unique raw nodes across classes.
-            let Some(slot) = self.classes.get_mut_at(merge_idx) else { return false };
+            let Some(slot) = self.classes.get_mut(merge_idx) else { return false };
             let mut src = replace_linear(slot, Vec::new());
-            let Some(dst) = self.classes.get_mut_at(keep_idx) else {
+            let Some(dst) = self.classes.get_mut(keep_idx) else {
                 return false;
             };
             if dst.len() < src.len() {
@@ -337,7 +337,7 @@ impl<A: Allocator + Copy> EGraph<A> {
             }
             dst.extend_from_slice(src.as_slice());
             src.clear();
-            let Some(slot) = self.classes.get_mut_at(merge_idx) else {
+            let Some(slot) = self.classes.get_mut(merge_idx) else {
                 return false;
             };
             let _placeholder = replace_linear(slot, src);

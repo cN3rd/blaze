@@ -197,9 +197,9 @@ impl<'a> InMemoryDirectNet<'a> {
         let Some(idx) = self.find_conn_idx(token) else {
             return false;
         };
-        let removed = self.conns.remove_swap(idx);
+        let removed = self.conns.swap_remove(idx);
         if let Some(peer_idx) = removed.peer.and_then(|tok| self.find_conn_idx(tok)) {
-            if let Some(peer) = self.conns.get_mut_at(peer_idx) {
+            if let Some(peer) = self.conns.get_mut(peer_idx) {
                 peer.peer = None;
             }
         }
@@ -250,7 +250,7 @@ impl<'a> DirectNetBackend for InMemoryDirectNet<'a> {
         let Some(idx) = self.find_listener_idx(listener) else {
             return Err(NetError::Closed);
         };
-        let Some(entry) = self.listeners.get_mut_at(idx) else {
+        let Some(entry) = self.listeners.get_mut(idx) else {
             return Err(NetError::Closed);
         };
         if entry.pending.is_empty() {
@@ -260,7 +260,7 @@ impl<'a> DirectNetBackend for InMemoryDirectNet<'a> {
                 message: "no pending connection queued on in-memory listener".into(),
             });
         }
-        let (server_tok, peer_addr) = entry.pending.remove_shift(0);
+        let (server_tok, peer_addr) = entry.pending.remove(0);
         Ok((server_tok, peer_addr))
     }
 
@@ -292,7 +292,7 @@ impl<'a> DirectNetBackend for InMemoryDirectNet<'a> {
                 read_pos: 0,
             });
         }
-        if let Some(listener) = self.listeners.get_mut_at(listener_idx) {
+        if let Some(listener) = self.listeners.get_mut(listener_idx) {
             {  listener.pending.push((server_tok, peer_addr)); }
         }
         Ok(client_tok)
@@ -319,7 +319,7 @@ impl<'a> DirectNetBackend for InMemoryDirectNet<'a> {
         if let Some(cap) = self.max_write_chunk {
             n = n.min(cap);
         }
-        if let (Some(peer), Some(chunk)) = (self.conns.get_mut_at(peer_idx), src.get(..n)) {
+        if let (Some(peer), Some(chunk)) = (self.conns.get_mut(peer_idx), src.get(..n)) {
             { 
                 peer.inbox.try_extend_from_slice(chunk).map_err(|error| NetError::Io {
                     addr: None,
@@ -335,7 +335,7 @@ impl<'a> DirectNetBackend for InMemoryDirectNet<'a> {
             return Err(NetError::Closed);
         };
         let max_read_chunk = self.max_read_chunk;
-        let Some(entry) = self.conns.get_mut_at(idx) else {
+        let Some(entry) = self.conns.get_mut(idx) else {
             return Err(NetError::Closed);
         };
         if dst.is_empty() {
@@ -383,7 +383,7 @@ impl<'a> DirectNetBackend for InMemoryDirectNet<'a> {
         let Some(idx) = self.find_listener_idx(listener) else {
             return Err(NetError::Closed);
         };
-        let removed = self.listeners.remove_swap(idx);
+        let removed = self.listeners.swap_remove(idx);
         for &(server_tok, _) in removed.pending.as_slice() {
             _ = self.close_conn_internal(server_tok);
         }
@@ -795,7 +795,7 @@ impl<'io, 'b, B: DirectNetBackend> DirectNetHandler<'io, 'b, B> {
 
     fn remove_listener_addr(&mut self, token: u64) {
         if let Some(pos) = self.listener_addrs.as_slice().iter().position(|(t, _)| *t == token) {
-            _ = self.listener_addrs.remove_swap(pos);
+            _ = self.listener_addrs.swap_remove(pos);
         }
     }
 

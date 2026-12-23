@@ -404,16 +404,16 @@ impl<'u> Stream<'u> {
             }
         }
         names.free(alloc);
-        starts.free();
-        self.bodies.free();
-        self.active.free();
-        self.blocks.free();
-        self.loops.free();
-        self.pending.free();
-        self.calls.free();
-        self.fields.free();
+        drop(starts);
+        drop(self.bodies);
+        drop(self.active);
+        drop(self.blocks);
+        drop(self.loops);
+        drop(self.pending);
+        drop(self.calls);
+        drop(self.fields);
         self.types.free(alloc);
-        self.shadowed.free();
+        drop(self.shadowed);
         self.field_types.free(alloc);
     }
 }

@@ -142,7 +142,7 @@ pub fn flat_cut<'a>(text: &str, most: usize, alloc: Alloc<'a>) -> Covariant<'a, 
 pub fn chain_links<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Covariant<'a, Vec<&'t str>> {
     {
         let mut links = Covariant::new(Vec::with_capacity(4), alloc);
-        links.extend_from_iter(chain_parts(text));
+        links.extend(chain_parts(text));
         links.reverse();
         links
     }

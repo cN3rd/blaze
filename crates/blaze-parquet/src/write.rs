@@ -446,14 +446,14 @@ impl<A: Allocator + Copy> Drop for Chunk<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
         self.stats.clear_text(storage.handle());
-        replace_linear(&mut self.pages, cap::Vec::new()).drop_with_fn(drop);
-        replace_linear(&mut self.ints, cap::Vec::new()).drop_with_fn(drop);
-        replace_linear(&mut self.bools, cap::Vec::new()).drop_with_fn(drop);
-        replace_linear(&mut self.text, cap::Vec::new()).drop_with_fn(drop);
-        replace_linear(&mut self.ends, cap::Vec::new()).drop_with_fn(drop);
-        replace_linear(&mut self.defs, cap::Vec::new()).drop_with_fn(drop);
-        replace_linear(&mut self.reps, cap::Vec::new()).drop_with_fn(drop);
-        replace_linear(&mut self.encodings, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.pages, cap::Vec::new()));
+        drop(replace_linear(&mut self.ints, cap::Vec::new()));
+        drop(replace_linear(&mut self.bools, cap::Vec::new()));
+        drop(replace_linear(&mut self.text, cap::Vec::new()));
+        drop(replace_linear(&mut self.ends, cap::Vec::new()));
+        drop(replace_linear(&mut self.defs, cap::Vec::new()));
+        drop(replace_linear(&mut self.reps, cap::Vec::new()));
+        drop(replace_linear(&mut self.encodings, cap::Vec::new()));
     }
 }
 
@@ -995,7 +995,7 @@ pub struct Writer<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for Writer<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.out, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.out, cap::Vec::new()));
     }
 }
 
@@ -1034,7 +1034,7 @@ impl<A: Allocator + Copy> Writer<A> {
         let storage = Erased::new(&alloc);
         self.state.finish(metadata, &mut (&mut self.out, storage.handle()))?;
         let out = replace_linear(&mut self.out, cap::Vec::new());
-        Ok(LinearGuard::new(out, move |bytes| bytes.drop_with_fn(drop)))
+        Ok(LinearGuard::new(out, move |bytes| drop(bytes)))
     }
 }
 
@@ -1051,8 +1051,8 @@ struct WriteState<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for WriteState<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.fields, cap::Vec::new()).drop_with_fn(drop);
-        replace_linear(&mut self.chunks, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.fields, cap::Vec::new()));
+        drop(replace_linear(&mut self.chunks, cap::Vec::new()));
     }
 }
 

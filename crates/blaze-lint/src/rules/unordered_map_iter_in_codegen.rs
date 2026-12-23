@@ -246,8 +246,8 @@ fn scan<'u>(
         }
         at += 1;
     }
-    pending.free();
-    undo.free();
+    drop(pending);
+    drop(undo);
 }
 
 #[cfg(test)]

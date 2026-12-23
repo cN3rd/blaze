@@ -135,7 +135,7 @@ pub fn parse<'a, 'b, E>(
     validate_words(args.each().skip(1), MAX_ARGV_BYTES + 32).map_err(CliError::Usage)?;
     let argv = {
         let mut argv = Scratch::with_capacity(args.len().saturating_sub(1), alloc);
-        argv.extend_from_iter(args.each().skip(1));
+        argv.extend(args.each().skip(1));
         argv
     };
     bstd::cli::parse_in(&blaze_cli_spec::blaze_app::BLAZE_APP, argv.as_slice(), alloc)
@@ -234,7 +234,7 @@ fn run<E: fmt::Debug + fmt::Display>(
     let erased = blaze_own::Erased::new(cx.frame());
     let raw = { let alloc = erased.handle();
         let mut raw = Scratch::with_capacity(args.len(), alloc);
-        raw.extend_from_iter(args.each());
+        raw.extend(args.each());
         raw
     };
     let name = tool.subcommand();

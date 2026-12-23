@@ -1444,7 +1444,7 @@ use blaze_own::testing::TestHeap;
         let merge = b.create_block(BlockKind::Normal);
         let mut case_blks = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(k) },
-            move |v: blaze_own::cap::Vec<_>| {  v.free() },
+            move |v: blaze_own::cap::Vec<_>| {  drop(v) },
         );
         for _ in 0..k {
             {  case_blks.push(b.create_block(BlockKind::Normal)) };
@@ -1456,7 +1456,7 @@ use blaze_own::testing::TestHeap;
         let c2 = b.iconst(Ty::I32, 2);
         let mut cases = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(k) },
-            move |v: blaze_own::cap::Vec<_>| {  v.free() },
+            move |v: blaze_own::cap::Vec<_>| {  drop(v) },
         );
         for (i, &cb) in case_blks.iter().enumerate() {
             {  cases.push((must_ok(u128::try_from(i)), (cb, &[][..]))) };
@@ -1497,15 +1497,15 @@ use blaze_own::testing::TestHeap;
         let cold = b.create_block(BlockKind::Normal);
         let mut heads = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(depth + 1) },
-            move |v: blaze_own::cap::Vec<_>| {  v.free() },
+            move |v: blaze_own::cap::Vec<_>| {  drop(v) },
         );
         let mut lefts = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(depth) },
-            move |v: blaze_own::cap::Vec<_>| {  v.free() },
+            move |v: blaze_own::cap::Vec<_>| {  drop(v) },
         );
         let mut rights = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(depth) },
-            move |v: blaze_own::cap::Vec<_>| {  v.free() },
+            move |v: blaze_own::cap::Vec<_>| {  drop(v) },
         );
         for _ in 0..=depth {
             {  heads.push(b.create_block(BlockKind::Normal)) };

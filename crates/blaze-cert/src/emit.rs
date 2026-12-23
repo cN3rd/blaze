@@ -328,14 +328,14 @@ impl<'a> Emitter<'a> {
             while let Some(&(back, ancestor)) = self.backs.as_slice().get(i) {
                 if ancestor == depth {
                     b.close_cycle(back, s).map_err(NotCertifiable::Build)?;
-                    self.backs.get_mut().remove_swap(i);
+                    self.backs.get_mut().swap_remove(i);
                 } else {
                     i += 1;
                 }
             }
             if let Err(at) = self.memo.as_slice().binary_search_by(|(p, _)| p.cmp(&top.goal)) {
                 { 
-                    self.memo.get_mut().insert_shift(at, (top.goal, s));
+                    self.memo.get_mut().insert(at, (top.goal, s));
                     self.ids.get_mut().push(s);
                 }
             }

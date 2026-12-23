@@ -2907,9 +2907,9 @@ impl<'q, 'h, 'p, 's, 'n> SuitePrefetch<'q, 'h, 'p, 's, 'n> {
     ) -> Self {
         { let alloc = tables;
             let mut slots = Scratch::with_capacity(count, alloc);
-            slots.extend_from_iter((0..count).map(|_| None));
+            slots.extend((0..count).map(|_| None));
             let mut suites = Scratch::with_capacity(caches.len(), alloc);
-            suites.extend_from_iter(caches.iter().map(|_| None));
+            suites.extend(caches.iter().map(|_| None));
             Self { code, base, slots, suites, caches, lent, cx, tables }
         }
     }
@@ -4359,7 +4359,7 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
         codes_guard.finish()?;
         if let Some((key, geom)) = probe.filter(|_| !boot_image_hit && !calls.is_empty()) {
             let mut symbols = { Scratch::with_capacity(calls.len().min(suite_cache::WARM_CAP), alloc) };
-            symbols.extend_from_iter(calls.iter().take(suite_cache::WARM_CAP).map(|call| call.symbol));
+            symbols.extend(calls.iter().take(suite_cache::WARM_CAP).map(|call| call.symbol));
             let mut image = { Scratch::new(alloc) };
             let mut frontier = { Scratch::new(alloc) };
             let bound = self.suite_cache.borrow().build_warm_boot_image(
@@ -5525,7 +5525,7 @@ impl<'a, 'm> DirtySuites<'a, 'm, bstd::io::LentDriver> {
         let backing_poly_code = crate::engine_seeds::StandingPolyCodeBacking::handle(snapshot, heap.shared());
         let mut fronts: Scratch<'static, SuiteFront> = { let alloc = heap.alloc(); Scratch::with_capacity(total_fronts, alloc) };
         { 
-            fronts.extend_from_iter((0..total_fronts).map(|_| {
+            fronts.extend((0..total_fronts).map(|_| {
                 SuiteFront::new(heap.shared(), self.backing_heads.clone(), Some(backing_poly_code.clone()))
             }));
         }
@@ -6029,7 +6029,7 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
     }
     let spawner = host.spawner().map_err(DriveError::Missing)?;
     let mut vars = { Scratch::new(alloc) };
-    vars.extend_from_iter(env.each());
+    vars.extend(env.each());
     let sock_nonce = u64::try_from(clock.now().since_start().as_nanos()).unwrap_or(0)
         ^ (u64::from(host.pid()).rotate_left(32));
     let bin_fronts = fronts.get(suites.len()..).unwrap_or(&[]);

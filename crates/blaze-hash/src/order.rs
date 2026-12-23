@@ -74,7 +74,7 @@ impl<K: Clone, V: Clone, S: Clone, A: Allocator + Clone> Clone for OrderMap<K, V
     fn clone(&self) -> Self {
         let hasher = self.hasher.clone();
         let table = self.table.clone();
-        let entries = {  self.entries.clone_in() };
+        let entries = {  self.entries.clone() };
         Self { entries, table, hasher }
     }
 }
@@ -83,7 +83,7 @@ impl<K: Clone, V: Clone, S: Clone, A: Allocator + Clone> Clone for OrderMap<K, V
 // table's allocator stays live throughout teardown, including on unwind.
 unsafe impl<#[may_dangle] K, #[may_dangle] V, S, A: Allocator + Clone> Drop for OrderMap<K, V, S, A> {
     fn drop(&mut self) {
-        {  self.entries.clear_and_free() }
+        { self.entries.clear(); self.entries.shrink_to_fit(); }
     }
 }
 
@@ -314,7 +314,7 @@ impl<K, V, S, A: Allocator + Clone> OrderMap<K, V, S, A> {
         let was = held(last);
         let slot = self.table.find(self.entries.last()?.hash, |&at| at == was)?;
         self.unlink(index)?;
-        let removed = self.entries.remove_swap(index);
+        let removed = self.entries.swap_remove(index);
         *self.table.get_mut(slot) = held(index);
         Some(removed.into_pair())
     }
@@ -323,7 +323,7 @@ impl<K, V, S, A: Allocator + Clone> OrderMap<K, V, S, A> {
     /// order of the entries left is as it was.
     pub fn shift_remove_index(&mut self, index: usize) -> Option<(K, V)> {
         self.unlink(index)?;
-        let removed = self.entries.remove_shift(index);
+        let removed = self.entries.remove(index);
         let from = held(index);
         for at in self.table.iter_mut() {
             if *at > from {

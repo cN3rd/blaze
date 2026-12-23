@@ -1030,7 +1030,7 @@ impl<'id> GenerationLog<'id> {
 
         match pos {
             Ok(idx) => {
-                self.dir_pins.get_mut_at(idx)
+                self.dir_pins.get_mut(idx)
                     .ok_or(ProfileError::WireUnsortedDirectoryPins)?.app_hash = app_hash;
                 Ok(())
             }
@@ -1078,7 +1078,7 @@ impl<'id> GenerationLog<'id> {
         });
         match pos {
             Ok(idx) => {
-                let removed = self.dir_pins.remove_shift(idx);
+                let removed = self.dir_pins.remove(idx);
                 removed.free(alloc);
                 Ok(true)
             }

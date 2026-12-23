@@ -261,7 +261,7 @@ pub fn digest(files: &[TreeFile<'_>], algo: Algo) -> Result<Digest, TreeRefused>
     }
     drop(targets);
     let mut entries = crate::scratch(alloc);
-    entries.extend_from_iter(included.iter().map(|&(file, len)| Entry {
+    entries.extend(included.iter().map(|&(file, len)| Entry {
         path: file.path.to_owned(),
         kind: file.kind,
         blake3: Blake3::of(file.bytes),

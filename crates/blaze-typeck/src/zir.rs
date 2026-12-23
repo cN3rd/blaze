@@ -1599,21 +1599,21 @@ impl Conv<'_, '_, '_, '_, '_> {
     fn exprs(&mut self, l: List) -> Result<List, Refused> {
         let ids = self.v.ids(l)?;
         let list = list_span(self.out.expr_lists.len(), l.len)?;
-        self.out.expr_lists.extend_from_iter(ids.iter().map(|&i| ExprId(i)));
+        self.out.expr_lists.extend(ids.iter().map(|&i| ExprId(i)));
         Ok(list)
     }
 
     fn pats(&mut self, l: List) -> Result<List, Refused> {
         let ids = self.v.ids(l)?;
         let list = list_span(self.out.pat_lists.len(), l.len)?;
-        self.out.pat_lists.extend_from_iter(ids.iter().map(|&i| PatId(i)));
+        self.out.pat_lists.extend(ids.iter().map(|&i| PatId(i)));
         Ok(list)
     }
 
     fn stmts(&mut self, l: List) -> Result<List, Refused> {
         let ids = self.v.ids(l)?;
         let list = list_span(self.out.stmt_lists.len(), l.len)?;
-        self.out.stmt_lists.extend_from_iter(ids.iter().map(|&i| StmtId(i)));
+        self.out.stmt_lists.extend(ids.iter().map(|&i| StmtId(i)));
         Ok(list)
     }
 

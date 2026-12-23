@@ -631,7 +631,7 @@ fn load_workspace_graph(
                 manifest_paths.push(path);
             }
             let mut path_refs = Scratch::with_capacity(pending.len(), alloc);
-            path_refs.extend_from_iter(manifest_paths.iter().map(|path| path.as_str()));
+            path_refs.extend(manifest_paths.iter().map(|path| path.as_str()));
             let mut read = Covariant::new(Vec::from_iter(core::iter::repeat_n(false, pending.len())), alloc);
             let mut on_file = |idx: usize, toml: &str| {
                 read[idx] = true;
@@ -1080,7 +1080,7 @@ pub(crate) fn detect_changed_files<'a>(
     // " -> " is valid inside that path. The reader refuses paths that need quoting.
     {
         let mut paths = Scratch::new(alloc);
-        paths.extend_from_iter(answer.stdout.lines().filter_map(|line| line.get(3..)));
+        paths.extend(answer.stdout.lines().filter_map(|line| line.get(3..)));
         paths.sort_unstable();
         dedup_sorted(&mut paths);
         let mut out = Scratch::with_capacity(paths.len(), alloc);

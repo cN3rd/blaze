@@ -1049,7 +1049,7 @@ fn run_native_build_script_in<'a>(
         append_posix_sh_confinement(&mut helper_paths, &mut canon_extra);
     }
     let mut helper_refs = Scratch::with_capacity(helper_paths.len(), alloc);
-    helper_refs.extend_from_iter(helper_paths.iter().map(String::as_str));
+    helper_refs.extend(helper_paths.iter().map(String::as_str));
 
     let world = fs_root.world();
     let spawner = world

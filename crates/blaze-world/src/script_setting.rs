@@ -204,7 +204,7 @@ pub(crate) fn scan_phases<'w, 'a>(
             }
             atoms.clear();
             atoms.extend_from_slice(krate.input.cfg);
-            atoms.extend_from_iter(krate.input.features.iter().map(|feature| ("feature", Some(*feature))));
+            atoms.extend(krate.input.features.iter().map(|feature| ("feature", Some(*feature))));
             let cfg = blaze_scope::task::Cfg::from_atoms(&atoms, alloc);
             let scan = features.scan(&texts, at, krate.input.root, &cfg);
             // An unreadable probe takes precedence over a derived Missing or even success.

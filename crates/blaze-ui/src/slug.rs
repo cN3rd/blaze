@@ -216,8 +216,8 @@ impl<A: Allocator + Copy> Drop for PathBuilder<A> {
             contour.drop_with(cx);
         }
         {
-            self.done.clear_and_free();
-            self.cur.clear_and_free();
+            self.done.clear(); self.done.shrink_to_fit();
+            self.cur.clear(); self.cur.shrink_to_fit();
         }
     }
 }
@@ -306,7 +306,7 @@ pub struct Outline<A: Allocator + Copy> {
 impl<A: Allocator + Copy> Drop for Outline<A> {
     fn drop(&mut self) {
         { 
-            self.curves.clear_and_free();
+            self.curves.clear(); self.curves.shrink_to_fit();
         }
     }
 }
@@ -557,11 +557,11 @@ pub struct SlugFontTable<A: Allocator + Copy> {
 impl<A: Allocator + Copy> Drop for SlugFontTable<A> {
     fn drop(&mut self) {
         { 
-            self.instances.clear_and_free();
-            self.cmap.clear_and_free();
-            self.glyphs.clear_and_free();
-            self.curves.clear_and_free();
-            self.bands.clear_and_free();
+            self.instances.clear(); self.instances.shrink_to_fit();
+            self.cmap.clear(); self.cmap.shrink_to_fit();
+            self.glyphs.clear(); self.glyphs.shrink_to_fit();
+            self.curves.clear(); self.curves.shrink_to_fit();
+            self.bands.clear(); self.bands.shrink_to_fit();
         }
     }
 }

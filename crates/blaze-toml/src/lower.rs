@@ -107,7 +107,7 @@ impl Item<'_, '_, '_> {
                 };
                 loop {
                     let Some((parent, mut children, mut container)) = stack.pop() else {
-                        stack.free();
+                        drop(stack);
                         return value;
                     };
                     match &mut container {

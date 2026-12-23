@@ -168,7 +168,7 @@ impl SoaColumnPlan {
     /// Deallocates the column plan's backing buffer through `using alloc`.
     #[inline]
     pub fn free(self) {
-        self.columns.free();
+        drop(self.columns);
     }
 
     /// Drops the column plan without deallocating in a bump arena.
@@ -281,7 +281,7 @@ pub fn plan_soa_columns(
             storage,
             align,
         }) {
-            columns.free();
+            drop(columns);
             return Err(refused.why);
         }
     }

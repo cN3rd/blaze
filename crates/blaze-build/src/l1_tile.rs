@@ -121,7 +121,7 @@ impl L1TileArena {
 impl Drop for L1TileArena {
     fn drop(&mut self) {
         { 
-            self.overflow.get_mut().clear_and_free();
+            self.overflow.get_mut().clear(); self.overflow.get_mut().shrink_to_fit();
         }
     }
 }

@@ -2288,11 +2288,11 @@ fn copy_fp_scratch(inst: MInst, live: u64) -> Result<PReg, MRaError> {
 impl Drop for RewriteOut<'_> {
     fn drop(&mut self) {
         { 
-            self.ops.clear_and_free();
-            self.flags.clear_and_free();
-            self.vflag_def.clear_and_free();
-            self.vflag_use.clear_and_free();
-            self.note_idx.clear_and_free();
+            self.ops.clear(); self.ops.shrink_to_fit();
+            self.flags.clear(); self.flags.shrink_to_fit();
+            self.vflag_def.clear(); self.vflag_def.shrink_to_fit();
+            self.vflag_use.clear(); self.vflag_use.shrink_to_fit();
+            self.note_idx.clear(); self.note_idx.shrink_to_fit();
         }
     }
 }

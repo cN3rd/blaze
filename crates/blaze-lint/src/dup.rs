@@ -465,10 +465,10 @@ fn fingerprint_file_into(
         i = close + 1;
     }
 
-    norm_ids.free();
+    drop(norm_ids);
     active.free(alloc);
-    locals.free();
-    toks.free();
+    drop(locals);
+    drop(toks);
 }
 
 /// Finds exact alpha-equivalent clones and near-duplicate functions (`>= 87.5%` MinHash overlap)
@@ -537,7 +537,7 @@ fn find_duplicates_into(fingerprints: &[FnFingerprint], mut emit: impl FnMut(Dup
         }
         i = j;
     }
-    by_hash.free();
+    drop(by_hash);
 
     // 2. Stop each bucket scan as soon as the size ratio exceeds 5:4.
     let subset = |omit: u64, idx: usize| {
@@ -574,7 +574,7 @@ fn find_duplicates_into(fingerprints: &[FnFingerprint], mut emit: impl FnMut(Dup
             }
         }
     }
-    by_sig.free();
+    drop(by_sig);
 }
 
 // At expression start, && borrows twice and || opens a closure.
@@ -688,10 +688,10 @@ pub fn analyze_health(text: &str, limits: HealthLimits) -> Vec<HealthFinding> {
             }
         }
     }
-    conditions.free();
-    blocks.free();
+    drop(conditions);
+    drop(blocks);
 
-    toks.free();
+    drop(toks);
     out.sort_unstable_by(|a, b| a.range.start.cmp(&b.range.start).then_with(|| a.kind.cmp(&b.kind)));
     out
 }
@@ -716,7 +716,7 @@ fn span_limit_keeps_complete_functions_and_health_findings() {
         assert_eq!(health.len(), 1);
         assert_eq!(health[0].kind, HealthKind::RedundantBoolIf);
         assert_eq!(health[0].range.of(src), "{ true } else { false }");
-        health.free();
+        drop(health);
     }
 }
 
@@ -730,7 +730,7 @@ fn braced_using_is_not_the_function_body() {
         let health = analyze_health(src, HealthLimits { max_branches: 1, ..HealthLimits::DEFAULT });
         assert_eq!(health.len(), 1);
         assert_eq!(health.first().map(|f| f.metric), Some(1));
-        health.free();
+        drop(health);
     }
 }
 
@@ -749,7 +749,7 @@ fn signature_comparisons_leave_the_function_body_visible() {
         assert_eq!(fps.first().map(|fp| fp.range.of(src)), Some(src));
         let health = analyze_health(src, HealthLimits { max_branches: 1, ..HealthLimits::DEFAULT });
         assert_eq!(health.first().map(|f| f.metric), Some(1));
-        health.free();
+        drop(health);
     }
 }
 
@@ -770,7 +770,7 @@ fn deep_functions_and_truncated_headers_have_bounded_walks() {
         });
         assert_eq!(health.iter().filter(|h| h.kind == HealthKind::DeepNesting).count(), 2048);
         assert_eq!(health.iter().filter(|h| h.kind == HealthKind::RedundantBoolIf).count(), 1);
-        health.free();
+        drop(health);
         src.truncate(0);
         src.push_str("fn f() { let ");
         for _ in 0..2048 {
@@ -785,8 +785,8 @@ fn deep_functions_and_truncated_headers_have_bounded_walks() {
         assert!(fingerprint_file(0, src.as_str(), 1, alloc).is_empty());
         let health = analyze_health(src.as_str(), HealthLimits::DEFAULT);
         assert!(health.is_empty());
-        health.free();
-        src.free();
+        drop(health);
+        drop(src);
     }
 }
 
@@ -804,6 +804,6 @@ fn shared_minima_alone_do_not_make_near_clones() {
             });
         }
         assert!(find_duplicates(&fps, alloc).is_empty());
-        fps.free();
+        drop(fps);
     }
 }

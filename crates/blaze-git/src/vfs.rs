@@ -890,7 +890,7 @@ impl<'a> LazyVfs<'a> {
         };
         let child_ino = self.alloc_node(dir_ino, name.len(), now_sec, body)?;
         if let NodeBody::Dir(ref mut d) = self.nodes.get_mut(dir_idx).ok_or(VfsError::NoEnt)?.body {
-            {  d.children.insert_shift(pos, (guard(CapString::from(name), self.alloc), child_ino)); }
+            {  d.children.insert(pos, (guard(CapString::from(name), self.alloc), child_ino)); }
             d.dir_dirty = true;
         }
         let dir = self.nodes.get_mut(dir_idx).ok_or(VfsError::NoEnt)?;
@@ -962,7 +962,7 @@ impl<'a> LazyVfs<'a> {
         }
 
         if let NodeBody::Dir(ref mut d) = self.nodes.get_mut(dir_idx).ok_or(VfsError::NoEnt)?.body {
-            d.children.remove_shift(pos);
+            d.children.remove(pos);
             d.dir_dirty = true;
         }
         // Slots are never reused. Tombstone empty directories so stale NFS
@@ -1097,7 +1097,7 @@ impl<'a> LazyVfs<'a> {
 
         // Remove from source directory.
         if let NodeBody::Dir(ref mut d) = self.nodes.get_mut(from_idx).ok_or(VfsError::NoEnt)?.body {
-            d.children.remove_shift(src_pos);
+            d.children.remove(src_pos);
             d.dir_dirty = true;
         }
 
@@ -1109,7 +1109,7 @@ impl<'a> LazyVfs<'a> {
             {
                 Ok(pos) => d.children.get_mut(pos).ok_or(VfsError::Inval)?.1 = src_ino,
                 Err(pos) => {
-                    {  d.children.insert_shift(pos, (guard(CapString::from(to_name), self.alloc), src_ino)); }
+                    {  d.children.insert(pos, (guard(CapString::from(to_name), self.alloc), src_ino)); }
                 }
             }
             d.dir_dirty = true;

@@ -72,7 +72,7 @@ impl RequestId {
     #[blaze::consumes]
     pub fn free(self) {
         if let Self::Text(s) = self {
-            s.free();
+            drop(s);
         }
     }
 }
@@ -152,10 +152,10 @@ impl Step<'_> {
     pub fn free(self) {
         match self {
             Self::NoReply => {}
-            Self::Reply(s) => s.free(),
+            Self::Reply(s) => drop(s),
             Self::CallEval { id, code, .. } => {
                 id.free();
-                code.free();
+                drop(code);
             }
             Self::CallRpc { id, request } => {
                 id.free();

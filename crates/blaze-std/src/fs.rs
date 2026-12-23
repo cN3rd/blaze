@@ -2066,8 +2066,8 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
                     return Err(FsError::new(FsOp::Entries, &self.base, FsKind::Stopped(stopped)));
                 }
             };
-            tags.remove_swap(slot);
-            let (idx, dir_name, path_owned) = meta.remove_swap(slot);
+            tags.swap_remove(slot);
+            let (idx, dir_name, path_owned) = meta.swap_remove(slot);
             match done {
                 Done::Entries(listing) if listing.dir() == &dir_name => {
                     if let Some(slot) = out.get_mut(idx) {
@@ -2391,8 +2391,8 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
                     return Err(FsError::new(FsOp::Read, &self.base, FsKind::Stopped(stopped)));
                 }
             };
-            tags.remove_swap(slot);
-            let idx = indices.remove_swap(slot);
+            tags.swap_remove(slot);
+            let idx = indices.swap_remove(slot);
             match done {
                 Done::Read(bytes) => {
                     if let Err(stopped) = out[idx].try_extend(&bytes) {

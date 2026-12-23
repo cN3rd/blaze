@@ -274,7 +274,7 @@ impl<'a> MaybeLog<'a> {
             if i >= self.columns.0.rows.len() {
                 return;
             }
-            self.columns.0.rows.remove_swap(i);
+            self.columns.0.rows.swap_remove(i);
             if let Some(moved) = self.columns.0.rows.get(i) {
                 self.index.insert(moved.input, idx);
             }

@@ -4513,7 +4513,7 @@ use super::*;
                     src.clear();
                 }
             }
-            src.free();
+            drop(src);
             graph.free();
         }
         counting.assert_empty();
@@ -4558,7 +4558,7 @@ use super::*;
                 msl_dispatch_grid_for_target(&graph, None, target, mode, 1),
                 ([0, 0, 0], [1, 1, 1]),
             );
-            src.free();
+            drop(src);
             graph.free();
         }
         counting.assert_empty();
@@ -4611,7 +4611,7 @@ use super::*;
             assert!(src.as_str().contains("else if (!(acc > mapped))"));
             assert!(src.as_str().contains("row >= 8u"));
             assert!(src.as_str().contains("(row / 4u * 3u + col) * 4u + row % 4u"));
-            src.free();
+            drop(src);
             graph.free();
         }
         counting.assert_empty();
@@ -4661,7 +4661,7 @@ use super::*;
                 assert!(emit_compute_wgsl(&graph, None, "bad", &mut Sink(&mut src, alloc)).is_err());
                 assert!(src.as_str().is_empty());
             }
-            src.free();
+            drop(src);
             graph.free();
         }
         counting.assert_empty();
@@ -4690,7 +4690,7 @@ use super::*;
             let wgsl = emit_compute_wgsl(&graph, None, "fft", &mut Sink(&mut src, alloc));
             assert_eq!(wgsl.is_ok(), supported);
             assert_eq!(src.as_str().is_empty(), !supported);
-            src.free();
+            drop(src);
             graph.free();
         }
         counting.assert_empty();
@@ -4733,7 +4733,7 @@ use super::*;
                 assert!(src.as_str().contains("alignas(16) threadgroup float smem_sp"));
                 assert!(src.as_str().contains("valid_cols = min(SEQ_LEN, qb + int(r) + 1) - kb"));
                 assert!(src.as_str().contains(if seq_len == 65 { "c0 < valid_cols" } else { "valid[c]" }));
-                src.free();
+                drop(src);
                 graph.free();
             }
         }
@@ -4781,7 +4781,7 @@ use super::*;
                         assert!(src.as_str().contains("kb += tile_len;"));
                     }
                 }
-                src.free();
+                drop(src);
                 graph.free();
             }
         }
@@ -4820,7 +4820,7 @@ use super::*;
             assert_eq!(emit_compute_msl(&graph, None, "mm", &mut Sink(&mut src, alloc)), Ok(()));
             assert!(src.as_str().contains("tk = tid.x; tk < k_len;"));
             assert!(src.as_str().contains("kb += k_len;"));
-            src.free();
+            drop(src);
             graph.free();
         }
         counting.assert_empty();

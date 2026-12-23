@@ -1192,7 +1192,7 @@ fn encode_expansions_in(
                 });
                 jobs.push(job);
             }
-            jobs.drop_with_fn(|job| {
+            jobs.into_iter().rev().for_each(|job| {
                 match job.join(cx) {
                     Ok(Ok(part)) => flat.extend(part),
                     Ok(Err(err)) => { first_err.get_or_insert(err); }
@@ -1210,7 +1210,7 @@ fn encode_expansions_in(
         flat = compress_chunk(unique)?;
     }
     let mut stored_keys = crate::guarded::Scratch::with_capacity(n_rec, alloc);
-    stored_keys.extend_from_iter(flat.iter().map(|(key, _)| *key));
+    stored_keys.extend(flat.iter().map(|(key, _)| *key));
     let (dir_bytes, order) = prepared
         .finish_directory(&stored_keys, alloc)
         .map_err(|error| unwritten(blaze_own::text::format(alloc, core::format_args!("{error}")).as_str()))?;
@@ -2449,7 +2449,7 @@ impl Names<'_> {
     pub(crate) fn script_runs<'s>(&self, alloc: Alloc<'s>) -> crate::guarded::Scratch<'s, (ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
         {
             let mut runs = crate::guarded::Scratch::new(alloc);
-            runs.extend_from_iter(self.list.runs().map(|run| (ContentId(run.subject), blaze_unit_graph::UnitId(run.unit), run.side)));
+            runs.extend(self.list.runs().map(|run| (ContentId(run.subject), blaze_unit_graph::UnitId(run.unit), run.side)));
             runs
         }
     }
@@ -2683,7 +2683,7 @@ impl blaze_world::crate_list::ListFacts for NamesWorld<'_> {
     fn macros(&self, each: &mut dyn FnMut([u8; 32])) {
         let mut subjects = { let alloc = self.heap;
             let mut subjects = crate::guarded::Scratch::new(alloc);
-            subjects.extend_from_iter(crate::macros::macro_subjects(self.graph).map(|subject| subject.0));
+            subjects.extend(crate::macros::macro_subjects(self.graph).map(|subject| subject.0));
             subjects
         };
         subjects.sort_unstable();
@@ -2740,7 +2740,7 @@ pub(crate) fn world_with_mapped<'f>(
     let heap: Alloc<'static> = env.heap.alloc();
     let dirs = {
         let mut dirs = crate::guarded::Scratch::with_capacity(members.len(), heap);
-        dirs.extend_from_iter(members.iter().map(|entry| blaze_world::CheckoutPath { id: entry.id, dir: entry.dir.as_str(), kind: entry.kind }));
+        dirs.extend(members.iter().map(|entry| blaze_world::CheckoutPath { id: entry.id, dir: entry.dir.as_str(), kind: entry.kind }));
         dirs
     };
     let made = make_world(cx, root, graph_record, lock, &dirs, pre_mapped, pre_dirs, env, None)?;

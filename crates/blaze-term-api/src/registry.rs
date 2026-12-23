@@ -211,7 +211,7 @@ impl<'a> TermRegistry<'a> {
         let symbols = &mut self.records.symbols;
         let result = match existing_idx {
             Some(idx) => {
-                let slot = symbols.get_mut_at(idx).ok_or_else(missing)?;
+                let slot = symbols.get_mut(idx).ok_or_else(missing)?;
                 replace_linear(slot, LinearGuard::dismiss(record)).drop_with(storage);
                 &*slot
             }
@@ -234,7 +234,7 @@ impl<'a> TermRegistry<'a> {
         let Some(revision) = self.revision.checked_add(1) else { return false };
         let old = { protocol::symbol_bytes(record, self.records.alloc) };
         let Some(bytes) = self.record_bytes.checked_sub(old) else { return false };
-        let removed = self.records.symbols.remove_shift(idx);
+        let removed = self.records.symbols.remove(idx);
         removed.drop_with(self.records.alloc);
         self.record_bytes = bytes;
         self.revision = revision;
@@ -288,7 +288,7 @@ impl<'a> TermRegistry<'a> {
         let entities = &mut self.records.entities;
         let result = match existing_idx {
             Some(idx) => {
-                let slot = entities.get_mut_at(idx).ok_or_else(missing)?;
+                let slot = entities.get_mut(idx).ok_or_else(missing)?;
                 replace_linear(slot, LinearGuard::dismiss(stored)).drop_with(storage);
                 &*slot
             }
@@ -315,7 +315,7 @@ impl<'a> TermRegistry<'a> {
         let Some(revision) = self.revision.checked_add(1) else { return false };
         let old = { protocol::entity_bytes(record, self.records.alloc) };
         let Some(bytes) = self.record_bytes.checked_sub(old) else { return false };
-        let removed = self.records.entities.remove_shift(idx);
+        let removed = self.records.entities.remove(idx);
         removed.drop_with(self.records.alloc);
         self.record_bytes = bytes;
         self.revision = revision;

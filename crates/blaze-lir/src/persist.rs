@@ -677,7 +677,7 @@ use super::{
     #[test]
     fn section_writer_requires_ordered_complete_sections() {
         let mut bytes = blaze_own::LinearGuard::new(blaze_own::cap::Vec::new(), |v: blaze_own::cap::Vec<u8>| {
-            {  v.free() }
+            {  drop(v) }
         });
         let magic = b"sections";
         let mut writer = must_ok(SectionTableWriter::<2>::try_begin(&mut bytes, magic));
@@ -718,7 +718,7 @@ use super::{
     #[test]
     fn section_writer_refuses_missing_payload_and_truncated_header() {
         let mut bytes = blaze_own::LinearGuard::new(blaze_own::cap::Vec::new(), |v: blaze_own::cap::Vec<u8>| {
-            {  v.free() }
+            {  drop(v) }
         });
         let writer = must_ok(SectionTableWriter::<1>::try_begin(&mut bytes, b"sections"));
         assert_eq!(writer.try_finish(&mut bytes), Err(SectionWriteError::Incomplete { completed: 0, required: 1 }));
@@ -740,7 +740,7 @@ use super::{
         let view = func.view();
         let raw = to_bytes_in(&view, TestHeap);
         let packed = blaze_own::LinearGuard::new(must_ok(encode_packed(&view)), |bytes: blaze_own::cap::Vec<u8>| {
-            {  bytes.free() }
+            {  drop(bytes) }
         });
         assert!(packed.starts_with(b"BZLP01"));
         assert_eq!(must_ok(decode_packed(&packed, TestHeap)).view(), view);
@@ -748,7 +748,7 @@ use super::{
             assert_eq!(must_ok(read_to_func_in(bytes, TestHeap)).view(), view);
             let mut shifted = blaze_own::LinearGuard::new(
                 {  blaze_own::cap::Vec::<u8>::with_capacity(bytes.len() + 1) },
-                |v: blaze_own::cap::Vec<u8>| {  v.free() },
+                |v: blaze_own::cap::Vec<u8>| {  drop(v) },
             );
             let offset =
                 usize::from(shifted.as_ptr().addr() % blaze_format::ALIGN == 0);

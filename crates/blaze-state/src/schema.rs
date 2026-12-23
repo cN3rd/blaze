@@ -635,7 +635,7 @@ impl<A: Allocator + Clone> EnumVariantDesc<A> {
 impl<A: Allocator + Clone> Clone for EnumVariantDesc<A> {
     fn clone(&self) -> Self {
         let owner = self.alloc.clone();
-        let fields = {  self.fields.clone_in() };
+        let fields = {  self.fields.clone() };
         self.clone_with_fields(fields, owner)
     }
 }
@@ -708,7 +708,7 @@ impl<A: Allocator + Clone> Clone for EnumDesc<A> {
         let storage = erased.handle();
         let name = {  CapString::from(self.name.as_str()) };
         let name = LinearGuard::new(name, move |s| s.drop_with(storage));
-        let variants = {  self.variants.clone_in() };
+        let variants = {  self.variants.clone() };
         Self { name: LinearGuard::dismiss(name), variants, alloc: owner }
     }
 }
@@ -766,7 +766,7 @@ impl<A: Allocator + Clone> Clone for SchemaDesc<A> {
         let storage = erased.handle();
         let name = {  CapString::from(self.name.as_str()) };
         let name = LinearGuard::new(name, move |s| s.drop_with(storage));
-        let fields = {  self.fields.clone_in() };
+        let fields = {  self.fields.clone() };
         Self { name: LinearGuard::dismiss(name), version: self.version, hash: self.hash, fields, alloc: owner }
     }
 }

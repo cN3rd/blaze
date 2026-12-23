@@ -98,7 +98,7 @@ impl<A: Allocator> FastpathModuleResult<A> {
 
 impl<A: Allocator> Drop for FastpathModuleResult<A> {
     fn drop(&mut self) {
-        {  self.splits.clear_and_free() }
+        {  self.splits.clear(); self.splits.shrink_to_fit() }
     }
 }
 

@@ -175,7 +175,7 @@ fn build_bvh<T>(
         let mut nodes: CompactVec<BvhNode> = match <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n) {
             Ok(v) => v,
             Err(e) => {
-                indices.free();
+                drop(indices);
                 return Err(PolyError::Alloc(blaze_own::AllocFailure::from(e)));
             }
         };
@@ -276,10 +276,10 @@ fn build_bvh<T>(
             }
             Ok(())
         })();
-        work.free();
+        drop(work);
         if let Err(e) = built {
-            nodes.free();
-            indices.free();
+            drop(nodes);
+            drop(indices);
             return Err(e);
         }
         Ok(Bvh { nodes, indices })
@@ -319,13 +319,13 @@ fn extract_work_tris(mesh: &PolyMesh, default_tag: FaceTag, alloc: Alloc<'_>) ->
         while f < fc {
             f_tris.clear();
             if let Err(e) = triangulate_face_3d(mesh.vertices(), mesh.face_vertices(f), &mut f_tris) {
-                f_tris.free();
-                out.free();
+                drop(f_tris);
+                drop(out);
                 return Err(e);
             }
             let Some(mut meta) = mesh.face_metas().get(idx(f)).copied() else {
-                f_tris.free();
-                out.free();
+                drop(f_tris);
+                drop(out);
                 return Err(PolyError::InvalidParameter);
             };
             if meta.tag == FaceTag::NONE {
@@ -335,8 +335,8 @@ fn extract_work_tris(mesh: &PolyMesh, default_tag: FaceTag, alloc: Alloc<'_>) ->
                 let p = match mesh.triangle_points(t) {
                     Ok(points) => points,
                     Err(err) => {
-                        f_tris.free();
-                        out.free();
+                        drop(f_tris);
+                        drop(out);
                         return Err(err);
                     }
                 };
@@ -345,8 +345,8 @@ fn extract_work_tris(mesh: &PolyMesh, default_tag: FaceTag, alloc: Alloc<'_>) ->
                 let nrm = match unit(nvec) {
                     Some(n) if len_sq(nvec) > AREA_EPS_SQ => n,
                     Some(_) | None => {
-                        f_tris.free();
-                        out.free();
+                        drop(f_tris);
+                        drop(out);
                         return Err(PolyError::DegenerateFace);
                     }
                 };
@@ -359,14 +359,14 @@ fn extract_work_tris(mesh: &PolyMesh, default_tag: FaceTag, alloc: Alloc<'_>) ->
                     meta,
                 };
                 if let Err(e) = push_cap(&mut out, wt) {
-                    f_tris.free();
-                    out.free();
+                    drop(f_tris);
+                    drop(out);
                     return Err(PolyError::Alloc(e));
                 }
             }
             f += 1;
         }
-        f_tris.free();
+        drop(f_tris);
         Ok(out)
     }
 }
@@ -479,7 +479,7 @@ fn split_tri_against_cutters(
         let mut cur_ends: CompactVec<u32> = match <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(8) {
             Ok(v) => v,
             Err(e) => {
-                cur_pts.free();
+                drop(cur_pts);
                 return Err(PolyError::Alloc(blaze_own::AllocFailure::from(e)));
             }
         };
@@ -489,8 +489,8 @@ fn split_tri_against_cutters(
             .and_then(|()| push_cap(&mut cur_pts, c))
             .and_then(|()| push_cap(&mut cur_ends, 3u32))
         {
-            cur_ends.free();
-            cur_pts.free();
+            drop(cur_ends);
+            drop(cur_pts);
             return Err(PolyError::Alloc(e));
         }
 
@@ -630,13 +630,13 @@ fn split_tri_against_cutters(
             }
         }
 
-        planes.free();
-        pos_buf.free();
-        neg_buf.free();
-        next_ends.free();
-        next_pts.free();
-        cur_ends.free();
-        cur_pts.free();
+        drop(planes);
+        drop(pos_buf);
+        drop(neg_buf);
+        drop(next_ends);
+        drop(next_pts);
+        drop(cur_ends);
+        drop(cur_pts);
 
         match err_opt {
             Some(e) => Err(e),
@@ -887,7 +887,7 @@ fn assemble_watertight_mesh(
                 }
                 Ok(())
             })();
-            neighbors.free();
+            drop(neighbors);
             bvh.drop_with(scratch);
             joined?;
 
@@ -923,10 +923,10 @@ fn assemble_watertight_mesh(
             }
             Ok(())
         })();
-        root_to_vid.free();
-        parent.free();
-        order.free();
-        corner_pts.free();
+        drop(root_to_vid);
+        drop(parent);
+        drop(order);
+        drop(corner_pts);
 
         let mut out = PolyMesh::new();
         out.set_counters(next_lineage, next_op);
@@ -967,9 +967,9 @@ fn assemble_watertight_mesh(
             }
             Ok(())
         })();
-        remap.free();
-        tris.free();
-        welded_pts.free();
+        drop(remap);
+        drop(tris);
+        drop(welded_pts);
         if let Err(e) = assembled.and_then(|()| check_solid(&out, scratch)) {
             out.drop_with(alloc);
             return Err(e);
@@ -1014,8 +1014,8 @@ fn dedup_and_drop_twins(tris: &mut CompactVec<([u32; 3], FaceMeta)>) -> Result<(
             tris.retain_mut(|_| flags.next() == Some(&true));
             Ok(())
         })();
-        keep.free();
-        keys.free();
+        drop(keep);
+        drop(keys);
         result
     }
 }
@@ -1041,7 +1041,7 @@ fn resolve_tjunctions_pass(
             }
             build_bvh(boxes.as_slice(), |&bounds| Some(bounds))
         })();
-        boxes.free();
+        drop(boxes);
         let bvh = built?;
 
         // Keep the best split per triangle as (distance from midpoint, vertex, edge).
@@ -1097,8 +1097,8 @@ fn resolve_tjunctions_pass(
             }
             Ok(())
         })();
-        candidates.free();
-        active.free();
+        drop(candidates);
+        drop(active);
         bvh.drop_with(scratch);
 
         let mut next_tris = CompactVec::new();
@@ -1131,8 +1131,8 @@ fn resolve_tjunctions_pass(
             blaze_own::swap_linear(tris, &mut next_tris);
             Ok(splits)
         })();
-        next_tris.free();
-        best.free();
+        drop(next_tris);
+        drop(best);
         result
     }
 }
@@ -1171,7 +1171,7 @@ pub fn boolean_op(
     let tris_b = match extract_work_tris(b, FaceTag::BOOLEAN_B, scratch) {
         Ok(v) => v,
         Err(e) => {
-            tris_a.free();
+            drop(tris_a);
             return Err(e);
         }
     };
@@ -1181,8 +1181,8 @@ pub fn boolean_op(
     let bvh_a = match build_bvh(tris_a.as_slice(), bounds) {
         Ok(v) => v,
         Err(e) => {
-            tris_b.free();
-            tris_a.free();
+            drop(tris_b);
+            drop(tris_a);
             return Err(e);
         }
     };
@@ -1190,8 +1190,8 @@ pub fn boolean_op(
         Ok(v) => v,
         Err(e) => {
             bvh_a.drop_with(scratch);
-            tris_b.free();
-            tris_a.free();
+            drop(tris_b);
+            drop(tris_a);
             return Err(e);
         }
     };
@@ -1240,22 +1240,22 @@ pub fn boolean_op(
         Ok(())
     })();
 
-    query_buf.free();
-    sub_buf.free();
-    cand_buf.free();
-    tris_b.free();
-    tris_a.free();
+    drop(query_buf);
+    drop(sub_buf);
+    drop(cand_buf);
+    drop(tris_b);
+    drop(tris_a);
     bvh_b.drop_with(scratch);
     bvh_a.drop_with(scratch);
 
     if let Err(e) = clipped {
-        kept.free();
+        drop(kept);
         return Err(e);
     }
 
     let next_lin = a.next_lineage_counter().max(b.next_lineage_counter());
     let res = assemble_watertight_mesh(kept.as_slice(), next_lin, next_op, op, alloc);
-    kept.free();
+    drop(kept);
     res
 }
 

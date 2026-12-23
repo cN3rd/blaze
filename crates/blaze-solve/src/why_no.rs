@@ -243,7 +243,7 @@ impl<'a> NoLog<'a> {
         if i >= self.rows.0.len() {
             return;
         }
-        self.rows.0.remove_swap(i);
+        self.rows.0.swap_remove(i);
         if let Some(moved) = self.rows.0.get(i) {
             self.index.insert(moved.input, idx);
         }

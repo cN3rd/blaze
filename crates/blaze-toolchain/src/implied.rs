@@ -742,7 +742,7 @@ fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: C
     // Each file: its pack path, whether its own module's children sit beside it (a root, a
     // `mod.rs`, or a file a `#[path]` loads: rustc's owned directory) or under its stem, and
     // whether the `mod` that loads it is live (`Unknown` under a profile's atom).
-    let release = move |v: Vec<Found<'t>>| v.drop_with_fn(|f| f.path.drop_with(alloc));
+    let release = move |v: Vec<Found<'t>>| v.into_iter().rev().for_each(|f| f.path.drop_with(alloc));
     let mut files = LinearGuard::new(Vec::new(), release);
     let mut found = LinearGuard::new(Vec::new(), release);
     // The queue and the index share each path. Preserve first-discovery order for diagnostics.

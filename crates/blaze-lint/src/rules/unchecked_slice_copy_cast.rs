@@ -489,8 +489,8 @@ fn scan<'u>(
         }
         i += 1;
     }
-    blocks.free();
-    shadows.free();
+    drop(blocks);
+    drop(shadows);
     locals.free(alloc);
 }
 

@@ -2246,7 +2246,7 @@ impl SpeculativeRaceCoordinator {
         let state = self.targets.as_mut_slice().get_mut(leg.target_idx).ok_or(RaceError::UntrustedPayload)?;
         state.active_legs = state.active_legs.checked_sub(1).ok_or(RaceError::UntrustedPayload)?;
         let target = *state;
-        let leg = self.in_flight.remove_swap(idx);
+        let leg = self.in_flight.swap_remove(idx);
         self.decrement_source_in_flight(leg.source_id, u64::from(target.byte_len));
         Ok((leg, target))
     }
@@ -3390,7 +3390,7 @@ use blaze_own::testing::{Counting, TestHeap};
                             while k < pending.len() {
                                 let (ps, pc, _) = pending.as_slice()[k];
                                 if ps == source && pc == chunk_id {
-                                    let _ = pending.remove_swap(k);
+                                    let _ = pending.swap_remove(k);
                                 } else {
                                     k += 1;
                                 }
@@ -3438,7 +3438,7 @@ use blaze_own::testing::{Counting, TestHeap};
                                 while k < pending.len() {
                                     let (ps, pc, _) = pending.as_slice()[k];
                                     if ps == source && pc == chunk_id {
-                                        let _ = pending.remove_swap(k);
+                                        let _ = pending.swap_remove(k);
                                     } else {
                                         k += 1;
                                     }
@@ -3466,7 +3466,7 @@ use blaze_own::testing::{Counting, TestHeap};
                 };
 
                 let (src, cid, arr_us) = pending.as_slice()[pick];
-                let _ = pending.remove_swap(pick);
+                let _ = pending.swap_remove(pick);
                 if arr_us > now_us {
                     now_us = arr_us;
                 }
@@ -3535,7 +3535,7 @@ use blaze_own::testing::{Counting, TestHeap};
                             while k < pending.len() {
                                 let (ps, pc, _) = pending.as_slice()[k];
                                 if ps == source && pc == chunk_id {
-                                    let _ = pending.remove_swap(k);
+                                    let _ = pending.swap_remove(k);
                                 } else {
                                     k += 1;
                                 }

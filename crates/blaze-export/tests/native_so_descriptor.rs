@@ -150,7 +150,7 @@ fn descriptor_round_trips_through_w5() -> TestResult<()> {
             descriptor::read(&cut, Platform::LinuxArm64).map(|(d, _)| d),
             Err(DescriptorError::Truncated { what: "the descriptor (`.data` shorter than 48 bytes)", at: DATA })
         );
-        cut.free();
+        drop(cut);
     }
 
     // Control 2: the file ends where its section headers start.

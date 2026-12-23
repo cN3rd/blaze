@@ -18,7 +18,7 @@ const _: () = assert!(core::mem::size_of::<Buffer<'static, u8>>() <= 4 * core::m
 impl<T> Drop for Buffer<'_, T> {
     #[inline]
     fn drop(&mut self) {
-        {  self.0.clear_and_free(); }
+        {  self.0.clear(); self.0.shrink_to_fit(); }
     }
 }
 
@@ -186,7 +186,7 @@ impl<T: Eq> Eq for Buffer<'_, T> {}
 impl<T> Extend<T> for Buffer<'_, T> {
     #[inline]
     fn extend<I: IntoIterator<Item = T>>(&mut self, items: I) {
-        {  self.0.extend_from_iter(items) }
+        {  self.0.extend(items) }
     }
 }
 

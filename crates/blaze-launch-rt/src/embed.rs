@@ -1575,7 +1575,7 @@ impl EmbeddedRuntime {
         for (p, &slot) in prepared.iter().zip(target_slots) {
             let idx = idx(slot.0);
             let slots = self.placed_slots.get_mut();
-            if let Some(placed) = slots.get_mut_at(idx) {
+            if let Some(placed) = slots.get_mut(idx) {
                 *placed = true;
             } else {
                 slots.resize(idx, false);

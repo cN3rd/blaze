@@ -693,7 +693,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
                 let x = self.load_if_mem(x)?;
                 {  out.push(self.scalar(x)?); }
             }
-            Pass::Wide { .. } => {  out.extend_from_iter(self.wide_values(x)?) },
+            Pass::Wide { .. } => {  out.extend(self.wide_values(x)?) },
             Pass::Ref | Pass::Memory { .. } => {
                 let (ptr, off) = self.in_memory(x, lay)?;
                 {  out.push(self.offset_addr(ptr, off)); }
@@ -3421,7 +3421,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         self.b.begin(entry);
         { 
             let mut values = guard(CapVec::with_capacity(params.0.len()), self.subst.scratch);
-            values.0.extend_from_iter(params.0.iter().map(|param| self.b.param(param.ty)));
+            values.0.extend(params.0.iter().map(|param| self.b.param(param.ty)));
             values
         }
     }

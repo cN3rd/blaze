@@ -114,7 +114,7 @@ impl History {
 
     fn pop(&mut self) -> Option<UndoSnap> {
         let i = self.last_index()?;
-        let slot = self.slots.get_mut_at(i)?;
+        let slot = self.slots.get_mut(i)?;
         self.len -= 1;
         Some(replace_linear(slot, UndoSnap { text: String::new(), cursor: 0 }))
     }
@@ -136,7 +136,7 @@ impl History {
             self.slots.push(UndoSnap { text: core::convert::identity::<&str>(text).into(), cursor });
         } else {
             let Some(i) = (self.first + self.len).checked_rem(self.slots.len()) else { return };
-            let Some(slot) = self.slots.get_mut_at(i) else { return };
+            let Some(slot) = self.slots.get_mut(i) else { return };
             let next = UndoSnap { text: core::convert::identity::<&str>(text).into(), cursor };
             replace_linear(slot, next).drop_with(alloc);
         }

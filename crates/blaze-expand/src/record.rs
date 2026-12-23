@@ -251,7 +251,7 @@ impl<'a> Columns<'a> {
 
     fn leb(&mut self, column: RecordColumn, value: u64) {
         let (bytes, len) = blaze_leb128::encode_u64(value);
-        column.select(&mut self.columns).0.extend_from_iter(bytes.into_iter().take(len));
+        column.select(&mut self.columns).0.extend(bytes.into_iter().take(len));
     }
 
     fn put(&mut self, column: RecordColumn, bytes: &[u8]) {

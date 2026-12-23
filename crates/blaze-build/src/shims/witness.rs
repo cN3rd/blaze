@@ -367,7 +367,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
                 callee_passes.push(POINTER);
             }
         }
-        {  callee_passes.extend_from_iter(tables.iter().map(|_| POINTER)); }
+        {  callee_passes.extend(tables.iter().map(|_| POINTER)); }
         let (callee_params, callee_rets) =
             abi::sig_scratch(&callee_passes, &[], output_adapt.body_pass(output_pass), self.subst.scratch);
         let registers = self.begin_signature(&own_passes, output_pass);
@@ -403,7 +403,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
             Adapt::Indirect | Adapt::Unchanged => concrete_result,
         };
         let mut call_args = shim_scratch(callee_params.0.len(), self.subst.scratch);
-        {  call_args.extend_from_iter(erased_result); }
+        {  call_args.extend(erased_result); }
         let mut needs_frame = caller_sret != erased_result;
         for &(layout, pass, adapt) in inputs.iter() {
             if matches!(adapt, Adapt::Unchanged) {

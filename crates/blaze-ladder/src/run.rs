@@ -637,7 +637,7 @@ impl ClosureTable {
         { 
             for (ordinal, index) in (0..=u32::MAX).zip(0..count) {
                 let facts = blaze_build::layout::closure_facts(body, checked, ordinal, generics, &mut self.tys, scratch);
-                self.rows.insert_shift(at + index, (owner, ordinal, facts));
+                self.rows.insert(at + index, (owner, ordinal, facts));
             }
         }
     }
@@ -1576,7 +1576,7 @@ type GlobalSlots<T> = LinearGuard<CapVec<T>, fn(CapVec<T>)>;
 
 fn global_slots<T>() -> GlobalSlots<T> {
     fn free<T>(#[blaze::consumes] slots: CapVec<T>) {
-        {  slots.free() };
+        {  drop(slots) };
     }
 
     LinearGuard::new(CapVec::new(), free::<T> as fn(CapVec<T>))
@@ -1690,7 +1690,7 @@ fn static_image<P: FrontEnd>(
         for _ in 0..=plain.len() {
             let mut placed = {
                 let mut placed = guard(CapVec::with_capacity(plain.len()), alloc);
-                placed.0.extend_from_iter(plain.iter().map(|p| p.0));
+                placed.0.extend(plain.iter().map(|p| p.0));
                 placed
             };
             placed.0.sort_unstable();

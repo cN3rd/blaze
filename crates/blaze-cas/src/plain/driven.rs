@@ -1496,7 +1496,7 @@ impl<D: Driver, A: Allocator + Clone> Driven<D, A> {
             wanted.try_reserve_exact(segments.len()).map_err(|e| StoreError::Io {
                 doing: "allocating fetch references", file: StoreFile::Directory, error: format!("{} segments: {e}", segments.len()),
             })?;
-            wanted.extend_from_iter(segments.into_values());
+            wanted.extend(segments.into_values());
             self.pull(source, verifier, namespace, &wanted)
         }
     }

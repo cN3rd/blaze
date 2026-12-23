@@ -277,7 +277,7 @@ impl Release for Alloc<'_> {
     #[inline]
     #[blaze::consumes]
     fn drain<T>(self, items: cap::Vec<T>, release: impl FnMut(T)) {
-        items.drop_with_fn(release);
+        items.into_iter().rev().for_each(release);
     }
 
     #[inline]

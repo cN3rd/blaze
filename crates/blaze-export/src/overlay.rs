@@ -271,7 +271,7 @@ impl<'b> ManifestEntries<'b> {
 
     fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
         let (state, alloc) = owned;
-        state.entries.free();
+        drop(state.entries);
     }
 }
 
@@ -533,8 +533,8 @@ impl OverlayPlanBuffers {
 
     fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
         let (state, alloc) = owned;
-        state.code_bytes.free();
-        state.got_swaps.free();
+        drop(state.code_bytes);
+        drop(state.got_swaps);
     }
 }
 

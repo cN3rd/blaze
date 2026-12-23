@@ -379,7 +379,7 @@ impl<'n> Index<'n> {
                 continue;
             }
             {
-                impls.extend_from_iter(c.tables.impls.iter().map(|i| ImplAt { krate, key: i.key, module: i.module, header: i.header }));
+                impls.extend(c.tables.impls.iter().map(|i| ImplAt { krate, key: i.key, module: i.module, header: i.header }));
             };
             for l in c.tables.langs.iter() {
                 match langs.get().0.get(l.name) {

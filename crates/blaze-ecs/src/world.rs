@@ -623,7 +623,7 @@ impl<'a> World<'a> {
 
     #[inline]
     pub fn table_mut(&mut self, tid: TableId) -> Result<&mut Table<'a>, EcsError> {
-        self.tables.get_mut_at(u32_to_usize(tid.0)).ok_or(EcsError::InvalidTable(tid))
+        self.tables.get_mut(u32_to_usize(tid.0)).ok_or(EcsError::InvalidTable(tid))
     }
 
     // -------------------------------------------------------------------------
@@ -662,13 +662,13 @@ impl<'a> World<'a> {
         let dense: fn(&mut dyn AnyColumn) = |col| enable_codec_any::<T>(col);
         let sparse: fn(&mut dyn AnySparseColumn) = |col| enable_codec_sparse_any::<T>(col);
         if let Some(cid) = self.component_id::<T>() {
-            if let Some(meta) = self.components.get_mut_at(u32_to_usize(cid.0)) {
+            if let Some(meta) = self.components.get_mut(u32_to_usize(cid.0)) {
                 meta.enable_codec_col = Some(dense);
                 meta.enable_codec_sparse = Some(sparse);
             }
             for table in self.tables.as_mut_slice() {
                 if let Some(idx) = table.column_index(cid) {
-                    if let Some(entry) = table.columns.get_mut_at(idx) {
+                    if let Some(entry) = table.columns.get_mut(idx) {
                         dense(entry.col.as_mut());
                     }
                 }
@@ -708,7 +708,7 @@ impl<'a> World<'a> {
     pub(crate) fn mark_component_sparse_by_id(&mut self, cid: ComponentId) -> Result<(), EcsError> {
         let meta = self
             .components
-            .get_mut_at(u32_to_usize(cid.0))
+            .get_mut(u32_to_usize(cid.0))
             .ok_or(EcsError::UnknownComponent(cid))?;
         // Switching storage while dense values exist would hide them from every sparse read.
         if !meta.is_sparse && self.tables.as_slice().iter().any(|table| {
@@ -736,14 +736,14 @@ impl<'a> World<'a> {
 {
         let meta = self
             .components
-            .get_mut_at(u32_to_usize(cid.0))
+            .get_mut(u32_to_usize(cid.0))
             .ok_or(EcsError::UnknownComponent(cid))?;
         if meta.can_toggle {
             return Ok(());
         }
         for table in self.tables.as_mut_slice() {
             if let Some(idx) = table.column_index(cid) {
-                if let Some(entry) = table.columns.get_mut_at(idx) {
+                if let Some(entry) = table.columns.get_mut(idx) {
                     entry.col.enable_toggle(alloc)?;
                 }
             }
@@ -779,7 +779,7 @@ impl<'a> World<'a> {
     ) -> Result<(), EcsError> {
         let meta = self
             .components
-            .get_mut_at(u32_to_usize(cid.0))
+            .get_mut(u32_to_usize(cid.0))
             .ok_or(EcsError::UnknownComponent(cid))?;
         meta.on_instantiate = policy;
         self.structure_epoch = self.structure_epoch.saturating_add(1);
@@ -842,7 +842,7 @@ impl<'a> World<'a> {
     ) -> Result<(), EcsError> {
         for table in self.tables.as_mut_slice() {
             if let Some(idx) = table.column_index(cid) {
-                if let Some(entry) = table.columns.get_mut_at(idx) {
+                if let Some(entry) = table.columns.get_mut(idx) {
                     dense(downcast_typed_mut::<T>(entry.col.as_mut(), cid)?);
                 }
             }
@@ -865,7 +865,7 @@ impl<'a> World<'a> {
             if needs_upgrade {
                 let dense: fn(&mut dyn AnyColumn) = |col| enable_copy_any::<T>(col);
                 let sparse: fn(&mut dyn AnySparseColumn) = |col| enable_copy_sparse_any::<T>(col);
-                if let Some(meta) = self.components.get_mut_at(u32_to_usize(cid.0)) {
+                if let Some(meta) = self.components.get_mut(u32_to_usize(cid.0)) {
                     meta.enable_copy_col = Some(dense);
                     meta.enable_copy_sparse = Some(sparse);
                     meta.can_copy = true;
@@ -889,7 +889,7 @@ impl<'a> World<'a> {
         if let Some(cid) = self.component_id::<T>() {
             let needs_upgrade = self.component_meta(cid).is_some_and(|meta| !meta.reflected);
             if needs_upgrade {
-                if let Some(meta) = self.components.get_mut_at(u32_to_usize(cid.0)) {
+                if let Some(meta) = self.components.get_mut(u32_to_usize(cid.0)) {
                     meta.enable_reflect_col = Some(enable_reflect_any::<T>);
                     meta.enable_reflect_sparse = Some(enable_reflect_sparse_any::<T>);
                     meta.reflected = true;
@@ -1141,13 +1141,13 @@ impl<'a> World<'a> {
     /// Spawn a new anonymous entity into the empty archetype table (`TableId(0)`).
     pub fn spawn(&mut self, alloc: Alloc<'_>) -> Result<Entity, EcsError> {
         let empty_table =
-            self.tables.get_mut_at(0).ok_or(EcsError::InvalidTable(TableId(0)))?;
+            self.tables.get_mut(0).ok_or(EcsError::InvalidTable(TableId(0)))?;
         empty_table.entities.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         let row = empty_table.entities.len();
         let entity = if let Some(slot_idx) = self.free_slots.pop() {
             let slot = self
                 .slots
-                .get_mut_at(u32_to_usize(slot_idx))
+                .get_mut(u32_to_usize(slot_idx))
                 .ok_or(EcsError::EntityCapacityExceeded)?;
             let entity = Entity::from_parts(slot_idx, slot.generation);
             empty_table.entities.try_push(entity).map_err(|r| EcsError::Alloc(r.why))?;
@@ -1155,7 +1155,7 @@ impl<'a> World<'a> {
             slot.table_id = TableId(0);
             slot.row = row;
             if let Some(old_name) = take_option(&mut slot.name) {
-                old_name.free();
+                drop(old_name);
             }
             entity
         } else {
@@ -1190,9 +1190,9 @@ impl<'a> World<'a> {
         let key = guard(blaze_own::cap::try_to_owned(name)?, alloc);
         let stored = guard(blaze_own::cap::try_to_owned(name)?, alloc);
         let entity = self.spawn(alloc)?;
-        if let Some(slot) = self.slots.get_mut_at(u32_to_usize(entity.slot())) {
+        if let Some(slot) = self.slots.get_mut(u32_to_usize(entity.slot())) {
             if let Some(prev) = replace_linear(&mut slot.name, Some(dismiss(stored))) {
-                prev.free();
+                drop(prev);
             }
         }
         let _ = insert_linear_key(&mut self.names, dismiss(key), entity, alloc)?;
@@ -1221,12 +1221,12 @@ impl<'a> World<'a> {
         }
         let key = guard(blaze_own::cap::try_to_owned(name)?, alloc);
         let stored = guard(blaze_own::cap::try_to_owned(name)?, alloc);
-        if let Some(slot) = self.slots.get_mut_at(u32_to_usize(entity.slot())) {
+        if let Some(slot) = self.slots.get_mut(u32_to_usize(entity.slot())) {
             if let Some(old_name) = replace_linear(&mut slot.name, Some(dismiss(stored))) {
                 if let Some((old_key, _)) = flatmap_remove_entry(&mut self.names, old_name.as_str()) {
-                    old_key.free();
+                    drop(old_key);
                 }
-                old_name.free();
+                drop(old_name);
             }
         }
         let _ = insert_linear_key(&mut self.names, dismiss(key), entity, alloc)?;
@@ -1515,7 +1515,7 @@ impl<'a> World<'a> {
     fn unlink_parent_child(&mut self, parent: Entity, child: Entity) {
         if let Some(list) = flatmap_get_mut(&mut self.parent_children_index, &parent) {
             if let Some(pos) = list.as_slice().iter().position(|&e| e == child) {
-                let _: Entity = list.remove_shift(pos);
+                let _: Entity = list.remove(pos);
             }
         }
     }
@@ -1931,14 +1931,14 @@ impl<'a> World<'a> {
 {
         let applier = match self
             .template_rules
-            .get_mut_at(binding.rule_idx)
+            .get_mut(binding.rule_idx)
             .and_then(|r| r.applier.take())
         {
             Some(a) => a,
             None => return Ok(()),
         };
         let res = applier.apply(self, root, binding.target_entity, alloc);
-        if let Some(rule) = self.template_rules.get_mut_at(binding.rule_idx) {
+        if let Some(rule) = self.template_rules.get_mut(binding.rule_idx) {
             rule.applier = Some(applier);
         }
         res
@@ -2090,7 +2090,7 @@ impl<'a> World<'a> {
                 let s_col = src_tbl.columns.as_slice().get(s_col_idx).ok_or(EcsError::MissingComponent(cid))?;
                 let d_col = dst_tbl
                     .columns
-                    .get_mut_at(d_col_idx)
+                    .get_mut(d_col_idx)
                     .ok_or(EcsError::MissingComponent(cid))?;
                 let did_copy = {
                     s_col.col.copy_row_to(src_tid, src_row, cid, d_col.col.as_mut(), alloc)?
@@ -2118,7 +2118,7 @@ impl<'a> World<'a> {
                 let _: bool = col.remove_entity(inst);
             }
             let _ = self.table_mut(inst_src_tid)?.swap_remove_drop_row(inst_src_row)?;
-            let slot = self.slots.get_mut_at(u32_to_usize(inst.slot())).ok_or(EcsError::DeadEntity(inst))?;
+            let slot = self.slots.get_mut(u32_to_usize(inst.slot())).ok_or(EcsError::DeadEntity(inst))?;
             slot.state = SlotState::Dead;
             self.free_slots.try_push(inst.slot()).map_err(|r| EcsError::Alloc(r.why))?;
             self.live_count -= 1;
@@ -2361,7 +2361,7 @@ impl<'a> World<'a> {
                     children.retain_mut(|child| !scheduled.0.contains(&*child));
                 }
                 if deleted || children.is_empty() {
-                    replace_linear(children, cap::Vec::new()).free();
+                    drop(replace_linear(children, cap::Vec::new()));
                     return false;
                 }
                 true
@@ -2373,7 +2373,7 @@ impl<'a> World<'a> {
         self.sparse_pairs.retain(|&(holder, rel), targets| {
             targets.retain_mut(|target| !scheduled.0.contains(&*target));
             if scheduled.0.contains(&holder) || scheduled.0.contains(&rel) || targets.is_empty() {
-                replace_linear(targets, cap::Vec::new()).free();
+                drop(replace_linear(targets, cap::Vec::new()));
                 return false;
             }
             true
@@ -2385,7 +2385,7 @@ impl<'a> World<'a> {
         self.with_rules.retain(|trigger, required| {
             required.retain_mut(|id| !references_dead(*id));
             if references_dead(*trigger) || required.is_empty() {
-                replace_linear(required, cap::Vec::new()).free();
+                drop(replace_linear(required, cap::Vec::new()));
                 return false;
             }
             true
@@ -2423,7 +2423,7 @@ impl<'a> World<'a> {
             if let Some((_, old_bind)) =
                 flatmap_remove_entry(&mut self.active_template_bindings, &dead)
             {
-                old_bind.free();
+                drop(old_bind);
             }
 
             if let Some((_, old_tag_set)) = flatmap_remove_entry(&mut self.sparse_tags, &dead) {
@@ -2439,12 +2439,12 @@ impl<'a> World<'a> {
             }
 
             let slot_idx = dead.slot();
-            let slot = self.slots.get_mut_at(u32_to_usize(slot_idx)).ok_or(EcsError::DeadEntity(dead))?;
+            let slot = self.slots.get_mut(u32_to_usize(slot_idx)).ok_or(EcsError::DeadEntity(dead))?;
             if let Some(name) = take_option(&mut slot.name) {
                 if let Some((old_key, _)) = flatmap_remove_entry(&mut self.names, name.as_str()) {
-                    old_key.free();
+                    drop(old_key);
                 }
-                name.free();
+                drop(name);
             }
             slot.state = SlotState::Dead;
             slot.table_id = TableId(0);
@@ -2480,7 +2480,7 @@ impl<'a> World<'a> {
         if self.plant_skip_swap_row_update {
             return;
         }
-        if let Some(slot) = self.slots.get_mut_at(u32_to_usize(moved_entity.slot())) {
+        if let Some(slot) = self.slots.get_mut(u32_to_usize(moved_entity.slot())) {
             slot.row = new_row;
         }
     }
@@ -2771,7 +2771,7 @@ impl<'a> World<'a> {
             let table = self.table_mut(tid)?;
             let col_idx = table.column_index(cid).ok_or(EcsError::MissingComponent(cid))?;
             let entry =
-                table.columns.get_mut_at(col_idx).ok_or(EcsError::MissingComponent(cid))?;
+                table.columns.get_mut(col_idx).ok_or(EcsError::MissingComponent(cid))?;
             entry.col.set_row_enabled(tid, row, cid, enabled)?;
         }
         self.evaluate_monitors_for(entity, alloc)?;
@@ -2940,7 +2940,7 @@ impl<'a> World<'a> {
         let ent = self.spawn(alloc)?;
         self.add_tag_immediate(ent, self.builtins.dont_fragment, alloc)?;
         let _ = self.pair_rel_by_comp.try_insert(cid, ent).map_err(|r| EcsError::Alloc(r.why))?;
-        let slot = self.slots.get_mut_at(u32_to_usize(ent.slot())).ok_or(EcsError::DeadEntity(ent))?;
+        let slot = self.slots.get_mut(u32_to_usize(ent.slot())).ok_or(EcsError::DeadEntity(ent))?;
         slot.state = SlotState::Pair { component: cid, has_sparse_pairs: slot.state.has_sparse_pairs() };
         Ok(ent)
     }
@@ -3567,7 +3567,7 @@ impl<'a> World<'a> {
             list.try_push(target).map_err(|r| EcsError::Alloc(r.why))?;
             return Ok(true);
         }
-        let slot = self.slots.get_mut_at(u32_to_usize(rel.slot())).ok_or(EcsError::DeadEntity(rel))?;
+        let slot = self.slots.get_mut(u32_to_usize(rel.slot())).ok_or(EcsError::DeadEntity(rel))?;
         let sparse = match &mut slot.state {
             SlotState::Dead => return Err(EcsError::DeadEntity(rel)),
             SlotState::Live { has_sparse_pairs } | SlotState::Pair { has_sparse_pairs, .. } => {
@@ -3582,7 +3582,7 @@ impl<'a> World<'a> {
     fn remove_sparse_pair(&mut self, entity: Entity, rel: Entity, target: Entity) -> bool {
         if let Some(list) = flatmap_get_mut(&mut self.sparse_pairs, &(entity, rel)) {
             if let Some(pos) = list.as_slice().iter().position(|&t| t == target) {
-                let _: Entity = list.remove_swap(pos);
+                let _: Entity = list.swap_remove(pos);
                 return true;
             }
         }
@@ -4739,7 +4739,7 @@ impl<'a> World<'a> {
 
     #[inline]
     pub fn clear_observer_events(&mut self, id: ObserverId) {
-        if let Some(obs) = self.observers.get_mut_at(u32_to_usize(id.0)) {
+        if let Some(obs) = self.observers.get_mut(u32_to_usize(id.0)) {
             obs.records.clear();
             obs.dropped_events = 0;
         }
@@ -4801,7 +4801,7 @@ impl<'a> World<'a> {
 
     #[inline]
     pub fn clear_monitor_events(&mut self, id: MonitorId) {
-        if let Some(m) = self.monitors.get_mut_at(u32_to_usize(id.0)) {
+        if let Some(m) = self.monitors.get_mut(u32_to_usize(id.0)) {
             m.records.clear();
             m.dropped_events = 0;
         }
@@ -4836,7 +4836,7 @@ impl<'a> World<'a> {
         for i in 0..limit {
             let mon = self.monitors.get(i).ok_or(EcsError::TraversalBoundExceeded { limit })?;
             let matches = self.entity_matches_terms(entity, mon.terms.as_slice(), mon.include_prefabs);
-            self.monitors.get_mut_at(i).ok_or(EcsError::TraversalBoundExceeded { limit })?
+            self.monitors.get_mut(i).ok_or(EcsError::TraversalBoundExceeded { limit })?
                 .record_transition(entity, matches, alloc)?;
         }
         Ok(())
@@ -4872,7 +4872,7 @@ impl<'a> World<'a> {
                     let _ = ids.next();
                 }
             }
-            let obs = self.observers.get_mut_at(u32_to_usize(next.0))
+            let obs = self.observers.get_mut(u32_to_usize(next.0))
                 .ok_or(EcsError::EntityCapacityExceeded)?;
             obs.dispatch(event, wildcard, any)?;
         }
@@ -4911,13 +4911,13 @@ impl<'a> World<'a> {
         if rel == self.builtins.child_of {
             if let Some(list) = flatmap_get_mut(&mut self.children_index, &target) {
                 if let Some(pos) = list.as_slice().iter().position(|&e| e == entity) {
-                    let _: Entity = list.remove_shift(pos);
+                    let _: Entity = list.remove(pos);
                 }
             }
         } else if rel == self.builtins.is_a {
             if let Some(list) = flatmap_get_mut(&mut self.isa_dependents, &target) {
                 if let Some(pos) = list.as_slice().iter().position(|&e| e == entity) {
-                    let _: Entity = list.remove_swap(pos);
+                    let _: Entity = list.swap_remove(pos);
                 }
             }
         }
@@ -5043,7 +5043,7 @@ impl<'a> World<'a> {
         dst_row: usize,
         moved_in_src: Option<Entity>,
     ) {
-        if let Some(slot) = self.slots.get_mut_at(u32_to_usize(entity.slot())) {
+        if let Some(slot) = self.slots.get_mut(u32_to_usize(entity.slot())) {
             slot.table_id = dst_tid;
             slot.row = dst_row;
         }
@@ -5223,7 +5223,7 @@ impl<'a> World<'a> {
                 let dst = self.table_mut(dst_tid)?;
                 let row = dst.entities.len();
                 let idx = dst.column_index(cid).ok_or(EcsError::MissingComponent(cid))?;
-                let entry = dst.columns.get_mut_at(idx).ok_or(EcsError::MissingComponent(cid))?;
+                let entry = dst.columns.get_mut(idx).ok_or(EcsError::MissingComponent(cid))?;
                 entry.col.swap_remove_drop(dst_tid, row)?;
                 Err(err)
             }
@@ -5250,7 +5250,7 @@ impl<'a> World<'a> {
             let table = self.table_mut(dst_tid)?;
             let col_idx = table.column_index(cid).ok_or(EcsError::MissingComponent(cid))?;
             let entry =
-                table.columns.get_mut_at(col_idx).ok_or(EcsError::MissingComponent(cid))?;
+                table.columns.get_mut(col_idx).ok_or(EcsError::MissingComponent(cid))?;
             entry.col.push_decoded_row(cid, payload, tick, enabled, alloc)?
         };
         if !decoded {

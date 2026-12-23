@@ -97,7 +97,7 @@ pub(crate) fn encode_export_trie<'n>(
                 let leaf = node_count(nodes.len())?;
                 nodes.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
                 nodes.push(Node { terminal, edges: Vec::new() });
-                let parent = nodes.get_mut_at(node)
+                let parent = nodes.get_mut(node)
                     .ok_or(TrieError::Shape { what: "export trie parent missing", at })?;
                 parent.edges.try_push(Edge { label: rest, child: leaf })
                     .map_err(|failure| TrieError::Alloc(failure.why))?;
@@ -114,7 +114,7 @@ pub(crate) fn encode_export_trie<'n>(
                 let mut edges = <Vec::<Edge<'n>> as blaze_own::cap::TryAlloc>::try_reserved(2).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
                 edges.push(Edge { label: tail, child: edge.child });
                 nodes.push(Node { terminal: None, edges });
-                let branch = nodes.get_mut_at(node)
+                let branch = nodes.get_mut(node)
                     .and_then(|n| n.edges.as_mut_slice().last_mut())
                     .ok_or(TrieError::Shape { what: "export trie edge index out of bounds", at })?;
                 *branch = Edge { label: head, child: mid };
@@ -125,7 +125,7 @@ pub(crate) fn encode_export_trie<'n>(
             rest = rest.get(common..).ok_or(TrieError::Shape { what: "export trie prefix exceeds name", at })?;
             node = node_index(next_child, "export trie node index")?;
             if rest.is_empty() {
-                let cur = nodes.get_mut_at(node)
+                let cur = nodes.get_mut(node)
                     .ok_or(TrieError::Shape { what: "export trie node missing", at })?;
                 if cur.terminal.is_some() {
                     return Err(TrieError::Shape { what: "one export name twice", at });

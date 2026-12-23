@@ -576,26 +576,26 @@ struct DirectColumns<'a> {
 impl Drop for DirectColumns<'_> {
     fn drop(&mut self) {
         { 
-            self.data_relro_off.clear_and_free();
-            self.trap_kinds.clear_and_free();
-            self.vals.clear_and_free();
-            self.call_ret_vregs.clear_and_free();
-            self.block_mblocks.clear_and_free();
-            self.block_kinds.clear_and_free();
-            self.block_param_ranges.clear_and_free();
-            self.param_vregs.clear_and_free();
-            self.entry_reg_copies.clear_and_free();
-            self.entry_post_narrow.clear_and_free();
-            self.entry_stack_loads.clear_and_free();
-            self.incoming_stack_params.clear_and_free();
-            self.slot_rel_offs.clear_and_free();
-            self.slot_recs.clear_and_free();
-            self.block_first_param.clear_and_free();
-            self.slot_never_kill.clear_and_free();
-            self.slot_mem_fixups.clear_and_free();
-            self.deferred_defs.clear_and_free();
-            self.deferred_splits.clear_and_free();
-            self.deferred_split_pairs.clear_and_free();
+            self.data_relro_off.clear(); self.data_relro_off.shrink_to_fit();
+            self.trap_kinds.clear(); self.trap_kinds.shrink_to_fit();
+            self.vals.clear(); self.vals.shrink_to_fit();
+            self.call_ret_vregs.clear(); self.call_ret_vregs.shrink_to_fit();
+            self.block_mblocks.clear(); self.block_mblocks.shrink_to_fit();
+            self.block_kinds.clear(); self.block_kinds.shrink_to_fit();
+            self.block_param_ranges.clear(); self.block_param_ranges.shrink_to_fit();
+            self.param_vregs.clear(); self.param_vregs.shrink_to_fit();
+            self.entry_reg_copies.clear(); self.entry_reg_copies.shrink_to_fit();
+            self.entry_post_narrow.clear(); self.entry_post_narrow.shrink_to_fit();
+            self.entry_stack_loads.clear(); self.entry_stack_loads.shrink_to_fit();
+            self.incoming_stack_params.clear(); self.incoming_stack_params.shrink_to_fit();
+            self.slot_rel_offs.clear(); self.slot_rel_offs.shrink_to_fit();
+            self.slot_recs.clear(); self.slot_recs.shrink_to_fit();
+            self.block_first_param.clear(); self.block_first_param.shrink_to_fit();
+            self.slot_never_kill.clear(); self.slot_never_kill.shrink_to_fit();
+            self.slot_mem_fixups.clear(); self.slot_mem_fixups.shrink_to_fit();
+            self.deferred_defs.clear(); self.deferred_defs.shrink_to_fit();
+            self.deferred_splits.clear(); self.deferred_splits.shrink_to_fit();
+            self.deferred_split_pairs.clear(); self.deferred_split_pairs.shrink_to_fit();
         }
     }
 }

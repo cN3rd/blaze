@@ -232,7 +232,7 @@ impl<'a> EdgeRun<'a> {
 
     fn push(&mut self, edge: CompactEdge) -> Result<(), ReaderIndexOverflow> {
         let cap = self.alloc.local();
-        if let Some(page) = self.pages.get_mut_at(self.len / EDGE_PAGE) {
+        if let Some(page) = self.pages.get_mut(self.len / EDGE_PAGE) {
             ({  page.try_push(edge) }).map_err(|r| r.why)?;
         } else {
             let capacity = self.limit.saturating_sub(self.len).min(EDGE_PAGE);
@@ -258,7 +258,7 @@ impl<'a> EdgeRun<'a> {
                     index += 1;
                     Some(edge)
                 } else {
-                    {  page.clear_and_free() };
+                    {  page.clear(); page.shrink_to_fit() };
                     None
                 }
             })
@@ -306,7 +306,7 @@ impl<'a> EdgeRun<'a> {
             page.drop_with(self.alloc.local());
         }
         if let Some(end) = len.checked_sub(1) {
-            if let Some(last) = self.pages.get_mut_at(end / EDGE_PAGE) {
+            if let Some(last) = self.pages.get_mut(end / EDGE_PAGE) {
                 last.truncate(end % EDGE_PAGE + 1);
             }
         }
@@ -460,7 +460,7 @@ struct FlatEdits<'a> {
 
 impl Drop for FlatEdits<'_> {
     fn drop(&mut self) {
-        {  self.values.clear_and_free() };
+        {  self.values.clear(); self.values.shrink_to_fit() };
     }
 }
 
@@ -621,7 +621,7 @@ impl<'a> ReaderEdits<'a> {
                     match &mut self.edits.repr {
                         EditsRepr::Compact(CompactParts { edges, .. }) => {
                             let edge = edges.get(self.read).copied();
-                            let slot = edges.pages.get_mut_at(self.kept / EDGE_PAGE)
+                            let slot = edges.pages.get_mut(self.kept / EDGE_PAGE)
                                 .and_then(|page| page.get_mut(self.kept % EDGE_PAGE));
                             if let (Some(edge), Some(slot)) = (edge, slot) {
                                 *slot = edge;
@@ -735,8 +735,8 @@ struct CompactParts<'a> {
 impl Drop for CompactParts<'_> {
     fn drop(&mut self) {
         { 
-            self.cells.clear_and_free();
-            self.names.clear_and_free();
+            self.cells.clear(); self.cells.shrink_to_fit();
+            self.names.clear(); self.names.shrink_to_fit();
         }
     }
 }
@@ -852,8 +852,8 @@ fn merge_compact_edits<'a>(
         }
         j += 1;
     }
-    {  left.names.clear_and_free() };
-    {  right.names.clear_and_free() };
+    {  left.names.clear(); left.names.shrink_to_fit() };
+    {  right.names.clear(); right.names.shrink_to_fit() };
 
     let cells_len = count_merged_cells(c1, c2, &n1_map, &n2_map)?;
     cell_index(cells_len.saturating_sub(1))?;
@@ -911,8 +911,8 @@ fn merge_compact_edits<'a>(
         }
         j += 1;
     }
-    {  left.cells.clear_and_free() };
-    {  right.cells.clear_and_free() };
+    {  left.cells.clear(); left.cells.shrink_to_fit() };
+    {  right.cells.clear(); right.cells.shrink_to_fit() };
 
     let remap = |edge: CompactEdge, cm: &[u32], nm: &[u32]| -> Result<CompactEdge, ReaderIndexOverflow> {
         let c = rank_of(cm, edge_cell(edge))?;
@@ -1141,11 +1141,11 @@ pub struct Paired<'a> {
 impl Drop for Paired<'_> {
     fn drop(&mut self) {
         { 
-            self.scratch.clear_and_free();
-            self.tail.clear_and_free();
-            self.runs.clear_and_free();
-            self.cells.clear_and_free();
-            self.names.clear_and_free();
+            self.scratch.clear(); self.scratch.shrink_to_fit();
+            self.tail.clear(); self.tail.shrink_to_fit();
+            self.runs.clear(); self.runs.shrink_to_fit();
+            self.cells.clear(); self.cells.shrink_to_fit();
+            self.names.clear(); self.names.shrink_to_fit();
         }
     }
 }
@@ -1378,7 +1378,7 @@ impl<'a> Paired<'a> {
             }
             run.validate_pages()?;
             for start in (0..run.len()).step_by(EDGE_PAGE) {
-                let page = run.pages.get_mut_at(start / EDGE_PAGE)
+                let page = run.pages.get_mut(start / EDGE_PAGE)
                     .ok_or(ReaderIndexOverflow::InvalidEdge(start))?;
                 for edge in page.iter_mut() {
                     let cr = rank_of(&cell_rank, edge_cell(*edge))?;
@@ -1559,7 +1559,7 @@ impl<'a> ReaderIndex<'a> for Paired<'a> {
         };
         self.seal()?;
         if self.tail.capacity().saturating_mul(size_of::<TailEdge>()) > TAIL_RETAIN_BYTES {
-            {  self.tail.clear_and_free() };
+            {  self.tail.clear(); self.tail.shrink_to_fit() };
         }
         let cap = self.alloc.local();
         let Paired { names, runs, scratch, allocations, plant, .. } = self;
@@ -1587,7 +1587,7 @@ impl<'a> ReaderIndex<'a> for Paired<'a> {
         if *plant == Plant::LastReaderDropped {
             if let Some(at) = out.iter().rposition(|(_, reads)| *reads) {
                 // The planted bug: the cell's last reader is lost.
-                let _lost = out.remove_shift(at);
+                let _lost = out.remove(at);
             }
         }
         Ok(())

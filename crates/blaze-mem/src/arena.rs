@@ -58,7 +58,7 @@ pub(crate) fn collect_in<'a, T>(
         // Returning the top block rewinds the frame even when iteration unwinds.
         // DropWith<Arena> only drops elements and would retain every temporary buffer.
         let mut out = LinearGuard::new(values, move |values| values.drop_with(arena.alloc()));
-        out.extend_from_iter(items);
+        out.extend(items);
         out
     }
 }

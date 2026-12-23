@@ -5209,7 +5209,7 @@ fn note(v: &mut CapVec<(ItemKey, u32)>, k: ItemKey, n: u32) -> bool {
     match v.binary_search_by(|e| e.0.cmp(&k)) {
         Ok(i) => v.get(i).map_or(true, |entry| entry.1 != n),
         Err(i) => {
-            v.insert_shift(i, (k, n));
+            v.insert(i, (k, n));
             false
         }
     }
@@ -5219,7 +5219,7 @@ fn note_alias(v: &mut CapVec<(ItemKey, Name, u32)>, trait_: ItemKey, name: Name,
     match v.binary_search_by(|e| (e.0, e.1).cmp(&(trait_, name))) {
         Ok(i) => v.get(i).map_or(true, |entry| entry.2 != n),
         Err(i) => {
-            v.insert_shift(i, (trait_, name, n));
+            v.insert(i, (trait_, name, n));
             false
         }
     }

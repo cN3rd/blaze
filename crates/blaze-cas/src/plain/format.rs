@@ -928,8 +928,7 @@ pub(crate) fn seal_entries_par<'p, P: Par, A: core::alloc::Allocator + Copy>(
 /// Its working lists (the order and entries) are in `out`'s allocator.
 pub fn seal_segment<A: core::alloc::Allocator + Clone>(namespace: Namespace, records: &[(RecordRef, &[u8])], out: &mut Vec<u8, A>) -> Result<Described, StoreError> {
     {
-        let mut order = CapVec::with_capacity(records.len());
-        order.extend_from_iter(records.iter());
+        let mut order: CapVec<_> = records.iter().collect();
         // Stable: of two records of one key the first given stays first, and is the one kept.
         order.sort_by_key(|row| row.0.key);
         let mut previous = None;
@@ -2024,7 +2023,7 @@ impl<K: Eq> Edits<K> {
         { 
             let mut order = CapVec::new();
             if !new.is_empty() {
-                order.extend_from_iter(old.iter().enumerate().map(|(i, it)| (key(it), i)));
+                order.extend(old.iter().enumerate().map(|(i, it)| (key(it), i)));
                 order.sort_unstable();
             }
             let mut cursor = 0;
@@ -2070,7 +2069,7 @@ impl<K: Eq> Edits<K> {
         }
         { 
             let mut keys = CapVec::with_capacity(added.len());
-            keys.extend_from_iter(added.iter().map(&key));
+            keys.extend(added.iter().map(&key));
             keys.sort_unstable();
             keys.windows(2).all(|pair| matches!(pair, [a, b] if a != b))
                 && base.iter().enumerate().all(|(i, old)| {
@@ -2336,8 +2335,8 @@ impl Manifest {
         { 
             let mut local = CapVec::new();
             let mut retiring = CapVec::new();
-            local.extend_from_iter(delta.added.segments.iter().filter(|s| s.local).map(|s| s.id));
-            retiring.extend_from_iter(delta.added.retired.iter().filter(|r| !r.log).map(|r| r.id));
+            local.extend(delta.added.segments.iter().filter(|s| s.local).map(|s| s.id));
+            retiring.extend(delta.added.retired.iter().filter(|r| !r.log).map(|r| r.id));
             local.sort_unstable();
             retiring.sort_unstable();
             (local.is_empty() || self.retired.iter().enumerate().all(|(i, r)| {
@@ -2522,7 +2521,7 @@ pub fn find_many<'a, A: core::alloc::Allocator + Clone>(n: usize, keys: &[Conten
     found.resize(keys.len(), None);
     { 
         let mut order = CapVec::with_capacity(keys.len());
-        order.extend_from_iter(keys.iter().zip(found.iter_mut()));
+        order.extend(keys.iter().zip(found.iter_mut()));
         order.sort_unstable_by(|a, b| a.0.cmp(b.0));
         // Each key sought from where the one before it ended: every entry before has a key below.
         let mut seeker = rows::Seeker::new();
@@ -2633,7 +2632,7 @@ use super::{
             let mut payload = CapVec::with_capacity(1 << 20);
             payload.resize(1 << 20, 0u8);
             let mut records = CapVec::with_capacity(4096);
-            records.extend_from_iter((0u32..4096).map(|i| {
+            records.extend((0u32..4096).map(|i| {
                 // Distinct keys survive deduplication while sharing one payload.
                 let mut key = [0; 32];
                 key[..4].copy_from_slice(&i.to_le_bytes());

@@ -404,7 +404,7 @@ impl<A: Allocator> Value<A> {
                 loop {
                     value = match open.pop() {
                         None => {
-                            open.free();
+                            drop(open);
                             return value;
                         }
                         Some(CopyFrame::List(rest, mut list)) => {

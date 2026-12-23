@@ -1660,11 +1660,11 @@ impl<'c, 'id> CompactCfg<'c, 'id> {
 
         let mut in_start = LinearGuard::new(
             {  Vec::from_iter(core::iter::repeat_n(0u32, blocks + 1)) },
-            move |v: Vec<_>| {  v.free() },
+            move |v: Vec<_>| {  drop(v) },
         );
         let mut targets_only = LinearGuard::new(
             {  Vec::from_iter(core::iter::repeat_n(true, blocks)) },
-            move |v: Vec<_>| {  v.free() },
+            move |v: Vec<_>| {  drop(v) },
         );
         set_at(targets_only.as_mut_slice(), 0, false);
         for b in 0..blocks {
@@ -1682,7 +1682,7 @@ impl<'c, 'id> CompactCfg<'c, 'id> {
         let dummy = InEdge { pred: 0, ordinal: NONE, args_start: 0 };
         let mut in_edges = LinearGuard::new(
             Vec::new(),
-            move |v: Vec<InEdge>| {  v.free() },
+            move |v: Vec<InEdge>| {  drop(v) },
         );
         build_csr::<InEdge, _>(
             in_start.as_mut_slice(),
@@ -1715,7 +1715,7 @@ impl<'c, 'id> CompactCfg<'c, 'id> {
             } else {
                 Vec::new()
             },
-            move |v: Vec<_>| {  v.free() },
+            move |v: Vec<_>| {  drop(v) },
         );
         if inner.dom_settled && blocks > 0 {
             for &b in inner.rpo.iter() {
@@ -1742,10 +1742,10 @@ impl<'c, 'id> CompactCfg<'c, 'id> {
     #[blaze::consumes]
     fn free(self) {
         let Self { dom_preorder, in_start, in_edges, targets_only, .. } = self;
-        let _targets = LinearGuard::new(targets_only, move |v: Vec<_>| {  v.free() });
-        let _edges = LinearGuard::new(in_edges, move |v: Vec<_>| {  v.free() });
-        let _start = LinearGuard::new(in_start, move |v: Vec<_>| {  v.free() });
-        {  dom_preorder.free(); }
+        let _targets = LinearGuard::new(targets_only, move |v: Vec<_>| {  drop(v) });
+        let _edges = LinearGuard::new(in_edges, move |v: Vec<_>| {  drop(v) });
+        let _start = LinearGuard::new(in_start, move |v: Vec<_>| {  drop(v) });
+        {  drop(dom_preorder); }
     }
 
     #[inline]
@@ -2373,8 +2373,8 @@ impl<'v, 'a, 'c, 'id> Analyzer<'v, 'a, 'c, 'id> {
     #[blaze::consumes]
     fn into_insts<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) -> InstExprSoa<'id> {
         let Self { insts, inst_state, block_state, cur_entries, next_entries, .. } = self;
-        let _next = LinearGuard::new(next_entries, move |v: Vec<_>| {  v.free() });
-        let _cur = LinearGuard::new(cur_entries, move |v: Vec<_>| {  v.free() });
+        let _next = LinearGuard::new(next_entries, move |v: Vec<_>| {  drop(v) });
+        let _cur = LinearGuard::new(cur_entries, move |v: Vec<_>| {  drop(v) });
         let _block = LinearGuard::new(block_state, move |v| v.free(alloc));
         inst_state.free(alloc);
         insts
@@ -3215,16 +3215,16 @@ impl<'v, 'a, 'c, 'id> Analyzer<'v, 'a, 'c, 'id> {
         }
         let mut assumptions = LinearGuard::new(
             Vec::new(),
-            move |v: Vec<RefEntry>| {  v.free() },
+            move |v: Vec<RefEntry>| {  drop(v) },
         );
         let mut param_acc = LinearGuard::new(
             Vec::new(),
-            move |v: Vec<(ValFact, bool)>| {  v.free() },
+            move |v: Vec<(ValFact, bool)>| {  drop(v) },
         );
         // Reusable per-block buffer holding edge refinements computed ONCE per incoming edge.
         let mut edge_refs_buf = LinearGuard::new(
             Vec::new(),
-            move |v: Vec<EdgeRefinements>| {  v.free() },
+            move |v: Vec<EdgeRefinements>| {  drop(v) },
         );
 
         for &b in self.cfg.rpo.iter() {
@@ -3810,7 +3810,7 @@ impl<'id> ValueInfo<'id> {
             } else {
                 {  Vec::from_iter(core::iter::repeat_n(0u64, crate::arith::ceil_div_usize(len, 64))) }
             },
-            move |v: Vec<_>| {  v.free() },
+            move |v: Vec<_>| {  drop(v) },
         );
         let mut val_ref_off = LinearGuard::new(
             if analyzer.cur_entries.is_empty() {
@@ -3818,9 +3818,9 @@ impl<'id> ValueInfo<'id> {
             } else {
                 {  Vec::from_iter(core::iter::repeat_n(0u32, len + 1)) }
             },
-            move |v: Vec<_>| {  v.free() },
+            move |v: Vec<_>| {  drop(v) },
         );
-        let mut val_ref_entries = LinearGuard::new(Vec::new(), move |v: Vec<_>| {  v.free() });
+        let mut val_ref_entries = LinearGuard::new(Vec::new(), move |v: Vec<_>| {  drop(v) });
         if !analyzer.cur_entries.is_empty() {
             let cur_spans = analyzer.block_state.cur_spans();
             for &b in cfg.dom_preorder.iter() {
@@ -3954,9 +3954,9 @@ impl<'id> ValueInfo<'id> {
     #[blaze::consumes]
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let Self { insts, block_dom, has_ref, val_ref_off, val_ref_entries, .. } = self;
-        let _entries = LinearGuard::new(val_ref_entries, move |v: Vec<_>| {  v.free() });
-        let _off = LinearGuard::new(val_ref_off, move |v: Vec<_>| {  v.free() });
-        let _has_ref = LinearGuard::new(has_ref, move |v: Vec<_>| {  v.free() });
+        let _entries = LinearGuard::new(val_ref_entries, move |v: Vec<_>| {  drop(v) });
+        let _off = LinearGuard::new(val_ref_off, move |v: Vec<_>| {  drop(v) });
+        let _has_ref = LinearGuard::new(has_ref, move |v: Vec<_>| {  drop(v) });
         let _block_dom = LinearGuard::new(block_dom, move |v| v.free(alloc));
         insts.free(alloc);
     }

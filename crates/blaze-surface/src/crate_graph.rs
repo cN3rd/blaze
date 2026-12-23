@@ -358,7 +358,7 @@ fn build_graph<'a>(crates: &[CrateInput<'_>], alloc: Alloc<'a>) -> Result<Record
     }
     // The crates by key: input places sorted by key, which sorts them by prefix as well.
     let mut by_key: ScratchVec<'a, u32> = ScratchVec::with_capacity_in(n, alloc);
-    by_key.extend_from_iter(0..n.truncate_to::<u32>());
+    by_key.extend(0..n.truncate_to::<u32>());
     by_key.sort_unstable_by_key(|&p| crates[wide(p)].key);
     for &p in by_key.iter() {
         let krate = crates[wide(p)].key;
@@ -518,7 +518,7 @@ fn build_graph<'a>(crates: &[CrateInput<'_>], alloc: Alloc<'a>) -> Result<Record
     for &p in order.iter() {
         let krate = &crates[wide(p)];
         slots.clear();
-        slots.extend_from_iter(0..krate.deps.len());
+        slots.extend(0..krate.deps.len());
         let target_index = |slot: usize| index[wide(targets[starts[wide(p)] + slot])];
         slots.sort_unstable_by(|&a, &b| {
             (krate.deps[a].name.as_bytes(), target_index(a))
@@ -567,7 +567,7 @@ fn build_graph<'a>(crates: &[CrateInput<'_>], alloc: Alloc<'a>) -> Result<Record
         }
     }
     let mut prefix_rows: ScratchVec<'a, PrefixRow> = ScratchVec::with_capacity_in(n, alloc);
-    prefix_rows.extend_from_iter(by_key.iter().map(|&p| PrefixRow {
+    prefix_rows.extend(by_key.iter().map(|&p| PrefixRow {
         prefix: crates[wide(p)].key.prefix(),
         index: index[wide(p)],
     }));

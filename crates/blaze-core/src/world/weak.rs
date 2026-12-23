@@ -108,7 +108,7 @@ impl View {
 
 impl Drop for View {
     fn drop(&mut self) {
-        {  self.entries.clear_and_free() }
+        {  self.entries.clear(); self.entries.shrink_to_fit() }
     }
 }
 
@@ -220,7 +220,7 @@ pub fn unglued(msgs: &[Msg], place: usize) -> usize {
 /// `msgs` with `m` put at place `n` (at the end where `n` is past it). Answers where it went.
 fn insert_at(msgs: &mut Vec<Msg>, n: usize, m: Msg) -> usize {
     let at = n.min(msgs.len());
-    {  msgs.insert_shift(at, m) };
+    {  msgs.insert(at, m) };
     at
 }
 
@@ -277,11 +277,11 @@ impl Drop for World {
         // each message and each thread entry drop its own view.
         replace_linear(&mut self.cells, Vec::new()).drop_with_alloc_elems(WORLD_ALLOC.handle());
         { 
-            self.views.clear_and_free();
-            self.loaded.clear_and_free();
-            self.asleep.clear_and_free();
-            self.woken.clear_and_free();
-            self.readings.clear_and_free();
+            self.views.clear(); self.views.shrink_to_fit();
+            self.loaded.clear(); self.loaded.shrink_to_fit();
+            self.asleep.clear(); self.asleep.shrink_to_fit();
+            self.woken.clear(); self.woken.shrink_to_fit();
+            self.readings.clear(); self.readings.shrink_to_fit();
         }
     }
 }
@@ -352,7 +352,7 @@ impl World {
         }
         put_at(&mut self.views, who, view);
         if !acquires(order) && who != 0 && !self.loaded.contains(&(who, cell)) {
-            {  self.loaded.insert_shift(0, (who, cell)) };
+            {  self.loaded.insert(0, (who, cell)) };
         }
         Ok(())
     }
@@ -371,7 +371,7 @@ impl World {
         let id = self.next;
         let mut view = View::from_entries(self.view_of(who));
         view.put(cell, id);
-        let Some(msgs) = self.cells.get_mut_at(cell) else {
+        let Some(msgs) = self.cells.get_mut(cell) else {
             return Err(Refusal::NotACell);
         };
         let place = insert_at(msgs, at, Msg { id, value, view: View::from_entries(&[]), glued: false });
@@ -381,10 +381,10 @@ impl World {
             View::from_entries(&[(cell, id)])
         };
         join_view(&self.cells, &mut published, extra);
-        let Some(msgs) = self.cells.get_mut_at(cell) else {
+        let Some(msgs) = self.cells.get_mut(cell) else {
             return Err(Refusal::NoMessage);
         };
-        let Some(m) = msgs.get_mut_at(place) else {
+        let Some(m) = msgs.get_mut(place) else {
             return Err(Refusal::NoMessage);
         };
         m.view = published;
@@ -421,7 +421,7 @@ impl World {
         if let Some(&id) = get_at(&self.futex.entries, &cell) {
             join_view(&self.cells, &mut view, &[(cell, id)]);
         }
-        self.woken.remove_shift(at);
+        self.woken.remove(at);
         put_at(&mut self.views, who, view);
         Waited::Returned(Woke::Woken)
     }
@@ -520,10 +520,10 @@ impl World {
         }
         let (value, extra) = (m.value, View::from_entries(&m.view.entries));
         self.read_msg(who, cell, read, success)?;
-        let Some(msgs) = self.cells.get_mut_at(cell) else {
+        let Some(msgs) = self.cells.get_mut(cell) else {
             return Err(Refusal::NoMessage);
         };
-        let Some(m) = msgs.get_mut_at(read) else {
+        let Some(m) = msgs.get_mut(read) else {
             return Err(Refusal::NoMessage);
         };
         m.glued = true;
@@ -550,11 +550,11 @@ impl World {
         }
         if let Some(at) = self.asleep.iter().position(|it| *it == (who, cell)) {
             if pick == 1 {
-                self.asleep.remove_shift(at);
+                self.asleep.remove(at);
                 return Ok(Waited::Returned(Woke::Spurious));
             }
             if pick == 2 && timed {
-                self.asleep.remove_shift(at);
+                self.asleep.remove(at);
                 return Ok(Waited::Returned(Woke::TimedOut));
             }
             return Ok(Waited::Asleep);
@@ -563,7 +563,7 @@ impl World {
         if self.sees(who, cell, place)? != expected {
             return Ok(Waited::Returned(Woke::Changed));
         }
-        {  self.asleep.insert_shift(0, (who, cell)) };
+        {  self.asleep.insert(0, (who, cell)) };
         Ok(Waited::Asleep)
     }
 
@@ -585,15 +585,15 @@ impl World {
         if all {
             let before = self.woken.len();
             { 
-                self.woken.extend_from_iter(self.asleep.iter().copied().filter(|it| it.1 == cell));
+                self.woken.extend(self.asleep.iter().copied().filter(|it| it.1 == cell));
             }
             self.asleep.retain_mut(|it| it.1 != cell);
             let woke = self.woken.len() - before;
             self.woken.rotate_right(woke);
             return Ok(woke);
         }
-        let one = self.asleep.remove_shift(at);
-        {  self.woken.insert_shift(0, one) };
+        let one = self.asleep.remove(at);
+        {  self.woken.insert(0, one) };
         Ok(1)
     }
 
@@ -644,16 +644,16 @@ impl World {
         }
         if let Some(at) = self.asleep.iter().position(|it| *it == (who, cell)) {
             if passed(self.clock, deadline) {
-                self.asleep.remove_shift(at);
+                self.asleep.remove(at);
                 return Ok(Waited::Returned(Woke::TimedOut));
             }
             if pick == 1 {
-                self.asleep.remove_shift(at);
+                self.asleep.remove(at);
                 return Ok(Waited::Returned(Woke::Spurious));
             }
             if pick == 2 {
                 if let Some(deadline) = deadline {
-                    self.asleep.remove_shift(at);
+                    self.asleep.remove(at);
                     self.clock = deadline;
                     return Ok(Waited::Returned(Woke::TimedOut));
                 }
@@ -667,7 +667,7 @@ impl World {
         if passed(self.clock, deadline) {
             return Ok(Waited::Returned(Woke::TimedOut));
         }
-        {  self.asleep.insert_shift(0, (who, cell)) };
+        {  self.asleep.insert(0, (who, cell)) };
         Ok(Waited::Asleep)
     }
 

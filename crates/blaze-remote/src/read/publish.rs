@@ -161,7 +161,7 @@ pub fn publish_bound<'a>(
         let page_size = crate::index(page_entries);
         let chunks = index.chunks(page_size * REMOTE_ENTRY);
         let mut digests = LinearGuard::new({ <cap::Vec::<ContentId> as blaze_own::cap::TryAlloc>::try_reserved(chunks.len()).map_err(blaze_own::AllocFailure::from)? }, |v| v.drop_with(alloc));
-        digests.extend_from_iter(chunks.map(form::page_digest));
+        digests.extend(chunks.map(form::page_digest));
         let summary = form::encode_summary(described.digest, keys.as_slice(), page_entries, digests.as_slice(), alloc)
             .map_err(|error| match error {
                 form::EncodeError::Invalid(what) => PublishError::Entry { segment: described.digest, index: described.count, what },

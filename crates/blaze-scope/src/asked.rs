@@ -349,7 +349,7 @@ pub(crate) fn facts_digest(facts: CrateFacts<'_>, alloc: Alloc<'_>) -> ContentId
     } else {
         {
             let mut set = guard(Vec::with_capacity(reaches.len()), alloc);
-            set.0.extend_from_iter(reaches.iter());
+            set.0.extend(reaches.iter());
             set.0.sort_unstable();
             dedup_sorted(&mut set.0);
             feed(&mut h, Reaches::Keys(set.0.as_slice()));

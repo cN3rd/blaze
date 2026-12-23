@@ -69,7 +69,7 @@ fn asks_of(i: usize) -> [usize; 2] {
 fn holders(f: usize) -> Scratch<'static, usize> {
     { let alloc = Alloc::global();
         let mut out = Scratch::new(alloc);
-        out.extend_from_iter((0..TESTS).filter(|&i| asks_of(i).contains(&f)));
+        out.extend((0..TESTS).filter(|&i| asks_of(i).contains(&f)));
         out
     }
 }

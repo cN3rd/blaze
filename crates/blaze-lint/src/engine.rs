@@ -2171,8 +2171,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         if let Some(index) = mutations {
             index.free(alloc);
         }
-        pending_impls.free();
-        mut_borrows.active.free();
+        drop(pending_impls);
+        drop(mut_borrows.active);
         mut_borrows.names.free(alloc);
         handles.fields.free(alloc);
         handles.owners.free(alloc);
@@ -2180,7 +2180,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             uses.free(alloc);
         }
         handles.locals.free(alloc);
-        mut_borrows.pending.free();
+        drop(mut_borrows.pending);
         if walk_result.is_ok() && self.refused.is_none() {
             self.finish_io_refs(io_refs, alloc);
             self.finish_imports(imports, alloc);
@@ -2203,7 +2203,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             (rank, cand.range.start, cand.range.end, cand.template.id())
         });
         let append_result = self.cands.try_extend_from_slice(&deferred);
-        deferred.free();
+        drop(deferred);
         let capture_result = map_errors.finish(self.cands, alloc);
         store_bindings.free(alloc);
         let stream_result = module_stream.finish(self.cands, alloc);

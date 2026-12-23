@@ -1137,7 +1137,7 @@ fn lint_file_in(cx: &Cx, frame: &Frame, root: &Dir<ReadWrite>, job: &FileJob<'_>
     let erased = blaze_own::Erased::new(frame);
     let units = { let alloc = erased.handle();
         let mut units = crate::guarded::Scratch::new(alloc);
-        units.extend_from_iter(iter_units(job.parts, job.task.planned.name));
+        units.extend(iter_units(job.parts, job.task.planned.name));
         units
     };
     if let Some(in_hand) = job.in_hand {
@@ -1202,7 +1202,7 @@ fn lint_text_in(
     let alloc = erased.handle();
     let entries = {
         let mut entries = crate::guarded::Scratch::with_capacity(view.len(), alloc);
-        entries.extend_from_iter(view.items().map(|one| one.item));
+        entries.extend(view.items().map(|one| one.item));
         entries
     };
     // lint_units_sparse calls chain_of only with indices into these entries.
@@ -1235,7 +1235,7 @@ fn lint_text_in(
             }
         }
     } else {
-        asked.extend_from_iter(units.iter().map(|unit| (unit.name, unit.place)));
+        asked.extend(units.iter().map(|unit| (unit.name, unit.place)));
     }
     // 2. The asked units linted. The same marks the outline's parts were keyed with (work.rs
     // `outline_file`): the file stands as its own crate root, as there (OWED there: a module

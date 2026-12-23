@@ -384,7 +384,7 @@ pub struct Monomial<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for Monomial<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.powers, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.powers, cap::Vec::new()));
     }
 }
 
@@ -542,7 +542,7 @@ pub struct Poly<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for Poly<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.terms, cap::Vec::new()).drop_with_fn(drop);
+        drop(replace_linear(&mut self.terms, cap::Vec::new()));
     }
 }
 
@@ -658,7 +658,7 @@ impl<A: Allocator + Copy> Poly<A> {
             if *cur_m == mono {
                 let sum = cur_c.checked_add(coeff)?;
                 if sum.is_zero() {
-                    drop(self.terms.remove_shift(pos));
+                    drop(self.terms.remove(pos));
                 } else {
                     *cur_c = sum;
                 }
@@ -671,7 +671,7 @@ impl<A: Allocator + Copy> Poly<A> {
                 limit: MAX_POLY_TERMS,
             });
         }
-        {  self.terms.insert_shift(pos, (mono, coeff)); }
+        {  self.terms.insert(pos, (mono, coeff)); }
         Ok(())
     }
 
@@ -955,7 +955,7 @@ pub fn expr_to_poly<A: Allocator + Copy>(
     { 
         // Poly owns allocations. Preserve the cache's reverse teardown order.
         let mut cache = LinearGuard::new(cap::Vec::<Option<Option<Poly<A>>>>::new(), |v| {
-            v.drop_with_fn(drop);
+            drop(v);
         });
         let mut stack = cap::Vec::<(ExprId, bool)>::new();
         let Ok(()) = cache.try_reserve_exact(n.min(crate::INITIAL_CAPACITY)) else {

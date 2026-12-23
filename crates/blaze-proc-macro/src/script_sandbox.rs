@@ -1882,7 +1882,7 @@ impl<'s> GitView<'s> {
             let alloc = self.real_folders.1;
             {
                 let known = crate::guarded::guard(blaze_own::cap::String::from(folder), alloc);
-                self.real_folders.0.insert_shift(at, known);
+                self.real_folders.0.insert(at, known);
             }
         }
         Reach::At(root.join(rel))

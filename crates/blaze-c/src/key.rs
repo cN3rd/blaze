@@ -506,8 +506,8 @@ pub(crate) struct ReadsBuilder<'a> {
 
 impl Drop for ReadsBuilder<'_> {
     fn drop(&mut self) {
-        self.text.clear_and_free();
-        self.entries.clear_and_free();
+        self.text.clear(); self.text.shrink_to_fit();
+        self.entries.clear(); self.entries.shrink_to_fit();
     }
 }
 
@@ -570,8 +570,8 @@ pub struct ReadList<'a> {
 
 impl Drop for ReadList<'_> {
     fn drop(&mut self) {
-        self.text.clear_and_free();
-        self.entries.clear_and_free();
+        self.text.clear(); self.text.shrink_to_fit();
+        self.entries.clear(); self.entries.shrink_to_fit();
     }
 }
 

@@ -393,9 +393,9 @@ impl UtterancePlan {
     /// Releases all owned buffers back into `alloc`.
     #[blaze::consumes]
     pub fn free(self) {
-        self.normalized_text.free();
-        self.phonemes.free();
-        self.frames.free();
+        drop(self.normalized_text);
+        drop(self.phonemes);
+        drop(self.frames);
     }
 }
 

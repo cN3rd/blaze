@@ -772,7 +772,7 @@ fn planned_segment_mut(
     segments: &mut CapVec<PlannedSegment>,
     index: usize,
 ) -> Result<&mut PlannedSegment, PackFetchError> {
-    segments.get_mut_at(index).ok_or(PackFetchError::Misuse { what: "missing planned segment" })
+    segments.get_mut(index).ok_or(PackFetchError::Misuse { what: "missing planned segment" })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -839,8 +839,7 @@ pub struct PackFetchStats {
 impl Drop for PackFetchMachine<'_> {
     fn drop(&mut self) {
         let alloc = self.alloc;
-        replace_linear(&mut self.segments, CapVec::new())
-            .drop_with_fn(|seg| seg.records.drop_with(alloc));
+        replace_linear(&mut self.segments, CapVec::new()).into_iter().rev().for_each(|seg| seg.records.drop_with(alloc));
         replace_linear(&mut self.range_records, CapVec::new()).drop_with(alloc);
         replace_linear(&mut self.ranges, CapVec::new()).drop_with(alloc);
         replace_linear(&mut self.probe_digests, CapVec::new()).drop_with(alloc);
@@ -993,7 +992,7 @@ impl<'a> PackFetchMachine<'a> {
             // order, then release only the segment tables created for this pack.
             for (_, row) in additions.iter().rev() {
                 if let Some((slot, at)) = self.record_slots.remove(&row.key) {
-                    let seg = self.segments.get_mut_at(slot)
+                    let seg = self.segments.get_mut(slot)
                         .ok_or(PackFetchError::Misuse { what: "missing segment during pack rollback" })?;
                     seg.records.truncate(at);
                 }
@@ -1190,7 +1189,7 @@ impl<'a> PackFetchMachine<'a> {
         // planning step, since add_pack can still run after a refused plan.
         self.record_slots.clear();
         let mut idx = 0;
-        while let Some(seg) = self.segments.get_mut_at(idx) {
+        while let Some(seg) = self.segments.get_mut(idx) {
             if seg.strategy == SegmentStrategy::WireWhole {
                 seg.records.sort_unstable_by_key(|row| row.key);
             }
@@ -1303,7 +1302,7 @@ impl<'a> PackFetchMachine<'a> {
                 self.probe_seg_indices.try_reserve(slots).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
             }
             let mut idx = self.next_wire;
-            while let Some(seg) = self.segments.get_mut_at(idx) {
+            while let Some(seg) = self.segments.get_mut(idx) {
                 if seg.strategy == SegmentStrategy::WireWhole
                     && seg.wire_state == WireSlotState::NeedsProbe
                 {
@@ -1463,7 +1462,7 @@ impl<'a> PackFetchMachine<'a> {
             None => {
                 self.peer_disabled = true;
                 for &seg_idx in self.probe_seg_indices.iter() {
-                    self.segments.get_mut_at(crate::index(seg_idx))
+                    self.segments.get_mut(crate::index(seg_idx))
                         .ok_or(PackFetchError::Misuse { what: "missing probed segment" })?.wire_state = WireSlotState::OriginPending;
                 }
                 self.route_pending_to_origin();
@@ -1599,7 +1598,7 @@ impl<'a> PackFetchMachine<'a> {
             }
         }
 
-        self.active.remove_shift(pos);
+        self.active.remove(pos);
         seg.wire_state = WireSlotState::Done;
         self.stats.wire_bytes_received = self
             .stats
@@ -1628,7 +1627,7 @@ impl<'a> PackFetchMachine<'a> {
                 planned: self.committed_bytes.saturating_add(extra),
                 most,
             })?;
-        self.active.remove_shift(pos);
+        self.active.remove(pos);
         self.next_wire = self.next_wire.min(failed_seg_idx);
         self.peer_disabled = true;
         self.stats.peer_wire_failures = self.stats.peer_wire_failures.saturating_add(1);
@@ -1639,7 +1638,7 @@ impl<'a> PackFetchMachine<'a> {
 
     fn route_pending_to_origin(&mut self) {
         let mut idx = 0;
-        while let Some(seg) = self.segments.get_mut_at(idx) {
+        while let Some(seg) = self.segments.get_mut(idx) {
             if seg.strategy == SegmentStrategy::WireWhole
                 && matches!(seg.wire_state, WireSlotState::NeedsProbe | WireSlotState::PeerPending)
             {
@@ -1729,7 +1728,7 @@ impl<'a> PackFetchMachine<'a> {
             self.stats.records_verified = self.stats.records_verified.saturating_add(1);
         }
 
-        self.active.remove_shift(pos);
+        self.active.remove(pos);
         self.stats.origin_range_fetches = self.stats.origin_range_fetches.saturating_add(1);
         self.stats.wire_bytes_received = self
             .stats

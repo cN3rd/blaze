@@ -63,10 +63,10 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     }
     let mut given = guard(cap::Vec::with_capacity(ranges.as_slice().len()), alloc);
     // Given in an order the tape chooses: `from_ranges` sorts.
-    let mut left = guard(ranges.get().0.clone_in(), alloc);
+    let mut left = guard(ranges.get().0.clone(), alloc);
     while !left.as_slice().is_empty() {
         let pick = tape.index(left.as_slice().len(), "range order");
-        given.get_mut().0.push(left.get_mut().0.remove_swap(pick));
+        given.get_mut().0.push(left.get_mut().0.swap_remove(pick));
     }
     let placed = Placed::from_ranges(given.as_mut_slice()).map_err(|error| Broke::Harness(format!("{error}")))?;
     let ranges = ranges.as_slice();

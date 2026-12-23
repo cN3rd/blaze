@@ -275,13 +275,13 @@ fn prefab_inheritance_chain_override_instantiate_and_query_exclusion() -> Result
         let spec_default = &spec_default_guard.0;
         let q0 = w.query_entities(spec_default, a)?;
         assert_eq!(q0.len(), 0);
-        q0.free();
+        drop(q0);
 
         let spec_with_prefabs_guard = guard_in(QuerySpec::new().with_component(hp_id, a)?.include_prefabs(true), a);
         let spec_with_prefabs = &spec_with_prefabs_guard.0;
         let q_pf = w.query_entities(spec_with_prefabs, a)?;
         assert_eq!(q_pf.len(), 2);
-        q_pf.free();
+        drop(q_pf);
 
         let raid_boss = w.instantiate(boss, a)?;
         assert!(w.has_pair(raid_boss, is_a, boss)?);
@@ -296,7 +296,7 @@ fn prefab_inheritance_chain_override_instantiate_and_query_exclusion() -> Result
 
         let matched = w.query_entities(spec_default, a)?;
         assert_eq!(matched.as_slice(), &[raid_boss]);
-        matched.free();
+        drop(matched);
         w.verify_invariants()?;
     }
     Ok(())
@@ -371,7 +371,7 @@ fn hierarchy_exclusive_reparent_cycle_cascade_transforms_and_delete_cascade() ->
         assert!(!w.is_alive(moon));
         let kids = w.children_of(galaxy, a)?;
         assert_eq!(kids.len(), 0);
-        kids.free();
+        drop(kids);
         w.verify_invariants()?;
     }
     Ok(())
@@ -406,7 +406,7 @@ fn symmetric_transitive_relations_and_wildcard_queries() -> Result<(), EcsError>
         let q_any_ally = &q_any_ally_guard.0;
         let ally_entities = w.query_entities(q_any_ally, a)?;
         assert_eq!(ally_entities.len(), 3);
-        ally_entities.free();
+        drop(ally_entities);
 
         let q_to_alice_guard = guard_in(QuerySpec::new().with_pair(wc, alice, a)?, a);
         let q_to_alice = &q_to_alice_guard.0;
@@ -414,7 +414,7 @@ fn symmetric_transitive_relations_and_wildcard_queries() -> Result<(), EcsError>
         assert_eq!(to_alice.len(), 2);
         assert!(to_alice.as_slice().contains(&bob));
         assert!(to_alice.as_slice().contains(&carol));
-        to_alice.free();
+        drop(to_alice);
 
         assert!(w.remove_pair(alice, ally, bob, a)?);
         assert!(!w.has_pair(alice, ally, bob)?);
@@ -730,7 +730,7 @@ fn snapshot_tab_is_deterministic_and_complete() -> Result<(), EcsError> {
         assert!(snap1.as_str().contains("1\tVel\t-\ttrue\n"));
         assert!(snap1.as_str().contains("[Pos, #Prefab]\n"));
         assert!(snap1.as_str().contains("[Pos, Vel, (IsA, Ship)]\n"));
-        snap2.free();
+        drop(snap2);
     }
     Ok(())
 }
@@ -847,9 +847,9 @@ impl RefWorld {
             for &k in kids.as_slice() {
                 queue.push(k);
             }
-            kids.free();
+            drop(kids);
         }
-        queue.free();
+        drop(queue);
 
         let mut dead_isa_holders = cap::Vec::<Entity>::new();
         for (&e, rec) in self.entities.iter() {
@@ -866,7 +866,7 @@ impl RefWorld {
                 rec.isa = None;
             }
         }
-        dead_isa_holders.free();
+        drop(dead_isa_holders);
     }
 }
 
@@ -1303,7 +1303,7 @@ fn run_ecs_model_body(
                 }
             };
             let too_many = parents.len() > 1;
-            parents.free();
+            drop(parents);
             if too_many {
                 outcome = Err(Broke::Oracle("ChildOf exclusivity violated".into()));
                 break 'outer;
@@ -1311,7 +1311,7 @@ fn run_ecs_model_body(
         }
     }
 
-    history.free();
+    drop(history);
     ref_world.free();
     outcome
 }
@@ -1842,7 +1842,7 @@ fn flecs_4_2_dont_fragment_ordered_children_and_traversable_traits() -> Result<(
         assert!(w.relate::<DependsRel>(e3, e1, a).is_err(), "Traversable/Acyclic rejects cycle");
         let chain = w.traverse_up::<DependsRel>(e1, a)?;
         assert_eq!(chain.as_slice(), &[e2, e3]);
-        chain.free();
+        drop(chain);
 
         w.relate::<crate::ChildOf>(e1, parent, a)?;
         w.relate::<crate::ChildOf>(e2, parent, a)?;
@@ -2364,7 +2364,7 @@ fn flecs_4_2_monitor_data_bearing_pairs_and_relationship_traits() -> Result<(), 
         let any_spec = &any_spec_guard.0;
         let any_hits = w.query_entities(any_spec, a)?;
         assert_eq!(any_hits.as_slice(), &[e]);
-        any_hits.free();
+        drop(any_hits);
 
         w.verify_invariants()?;
     }
@@ -2484,7 +2484,7 @@ fn flecs_4_2_group_by_order_by_scene_builder_and_binary_snapshot_roundtrip() -> 
             },
             a)?;
         assert_eq!(ordered.as_slice(), &[e2, e3, e1]);
-        ordered.free();
+        drop(ordered);
 
         // Full deterministic binary snapshot SAVE -> RESTORE into a brand-new World!
         let bytes1_guard = guard_in(w.save_snapshot(a)?, a);
@@ -2756,7 +2756,7 @@ fn blaze_sim_flecs_4_2_sparse_toggle_parent_defer_dst() {
                     ));
                 }
             }
-            ents.free();
+            drop(ents);
             w.free(a);
             res
         }

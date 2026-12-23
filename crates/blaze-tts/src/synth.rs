@@ -848,7 +848,7 @@ impl AudioTrack {
     /// Releases the sample buffer back into `alloc`.
     #[blaze::consumes]
     pub fn free(self) {
-        self.samples.free();
+        drop(self.samples);
     }
 }
 

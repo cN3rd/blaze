@@ -1735,7 +1735,7 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
     let implied_in = owner_implied_input(r, owner, alloc);
     let mut roots = Covariant::new(Vec::with_capacity(adts.len()), alloc);
     roots.extend_from_slice(&adts);
-    roots.extend_from_iter(implied_in.adts());
+    roots.extend(implied_in.adts());
     roots.sort_unstable();
     dedup_sorted(&mut roots);
     // The variance of every parameter of every ADT of the body's types, and of the ADTs their

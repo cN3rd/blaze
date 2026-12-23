@@ -29,7 +29,7 @@ pub(crate) fn uleb(out: &mut Vec<u8>, value: u64) {
         }
     }
     let (bytes, len) = blaze_leb128::encode_u64(value);
-    out.extend_from_iter(bytes.iter().copied().take(len));
+    out.extend(bytes.iter().copied().take(len));
 }
 
 pub(crate) fn sleb(out: &mut Vec<u8>, value: i64) {
@@ -41,7 +41,7 @@ pub(crate) fn sleb(out: &mut Vec<u8>, value: i64) {
         }
     }
     let (bytes, len) = blaze_leb128::encode_i64(value);
-    out.extend_from_iter(bytes.iter().copied().take(len));
+    out.extend(bytes.iter().copied().take(len));
 }
 
 /// Refuse invalid alignment and unrepresentable buffer lengths before resizing.
@@ -190,7 +190,7 @@ use super::{Vec, pad, rd_u16, rd_u32, rd_u64};
             assert_eq!(bytes.as_slice(), &[1]);
             assert_eq!(pad(&mut bytes, 4, None, Some), Ok(()));
             assert_eq!(bytes.as_slice(), &[1, 0, 0, 0]);
-            bytes.free();
+            drop(bytes);
         }
     }
 }

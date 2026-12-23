@@ -163,7 +163,7 @@ impl<'u> LinearMethods<'u> {
     }
 
     pub(crate) fn finish(self, alloc: Alloc<'_>) {
-        self.functions.free();
+        drop(self.functions);
         self.evidence.free(alloc);
     }
 
