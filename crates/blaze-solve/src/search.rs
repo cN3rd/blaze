@@ -198,7 +198,7 @@ pub struct Inputs<'a> {
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<Inputs<'static>>() == 496);
+const _: () = assert!(core::mem::size_of::<Inputs<'static>>() == 480);
 
 const NONE: u32 = u32::MAX;
 
