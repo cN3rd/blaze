@@ -1947,36 +1947,39 @@ def own_edits(diagnostics):
             attr = f"#![feature({feat[1]})]"
             if attr.encode() not in source and (root, attr) not in seen:
                 seen.add((root, attr))
-                # After the inner doc comments and attributes at the top.
-                at, cursor = 0, 0
-                for line in source.splitlines(keepends=True):
-                    stripped = line.strip()
-                    if stripped.startswith((b"//!", b"#![")) or stripped == b"":
-                        cursor += len(line)
-                        if stripped:
-                            at = cursor
+                # After the last complete inner attribute (or inner doc comment) at the top.
+                at = 0
+                for node in PARSER.parse(source).root_node.children:
+                    if node.type == "inner_attribute_item" or (node.type == "line_comment" and source[node.start_byte:node.start_byte + 3] == b"//!"):
+                        at = node.end_byte
+                        continue
+                    if node.type in ("line_comment", "block_comment"):
                         continue
                     break
+                if at and source[at:at + 1] == b"\n":
+                    at += 1
                 add(root, (at, at, attr + "\n"))
         elif (code == "E0609" and re.match(r"no field `(?:why|value)` on type `(?:\w+::)*AllocError`", msg.get("message", ""))) \
                 or (code == "E0277" and msg.get("message", "").startswith("`?` couldn't convert the error") and "AllocError" in json.dumps(msg)):
             # std's `Box::try_new_in` gives `AllocError`, blaze's gave `Refused`: `try_box_in`.
+            # A `?` error's span sits in the desugaring's expansion but names the real operand.
             span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
-            if span is None or span.get("expansion"):
+            if span is None or (span.get("expansion") and code != "E0277"):
                 continue
             path = Path(os.path.normpath(span["file_name"]))
             source = path.read_bytes()
             node = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
-            while node is not None and node.type not in ("expression_statement", "let_declaration", "function_item"):
-                for sub in walk(node):
-                    if sub.type == "call_expression" and sub.child_by_field_name("function").text.endswith(b"::try_new_in"):
-                        fn = sub.child_by_field_name("function")
-                        root = "crate" if str(path).startswith("crates/blaze-own/") else "blaze_own"
-                        add(path, (fn.start_byte, fn.end_byte, f"{root}::try_box_in"))
-                        node = None
-                        break
-                else:
-                    node = node.parent
+            while node is not None:
+                found = next((sub for sub in walk(node) if sub.type == "call_expression"
+                              and sub.child_by_field_name("function").text.endswith(b"::try_new_in")), None)
+                if found is not None:
+                    fn = found.child_by_field_name("function")
+                    root = "crate" if str(path).startswith("crates/blaze-own/") else "blaze_own"
+                    add(path, (fn.start_byte, fn.end_byte, f"{root}::try_box_in"))
+                    break
+                if node.type in ("expression_statement", "let_declaration", "function_item"):
+                    break
+                node = node.parent
         elif code == "E0277" and "AllocatorNightly" in msg.get("message", ""):
             for child in msg.get("children", []):
                 for span in child.get("spans", []):

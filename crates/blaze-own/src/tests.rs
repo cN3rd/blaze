@@ -2136,7 +2136,7 @@ fn vec_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
     under_every_failure("Vec", |alloc| {
         let mut v = Vec::try_with_capacity_in(2, alloc).map_err(crate::AllocFailure::from)?;
         for n in 0..9 {
-            let value = Box::try_new_in(n, alloc)?;
+            let value = crate::try_box_in(n, alloc)?;
             step(&mut v, boxed_values, |v| {
                 v.try_push(value).map_err(|refused| {
                     if *refused.value == n { Why::from(refused) } else { Why::Changed(String::from("another value came back")) }
@@ -2166,7 +2166,7 @@ fn deque_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
     under_every_failure("VecDeque", |alloc| {
         let mut d = VecDeque::try_with_capacity_in(3, alloc)?;
         for n in 0..14 {
-            let value = Box::try_new_in(n, alloc)?;
+            let value = crate::try_box_in(n, alloc)?;
             // Pushes at both ends and pops at the front, so growth meets every wrap.
             if n % 3 == 0 {
                 step(&mut d, deque_values, |d| d.try_push_front(value))?;
@@ -2192,7 +2192,7 @@ fn soa_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
     under_every_failure("Soa", |alloc| {
         let mut s = Soa::try_with_capacity_in(1, alloc)?;
         for n in 0..10u32 {
-            let row = (n, Box::try_new_in(u64::from(n) * 3, alloc)?);
+            let row = (n, crate::try_box_in(u64::from(n) * 3, alloc)?);
             step(&mut s, soa_rows, |s| s.try_push(row))?;
         }
         step(&mut s, soa_rows, |s| s.try_reserve(30))?;
@@ -2231,9 +2231,9 @@ fn box_arc_rc_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> 
         let back = |refused: Refused<Box<u64, &Failing>>, n: u64| {
             if *refused.value == n { Why::from(refused) } else { Why::Changed(String::from("another value came back")) }
         };
-        let b = Box::try_new_in(Box::try_new_in(1, alloc)?, alloc).map_err(|r| back(r, 1))?;
-        let a = Arc::try_new_in(Box::try_new_in(2, alloc)?, alloc).map_err(|r| back(r, 2))?;
-        let r = Rc::try_new_in(Box::try_new_in(3, alloc)?, alloc).map_err(|r| back(r, 3))?;
+        let b = Box::try_new_in(crate::try_box_in(1, alloc)?, alloc).map_err(|r| back(r, 1))?;
+        let a = Arc::try_new_in(crate::try_box_in(2, alloc)?, alloc).map_err(|r| back(r, 2))?;
+        let r = Rc::try_new_in(crate::try_box_in(3, alloc)?, alloc).map_err(|r| back(r, 3))?;
         let a_slice = Arc::try_from_slice_in(&[4, 5, 6], alloc)?;
         let r_slice = Rc::try_from_slice_in(&[7, 8], alloc)?;
         if **b != 1 || **a != 2 || **r != 3 || *a_slice != [4, 5, 6] || *r_slice != [7, 8] {
@@ -3117,7 +3117,7 @@ fn btree_try_forms(up_n: u64, down_n: u64, set_n: u64, tall: usize) -> Result<()
         let down_values = |m: &OwnMap<u64, u64, &Failing>| m.iter().map(|(k, v)| (*k, *v)).collect::<StdVec<_>>();
         for n in 0..down_n {
             if n < up_n {
-                let value = Box::try_new_in(n, alloc)?;
+                let value = crate::try_box_in(n, alloc)?;
                 step(&mut up, tree_values, |m| m.try_insert(n, value).map(|_| ()))?;
             }
             step(&mut down, down_values, |m| m.try_insert(1000 - n, n).map(|_| ()))?;
@@ -3125,7 +3125,7 @@ fn btree_try_forms(up_n: u64, down_n: u64, set_n: u64, tall: usize) -> Result<()
         if down.height() < tall {
             return Err(Why::Changed(format!("{down_n} keys made a tree of height {}, not {tall}", down.height())));
         }
-        let value = Box::try_new_in(7, alloc)?;
+        let value = crate::try_box_in(7, alloc)?;
         step(&mut up, tree_values, |m| match m.entry(500) {
             Entry::Vacant(free) => free.try_insert(value).map(|_| ()),
             Entry::Occupied(_) => Ok(()),
@@ -3178,7 +3178,7 @@ fn make_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
         };
         let words: Vec<u64, &Failing> = Vec::try_from_in(&[1, 2, 3][..], alloc)?;
         let boxes: Vec<Box<u64, &Failing>, &Failing> =
-            Vec::try_from_in([Box::try_new_in(4, alloc)?, Box::try_new_in(5, alloc)?], alloc)?;
+            Vec::try_from_in([crate::try_box_in(4, alloc)?, crate::try_box_in(5, alloc)?], alloc)?;
         let boxed: Box<[Box<u64, &Failing>], &Failing> = boxes.try_into_in(alloc)?;
         let parsed = <OwnString<&Failing> as FromStrIn<&Failing>>::try_from_str_in("parsed", alloc).map_err(|e| match e {
             ParseIn::Refused(failure) => Why::Refused(failure),
@@ -3208,7 +3208,7 @@ fn make_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
             deque.try_push_back(n)?;
         }
         let deque_copy = deque.try_clone_in(alloc)?;
-        let one = Box::try_new_in(8u64, alloc)?;
+        let one = crate::try_box_in(8u64, alloc)?;
         let one_copy = Box::try_clone_in(&one, alloc)?;
         let boxed_copy = Box::try_clone_in(&boxed, alloc)?;
         let mut soa: Soa<(u32, u64), &Failing> = Soa::new_in(alloc);

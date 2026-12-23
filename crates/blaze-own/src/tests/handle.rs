@@ -119,7 +119,7 @@ fn vec_try_forms_fail_cleanly_through_a_handle() -> Result<(), Broke> {
         let alloc = erased.handle();
         let mut v = Vec::try_with_capacity_in(2, alloc).map_err(crate::AllocFailure::from)?;
         for n in 0..9 {
-            let value = Box::try_new_in(n, alloc)?;
+            let value = crate::try_box_in(n, alloc)?;
             step(&mut v, boxed_values, |v| {
                 v.try_push(value).map_err(|refused| {
                     if *refused.value == n { Why::from(refused) } else { Why::Changed(String::from("another value came back")) }
