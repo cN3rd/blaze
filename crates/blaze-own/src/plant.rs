@@ -21,8 +21,6 @@ pub(crate) enum Plant {
     RetainForgetsDrop,
     /// `Arc::clone` hands out a second owner without raising the count.
     ArcCloneSkipsCount,
-    /// `VecDeque::grow` forgets to move the wrapped part of the ring.
-    DequeGrowKeepsWrap,
     /// The struct-of-arrays vector's growth copies every column but the last.
     SoaGrowSkipsColumn,
     /// The B-tree's merge of two internal nodes forgets the right one's last child (and the

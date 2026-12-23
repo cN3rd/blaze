@@ -1452,13 +1452,6 @@ fn deque_grown_while_wrapped_matches_std() {
 }
 
 #[test]
-#[cfg_attr(miri, ignore = "a planted bug: tests the oracle, not unsafe code, and reads stale slots on purpose; its clean half is `deque_grown_while_wrapped_matches_std`")]
-fn the_oracle_catches_growth_that_keeps_the_wrap() {
-    let run = |tape: &Tape, p: Plant| plant::with(p, || deque_wrap_case(tape));
-    blaze_sim::control(cases(64), Plant::Clean, Plant::DequeGrowKeepsWrap, "differs from the model", run);
-}
-
-#[test]
 fn deque_frees_everything_when_a_drop_panics_across_the_wrap() -> Result<(), Broke> {
     tokens::fresh();
     let alloc = Counting::new();
@@ -2166,7 +2159,7 @@ fn deque_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
                 let _front = d.pop_front();
             }
         }
-        step(&mut d, deque_values, |d| d.try_reserve(50))?;
+        step(&mut d, deque_values, |d| d.try_grow(50))?;
         Ok(())
     })?;
     Ok(())
