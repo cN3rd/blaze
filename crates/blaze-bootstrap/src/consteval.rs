@@ -6,6 +6,7 @@
 //! `World::const_holds`, `LayoutFacts::discriminant`, `Adts::const_record`,
 //! `Adts::const_fn_instance`, `Adts::const_vtable_ref`, and static data emission.
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use blaze_build::layout::{ClosureFacts as BuildClosureFacts, closure_facts};
 use blaze_build::vtable::{VtableKey, VtableRef};

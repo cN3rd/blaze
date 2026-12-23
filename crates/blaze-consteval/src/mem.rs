@@ -331,7 +331,7 @@ impl<A: Allocator + Clone> Memory<A> {
         let a = self.get(id)?;
         let words = words_for(heap_index(a.len)?);
         let mut mask = blaze_own::Vec::try_with_capacity_in(words, alloc)
-            .map_err(|error| memory_failure(error, self.limit))?;
+            .map_err(|error| memory_failure(blaze_own::AllocFailure::from(error), self.limit))?;
         mask.resize(words, 0u64);
         copy_init_bits(Some(&self.init), a.start, &mut mask, 0, a.len)?;
         Ok(mask)

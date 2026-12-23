@@ -723,7 +723,7 @@ impl<'a> Settle<'a> {
             let cycle = path.clone().position(|n| n.kind == NeedKind::Value && n.item == need.item && n.args == need.args);
             if let Some(first) = cycle {
                 let mut chain = Vec::try_with_capacity_in(self.ancestors.len().saturating_add(2) - first, self.alloc)
-                    .map_err(|error| ConstError { constant: need.item, at: None, refusal: scratch_failure(error) })?;
+                    .map_err(|error| ConstError { constant: need.item, at: None, refusal: scratch_failure(blaze_own::AllocFailure::from(error)) })?;
                 for n in path.skip(first) {
                     chain.push(n.item);
                 }
@@ -1342,7 +1342,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let bits = u128::from_le_bytes(arr);
                 let Some(&target) = self.work.type_ids.get(&bits) else { continue };
                 if let Err(at) = named.binary_search_by_key(&bits, |t| t.bits) {
-                    named.try_reserve(1)?;
+                    named.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
                     named.insert_shift(at, ConstTypeId { bits, target });
                 }
             }
@@ -1360,7 +1360,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let DataTarget::Fn(key) = r.target else { continue };
                 let Err(at) = fns.binary_search_by_key(&key, |f| f.key) else { continue };
                 let &(instance, _) = self.work.fns.get(&key).ok_or(malformed("a fn word whose instance the evaluation did not make"))?;
-                fns.try_reserve(1)?;
+                fns.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
                 fns.insert_shift(at, ConstFn { key, instance });
             }
         }
@@ -1377,7 +1377,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let DataTarget::Vtable(key) = r.target else { continue };
                 let Err(at) = vtables.binary_search_by_key(&key, |v| v.key) else { continue };
                 let &(vtable, _) = self.work.vtables.get(&key).ok_or(malformed("a vtable word whose table the evaluation did not make"))?;
-                vtables.try_reserve(1)?;
+                vtables.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
                 vtables.insert_shift(at, vtable);
             }
         }
@@ -5153,7 +5153,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let data = DataRecord { allocs };
         data.check_for_ptr_size(self.target.ptr_bytes.bytes_u64()).map_err(data_failure)?;
         let mut reads = Vec::new_in(self.alloc);
-        reads.try_reserve(self.work.reads.len())?;
+        reads.try_reserve(self.work.reads.len()).map_err(blaze_own::AllocFailure::from)?;
         reads.extend(self.work.reads.iter().copied());
         reads.sort_unstable();
         let fns = self.fns_named(&data)?;

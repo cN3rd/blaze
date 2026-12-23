@@ -4674,7 +4674,7 @@ impl CallArguments<'static> {
         self, owner: tc::ItemKey,
     ) -> Result<blaze_own::Box<Self, Alloc<'static>>, super::check::CheckFail> {
         let alloc = self.report.get().1;
-        blaze_own::Box::try_new_in(self, alloc).map_err(|r| {
+        blaze_own::try_box_in(self, alloc).map_err(|r| {
             super::check::CheckFail::Check {
                 owner, error: tc::CheckError::Limit(tc::Limit::Allocation(r.why)),
             }

@@ -23,6 +23,7 @@
 #![feature(register_tool)]
 #![forbid(unsafe_code)]
 #![register_tool(blaze)]
+#![feature(allocator_ext)]
 
 extern crate alloc;
 

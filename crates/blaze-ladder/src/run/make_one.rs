@@ -48,6 +48,7 @@
 //! output buffer). `Global` remains only where cross-instance tables (`Bodies::const_at`,
 //! `BuiltParts` coroutine stash, `Needs`) outlive a single function.
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use super::{
     Adts, Alloc, At, BackLangs, Bodies, BuildError, BuiltParts, Checked, CheckedExecBody,
@@ -99,7 +100,8 @@ const MOST_OWNERS: usize = 4096;
 pub mod export_lto;
 
 pub(crate) mod session {
-    use super::{
+    use blaze_own::cap::VecInCompat;
+use super::{
         Alloc, BuiltCallee, BuiltForeignStatic, BuiltLir, Callee, CapVec, CodeRecordError,
         Covariant, InstanceNames, Isa, ItemKey, List, Named, OwnedVec, PolyShapeKey,
         QuotientKey, RunError, TargetAbi, func_needs_soft_float, guard,
@@ -325,7 +327,8 @@ pub(crate) mod session {
     pub(super) use emission::MachineDeclarations;
 
     mod emission {
-        use super::CompileSession;
+        use blaze_own::cap::VecInCompat;
+use super::CompileSession;
         use blaze_code::record::{Space, Symbol, Target as CodeTarget, TrapSource};
         use blaze_emit::{CallMode, EmitProfile, OptRecordAbiOpts, Optimizer};
         use blaze_hash::cap::{Map as CapMap, Set as CapSet};
@@ -497,7 +500,8 @@ pub(crate) mod session {
     /// Common little-endian reference tables. BLZLIR03 frames each table separately,
     /// while BLZOLT01 packs them consecutively and omits traps.
     pub(super) mod codec {
-        use core::alloc::Allocator;
+        use blaze_own::cap::VecInCompat;
+use core::alloc::Allocator;
         use blaze_code::record::Symbol;
         use blaze_own::Vec;
         use blaze_typeck::ItemKey;

@@ -26,6 +26,7 @@
 //! after it: each written type's inner binders, as the sink numbers them from 0 within that
 //! type, are shifted past every binder before them in the column ([`St::next_binder`]).
 
+use blaze_own::cap::VecCompat;
 use blaze_zir::body::{ZirBodyView, form as lf, head};
 use crate::guarded::OwnedVec;
 use blaze_own::{Alloc};

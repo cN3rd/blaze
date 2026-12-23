@@ -14,6 +14,7 @@
 #![feature(allocator_ext, thread_local, dropck_eyepatch)]
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
+#![feature(box_into_inner)]
 
 pub use blaze_build::compiled_world;
 
