@@ -294,7 +294,7 @@ impl<A: Allocator> Drop for ReloadDelta<A> {
     }
 }
 
-impl<A: Allocator + Copy> ReloadDelta<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> ReloadDelta<A> {
     /// Create an empty [`ReloadDelta`] in `alloc`.
     pub fn new_in(alloc: A) -> Self {
         Self {
@@ -569,7 +569,7 @@ impl<A: Allocator> StagedReload<A> {
 
 /// `#![blaze::sans_io]` atomic slot-patch, ABI signature guard, and code-page generation epoch
 /// state machine.
-pub struct HotPatchSession<A: Allocator + Copy> {
+pub struct HotPatchSession<A: Allocator + Copy + core::alloc::AllocatorClone> {
     // Keep the identity allocation alive in outstanding stages and frame pins. Neither
     // moving a session nor recycling a dropped session's storage can transfer ownership.
     owner: Option<Arc<(), A>>,
@@ -588,7 +588,7 @@ pub struct HotPatchSession<A: Allocator + Copy> {
     alloc: A,
 }
 
-impl<A: Allocator + Copy> Drop for HotPatchSession<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> Drop for HotPatchSession<A> {
     fn drop(&mut self) {
         // Arm every buffer before teardown so an unwind still releases its siblings.
         let alloc = &self.alloc;
@@ -621,7 +621,7 @@ impl<A: Allocator + Copy> Drop for HotPatchSession<A> {
     }
 }
 
-impl<A: Allocator + Copy> HotPatchSession<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> HotPatchSession<A> {
     /// Initialize an empty [`HotPatchSession`] at [`GenEpoch::ZERO`].
     pub fn new(limits: HotPatchLimits, alloc: A) -> Self {
         Self {

@@ -476,7 +476,7 @@ enum HostState<A: Allocator> {
 }
 
 /// Sans-IO quiescent turn-boundary hot-reload host (`blaze run --vfs repo.bgit [--live]`).
-pub struct ReloadHost<E, A: Allocator + Copy> {
+pub struct ReloadHost<E, A: Allocator + Copy + core::alloc::AllocatorClone> {
     current: CommittedGen,
     current_schema: SchemaHash,
     limits: ReloadLimits,
@@ -492,7 +492,7 @@ pub struct ReloadHost<E, A: Allocator + Copy> {
     alloc: A,
 }
 
-impl<E, A: Allocator + Copy> Drop for ReloadHost<E, A> {
+impl<E, A: Allocator + Copy + core::alloc::AllocatorClone> Drop for ReloadHost<E, A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.alloc);
         replace_linear(&mut self.queued, VecDeque::new()).drop_with(storage.handle());

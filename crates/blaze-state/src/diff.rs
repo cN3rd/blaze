@@ -1465,7 +1465,7 @@ fn diff_field_list<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     Ok(())
 }
 
-impl<A: Allocator + Copy> AutoPlan<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> AutoPlan<A> {
     /// Check the sealed operation digest before executing this plan.
     pub fn verify(&self, alloc: A) -> Result<(), StateError> {
         // Each field costs at least two hash steps. A matched pair emits at most
@@ -1485,7 +1485,7 @@ impl<A: Allocator + Copy> AutoPlan<A> {
     }
 }
 
-fn compute_auto_plan_digest<A: Allocator + Copy>(
+fn compute_auto_plan_digest<A: Allocator + Copy + core::alloc::AllocatorClone>(
     from_hash: SchemaHash,
     to_hash: SchemaHash,
     ops: &[AutoOp<A>],
@@ -1499,7 +1499,7 @@ fn compute_auto_plan_digest<A: Allocator + Copy>(
     hasher.finish()
 }
 
-fn hash_auto_op<A: Allocator + Copy>(op: &AutoOp<A>, hasher: &mut Hasher, alloc: A) {
+fn hash_auto_op<A: Allocator + Copy + core::alloc::AllocatorClone>(op: &AutoOp<A>, hasher: &mut Hasher, alloc: A) {
     match op {
         AutoOp::CopyField { path, src_name, dst_name } => {
             hasher

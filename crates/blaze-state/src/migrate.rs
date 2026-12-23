@@ -232,7 +232,7 @@ fn navigate_map_mut<'a, A: Allocator>(
         .ok_or_else(|| StateError::migration_failed(dotted_path, "target container is not a map"))
 }
 
-fn ensure_unknown_map_mut<'a, A: Allocator + Copy>(
+fn ensure_unknown_map_mut<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     root: &'a mut Map<A>,
     dotted_path: &str,
     alloc: A,
@@ -559,7 +559,7 @@ enum SampleFrame<'a, A: Allocator> {
 }
 
 /// Iteratively copy `value` while capping every list to at most `max_rows` items (zero recursion).
-fn truncate_sample_value<A: Allocator + Copy>(
+fn truncate_sample_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
     value: &Value<A>,
     max_rows: usize,
     alloc: A,

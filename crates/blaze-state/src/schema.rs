@@ -1040,7 +1040,7 @@ fn validate_scope<'a, A: Allocator, K: Copy + Ord>(
 
 /// Compute the canonical [`SchemaHash`] of a struct schema iteratively (zero recursion on deep
 /// nesting, bounded by [`MAX_SCHEMA_WALK`]).
-pub fn compute_struct_schema_hash<A: Allocator + Copy>(
+pub fn compute_struct_schema_hash<A: Allocator + Copy + core::alloc::AllocatorClone>(
     name: &str,
     version: u32,
     fields: &[FieldDesc<A>],
@@ -1049,7 +1049,7 @@ pub fn compute_struct_schema_hash<A: Allocator + Copy>(
     hash_struct_with_limit(name, version, fields, alloc, MAX_SCHEMA_WALK)
 }
 
-fn hash_struct_with_limit<A: Allocator + Copy>(
+fn hash_struct_with_limit<A: Allocator + Copy + core::alloc::AllocatorClone>(
     name: &str,
     version: u32,
     fields: &[FieldDesc<A>],
@@ -1100,7 +1100,7 @@ enum HashTask<'a, A: Allocator> {
 }
 
 /// Iteratively compute the canonical [`SchemaHash`] of any [`TypeDesc`] under [`SCHEMA_DOMAIN`].
-pub fn compute_type_hash<A: Allocator + Copy>(
+pub fn compute_type_hash<A: Allocator + Copy + core::alloc::AllocatorClone>(
     ty: &TypeDesc<A>,
     steps: &mut usize,
     alloc: A,
@@ -1384,7 +1384,7 @@ fn schema_to_value_bounded<A: Allocator + Copy + core::alloc::AllocatorClone>(
 
 /// Format a type without recursion. Only unary wrappers need a closing delimiter
 /// after their child, so one counter suffices regardless of the number of variants.
-pub(crate) fn format_type_desc_iterative<A: Allocator + Copy>(
+pub(crate) fn format_type_desc_iterative<A: Allocator + Copy + core::alloc::AllocatorClone>(
     ty: &TypeDesc<A>,
     steps: &mut usize,
     mut write: impl FnMut(&str) -> Result<(), AllocFailure>,
@@ -1466,7 +1466,7 @@ pub trait StateSchema: Sized + 'static {
     fn schema_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<SchemaDesc<A>, StateError>;
 
     /// Serialize this state root into a format-neutral [`blaze_data::Value`].
-    fn to_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError>;
+    fn to_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError>;
 
     /// Strictly decode this state root from a [`blaze_data::Cursor`].
     fn from_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
@@ -1485,7 +1485,7 @@ pub trait StateFieldType {
     const TYPE_HASH: SchemaHash;
 
     /// Construct the corresponding [`TypeDesc`] in `alloc`.
-    fn type_desc<A: Allocator + Copy>(alloc: A) -> Result<TypeDesc<A>, StateError>;
+    fn type_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<TypeDesc<A>, StateError>;
 }
 
 /// Value codec bridging Rust field types in a state root with [`blaze_data::Value`].
@@ -1536,13 +1536,13 @@ impl<const N: usize> Default for StateBytes<N> {
 impl<const N: usize> StateFieldType for StateBytes<N> {
     const TYPE_HASH: SchemaHash = PrimTy::Bytes.type_hash();
 
-    fn type_desc<A: Allocator + Copy>(_alloc: A) -> Result<TypeDesc<A>, StateError> {
+    fn type_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(_alloc: A) -> Result<TypeDesc<A>, StateError> {
         Ok(TypeDesc::Prim(PrimTy::Bytes))
     }
 }
 
 impl<const N: usize> StateValueCodec for StateBytes<N> {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         let mut out = OwnVec::new_in(alloc);
         out.try_extend_from_slice(self.bytes.as_slice())?;
         Ok(Value::Bytes(out))
@@ -1563,7 +1563,7 @@ trait Primitive {
 impl<T: Primitive> StateFieldType for T {
     const TYPE_HASH: SchemaHash = T::KIND.type_hash();
 
-    fn type_desc<A: Allocator + Copy>(_alloc: A) -> Result<TypeDesc<A>, StateError> {
+    fn type_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(_alloc: A) -> Result<TypeDesc<A>, StateError> {
         Ok(TypeDesc::Prim(T::KIND))
     }
 }
@@ -1738,7 +1738,7 @@ fn exact_f32(value: f64) -> Option<f32> {
 }
 
 impl StateValueCodec for f32 {
-    fn encode_state_value<A: Allocator + Copy>(&self, _alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, _alloc: A) -> Result<Value<A>, StateError> {
         Ok(Value::Float(f64::from(*self)))
     }
 
@@ -1779,7 +1779,7 @@ impl StateValueCodec for char {
 }
 
 impl StateValueCodec for u128 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         match u64::try_from(*self) {
             Ok(small) => Ok(Value::Int(Int::from_u64(small))),
             Err(_) => {
@@ -1817,7 +1817,7 @@ impl StateValueCodec for u128 {
 }
 
 impl StateValueCodec for i128 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         match i64::try_from(*self) {
             Ok(small) => Ok(Value::Int(Int::from_i64(small))),
             Err(_) => {
@@ -1854,13 +1854,13 @@ impl StateValueCodec for i128 {
 impl<const N: usize> StateFieldType for FixedString<N> {
     const TYPE_HASH: SchemaHash = PrimTy::Str.type_hash();
 
-    fn type_desc<A: Allocator + Copy>(_alloc: A) -> Result<TypeDesc<A>, StateError> {
+    fn type_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(_alloc: A) -> Result<TypeDesc<A>, StateError> {
         Ok(TypeDesc::Prim(PrimTy::Str))
     }
 }
 
 impl<const N: usize> StateValueCodec for FixedString<N> {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(Value::Text(OwnString::try_from_str_in(self.as_str(), alloc)?))
     }
 
@@ -1881,7 +1881,7 @@ impl<const N: usize> StateValueCodec for FixedString<N> {
 impl<T: StateFieldType> StateFieldType for Option<T> {
     const TYPE_HASH: SchemaHash = schema_of(&[Part::Str("option"), Part::Schema(T::TYPE_HASH)]);
 
-    fn type_desc<A: Allocator + Copy>(alloc: A) -> Result<TypeDesc<A>, StateError> {
+    fn type_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<TypeDesc<A>, StateError> {
         let inner = T::type_desc(alloc)?;
         let boxed = NestedType::new(inner, alloc)?;
         Ok(TypeDesc::Option(boxed))
@@ -1889,7 +1889,7 @@ impl<T: StateFieldType> StateFieldType for Option<T> {
 }
 
 impl<T: StateValueCodec> StateValueCodec for Option<T> {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         match self {
             Some(v) => {
                 let encoded = v.encode_state_value(alloc)?;
@@ -1916,7 +1916,7 @@ impl<T: StateValueCodec> StateValueCodec for Option<T> {
 impl<T: StateFieldType, const N: usize> StateFieldType for FixedVec<T, N> {
     const TYPE_HASH: SchemaHash = schema_of(&[Part::Str("list"), Part::Schema(T::TYPE_HASH)]);
 
-    fn type_desc<A: Allocator + Copy>(alloc: A) -> Result<TypeDesc<A>, StateError> {
+    fn type_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<TypeDesc<A>, StateError> {
         let inner = T::type_desc(alloc)?;
         let boxed = NestedType::new(inner, alloc)?;
         Ok(TypeDesc::List(boxed))
@@ -1924,7 +1924,7 @@ impl<T: StateFieldType, const N: usize> StateFieldType for FixedVec<T, N> {
 }
 
 impl<T: StateValueCodec, const N: usize> StateValueCodec for FixedVec<T, N> {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         let mut out = OwnVec::try_with_capacity_in(self.len().min(64), alloc).map_err(blaze_own::AllocFailure::from)?;
         for item in self.as_slice() {
             let encoded = item.encode_state_value(alloc)?;

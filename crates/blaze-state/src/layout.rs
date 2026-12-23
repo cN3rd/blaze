@@ -687,7 +687,7 @@ impl<A: Allocator> fmt::Debug for RawStructLayout<A> {
     }
 }
 
-impl<A: Allocator + Copy> RawStructLayout<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> RawStructLayout<A> {
     /// Validate and construct a [`RawStructLayout`], computing its deterministic [`TypeLayoutId`].
     pub fn try_new(
         name: &str,
@@ -945,7 +945,7 @@ pub trait HotState: Sized + 'static {
     const REFLECTED_FIELDS: &'static [ReflectedFieldInfo];
 
     /// Build the verified [`RawStructLayout`] for `Self` in `alloc`.
-    fn raw_layout<A: Allocator + Copy>(alloc: A) -> Result<RawStructLayout<A>, HotReloadRefused> {
+    fn raw_layout<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<RawStructLayout<A>, HotReloadRefused> {
         RawStructLayout::from_reflected_fields(
             Self::TYPE_NAME,
             size_of::<Self>(),
@@ -1236,7 +1236,7 @@ impl<A: Allocator> fmt::Debug for RawMigrationPlan<A> {
 }
 
 /// Diff two verified [`RawStructLayout`]s strictly (zero converters registered).
-pub fn diff_raw_layout_strict<A: Allocator + Copy>(
+pub fn diff_raw_layout_strict<A: Allocator + Copy + core::alloc::AllocatorClone>(
     old: &RawStructLayout<A>,
     new: &RawStructLayout<A>,
     alloc: A,
@@ -1245,7 +1245,7 @@ pub fn diff_raw_layout_strict<A: Allocator + Copy>(
 }
 
 /// Diff two verified [`RawStructLayout`]s into a deterministic [`RawMigrationPlan`].
-pub fn diff_raw_layout<A: Allocator + Copy>(
+pub fn diff_raw_layout<A: Allocator + Copy + core::alloc::AllocatorClone>(
     old: &RawStructLayout<A>,
     new: &RawStructLayout<A>,
     converters: &impl ConverterRegistry,
@@ -1255,7 +1255,7 @@ pub fn diff_raw_layout<A: Allocator + Copy>(
 }
 
 /// [`diff_raw_layout`] with a planted-bug control seam (rule 43 `dst-not-review`).
-pub fn diff_raw_layout_planted<A: Allocator + Copy>(
+pub fn diff_raw_layout_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
     old: &RawStructLayout<A>,
     new: &RawStructLayout<A>,
     converters: &impl ConverterRegistry,
@@ -1758,7 +1758,7 @@ pub struct RawMigrationReport {
 /// Execute a verified [`RawMigrationPlan`] from `old_buf` into fresh `new_buf` (`&out New`),
 /// strictly enforcing buffer bounds and alignment, atomic rollback on init/convert failure, and
 /// post-commit invocation of `DropRemoved` hooks.
-pub fn migrate_raw_layout<A: Allocator + Copy>(
+pub fn migrate_raw_layout<A: Allocator + Copy + core::alloc::AllocatorClone>(
     old_buf: &[u8],
     new_buf: &mut [u8],
     plan: &RawMigrationPlan<A>,
@@ -1770,7 +1770,7 @@ pub fn migrate_raw_layout<A: Allocator + Copy>(
 }
 
 /// [`migrate_raw_layout`] with a planted-bug control seam (rule 43 `dst-not-review`).
-pub fn migrate_raw_layout_planted<A: Allocator + Copy>(
+pub fn migrate_raw_layout_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
     old_buf: &[u8],
     new_buf: &mut [u8],
     plan: &RawMigrationPlan<A>,
@@ -1797,7 +1797,7 @@ pub fn migrate_raw_layout_planted<A: Allocator + Copy>(
 }
 
 /// Execute a [`RawMigrationPlan`] over already-verified buffers (rule 74 `verify-once`).
-pub fn migrate_raw_layout_verified<A: Allocator + Copy>(
+pub fn migrate_raw_layout_verified<A: Allocator + Copy + core::alloc::AllocatorClone>(
     old_buf: VerifiedRawBuf<'_>,
     new_buf: VerifiedRawBufMut<'_>,
     plan: &RawMigrationPlan<A>,
@@ -1808,7 +1808,7 @@ pub fn migrate_raw_layout_verified<A: Allocator + Copy>(
 }
 
 /// [`migrate_raw_layout_verified`] with a planted-bug control seam (rule 43 `dst-not-review`).
-pub fn migrate_raw_layout_verified_planted<A: Allocator + Copy>(
+pub fn migrate_raw_layout_verified_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
     old_buf: VerifiedRawBuf<'_>,
     mut new_buf: VerifiedRawBufMut<'_>,
     plan: &RawMigrationPlan<A>,
@@ -1831,7 +1831,7 @@ pub fn migrate_raw_layout_verified_planted<A: Allocator + Copy>(
 
 /// The session has reserved all publication storage and holds exclusive access through commit.
 /// The ordered, sealed operation prefixes double as the rollback log, without allocating.
-pub(crate) fn migrate_raw_batch<A: Allocator + Copy>(
+pub(crate) fn migrate_raw_batch<A: Allocator + Copy + core::alloc::AllocatorClone>(
     plans: &[(StateId, RawMigrationPlan<A>, RawStructLayout<A>)],
     buffers: &mut [(StateId, &mut [u8], &mut [u8])],
     policy: AlignmentPolicy,

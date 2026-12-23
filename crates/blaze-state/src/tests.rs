@@ -401,7 +401,7 @@ fn mk_committed(generation: u64, salt: u8) -> CommittedGen {
     }
 }
 
-fn field<A: Allocator + Copy>(
+fn field<A: Allocator + Copy + core::alloc::AllocatorClone>(
     name: &str,
     ty: TypeDesc<A>,
     default: Option<Value<A>>,
@@ -1755,7 +1755,7 @@ fn align_up(offset: usize, align: usize) -> usize {
     if rem == 0 { offset } else { offset + (align - rem) }
 }
 
-fn pack_raw_layout<A: Allocator + Copy>(
+fn pack_raw_layout<A: Allocator + Copy + core::alloc::AllocatorClone>(
     name: &str,
     flags: LayoutFlags,
     specs: &[(&'static str, TypeLayoutId, usize, usize, FieldFlags)],

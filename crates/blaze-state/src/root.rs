@@ -130,11 +130,11 @@ mod snapshot_tests {
     impl StateSchema for Reader {
         const SCHEMA_HASH: SchemaHash = Sample::SCHEMA_HASH;
 
-        fn schema_desc<A: Allocator + Copy>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
+        fn schema_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
             Sample::schema_desc(alloc)
         }
 
-        fn to_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+        fn to_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
             self.0.to_state_value(alloc)
         }
 
@@ -249,7 +249,7 @@ fn snapshot_limits(limits: CborLimits) -> CborLimits {
 // Size borrowed entries before copying the archive, sorting keys or allocating
 // the output. Map order affects the digest but never the size. Let the codec
 // choose the canonical width of each integer and float.
-fn snapshot_size<A: Allocator + Copy>(
+fn snapshot_size<A: Allocator + Copy + core::alloc::AllocatorClone>(
     env: &Map<A>,
     archive: &Map<A>,
     limits: CborLimits,
@@ -549,7 +549,7 @@ pub enum StateQuery<'q> {
 /// Explicit queryable state root wrapper holding the live state `S`, generation counter,
 /// optional 1-to-1 [`CommittedGen`] Git provenance, and preserved unknown fields across
 /// rollback/downgrade cycles.
-pub struct StateRoot<S: StateSchema, A: Allocator + Copy> {
+pub struct StateRoot<S: StateSchema, A: Allocator + Copy + core::alloc::AllocatorClone> {
     state: S,
     generation: u64,
     committed: Option<CommittedGen>,
@@ -716,7 +716,7 @@ impl<S: StateSchema, A: Allocator + Copy + core::alloc::AllocatorClone> StateRoo
     }
 }
 
-impl<S: StateSchema + fmt::Debug, A: Allocator + Copy> fmt::Debug for StateRoot<S, A> {
+impl<S: StateSchema + fmt::Debug, A: Allocator + Copy + core::alloc::AllocatorClone> fmt::Debug for StateRoot<S, A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("StateRoot")
             .field("state", &self.state)
@@ -823,7 +823,7 @@ fn sorted_match<'a, A: Allocator>(
     None
 }
 
-fn diff_pointer<'a, A: Allocator + Copy>(
+fn diff_pointer<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     parents: &[DiffFrame<'a, A>],
     current: Step<'a>,
     suffix: Step<'a>,
