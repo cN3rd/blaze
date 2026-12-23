@@ -2351,9 +2351,14 @@ def own_std_edits(diagnostics):
             continue
         record = json.loads(line)
         msg = record.get("message") if record.get("reason") == "compiler-message" else None
-        if not msg or msg.get("level") != "error" or (msg.get("code") or {}).get("code") != "E0599":
+        code = (msg.get("code") or {}).get("code") if msg else None
+        if not msg or msg.get("level") != "error" or code not in ("E0599", "E0658"):
             continue
-        named = re.match(r"no method named `(\w+)` found", msg.get("message", ""))
+        # A B-tree's `try_insert` left the compat trait: std's unstable inherent one answers (E0658).
+        named = re.match(r"no method named `(\w+)` found", msg.get("message", "")) if code == "E0599" \
+            else re.match(r"use of unstable library feature `map_try_(insert)`", msg.get("message", ""))
+        if named is not None and code == "E0658":
+            named = ["", "try_insert"]
         span = next((s for s in msg["spans"] if s.get("is_primary")), None)
         if named is None or span is None or span.get("expansion") or not span_fresh(span):
             continue
@@ -2389,7 +2394,10 @@ def own_std_edits(diagnostics):
     return edits
 
 
-INFALLIBLE = {"try_push": "push", "try_push_str": "push_str", "try_insert_shift": "insert", "try_extend_from_iter": "extend"}
+INFALLIBLE = {"try_push": "push", "try_push_str": "push_str", "try_insert_shift": "insert", "try_extend_from_iter": "extend",
+              # std's deque and B-trees, whose blocks cannot be refused (option A).
+              "try_push_back": "push_back", "try_push_front": "push_front", "try_insert": "insert",
+              "try_get_or_insert_with": "get_or_insert_with", "try_split_off": "split_off"}
 # Ways of consuming a fallible result that become nothing once the call cannot fail.
 DISCARDING = ("map_err", "expect", "unwrap", "ok", "map")
 
@@ -2423,9 +2431,14 @@ def own_infallible_edits(diagnostics):
                 inner = tried.named_children[0]
                 edits.setdefault(path, []).append((tried.start_byte, tried.end_byte, source[inner.start_byte:inner.end_byte].decode()))
             continue
-        if not msg or msg.get("level") != "error" or (msg.get("code") or {}).get("code") != "E0599":
+        code = (msg.get("code") or {}).get("code") if msg else None
+        if not msg or msg.get("level") != "error" or code not in ("E0599", "E0658"):
             continue
-        named = re.match(r"no method named `(\w+)` found", msg.get("message", ""))
+        # A B-tree's `try_insert` left the compat trait: std's unstable inherent one answers (E0658).
+        named = re.match(r"no method named `(\w+)` found", msg.get("message", "")) if code == "E0599" \
+            else re.match(r"use of unstable library feature `map_try_(insert)`", msg.get("message", ""))
+        if named is not None and code == "E0658":
+            named = ["", "try_insert"]
         span = next((s for s in msg["spans"] if s.get("is_primary")), None)
         if named is None or named[1] not in INFALLIBLE or span is None or span.get("expansion") or not span_fresh(span):
             continue

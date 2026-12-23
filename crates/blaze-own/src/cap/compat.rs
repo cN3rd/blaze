@@ -109,7 +109,6 @@ impl<T, A: Allocator> Drop for RotateBack<'_, T, A> {
 
 /// The arena vector's methods std's `Vec` lacks (see the module).
 pub trait VecCompat<T> {
-    fn try_push(&mut self, value: T) -> Result<(), Refused<T>>;
     /// `try_reserve`, refusing with an [`AllocFailure`] that names the type, the length and the
     /// room asked for, as the arena vector's `try_reserve` did (std's error carries neither).
     fn try_grow(&mut self, additional: usize) -> Result<(), AllocFailure>;
@@ -160,16 +159,6 @@ impl<T, A: Allocator> VecCompat<T> for Vec<T, A> {
 
     fn try_grow_exact(&mut self, additional: usize) -> Result<(), AllocFailure> {
         self.try_reserve_exact(additional).map_err(|failure| refused_at::<T>(failure, self.len(), additional))
-    }
-
-    fn try_push(&mut self, value: T) -> Result<(), Refused<T>> {
-        match self.try_reserve(1) {
-            Ok(()) => {
-                self.push(value);
-                Ok(())
-            }
-            Err(failure) => Err(Refused { value, why: refused::<T>(failure, 1) }),
-        }
     }
 
     fn try_extend_from_slice(&mut self, items: &[T]) -> Result<(), AllocFailure>
@@ -559,8 +548,6 @@ pub fn try_to_owned(text: &str) -> Result<String, AllocFailure> {
 
 /// The arena deque's methods std's `VecDeque` lacks (see the module).
 pub trait DequeCompat<T> {
-    fn try_push_back(&mut self, value: T) -> Result<(), Refused<T>>;
-    fn try_push_front(&mut self, value: T) -> Result<(), Refused<T>>;
     fn insert_shift(&mut self, index: usize, value: T);
     fn remove_shift(&mut self, index: usize) -> Option<T>;
     /// `try_reserve`, refusing with an [`AllocFailure`] (see [`VecCompat::try_grow`]).
@@ -568,26 +555,6 @@ pub trait DequeCompat<T> {
 }
 
 impl<T, A: Allocator> DequeCompat<T> for VecDeque<T, A> {
-    fn try_push_back(&mut self, value: T) -> Result<(), Refused<T>> {
-        match self.try_reserve(1) {
-            Ok(()) => {
-                self.push_back(value);
-                Ok(())
-            }
-            Err(failure) => Err(Refused { value, why: refused::<T>(failure, 1) }),
-        }
-    }
-
-    fn try_push_front(&mut self, value: T) -> Result<(), Refused<T>> {
-        match self.try_reserve(1) {
-            Ok(()) => {
-                self.push_front(value);
-                Ok(())
-            }
-            Err(failure) => Err(Refused { value, why: refused::<T>(failure, 1) }),
-        }
-    }
-
     #[track_caller]
     fn insert_shift(&mut self, index: usize, value: T) {
         if index > self.len() {
@@ -659,7 +626,6 @@ impl<T, C> DropWith<C> for BTreeSet<T> {
 /// allocator with no way to refuse (an out-of-memory unwinds through the hook), so the `try_`
 /// forms always succeed; they keep the callers' shape until those callers drop the `try_`.
 pub trait BTreeMapCompat<K, V, A: AllocatorClone>: Sized {
-    fn try_insert(&mut self, key: K, value: V) -> Result<Option<V>, Refused<(K, V)>>;
     /// The value under `key`; on a miss, `make(key)` gives the owned key and its value. So the
     /// owned key is made only on a miss, where `map.entry(key.to_owned())` makes it on every hit.
     ///
@@ -668,19 +634,6 @@ pub trait BTreeMapCompat<K, V, A: AllocatorClone>: Sized {
     /// When `make` gives a key not equal to `key`.
     #[track_caller]
     fn get_or_insert_with<Q: Ord + ?Sized>(&mut self, key: &Q, make: impl FnOnce(&Q) -> (K, V)) -> &mut V
-    where
-        K: Borrow<Q>;
-    fn try_get_or_insert_with<Q: Ord + ?Sized>(
-        &mut self,
-        key: &Q,
-        make: impl FnOnce(&Q) -> (K, V),
-    ) -> Result<&mut V, Refused<(K, V)>>
-    where
-        K: Borrow<Q>,
-    {
-        Ok(self.get_or_insert_with(key, make))
-    }
-    fn try_split_off<Q: Ord + ?Sized>(&mut self, key: &Q) -> Result<Self, AllocFailure>
     where
         K: Borrow<Q>;
     /// A deep copy in another allocator, each key and value copied with [`CloneIn`].
@@ -703,10 +656,6 @@ pub trait BTreeMapCompat<K, V, A: AllocatorClone>: Sized {
 }
 
 impl<K: Ord, V, A: AllocatorClone> BTreeMapCompat<K, V, A> for BTreeMap<K, V, A> {
-    fn try_insert(&mut self, key: K, value: V) -> Result<Option<V>, Refused<(K, V)>> {
-        Ok(self.insert(key, value))
-    }
-
     #[track_caller]
     fn get_or_insert_with<Q: Ord + ?Sized>(&mut self, key: &Q, make: impl FnOnce(&Q) -> (K, V)) -> &mut V
     where
@@ -721,13 +670,6 @@ impl<K: Ord, V, A: AllocatorClone> BTreeMapCompat<K, V, A> for BTreeMap<K, V, A>
             Some(value) => value,
             None => unreachable!("the key was just found or inserted"),
         }
-    }
-
-    fn try_split_off<Q: Ord + ?Sized>(&mut self, key: &Q) -> Result<Self, AllocFailure>
-    where
-        K: Borrow<Q>,
-    {
-        Ok(self.split_off(key))
     }
 
     fn try_clone_in<B: AllocatorClone>(&self, alloc: B) -> Result<BTreeMap<K::In, V::In, B>, AllocFailure>
@@ -745,10 +687,6 @@ impl<K: Ord, V, A: AllocatorClone> BTreeMapCompat<K, V, A> for BTreeMap<K, V, A>
 
 /// The arena set's methods std's `BTreeSet` lacks (see [`BTreeMapCompat`]).
 pub trait BTreeSetCompat<T, A: AllocatorClone>: Sized {
-    fn try_insert(&mut self, value: T) -> Result<bool, Refused<T>>;
-    fn try_split_off<Q: Ord + ?Sized>(&mut self, value: &Q) -> Result<Self, AllocFailure>
-    where
-        T: Borrow<Q>;
     fn try_clone_in<B: AllocatorClone>(&self, alloc: B) -> Result<BTreeSet<T::In, B>, AllocFailure>
     where
         T: CloneIn<B, In: Ord>;
@@ -765,17 +703,6 @@ pub trait BTreeSetCompat<T, A: AllocatorClone>: Sized {
 }
 
 impl<T: Ord, A: AllocatorClone> BTreeSetCompat<T, A> for BTreeSet<T, A> {
-    fn try_insert(&mut self, value: T) -> Result<bool, Refused<T>> {
-        Ok(self.insert(value))
-    }
-
-    fn try_split_off<Q: Ord + ?Sized>(&mut self, value: &Q) -> Result<Self, AllocFailure>
-    where
-        T: Borrow<Q>,
-    {
-        Ok(self.split_off(value))
-    }
-
     fn try_clone_in<B: AllocatorClone>(&self, alloc: B) -> Result<BTreeSet<T::In, B>, AllocFailure>
     where
         T: CloneIn<B, In: Ord>,
@@ -788,16 +715,7 @@ impl<T: Ord, A: AllocatorClone> BTreeSetCompat<T, A> for BTreeSet<T, A> {
     }
 }
 
-/// The arena map's `VacantEntry::try_insert` (see [`BTreeMapCompat`]).
-pub trait VacantEntryCompat<'a, K, V> {
-    fn try_insert(self, value: V) -> Result<&'a mut V, Refused<(K, V)>>;
-}
 
-impl<'a, K: Ord, V, A: AllocatorClone> VacantEntryCompat<'a, K, V> for VacantEntry<'a, K, V, A> {
-    fn try_insert(self, value: V) -> Result<&'a mut V, Refused<(K, V)>> {
-        Ok(self.insert(value))
-    }
-}
 
 /// A shared slice copied in a named allocator: the arena `Arc`'s and `Rc`'s `from_slice_in`.
 pub trait SharedSliceIn<T: Clone, A: Allocator>: Sized {
