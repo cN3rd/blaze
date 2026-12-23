@@ -303,7 +303,6 @@ impl<T> HashOwner for blaze_own::cap::Rc<T> {}
 // Only the unit-header alias compares by the slice alone.
 impl<T> HashOwner for blaze_own::cap::ThinArcSlice<T> {}
 impl<T, I: blaze_own::LenIdx> HashOwner for blaze_own::cap::VecIdx<T, I> {}
-impl<T> HashOwner for blaze_own::cap::Vec<T> {}
 impl<T, I: blaze_own::LenIdx> HashOwner for blaze_own::cap::BrandedVecIdx<'_, T, I> {}
 impl<T: ?Sized, A: core::alloc::Allocator> HashOwner for blaze_own::Box<T, A> {}
 impl<T: ?Sized, A: core::alloc::Allocator> HashOwner for blaze_own::Arc<T, A> {}
