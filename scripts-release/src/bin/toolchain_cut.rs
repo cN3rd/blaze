@@ -30,6 +30,7 @@
 //!   `bin/blaze-cfront`, checked against `pins/cfront.json` for the prefix's target, as
 //!   `<shelf>/cfront/<sha256>/blaze-cfront`, beside the clang shelf's `<shelf>/clang/<sha256>/`.
 
+use blaze_own::cap::VecInCompat;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, BufRead, Read, Seek, Write};

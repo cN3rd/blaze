@@ -65,6 +65,7 @@
 //! **Expiry** (rule 70), by the time the driver passes in (rule 75): at the first tick `idle`
 //! after the last ask, or `held_most` after the start, whatever is waiting.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -370,11 +371,11 @@ impl<A: Allocator + Copy> Watcher<A> {
             seq: 0,
             vouch_from: 1,
             newest_asked: 0,
-            kept: Vec::try_with_capacity_in(config.most_paths, alloc).map_err(SinceError::NoMemory)?,
-            names: Vec::try_with_capacity_in(bytes, alloc).map_err(SinceError::NoMemory)?,
-            spare: Vec::try_with_capacity_in(bytes, alloc).map_err(SinceError::NoMemory)?,
-            waiting: Vec::try_with_capacity_in(config.most_asks, alloc).map_err(SinceError::NoMemory)?,
-            answers: Vec::try_with_capacity_in(config.most_asks, alloc).map_err(SinceError::NoMemory)?,
+            kept: Vec::try_with_capacity_in(config.most_paths, alloc).map_err(blaze_own::AllocFailure::from).map_err(SinceError::NoMemory)?,
+            names: Vec::try_with_capacity_in(bytes, alloc).map_err(blaze_own::AllocFailure::from).map_err(SinceError::NoMemory)?,
+            spare: Vec::try_with_capacity_in(bytes, alloc).map_err(blaze_own::AllocFailure::from).map_err(SinceError::NoMemory)?,
+            waiting: Vec::try_with_capacity_in(config.most_asks, alloc).map_err(blaze_own::AllocFailure::from).map_err(SinceError::NoMemory)?,
+            answers: Vec::try_with_capacity_in(config.most_asks, alloc).map_err(blaze_own::AllocFailure::from).map_err(SinceError::NoMemory)?,
             flush_out: true,
             born: now,
             last_ask: now,

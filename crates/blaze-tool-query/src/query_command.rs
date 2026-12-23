@@ -4,6 +4,7 @@
 //! defaulting to compact `blaze-tab` output with `--json` negotiating structured JSON via both
 //! `Accept: application/json` and `"format":"json"`.
 
+use blaze_own::cap::VecInCompat;
 use core::fmt;
 
 use blaze_own::cap::String as CapString;

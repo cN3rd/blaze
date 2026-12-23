@@ -1655,7 +1655,7 @@ struct PayloadCoverage<A: Allocator> {
     intervals: Vec<(u128, u128), A>,
 }
 
-impl<A: Allocator> PayloadCoverage<A> {
+impl<A: Allocator + core::alloc::AllocatorNightly> PayloadCoverage<A> {
     fn record(
         &mut self, evidence: PayloadEvidence, limit: usize, range: Range,
         failed: impl FnOnce(blaze_own::AllocFailure) -> Refusal,

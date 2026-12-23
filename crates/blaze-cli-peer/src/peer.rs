@@ -2066,7 +2066,7 @@ impl SegzPeerConn {
         wire_out.clear();
         if let Err(error) = wire_out.try_reserve_exact(target_len) {
             finish_conn(conn);
-            return (closed(), Err(SegzFetchError::Wire(WireSegmentError::Alloc(error))));
+            return (closed(), Err(SegzFetchError::Wire(WireSegmentError::Alloc(blaze_own::AllocFailure::from(error)))));
         }
         wire_out.resize(target_len, 0);
         let body_start = head_end + 4;

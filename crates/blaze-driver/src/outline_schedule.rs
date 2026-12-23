@@ -1,5 +1,6 @@
 //! Content keys, source-weighted priorities and completion-driven scheduling for name resolution.
 
+use blaze_own::cap::VecInCompat;
 use core::cmp;
 use core::sync::atomic::{AtomicU32, Ordering};
 
@@ -485,7 +486,8 @@ pub fn reweight_critical_heights<'a, 'mem>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::{String, Vec, testing::heap};
+    use blaze_own::cap::VecCompat;
+use blaze_own::{String, Vec, testing::heap};
 
     use super::{KahnCompleteError, KahnError, KahnScheduler, NamesParallelStats, OutlineCacheKey, PreparseStats};
 

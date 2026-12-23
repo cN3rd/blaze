@@ -51,6 +51,7 @@
 //! command's records do not rebuild. It exits after `IDLE` without an ask, when its checkout
 //! is gone, when its binary is replaced, or on any fault of its stream (the core's deaths).
 
+use blaze_own::cap::VecInCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -508,7 +509,7 @@ fn framed<A: Allocator>(out: &mut Vec<u8, A>, names_len: usize, body: impl FnOnc
     if names_len > MOST_FRAME {
         return Err(WireError::Length(bstd::int::Cast::<usize, u64>::widen(names_len)));
     }
-    out.try_reserve(FIXED + names_len).map_err(WireError::OutOfMemory)?;
+    out.try_reserve(FIXED + names_len).map_err(blaze_own::AllocFailure::from).map_err(WireError::OutOfMemory)?;
     let at = out.len();
     out.extend_from_slice(&[0; 4]);
     let start = out.len();
@@ -710,7 +711,7 @@ pub fn decode_answer<'b>(body: &'b [u8], frame: &'b bstd::mem::Frame) -> Result<
             let place = reader.uint()?;
             let journal = JournalAt::of(reader.bytes(JournalAt::MOST, "a journal's place")?).ok_or(WireError::Field("a journal's place over 32 bytes"))?;
             let count = reader.array(MOST_NAMES, "an answer's names")?;
-            let mut slots = Vec::try_with_capacity_in(count, frame).map_err(WireError::OutOfMemory)?;
+            let mut slots = Vec::try_with_capacity_in(count, frame).map_err(blaze_own::AllocFailure::from).map_err(WireError::OutOfMemory)?;
             for _ in 0..count {
                 let name = reader.text(since::MOST_NAME, "a name told")?;
                 check_name(name)?;

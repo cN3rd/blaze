@@ -14,6 +14,8 @@
 // Shipped code names no `std::` or `alloc::` path (the locks between the solver's threads are
 // blaze_lock's); the tests still do until their collections move (phase 2 of the bstd wave).
 #![deny(blaze::std_use)]
+#![feature(allocator_ext)]
+#![feature(box_into_inner)]
 
 // The tests' `std` (their collections, threads, `thread_local!` plants); shipped code has none.
 #[cfg(test)]

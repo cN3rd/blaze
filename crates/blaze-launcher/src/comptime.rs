@@ -15,6 +15,7 @@
 //! `posix::io::real()` on macOS. LEFT, named where it stops: on Linux it is refused, as
 //! blaze-sys has no `dlsym` there and blaze-comptime-sys's `Real::dlsym` is required.
 
+use blaze_own::BoxCompat;
 use blaze_own::cap::VecCompat;
 use core::ffi::{c_char, c_int};
 use core::time::Duration;
@@ -265,7 +266,7 @@ pub(crate) fn install(alloc: Alloc<'static>) -> Result<(), ComptimeError> {
     let real = real()?;
     let pipe = Pipe { fd: FD, pending: 0..0, chunk: [0; CHUNK] };
     // The layer keeps its transport for the process's life: a box in `alloc`, never freed.
-    let pipe = blaze_own::Box::try_new_in(pipe, alloc)
+    let pipe = blaze_own::try_box_in(pipe, alloc)
         .map_err(|refused| ComptimeError::TransportAlloc(refused.why))?;
     let transport: &'static mut dyn Transport = blaze_own::Box::leak_static(pipe);
     let opts = ChildOpts { os: OS, limits: Limits { page, .. }, alloc, transport, real };

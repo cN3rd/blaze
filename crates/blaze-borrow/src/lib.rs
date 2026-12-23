@@ -34,6 +34,7 @@
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]
+#![feature(allocator_ext)]
 
 #[cfg(test)]
 extern crate std;

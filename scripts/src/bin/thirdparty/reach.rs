@@ -11,6 +11,7 @@
 //! have outgrown a refusal by cargo naming the lock, never a quiet update. This file only reads
 //! the JSON: it starts no cargo itself.
 
+use blaze_own::cap::VecInCompat;
 use std::collections::{BTreeMap, BTreeSet};
 use core::fmt;
 

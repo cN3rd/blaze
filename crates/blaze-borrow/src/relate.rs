@@ -26,6 +26,7 @@
 //! caller's own bound when `S` is the caller's parameter.
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cell::Cell;
 use core::hash::{Hash, Hasher};

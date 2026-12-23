@@ -364,7 +364,8 @@ pub fn check_union_match_arms<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{
+    use blaze_own::cap::VecInCompat;
+use super::{
         AdjustKind, ExprId, MatchArm, MatchExhaustiveness, NarrowResult, PatId, TryWidenPlan,
         Ty, TyCx, UnionError, UnionMatchArmInput, UnionPat, UnionTy,
         check_union_match_arms, check_union_try_operator, check_union_try_sites, erase_regions,

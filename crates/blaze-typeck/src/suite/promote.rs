@@ -25,6 +25,7 @@
 //! #[rustc_promotable] const fn cell(v: u64) -> Cell;
 //! ```
 
+use blaze_own::cap::VecCompat;
 use super::check_body;
 use crate::fixture::{Bb, Fx};
 use crate::ids::{ItemKey, LangItem, Mutbl, UintTy};

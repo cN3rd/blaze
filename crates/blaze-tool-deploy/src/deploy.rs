@@ -15,6 +15,7 @@
 //!   `blaze-http` (`https://` / DNS hostnames under `feature = "fetch"`), chosen once up front with
 //!   explicit timeouts and zero fallbacks (rule 3).
 
+use blaze_own::cap::VecInCompat;
 use core::fmt;
 use core::time::Duration;
 
@@ -2723,7 +2724,8 @@ pub(crate) fn command(
 
 #[cfg(test)]
 mod tests {
-    use core::sync::atomic::{AtomicBool, Ordering};
+    use blaze_own::cap::VecInCompat;
+use core::sync::atomic::{AtomicBool, Ordering};
 
     use blaze_core::{lock::Lock, temp::TempDir};
     use blaze_own::{Arc, BTreeMap, Vec, testing::TestHeap};

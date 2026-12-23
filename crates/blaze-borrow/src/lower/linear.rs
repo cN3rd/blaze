@@ -71,6 +71,7 @@
 //! rows (local, parent, projection, the bits its type gives) and, per statement of the last
 //! pass, the rows whose bits are set after it ([`Pass::show_rows`]): what the pass saw.
 
+use blaze_own::cap::VecCompat;
 use blaze_flow::flow::{Block, BorrowKind, Flow, Local, Operand, Origin, Place, Proj, Stmt, StmtKind, Value};
 use blaze_flow::{LocalBorrowState, ScratchVec};
 use blaze_own::blaze_int::Cast;

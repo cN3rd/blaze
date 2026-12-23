@@ -1,3 +1,4 @@
+use blaze_own::cap::VecInCompat;
 use core::time::Duration;
 
 use blaze_own::cap::Vec;

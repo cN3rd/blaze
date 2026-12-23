@@ -3627,7 +3627,8 @@ impl<'a> PortableTys<'a> {
 
 #[cfg(test)]
 mod ptys_view_tests {
-    use super::{
+    use blaze_own::cap::VecInCompat;
+use super::{
         Alloc, Box, Cell, Full, PNode, PTy, PTysView, PortableTys, Stable, decode_pnode, encode_pnode,
     };
     use crate::hash::{ContentHash, StableHasher};

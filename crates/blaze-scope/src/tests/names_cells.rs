@@ -9,6 +9,7 @@
 //! a walk that did not name `added` consulted no moved cell. The control: the same oracle over
 //! logs with the binding cells dropped (a `get` not logged) is caught.
 
+use blaze_own::cap::VecInCompat;
 use std::format;
 use std::vec::Vec;
 

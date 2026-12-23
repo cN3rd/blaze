@@ -2,6 +2,7 @@
 //! process capture, `CliError`, `Phases`, `$BLAZE_HOME` opening, workspace member discovery,
 //! and `blaze store --json` -> `blaze_repl::TableValue` conversion.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::cap::{BTreeSet, CompactString, CompactVec, String, Vec};
