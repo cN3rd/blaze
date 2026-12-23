@@ -1859,7 +1859,7 @@ def surplus_by_name(msg):
     return path, (args[i].start_byte, args[i].end_byte, "")
 
 
-COMPAT_IMPORT = re.compile(r"\b(?:VecCompat|StringCompat|VecInCompat|VecBytesCompat|BoxCompat|BoxSliceCompat|TryAlloc|CloneIn|VecIntoGlobal);")
+COMPAT_IMPORT = re.compile(r"\b(?:VecCompat|StringCompat|VecInCompat|VecBytesCompat|BoxCompat|BoxSliceCompat|TryAlloc|CloneIn|VecIntoGlobal|DequeCompat|DequeInCompat);")
 
 
 def own_edits(diagnostics):

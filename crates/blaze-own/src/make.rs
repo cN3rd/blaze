@@ -242,14 +242,6 @@ impl<T: CloneIn<B>, B: Allocator + Clone> CloneIn<B> for [T] {
     }
 }
 
-impl<T: CloneIn<B>, A: Allocator, B: Allocator + Clone> CloneIn<B> for VecDeque<T, A> {
-    type In = VecDeque<T::In, B>;
-
-    fn try_clone_in(&self, alloc: B) -> Result<VecDeque<T::In, B>, AllocFailure> {
-        VecDeque::<T, A>::try_clone_in(self, alloc)
-    }
-}
-
 impl<A: Allocator, B: Allocator> CloneIn<B> for String<A> {
     type In = String<B>;
 
@@ -316,12 +308,6 @@ impl<T: Copy + Default, A: Allocator> DefaultIn<A> for T {
     #[inline]
     fn try_default_in(_alloc: A) -> Result<T, AllocFailure> {
         Ok(T::default())
-    }
-}
-
-impl<T, A: Allocator> DefaultIn<A> for VecDeque<T, A> {
-    fn try_default_in(alloc: A) -> Result<VecDeque<T, A>, AllocFailure> {
-        Ok(VecDeque::new_in(alloc))
     }
 }
 

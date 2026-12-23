@@ -4,7 +4,7 @@
 //! lacks, kept so callers compile; each goes once no caller names it.
 
 use alloc::{
-    collections::{TryReserveError, TryReserveErrorKind},
+    collections::{TryReserveError, TryReserveErrorKind, VecDeque},
     string::String,
     vec::Vec,
 };
@@ -553,3 +553,94 @@ pub fn try_to_owned(text: &str) -> Result<String, AllocFailure> {
     owned.push_str(text);
     Ok(owned)
 }
+
+/// The arena deque's methods std's `VecDeque` lacks (see the module).
+pub trait DequeCompat<T> {
+    fn try_push_back(&mut self, value: T) -> Result<(), Refused<T>>;
+    fn try_push_front(&mut self, value: T) -> Result<(), Refused<T>>;
+    fn insert_shift(&mut self, index: usize, value: T);
+    fn remove_shift(&mut self, index: usize) -> Option<T>;
+    /// `try_reserve`, refusing with an [`AllocFailure`] (see [`VecCompat::try_grow`]).
+    fn try_grow(&mut self, additional: usize) -> Result<(), AllocFailure>;
+}
+
+impl<T, A: Allocator> DequeCompat<T> for VecDeque<T, A> {
+    fn try_push_back(&mut self, value: T) -> Result<(), Refused<T>> {
+        match self.try_reserve(1) {
+            Ok(()) => {
+                self.push_back(value);
+                Ok(())
+            }
+            Err(failure) => Err(Refused { value, why: refused::<T>(failure, 1) }),
+        }
+    }
+
+    fn try_push_front(&mut self, value: T) -> Result<(), Refused<T>> {
+        match self.try_reserve(1) {
+            Ok(()) => {
+                self.push_front(value);
+                Ok(())
+            }
+            Err(failure) => Err(Refused { value, why: refused::<T>(failure, 1) }),
+        }
+    }
+
+    #[track_caller]
+    fn insert_shift(&mut self, index: usize, value: T) {
+        if index > self.len() {
+            out_of_bounds("VecDeque::insert_shift", index, self.len());
+        }
+        self.insert(index, value);
+    }
+
+    fn remove_shift(&mut self, index: usize) -> Option<T> {
+        self.remove(index)
+    }
+
+    fn try_grow(&mut self, additional: usize) -> Result<(), AllocFailure> {
+        self.try_reserve(additional).map_err(|failure| refused_at::<T>(failure, self.len(), additional))
+    }
+}
+
+/// The arena deque's constructors and copies in a named allocator std lacks.
+pub trait DequeInCompat<T, A: Allocator>: Sized {
+    fn try_with_capacity_in(capacity: usize, alloc: A) -> Result<Self, AllocFailure>;
+    /// A deep copy in another allocator, front first: room for exactly the length in `alloc`,
+    /// each value copied with [`CloneIn`] into `alloc` too.
+    fn try_clone_in<B: Allocator + Clone>(&self, alloc: B) -> Result<VecDeque<T::In, B>, AllocFailure>
+    where
+        T: CloneIn<B>;
+    /// [`DequeInCompat::try_clone_in`], panicking with the [`AllocFailure`].
+    #[track_caller]
+    fn clone_in<B: Allocator + Clone>(&self, alloc: B) -> VecDeque<T::In, B>
+    where
+        T: CloneIn<B>,
+    {
+        match self.try_clone_in(alloc) {
+            Ok(copy) => copy,
+            Err(failure) => fail(failure),
+        }
+    }
+}
+
+impl<T, A: Allocator> DequeInCompat<T, A> for VecDeque<T, A> {
+    fn try_with_capacity_in(capacity: usize, alloc: A) -> Result<Self, AllocFailure> {
+        let mut out = VecDeque::new_in(alloc);
+        out.try_reserve(capacity).map_err(|failure| refused::<T>(failure, capacity))?;
+        Ok(out)
+    }
+
+    fn try_clone_in<B: Allocator + Clone>(&self, alloc: B) -> Result<VecDeque<T::In, B>, AllocFailure>
+    where
+        T: CloneIn<B>,
+    {
+        let mut out = VecDeque::new_in(alloc.clone());
+        out.try_reserve_exact(self.len()).map_err(|failure| refused::<T>(failure, self.len()))?;
+        for value in self.iter() {
+            // Room is reserved: each push lands without growing.
+            out.push_back(value.try_clone_in(alloc.clone())?);
+        }
+        Ok(out)
+    }
+}
+
