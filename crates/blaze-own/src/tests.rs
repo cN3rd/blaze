@@ -1595,7 +1595,7 @@ fn vec_sort_stable_by_panicking() -> Result<(), Broke> {
         v.sort_by(
             |a, b| {
                 calls += 1;
-                if calls == 50 {
+                if calls == 20 {
                     panic!("cmp panics");
                 }
                 a.cmp(b)
