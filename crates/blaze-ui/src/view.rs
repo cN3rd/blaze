@@ -443,28 +443,24 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
             }
             let rad = paint.radius.min(r.w * 0.5).min(r.h * 0.5);
             if !paint.bg.is_transparent() {
-                ({ 
-                    Ok(insts.push(SiteInst {
+                insts.push(SiteInst {
                         rect: vec4(r.x, r.y, r.w, r.h),
                         a: vec4(rad, rad, rad, rad),
                         color: gpu_vec4(paint.bg.0),
                         fx: vec4(site_kind::PLATE, 0.0, 0.0, 0.0),
                         band_tf: ZERO_V4,
                         gdata: ZERO_U4,
-                    }))
-                }).push(|e| UiError::Alloc(e.why));
+                    });
             }
             if paint.border_width > 0.0 && !paint.border.is_transparent() {
-                ({ 
-                    Ok(insts.push(SiteInst {
+                insts.push(SiteInst {
                         rect: vec4(r.x, r.y, r.w, r.h),
                         a: vec4(rad, rad, rad, rad),
                         color: gpu_vec4(paint.border.0),
                         fx: vec4(site_kind::RING, 0.0, paint.border_width, 0.0),
                         band_tf: ZERO_V4,
                         gdata: ZERO_U4,
-                    }))
-                }).push(|e| UiError::Alloc(e.why));
+                    });
             }
         }
 
@@ -486,7 +482,7 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
                 if !gx.is_finite() || g.color.0.iter().any(|v| !v.is_finite()) {
                     return Err(UiError::InvalidEntity(ent));
                 }
-                ({  Ok(insts.push(slug_quad(meta, gx, baseline_y, size, g.color)?)) }).push(|e| UiError::Alloc(e.why));
+                insts.push(slug_quad(meta, gx, baseline_y, size, g.color)?);
                 glyph_count = glyph_count.saturating_add(1);
             }
             continue;
@@ -510,7 +506,7 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
                 if let Some(glyph) = meta {
                     if glyph.drawable {
                         let x = cr.content_rect.x + offset;
-                        ({  Ok(insts.push(slug_quad(glyph, x, baseline_y, size, ts.color)?)) }).push(|e| UiError::Alloc(e.why));
+                        insts.push(slug_quad(glyph, x, baseline_y, size, ts.color)?);
                         glyph_count = glyph_count.saturating_add(1);
                     }
                 }
