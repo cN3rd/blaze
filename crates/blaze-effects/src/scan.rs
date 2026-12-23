@@ -321,7 +321,7 @@ type Step<T, F> = Result<T, Exit<<F as EffectFacts>::Need, <F as EffectFacts>::E
 
 fn append<T: Copy, N, E>(rows: &mut Vec<T>, value: T) -> Result<(), Exit<N, E>>
 {
-    match rows.try_push(value) {
+    match Ok(rows.push(value)) {
         Ok(()) => Ok(()),
         Err(_) => Err(Exit::LIMIT),
     }
@@ -1667,9 +1667,7 @@ fn compute_reachable<F: EffectFacts>(
             };
             if !*seen {
                 *seen = true;
-                if work.try_push(to).is_err() {
-                    status = Err(Exit::LIMIT);
-                }
+                work.push(to);
             }
         };
         if let Some(chosen) = selected {

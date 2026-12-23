@@ -131,9 +131,9 @@ pub fn emit_structural_air<'m, F: Facts>(
         open: false,
     };
     lower.bindings.try_resize(body.pats.len(), None).map_err(BorrowAirError::Allocation)?;
-    lower.identities.try_push(Identity::Return).map_err(|r| BorrowAirError::Allocation(r.why))?;
+    lower.identities.push(Identity::Return);
     for arg in 1..=args {
-        lower.identities.try_push(Identity::Arg(arg)).map_err(|r| BorrowAirError::Allocation(r.why))?;
+        lower.identities.push(Identity::Arg(arg));
     }
     let entry = lower.builder.block();
     lower.start(entry);
@@ -169,7 +169,7 @@ pub fn emit_structural_air<'m, F: Facts>(
             }
         }
         let span = lower.pat_span(pat);
-        lower.cleanup.try_push(Cleanup::Local(local, span, false)).map_err(|r| BorrowAirError::Allocation(r.why))?;
+        lower.cleanup.push(Cleanup::Local(local, span, false));
         lower.bind(pat, Some((place, ty)), false, alloc)?;
     }
     let ret = lower.builder.local(0);
@@ -264,9 +264,9 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
 
     fn local(&mut self, identity: Identity, span: Span) -> Emit<Local> {
         let local = self.builder.add_local();
-        self.identities.try_push(identity).map_err(|r| BorrowAirError::Allocation(r.why))?;
+        self.identities.push(identity);
         self.builder.stmt(StmtKind::StorageLive(local), span);
-        self.cleanup.try_push(Cleanup::Local(local, span, true)).map_err(|r| BorrowAirError::Allocation(r.why))?;
+        self.cleanup.push(Cleanup::Local(local, span, true));
         Ok(local)
     }
 
@@ -657,7 +657,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                         None => {
                             let local = if let Some(local) = *self.bindings.get(p.ix()).ok_or(INVALID)? {
                                 self.builder.stmt(StmtKind::StorageLive(local), span);
-                                self.cleanup.try_push(Cleanup::Local(local, span, true)).map_err(|r| BorrowAirError::Allocation(r.why))?;
+                                self.cleanup.push(Cleanup::Local(local, span, true));
                                 local
                             } else {
                                 self.local(Identity::Binding(p), span)?
@@ -671,7 +671,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                     let slot = self.bindings.get_mut(p.ix()).ok_or(INVALID)?;
                     if slot.is_none() {
                         *slot = Some(local);
-                        self.locals_by_pat.try_push((p, local)).map_err(|r| BorrowAirError::Allocation(r.why))?;
+                        self.locals_by_pat.push((p, local));
                     }
                     let dest = self.builder.local(local.0);
                     let binding_ty = *self.ck.local_ty.get(p.ix()).ok_or(INVALID)?;
@@ -920,7 +920,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                 Stmt::Let { pat, init, else_, .. } => self.init_pattern(pat, init, else_, alloc)?,
                 Stmt::Expr { expr, .. } => {
                     if let Some(Expr::Defer(body)) = self.body.exprs.get(expr.ix()) {
-                        self.cleanup.try_push(Cleanup::Defer(*body)).map_err(|r| BorrowAirError::Allocation(r.why))?;
+                        self.cleanup.push(Cleanup::Defer(*body));
                     } else {
                         self.discard(expr, alloc)?;
                     }
@@ -1025,7 +1025,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         let head = self.builder.block();
         let exit = self.builder.block();
         let scope = self.cleanup.len();
-        self.loops.try_push(LoopTarget { expr: e, head, exit, dest, scope, has_break: false }).map_err(|r| BorrowAirError::Allocation(r.why))?;
+        self.loops.push(LoopTarget { expr: e, head, exit, dest, scope, has_break: false });
         self.goto(head, span);
         self.start(head);
         self.discard(body, alloc)?;
@@ -1240,7 +1240,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
             }
             Expr::Closure { .. } | Expr::AsyncBlock { .. } => self.captures(e, dest, span, alloc)?,
             Expr::Defer(body) => {
-                self.cleanup.try_push(Cleanup::Defer(body)).map_err(|r| BorrowAirError::Allocation(r.why))?;
+                self.cleanup.push(Cleanup::Defer(body));
                 self.builder.assign(dest, Operand::Const, span);
             }
             Expr::Let { init, .. } => {

@@ -526,7 +526,7 @@ fn extract_constraints(
                 if out.len() >= usize::from(u16::MAX) {
                     return Err(FormalError::SizeOverflow.into());
                 }
-                out.try_push((cur, constraint.ok_or(unsupported)?)).map_err(constraint_growth)?;
+                out.push((cur, constraint.ok_or(unsupported)?));
             }
             PureExpr::Integer | PureExpr::Local(_) | PureExpr::Neg(_) => return Err(unsupported),
         }
@@ -813,14 +813,14 @@ pub fn verify_body_contracts<'a>(
             return Err(unsupported);
         }
         let term = extract_lin_term(body, init, &vars, &int_lit, 0, ret_var).ok_or(unsupported)?;
-        ({ assigns.try_push(lin_term_to_assign(vars.intern(pat)?, term)) }).map_err(constraint_growth)?;
+        assigns.push(lin_term_to_assign(vars.intern(pat)?, term));
     }
     // Even an unbound return value can mutate a variable mentioned by an ensures clause.
     if let Some(expr) = root_tail {
         let term = extract_lin_term(body, expr, &vars, &int_lit, 0, ret_var)
             .ok_or(ContractViolation::UnsupportedTail { expr })?;
         if let Some(dst) = ret_var {
-            ({ assigns.try_push(lin_term_to_assign(dst, term)) }).map_err(constraint_growth)?;
+            assigns.push(lin_term_to_assign(dst, term));
         }
     }
 

@@ -436,9 +436,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                     let w = Witness { at: call.at, cause: Cause::Recursion { callee: call.target } };
                     let _grew = summary.word(EffectSet::DIVERGE, w);
                 }
-                if edges.try_push(Dependency { callee, caller: n, site, sub: None }).is_err() {
-                    return None;
-                }
+                edges.push(Dependency { callee, caller: n, site, sub: None });
                 if !call.allocator && !mask.contains(EffectSet::STATE) {
                     let subs = scan.subs_of(call)?;
                     if edges.try_reserve(subs.len()).is_err() {
@@ -553,7 +551,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                         let target = self.settled.get_mut(usize_of(caller))?.as_mut()?;
                         let via = Via { param, mode, witness: w };
                         if add_via(&mut self.via_slot, caller, target, via, alloc)?
-                            && pending.try_push((caller, Some(param))).is_err()
+                            && ({ pending.push((caller, Some(param))); false })
                         {
                             return None;
                         }
@@ -563,7 +561,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
             }
         };
         let target = self.settled.get_mut(usize_of(caller))?.as_mut()?;
-        if target.word(words, w) && pending.try_push((caller, None)).is_err() {
+        if target.word(words, w) && ({ pending.push((caller, None)); false }) {
             return None;
         }
         Some(())

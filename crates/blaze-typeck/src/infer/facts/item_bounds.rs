@@ -290,7 +290,7 @@ impl<'a> FactCache<'a> {
         { 
             terms.try_reserve_exact(items.len().min(INITIAL_ARGS)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
             for &p in items {
-                terms.try_push(self.instance_ty(c, p, subst, put, site)?).map_err(|r| crate::error::table_alloc(r.why))?;
+                terms.push(self.instance_ty(c, p, subst, put, site)?);
             }
         }
         let start = table_index(self.lists.len())?;
@@ -311,7 +311,7 @@ impl<'a> FactCache<'a> {
         site: crate::error::ParamSite,
     ) -> Result<STy, Stop> {
         self.work.value_mut().clear();
-        {  self.work.value_mut().try_push((root.0, false)).map_err(|r| crate::error::table_alloc(r.why))?; }
+        {  self.work.value_mut().push((root.0, false)); }
         while let Some((n, expanded)) = self.work.value_mut().pop() {
             if self.memo.contains_key(&(c.tab, n)) {
                 continue;
@@ -321,26 +321,26 @@ impl<'a> FactCache<'a> {
                 let Some(&s) = subst.get(crate::u32_to_usize(i)) else {
                     return Err(CheckError::Malformed(Malformed::Param { index: i, args: table_index(subst.len())?, site }).into());
                 };
-                {  put.try_push(n).map_err(|r| crate::error::table_alloc(r.why))?; }
+                {  put.push(n); }
                 self.memo.insert((c.tab, n), s);
                 continue;
             }
             if !expanded {
-                {  self.work.value_mut().try_push((n, true)).map_err(|r| crate::error::table_alloc(r.why))?; }
+                {  self.work.value_mut().push((n, true)); }
                 self.kids.value_mut().clear();
                 {  crate::portable::node_children(c.t, node, self.kids.value_mut())?; }
                 for &ch in self.kids.iter() {
                     if ch >= n {
                         return Err(CheckError::Malformed(Malformed::TypeOrder { node: n, child: ch }).into());
                     }
-                    {  self.work.value_mut().try_push((ch, false)).map_err(|r| crate::error::table_alloc(r.why))?; }
+                    {  self.work.value_mut().push((ch, false)); }
                 }
                 continue;
             }
             let k = self.convert(c, PTy(n), node)?;
             let s = STy(table_index(self.nodes.len())?);
             self.nodes.try_push(k).map_err(|r| crate::error::table_alloc(r.why))?;
-            {  put.try_push(n).map_err(|r| crate::error::table_alloc(r.why))?; }
+            {  put.push(n); }
             self.memo.insert((c.tab, n), s);
         }
         self.memo.get(&(c.tab, root.0)).copied().ok_or(CheckError::Malformed(Malformed::TypeOrder { node: root.0, child: root.0 }).into())

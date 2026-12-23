@@ -87,8 +87,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             if let Some(key) = trait_ {
                 if let Some(def) = self.reads.trait_def(key)? {
                     for a in def.assoc_types.iter().filter(|a| opaques.contains(&a.item)) {
-                        ({ rows.value_mut().try_push((a.item, key, a.name)) })
-                            .map_err(|r| table_alloc(r.why))?;
+                        rows.value_mut().push((a.item, key, a.name));
                     }
                 }
             }

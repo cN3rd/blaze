@@ -442,11 +442,11 @@ pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut blaze_own
         return Err(Stop::Need(q));
     }
     let types = if let Some(adt) = adt {
-        roots.try_extend_from_iter(adt.fields.iter().map(|f| f.ty)).map_err(table_alloc)?;
+        roots.extend(adt.fields.iter().map(|f| f.ty));
         adt.types
     } else if let Some(sig) = reads.fn_sig(item)? {
         roots.try_extend_from_slice(sig.inputs).map_err(table_alloc)?;
-        roots.try_push(sig.output).map_err(|r| table_alloc(r.why))?;
+        roots.push(sig.output);
         sig.types
     } else {
         if let Some(q) = reads.first_hole() {
@@ -486,7 +486,7 @@ pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut blaze_own
                 match result? {
                     Verdict::Compatible => {}
                     Verdict::Not { trait_, by, member, rule } => {
-                        out.try_push(crate::diag::Diag::dyn_incompatible(crate::diag::Because::Dyn { trait_, by, member, rule }, member)).map_err(|r| table_alloc(r.why))?;
+                        out.push(crate::diag::Diag::dyn_incompatible(crate::diag::Because::Dyn { trait_, by, member, rule }, member));
                     }
                     Verdict::Gap { trait_, by, why } => return Err(CheckError::DynUndecided { trait_, by, why }.into()),
                 }
@@ -498,7 +498,7 @@ pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut blaze_own
             if child.0 >= p.0 {
                 return Err(CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: child.0 }).into());
             }
-            roots.try_push(child).map_err(|r| table_alloc(r.why))?;
+            roots.push(child);
         }
     }
     Ok(())
@@ -530,7 +530,7 @@ pub(crate) fn names_self(t: PTys<'_>, l: &[PTy], alloc: Alloc<'_>) -> Result<boo
             if child.0 >= p.0 {
                 return Err(CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: child.0 }).into());
             }
-            { todo.try_push(child).map_err(|r| table_alloc(r.why))?; }
+            { todo.push(child); }
         }
     }
     Ok(false)

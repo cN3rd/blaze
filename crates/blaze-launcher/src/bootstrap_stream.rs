@@ -1182,13 +1182,13 @@ impl<A: Allocator + Copy> BootstrapUnpacker<A> {
                 }
             }
             { 
-                self.seen_segment_ids.try_push((seg_id, entry.digest)).map_err(|rej| rej.why)?;
+                self.seen_segment_ids.push((seg_id, entry.digest));
             }
 
             let store_rel = store_segment_rel_path(seg_id, alloc)?;
             let is_cached = local_store.has_verified_segment(store_rel.as_str(), *entry);
             { 
-                self.cached_flags.try_push(is_cached).map_err(|rej| rej.why)?;
+                self.cached_flags.push(is_cached);
             }
             if is_cached {
                 cached_segments = cached_segments.saturating_add(1);
@@ -1240,9 +1240,7 @@ fn decode_and_stage_segment<A: Allocator + Copy>(
     let segment_id = segment_id_of(meta.digest);
     let staged_path = staged_segment_rel_path(bundle_digest, staging_nonce, meta.digest, alloc)?;
     { 
-        staged_segments
-            .try_push(StagedSegmentRecord { digest: meta.digest, segment_id })
-            .map_err(|rej| rej.why)?;
+        staged_segments.push(StagedSegmentRecord { digest: meta.digest, segment_id });
     }
     *segments_written = segments_written.saturating_add(1);
     *bytes_written = bytes_written.saturating_add(meta.extent.len);
@@ -1275,7 +1273,7 @@ fn push_u64_decimal(
     }
     {
         for &digit in digits.iter().skip_while(|&&byte| byte == 0) {
-            out.try_push(digit).map_err(|rej| rej.why)?;
+            out.push(digit);
         }
     }
     Ok(())

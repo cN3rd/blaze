@@ -118,8 +118,7 @@ fn bind_explicit_args(
             return Err(DuplicateLabel(arg.label.ok_or(ArityMismatch)?));
         }
         *previous = source_index;
-        slots.try_push(ArgSlotMapping { source_index, param_index, expr: arg.expr, labeled: arg.label.is_some() })
-            .map_err(|r| ArgBindingError::Alloc(r.why))?;
+        slots.push(ArgSlotMapping { source_index, param_index, expr: arg.expr, labeled: arg.label.is_some() });
     }
     let missing = match defaults {
         Defaults::Replay => {

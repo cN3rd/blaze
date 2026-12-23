@@ -440,8 +440,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if let TyView::Array(elem, _) = self.view(last.ty) {
                 let slice = self.mk(TyView::Slice(elem))?;
                 unsize_at = Some(steps.len());
-                ({  steps.try_push(Step { ty: slice, overloaded: false }) })
-                    .map_err(|r| table_alloc(r.why))?;
+                steps.push(Step { ty: slice, overloaded: false });
             }
         }
         // The extension candidates: one per trait in scope with an item of this name.
@@ -450,7 +449,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if let Some(it) = self.reads.assoc_item(tr, name)? {
                 if let AssocKind::Fn { self_param } = it.kind {
                     let c = Cand { container: tr, item: it.item, is_trait: true, is_method: self_param, on: None, denied: false };
-                    ({  ext.try_push(c) }).map_err(|r| table_alloc(r.why))?;
+                    ext.push(c);
                 }
             }
         }
@@ -462,7 +461,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if let Some(it) = self.reads.assoc_item(tr, name)? {
                 if let AssocKind::Fn { self_param } = it.kind {
                     let c = Cand { container: tr, item: it.item, is_trait: true, is_method: self_param, on: None, denied: false };
-                    ({  ext.try_push(c) }).map_err(|r| table_alloc(r.why))?;
+                    ext.push(c);
                 }
             }
         }
@@ -495,9 +494,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         }
                         if self.reads.member_visible(it.container, name)? {
                             let denied = self.reads.member_unstable(it.container, name)?;
-                            ({  inh.try_push(Cand { denied, ..c }) }).map_err(|r| table_alloc(r.why))?;
+                            inh.push(Cand { denied, ..c });
                         } else {
-                            ({  private.try_push(c) }).map_err(|r| table_alloc(r.why))?;
+                            private.push(c);
                         }
                     }
                 }
@@ -513,7 +512,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 self.param_bound_traits(p, &mut bounds)?;
             } else if let TyView::Dynamic(l) = view {
                 if let Some((k, _)) = self.principal_args(l) {
-                    ({  bounds.try_push(k) }).map_err(|r| table_alloc(r.why))?;
+                    bounds.push(k);
                     self.elaborate_bound_traits(&mut bounds, 0)?;
                 }
             } else {
@@ -524,7 +523,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     if let AssocKind::Fn { self_param } = it.kind {
                         let c = Cand { container: tr, item: it.item, is_trait: true, is_method: self_param, on: Some(step.ty), denied: false };
                         if first_candidate(&mut seen, &inh, &private, c) {
-                            ({  inh.try_push(c) }).map_err(|r| table_alloc(r.why))?;
+                            inh.push(c);
                         }
                     }
                 }

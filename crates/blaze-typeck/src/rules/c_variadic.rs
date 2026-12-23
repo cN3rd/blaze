@@ -95,11 +95,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut all = crate::scratch_vec::<Ty>(self.alloc);
         ({  all.try_reserve(n.min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for i in 0..self.ty.list_len(inputs) {
-            ({  all.try_push(self.ty.list_get(inputs, i)) }).map_err(|r| table_alloc(r.why))?;
+            all.push(self.ty.list_get(inputs, i));
         }
         for _ in declared..n {
             let t = self.fresh()?;
-            ({  all.try_push(t) }).map_err(|r| table_alloc(r.why))?;
+            all.push(t);
         }
         self.mk_list(&all)
     }

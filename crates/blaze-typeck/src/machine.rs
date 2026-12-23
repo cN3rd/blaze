@@ -1413,8 +1413,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         // Visit in type-ID order, independent of the hash table's bucket layout.
         let mut ordered = crate::scratch_vec(self.alloc);
         { 
-            ordered.try_extend_from_iter(vars.iter().map(|(&runtime, &(logical, at))| (runtime, logical, at)))
-                .map_err(crate::error::table_alloc)?;
+            ordered.extend(vars.iter().map(|(&runtime, &(logical, at))| (runtime, logical, at)));
         }
         ordered.sort_unstable_by_key(|&(runtime, _, _)| runtime.0);
         for &(runtime, logical, at) in ordered.iter() {
@@ -1973,7 +1972,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         { 
             v.try_reserve_exact(crate::u32_to_usize(n)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
             for i in 0..n {
-                v.try_push(self.ty.list_get(l, i)).map_err(|r| crate::error::table_alloc(r.why))?;
+                v.push(self.ty.list_get(l, i));
             }
         }
         Ok(crate::zir::Guarded::new(blaze_own::LinearGuard::dismiss(v), self.alloc))
@@ -2148,7 +2147,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 { let alloc = self.alloc;
                     let prev = trait_head.value_mut().try_insert((o.at, trait_), idx, alloc)
                         .map_err(|r| crate::error::table_alloc(r.why))?.unwrap_or(usize::MAX);
-                    trait_entries.try_push((args, prev)).map_err(|r| crate::error::table_alloc(r.why))?;
+                    trait_entries.push((args, prev));
                 }
             }
         }
@@ -3620,7 +3619,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 let mut v = crate::scratch_vec(self.alloc);
                 { 
                     for a in types.list(args)?.iter().copied().chain(core::iter::once(term)) {
-                        v.try_push(Self::lowered(memo, a)?).map_err(|r| crate::error::table_alloc(r.why))?;
+                        v.push(Self::lowered(memo, a)?);
                     }
                 }
                 TyView::ExProj { trait_, name, args_term: self.mk_list(&v)? }
@@ -3835,8 +3834,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 self.pending_union_try = None;
             }
             let obligation = (item, args, cause, site.map(|(_, pending)| pending));
-            ({  self.deferred.value_mut().try_obs.try_push(obligation) })
-                .map_err(|r| crate::error::table_alloc(r.why))?;
+            self.deferred.value_mut().try_obs.push(obligation);
             return Ok(());
         }
         self.register_item_clauses(item, args, cause)
@@ -4044,8 +4042,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     fn autoderef_all(&mut self, base: Ty, raw_ptrs: bool) -> Result<(crate::zir::Guarded<'a, blaze_own::cap::Vec<Step>>, bool), Stop> {
         let mut steps = crate::zir::Guarded::new(blaze_own::cap::Vec::new(), self.alloc);
         let mut cur = self.try_structurally_resolve(base)?;
-        ({  steps.value_mut().try_push(Step { ty: cur, overloaded: false }) })
-            .map_err(|r| crate::error::table_alloc(r.why))?;
+        steps.value_mut().push(Step { ty: cur, overloaded: false });
         for _ in 0..RECURSION_LIMIT {
             let (next, overloaded) = match self.view(cur) {
                 TyView::Ref(_, t) | TyView::OutRef(t) => (t, false),
@@ -4068,8 +4065,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 | TyView::ExAuto(_) => return Ok((steps, false)),
             };
             cur = self.try_structurally_resolve(next)?;
-            ({  steps.value_mut().try_push(Step { ty: cur, overloaded }) })
-                .map_err(|r| crate::error::table_alloc(r.why))?;
+            steps.value_mut().push(Step { ty: cur, overloaded });
         }
         Ok((steps, true))
     }

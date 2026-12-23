@@ -127,11 +127,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if prefix > remaining || idx(n) > remaining.saturating_sub(prefix) {
             return Err(CheckError::Limit(Limit::Steps));
         }
-        ({  out.try_extend_from_iter(first) }).map_err(table_alloc)?;
-        ({  out.try_extend_from_iter(second) }).map_err(table_alloc)?;
+        out.extend(first);
+        out.extend(second);
         if let Some(l) = list {
             for i in 0..n {
-                ({  out.try_push(self.ty.list_get(l, i)) }).map_err(|r| table_alloc(r.why))?;
+                out.push(self.ty.list_get(l, i));
             }
         }
         Ok(())
@@ -153,7 +153,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         for i in 0..n {
             let t = self.ty.list_get(args, i);
             let arg = self.export(ex, t, at)?;
-            ({  v.try_push(arg) }).map_err(|r| crate::error::table_alloc(r.why))?;
+            v.push(arg);
         }
         ex.out.intern_list(&v)
     }
@@ -217,10 +217,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             };
             if let Some(l) = args {
                 for i in 0..self.writeback_list_len(l)? {
-                    ({  tys.try_push(self.ty.list_get(l, i)) }).map_err(|r| table_alloc(r.why))?;
+                    tys.push(self.ty.list_get(l, i));
                 }
             }
-            ({  tys.try_extend_from_iter(extra) }).map_err(table_alloc)?;
+            tys.extend(extra);
             if !self.mentions_var(&tys, root)? {
                 continue;
             }
@@ -244,7 +244,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut stack = crate::scratch_vec::<Ty>(self.alloc);
         let mut kids = crate::scratch_vec::<Ty>(self.alloc);
         let mut seen = blaze_hash::HashSet::new_in(self.alloc);
-        ({  stack.try_push(t) }).map_err(|r| table_alloc(r.why))?;
+        stack.push(t);
         while let Some(t) = stack.pop() {
             let t = self.ty.shallow_resolve(t);
             if !seen.insert(t) {
@@ -260,7 +260,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             kids.clear();
             self.bounded_ty_children(v, &mut kids, MOST_TYPE_WORK.saturating_sub(stack.len()))?;
             // Reversed onto the stack: the first child is met first.
-            ({  stack.try_extend_from_iter(kids.iter().rev().copied()) }).map_err(table_alloc)?;
+            stack.extend(kids.iter().rev().copied());
         }
         Ok(None)
     }
@@ -318,7 +318,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let t = self.ty.list_get(l, i);
             let t = self.ty.shallow_resolve(t);
             let arg = ex.child(self.body.owner, parent, t)?.0;
-            ({  v.try_push(arg) }).map_err(|r| crate::error::table_alloc(r.why))?;
+            v.push(arg);
         }
         ex.out.intern_list(&v)
     }
@@ -332,7 +332,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         for i in 0..self.own_params {
             let is_const = self.own_consts.binary_search_by_key(&i, |&(index, _)| index).is_ok();
             let arg = out.intern(if is_const { PNode::ConstParam(i) } else { PNode::Param(i) })?;
-            ({  ps.try_push(arg) }).map_err(|r| crate::error::table_alloc(r.why))?;
+            ps.push(arg);
         }
         out.intern_list(&ps)
     }
@@ -388,7 +388,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 for i in 0..n {
                     let c = self.ty.list_get(args_term, i);
                     let arg = one(ex, c, self.ty)?;
-                    ({  v.try_push(arg) }).map_err(|r| crate::error::table_alloc(r.why))?;
+                    v.push(arg);
                 }
                 let Some((&term, args)) = v.split_last() else {
                     return Err(CheckError::Malformed(crate::error::Malformed::ObjectPreds { node: x.0 }));
@@ -412,7 +412,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         let mut stack = crate::scratch_vec::<(Ty, bool)>(self.alloc);
         let mut kids = crate::scratch_vec::<Ty>(self.alloc);
-        ({  stack.try_push((t, false)) }).map_err(|r| table_alloc(r.why))?;
+        stack.push((t, false));
         while let Some((x, expanded)) = stack.pop() {
             ex.steps = ex.steps.saturating_add(1);
             if ex.steps > EXPORT_STEPS {
@@ -439,13 +439,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
             let v = self.ty.view(x_res);
             if !expanded {
-                ({  stack.try_push((x, true)) }).map_err(|r| table_alloc(r.why))?;
+                stack.push((x, true));
                 kids.clear();
                 self.bounded_ty_children(v, &mut kids, MOST_TYPE_WORK.saturating_sub(stack.len()))?;
                 for &k in kids.iter() {
                     let k = self.ty.shallow_resolve(k);
                     if ex.cached(k).is_none() {
-                        ({  stack.try_push((k, false)) }).map_err(|r| table_alloc(r.why))?;
+                        stack.push((k, false));
                     }
                 }
                 continue;
@@ -553,7 +553,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             for &c in out.view().list(l)? {
                 let m = lookup(c)?;
                 changed |= m != c;
-                ({  kids.try_push(m) }).map_err(|r| crate::error::table_alloc(r.why))?;
+                kids.push(m);
             }
             if changed { Ok((out.intern_list(kids)?, true)) } else { Ok((l, false)) }
         };
@@ -1102,7 +1102,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // `local_ty` has a row per pattern; only a binding's row is a recorded type.
         let mut binds = crate::scratch_vec::<bool>(alloc);
         for p in self.body.pats {
-            ({ binds.try_push(matches!(p, crate::body::Pat::Bind { .. })) }).map_err(|r| table_alloc(r.why))?;
+            binds.push(matches!(p, crate::body::Pat::Bind { .. }));
         }
         let mut holes = crate::scratch_vec::<bool>(alloc);
         ({ holes.try_resize(self.body.exprs.len(), false) }).map_err(table_alloc)?;
@@ -1115,7 +1115,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // value, as an expression hole has none.
         let mut pat_holes = crate::scratch_vec::<bool>(alloc);
         for p in self.body.pats {
-            ({ pat_holes.try_push(matches!(p, crate::body::Pat::Missing)) }).map_err(|r| table_alloc(r.why))?;
+            pat_holes.push(matches!(p, crate::body::Pat::Missing));
         }
         let r = Recs { types: &ex.out, expr_ty, pat_ty, local_ty, binds: &binds, holes: &holes, pat_holes: &pat_holes, adjusts, callees };
         if let Some(at) = first_unknown(r, alloc)? {
@@ -1164,7 +1164,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 None => None,
             };
-            ({ expects.try_push((e, expected)) }).map_err(|r| table_alloc(r.why))?;
+            expects.push((e, expected));
         }
         crate::rules::suggest::collect(&crate::rules::suggest::Facts {
             body: &self.body,
@@ -1458,7 +1458,7 @@ fn first_unknown(r: Recs<'_, '_>, alloc: Alloc<'_>) -> Result<Option<crate::erro
             | PNode::Dynamic(l)
             | PNode::ExTrait(_, l) => any(l)?,
         };
-        ({ bad.try_push(held) }).map_err(|r| crate::error::table_alloc(r.why))?;
+        bad.push(held);
     }
     let is_bad = |t: PTy| bad.get(idx(t.0)).copied().unwrap_or(true);
     if let Some(i) = r.expr_ty.iter().enumerate().position(|(i, &t)| !r.holes.get(i).copied().unwrap_or(false) && is_bad(t)) {

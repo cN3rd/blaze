@@ -381,7 +381,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         const MAX_NODES: usize = 256;
         let mut stack = crate::scratch_vec::<PTy>(self.alloc);
         let mut visited: blaze_hash::HashSet<PTy, Alloc<'a>> = blaze_hash::HashSet::new_in(self.alloc);
-        ({  stack.try_push(root) }).map_err(|r| table_alloc(r.why))?;
+        stack.push(root);
         let mut steps = 0usize;
         while let Some(pt) = stack.pop() {
             if !visited.insert(pt) {
@@ -399,7 +399,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let mut lowered = crate::scratch_vec::<Ty>(self.alloc);
                 for &a in types.list(args)? {
                     let value = self.lower(types, a, Lower::NormalizedArgs(cur_args), Cause::Body)?;
-                    ({  lowered.try_push(value) }).map_err(|r| table_alloc(r.why))?;
+                    lowered.push(value);
                 }
                 let list = self.mk_list(&lowered)?;
                 self.projected.try_push((expr, trait_, Some(name), list)).map_err(|r| table_alloc(r.why))?;
@@ -478,7 +478,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         Cause::Expr(_) | Cause::Pat(_) | Cause::Body | Cause::Clause { .. }
                         | Cause::Written(_) => SupertraitOrigin::Other,
                     };
-                    ({  seeds.try_push((trait_, args, origin)) }).map_err(|r| table_alloc(r.why))?;
+                    seeds.push((trait_, args, origin));
                 }
                 Goal::Projection { trait_, args, name, term }
                     if trait_ == once_trait
@@ -488,7 +488,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 {
                     let tuple = self.ty.shallow_resolve(self.ty.list_get(args, 1));
                     if let TyView::Tuple(inputs) = self.view(tuple) {
-                        ({  projs.try_push((inputs, term)) }).map_err(|r| table_alloc(r.why))?;
+                        projs.push((inputs, term));
                     }
                 }
                 Goal::Trait { .. } | Goal::Projection { .. } | Goal::WellFormed(_)
@@ -528,7 +528,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if work.len() >= MAX_SUPERTRAITS {
                 return Err(CheckError::Limit(Limit::Supertraits).into());
             }
-            ({  work.try_push((tr, args, origin)) }).map_err(|r| table_alloc(r.why))?;
+            work.push((tr, args, origin));
         }
         let mut found_fn: Option<SupertraitFn> = None;
         let mut projs = crate::scratch_vec::<(TyList, SupertraitOut)>(self.alloc);
@@ -589,14 +589,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         let mut lowered = crate::scratch_vec::<Ty>(self.alloc);
                         for &pt in raw {
                             let value = self.lower(def.types, pt, Lower::NormalizedArgs(cur_args), Cause::Body)?;
-                            ({  lowered.try_push(value) }).map_err(|r| table_alloc(r.why))?;
+                            lowered.push(value);
                         }
                         let next_args = self.mk_list(&lowered)?;
                         if seen.insert((st, next_args)) {
                             if work.len() >= MAX_SUPERTRAITS {
                                 return Err(CheckError::Limit(Limit::Supertraits).into());
                             }
-                            ({  work.try_push((st, next_args, cur_origin)) }).map_err(|r| table_alloc(r.why))?;
+                            work.push((st, next_args, cur_origin));
                         }
                     }
                     PClause::Projection { trait_: pt, args: pa, name, term }
@@ -614,10 +614,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         let arg_ty = self.ty.shallow_resolve(arg_ty);
                         if let TyView::Tuple(proj_inputs) = self.view(arg_ty) {
                             let out_ty = self.lower(def.types, term, Lower::NormalizedArgs(cur_args), Cause::Body)?;
-                            ({  projs.try_push((
+                            projs.push((
                                 proj_inputs,
                                 SupertraitOut { ty: out_ty, owner: cur_trait, owner_args: cur_args, occ, term_pt: term },
-                            )) }).map_err(|r| table_alloc(r.why))?;
+                            ));
                         }
                     }
                     PClause::Projection { .. } | PClause::Const { .. } | PClause::TypeOutlives { .. }
@@ -818,7 +818,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 (None, Some(o), None) => o,
                 (None, _, Some(_)) | (None, None, None) => self.fresh_from(crate::diag::VarOrigin::ClosureReturn { closure: e })?,
             };
-            ({  inputs.try_push(output) }).map_err(|r| table_alloc(r.why))?;
+            inputs.push(output);
             let sig_list = self.mk_list(&inputs)?;
             let sig = self.mk(TyView::FnPtr(sig_list, FnPtrHeader::RUST))?;
             f.t = self.mk(TyView::Closure(e, sig))?;
@@ -885,7 +885,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 (None, Some(x)) => x,
                 (None, None) => self.fresh_from(crate::diag::VarOrigin::ClosureParam { closure, index })?,
             };
-            ({  inputs.try_push(t) }).map_err(|r| table_alloc(r.why))?;
+            inputs.push(t);
         }
         Ok(())
     }
@@ -927,7 +927,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if let Some((_, Some(o))) = call_expected {
             self.demand_eq(At::Expr(e), o, fut)?;
         }
-        ({  inputs.try_push(fut) }).map_err(|r| table_alloc(r.why))?;
+        inputs.push(fut);
         let sig_list = self.mk_list(&inputs)?;
         let sig = self.mk(TyView::FnPtr(sig_list, FnPtrHeader::RUST))?;
         f.t = self.mk(TyView::Closure(e, sig))?;
@@ -952,13 +952,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         pending.extend(self.futures.iter().map(|f| f.expr));
         let mut places = crate::scratch_vec::<ExprId>(self.alloc);
         let mut pats = crate::scratch_vec::<PatId>(self.alloc);
-        ({  places.try_push(self.body.root) }).map_err(|r| table_alloc(r.why))?;
+        places.push(self.body.root);
         // Verification closures have their own captures. Visit every owner here,
         // then cut logical edges when computing its parent's environment.
-        ({  places.try_extend_from_iter(self.body.requires.iter().copied()) }).map_err(table_alloc)?;
-        ({  places.try_extend_from_iter(self.body.ensures.iter().copied()) }).map_err(table_alloc)?;
-        ({  places.try_extend_from_iter(self.body.decreases.iter().copied()) }).map_err(table_alloc)?;
-        ({  places.try_extend_from_iter(self.body.recommends.iter().copied()) }).map_err(table_alloc)?;
+        places.extend(self.body.requires.iter().copied());
+        places.extend(self.body.ensures.iter().copied());
+        places.extend(self.body.decreases.iter().copied());
+        places.extend(self.body.recommends.iter().copied());
         let mut steps = 0;
         while let Some(e) = places.pop() {
             steps += 1;
@@ -966,7 +966,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 return Err(CheckError::Limit(Limit::Steps).into());
             }
             if pending.remove(&e) {
-                ({  order.try_push(e) }).map_err(|r| table_alloc(r.why))?;
+                order.push(e);
                 if pending.is_empty() {
                     break;
                 }
@@ -1042,10 +1042,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         }.into());
                     }
                     self.captures.try_push((owner, p, CaptureKind::ByValue)).map_err(|r| table_alloc(r.why))?;
-                    ({  inherited.try_push((p, CaptureKind::ByValue)) }).map_err(|r| table_alloc(r.why))?;
+                    inherited.push((p, CaptureKind::ByValue));
                 }
             } else {
-                ({  exprs.try_push((body, USE_MOVE)) }).map_err(|r| table_alloc(r.why))?;
+                exprs.push((body, USE_MOVE));
             }
             let mut steps = 0;
             while let Some((e, usage)) = exprs.pop() {
@@ -1076,7 +1076,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         };
                         self.captures.try_push((owner, p, mode)).map_err(|r| table_alloc(r.why))?;
                         self.capture_uses.try_push((owner, kind)).map_err(|r| table_alloc(r.why))?;
-                        ({  inherited.try_push((p, mode)) }).map_err(|r| table_alloc(r.why))?;
+                        inherited.push((p, mode));
                     }
                 } else {
                     if let Some(child) = children.get(&e) {
@@ -1133,7 +1133,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     let upvars = if suspends.is_some() {
                         fields.clear();
                         for i in rows.clone() {
-                            ({  fields.try_push(self.stored_capture(i)?) }).map_err(|r| table_alloc(r.why))?;
+                            fields.push(self.stored_capture(i)?);
                         }
                         let list = self.mk_list(&fields)?;
                         Some(self.mk(TyView::Tuple(list))?)
@@ -1230,7 +1230,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         exprs.clear();
         // The u8 is how the expression is used: 0 read, 1 assigned or mutably borrowed,
         // `USE_MOVE` taken by value (the closure's result is returned: by value).
-        ({  exprs.try_push((body, USE_MOVE)) }).map_err(|r| table_alloc(r.why))?;
+        exprs.push((body, USE_MOVE));
         let mut steps = 0usize;
         let bound_steps = self.body.exprs.len().saturating_add(self.body.stmts.len()).saturating_add(1);
         while let Some((x, usage)) = exprs.pop() {
@@ -1302,7 +1302,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             // Like an inherited child field, an implicit operand has no Expr::Local
             // for whole_capture_witness to visit. It uses the provider itself, even
             // when the argument passed to the callee is a conversion or reborrow.
-            ({  inherited.try_push((binding, kind)) }).map_err(|r| table_alloc(r.why))?;
+            inherited.push((binding, kind));
         }
         Ok(())
     }
@@ -1376,10 +1376,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
             }
             Expr::Missing | Expr::Lit(_) | Expr::Path(_) | Expr::Continue { .. } => {}
-            Expr::Paren(i) => {  exprs.try_push((i, usage)) }.map_err(|r| table_alloc(r.why))?,
+            Expr::Paren(i) => exprs.push((i, usage)),
             Expr::Block { stmts, tail, .. } => {
                 if let Some(t) = tail {
-                    ({  exprs.try_push((t, if usage == USE_MOVE { USE_MOVE } else { 0 })) }).map_err(|r| table_alloc(r.why))?;
+                    exprs.push((t, if usage == USE_MOVE { USE_MOVE } else { 0 }));
                 }
                 for &s in self.body.stmt_list(stmts)? {
                     if self.body.ghost_let(s) {
@@ -1388,20 +1388,20 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     match self.body.stmt(s)? {
                         Stmt::Let { pat, init, else_, .. } => {
                             pats.clear();
-                            ({  pats.try_push(pat) }).map_err(|r| table_alloc(r.why))?;
+                            pats.push(pat);
                             self.mark_bound(pats, bound)?;
                             if let Some(i) = init {
                                 if !(matches!(self.body.pat(pat)?, Pat::Wild) && self.discarded_local(i)?) {
-                                    ({  exprs.try_push((i, USE_MOVE)) }).map_err(|r| table_alloc(r.why))?;
+                                    exprs.push((i, USE_MOVE));
                                 }
                             }
                             if let Some(e) = else_ {
-                                ({  exprs.try_push((e, 0)) }).map_err(|r| table_alloc(r.why))?;
+                                exprs.push((e, 0));
                             }
                         }
                         // A value statement evaluates and discards its result.
                         // A captured non-Copy place in `x;` is moved out.
-                        Stmt::Expr { expr, .. } => {  exprs.try_push((expr, USE_MOVE)) }.map_err(|r| table_alloc(r.why))?,
+                        Stmt::Expr { expr, .. } => exprs.push((expr, USE_MOVE)),
                         Stmt::Item => {}
                     }
                 }
@@ -1413,49 +1413,49 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             Expr::If { cond, then, else_ } => {
                 let branch = if usage == USE_MOVE { USE_MOVE } else { 0 };
                 if let Some(e) = else_ {
-                    ({  exprs.try_push((e, branch)) }).map_err(|r| table_alloc(r.why))?;
+                    exprs.push((e, branch));
                 }
-                ({  exprs.try_push((then, branch)) }).map_err(|r| table_alloc(r.why))?;
-                ({  exprs.try_push((cond, 0)) }).map_err(|r| table_alloc(r.why))?;
+                exprs.push((then, branch));
+                exprs.push((cond, 0));
             }
             Expr::Let { pat, init } => {
                 pats.clear();
-                ({  pats.try_push(pat) }).map_err(|r| table_alloc(r.why))?;
+                pats.push(pat);
                 self.mark_bound(pats, bound)?;
-                ({  exprs.try_push((init, 0)) }).map_err(|r| table_alloc(r.why))?;
+                exprs.push((init, 0));
             }
             Expr::Match { scrutinee, arms } => {
-                ({  exprs.try_push((scrutinee, 0)) }).map_err(|r| table_alloc(r.why))?;
+                exprs.push((scrutinee, 0));
                 for arm in self.body.arm_list(arms)? {
                     pats.clear();
-                    ({  pats.try_push(arm.pat) }).map_err(|r| table_alloc(r.why))?;
+                    pats.push(arm.pat);
                     self.mark_bound(pats, bound)?;
                     if let Some(g) = arm.guard {
-                        ({  exprs.try_push((g, 0)) }).map_err(|r| table_alloc(r.why))?;
+                        exprs.push((g, 0));
                     }
-                    ({  exprs.try_push((arm.body, if usage == USE_MOVE { USE_MOVE } else { 0 })) }).map_err(|r| table_alloc(r.why))?;
+                    exprs.push((arm.body, if usage == USE_MOVE { USE_MOVE } else { 0 }));
                 }
             }
-            Expr::Loop { body } => {  exprs.try_push((body, 0)) }.map_err(|r| table_alloc(r.why))?,
+            Expr::Loop { body } => exprs.push((body, 0)),
             Expr::Break { value, .. } | Expr::Return { value } => {
                 if let Some(v) = value {
-                    ({  exprs.try_push((v, USE_MOVE)) }).map_err(|r| table_alloc(r.why))?;
+                    exprs.push((v, USE_MOVE));
                 }
             }
-            Expr::Become { value } => {  exprs.try_push((value, USE_MOVE)) }.map_err(|r| table_alloc(r.why))?,
+            Expr::Become { value } => exprs.push((value, USE_MOVE)),
             Expr::Call { callee, args } => {
                 // An overloaded call has a checked receiver just like a method call.
                 // FnOnce consumes it. Fn and FnMut leave a borrow adjustment.
                 let usage = self.callee_capture_use(x, callee).unwrap_or(0);
-                ({  exprs.try_push((callee, usage)) }).map_err(|r| table_alloc(r.why))?;
+                exprs.push((callee, usage));
                 for &a in el(args)? {
-                    ({  exprs.try_push((a, USE_MOVE)) }).map_err(|r| table_alloc(r.why))?;
+                    exprs.push((a, USE_MOVE));
                 }
             }
             Expr::MethodCall { receiver, args, .. } => {
-                ({  exprs.try_push((receiver, self.receiver_usage(receiver))) }).map_err(|r| table_alloc(r.why))?;
+                exprs.push((receiver, self.receiver_usage(receiver)));
                 for &a in el(args)? {
-                    ({  exprs.try_push((a, USE_MOVE)) }).map_err(|r| table_alloc(r.why))?;
+                    exprs.push((a, USE_MOVE));
                 }
             }
             // A field use is a place use of its base. A non-`Copy` field moved out of a base
@@ -1471,15 +1471,15 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let by_value = !matches!(self.view(held), TyView::Ref(..) | TyView::Ptr(..));
                 let of_block = matches!(self.body.expr(closure)?, Expr::AsyncBlock { .. });
                 let moves = usage == USE_MOVE && by_value && if of_block { self.block_moved_out(x)? } else { self.moved_out(x)? };
-                ({  exprs.try_push((base, if moves { USE_MOVE } else if usage == USE_MOVE { 0 } else { usage })) }).map_err(|r| table_alloc(r.why))?
+                exprs.push((base, if moves { USE_MOVE } else if usage == USE_MOVE { 0 } else { usage }))
             }
             Expr::Unary { op: UnOp::Deref, operand } => {
                 // Copying the target of an owned pointer leaves the pointer
                 // in the environment for the next call.
                 let usage = if usage == USE_MOVE && !self.block_moved_out(x)? { 0 } else { usage };
-                ({  exprs.try_push((operand, usage)) }).map_err(|r| table_alloc(r.why))?;
+                exprs.push((operand, usage));
             }
-            Expr::Unary { operand, .. } => {  exprs.try_push((operand, USE_MOVE)) }.map_err(|r| table_alloc(r.why))?,
+            Expr::Unary { operand, .. } => exprs.push((operand, USE_MOVE)),
             // `lhs` pushed last, visited first: a let chain's `let` binds before `rhs` uses it.
             Expr::Binary { op, lhs, rhs } => {
                 let usage = match op {
@@ -1487,23 +1487,23 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem | BinOp::BitAnd
                     | BinOp::BitOr | BinOp::BitXor | BinOp::Shl | BinOp::Shr => USE_MOVE,
                 };
-                ({  exprs.try_push((rhs, usage)) }).map_err(|r| table_alloc(r.why))?;
-                ({  exprs.try_push((lhs, usage)) }).map_err(|r| table_alloc(r.why))?;
+                exprs.push((rhs, usage));
+                exprs.push((lhs, usage));
             }
             Expr::Assign { lhs, rhs } if matches!(bv.expr(lhs)?, Expr::Underscore) && self.discarded_local(rhs)? => {}
             Expr::Assign { lhs, rhs } | Expr::AssignOp { lhs, rhs, .. } => {
-                ({  exprs.try_push((lhs, 1)) }).map_err(|r| table_alloc(r.why))?;
-                ({  exprs.try_push((rhs, USE_MOVE)) }).map_err(|r| table_alloc(r.why))?;
+                exprs.push((lhs, 1));
+                exprs.push((rhs, USE_MOVE));
             }
             Expr::Ref { mutbl, operand } | Expr::RawRef { mutbl, operand } => {
-                ({  exprs.try_push((operand, u8::from(mutbl == Mutbl::Mut))) }).map_err(|r| table_alloc(r.why))?;
+                exprs.push((operand, u8::from(mutbl == Mutbl::Mut)));
             }
             Expr::OutRef { operand } => {
-                ({  exprs.try_push((operand, 1)) }).map_err(|r| table_alloc(r.why))?;
+                exprs.push((operand, 1));
             }
             // An inline constant sees no local of the body: it captures nothing.
             Expr::ConstBlock { .. } => {}
-            Expr::Cast { operand, .. } => {  exprs.try_push((operand, 0)) }.map_err(|r| table_alloc(r.why))?,
+            Expr::Cast { operand, .. } => exprs.push((operand, 0)),
             // The Reference, "Place expressions and value expressions": the operands of a tuple
             // or array expression and a struct expression's field initializers are value
             // expressions, so a place there is moved (copied when `Copy`) into the aggregate,
@@ -1512,21 +1512,21 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             // (tempo vsock-proxy main.rs:210, a false E0507).
             Expr::Tuple { elems } | Expr::Array { elems } => {
                 for &a in el(elems)? {
-                    ({  exprs.try_push((a, USE_MOVE)) }).map_err(|r| table_alloc(r.why))?;
+                    exprs.push((a, USE_MOVE));
                 }
             }
-            Expr::Repeat { elem, .. } => {  exprs.try_push((elem, 0)) }.map_err(|r| table_alloc(r.why))?,
+            Expr::Repeat { elem, .. } => exprs.push((elem, 0)),
             Expr::Struct { fields, base, .. } | Expr::Record { fields, base } => {
                 for fi in self.body.field_init_list(fields)? {
-                    ({  exprs.try_push((fi.expr, USE_MOVE)) }).map_err(|r| table_alloc(r.why))?;
+                    exprs.push((fi.expr, USE_MOVE));
                 }
                 if let Some(b) = base.expr() {
-                    ({  exprs.try_push((b, 0)) }).map_err(|r| table_alloc(r.why))?;
+                    exprs.push((b, 0));
                 }
             }
             Expr::Index { base, index } => {
-                ({  exprs.try_push((base, if usage == USE_MOVE { 0 } else { usage })) }).map_err(|r| table_alloc(r.why))?;
-                ({  exprs.try_push((index, 0)) }).map_err(|r| table_alloc(r.why))?;
+                exprs.push((base, if usage == USE_MOVE { 0 } else { usage }));
+                exprs.push((index, 0));
             }
             Expr::Closure { params, body, .. } => {
                 // A nested closure's own bindings are bound; what it captures from outside is
@@ -1534,25 +1534,25 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 pats.clear();
                 ({  pats.try_extend_from_slice(self.body.pat_list(params)?) }).map_err(table_alloc)?;
                 self.mark_bound(pats, bound)?;
-                ({  exprs.try_push((body, 0)) }).map_err(|r| table_alloc(r.why))?;
+                exprs.push((body, 0));
             }
             // Each argument is borrowed shared: a read.
             Expr::FormatArgs { args, .. } => {
                 for &a in self.body.expr_list(args)? {
-                    ({  exprs.try_push((a, 0)) }).map_err(|r| table_alloc(r.why))?;
+                    exprs.push((a, 0));
                 }
             }
             // `.await` and `.do` take their operand by value.
-            Expr::Await(operand) | Expr::Do(operand) => {  exprs.try_push((operand, USE_MOVE)) }.map_err(|r| table_alloc(r.why))?,
-            Expr::Defer(body) => {  exprs.try_push((body, 0)) }.map_err(|r| table_alloc(r.why))?,
-            Expr::AsyncBlock { body, .. } => {  exprs.try_push((body, 0)) }.map_err(|r| table_alloc(r.why))?,
+            Expr::Await(operand) | Expr::Do(operand) => exprs.push((operand, USE_MOVE)),
+            Expr::Defer(body) => exprs.push((body, 0)),
+            Expr::AsyncBlock { body, .. } => exprs.push((body, 0)),
             Expr::Underscore | Expr::OffsetOf { .. } => {}
             // An output writes its place (as an assignment's left side does); the rest read.
             Expr::Asm { operands, .. } => {
                 for o in self.body.asm_operand_list(operands)? {
-                    ({  exprs.try_push((o.expr, u8::from(o.kind.is_output() && o.out_expr.is_none()))) }).map_err(|r| table_alloc(r.why))?;
+                    exprs.push((o.expr, u8::from(o.kind.is_output() && o.out_expr.is_none())));
                     if let Some(x) = o.out_expr {
-                        ({  exprs.try_push((x, 1)) }).map_err(|r| table_alloc(r.why))?;
+                        exprs.push((x, 1));
                     }
                 }
             }
@@ -1636,13 +1636,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 return Err(CheckError::Malformed(Malformed::Pat(p)).into());
             }
             match self.body.pat(p)? {
-                Pat::Bind { sub: Some(s), .. } | Pat::Ref { inner: s, .. } => {  stack.try_push(s) }.map_err(|r| table_alloc(r.why))?,
+                Pat::Bind { sub: Some(s), .. } | Pat::Ref { inner: s, .. } => stack.push(s),
                 Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. } | Pat::Or { alts: elems } | Pat::Slice { elems, .. } => {
                     ({  stack.try_extend_from_slice(self.body.pat_list(elems)?) }).map_err(table_alloc)?;
                 }
                 Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                     for fp in self.body.field_pat_list(fields)? {
-                        ({  stack.try_push(fp.pat) }).map_err(|r| table_alloc(r.why))?;
+                        stack.push(fp.pat);
                     }
                 }
                 Pat::Missing

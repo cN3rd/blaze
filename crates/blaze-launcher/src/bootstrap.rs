@@ -674,11 +674,7 @@ fn bootstrap_status(alloc: SharedAlloc<'static>) -> i32 {
     for raw in std::env::args_os().skip(2) {
         match raw.into_string() {
             Ok(text) => {
-                let pushed = { owned_args.try_push(text) };
-                if let Err(refused) = pushed {
-                    write_stderr_line("blaze-launcher bootstrap argument allocation failed: ", &refused.why);
-                    return EXIT_FAILED;
-                }
+                owned_args.push(text);
             }
             Err(_) => {
                 write_stderr_line(

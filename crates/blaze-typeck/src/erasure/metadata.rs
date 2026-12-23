@@ -51,19 +51,19 @@ struct Types<'a, 's> {
 
 impl Types<'_, '_> {
     fn ty(&mut self, root: PTy) -> Result<PTy, CheckError> {
-        self.stack.try_push((root, false)).map_err(|r| table_alloc(r.why))?;
+        self.stack.push((root, false));
         while let Some((at, expanded)) = self.stack.pop() {
             let mut node = self.src.node(at)?;
             if !self.mapped.contains_key(&at) {
                 self.children.clear();
                 self.src.collect_children(node, self.children)?;
                 if !expanded && !self.children.is_empty() {
-                    self.stack.try_push((at, true)).map_err(|r| table_alloc(r.why))?;
+                    self.stack.push((at, true));
                     for &child in self.children.iter().rev() {
                         if child.0 >= at.0 {
                             return Err(CheckError::Malformed(Malformed::TypeOrder { node: at.0, child: child.0 }));
                         }
-                        self.stack.try_push((child, false)).map_err(|r| table_alloc(r.why))?;
+                        self.stack.push((child, false));
                     }
                 } else {
                     for child in self.children.iter_mut() {
@@ -112,7 +112,7 @@ impl Types<'_, '_> {
         let src = self.src;
         for &ty in src.list(old)? {
             let new = self.ty(ty)?;
-            self.args.try_push(new).map_err(|r| table_alloc(r.why))?;
+            self.args.push(new);
         }
         self.dst.intern_list(self.args)
     }
@@ -158,11 +158,11 @@ pub(super) fn compact<'a>(
     for (expr, mapped) in body.exprs.iter().zip(map.exprs.iter()) {
         let kept = mapped.is_some();
         if matches!(expr, Expr::Closure { .. }) {
-            types.closures.try_push(kept.then_some(closures)).map_err(|r| table_alloc(r.why))?;
+            types.closures.push(kept.then_some(closures));
             closures += u32::from(kept);
         }
         if matches!(expr, Expr::AsyncBlock { .. }) {
-            types.blocks.try_push(kept.then_some(blocks)).map_err(|r| table_alloc(r.why))?;
+            types.blocks.push(kept.then_some(blocks));
             blocks += u32::from(kept);
         }
         suspends |= kept && matches!(expr, Expr::Do(_));

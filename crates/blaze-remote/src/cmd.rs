@@ -839,7 +839,7 @@ pub fn doctor<'a>(root: &'a Path, env: Env<'_>, now_s: u64, alloc: Alloc<'a>) ->
                 Verdict::Fault,
                 String::from_str_in("a signing seed and a key list go together, and only one is set", alloc),
                 Some("set both BLAZE_CACHE_SIGNING_SEED and BLAZE_CACHE_KEY_LIST, or neither"),
-            ))?;
+            ));
         }
         return Ok(rows);
     };

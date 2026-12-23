@@ -84,7 +84,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut ctor_exprs = crate::scratch_vec::<ExprId>(alloc);
         for &(at, def) in self.defs.iter() {
             if let (At::Expr(e), Def::Ctor { .. }) = (at, def) {
-                ({ ctor_exprs.try_push(e) }).map_err(|r| table_alloc(r.why))?;
+                ctor_exprs.push(e);
             }
         }
         ctor_exprs.sort_unstable();
@@ -99,7 +99,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 if name == Some(Name::of("Output")) && matches!(body.expr(e)?, Expr::Index { .. })
                     && self.reads.lang_item(LangItem::Index)? == Some(tr)
                 {
-                    ({ overloaded.try_push(e) }).map_err(|r| table_alloc(r.why))?;
+                    overloaded.push(e);
                 }
             }
             overloaded.sort_unstable();
@@ -112,7 +112,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut kids = crate::scratch_vec::<ExprId>(alloc);
         let mut pats = crate::scratch_vec::<PatId>(alloc);
         let mut bound_in = crate::scratch_vec::<Option<ExprId>>(alloc);
-        ({ stack.try_push((body.root, owner_is_const, None, initializer)) }).map_err(|r| table_alloc(r.why))?;
+        stack.push((body.root, owner_is_const, None, initializer));
 
         let mut remaining = body.nodes().saturating_mul(4).saturating_add(64);
         while let Some((e, in_const, mut boundary, can_discharge)) = stack.pop() {
@@ -184,9 +184,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
             if let Expr::Repeat { elem, count, .. } = x {
                 if let Some(c) = count {
-                    ({ stack.try_push((c, true, boundary, can_discharge)) }).map_err(|r| table_alloc(r.why))?;
+                    stack.push((c, true, boundary, can_discharge));
                 }
-                ({ stack.try_push((elem, ctx, boundary, can_discharge)) }).map_err(|r| table_alloc(r.why))?;
+                stack.push((elem, ctx, boundary, can_discharge));
             } else {
                 kids.clear();
                 if let Some(block) = boundary {
@@ -210,7 +210,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let child_ctx = ctx && !matches!(x, Expr::Closure { .. } | Expr::AsyncBlock { .. });
                 let child_try = child_ctx && (inline || can_discharge);
                 for &k in kids.iter().rev() {
-                    ({ stack.try_push((k, child_ctx, boundary, child_try)) }).map_err(|r| table_alloc(r.why))?;
+                    stack.push((k, child_ctx, boundary, child_try));
                 }
             }
         }

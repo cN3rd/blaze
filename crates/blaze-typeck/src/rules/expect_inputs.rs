@@ -119,13 +119,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let formal = m.ty.list_get(inputs, i);
                 let resolved = m.ty.resolve(formal)?;
                 if let Some(ev) = outer_ev.filter(|&ev| m.ty.shallow_resolve(ev) == resolved) {
-                    ({  hints.try_push(Some(Expectation::HasType(ev))) }).map_err(|r| table_alloc(r.why))?;
+                    hints.push(Some(Expectation::HasType(ev)));
                     continue;
                 }
                 let one = m.mk_list(&[resolved])?;
                 let says_nothing = m.ty.list_has_infer_since(one, mark) || matches!(m.ty.view(resolved), TyView::Error);
                 let hint = if says_nothing { None } else { Some(m.rvalue_hint(resolved)?) };
-                ({  hints.try_push(hint) }).map_err(|r| table_alloc(r.why))?;
+                hints.push(hint);
             }
             // When `output` still held an inference variable (so `resolve_with_obligations`
             // already settled all pre-existing obligations above) and we are about to commit

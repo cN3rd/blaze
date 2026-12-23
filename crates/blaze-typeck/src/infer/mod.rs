@@ -608,7 +608,7 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
             if self.result.is_ok() {
                 let remaining = (MAX_NODES + 1).saturating_sub(self.values.len());
                 self.result = { 
-                    self.values.try_extend_from_iter(iter.into_iter().take(remaining)).map_err(table_alloc)
+                    Ok(self.values.extend(iter.into_iter().take(remaining)))
                 };
             }
         }
@@ -616,14 +616,14 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
     let mut work = crate::scratch_vec(alloc);
     let mut finished = crate::zir::Guarded::new(blaze_hash::cap::Map::new(), alloc);
     let mut children = crate::scratch_vec::<PTy>(alloc);
-    work.try_push((question, hidden, false)).map_err(|r| table_alloc(r.why))?;
+    work.push((question, hidden, false));
     while let Some((q, h, leave)) = work.pop() {
         let key = (q, h.ty);
         let node = h.types.node(h.ty)?;
         if leave {
             let _previous = finished.value_mut().try_insert(key, true, alloc).map_err(|r| table_alloc(r.why))?;
             if matches!(node, PNode::Closure { .. } | PNode::Coroutine { .. }) {
-                ordered.try_push((q, h)).map_err(|r| table_alloc(r.why))?;
+                ordered.push((q, h));
             }
             continue;
         }
@@ -636,7 +636,7 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
             return Err(CheckError::Limit(Limit::HiddenBodyNodes { record: q, node: h.ty, limit: MAX_NODES }).into());
         }
         let _previous = finished.value_mut().try_insert(key, false, alloc).map_err(|r| table_alloc(r.why))?;
-        work.try_push((q, h, true)).map_err(|r| table_alloc(r.why))?;
+        work.push((q, h, true));
         children.clear();
         if !matches!(node, PNode::Future(..)) {
             let mut sink = Children { values: &mut children, alloc, result: Ok(()) };
@@ -650,7 +650,7 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
             if child.0 >= h.ty.0 {
                 return Err(CheckError::Malformed(Malformed::TypeOrder { node: h.ty.0, child: child.0 }).into());
             }
-            work.try_push((q, Hidden { ty: child, types: h.types }, false)).map_err(|r| table_alloc(r.why))?;
+            work.push((q, Hidden { ty: child, types: h.types }, false));
         }
         match node {
             PNode::Coroutine { owner, ordinal, .. } => {
@@ -660,7 +660,7 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
                     return Err(CheckError::Limit(Limit::HiddenBodyNodes { record: q, node: h.ty, limit: MAX_NODES }).into());
                 }
                 for ty in [facts.output, facts.interior] {
-                    work.try_push((key, Hidden { ty, types: facts.types }, false)).map_err(|r| table_alloc(r.why))?;
+                    work.push((key, Hidden { ty, types: facts.types }, false));
                 }
             }
             PNode::Closure { owner, ordinal, .. } => {
@@ -669,9 +669,9 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
                 if work.len() > MAX_NODES - 1 - usize::from(env.is_some()) {
                     return Err(CheckError::Limit(Limit::HiddenBodyNodes { record: q, node: h.ty, limit: MAX_NODES }).into());
                 }
-                work.try_push((key, Hidden { ty: facts.sig, types: facts.types }, false)).map_err(|r| table_alloc(r.why))?;
+                work.push((key, Hidden { ty: facts.sig, types: facts.types }, false));
                 if let Some(ty) = env {
-                    work.try_push((key, Hidden { ty, types: facts.types }, false)).map_err(|r| table_alloc(r.why))?;
+                    work.push((key, Hidden { ty, types: facts.types }, false));
                 }
             }
             PNode::Future(block, ..) => {
@@ -1945,7 +1945,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
                 None => None,
             };
             { 
-                steps.try_push(crate::diag::PendingWhyStep { goal, reached }).map_err(|r| crate::error::table_alloc(r.why))?;
+                steps.push(crate::diag::PendingWhyStep { goal, reached });
             }
         }
         Ok(true)
@@ -2425,7 +2425,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
             let member = self.bty(self.list_get(target, i));
             // Canonicalization sorts and collapses duplicates. Keep the first original tag.
             tags.try_get_or_insert_with(&member, |&ty| (ty, i)).map_err(table_alloc)?;
-            ({ raw.try_push(member) }).map_err(|r| table_alloc(r.why))?;
+            raw.push(member);
         }
         let union = match UnionTy::from_members(&mut self.terms.cx, raw.as_slice(), alloc) {
             Ok(union) => union,
@@ -2440,7 +2440,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         let mut inputs = crate::scratch_vec(alloc);
         for &(expr, ok, src) in sites {
             let site = (expr, self.bty(ok), self.bty(src));
-            ({ inputs.try_push(site) }).map_err(|r| table_alloc(r.why))?;
+            inputs.push(site);
         }
         for result in check_union_try_sites(&mut self.terms.cx, inputs.iter().copied(), &union, alloc) {
             let adjustment = match result.map(|decision| decision.adjust) {
@@ -3049,7 +3049,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
     fn pending_goals(&self, out: &mut blaze_own::cap::Vec<Goal>, alloc: blaze_own::Alloc<'_>) -> Result<(), CheckError> {
         for (ob, &st) in self.buffers.obs.iter().zip(self.buffers.state.iter()).skip(self.first_pending_ob) {
             if st == State::Pending {
-                out.try_push(ob.goal).map_err(|r| crate::error::table_alloc(r.why))?;
+                out.push(ob.goal);
             }
         }
         Ok(())
@@ -3058,7 +3058,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
     fn pending_obligations(&self, out: &mut blaze_own::cap::Vec<Obligation>, alloc: blaze_own::Alloc<'_>) -> Result<(), CheckError> {
         for (ob, &st) in self.buffers.obs.iter().zip(self.buffers.state.iter()).skip(self.first_pending_ob) {
             if st == State::Pending {
-                out.try_push(*ob).map_err(|r| crate::error::table_alloc(r.why))?;
+                out.push(*ob);
             }
         }
         Ok(())

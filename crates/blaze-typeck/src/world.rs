@@ -1937,14 +1937,14 @@ fn param_column<T: Copy>(
                 let param = Param::decode(node)?;
                 if !param.variadic {
                     let value = project(param.using_name, param.pat)?;
-                    column.try_push(value).map_err(|r| crate::error::table_alloc(r.why))?;
+                    column.push(value);
                 }
             }
         }
         Some(1) => {
             for &raw in view.ids(params)? {
                 let value = project(None, (raw != NONE).then_some(PatId(raw)))?;
-                column.try_push(value).map_err(|r| crate::error::table_alloc(r.why))?;
+                column.push(value);
             }
         }
         Some(_) | None => return Err(crate::zir::Refused::NoBody),
@@ -2119,7 +2119,7 @@ impl<'a> Hashes<'a> {
         let work = self.work.value_mut();
         let kids = self.kids.value_mut();
         work.clear();
-        ({  work.try_push((root, false)) }).map_err(|r| crate::error::table_alloc(r.why))?;
+        work.push((root, false));
         while let Some((n, expanded)) = work.pop() {
             if self.memo.contains_key(&(tab, n)) {
                 continue;
@@ -2134,12 +2134,12 @@ impl<'a> Hashes<'a> {
                 ({  kids.try_extend_from_slice(&[o.0, i.0]) }).map_err(crate::error::table_alloc)?;
             }
             if !expanded {
-                ({  work.try_push((n, true)) }).map_err(|r| crate::error::table_alloc(r.why))?;
+                work.push((n, true));
                 for &c in kids.iter() {
                     if c >= n {
                         return Err(CheckError::Malformed(Malformed::TypeOrder { node: n, child: c }));
                     }
-                    ({  work.try_push((c, false)) }).map_err(|r| crate::error::table_alloc(r.why))?;
+                    work.push((c, false));
                 }
                 continue;
             }
@@ -2937,7 +2937,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
                 ground_goal: l.cursor.ground_goal,
             };
             { 
-                l.log.value_mut().asks.try_push(ask).map_err(|r| crate::error::table_alloc(r.why))?;
+                l.log.value_mut().asks.push(ask);
             }
         }
         match got {

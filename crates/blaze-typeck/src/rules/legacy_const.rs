@@ -144,7 +144,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                 }
                 self.ty.list_get(inputs, index)
             };
-            ({  all.try_push(t) }).map_err(|r| table_alloc(r.why))?;
+            all.push(t);
         }
         self.mk_list(&all)
     }

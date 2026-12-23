@@ -738,8 +738,7 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
                 }
                 let local = mask & LOCAL_BLOCK_RULES;
                 if local != 0 {
-                    ({  pending_blocks.try_push((stmts, tail, local)) })
-                        .map_err(|r| table_alloc(r.why))?;
+                    pending_blocks.push((stmts, tail, local));
                 }
             }
             Node::Expr(_, Expr::Local(p)) => {
@@ -791,9 +790,7 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
     pub(super) fn report(&mut self, rule: Rule, at: Range) {
         if self.failure.is_none() {
             let row = TypedLintFinding { lint: rule.id(), at };
-            if let Err(r) = {  self.findings.try_push(row) } {
-                self.failure = Some(r.why);
-            }
+            self.findings.push(row);
         }
     }
 

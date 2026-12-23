@@ -190,12 +190,12 @@ pub(crate) fn check_scoped_unsafe_block<'a>(
         }
         let needed = site.effective_caps();
         if !block.granted.contains(needed) {
-            errors.try_push(UnsafeContractError::CapabilityDenied {
+            errors.push(UnsafeContractError::CapabilityDenied {
                 expr: site.expr,
                 op: site.op,
                 needed,
                 granted: block.granted,
-            }).map_err(|r| crate::AllocationCause::from(r.why))?;
+            });
         } else {
             used = used.union(needed);
         }
@@ -517,8 +517,7 @@ pub(crate) fn discharge_safety_contract<'a, A: Allocator>(
 
     for &predicate in obligations {
         let tier = discharge_predicate(predicate, proofs);
-        discharges.try_push(ObligationDischarge { predicate, tier })
-            .map_err(|r| UnsafeContractError::Allocation(r.why.into()))?;
+        discharges.push(ObligationDischarge { predicate, tier });
         overall_tier = DischargeTier::combine_weakest(overall_tier, tier);
 
         let pred_cap = predicate.required_cap();
@@ -564,12 +563,12 @@ pub(crate) fn discharge_safety_contract<'a, A: Allocator>(
                 let mut runtime_asserts = crate::scratch_vec::<RuntimeAssertSite>(alloc);
                 for entry in discharges.as_slice() {
                     if entry.tier == DischargeTier::RuntimeAssert {
-                        runtime_asserts.try_push(RuntimeAssertSite {
+                        runtime_asserts.push(RuntimeAssertSite {
                             expr,
                             predicate: entry.predicate,
                             kind: RuntimeAssertKind::DebugAndDst,
                             deterministic_tag: runtime_assert_tag(expr, entry.predicate),
-                        }).map_err(|r| UnsafeContractError::Allocation(r.why.into()))?;
+                        });
                     }
                 }
                 return Ok(ContractDischargeReport {

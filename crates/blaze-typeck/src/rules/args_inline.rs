@@ -228,7 +228,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             ExprArchetype::Call,
             ExprArchetype::MethodCall,
             |e| -> Result<(), Stop> {
-                ({ candidates.try_push(e) }).map_err(|r| table_alloc(r.why))?;
+                candidates.push(e);
                 Ok(())
             },
         )?;
@@ -237,7 +237,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 for &a in body.expr_list(list)? {
                     let a = self.unparen(a)?;
                     *is_arg.get_mut(a.ix()).ok_or(CheckError::Malformed(crate::error::Malformed::Expr(a)))? = true;
-                    ({ args.try_push(a) }).map_err(|r| table_alloc(r.why))?;
+                    args.push(a);
                 }
             }
         }
@@ -255,7 +255,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             ExprArchetype::Struct,
             ExprArchetype::Record,
             |e| -> Result<(), Stop> {
-                ({ candidates.try_push(e) }).map_err(|r| table_alloc(r.why))?;
+                candidates.push(e);
                 Ok(())
             },
         )?;
@@ -315,7 +315,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(marked.then_some(k));
         }
         let marked = self.reads.attrs(k)?.0 & TypeAttrs::ARGS != 0;
-        ({  marks.try_push((k, marked)) }).map_err(|r| table_alloc(r.why))?;
+        marks.push((k, marked));
         Ok(marked.then_some(k))
     }
 

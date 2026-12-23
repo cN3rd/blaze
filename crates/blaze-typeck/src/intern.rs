@@ -65,7 +65,7 @@ impl<'a> ListIndex<'a> {
         self.reserve_one()?;
         let id = crate::table_index(self.prev.len())?;
         let head = self.newest.try_get_or_insert_with(&hash, |&key| (key, NONE)).map_err(table_alloc)?;
-        ({ self.prev.try_push(*head) }).map_err(|r| table_alloc(r.why))?;
+        self.prev.push(*head);
         *head = id;
         Ok(id)
     }

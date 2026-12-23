@@ -943,11 +943,11 @@ impl ComptimeTypeResolver {
                     blaze_comptime::FieldVis::PubCrate => SynthVisibility::PubCrate,
                     blaze_comptime::FieldVis::PubSuper => SynthVisibility::PubSuper,
                 };
-                fields.try_push(SynthField {
+                fields.push(SynthField {
                     name: self.arena.str_at(field.name),
                     ty: ContentId(field.ty_key.0),
                     visibility,
-                }).map_err(|r| r.why)?;
+                });
             }
             let def = ComptimeTypeDef::Struct(SynthStructDef { repr, fields: fields.as_slice() });
             return Ok(self.nominal.intern(key, def, alloc)?);
@@ -964,11 +964,11 @@ impl ComptimeTypeResolver {
         let source = self.arena.synthesized_enum_variants(entry);
         variants.try_reserve(source.len()).map_err(blaze_own::AllocFailure::from)?;
         for variant in source {
-            variants.try_push(SynthVariant {
+            variants.push(SynthVariant {
                 name: self.arena.str_at(variant.name),
                 discriminant: i128::from(variant.discriminant),
                 fields: SynthVariantFields::Unit,
-            }).map_err(|r| r.why)?;
+            });
         }
         let def = ComptimeTypeDef::Enum(SynthEnumDef { repr, variants: variants.as_slice() });
         Ok(self.nominal.intern(key, def, alloc)?)
@@ -1164,9 +1164,7 @@ impl ComptimeTypeResolver {
         if name.is_cut() {
             return Err(ComptimeTypeError::InvalidTypeExpr { expr: name });
         }
-        self.fns
-            .try_push(RegisteredComptimeFn { name, transform })
-            .map_err(|r| ComptimeTypeError::from(r.why))
+        Ok(self.fns.push(RegisteredComptimeFn { name, transform }))
     }
 
     /// Borrows an interned alias name stored in `self.alias_names`.
@@ -1218,10 +1216,7 @@ impl ComptimeTypeResolver {
         self.alias_names.try_extend_from_slice(name.as_bytes())?;
         let mut binding = AliasBinding { name: TextSpan { start, len }, registered: None, declared: None };
         binding.bind(revision, ty);
-        if let Err(refused) = self.resolved_aliases.try_push(binding) {
-            self.alias_names.truncate(saved_names);
-            return Err(refused.why.into());
-        }
+        self.resolved_aliases.push(binding);
         Ok(())
     }
 
@@ -1314,14 +1309,12 @@ impl ComptimeTypeResolver {
         if fn_name.is_cut() {
             return Err(ComptimeTypeError::InvalidTypeExpr { expr: fn_name });
         }
-        self.blanket_assocs
-            .try_push(BlanketAssocType {
+        Ok(self.blanket_assocs.push(BlanketAssocType {
                 trait_key,
                 assoc_name,
                 fn_name,
                 requires_reflect,
-            })
-            .map_err(|r| ComptimeTypeError::from(r.why))
+            }))
     }
 
     /// Evaluates `comptime_fn_name(target_struct_name)` and registers the synthesized struct

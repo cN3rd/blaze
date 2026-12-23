@@ -234,7 +234,7 @@ impl TraitBitMatrix {
         let mut heads = crate::scratch_vec(alloc);
         for &node in selves {
             if let Some(shape) = head(node) {
-                ({ heads.try_push(shape) }).map_err(|r| table_alloc(r.why))?;
+                heads.push(shape);
             }
         }
         heads.sort_unstable();
@@ -254,7 +254,7 @@ impl TraitBitMatrix {
                 let builtin = builtins.contains(&Some(key));
                 let rank = if builtin { 0 } else { priority(&def) };
                 let bucket = definitions.get_mut(rank).ok_or(crate::CheckError::Limit(crate::Limit::Table))?;
-                ({ bucket.try_push((key, !builtin && ordinary(&def))) }).map_err(|r| table_alloc(r.why))?;
+                bucket.push((key, !builtin && ordinary(&def)));
             }
         }
         let mut slots = LinearGuard::new(Map::<ItemKey, usize>::new(), |v| v.drop_with(alloc));
@@ -276,13 +276,13 @@ impl TraitBitMatrix {
                 *blanket_or_wildcard_mask.get_mut(word).ok_or(crate::CheckError::Limit(crate::Limit::Table))? |= flag;
             }
             let _previous = { slots.try_insert(key, slot, alloc) }.map_err(|r| table_alloc(r.why))?;
-            ({ columns.try_push(Column { key, eligible }) }).map_err(|r| table_alloc(r.why))?;
+            columns.push(Column { key, eligible });
         }
         let mut rows = crate::scratch_vec(alloc);
         let mut bases = crate::scratch_vec(alloc);
         let mut impls = crate::scratch_vec(alloc);
         for &shape in heads.iter() {
-            ({ bases.try_push(crate::table_index(impls.len())?) }).map_err(|r| table_alloc(r.why))?;
+            bases.push(crate::table_index(impls.len())?);
             let mut masks = Masks::default();
             for (slot, column) in columns.iter().enumerate() {
                 if !column.eligible {
@@ -293,10 +293,10 @@ impl TraitBitMatrix {
                     if impls.len() >= idx(u32::MAX) {
                         return Err(crate::CheckError::Limit(crate::Limit::Table).into());
                     }
-                    ({ impls.try_push(imp) }).map_err(|r| table_alloc(r.why))?;
+                    impls.push(imp);
                 }
             }
-            ({ rows.try_push(masks) }).map_err(|r| table_alloc(r.why))?;
+            rows.push(masks);
         }
         if let Some(q) = reads.first_hole() {
             return Err(ResolveError::Missing(q));

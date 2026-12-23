@@ -40,7 +40,7 @@ fn queue_dyn_node<T: Copy + Eq + core::hash::Hash>(
     if work.len() >= MAX_DYN_WALK {
         return Ok(false);
     }
-    ({ work.try_push(node) }).map_err(|r| table_alloc(r.why))?;
+    work.push(node);
     Ok(true)
 }
 
@@ -76,8 +76,7 @@ fn unsize_shape(a: TyView, b: TyView) -> Option<UnsizeShape> {
 
 impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
     fn push_adjustment(&mut self, kind: AdjustKind, target: Ty) -> Result<(), CheckError> {
-        ({  self.deferred.value_mut().adj_scratch.try_push((kind, target)) })
-            .map_err(|r| table_alloc(r.why))
+        Ok(self.deferred.value_mut().adj_scratch.push((kind, target)))
     }
 
     /// Coerces `a` to `b`, recording the adjustments on `e`. `false`: they do not coerce, and
@@ -111,7 +110,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             return Ok(true);
         }
         if self.active_inferred_err_var() == Some(b) {
-            ({  self.deferred.value_mut().inferred_err_coercions.try_push((e, a)) }).map_err(|r| table_alloc(r.why))?;
+            self.deferred.value_mut().inferred_err_coercions.push((e, a));
             return Ok(true);
         }
         if self.is_ty_var(a) {
@@ -401,7 +400,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         }
         let unsizing = self.unsize_goal(LangItem::Unsize, a, b, cause)?;
         if !equal_is_no_unsize && matches!(unsizing, Some(Unsizing::Adjust)) {
-            ({  self.deferred.value_mut().dyn_unsizes.try_push((a, b)) }).map_err(|r| table_alloc(r.why))?;
+            self.deferred.value_mut().dyn_unsizes.push((a, b));
         }
         Ok(unsizing)
     }
@@ -427,7 +426,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         let unsizing = self.unsize_goal(LangItem::CoerceUnsized, a, b, cause)?;
         if matches!(unsizing, Some(Unsizing::Adjust)) {
             if unresolved_to_dyn {
-                ({  self.deferred.value_mut().dyn_unsizes.try_push((a, b)) }).map_err(|r| table_alloc(r.why))?;
+                self.deferred.value_mut().dyn_unsizes.push((a, b));
             }
             self.push_adjustment(AdjustKind::Unsize, b)?;
         }
@@ -477,7 +476,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             let dyn_ty = self.ty.shallow_resolve(self.ty.list_get(largs, 0));
             let var = self.ty.shallow_resolve(self.ty.list_get(args, 0));
             if self.is_ty_var(var) && matches!(self.view(dyn_ty), TyView::Dynamic(_)) {
-                ({  candidates.try_push((var, dyn_ty)) }).map_err(|r| table_alloc(r.why))?;
+                candidates.push((var, dyn_ty));
             }
         }
         if candidates.is_empty() {
@@ -492,7 +491,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             work.clear();
             visited.clear();
             let root = (self.ty.shallow_resolve(a), self.ty.shallow_resolve(b));
-            ({  work.try_push(root) }).map_err(|r| table_alloc(r.why))?;
+            work.push(root);
             visited.insert(root);
             let mut head = 0usize;
             while let Some(&(x, y)) = work.get(head) {
@@ -562,7 +561,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         let mut work = crate::scratch_vec(self.alloc);
         let mut visited = blaze_hash::HashSet::new_in(self.alloc);
         let t = self.ty.shallow_resolve(t);
-        ({  work.try_push(t) }).map_err(|r| table_alloc(r.why))?;
+        work.push(t);
         visited.insert(t);
         let mut head = 0usize;
         while let Some(&x) = work.get(head) {
@@ -641,7 +640,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         }
         let mut work = crate::scratch_vec(self.alloc);
         let mut visited = blaze_hash::HashSet::new_in(self.alloc);
-        ({  work.try_push((a, b)) }).map_err(|r| table_alloc(r.why))?;
+        work.push((a, b));
         visited.insert((a, b));
         let mut head = 0usize;
         while let Some(&(x, y)) = work.get(head) {
@@ -712,9 +711,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             };
             let term = self.ty.list_get(args_term, last);
             let mut args = crate::scratch_vec::<Ty>(self.alloc);
-            ({  args.try_push(source) }).map_err(|r| table_alloc(r.why))?;
+            args.push(source);
             for j in 0..last {
-                ({  args.try_push(self.ty.list_get(args_term, j)) }).map_err(|r| table_alloc(r.why))?;
+                args.push(self.ty.list_get(args_term, j));
             }
             let args = self.mk_list(&args)?;
             let goal = Goal::Projection { trait_, args, name, term };
@@ -748,7 +747,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
     /// by `MAX_DYN_WALK`, charging distinct argument positions before pushing.
     fn unsize_pair(&mut self, a: Ty, b: Ty) -> Result<Option<(Ty, Ty)>, Stop> {
         let mut work = crate::scratch_vec(self.alloc);
-        ({  work.try_push((a, b)) }).map_err(|r| table_alloc(r.why))?;
+        work.push((a, b));
         let mut remaining = MAX_DYN_WALK - 1;
         while let Some((x, y)) = work.pop() {
             let (x, y) = (self.ty.shallow_resolve(x), self.ty.shallow_resolve(y));
@@ -772,12 +771,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                     let (p, q) = (self.ty.list_get(lx, i), self.ty.list_get(ly, i));
                     if p != q {
                         remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
-                        ({  work.try_push((p, q)) }).map_err(|r| table_alloc(r.why))?;
+                        work.push((p, q));
                     }
                 }
             } else if let (TyView::Ref(_, px) | TyView::Ptr(_, px), TyView::Ref(_, py) | TyView::Ptr(_, py)) = pair {
                 remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
-                ({  work.try_push((px, py)) }).map_err(|r| table_alloc(r.why))?;
+                work.push((px, py));
             }
         }
         Ok(None)

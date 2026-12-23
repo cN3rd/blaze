@@ -216,7 +216,7 @@ pub fn check_typed_map_err_sites<W: World>(
                 at: body.method_name_range(call).map_or_else(|| body.expr_range(call), |at| at),
                 detail: SemanticLintDetail::MapErr { source, target },
             };
-            ({ out.try_push(finding) }).map_err(|r| table_alloc(r.why))?;
+            out.push(finding);
         }
     }
     Ok(())
@@ -258,7 +258,7 @@ fn mark_layout(
                 continue;
             }
         }
-        ({ work.try_push(root) }).map_err(|r| table_alloc(r.why))?;
+        work.push(root);
         while let Some(ty) = work.pop() {
             let fresh = { seen.value_mut().try_insert(ty, alloc) }
                 .map_err(|r| table_alloc(r.why))?;
@@ -327,7 +327,7 @@ pub fn check_generic_capability_params<W: World>(
             capabilities.contains(&trait_)
         };
         if listed || reads.attrs(trait_)?.is_capability() {
-            ({ bounds.try_push((index, trait_)) }).map_err(|r| table_alloc(r.why))?;
+            bounds.push((index, trait_));
         }
     }
     if bounds.is_empty() {
@@ -349,7 +349,7 @@ pub fn check_generic_capability_params<W: World>(
                 at,
                 detail: SemanticLintDetail::Capability { param_index: index, trait_bound, role },
             };
-            ({ out.try_push(finding) }).map_err(|r| table_alloc(r.why))?;
+            out.push(finding);
             // Additional bounds on the same parameter need no second finding.
             ({ layout.value_mut().try_insert(index, alloc) }).map_err(|r| table_alloc(r.why))?;
         }

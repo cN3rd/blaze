@@ -2258,6 +2258,22 @@ def own_infallible_edits(diagnostics):
             continue
         record = json.loads(line)
         msg = record.get("message") if record.get("reason") == "compiler-message" else None
+        if msg and msg.get("level") == "error" and (msg.get("code") or {}).get("code") == "E0277" \
+                and any("cannot be applied to type `()`" in (sp.get("label") or "") for sp in msg["spans"]):
+            # The span sits in the `?` desugaring's expansion, but names the real source.
+            span = next((sp for sp in msg["spans"] if sp.get("is_primary")), None)
+            if span is None or not span_fresh(span):
+                continue
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            tried = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+            while tried is not None and tried.type != "try_expression":
+                tried = tried.parent
+            if tried is not None and (path, tried.start_byte) not in seen:
+                seen.add((path, tried.start_byte))
+                inner = tried.named_children[0]
+                edits.setdefault(path, []).append((tried.start_byte, tried.end_byte, source[inner.start_byte:inner.end_byte].decode()))
+            continue
         if not msg or msg.get("level") != "error" or (msg.get("code") or {}).get("code") != "E0599":
             continue
         named = re.match(r"no method named `(\w+)` found", msg.get("message", ""))
@@ -2378,7 +2394,7 @@ def own_okunit(source):
     shapes as `infallible_site`, so `Ok(x.push(v)).map_err(..)?;` → `x.push(v);`."""
     edits = []
     for node in walk(PARSER.parse(source).root_node):
-        if node.type != "call_expression" or source[node.child_by_field_name("function").start_byte:node.child_by_field_name("function").end_byte] != b"Ok":
+        if node.type != "call_expression" or source[node.child_by_field_name("function").start_byte:node.child_by_field_name("function").end_byte] not in (b"Ok", b"Ok::<(), core::convert::Infallible>"):
             continue
         args = [a for a in node.child_by_field_name("arguments").named_children if "comment" not in a.type]
         if len(args) != 1 or args[0].type != "call_expression":
@@ -2398,10 +2414,19 @@ def own_okunit(source):
             call = node.parent.parent
             callee = source[call.child_by_field_name("function").start_byte:call.child_by_field_name("function").end_byte].decode()
             stmt = call.parent
-            if callee.split("::")[-1] in ("ok", "must_ok") and stmt is not None and stmt.type == "expression_statement":
+            if callee.split("::")[-1] in ("ok", "must_ok", "must") and stmt is not None and stmt.type == "expression_statement":
                 edits.append((stmt.start_byte, stmt.end_byte, inner + ";"))
-            else:
+            elif source[node.child_by_field_name("function").start_byte:node.child_by_field_name("function").end_byte] == b"Ok":
                 edits.append((node.start_byte, node.end_byte, f"Ok::<(), core::convert::Infallible>({inner})"))
+            continue
+        # A `let`-bound closure only (its callers' `?` then goes, via own-infallible); a
+        # closure passed straight to a callee keeps the Result type that callee asks for.
+        body = node.parent
+        closure = body.parent if body is not None and body.type == "block" and len(body.named_children) == 1 else body
+        if closure is not None and closure.type == "closure_expression" and closure.parent is not None and closure.parent.type == "let_declaration" \
+                and closure.child_by_field_name("return_type") is None:
+            target = body if body.type == "block" else node
+            edits.append((target.start_byte, target.end_byte, inner))
             continue
         held = held_result(node, source, inner)
         if held is not None:

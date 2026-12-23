@@ -765,7 +765,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         ({  stack.try_reserve(16) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for arm in arms {
             stack.clear();
-            ({  stack.try_push(arm.pat) }).map_err(|r| table_alloc(r.why))?;
+            stack.push(arm.pat);
             let mut steps = 0usize;
             while let Some(pid) = stack.pop() {
                 steps += 1;
@@ -775,7 +775,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 match self.body.pat(pid)? {
                     Pat::Regex { .. } => return Ok(true),
                     Pat::Bind { sub: Some(s), .. } | Pat::Ref { inner: s, .. } => {
-                        ({  stack.try_push(s) }).map_err(|r| table_alloc(r.why))?;
+                        stack.push(s);
                     }
                     Pat::Or { alts } => {
                         let list = self.body.pat_list(alts)?;
@@ -832,7 +832,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 continue;
             }
             work.clear();
-            ({  work.try_push(arm.pat) }).map_err(|r| table_alloc(r.why))?;
+            work.push(arm.pat);
             let mut steps = 0usize;
             while let Some(pid) = work.pop() {
                 steps += 1;
@@ -844,7 +844,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         has_wildcard |= scratch.is_catch_all(pid, pat);
                     }
                     Pat::Bind { sub: Some(inner), .. } | Pat::Ref { inner, .. } => {
-                        ({  work.try_push(inner) }).map_err(|r| table_alloc(r.why))?;
+                        work.push(inner);
                     }
                     Pat::Or { alts } => {
                         let list = self.body.pat_list(alts)?;
@@ -852,7 +852,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             return Err(CheckError::Limit(Limit::Steps).into());
                         }
                         for &alt in list.iter().rev() {
-                            ({  work.try_push(alt) }).map_err(|r| table_alloc(r.why))?;
+                            work.push(alt);
                         }
                     }
                     Pat::Regex { first, len } => {
@@ -860,8 +860,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             return Err(CheckError::Limit(Limit::Steps).into());
                         }
                         let pattern = self.body.regex_text_at(first, len)?;
-                        ({  regex_arms.try_push(RegexArm { pattern }) }).map_err(|r| table_alloc(r.why))?;
-                        ({  regex_pats.try_push(pid) }).map_err(|r| table_alloc(r.why))?;
+                        regex_arms.push(RegexArm { pattern });
+                        regex_pats.push(pid);
                     }
                     Pat::Missing
                     | Pat::Tuple { .. }
@@ -2048,7 +2048,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
             };
             if let RankedRange::Closed(lo, hi) = range {
-                ({  intervals.try_push((lo, hi, row)) }).map_err(|r| table_alloc(r.why))?;
+                intervals.push((lo, hi, row));
             }
         }
         if !domain.covered(intervals.as_mut_slice()) {
@@ -2062,9 +2062,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // Dense ranks skip the surrogate gap. Coverage guarantees a cut at zero.
         let mut cuts = crate::scratch_vec::<u128>(self.alloc);
         for &(lo, hi, _) in intervals.iter() {
-            ({  cuts.try_push(lo) }).map_err(|r| table_alloc(r.why))?;
+            cuts.push(lo);
             if hi < domain.last {
-                ({  cuts.try_push(hi.saturating_add(1)) }).map_err(|r| table_alloc(r.why))?;
+                cuts.push(hi.saturating_add(1));
             }
         }
         cuts.sort_unstable();

@@ -484,9 +484,7 @@ fn build_layout_iter<'a, 'w, 'world: 'w, W: World>(
                     *align = (*align).max(child_map.align());
                 }
                 Some(BuildFrame::Struct { .. } | BuildFrame::Tuple { .. }) => {
-                    if let Err(r) = { built.try_push(child_map) } {
-                        return Ok(Err(PodCheckError::Allocation(r.why.into())));
-                    }
+                    built.push(child_map);
                 }
                 Some(BuildFrame::Array { .. } | BuildFrame::Pat { .. }) => {
                     completed = Some(child_map);
@@ -600,10 +598,7 @@ fn build_layout_iter<'a, 'w, 'world: 'w, W: World>(
             return Ok(Err(PodCheckError::MissingWorldData { adt: None }));
         };
         let mut refs = crate::scratch_vec(alloc);
-        let collected = { refs.try_extend_from_iter(built.iter().skip(start)) };
-        if let Err(cause) = collected {
-            return Ok(Err(PodCheckError::Allocation(cause.into())));
-        }
+        refs.extend(built.iter().skip(start));
         let assembled = match done {
             BuildFrame::Struct {
                 packed_max_align,
@@ -786,9 +781,7 @@ fn dispatch_pty<'a, 'w, 'world: 'w, W: World>(
                     return Ok(Err(PodCheckError::DepthLimitExceeded { adt: None }));
                 }
                 let frame = BuildFrame::Tuple { types, elems, next_elem: 0, subst };
-                if let Err(r) = { stack.try_push(frame) } {
-                    return Ok(Err(PodCheckError::Allocation(r.why.into())));
-                }
+                stack.push(frame);
                 return Ok(Ok(None));
             }
             PNode::Array(elem_ty, len_ty) => {
@@ -808,9 +801,7 @@ fn dispatch_pty<'a, 'w, 'world: 'w, W: World>(
                 if stack.len() >= MAX_WALK_DEPTH {
                     return Ok(Err(PodCheckError::DepthLimitExceeded { adt: None }));
                 }
-                if let Err(r) = { stack.try_push(BuildFrame::Array { count }) } {
-                    return Ok(Err(PodCheckError::Allocation(r.why.into())));
-                }
+                stack.push(BuildFrame::Array { count });
                 // Continue iteratively to dispatch `elem_ty` as the child of `BuildFrame::Array`.
                 ty = elem_ty;
             }
@@ -822,9 +813,7 @@ fn dispatch_pty<'a, 'w, 'world: 'w, W: World>(
                     return Ok(Err(PodCheckError::DepthLimitExceeded { adt: None }));
                 }
                 let frame = BuildFrame::Pat { types, ranges, base_node, subst };
-                if let Err(r) = { stack.try_push(frame) } {
-                    return Ok(Err(PodCheckError::Allocation(r.why.into())));
-                }
+                stack.push(frame);
                 ty = base_ty;
             }
             PNode::Adt(adt_key, args_list) => {
@@ -913,9 +902,7 @@ fn pointer_width<'a, 'w, 'world: 'w, W: World>(
                 let args = types.list(list)?;
                 let idx = substs.len();
                 let frame = SubstNode { caller_types: types, args, parent: subst };
-                if let Err(r) = { substs.try_push(frame) } {
-                    return Ok(Err(PodCheckError::Allocation(r.why.into())));
-                }
+                substs.push(frame);
                 subst = Some(idx);
                 types = def.types;
                 ty = last.ty;
@@ -1182,13 +1169,8 @@ fn open_adt_node<'a, 'w, 'world: 'w, W: World>(
         }
     };
     let node = SubstNode { caller_types, args, parent: parent_subst };
-    if let Err(r) = { substs.try_push(node) } {
-        return Ok(Err(PodCheckError::Allocation(r.why.into())));
-    }
-    if let Err(r) = { stack.try_push(frame) } {
-        let _ = substs.pop();
-        return Ok(Err(PodCheckError::Allocation(r.why.into())));
-    }
+    substs.push(node);
+    stack.push(frame);
     Ok(Ok(None))
 }
 
@@ -1259,7 +1241,7 @@ fn apply_pat_ranges<'a, 'w>(
             // canonical_ranges joins runs touching opposite ends of the domain.
             // Dropping the wrapping run would understate the source's possible bytes.
             if let Some(br) = ByteRange::new(lo8, hi8) {
-                ({ parsed.try_push(br) }).map_err(|r| r.why)
+                Ok(parsed.push(br))
             } else {
                 parsed.try_extend_from_slice(&[ByteRange { lo: lo8, hi: u8::MAX }, ByteRange { lo: 0, hi: hi8 }])
             }.map_err(|cause| PodCheckError::Allocation(cause.into()))?;
@@ -1360,8 +1342,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let (site, root) = entry?;
             let mut import_steps = MAX_WALK_STEPS;
             queue.clear();
-            ({ queue.try_push(root) })
-                .map_err(|r| crate::error::table_alloc(r.why))?;
+            queue.push(root);
             // Retain processed entries so the queue length charges every edge,
             // including repeated children, against this root's step budget.
             let mut start = 0;
@@ -1401,8 +1382,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             let child = instantiated.copy_from_bounded(
                                 def.types, field.ty, Some(args), &mut import_steps,
                             )?;
-                            ({ queue.try_push(child) })
-                                .map_err(|r| crate::error::table_alloc(r.why))?;
+                            queue.push(child);
                         }
                     }
                 }

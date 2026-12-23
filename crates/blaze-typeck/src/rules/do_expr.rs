@@ -198,19 +198,19 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let alloc = self.alloc;
         let mut local_names = crate::scratch_vec::<Option<Name>>(alloc);
         for &pat in self.body.pats.iter() {
-            ({ local_names.try_push(if let Pat::Bind { name, .. } = pat { Some(name) } else { None }) }).map_err(|r| table_alloc(r.why))?;
+            local_names.push(if let Pat::Bind { name, .. } = pat { Some(name) } else { None });
         }
 
         // Check the root body and any nested closure/async bodies that contain `.do` independently
         // (each closure/async block is its own suspension scope).
         let mut roots = crate::scratch_vec::<ExprId>(alloc);
-        ({ roots.try_push(self.body.root) }).map_err(|r| table_alloc(r.why))?;
+        roots.push(self.body.root);
         self.expr_buckets.try_for_each_pair_sorted(
             ExprArchetype::Closure,
             ExprArchetype::AsyncBlock,
             |e| -> Result<(), CheckError> {
                 if let Expr::Closure { body, .. } | Expr::AsyncBlock { body, .. } = self.body.expr(e)? {
-                    ({ roots.try_push(body) }).map_err(|r| table_alloc(r.why))?;
+                    roots.push(body);
                 }
                 Ok(())
             },
@@ -243,7 +243,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut defer_scopes = crate::guard_nested_vec(Vec::<Vec<ExprId>>::new(), alloc);
         let mut ticks: usize = 0;
 
-        ({ steps.try_push(Step::Eval { expr: root, as_place_write: false }) }).map_err(|r| table_alloc(r.why))?;
+        steps.push(Step::Eval { expr: root, as_place_write: false });
 
         while let Some(step) = steps.pop() {
             if ticks >= step_limit || steps.len() >= step_limit - ticks {
@@ -252,7 +252,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             ticks += 1;
             match step {
                 Step::PushEmpty => {
-                    ({ val_marks.try_push(val_pool.len()) }).map_err(|r| table_alloc(r.why))?;
+                    val_marks.push(val_pool.len());
                 }
                 Step::Discard => {
                     if let Some(mark) = val_marks.pop() {
@@ -262,7 +262,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 Step::Combine { expr, count, check_ty } => {
                     let count = crate::u32_to_usize(count);
                     if count == 0 {
-                        ({ val_marks.try_push(val_pool.len()) }).map_err(|r| table_alloc(r.why))?;
+                        val_marks.push(val_pool.len());
                         continue;
                     }
                     let malformed = CheckError::Malformed(crate::error::Malformed::Expr(expr));
@@ -279,7 +279,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     let base = val_marks.last().copied().unwrap_or(val_pool.len());
                     if let Some(root_local) = self.place_root_local(operand)? {
                         if !val_pool.get(base..).is_some_and(|s| s.contains(&root_local)) {
-                            ({ val_pool.try_push(root_local) }).map_err(|r| table_alloc(r.why))?;
+                            val_pool.push(root_local);
                         }
                     }
                     dedup_tail(&mut val_pool, base);
@@ -296,7 +296,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     if let Some(mark) = val_marks.pop() {
                         val_pool.truncate(mark);
                     }
-                    ({ val_marks.try_push(val_pool.len()) }).map_err(|r| table_alloc(r.why))?;
+                    val_marks.push(val_pool.len());
                     // Every active binding borrow in `state` has now crossed a suspension point.
                     for edge in state.iter_mut() {
                         edge.crossed_do = true;
@@ -320,14 +320,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 Step::LetElse { pat, init, else_ } => {
                     let join_idx = joins.len();
-                    crate::push_linear(&mut joins, BranchJoinState::new(), alloc)?;
-                    ({ steps.try_push(Step::FinishLet { pat, init }) }).map_err(|r| table_alloc(r.why))?;
-                    ({ steps.try_push(Step::BranchRestore { join_idx, restore_scrutinee: init.is_some() }) }).map_err(|r| table_alloc(r.why))?;
-                    ({ steps.try_push(Step::Discard) }).map_err(|r| table_alloc(r.why))?;
-                    ({ steps.try_push(Step::Eval { expr: else_, as_place_write: false }) }).map_err(|r| table_alloc(r.why))?;
-                    ({ steps.try_push(Step::BranchSnapshot { join_idx, capture_scrutinee: init.is_some() }) }).map_err(|r| table_alloc(r.why))?;
+                    crate::push_linear(&mut joins, BranchJoinState::new())?;
+                    steps.push(Step::FinishLet { pat, init });
+                    steps.push(Step::BranchRestore { join_idx, restore_scrutinee: init.is_some() });
+                    steps.push(Step::Discard);
+                    steps.push(Step::Eval { expr: else_, as_place_write: false });
+                    steps.push(Step::BranchSnapshot { join_idx, capture_scrutinee: init.is_some() });
                     if let Some(init_e) = init {
-                        ({ steps.try_push(Step::Eval { expr: init_e, as_place_write: false }) }).map_err(|r| table_alloc(r.why))?;
+                        steps.push(Step::Eval { expr: init_e, as_place_write: false });
                     }
                 }
                 Step::FinishAssign { lhs } => {
@@ -344,7 +344,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         }
                     }
                     val_pool.truncate(rhs_mark);
-                    ({ val_marks.try_push(rhs_mark) }).map_err(|r| table_alloc(r.why))?;
+                    val_marks.push(rhs_mark);
                 }
                 Step::BranchSnapshot { join_idx, capture_scrutinee } => {
                     if let Some(j) = joins.get_mut(join_idx) {
@@ -377,7 +377,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         if let Some(mark) = val_marks.pop() {
                             for &local in val_pool.get(mark..).unwrap_or(&[]) {
                                 if !j.result_locals.contains(&local) {
-                                    ({ j.result_locals.try_push(local) }).map_err(|r| table_alloc(r.why))?;
+                                    j.result_locals.push(local);
                                 }
                             }
                             val_pool.truncate(mark);
@@ -400,7 +400,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     state.clear();
                     ({ state.try_extend_from_slice(&j.before) }).map_err(table_alloc)?;
                     if restore_scrutinee {
-                        ({ val_marks.try_push(val_pool.len()) }).map_err(|r| table_alloc(r.why))?;
+                        val_marks.push(val_pool.len());
                         ({ val_pool.try_extend_from_slice(&j.scrutinee_locals) }).map_err(table_alloc)?;
                     }
                 }
@@ -417,7 +417,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         ({ state.try_extend_from_slice(&j.before) }).map_err(table_alloc)?;
                     }
                     let base = val_pool.len();
-                    ({ val_marks.try_push(base) }).map_err(|r| table_alloc(r.why))?;
+                    val_marks.push(base);
                     if self.ty_may_borrow(self.checked_expr_ty(expr)?)? {
                         ({ val_pool.try_extend_from_slice(&j.result_locals) }).map_err(table_alloc)?;
                     }
@@ -438,11 +438,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     ({ state.try_extend_from_slice(pre) }).map_err(table_alloc)?;
                     if before != after {
                         let remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
-                        ({ steps.try_push(Step::LoopAfter { body, saved_idx, remaining }) }).map_err(|r| table_alloc(r.why))?;
-                        ({ steps.try_push(Step::Eval { expr: body, as_place_write: false }) }).map_err(|r| table_alloc(r.why))?;
+                        steps.push(Step::LoopAfter { body, saved_idx, remaining });
+                        steps.push(Step::Eval { expr: body, as_place_write: false });
                     } else {
                         loop_saves.pop().ok_or(CheckError::Malformed(crate::error::Malformed::Expr(body)))?.drop_with(alloc);
-                        ({ val_marks.try_push(val_pool.len()) }).map_err(|r| table_alloc(r.why))?;
+                        val_marks.push(val_pool.len());
                     }
                 }
                 Step::BlockExitDefers { defer_idx } => {
@@ -455,8 +455,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     // Push in registration order onto the LIFO work stack so later `defer` blocks
                     // execute first (LIFO scope-exit semantics).
                     for &body in scope_defers.iter() {
-                        ({ steps.try_push(Step::Discard) }).map_err(|r| table_alloc(r.why))?;
-                        ({ steps.try_push(Step::Eval { expr: body, as_place_write: false }) }).map_err(|r| table_alloc(r.why))?;
+                        steps.push(Step::Discard);
+                        steps.push(Step::Eval { expr: body, as_place_write: false });
                     }
                 }
                 Step::Eval { expr, as_place_write } => {
@@ -494,9 +494,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         emitted: &mut Vec<(Name, Range)>,
     ) -> Result<(), Stop> {
         let alloc = self.alloc;
-        let mut schedule = |step| {
-            ({ steps.try_push(step) }).map_err(|r| table_alloc(r.why))
-        };
+        let mut schedule = |step| steps.push(step);
         let mut node = self.body.expr(e)?;
         // Both lazy operators join the RHS exit with the skipped path after the LHS.
         // This walk tracks borrows independently of which boolean value takes the branch.
@@ -529,11 +527,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             | Expr::Closure { .. }
             | Expr::AsyncBlock { .. }
             | Expr::ConstBlock { .. } => {
-                ({ val_marks.try_push(val_pool.len()) }).map_err(|r| table_alloc(r.why))?;
+                val_marks.push(val_pool.len());
             }
             Expr::Local(p) => {
                 let base = val_pool.len();
-                ({ val_marks.try_push(base) }).map_err(|r| table_alloc(r.why))?;
+                val_marks.push(base);
                 if !as_place_write {
                     let at = self.range_of(At::Expr(e));
                     for edge in state.iter() {
@@ -542,47 +540,47 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                 self.emit_local_borrow(edge.local, local_names, at, emitted)?;
                             }
                             if !val_pool.get(base..).is_some_and(|s| s.contains(&edge.local)) {
-                                ({ val_pool.try_push(edge.local) }).map_err(|r| table_alloc(r.why))?;
+                                val_pool.push(edge.local);
                             }
                         }
                     }
                     if let Some(rl) = autoref_local {
                         if !val_pool.get(base..).is_some_and(|s| s.contains(&rl)) {
-                            ({ val_pool.try_push(rl) }).map_err(|r| table_alloc(r.why))?;
+                            val_pool.push(rl);
                         }
                     }
                 }
             }
             Expr::Paren(inner) => {
                 if autoref_local.is_some() {
-                    schedule(Step::FinishRef { operand: e })?;
+                    schedule(Step::FinishRef { operand: e });
                 }
-                schedule(Step::Eval { expr: inner, as_place_write })?;
+                schedule(Step::Eval { expr: inner, as_place_write });
             }
             Expr::Block { stmts, tail, .. } => {
                 let stmt_ids = self.body.stmt_list(stmts)?;
                 let defer_idx = defer_scopes.len();
-                crate::push_linear(defer_scopes, Vec::new(), alloc)?;
-                schedule(Step::BlockExitDefers { defer_idx })?;
+                crate::push_linear(defer_scopes, Vec::new())?;
+                schedule(Step::BlockExitDefers { defer_idx });
                 match tail {
-                    Some(t) => schedule(Step::Eval { expr: t, as_place_write: false })?,
-                    None => schedule(Step::PushEmpty)?,
+                    Some(t) => schedule(Step::Eval { expr: t, as_place_write: false }),
+                    None => schedule(Step::PushEmpty),
                 }
                 for &s in stmt_ids.iter().rev() {
                     match self.body.stmt(s)? {
                         Stmt::Let { pat, init, else_, .. } => {
                             if let Some(el) = else_ {
-                                schedule(Step::LetElse { pat, init, else_: el })?;
+                                schedule(Step::LetElse { pat, init, else_: el });
                             } else {
-                                schedule(Step::FinishLet { pat, init })?;
+                                schedule(Step::FinishLet { pat, init });
                                 if let Some(init_e) = init {
-                                    schedule(Step::Eval { expr: init_e, as_place_write: false })?;
+                                    schedule(Step::Eval { expr: init_e, as_place_write: false });
                                 }
                             }
                         }
                         Stmt::Expr { expr, .. } => {
-                            schedule(Step::Discard)?;
-                            schedule(Step::Eval { expr, as_place_write: false })?;
+                            schedule(Step::Discard);
+                            schedule(Step::Eval { expr, as_place_write: false });
                         }
                         Stmt::Item => {}
                     }
@@ -590,170 +588,170 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
             Expr::If { cond, then, else_ } => {
                 let join_idx = joins.len();
-                crate::push_linear(joins, BranchJoinState::new(), alloc)?;
-                schedule(Step::BranchFinish { expr: e, join_idx })?;
+                crate::push_linear(joins, BranchJoinState::new())?;
+                schedule(Step::BranchFinish { expr: e, join_idx });
                 if let Some(el) = else_ {
-                    schedule(Step::BranchEnd { join_idx })?;
-                    schedule(Step::Eval { expr: el, as_place_write: false })?;
-                    schedule(Step::BranchStart { join_idx })?;
+                    schedule(Step::BranchEnd { join_idx });
+                    schedule(Step::Eval { expr: el, as_place_write: false });
+                    schedule(Step::BranchStart { join_idx });
                 } else {
                     // Implicit empty `else` preserves the post-`cond` state as one exit path.
-                    schedule(Step::BranchEnd { join_idx })?;
-                    schedule(Step::PushEmpty)?;
-                    schedule(Step::BranchStart { join_idx })?;
+                    schedule(Step::BranchEnd { join_idx });
+                    schedule(Step::PushEmpty);
+                    schedule(Step::BranchStart { join_idx });
                 }
-                schedule(Step::BranchEnd { join_idx })?;
-                schedule(Step::Eval { expr: then, as_place_write: false })?;
-                schedule(Step::BranchStart { join_idx })?;
-                schedule(Step::BranchSnapshot { join_idx, capture_scrutinee: false })?;
-                schedule(Step::Discard)?;
-                schedule(Step::Eval { expr: cond, as_place_write: false })?;
+                schedule(Step::BranchEnd { join_idx });
+                schedule(Step::Eval { expr: then, as_place_write: false });
+                schedule(Step::BranchStart { join_idx });
+                schedule(Step::BranchSnapshot { join_idx, capture_scrutinee: false });
+                schedule(Step::Discard);
+                schedule(Step::Eval { expr: cond, as_place_write: false });
             }
             Expr::Let { pat, init } => {
-                schedule(Step::PushEmpty)?;
-                schedule(Step::FinishLet { pat, init: Some(init) })?;
-                schedule(Step::Eval { expr: init, as_place_write: false })?;
+                schedule(Step::PushEmpty);
+                schedule(Step::FinishLet { pat, init: Some(init) });
+                schedule(Step::Eval { expr: init, as_place_write: false });
             }
             Expr::Match { scrutinee, arms } => {
                 let arm_list = self.body.arm_list(arms)?;
                 let join_idx = joins.len();
-                crate::push_linear(joins, BranchJoinState::new(), alloc)?;
-                schedule(Step::BranchFinish { expr: e, join_idx })?;
+                crate::push_linear(joins, BranchJoinState::new())?;
+                schedule(Step::BranchFinish { expr: e, join_idx });
                 for arm in arm_list.iter().rev() {
-                    schedule(Step::BranchEnd { join_idx })?;
-                    schedule(Step::Eval { expr: arm.body, as_place_write: false })?;
+                    schedule(Step::BranchEnd { join_idx });
+                    schedule(Step::Eval { expr: arm.body, as_place_write: false });
                     if let Some(g) = arm.guard {
-                        schedule(Step::Discard)?;
-                        schedule(Step::Eval { expr: g, as_place_write: false })?;
+                        schedule(Step::Discard);
+                        schedule(Step::Eval { expr: g, as_place_write: false });
                     }
-                    schedule(Step::BindArmPat { pat: arm.pat, scrutinee, join_idx })?;
-                    schedule(Step::BranchStart { join_idx })?;
+                    schedule(Step::BindArmPat { pat: arm.pat, scrutinee, join_idx });
+                    schedule(Step::BranchStart { join_idx });
                 }
-                schedule(Step::BranchSnapshot { join_idx, capture_scrutinee: true })?;
-                schedule(Step::Eval { expr: scrutinee, as_place_write: false })?;
+                schedule(Step::BranchSnapshot { join_idx, capture_scrutinee: true });
+                schedule(Step::Eval { expr: scrutinee, as_place_write: false });
             }
             Expr::Loop { body } => {
                 let saved_idx = loop_saves.len();
                 let mut saved = crate::scratch_vec::<BorrowEdge>(alloc);
                 ({ saved.try_extend_from_slice(state) }).map_err(table_alloc)?;
-                crate::push_linear(loop_saves, LinearGuard::dismiss(saved), alloc)?;
-                schedule(Step::LoopAfter { body, saved_idx, remaining: MOST_LOOP_REWALKS })?;
-                schedule(Step::Eval { expr: body, as_place_write: false })?;
+                crate::push_linear(loop_saves, LinearGuard::dismiss(saved))?;
+                schedule(Step::LoopAfter { body, saved_idx, remaining: MOST_LOOP_REWALKS });
+                schedule(Step::Eval { expr: body, as_place_write: false });
             }
             Expr::Break { value, .. } | Expr::Return { value } => {
                 if let Some(v) = value {
-                    schedule(Step::Combine { expr: e, count: 1, check_ty: true })?;
-                    schedule(Step::Eval { expr: v, as_place_write: false })?;
+                    schedule(Step::Combine { expr: e, count: 1, check_ty: true });
+                    schedule(Step::Eval { expr: v, as_place_write: false });
                 } else {
-                    ({ val_marks.try_push(val_pool.len()) }).map_err(|r| table_alloc(r.why))?;
+                    val_marks.push(val_pool.len());
                 }
             }
             Expr::Become { value } => {
-                schedule(Step::Combine { expr: e, count: 1, check_ty: true })?;
-                schedule(Step::Eval { expr: value, as_place_write: false })?;
+                schedule(Step::Combine { expr: e, count: 1, check_ty: true });
+                schedule(Step::Eval { expr: value, as_place_write: false });
             }
             Expr::Call { callee, args } => {
                 let arg_list = self.body.expr_list(args)?;
                 let count = args.len.checked_add(1).ok_or(CheckError::Limit(Limit::Steps))?;
-                schedule(Step::Combine { expr: e, count, check_ty: true })?;
+                schedule(Step::Combine { expr: e, count, check_ty: true });
                 for &a in arg_list.iter().rev() {
-                    schedule(Step::Eval { expr: a, as_place_write: false })?;
+                    schedule(Step::Eval { expr: a, as_place_write: false });
                 }
-                schedule(Step::Eval { expr: callee, as_place_write: false })?;
+                schedule(Step::Eval { expr: callee, as_place_write: false });
             }
             Expr::MethodCall { receiver, args, .. } => {
                 let arg_list = self.body.expr_list(args)?;
                 let count = args.len.checked_add(1).ok_or(CheckError::Limit(Limit::Steps))?;
-                schedule(Step::Combine { expr: e, count, check_ty: true })?;
+                schedule(Step::Combine { expr: e, count, check_ty: true });
                 for &a in arg_list.iter().rev() {
-                    schedule(Step::Eval { expr: a, as_place_write: false })?;
+                    schedule(Step::Eval { expr: a, as_place_write: false });
                 }
-                schedule(Step::Eval { expr: receiver, as_place_write: false })?;
+                schedule(Step::Eval { expr: receiver, as_place_write: false });
             }
             Expr::Field { base, .. } | Expr::TupleField { base, .. } => {
                 if autoref_local.is_some() {
-                    schedule(Step::FinishRef { operand: e })?;
+                    schedule(Step::FinishRef { operand: e });
                 }
-                schedule(Step::Combine { expr: e, count: 1, check_ty: !as_place_write })?;
-                schedule(Step::Eval { expr: base, as_place_write })?;
+                schedule(Step::Combine { expr: e, count: 1, check_ty: !as_place_write });
+                schedule(Step::Eval { expr: base, as_place_write });
             }
             Expr::Unary { op, operand } => {
                 // `*r = val` reads `r` even when `*r` is the LHS of an assignment.
                 let inner_write = as_place_write && op != UnOp::Deref;
-                schedule(Step::Combine { expr: e, count: 1, check_ty: true })?;
-                schedule(Step::Eval { expr: operand, as_place_write: inner_write })?;
+                schedule(Step::Combine { expr: e, count: 1, check_ty: true });
+                schedule(Step::Eval { expr: operand, as_place_write: inner_write });
             }
             Expr::Binary { lhs, rhs, .. } | Expr::AssignOp { lhs, rhs, .. } => {
-                schedule(Step::Combine { expr: e, count: 2, check_ty: true })?;
-                schedule(Step::Eval { expr: rhs, as_place_write: false })?;
-                schedule(Step::Eval { expr: lhs, as_place_write: false })?;
+                schedule(Step::Combine { expr: e, count: 2, check_ty: true });
+                schedule(Step::Eval { expr: rhs, as_place_write: false });
+                schedule(Step::Eval { expr: lhs, as_place_write: false });
             }
             Expr::Assign { lhs, rhs } => {
                 // LIFO: keep the RHS live while computing the place, e.g. slots[req.do] = &x.
-                schedule(Step::FinishAssign { lhs })?;
-                schedule(Step::Eval { expr: lhs, as_place_write: true })?;
-                schedule(Step::Eval { expr: rhs, as_place_write: false })?;
+                schedule(Step::FinishAssign { lhs });
+                schedule(Step::Eval { expr: lhs, as_place_write: true });
+                schedule(Step::Eval { expr: rhs, as_place_write: false });
             }
             Expr::Ref { operand, .. } | Expr::RawRef { operand, .. } | Expr::OutRef { operand } => {
-                schedule(Step::FinishRef { operand })?;
-                schedule(Step::Eval { expr: operand, as_place_write: false })?;
+                schedule(Step::FinishRef { operand });
+                schedule(Step::Eval { expr: operand, as_place_write: false });
             }
             Expr::Cast { operand, .. } => {
-                schedule(Step::Combine { expr: e, count: 1, check_ty: true })?;
-                schedule(Step::Eval { expr: operand, as_place_write: false })?;
+                schedule(Step::Combine { expr: e, count: 1, check_ty: true });
+                schedule(Step::Eval { expr: operand, as_place_write: false });
             }
             Expr::Tuple { elems } | Expr::Array { elems } | Expr::FormatArgs { args: elems, .. } => {
                 let list = self.body.expr_list(elems)?;
                 let count = elems.len;
-                schedule(Step::Combine { expr: e, count, check_ty: true })?;
+                schedule(Step::Combine { expr: e, count, check_ty: true });
                 for &x in list.iter().rev() {
-                    schedule(Step::Eval { expr: x, as_place_write: false })?;
+                    schedule(Step::Eval { expr: x, as_place_write: false });
                 }
             }
             Expr::Repeat { elem, .. } => {
-                schedule(Step::Combine { expr: e, count: 1, check_ty: true })?;
-                schedule(Step::Eval { expr: elem, as_place_write: false })?;
+                schedule(Step::Combine { expr: e, count: 1, check_ty: true });
+                schedule(Step::Eval { expr: elem, as_place_write: false });
             }
             Expr::Struct { fields, base, .. } | Expr::Record { fields, base } => {
                 let inits = self.body.field_init_list(fields)?;
                 let base_expr = base.expr();
                 let count = fields.len
                     .checked_add(u32::from(base_expr.is_some())).ok_or(CheckError::Limit(Limit::Steps))?;
-                schedule(Step::Combine { expr: e, count, check_ty: true })?;
+                schedule(Step::Combine { expr: e, count, check_ty: true });
                 if let Some(b) = base_expr {
-                    schedule(Step::Eval { expr: b, as_place_write: false })?;
+                    schedule(Step::Eval { expr: b, as_place_write: false });
                 }
                 for f in inits.iter().rev() {
-                    schedule(Step::Eval { expr: f.expr, as_place_write: false })?;
+                    schedule(Step::Eval { expr: f.expr, as_place_write: false });
                 }
             }
             Expr::Index { base, index } => {
                 if autoref_local.is_some() {
-                    schedule(Step::FinishRef { operand: e })?;
+                    schedule(Step::FinishRef { operand: e });
                 }
-                schedule(Step::Combine { expr: e, count: 2, check_ty: !as_place_write })?;
-                schedule(Step::Eval { expr: index, as_place_write: false })?;
-                schedule(Step::Eval { expr: base, as_place_write })?;
+                schedule(Step::Combine { expr: e, count: 2, check_ty: !as_place_write });
+                schedule(Step::Eval { expr: index, as_place_write: false });
+                schedule(Step::Eval { expr: base, as_place_write });
             }
             Expr::Await(operand) => {
-                schedule(Step::Combine { expr: e, count: 1, check_ty: true })?;
-                schedule(Step::Eval { expr: operand, as_place_write: false })?;
+                schedule(Step::Combine { expr: e, count: 1, check_ty: true });
+                schedule(Step::Eval { expr: operand, as_place_write: false });
             }
             Expr::Do(operand) => {
-                schedule(Step::FinishDo { expr: e })?;
-                schedule(Step::Eval { expr: operand, as_place_write: false })?;
+                schedule(Step::FinishDo { expr: e });
+                schedule(Step::Eval { expr: operand, as_place_write: false });
             }
             Expr::Defer(body) => {
                 if let Some(scope_defers) = defer_scopes.last_mut() {
                     // `defer { body }` evaluates to `()` immediately and executes `body` at its
                     // enclosing block's exit (LIFO), catching both borrows held across `.do`
                     // inside the enclosing scope and borrows crossing `.do` inside `body`.
-                    ({ val_marks.try_push(val_pool.len()) }).map_err(|r| table_alloc(r.why))?;
-                    ({ scope_defers.try_push(body) }).map_err(|r| table_alloc(r.why))?;
+                    val_marks.push(val_pool.len());
+                    scope_defers.push(body);
                 } else {
-                    schedule(Step::PushEmpty)?;
-                    schedule(Step::Discard)?;
-                    schedule(Step::Eval { expr: body, as_place_write: false })?;
+                    schedule(Step::PushEmpty);
+                    schedule(Step::Discard);
+                    schedule(Step::Eval { expr: body, as_place_write: false });
                 }
             }
             Expr::Asm { operands, .. } => {
@@ -762,12 +760,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 for o in ops.iter() {
                     count = count.checked_add(1 + u32::from(o.out_expr.is_some())).ok_or(CheckError::Limit(Limit::Steps))?;
                 }
-                schedule(Step::Combine { expr: e, count, check_ty: true })?;
+                schedule(Step::Combine { expr: e, count, check_ty: true });
                 for o in ops.iter().rev() {
                     if let Some(out) = o.out_expr {
-                        schedule(Step::Eval { expr: out, as_place_write: true })?;
+                        schedule(Step::Eval { expr: out, as_place_write: true });
                     }
-                    schedule(Step::Eval { expr: o.expr, as_place_write: false })?;
+                    schedule(Step::Eval { expr: o.expr, as_place_write: false });
                 }
             }
         }
@@ -784,7 +782,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     ) -> Result<(), Stop> {
         let alloc = self.alloc;
         let mut work = crate::scratch_vec::<PatId>(alloc);
-        ({ work.try_push(root_pat) }).map_err(|r| table_alloc(r.why))?;
+        work.push(root_pat);
         let mut seen = 0usize;
         while let Some(p) = work.pop() {
             seen += 1;
@@ -807,29 +805,29 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         }
                     }
                     if let Some(s) = sub {
-                        ({ work.try_push(s) }).map_err(|r| table_alloc(r.why))?;
+                        work.push(s);
                     }
                 }
-                Pat::Ref { inner, .. } => { work.try_push(inner) }.map_err(|r| table_alloc(r.why))?,
+                Pat::Ref { inner, .. } => work.push(inner),
                 Pat::Tuple { elems, .. }
                 | Pat::TupleStruct { elems, .. }
                 | Pat::Slice { elems, .. }
                 | Pat::Or { alts: elems } => {
                     for &child in self.body.pat_list(elems)? {
-                        ({ work.try_push(child) }).map_err(|r| table_alloc(r.why))?;
+                        work.push(child);
                     }
                 }
                 Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                     for f in self.body.field_pat_list(fields)? {
-                        ({ work.try_push(f.pat) }).map_err(|r| table_alloc(r.why))?;
+                        work.push(f.pat);
                     }
                 }
                 Pat::Range { lo, hi, .. } => {
                     if let Some(l) = lo {
-                        ({ work.try_push(l) }).map_err(|r| table_alloc(r.why))?;
+                        work.push(l);
                     }
                     if let Some(h) = hi {
-                        ({ work.try_push(h) }).map_err(|r| table_alloc(r.why))?;
+                        work.push(h);
                     }
                 }
             }
@@ -890,7 +888,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let alloc = self.alloc;
         let mut work = crate::scratch_vec::<Ty>(alloc);
         let mut seen_adts = blaze_hash::HashSet::new_in(alloc);
-        ({ work.try_push(ty) }).map_err(|r| table_alloc(r.why))?;
+        work.push(ty);
         let mut steps = 0usize;
         while let Some(cur) = work.pop() {
             steps += 1;
@@ -929,14 +927,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 | TyView::Error
                 | TyView::Foreign(_) => return Ok(true),
                 TyView::Slice(elem) | TyView::Array(elem, _) | TyView::Pat(elem, _) => {
-                    ({ work.try_push(elem) }).map_err(|r| table_alloc(r.why))?;
+                    work.push(elem);
                 }
                 TyView::Tuple(list) | TyView::Record(_, list) | TyView::Union(list) => {
                     if blaze_own::blaze_int::idx(self.ty.list_len(list)) > (MOST_TY_NODES - steps).saturating_sub(work.len()) {
                         return Ok(true);
                     }
                     for i in 0..self.ty.list_len(list) {
-                        ({ work.try_push(self.ty.list_get(list, i)) }).map_err(|r| table_alloc(r.why))?;
+                        work.push(self.ty.list_get(list, i));
                     }
                 }
                 TyView::Adt(adt, args) => {
@@ -944,7 +942,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         return Ok(true);
                     }
                     for i in 0..self.ty.list_len(args) {
-                        ({ work.try_push(self.ty.list_get(args, i)) }).map_err(|r| table_alloc(r.why))?;
+                        work.push(self.ty.list_get(args, i));
                     }
                     if !seen_adts.insert(adt) {
                         continue;
@@ -972,7 +970,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if emitted.contains(&(name, at)) {
             return Ok(());
         }
-        ({ emitted.try_push((name, at)) }).map_err(|r| table_alloc(r.why))?;
+        emitted.push((name, at));
         self.typed_findings.try_push(TypedFinding::LocalBorrowAcrossDo { local: name, at })
             .map_err(|r| table_alloc(r.why))
     }
@@ -990,7 +988,7 @@ fn adt_fields_may_borrow(
     }
     let mut work = crate::scratch_vec::<crate::portable::PTy>(alloc);
     for f in fields {
-        ({ work.try_push(f.ty) }).map_err(|r| table_alloc(r.why))?;
+        work.push(f.ty);
     }
     let mut steps = 0usize;
     while let Some(t) = work.pop() {
@@ -1018,7 +1016,7 @@ fn adt_fields_may_borrow(
                 ({ work.try_extend_from_slice(elems) }).map_err(table_alloc)?;
             }
             PNode::Array(elem, _) | PNode::Slice(elem) | PNode::Pat(elem, _) => {
-                ({ work.try_push(elem) }).map_err(|r| table_alloc(r.why))?;
+                work.push(elem);
             }
             // Note: `PNode::Param` is already checked via the ADT's instantiated `args` in
             // `ty_may_borrow`, so a generic `struct Boxed<T>(T)` instantiated at `u32` is pure!
@@ -1039,7 +1037,7 @@ fn push_edge(state: &mut Vec<BorrowEdge>, edge: BorrowEdge) -> Result<(), CheckE
             return Ok(());
         }
     }
-    ({ state.try_push(edge) }).map_err(|r| table_alloc(r.why))?;
+    state.push(edge);
     Ok(())
 }
 

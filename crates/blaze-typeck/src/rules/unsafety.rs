@@ -168,25 +168,25 @@ pub(crate) fn check_body_unsafe_policy(
         return Ok(());
     }
     if owner_is_unsafe_fn {
-        out.try_push(UnsafeDisallowedDiag {
+        out.push(UnsafeDisallowedDiag {
             kind: UnsafeDisallowedKind::UnsafeFn,
             at: Range::default(),
-        }).map_err(|r| table_alloc(r.why))?;
+        });
     }
     for (idx, expr) in body.exprs.iter().enumerate() {
         // Only representable IDs can appear in the block table. Assembly is
         // carried by the expression itself and must be checked even past it.
         if u32::try_from(idx).is_ok_and(|raw| body.is_unsafe_block(ExprId(raw))) {
-            out.try_push(UnsafeDisallowedDiag {
+            out.push(UnsafeDisallowedDiag {
                 kind: UnsafeDisallowedKind::UnsafeBlock,
                 at: body.expr_ranges.get(idx).copied().unwrap_or_default(),
-            }).map_err(|r| table_alloc(r.why))?;
+            });
         }
         if matches!(expr, Expr::Asm { .. }) {
-            out.try_push(UnsafeDisallowedDiag {
+            out.push(UnsafeDisallowedDiag {
                 kind: UnsafeDisallowedKind::InlineAsm,
                 at: body.expr_ranges.get(idx).copied().unwrap_or_default(),
-            }).map_err(|r| table_alloc(r.why))?;
+            });
         }
     }
     Ok(())
@@ -416,7 +416,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut statics = crate::scratch_vec::<(ExprId, ItemKey, Mutbl)>(alloc);
         for &(at, def) in self.defs.iter() {
             if let (At::Expr(e), Def::Static(k, m)) = (at, def) {
-                ({  statics.try_push((e, k, m)) }).map_err(|r| table_alloc(r.why))?;
+                statics.push((e, k, m));
             }
         }
         statics.sort_unstable_by_key(|s| s.0);
@@ -436,7 +436,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         for &p in body.params {
             self.union_pats(p, owner, &mut pats)?;
         }
-        ({  stack.try_push(Visit { e: body.root, ctx: owner, assigned: false }) }).map_err(|r| table_alloc(r.why))?;
+        stack.push(Visit { e: body.root, ctx: owner, assigned: false });
         let mut remaining = body.exprs.len().saturating_mul(4).saturating_add(64);
         while let Some(Visit { e, ctx, assigned }) = stack.pop() {
             // Each node is under one parent, so the walk meets it once; the bound is the
@@ -580,7 +580,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     | Expr::OffsetOf { .. } | Expr::RawRef { .. } | Expr::OutRef { .. } | Expr::ConstBlock { .. }
                     | Expr::Asm { .. } => false,
                 };
-                ({  stack.try_push(Visit { e: k, ctx, assigned }) }).map_err(|r| table_alloc(r.why))?;
+                stack.push(Visit { e: k, ctx, assigned });
             }
         }
         Ok(())
@@ -666,11 +666,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             match self.body.expr(e)? {
                 Expr::Paren(inner) => e = inner,
                 Expr::Field { base, .. } | Expr::TupleField { base, .. } if union_fields.binary_search(&e).is_ok() => {
-                    ({  out.try_push(e) }).map_err(|r| table_alloc(r.why))?;
+                    out.push(e);
                     e = base;
                 }
                 Expr::Unary { op: UnOp::Deref, .. } | Expr::Path(_) => {
-                    ({  out.try_push(e) }).map_err(|r| table_alloc(r.why))?;
+                    out.push(e);
                     return Ok(());
                 }
                 Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Block { .. } | Expr::If { .. }
@@ -697,15 +697,15 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         let body = self.body;
         stack.clear();
-        ({  stack.try_push(p) }).map_err(|r| table_alloc(r.why))?;
+        stack.push(p);
         let mut remaining = body.pats.len().saturating_mul(4).saturating_add(64);
         while let Some(p) = stack.pop() {
             remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
             let available = remaining.saturating_sub(stack.len());
             match body.pat(p)? {
                 Pat::Missing | Pat::Wild | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Range { .. } | Pat::Regex { .. } => {}
-                Pat::Bind { sub, .. } => {  stack.try_extend_from_iter(sub) }.map_err(table_alloc)?,
-                Pat::Ref { inner, .. } => {  stack.try_push(inner) }.map_err(|r| table_alloc(r.why))?,
+                Pat::Bind { sub, .. } => stack.extend(sub),
+                Pat::Ref { inner, .. } => stack.push(inner),
                 Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. } | Pat::Slice { elems, .. } | Pat::Or { alts: elems } => {
                     let children = body.pat_list(elems)?;
                     if children.len() > available {
@@ -727,7 +727,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         if fields.len() > available {
                             return Err(CheckError::Limit(Limit::Steps).into());
                         }
-                        ({  stack.try_extend_from_iter(fields.iter().map(|f| f.pat)) }).map_err(table_alloc)?;
+                        stack.extend(fields.iter().map(|f| f.pat));
                     }
                 }
                 Pat::Record { fields, .. } => {
@@ -735,7 +735,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     if fields.len() > available {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
-                    ({  stack.try_extend_from_iter(fields.iter().map(|f| f.pat)) }).map_err(table_alloc)?;
+                    stack.extend(fields.iter().map(|f| f.pat));
                 }
             }
         }

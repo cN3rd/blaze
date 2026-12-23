@@ -1670,21 +1670,21 @@ impl<'a> FactCache<'a> {
             return Ok(s);
         }
         self.work.value_mut().clear();
-        {  self.work.value_mut().try_push((root.0, false)).map_err(|r| crate::error::table_alloc(r.why))?; }
+        {  self.work.value_mut().push((root.0, false)); }
         while let Some((n, expanded)) = self.work.value_mut().pop() {
             if self.memo.contains_key(&(c.tab, n)) {
                 continue;
             }
             let node = c.t.node(PTy(n)).map_err(Stop::from)?;
             if !expanded {
-                {  self.work.value_mut().try_push((n, true)).map_err(|r| crate::error::table_alloc(r.why))?; }
+                {  self.work.value_mut().push((n, true)); }
                 self.kids.value_mut().clear();
                 {  crate::portable::node_children(c.t, node, self.kids.value_mut())?; }
                 for &ch in self.kids.iter() {
                     if ch >= n {
                         return Err(CheckError::Malformed(Malformed::TypeOrder { node: n, child: ch }).into());
                     }
-                    {  self.work.value_mut().try_push((ch, false)).map_err(|r| crate::error::table_alloc(r.why))?; }
+                    {  self.work.value_mut().push((ch, false)); }
                 }
                 continue;
             }
@@ -3234,7 +3234,7 @@ impl<'a> FactCache<'a> {
                 for &idx in self.survivor_scratch.iter() {
                     let imp = impls.get(crate::u32_to_usize(idx))
                         .ok_or(CheckError::Malformed(Malformed::NoRecord(Question::ImplsOf(trait_, shape))))?;
-                    {  out.try_push(ItemKey(imp.0)).map_err(|r| crate::error::table_alloc(r.why))?; }
+                    {  out.push(ItemKey(imp.0)); }
                 }
                 return Ok(());
             }
@@ -3278,7 +3278,7 @@ impl<'a> FactCache<'a> {
                 for &idx in self.survivor_scratch.iter() {
                     let imp = impls.get(crate::u32_to_usize(idx))
                         .ok_or(CheckError::Malformed(Malformed::NoRecord(Question::ImplsOf(trait_, shape))))?;
-                    {  out.try_push(*imp).map_err(|r| crate::error::table_alloc(r.why))?; }
+                    {  out.push(*imp); }
                 }
                 return Ok(());
             }

@@ -114,12 +114,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let rest = h.types.list(h.trait_args.list())?;
                 let mut args = crate::scratch_vec::<Ty>(self.alloc);
                 ({  args.try_reserve(rest.len().min(super::MAX_INITIAL_CAPACITY) + 1) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
-                ({  args.try_push(self_ty) }).map_err(|r| table_alloc(r.why))?;
+                args.push(self_ty);
                 for &p in rest {
-                    ({  args.try_push(self.lower(h.types, p, Lower::Body, cause)?) }).map_err(|r| table_alloc(r.why))?;
+                    args.push(self.lower(h.types, p, Lower::Body, cause)?);
                 }
                 own = Some((tr, self.mk_list(&args)?));
-                ({  cands.try_push(tr) }).map_err(|r| table_alloc(r.why))?;
+                cands.push(tr);
                 self.elaborate_bound_traits(&mut cands, 0)?;
                 self_ty
             }

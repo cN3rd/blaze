@@ -403,7 +403,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                             self.common.err
                         }
                     };
-                    ({  tys.try_push(field_ty) }).map_err(|r| table_alloc(r.why))?;
+                    tys.push(field_ty);
                 }
                 if adt.kind == AdtKind::Union {
                     // The Reference, "Struct patterns": "A struct pattern used to match a union
@@ -457,7 +457,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                             }
                         }
                     };
-                    ({  tys.try_push(field_ty) }).map_err(|r| table_alloc(r.why))?;
+                    tys.push(field_ty);
                 }
                 if !rest {
                     let missing = self.record_names(schema).and_then(|names| {
@@ -838,7 +838,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
         }
         let mut parents = crate::scratch_vec::<Parent>(self.alloc);
         let mut work = crate::scratch_vec::<PatId>(self.alloc);
-        ({  work.try_push(root) }).map_err(|r| table_alloc(r.why))?;
+        work.push(root);
         let mut steps = 0usize;
         while let Some(cur) = work.pop() {
             if steps >= self.body.pats.len() {
@@ -856,12 +856,12 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                 Pat::Bind { sub, .. } => {
                     if let Some(sub) = sub {
                         admit(1)?;
-                        ({  work.try_push(sub) }).map_err(|r| table_alloc(r.why))?;
+                        work.push(sub);
                     }
                 }
                 Pat::Ref { inner, .. } => {
                     admit(1)?;
-                    ({  work.try_push(inner) }).map_err(|r| table_alloc(r.why))?;
+                    work.push(inner);
                 }
                 Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. } | Pat::Slice { elems, .. } | Pat::Or { alts: elems } => {
                     let children = self.body.pat_list(elems)?;
@@ -872,14 +872,14 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                     let children = self.body.field_pat_list(fields)?;
                     admit(children.len())?;
                     for fp in children {
-                        ({  work.try_push(fp.pat) }).map_err(|r| table_alloc(r.why))?;
+                        work.push(fp.pat);
                     }
                 }
                 Pat::Missing | Pat::Wild | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Range { .. } | Pat::Regex { .. } => {}
             }
             if work.len() > base {
                 let parent = Parent { base, any: matches!(pat, Pat::Or { .. }), result };
-                ({  parents.try_push(parent) }).map_err(|r| table_alloc(r.why))?;
+                parents.push(parent);
                 continue;
             }
             // Finish every parent whose last child has just returned.

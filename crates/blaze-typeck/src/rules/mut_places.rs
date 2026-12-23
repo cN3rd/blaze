@@ -235,7 +235,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let (es, ks) = (self.adjust.column::<0>(), self.adjust.column::<1>());
         for (&expr, &kind) in es.iter().zip(ks.iter()) {
             if matches!(kind, AdjustKind::Borrow { mutbl: Mutbl::Mut, .. }) {
-                ({  roots.try_push(expr) }).map_err(|r| table_alloc(r.why))?;
+                roots.push(expr);
             }
         }
         let mut lhs = crate::scratch_vec::<ExprId>(self.alloc);
@@ -244,23 +244,23 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if let Expr::Ref { mutbl: Mutbl::Mut, operand } | Expr::RawRef { mutbl: Mutbl::Mut, operand }
                 | Expr::OutRef { operand } = node
             {
-                ({  roots.try_push(operand) }).map_err(|r| table_alloc(r.why))?;
+                roots.push(operand);
             } else if let Expr::Assign { lhs: l, .. } | Expr::AssignOp { lhs: l, .. } = node {
-                ({  lhs.try_push(l) }).map_err(|r| table_alloc(r.why))?;
+                lhs.push(l);
             } else if let Expr::Asm { operands, .. } = node {
                 for operand in body.asm_operand_list(operands)? {
                     if operand.kind.is_output() {
-                        ({  roots.try_push(operand.out_expr.unwrap_or(operand.expr)) }).map_err(|r| table_alloc(r.why))?;
+                        roots.push(operand.out_expr.unwrap_or(operand.expr));
                     }
                 }
             } else if let Expr::Let { pat, init } = node {
                 if self.binds_ref_mut(pat, &mut pats)? {
-                    ({  roots.try_push(init) }).map_err(|r| table_alloc(r.why))?;
+                    roots.push(init);
                 }
             } else if let Expr::Match { scrutinee, arms } = node {
                 for arm in body.arm_list(arms)? {
                     if self.binds_ref_mut(arm.pat, &mut pats)? {
-                        ({  roots.try_push(scrutinee) }).map_err(|r| table_alloc(r.why))?;
+                        roots.push(scrutinee);
                         break;
                     }
                 }
@@ -269,7 +269,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         for &stmt in body.stmts {
             if let Stmt::Let { pat, init: Some(init), .. } = stmt {
                 if self.binds_ref_mut(pat, &mut pats)? {
-                    ({  roots.try_push(init) }).map_err(|r| table_alloc(r.why))?;
+                    roots.push(init);
                 }
             }
         }
@@ -283,17 +283,17 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
             let node = body.expr(l)?;
             if let Expr::Paren(inner) = node {
-                ({  lhs.try_push(inner) }).map_err(|r| table_alloc(r.why))?;
+                lhs.push(inner);
             } else if let Expr::Tuple { elems } | Expr::Array { elems } = node {
                 ({  lhs.try_extend_from_slice(body.expr_list(elems)?) }).map_err(table_alloc)?;
             } else if let Expr::Call { args, .. } = node {
                 ({  lhs.try_extend_from_slice(body.expr_list(args)?) }).map_err(table_alloc)?;
             } else if let Expr::Struct { fields, .. } | Expr::Record { fields, .. } = node {
                 for fi in body.field_init_list(fields)? {
-                    ({  lhs.try_push(fi.expr) }).map_err(|r| table_alloc(r.why))?;
+                    lhs.push(fi.expr);
                 }
             } else if !matches!(node, Expr::Underscore) {
-                ({  roots.try_push(l) }).map_err(|r| table_alloc(r.why))?;
+                roots.push(l);
             }
         }
         Ok(())
@@ -304,7 +304,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(crate) fn binds_ref_mut(&self, p: PatId, work: &mut Vec<PatId>) -> Result<bool, Stop> {
         let body = self.body;
         work.clear();
-        ({  work.try_push(p) }).map_err(|r| table_alloc(r.why))?;
+        work.push(p);
         let mut remaining = body.pats.len();
         while let Some(p) = work.pop() {
             if remaining == 0 || work.len() >= remaining {
@@ -317,17 +317,17 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         return Ok(true);
                     }
                     if let Some(s) = sub {
-                        ({  work.try_push(s) }).map_err(|r| table_alloc(r.why))?;
+                        work.push(s);
                     }
                 }
                 Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. } | Pat::Slice { elems, .. } => {
                     ({  work.try_extend_from_slice(body.pat_list(elems)?) }).map_err(table_alloc)?
                 }
                 Pat::Or { alts } => {  work.try_extend_from_slice(body.pat_list(alts)?) }.map_err(table_alloc)?,
-                Pat::Ref { inner, .. } => {  work.try_push(inner) }.map_err(|r| table_alloc(r.why))?,
+                Pat::Ref { inner, .. } => work.push(inner),
                 Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                     for fp in body.field_pat_list(fields)? {
-                        ({  work.try_push(fp.pat) }).map_err(|r| table_alloc(r.why))?;
+                        work.push(fp.pat);
                     }
                 }
                 Pat::Missing | Pat::Wild | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Range { .. } | Pat::Regex { .. } => {}

@@ -178,7 +178,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut kids = crate::scratch_vec::<ExprId>(self.alloc);
         let mut pats = crate::scratch_vec::<PatId>(self.alloc);
         let mut found = crate::scratch_vec::<ExprId>(self.alloc);
-        ({  work.try_push((self.body.root, false)) }).map_err(|r| table_alloc(r.why))?;
+        work.push((self.body.root, false));
         let mut steps = 0usize;
         while let Some((x, in_const)) = work.pop() {
             steps += 1;
@@ -191,24 +191,24 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 match node {
                     Expr::Ref { mutbl: Mutbl::Not, operand } => {
                         if self.promotable_value(operand, &mut ctx)? {
-                            ({  found.try_push(x) }).map_err(|r| table_alloc(r.why))?;
+                            found.push(x);
                         } else {
                             let inner = self.unparen(operand)?;
                             if let Expr::Index { base, .. } = self.body.expr(inner)? {
                                 if self.promotable_index_base(inner, base, &mut ctx)? {
-                                    ({  found.try_push(inner) }).map_err(|r| table_alloc(r.why))?;
+                                    found.push(inner);
                                 }
                             }
                         }
                     }
                     Expr::Ref { mutbl: Mutbl::Mut, operand } => {
                         if self.promotable_mut_empty_array(operand, &mut ctx)? {
-                            ({  found.try_push(x) }).map_err(|r| table_alloc(r.why))?;
+                            found.push(x);
                         } else {
                             let inner = self.unparen(operand)?;
                             if let Expr::Index { base, .. } = self.body.expr(inner)? {
                                 if self.promotable_mut_empty_array(base, &mut ctx)? {
-                                    ({  found.try_push(inner) }).map_err(|r| table_alloc(r.why))?;
+                                    found.push(inner);
                                 }
                             }
                         }
@@ -217,12 +217,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         Some(AdjustKind::Borrow { mutbl: Mutbl::Not, raw: false, .. })
                             if self.promotable_index_base(x, base, &mut ctx)? =>
                         {
-                            ({  found.try_push(x) }).map_err(|r| table_alloc(r.why))?;
+                            found.push(x);
                         }
                         Some(AdjustKind::Borrow { mutbl: Mutbl::Mut, raw: false, .. })
                             if self.promotable_mut_empty_array(base, &mut ctx)? =>
                         {
-                            ({  found.try_push(x) }).map_err(|r| table_alloc(r.why))?;
+                            found.push(x);
                         }
                         None | Some(AdjustKind::Borrow { .. } | AdjustKind::Deref { .. }
                             | AdjustKind::NeverToAny | AdjustKind::ReifyFnPointer
@@ -243,12 +243,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     | Expr::OutRef { .. } | Expr::ConstBlock { .. } | Expr::Asm { .. } => match ctx.first_adjust.get(x.ix()).copied().flatten() {
                         Some(AdjustKind::Borrow { mutbl: Mutbl::Not, raw: false, .. }) => {
                             if self.expr_ty.get(x.ix()).is_some() && self.promotable_value(x, &mut ctx)? {
-                                ({  found.try_push(x) }).map_err(|r| table_alloc(r.why))?;
+                                found.push(x);
                             }
                         }
                         Some(AdjustKind::Borrow { mutbl: Mutbl::Mut, raw: false, .. }) => {
                             if self.promotable_mut_empty_array(x, &mut ctx)? {
-                                ({  found.try_push(x) }).map_err(|r| table_alloc(r.why))?;
+                                found.push(x);
                             }
                         }
                         Some(AdjustKind::Deref { overloaded: Some(Mutbl::Not) }) => {
@@ -256,7 +256,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                 let t = self.ty.resolve(ty)?;
                                 let is_box = matches!(self.view(t), TyView::Adt(k, _) if owned_box == Some(k));
                                 if !is_box && self.promotable_value(x, &mut ctx)? {
-                                    ({  found.try_push(x) }).map_err(|r| table_alloc(r.why))?;
+                                    found.push(x);
                                 }
                             }
                         }
@@ -277,7 +277,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 return Err(CheckError::Limit(Limit::Steps).into());
             }
             for &k in kids.iter() {
-                ({  work.try_push((k, under)) }).map_err(|r| table_alloc(r.why))?;
+                work.push((k, under));
             }
         }
         found.sort_unstable_by_key(|e| e.0);
@@ -368,7 +368,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let (freeze, manually_drop, drop_trait) = self.promote_lang_items(ctx)?;
         let bound = self.body.exprs.len().saturating_add(1);
         let mut work = crate::scratch_vec::<ExprId>(self.alloc);
-        ({  work.try_push(op) }).map_err(|r| table_alloc(r.why))?;
+        work.push(op);
         let mut steps = 0usize;
         while let Some(x) = work.pop() {
             steps += 1;
@@ -395,7 +395,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         return Ok(false);
                     }
                 }
-                Expr::Paren(i) | Expr::Ref { mutbl: Mutbl::Not, operand: i } => {  work.try_push(i) }.map_err(|r| table_alloc(r.why))?,
+                Expr::Paren(i) | Expr::Ref { mutbl: Mutbl::Not, operand: i } => work.push(i),
                 Expr::Path(_) => match ctx.def_of(x) {
                     Some(Def::Fn(_)) | Some(Def::Ctor { kind: CtorKind::Tuple, .. }) => {}
                     Some(Def::Const(_)) => {
@@ -443,7 +443,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     if !self.freeze_without_drop(bt_res, ctx)? {
                         return Ok(false);
                     }
-                    ({  work.try_push(base) }).map_err(|r| table_alloc(r.why))?;
+                    work.push(base);
                 }
                 Expr::ConstBlock { .. } => {
                     // RFC 2920 / Reference "Constant promotion": an inline `const { .. }` block
@@ -474,7 +474,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             return Ok(false);
                         }
                         for f in inits {
-                            ({  work.try_push(f.expr) }).map_err(|r| table_alloc(r.why))?;
+                            work.push(f.expr);
                         }
                     } else {
                         let Some(freeze_tr) = freeze else {
@@ -519,7 +519,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             }
                         }
                         for f in inits {
-                            ({  work.try_push(f.expr) }).map_err(|r| table_alloc(r.why))?;
+                            work.push(f.expr);
                         }
                     }
                 }
@@ -530,7 +530,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     }
                     ({  work.try_extend_from_slice(children) }).map_err(table_alloc)?;
                 }
-                Expr::Repeat { elem, .. } => {  work.try_push(elem) }.map_err(|r| table_alloc(r.why))?,
+                Expr::Repeat { elem, .. } => work.push(elem),
                 Expr::Closure { is_async: false, .. } => {
                     // A non-capturing closure is a zero-sized `Copy + Freeze + !Drop` value:
                     // `&|x| ...` (including unsizing to `&'static dyn Fn(...)`) promotes to `'static`.
@@ -675,7 +675,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
             Ok(false)
         };
-        ({  work.try_push((root, false)) }).map_err(|r| table_alloc(r.why))?;
+        work.push((root, false));
         let mut steps = 0usize;
         while let Some((node, finished)) = work.pop() {
             // Account for every queued edge, including memo hits and completion frames.
@@ -722,20 +722,20 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     if n == 0 {
                         remember(ctx.freeze_memo.value_mut(), t, true)?;
                     } else {
-                        ({  work.try_push((t, true)) }).map_err(|r| table_alloc(r.why))?;
-                        ({  active.try_push(t) }).map_err(|r| table_alloc(r.why))?;
+                        work.push((t, true));
+                        active.push(t);
                         for i in 0..n {
-                            ({  work.try_push((self.ty.list_get(l, i), false)) }).map_err(|r| table_alloc(r.why))?;
+                            work.push((self.ty.list_get(l, i), false));
                         }
                     }
                 }
                 TyView::Array(elem, _) | TyView::Slice(elem) | TyView::Pat(elem, _) => {
-                    ({  work.try_push((t, true)) }).map_err(|r| table_alloc(r.why))?;
-                    ({  active.try_push(t) }).map_err(|r| table_alloc(r.why))?;
+                    work.push((t, true));
+                    active.push(t);
                     if remaining < 2 {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
-                    ({  work.try_push((elem, false)) }).map_err(|r| table_alloc(r.why))?;
+                    work.push((elem, false));
                 }
                 TyView::Adt(k, args) => {
                     let Some(freeze) = freeze else { return fail(ctx.freeze_memo.value_mut(), &active, t) };
@@ -765,8 +765,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         remember(ctx.freeze_memo.value_mut(), t, true)?;
                         continue;
                     }
-                    ({  work.try_push((t, true)) }).map_err(|r| table_alloc(r.why))?;
-                    ({  active.try_push(t) }).map_err(|r| table_alloc(r.why))?;
+                    work.push((t, true));
+                    active.push(t);
                     if adt.fields.len() >= remaining {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
@@ -774,7 +774,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         // Promotion inspects the field immediately. A deferred projection
                         // (e.g. T::NonZeroInner) would still be an unbound inference variable.
                         let ft = self.lower(adt.types, f.ty, Lower::NormalizedArgs(args), Cause::Body)?;
-                        ({  work.try_push((ft, false)) }).map_err(|r| table_alloc(r.why))?;
+                        work.push((ft, false));
                     }
                 }
                 // `&mut T`, parameters, projections, opaques, closures, futures, trait

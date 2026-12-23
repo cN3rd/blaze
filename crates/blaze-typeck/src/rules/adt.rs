@@ -75,7 +75,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         ({  tys.try_reserve(ids.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for (i, &el) in (0..elems.len).zip(ids.iter()) {
             let value = if i < n { self.ty.list_get(f.l, i) } else { self.checked_expr_ty(el)? };
-            ({  tys.try_push(value) }).map_err(|r| table_alloc(r.why))?;
+            tys.push(value);
         }
         let l = self.mk_list(&tys)?;
         Ok(Flow::Done(self.mk(TyView::Tuple(l))?))
@@ -251,7 +251,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut names = crate::scratch_vec::<crate::ids::Name>(self.alloc);
         ({  names.try_reserve(segs.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for s in segs {
-            ({  names.try_push(s.name) }).map_err(|r| table_alloc(r.why))?;
+            names.push(s.name);
         }
         let last = segs.last().map(|s| s.name);
         // Anchored struct pattern `<T>::Variant { .. }`: resolve `T` directly as an enum type.
@@ -1009,9 +1009,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     if let Some(names) = self.record_names(schema) {
                         for (idx, &nm) in (0u32..n).zip(names.iter()) {
                             let value = (nm, self.ty.list_get(field_tys, idx));
-                            ({  explicit_fields.try_push(value) }).map_err(|r| table_alloc(r.why))?;
+                            explicit_fields.push(value);
                             if !init_set.contains(nm) {
-                                ({  unwritten.try_push(idx) }).map_err(|r| table_alloc(r.why))?;
+                                unwritten.push(idx);
                             }
                         }
                     }
@@ -1037,7 +1037,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                 .expr_ty
                                 .get(init.expr.ix())
                                 .ok_or(CheckError::Malformed(Malformed::Expr(init.expr)))?;
-                            ({  explicit_fields.try_push((init.name, ety)) }).map_err(|r| table_alloc(r.why))?;
+                            explicit_fields.push((init.name, ety));
                             extended = true;
                         }
                         if extended {
@@ -1066,7 +1066,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                     match defaults.get(i).copied().flatten() {
                                         Some(key) => {
                                             let idx = crate::table_index(i)?;
-                                            ({  unwritten.try_push((idx, key)) }).map_err(|r| table_alloc(r.why))?;
+                                            unwritten.push((idx, key));
                                         }
                                         None => {
                                             if missing.is_none() {
@@ -1212,7 +1212,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             merged.get_mut(pos).ok_or(CheckError::Malformed(Malformed::Expr(e)))?.1 = fty;
                         } else {
                             positions.insert(nm, merged.len());
-                            ({  merged.try_push((nm, fty)) }).map_err(|r| table_alloc(r.why))?;
+                            merged.push((nm, fty));
                         }
                     }
                 }
@@ -1242,7 +1242,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 merged.get_mut(pos).ok_or(CheckError::Malformed(Malformed::Expr(e)))?.1 = ety;
             } else {
                 positions.insert(init.name, merged.len());
-                ({  merged.try_push((init.name, ety)) }).map_err(|r| table_alloc(r.why))?;
+                merged.push((init.name, ety));
             }
         }
 

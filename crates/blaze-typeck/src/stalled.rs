@@ -252,13 +252,13 @@ fn decide<'a, 's, W: World>(
     let mut remaining = MAX_TYPE_STEPS;
     for row in checked.stalled.iter() {
         let mismatch = StalledError::TableNotExtended { ty: row.ty };
-        ({ pending.try_push(row.ty) }).map_err(|r| table_alloc(r.why))?;
+        pending.push(row.ty);
         if let Some(Because::Unmet { goal, leaf }) = row.diag.because {
             for g in core::iter::once(goal).chain(leaf) {
                 let args = match g {
                     UnmetGoal::Trait { args, .. } => args,
                     UnmetGoal::Projection { args, term, .. } => {
-                        ({ pending.try_push(term) }).map_err(|r| table_alloc(r.why))?;
+                        pending.push(term);
                         args
                     }
                 };
@@ -425,7 +425,7 @@ fn decide<'a, 's, W: World>(
                 None => row.diag,
             };
             if let Some((block, field)) = stored {
-                ({ fields.try_push((diag, block, field)) }).map_err(|r| table_alloc(r.why))?;
+                fields.push((diag, block, field));
             }
             out.try_push(diag).map_err(|r| table_alloc(r.why))?;
         }
@@ -597,7 +597,7 @@ fn drop_implied_projections(
             let idx = trait_entries.len();
             let prev = { trait_head.try_insert((o.at, trait_), idx, alloc) }
                 .map_err(|r| table_alloc(r.why))?.unwrap_or(usize::MAX);
-            ({ trait_entries.try_push((args, prev)) }).map_err(|r| table_alloc(r.why))?;
+            trait_entries.push((args, prev));
         }
     }
     if trait_entries.is_empty() {
@@ -746,7 +746,7 @@ fn unsize_storage<W: World>(
     // rules/coerce_nested.rs walks to the object).
     let mut autos = crate::scratch_vec::<ItemKey>(alloc);
     let mut work = crate::scratch_vec::<Ty>(alloc);
-    work.try_push(cx.list_get(args, 1)).map_err(|r| table_alloc(r.why))?;
+    work.push(cx.list_get(args, 1));
     let mut steps = 0u32;
     while let Some(t) = work.pop() {
         steps += 1;
@@ -757,16 +757,16 @@ fn unsize_storage<W: World>(
             TyView::Dynamic(rows) => {
                 for i in 0..cx.list_len(rows) {
                     if let TyView::ExAuto(k) = cx.view(cx.list_get(rows, i)) {
-                        autos.try_push(k).map_err(|r| table_alloc(r.why))?;
+                        autos.push(k);
                     }
                 }
             }
             TyView::Adt(_, l) => {
                 for i in 0..cx.list_len(l) {
-                    work.try_push(cx.list_get(l, i)).map_err(|r| table_alloc(r.why))?;
+                    work.push(cx.list_get(l, i));
                 }
             }
-            TyView::Ref(_, p) | TyView::Ptr(_, p) => work.try_push(p).map_err(|r| table_alloc(r.why))?,
+            TyView::Ref(_, p) | TyView::Ptr(_, p) => work.push(p),
             TyView::Bool | TyView::Char | TyView::Int(_) | TyView::Uint(_) | TyView::Float(_)
             | TyView::Str | TyView::Never | TyView::Tuple(_) | TyView::Record(..) | TyView::Union(_)
             | TyView::OutRef(_) | TyView::Array(..) | TyView::Slice(_) | TyView::Pat(..)
@@ -783,7 +783,7 @@ fn unsize_storage<W: World>(
     // The local futures of the source, by the record's nodes; another fn's future is its
     // record's, not a value this body stores.
     let mut nodes = crate::scratch_vec::<PTy>(alloc);
-    nodes.try_push(row.ty).map_err(|r| table_alloc(r.why))?;
+    nodes.push(row.ty);
     steps = 0;
     while let Some(t) = nodes.pop() {
         steps += 1;
@@ -876,7 +876,7 @@ fn projection_found<W: World>(
         // not a type mismatch (E0271).
         let mut work = crate::scratch_vec::<Ty>(alloc);
         let mut seen = LinearGuard::new(blaze_hash::cap::Set::<Ty>::new(), |v| v.drop_with(alloc));
-        work.try_push(value).map_err(|r| table_alloc(r.why))?;
+        work.push(value);
         let mut steps = 0u32;
         while let Some(t) = work.pop() {
             let t = probe.0.shallow_resolve(t);
@@ -924,7 +924,7 @@ fn projection_found<W: World>(
                     if probe.0.list_has_infer_since(list, mark) {
                         return Ok(None);
                     }
-                    work.try_push(inner).map_err(|r| table_alloc(r.why))?;
+                    work.push(inner);
                 }
                 TyView::Tuple(l)
                 | TyView::Record(_, l)
@@ -938,29 +938,29 @@ fn projection_found<W: World>(
                 | TyView::ExProj { args_term: l, .. }
                 | TyView::ClosureOf { args: l, .. } => {
                     for i in 0..probe.0.list_len(l) {
-                        work.try_push(probe.0.list_get(l, i)).map_err(|r| table_alloc(r.why))?;
+                        work.push(probe.0.list_get(l, i));
                     }
                 }
                 TyView::CoroutineOf { args: l, output, interior, .. } => {
-                    work.try_push(output).map_err(|r| table_alloc(r.why))?;
-                    work.try_push(interior).map_err(|r| table_alloc(r.why))?;
+                    work.push(output);
+                    work.push(interior);
                     for i in 0..probe.0.list_len(l) {
-                        work.try_push(probe.0.list_get(l, i)).map_err(|r| table_alloc(r.why))?;
+                        work.push(probe.0.list_get(l, i));
                     }
                 }
                 TyView::Ref(_, c)
                 | TyView::Ptr(_, c)
                 | TyView::Slice(c)
                 | TyView::Closure(_, c)
-                | TyView::ConstValue { ty: c, .. } => work.try_push(c).map_err(|r| table_alloc(r.why))?,
+                | TyView::ConstValue { ty: c, .. } => work.push(c),
                 TyView::Future(_, a, b) | TyView::Array(a, b) => {
-                    work.try_push(a).map_err(|r| table_alloc(r.why))?;
-                    work.try_push(b).map_err(|r| table_alloc(r.why))?;
+                    work.push(a);
+                    work.push(b);
                 }
                 TyView::Pat(b, l) => {
-                    work.try_push(b).map_err(|r| table_alloc(r.why))?;
+                    work.push(b);
                     for i in 0..probe.0.list_len(l) {
-                        work.try_push(probe.0.list_get(l, i)).map_err(|r| table_alloc(r.why))?;
+                        work.push(probe.0.list_get(l, i));
                     }
                 }
                 TyView::OutRef(_) | TyView::Bool | TyView::Char | TyView::Int(_) | TyView::Uint(_) | TyView::Float(_)
@@ -1077,7 +1077,7 @@ impl<W: World> ClosureSource for Exact<'_, '_, '_, '_, '_, '_, '_, '_, W> {
             };
             let mut subst = crate::scratch_vec::<Ty>(cx.alloc());
             { 
-                subst.try_extend_from_iter((0..cx.list_len(args)).map(|i| cx.list_get(args, i))).map_err(table_alloc)?;
+                subst.extend((0..cx.list_len(args)).map(|i| cx.list_get(args, i)));
             }
             let prev_foreign = self.in_foreign;
             self.in_foreign = true;
@@ -1114,7 +1114,7 @@ impl<W: World> ClosureSource for Exact<'_, '_, '_, '_, '_, '_, '_, '_, W> {
         let env = *checked.closures.column::<3>().get(row).ok_or(refused)?;
         let mut subst = crate::scratch_vec::<Ty>(cx.alloc());
         { 
-            subst.try_extend_from_iter((0..cx.list_len(args)).map(|i| cx.list_get(args, i))).map_err(table_alloc)?;
+            subst.extend((0..cx.list_len(args)).map(|i| cx.list_get(args, i)));
         }
         // An async closure's result is itself a future of this body.
         let record = checked.types.view();
@@ -1153,7 +1153,7 @@ impl<W: World> ClosureSource for Exact<'_, '_, '_, '_, '_, '_, '_, '_, W> {
         }
         let mut subst = crate::scratch_vec::<Ty>(cx.alloc());
         { 
-            subst.try_extend_from_iter((0..cx.list_len(args)).map(|i| cx.list_get(args, i))).map_err(table_alloc)?;
+            subst.extend((0..cx.list_len(args)).map(|i| cx.list_get(args, i)));
         }
         let nested = |e: StalledError| -> StalledError {
             match e {
@@ -1174,7 +1174,7 @@ impl<W: World> ClosureSource for Exact<'_, '_, '_, '_, '_, '_, '_, '_, W> {
                     match cx.fresh(crate::ty::VarKind::Ty) {
                         Ok(v) => {
                             ({ 
-                                self.open_interiors.value_mut().try_push(((owner, ordinal, args), v))
+                                Ok(self.open_interiors.value_mut().push(((owner, ordinal, args), v)))
                             }).map(|()| v).map_err(|r| StalledError::Check(table_alloc(r.why)))
                         }
                         Err(e) => Err(StalledError::Check(e.into())),

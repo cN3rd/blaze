@@ -537,13 +537,12 @@ pub fn encode_prebuilt_envelope<'a>(
         .map_err(|_| StreamDriverError::AllocFailure)?;
     out.0.try_extend_from_slice(&PREBUILT_ENVELOPE_VERSION.to_le_bytes())
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.try_push(hdr.stream_mode.to_u8())
-        .map_err(|_| StreamDriverError::AllocFailure)?;
+    out.0.push(hdr.stream_mode.to_u8());
     let kind_byte: u8 = match hdr.manifest.artifact_kind {
         ArtifactKind::StandaloneAot => 0,
         ArtifactKind::SignedJitRecords => 1,
     };
-    out.0.try_push(kind_byte).map_err(|_| StreamDriverError::AllocFailure)?;
+    out.0.push(kind_byte);
 
     // AttestedBuildManifest fields.
     push_len16_str(&mut out.0, hdr.manifest.repo.as_str())?;
@@ -565,7 +564,7 @@ pub fn encode_prebuilt_envelope<'a>(
             EntryKind::Executable => 1,
             EntryKind::Symlink => 2,
         };
-        out.0.try_push(ek).map_err(|_| StreamDriverError::AllocFailure)?;
+        out.0.push(ek);
         push_len16_str(&mut out.0, entry.path.as_str())?;
         out.0.try_extend_from_slice(&entry.size_bytes.to_le_bytes())
             .map_err(|_| StreamDriverError::AllocFailure)?;
@@ -1328,8 +1327,7 @@ pub fn collect_configured_peers<'a>(
         };
         let id = PeerId(next_id);
         next_id = next_id.saturating_add(1);
-        ({ out.try_push(ConfiguredSwarmPeer { id, is_lan, endpoint, initial_stats }) })
-            .map_err(|_| StreamDriverError::AllocFailure)
+        Ok(out.push(ConfiguredSwarmPeer { id, is_lan, endpoint, initial_stats }))
     };
 
     for &p in cli_peers {
@@ -2840,14 +2838,13 @@ pub fn emit_stream_bundle_to_dir(
             let sid = u32::try_from(idx).map_err(|_| StreamDriverError::BundleIoFailed)?;
             let hot_entry_count = weights.as_slice().get(idx).copied().unwrap_or(0);
             if idx < 2 || hot_entry_count != 0 {
-                profiles.try_push(PgoStartupProfile {
+                profiles.push(PgoStartupProfile {
                     slot_id: sid,
                     startup_rank: (idx < 2).then_some(sid),
                     hot_entry_count,
-                }).map_err(|_| StreamDriverError::AllocFailure)?;
+                });
             }
-            slots.try_push(SlotPayload { slot_id: sid, bytes: slice, shared_dep: false })
-                .map_err(|_| StreamDriverError::AllocFailure)?;
+            slots.push(SlotPayload { slot_id: sid, bytes: slice, shared_dep: false });
         }
 
         let bundle = LinearGuard::new(

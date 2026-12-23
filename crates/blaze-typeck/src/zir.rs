@@ -1954,7 +1954,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                 // literals inside parentheses or beneath unary negation.
                 if matches!(l, Lit::Int(_) | Lit::Byte) {
                     if let Some(PatEnd::Int { neg: false, magnitude }) = pat_end(self.v.text_at(r)?) {
-                        self.out.call_arg_ints.try_push((e, magnitude)).map_err(|r| crate::error::table_alloc(r.why))?;
+                        self.out.call_arg_ints.push((e, magnitude));
                     }
                 }
                 tc::Expr::Lit(self.lit(l, r)?)
@@ -2337,7 +2337,7 @@ impl Conv<'_, '_, '_, '_, '_> {
             };
             if let Some(value) = value {
                 let key = crate::body::pat_int_key(p)?;
-                self.out.call_arg_ints.try_push((key, value)).map_err(|r| crate::error::table_alloc(r.why))?;
+                self.out.call_arg_ints.push((key, value));
             }
         }
         Ok(match pat {

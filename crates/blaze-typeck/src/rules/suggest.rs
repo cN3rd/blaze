@@ -406,7 +406,7 @@ pub(crate) fn collect<'a>(f: &Facts<'_, 'a>) -> Result<Suggests<'a>, CheckError>
                     // Latest first.
                     for &s in list.iter().take(k).rev() {
                         if let Stmt::Let { pat, .. } = f.body.stmt(s)? {
-                            ({  pats.try_push(pat) }).map_err(|r| table_alloc(r.why))?;
+                            pats.push(pat);
                         }
                     }
                     locals_end = matches!(f.body.expr(pe)?, Expr::ConstBlock { .. });
@@ -414,15 +414,15 @@ pub(crate) fn collect<'a>(f: &Facts<'_, 'a>) -> Result<Suggests<'a>, CheckError>
                 Expr::Match { arms, .. } => {
                     for arm in f.body.arm_list(arms)? {
                         if arm.body == child || arm.guard == Some(child) {
-                            ({  pats.try_push(arm.pat) }).map_err(|r| table_alloc(r.why))?;
+                            pats.push(arm.pat);
                         }
                     }
                 }
                 Expr::Closure { params, body, .. } if body == child => {
                     ({  pats.try_extend_from_slice(f.body.pat_list(params)?) }).map_err(table_alloc)?;
                 }
-                Expr::If { cond, then, .. } if then == child => {  lets.try_push(cond) }.map_err(|r| table_alloc(r.why))?,
-                Expr::Binary { op: BinOp::And, lhs, rhs } if rhs == child => {  lets.try_push(lhs) }.map_err(|r| table_alloc(r.why))?,
+                Expr::If { cond, then, .. } if then == child => lets.push(cond),
+                Expr::Binary { op: BinOp::And, lhs, rhs } if rhs == child => lets.push(lhs),
                 Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Path(..) | Expr::Paren(..)
                 | Expr::If { .. } | Expr::Let { .. } | Expr::Loop { .. } | Expr::Break { .. }
                 | Expr::Continue { .. } | Expr::Return { .. } | Expr::Become { .. } | Expr::Call { .. }
@@ -439,9 +439,9 @@ pub(crate) fn collect<'a>(f: &Facts<'_, 'a>) -> Result<Suggests<'a>, CheckError>
                 remaining = remaining.checked_sub(1).ok_or(step_limit)?;
                 steps = steps.checked_add(1).ok_or(step_limit)?;
                 match f.body.expr(c)? {
-                    Expr::Let { pat, .. } => {  pats.try_push(pat) }.map_err(|r| table_alloc(r.why))?,
+                    Expr::Let { pat, .. } => pats.push(pat),
                     Expr::Binary { op: BinOp::And, lhs, rhs } => {  lets.try_extend_from_slice(&[rhs, lhs]) }.map_err(table_alloc)?,
-                    Expr::Paren(x) => {  lets.try_push(x) }.map_err(|r| table_alloc(r.why))?,
+                    Expr::Paren(x) => lets.push(x),
                     Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Path(..) | Expr::Block { .. }
                     | Expr::If { .. } | Expr::Match { .. } | Expr::Loop { .. } | Expr::Break { .. }
                     | Expr::Continue { .. } | Expr::Return { .. } | Expr::Become { .. } | Expr::Call { .. }
@@ -492,13 +492,13 @@ fn add_bindings<'a>(
     let mut remaining = f.body.pats.len();
     let step_limit = CheckError::Limit(Limit::Steps);
     for &root in roots {
-        ({  stack.try_push(root) }).map_err(|r| table_alloc(r.why))?;
+        stack.push(root);
         while let Some(p) = stack.pop() {
             remaining = remaining.checked_sub(1).ok_or(step_limit)?;
             *steps = steps.checked_add(1).ok_or(step_limit)?;
             match f.body.pat(p)? {
                 Pat::Bind { name, sub, .. } => {
-                    ({  stack.try_extend_from_iter(sub) }).map_err(table_alloc)?;
+                    stack.extend(sub);
                     if !seen.insert(name.0) {
                         continue;
                     }
@@ -515,20 +515,18 @@ fn add_bindings<'a>(
                     if children.len() > remaining.saturating_sub(stack.len()) {
                         return Err(step_limit);
                     }
-                    ({  stack.try_extend_from_iter(children.iter().rev().copied()) }).map_err(table_alloc)?;
+                    stack.extend(children.iter().rev().copied());
                 }
-                Pat::Ref { inner, .. } => {  stack.try_push(inner) }.map_err(|r| table_alloc(r.why))?,
+                Pat::Ref { inner, .. } => stack.push(inner),
                 Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                     let children = f.body.field_pat_list(fields)?;
                     if children.len() > remaining.saturating_sub(stack.len()) {
                         return Err(step_limit);
                     }
-                    ({  stack.try_extend_from_iter(children.iter().rev().map(|fp| fp.pat)) })
-                        .map_err(table_alloc)?;
+                    stack.extend(children.iter().rev().map(|fp| fp.pat));
                 }
                 // Every alternative binds the same names: the first says them.
-                Pat::Or { alts } => {  stack.try_extend_from_iter(f.body.pat_list(alts)?.first().copied()) }
-                    .map_err(table_alloc)?,
+                Pat::Or { alts } => stack.extend(f.body.pat_list(alts)?.first().copied()),
                 Pat::Missing | Pat::Wild | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Range { .. } | Pat::Regex { .. } => {}
             }
         }

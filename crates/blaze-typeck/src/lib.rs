@@ -125,13 +125,9 @@ fn guard_nested_vec<'a, T: blaze_own::DropWith<Alloc<'a>>>(
 /// An unsuccessful push leaves ownership of the row with the caller.
 fn push_linear<'a, T: blaze_own::DropWith<Alloc<'a>>>(
     rows: &mut blaze_own::cap::Vec<T>,
-    #[blaze::consumes] row: T,
-    alloc: Alloc<'a>,
+    #[blaze::consumes] row: T
 ) -> Result<(), CheckError> {
-    ({ rows.try_push(row) }).map_err(|r| {
-        r.value.drop_with(alloc);
-        error::table_alloc(r.why)
-    })
+    Ok(rows.push(row))
 }
 
 pub use infer::{InferCtx, InferCtxIn, InferScratch, InferSnapshot};
@@ -601,7 +597,7 @@ fn run_with_reports<'a, 'w, W: World, C: TypeCtx>(
                 ({ report.bindings.try_reserve_exact(m.bindings.0.len()) }).map_err(blaze_own::AllocFailure::from)
                     .map_err(error::table_alloc)?;
                 while let Some((call, plan)) = m.bindings.value_mut().0.pop() {
-                    push_linear(&mut report.bindings, CallArgBinding { call, plan }, alloc)?;
+                    push_linear(&mut report.bindings, CallArgBinding { call, plan })?;
                 }
                 report.bindings.sort_unstable_by_key(|binding| binding.call);
                 if extras.collect_named {

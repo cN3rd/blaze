@@ -235,24 +235,24 @@ impl<'a> ImplTree<'a> {
             tree.postings.try_reserve_exact(words).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             tree.wildcards.try_reserve_exact(blankets.len()).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             for &(_, row) in blankets {
-                tree.wildcards.try_push(row).map_err(|r| table_alloc(r.why))?;
+                tree.wildcards.push(row);
             }
             for (key, first, run) in runs() {
                 let (word, flag) = Self::presence_bit(key);
                 let [lo, hi] = &mut tree.present_mask;
                 let mask = if word == 0 { lo } else { hi };
                 *mask |= flag;
-                tree.keys.try_push(key).map_err(|r| table_alloc(r.why))?;
+                tree.keys.push(key);
                 if inline(run) {
-                    tree.entries.try_push(first).map_err(|r| table_alloc(r.why))?;
+                    tree.entries.push(first);
                 } else {
                     let (Ok(at), Ok(count)) = (u32::try_from(tree.postings.len()), u32::try_from(run.len())) else {
                         return Ok(empty());
                     };
-                    tree.entries.try_push(POSTING | at).map_err(|r| table_alloc(r.why))?;
-                    tree.postings.try_push(count).map_err(|r| table_alloc(r.why))?;
+                    tree.entries.push(POSTING | at);
+                    tree.postings.push(count);
                     for &(_, row) in run {
-                        tree.postings.try_push(row).map_err(|r| table_alloc(r.why))?;
+                        tree.postings.push(row);
                     }
                 }
             }
@@ -315,7 +315,7 @@ impl<'a> ImplTree<'a> {
                 return Self::from_sorted(&[], DEEP, alloc);
             };
             let key = if lane == DEEP { deep_key(bytes, stride) } else { u32::from(*first) };
-            ({ rows.try_push((key, i)) }).map_err(|r| table_alloc(r.why))?;
+            rows.push((key, i));
         }
         // Ordinal is the tie-breaker, including within the wildcard run.
         rows.sort_unstable();

@@ -217,7 +217,7 @@ impl ExprBuckets {
                     *dst = ExprId(i);
                     *cursor += 1;
                     if let Expr::Lit(lit) = *expr {
-                        ({ lit_payloads.try_push(lit) }).map_err(|r| table_alloc(r.why))?;
+                        lit_payloads.push(lit);
                     }
                 }
             }

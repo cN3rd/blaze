@@ -375,8 +375,7 @@ impl ActiveRegions {
         } else {
             Some(i)
         };
-        self.stack.try_push(ActiveRegionEntry { region, previous_name, previous_pattern, local })
-            .map_err(|r| table_alloc(r.why))
+        Ok(self.stack.push(ActiveRegionEntry { region, previous_name, previous_pattern, local }))
     }
 
     fn truncate(&mut self, mark: usize) -> Result<(), CheckError> {
@@ -830,7 +829,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             .saturating_add(self.body.params.len()))?;
         let mut ctx_bindings = crate::scratch_vec::<ActiveCap>(alloc);
         let mut ctx_frames = crate::scratch_vec::<usize>(alloc);
-        ({ ctx_frames.try_push(0) }).map_err(|r| table_alloc(r.why))?;
+        ctx_frames.push(0);
 
         let mut active_regions = LinearGuard::new(
             { ActiveRegions::new(cap_hint, alloc) }?, |r| r.drop_with(alloc),
@@ -839,7 +838,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // Base index in `local_region_stack` for the innermost enclosing function/closure body
         // so `return` inside a closure checks only regions declared inside that closure.
         let mut return_region_base = crate::scratch_vec::<usize>(alloc);
-        ({ return_region_base.try_push(0) }).map_err(|r| table_alloc(r.why))?;
+        return_region_base.push(0);
 
         let n_pats = region_capacity(self.body.pats.len())?;
         let n_exprs = region_capacity(self.body.exprs.len())?;
@@ -900,13 +899,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 if let Some(&pat) = self.body.params.get(idx(u.param_index)) {
                     let local_ty = self.checked_local_ty(pat)?;
                     let ty = self.ty.shallow_resolve(local_ty);
-                    ({ ctx_bindings.try_push(ActiveCap {
+                    ctx_bindings.push(ActiveCap {
                         pat,
                         name: u.name,
                         ty,
                         is_mut: matches!(u.mutbl, Mutbl::Mut),
                         origin: CapOrigin::UsingParam,
-                    }) }).map_err(|r| table_alloc(r.why))?;
+                    });
                 }
             }
             if let Some(ret_r) = sig.return_region {
@@ -948,13 +947,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
         // Explicit iterative work stack over the body.
         let mut work = crate::scratch_vec::<Action>(alloc);
-        ({ work.try_push(Action::EnterExpr(self.body.root)) }).map_err(|r| table_alloc(r.why))?;
+        work.push(Action::EnterExpr(self.body.root));
         // Clauses also resolve implicit arguments in parameter scope. They are
         // separate roots, so the body walk alone cannot see these calls.
         for clauses in [self.body.requires, self.body.recommends, self.body.decreases, self.body.ensures] {
             region_capacity(work.len().saturating_add(clauses.len()))?;
             for &clause in clauses.iter().rev() {
-                ({ work.try_push(Action::EnterExpr(clause)) }).map_err(|r| table_alloc(r.why))?;
+                work.push(Action::EnterExpr(clause));
             }
         }
         let mut steps: usize = 0;
@@ -972,33 +971,33 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     match expr {
                         Expr::Block { stmts, tail, .. } | Expr::ConstBlock { stmts, tail, .. } => {
                             let ctx_mark = ctx_bindings.len();
-                            ({ ctx_frames.try_push(ctx_mark) }).map_err(|r| table_alloc(r.why))?;
+                            ctx_frames.push(ctx_mark);
                             let reg_mark = active_regions.stack.len();
                             let local_regions_start = local_region_stack.len();
-                            ({ work.try_push(Action::ExitBlock {
+                            work.push(Action::ExitBlock {
                                 expr: e,
                                 ctx_mark,
                                 reg_mark,
                                 local_regions_start,
-                            }) }).map_err(|r| table_alloc(r.why))?;
+                            });
                             if let Some(t) = tail {
-                                ({ work.try_push(Action::EnterExpr(t)) }).map_err(|r| table_alloc(r.why))?;
+                                work.push(Action::EnterExpr(t));
                             }
                             let slist = self.body.stmt_list(stmts)?;
                             region_capacity(work.len().saturating_add(slist.len()))?;
                             for &s in slist.iter().rev() {
-                                ({ work.try_push(Action::EnterStmt(s)) }).map_err(|r| table_alloc(r.why))?;
+                                work.push(Action::EnterStmt(s));
                             }
                         }
                         Expr::Closure { params, body, .. } => {
                             let ctx_mark = ctx_bindings.len();
-                            ({ ctx_frames.try_push(ctx_mark) }).map_err(|r| table_alloc(r.why))?;
+                            ctx_frames.push(ctx_mark);
                             let reg_mark = active_regions.stack.len();
                             let local_regions_start = local_region_stack.len();
-                            ({ return_region_base.try_push(local_regions_start) }).map_err(|r| table_alloc(r.why))?;
-                            crate::push_linear(&mut closure_captures, blaze_own::cap::Vec::new(), alloc)?;
-                            ({ closure_rcaps.try_push(RcapSet::EMPTY) }).map_err(|r| table_alloc(r.why))?;
-                            ({ closure_tiers.try_push(TierProvenance::Unconstrained) }).map_err(|r| table_alloc(r.why))?;
+                            return_region_base.push(local_regions_start);
+                            crate::push_linear(&mut closure_captures, blaze_own::cap::Vec::new())?;
+                            closure_rcaps.push(RcapSet::EMPTY);
+                            closure_tiers.push(TierProvenance::Unconstrained);
                             let cur_closure_depth =
                                 crate::table_index16(closure_captures.len())?;
                             let cur_local_reg = local_region_stack.last().copied();
@@ -1011,30 +1010,30 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                     &mut pat_closure_depth,
                                 )?;
                             }
-                            ({ work.try_push(Action::ExitBlock {
+                            work.push(Action::ExitBlock {
                                 expr: e,
                                 ctx_mark,
                                 reg_mark,
                                 local_regions_start,
-                            }) }).map_err(|r| table_alloc(r.why))?;
-                            ({ work.try_push(Action::EnterExpr(body)) }).map_err(|r| table_alloc(r.why))?;
+                            });
+                            work.push(Action::EnterExpr(body));
                         }
                         Expr::AsyncBlock { body, .. } => {
                             let ctx_mark = ctx_bindings.len();
-                            ({ ctx_frames.try_push(ctx_mark) }).map_err(|r| table_alloc(r.why))?;
+                            ctx_frames.push(ctx_mark);
                             let reg_mark = active_regions.stack.len();
                             let local_regions_start = local_region_stack.len();
-                            ({ return_region_base.try_push(local_regions_start) }).map_err(|r| table_alloc(r.why))?;
-                            crate::push_linear(&mut closure_captures, blaze_own::cap::Vec::new(), alloc)?;
-                            ({ closure_rcaps.try_push(RcapSet::EMPTY) }).map_err(|r| table_alloc(r.why))?;
-                            ({ closure_tiers.try_push(TierProvenance::Unconstrained) }).map_err(|r| table_alloc(r.why))?;
-                            ({ work.try_push(Action::ExitBlock {
+                            return_region_base.push(local_regions_start);
+                            crate::push_linear(&mut closure_captures, blaze_own::cap::Vec::new())?;
+                            closure_rcaps.push(RcapSet::EMPTY);
+                            closure_tiers.push(TierProvenance::Unconstrained);
+                            work.push(Action::ExitBlock {
                                 expr: e,
                                 ctx_mark,
                                 reg_mark,
                                 local_regions_start,
-                            }) }).map_err(|r| table_alloc(r.why))?;
-                            ({ work.try_push(Action::EnterExpr(body)) }).map_err(|r| table_alloc(r.why))?;
+                            });
+                            work.push(Action::EnterExpr(body));
                         }
                         Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Path(..) | Expr::Paren(..)
                         | Expr::If { .. } | Expr::Let { .. } | Expr::Match { .. } | Expr::Loop { .. }
@@ -1045,7 +1044,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         | Expr::Repeat { .. } | Expr::Struct { .. } | Expr::Record { .. } | Expr::Index { .. }
                         | Expr::FormatArgs { .. } | Expr::Await(..) | Expr::Do(..) | Expr::Defer(..) | Expr::Underscore
                         | Expr::OffsetOf { .. } | Expr::RawRef { .. } | Expr::OutRef { .. } | Expr::Asm { .. } => {
-                            ({ work.try_push(Action::ExitExpr(e)) }).map_err(|r| table_alloc(r.why))?;
+                            work.push(Action::ExitExpr(e));
                             self.push_expr_children(e, expr, &mut work)?;
                         }
                     }
@@ -1053,16 +1052,16 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 Action::EnterStmt(s) => {
                     match self.body.stmt(s)? {
                         Stmt::Let { init, else_, .. } => {
-                            ({ work.try_push(Action::ExitStmt(s)) }).map_err(|r| table_alloc(r.why))?;
+                            work.push(Action::ExitStmt(s));
                             if let Some(el) = else_ {
-                                ({ work.try_push(Action::EnterExpr(el)) }).map_err(|r| table_alloc(r.why))?;
+                                work.push(Action::EnterExpr(el));
                             }
                             if let Some(ini) = init {
-                                ({ work.try_push(Action::EnterExpr(ini)) }).map_err(|r| table_alloc(r.why))?;
+                                work.push(Action::EnterExpr(ini));
                             }
                         }
                         Stmt::Expr { expr, .. } => {
-                            ({ work.try_push(Action::EnterExpr(expr)) }).map_err(|r| table_alloc(r.why))?;
+                            work.push(Action::EnterExpr(expr));
                         }
                         Stmt::Item => {}
                     }
@@ -1105,7 +1104,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                 .map_err(|error| CheckError::Limit(Limit::RegionLattice(error)))?;
                             region_env.push_region(rid, None)
                                 .map_err(|error| CheckError::Limit(Limit::RegionEscape(error)))?;
-                            ({ local_region_stack.try_push(rid) }).map_err(|r| table_alloc(r.why))?;
+                            local_region_stack.push(rid);
                             ({ active_regions.push(ActiveRegion {
                                 name,
                                 id: rid,
@@ -1115,13 +1114,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             alloc) })?;
                             let local_ty = self.checked_local_ty(pat)?;
                             let ty = self.ty.shallow_resolve(local_ty);
-                            ({ ctx_bindings.try_push(ActiveCap {
+                            ctx_bindings.push(ActiveCap {
                                 pat,
                                 name,
                                 ty,
                                 is_mut,
                                 origin: CapOrigin::Region,
-                            }) }).map_err(|r| table_alloc(r.why))?;
+                            });
                         }
                     } else if is_with {
                         if let Some((name, is_mut)) = bind_info(self.body.pat(pat)?) {
@@ -1139,13 +1138,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                     About::found_named(ty, name),
                                 );
                             } else {
-                                ({ ctx_bindings.try_push(ActiveCap {
+                                ctx_bindings.push(ActiveCap {
                                     pat,
                                     name,
                                     ty,
                                     is_mut,
                                     origin: CapOrigin::With,
-                                }) }).map_err(|r| table_alloc(r.why))?;
+                                });
                                 // Preserve the underlying local region when `with alloc = &tmp` binds
                                 // a local `region tmp`, so outlives/escape checks see `tmp`'s true
                                 // lifetime depth instead of treating it as a caller-lived region.
@@ -1379,7 +1378,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             ({ kids.try_reserve_exact(caps.len()) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
                             let mut first_owner: Option<PatId> = None;
                             for &(crty, cown) in caps.iter() {
-                                ({ kids.try_push(crty) }).map_err(|r| table_alloc(r.why))?;
+                                kids.push(crty);
                                 if first_owner.is_none() {
                                     first_owner = cown;
                                 }
@@ -1426,7 +1425,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                 steps = region_capacity(steps.saturating_add(closure_captures.len().saturating_sub(p_depth)))?;
                                 if let Some((crty, cown)) = cap_rty_owner {
                                     for frame in closure_captures.iter_mut().skip(p_depth) {
-                                        ({ frame.try_push((crty, cown)) }).map_err(|r| table_alloc(r.why))?;
+                                        frame.push((crty, cown));
                                     }
                                     for rc_frame in closure_rcaps.iter_mut().skip(p_depth) {
                                         rc_frame.insert(ReachCap::direct(CapClassId::LocalRegion))
@@ -1505,7 +1504,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             let mut combined_rcaps = RcapSet::EMPTY;
                             let mut combined_tier = TierProvenance::Unconstrained;
                             for &k in list {
-                                ({ kids.try_push(*region_expr(&expr_region_ty, k)?) }).map_err(|r| table_alloc(r.why))?;
+                                kids.push(*region_expr(&expr_region_ty, k)?);
                                 if first_owner.is_none() {
                                     first_owner = *region_expr(&expr_owner_region, k)?;
                                 }
@@ -1545,7 +1544,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             let mut combined_rcaps = RcapSet::EMPTY;
                             let mut combined_tier = TierProvenance::Unconstrained;
                             for fi in finits {
-                                ({ kids.try_push(*region_expr(&expr_region_ty, fi.expr)?) }).map_err(|r| table_alloc(r.why))?;
+                                kids.push(*region_expr(&expr_region_ty, fi.expr)?);
                                 if first_owner.is_none() {
                                     first_owner = *region_expr(&expr_owner_region, fi.expr)?;
                                 }
@@ -1555,7 +1554,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                     combined_tier.merge(&lattice, *region_expr(&expr_region_tier, fi.expr)?);
                             }
                             if let StructBase::Expr(b) = base {
-                                ({ kids.try_push(*region_expr(&expr_region_ty, b)?) }).map_err(|r| table_alloc(r.why))?;
+                                kids.push(*region_expr(&expr_region_ty, b)?);
                                 if first_owner.is_none() {
                                     first_owner = *region_expr(&expr_owner_region, b)?;
                                 }
@@ -1598,7 +1597,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             let mut combined_rcaps = RcapSet::EMPTY;
                             let mut combined_tier = TierProvenance::Unconstrained;
                             for arm in arm_list {
-                                ({ kids.try_push(*region_expr(&expr_region_ty, arm.body)?) }).map_err(|r| table_alloc(r.why))?;
+                                kids.push(*region_expr(&expr_region_ty, arm.body)?);
                                 if first_owner.is_none() {
                                     first_owner = *region_expr(&expr_owner_region, arm.body)?;
                                 }
@@ -1660,7 +1659,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                 let mut combined_rcaps = RcapSet::EMPTY;
                                 let mut combined_tier = TierProvenance::Unconstrained;
                                 for &a in arg_list {
-                                    ({ kids.try_push(*region_expr(&expr_region_ty, a)?) }).map_err(|r| table_alloc(r.why))?;
+                                    kids.push(*region_expr(&expr_region_ty, a)?);
                                     if first_owner.is_none() {
                                         first_owner = *region_expr(&expr_owner_region, a)?;
                                     }
@@ -2226,88 +2225,88 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             | Expr::Do(x)
             | Expr::Defer(x)
             | Expr::Become { value: x } => {
-                ({  work.try_push(Action::EnterExpr(x)) }).map_err(|r| table_alloc(r.why))?;
+                work.push(Action::EnterExpr(x));
             }
             Expr::Let { pat, init } => {
-                ({  work.try_push(Action::BindPat { pat, from_expr: init }) }).map_err(|r| table_alloc(r.why))?;
-                ({  work.try_push(Action::EnterExpr(init)) }).map_err(|r| table_alloc(r.why))?;
+                work.push(Action::BindPat { pat, from_expr: init });
+                work.push(Action::EnterExpr(init));
             }
             Expr::Return { value: Some(x) } | Expr::Break { value: Some(x), .. } => {
-                ({  work.try_push(Action::EnterExpr(x)) }).map_err(|r| table_alloc(r.why))?;
+                work.push(Action::EnterExpr(x));
             }
             Expr::Binary { lhs, rhs, .. }
             | Expr::Assign { lhs, rhs }
             | Expr::AssignOp { lhs, rhs, .. } => {
-                ({  work.try_push(Action::EnterExpr(rhs)) }).map_err(|r| table_alloc(r.why))?;
-                ({  work.try_push(Action::EnterExpr(lhs)) }).map_err(|r| table_alloc(r.why))?;
+                work.push(Action::EnterExpr(rhs));
+                work.push(Action::EnterExpr(lhs));
             }
             Expr::Index { base, index } => {
-                ({  work.try_push(Action::EnterExpr(index)) }).map_err(|r| table_alloc(r.why))?;
-                ({  work.try_push(Action::EnterExpr(base)) }).map_err(|r| table_alloc(r.why))?;
+                work.push(Action::EnterExpr(index));
+                work.push(Action::EnterExpr(base));
             }
             Expr::If { cond, then, else_ } => {
                 if let Some(el) = else_ {
-                    ({  work.try_push(Action::EnterExpr(el)) }).map_err(|r| table_alloc(r.why))?;
+                    work.push(Action::EnterExpr(el));
                 }
-                ({  work.try_push(Action::EnterExpr(then)) }).map_err(|r| table_alloc(r.why))?;
-                ({  work.try_push(Action::EnterExpr(cond)) }).map_err(|r| table_alloc(r.why))?;
+                work.push(Action::EnterExpr(then));
+                work.push(Action::EnterExpr(cond));
             }
             Expr::Match { scrutinee, arms } => {
                 let arm_list = self.body.arm_list(arms)?;
                 region_capacity(work.len().saturating_add(arm_list.len()))?;
                 for arm in arm_list.iter().rev() {
-                    ({  work.try_push(Action::EnterExpr(arm.body)) }).map_err(|r| table_alloc(r.why))?;
+                    work.push(Action::EnterExpr(arm.body));
                     if let Some(g) = arm.guard {
-                        ({  work.try_push(Action::EnterExpr(g)) }).map_err(|r| table_alloc(r.why))?;
+                        work.push(Action::EnterExpr(g));
                     }
-                    ({  work.try_push(Action::BindPat { pat: arm.pat, from_expr: scrutinee }) }).map_err(|r| table_alloc(r.why))?;
+                    work.push(Action::BindPat { pat: arm.pat, from_expr: scrutinee });
                 }
-                ({  work.try_push(Action::EnterExpr(scrutinee)) }).map_err(|r| table_alloc(r.why))?;
+                work.push(Action::EnterExpr(scrutinee));
             }
             Expr::Call { callee, args } => {
                 let arg_list = self.body.expr_list(args)?;
                 region_capacity(work.len().saturating_add(arg_list.len()))?;
                 for &a in arg_list.iter().rev() {
-                    ({  work.try_push(Action::EnterExpr(a)) }).map_err(|r| table_alloc(r.why))?;
+                    work.push(Action::EnterExpr(a));
                 }
-                ({  work.try_push(Action::EnterExpr(callee)) }).map_err(|r| table_alloc(r.why))?;
+                work.push(Action::EnterExpr(callee));
             }
             Expr::MethodCall { receiver, args, .. } => {
                 let arg_list = self.body.expr_list(args)?;
                 region_capacity(work.len().saturating_add(arg_list.len()))?;
                 for &a in arg_list.iter().rev() {
-                    ({  work.try_push(Action::EnterExpr(a)) }).map_err(|r| table_alloc(r.why))?;
+                    work.push(Action::EnterExpr(a));
                 }
-                ({  work.try_push(Action::EnterExpr(receiver)) }).map_err(|r| table_alloc(r.why))?;
+                work.push(Action::EnterExpr(receiver));
             }
             Expr::Tuple { elems } | Expr::Array { elems } => {
                 let list = self.body.expr_list(elems)?;
                 region_capacity(work.len().saturating_add(list.len()))?;
                 for &el in list.iter().rev() {
-                    ({  work.try_push(Action::EnterExpr(el)) }).map_err(|r| table_alloc(r.why))?;
+                    work.push(Action::EnterExpr(el));
                 }
             }
             Expr::Repeat { elem, count, .. } => {
                 if let Some(c) = count {
-                    ({  work.try_push(Action::EnterExpr(c)) }).map_err(|r| table_alloc(r.why))?;
+                    work.push(Action::EnterExpr(c));
                 }
-                ({  work.try_push(Action::EnterExpr(elem)) }).map_err(|r| table_alloc(r.why))?;
+                work.push(Action::EnterExpr(elem));
             }
             Expr::Struct { fields, base, .. } | Expr::Record { fields, base } => {
                 if let StructBase::Expr(b) = base {
-                    ({  work.try_push(Action::EnterExpr(b)) }).map_err(|r| table_alloc(r.why))?;
+                    work.push(Action::EnterExpr(b));
                 }
                 let finits = self.body.field_init_list(fields)?;
                 region_capacity(work.len().saturating_add(finits.len()))?;
                 for fi in finits.iter().rev() {
-                    ({  work.try_push(Action::EnterExpr(fi.expr)) }).map_err(|r| table_alloc(r.why))?;
+                    work.push(Action::EnterExpr(fi.expr));
                 }
             }
             Expr::FormatArgs { args, .. } => {
                 let list = self.body.expr_list(args)?;
                 region_capacity(work.len().saturating_add(list.len()))?;
                 for &a in list.iter().rev() {
-                    ({  work.try_push(Action::EnterExpr(a)) }).map_err(|r| table_alloc(r.why))?;
+                    work.push(Action::EnterExpr(a));
                 }
             }
             Expr::Asm { operands, .. } => {
@@ -2315,9 +2314,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 region_capacity(work.len().saturating_add(operands.len()))?;
                 for operand in operands.iter().rev() {
                     if let Some(out) = operand.out_expr {
-                        ({  work.try_push(Action::EnterExpr(out)) }).map_err(|r| table_alloc(r.why))?;
+                        work.push(Action::EnterExpr(out));
                     }
-                    ({  work.try_push(Action::EnterExpr(operand.expr)) }).map_err(|r| table_alloc(r.why))?;
+                    work.push(Action::EnterExpr(operand.expr));
                 }
             }
             Expr::Missing | Expr::Local(_) | Expr::Lit(_) | Expr::Path(_) | Expr::Underscore
@@ -2579,7 +2578,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     Some(args) => args,
                     None => self.ty.mk_list(&[])?,
                 };
-                ({ bounds.value_mut().try_push((tr, tail)) }).map_err(|r| table_alloc(r.why))?;
+                bounds.value_mut().push((tr, tail));
             }
             if !bounds.is_empty() {
                 return Ok(ScopedParamKind::Dynamic { req_ref_mutbl, bounds });
@@ -2624,10 +2623,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let capacity = region_capacity(idx(full_len.saturating_sub(1)))?;
             ({ tail.try_reserve_exact(capacity) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             for i in 1..full_len {
-                ({ tail.try_push(self.ty.shallow_resolve(self.ty.list_get(full, i))) }).map_err(|r| table_alloc(r.why))?;
+                tail.push(self.ty.shallow_resolve(self.ty.list_get(full, i)));
             }
             let tail_list = self.mk_list(tail.as_slice())?;
-            ({ bounds.value_mut().try_push((trait_, tail_list)) }).map_err(|r| table_alloc(r.why))?;
+            bounds.value_mut().push((trait_, tail_list));
         }
         if bounds.is_empty() && saw_sized && param_name == Name::of("sized") {
             return Ok(ScopedParamKind::ForbiddenIntrinsic);
@@ -2651,9 +2650,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let mut full = crate::scratch_vec::<Ty>(alloc);
             let capacity = 1 + region_capacity(idx(tail_len))?;
             ({ full.try_reserve_exact(capacity) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
-            ({ full.try_push(cand_self) }).map_err(|r| table_alloc(r.why))?;
+            full.push(cand_self);
             for i in 0..tail_len {
-                ({ full.try_push(self.ty.shallow_resolve(self.ty.list_get(tail, i))) }).map_err(|r| table_alloc(r.why))?;
+                full.push(self.ty.shallow_resolve(self.ty.list_get(tail, i)));
             }
             let args = self.mk_list(full.as_slice())?;
             if !self.goal_holds_certain(Goal::Trait { trait_: tr, args })? {
@@ -2715,9 +2714,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut lower_buf = crate::scratch_vec::<Ty>(alloc);
         let capacity = 1 + region_capacity(idx(tail_len))?;
         ({ lower_buf.try_reserve_exact(capacity) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
-        ({ lower_buf.try_push(self.common.unit) }).map_err(|r| table_alloc(r.why))?;
+        lower_buf.push(self.common.unit);
         for i in 0..tail_len {
-            ({ lower_buf.try_push(self.ty.shallow_resolve(self.ty.list_get(primary_tail, i))) }).map_err(|r| table_alloc(r.why))?;
+            lower_buf.push(self.ty.shallow_resolve(self.ty.list_get(primary_tail, i)));
         }
         let lower_args = self.mk_list(lower_buf.as_slice())?;
 
@@ -3146,7 +3145,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 if let Some(ar) = local {
                     let rty = region_env.analysis.region_ref(ar.id, scalar_rty, None);
                     for frame in closure_captures.iter_mut().skip(depth) {
-                        ({ frame.try_push((rty, Some(ar.pat))) }).map_err(|r| table_alloc(r.why))?;
+                        frame.push((rty, Some(ar.pat)));
                     }
                 }
                 let class = m.classify_using_cap_class(cap.ty, local.is_some())?;
@@ -3368,8 +3367,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     .find(|&&(c, o, _, _, _)| c == call && o == ord_u32)
                 {
                     if let Some(ar) = active_regions.by_pat(binding_pat) {
-                        ({  sources.try_push(region_env.analysis.region_ref(ar.id, scalar_rty, None)) })
-                            .map_err(|r| table_alloc(r.why))?;
+                        sources.push(region_env.analysis.region_ref(ar.id, scalar_rty, None));
                         record_owner(ar);
                     }
                 }
@@ -3390,15 +3388,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let Some(arg) = arg else { continue };
             let rty = *region_expr(expr_region_ty, arg)?;
             if rty != scalar_rty {
-                ({  sources.try_push(rty) })
-                    .map_err(|r| table_alloc(r.why))?;
+                sources.push(rty);
             }
             let explicit = (*region_expr(expr_owner_region, arg)?).and_then(|p| active_regions.by_pat(p));
             let direct = self.peel_local_expr(arg)?.and_then(|p| active_regions.by_pat(p));
             for region in [explicit, direct].into_iter().flatten() {
                 if rty == scalar_rty || explicit.map_or(true, |r| r.id != region.id) {
-                    ({  sources.try_push(region_env.analysis.region_ref(region.id, scalar_rty, None)) })
-                        .map_err(|r| table_alloc(r.why))?;
+                    sources.push(region_env.analysis.region_ref(region.id, scalar_rty, None));
                 }
                 record_owner(region);
             }

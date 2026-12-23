@@ -220,7 +220,7 @@ impl ViewScope {
     /// Binds `place` to partial view `view` in the current lexical scope (shadowing any outer binding).
     #[inline]
     pub(crate) fn bind_place(&mut self, place: BasePlaceId, view: PlaceViewTy) -> Result<(), ViewCheckError> {
-        self.bindings.try_push(ViewBinding { place, view }).map_err(|r| ViewCheckError::Allocation(r.why.into()))
+        Ok(self.bindings.push(ViewBinding { place, view }))
     }
 
     /// Binds `place` to a whole mutable struct `&mut S` (`FieldSet::ALL`), enabling automatic
@@ -323,8 +323,7 @@ impl ViewScope {
                 caller_view,
                 target_view: arg.target_view,
             };
-            ({  staged.try_push(staged_arg) })
-                .map_err(|r| ViewCheckError::Allocation(r.why.into()))?;
+            staged.push(staged_arg);
         }
         check_view_call_args(staged.as_slice())
     }
@@ -673,7 +672,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 for &inp in sig.inputs {
                     let is_mut_ref = matches!(sig.types.node(inp)?, PNode::Ref(Mutbl::Mut, _));
-                    ({  formal_mut.try_push(is_mut_ref) }).map_err(|r| table_alloc(r.why))?;
+                    formal_mut.push(is_mut_ref);
                 }
             }
             if bindings.is_empty() && want_views.is_empty() {
@@ -759,8 +758,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     }
                 }
 
-                ({  call_views.try_push((root_pat, arg_expr, want, adt_key, struct_ty)) })
-                    .map_err(|r| table_alloc(r.why))?;
+                call_views.push((root_pat, arg_expr, want, adt_key, struct_ty));
             }
 
             // Pairwise aliasing conflict check across arguments sharing the same root place:

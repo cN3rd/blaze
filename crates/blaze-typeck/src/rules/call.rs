@@ -148,7 +148,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         ({  inputs.try_reserve(sig.inputs.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for &t in sig.inputs {
             let value = self.lower(sig.types, t, Lower::Args(args), cause)?;
-            ({  inputs.try_push(value) }).map_err(|r| table_alloc(r.why))?;
+            inputs.push(value);
         }
         if k == self.body.owner && self.inferred_output_ty.is_some() {
             self.diag(DiagCode::InferredErrorSetCycle, At::of(cause), About::found(self.common.err));
@@ -279,7 +279,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn overloaded_call_min_kind(&mut self, root: Ty) -> Result<Option<crate::ty::ClosureKind>, Stop> {
         const MAX_EDGES: u32 = 65_536;
         let mut stack = crate::scratch_vec::<Ty>(self.alloc);
-        ({  stack.try_push(root) }).map_err(|r| table_alloc(r.why))?;
+        stack.push(root);
         let mut seen = blaze_hash::HashSet::new_in(self.alloc);
         let mut min_kind: Option<crate::ty::ClosureKind> = None;
         let mut remaining = MAX_EDGES;
@@ -299,13 +299,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 TyView::Ref(_, inner) | TyView::Ptr(_, inner) => {
                     remaining = remaining.checked_sub(1).ok_or(crate::CheckError::Limit(crate::Limit::Steps))?;
-                    ({  stack.try_push(inner) }).map_err(|r| table_alloc(r.why))?;
+                    stack.push(inner);
                 }
                 TyView::Adt(_, args) | TyView::Tuple(args) => {
                     let n = self.ty.list_len(args);
                     remaining = remaining.checked_sub(n).ok_or(crate::CheckError::Limit(crate::Limit::Steps))?;
                     for i in 0..n {
-                        ({  stack.try_push(self.ty.list_get(args, i)) }).map_err(|r| table_alloc(r.why))?;
+                        stack.push(self.ty.list_get(args, i));
                     }
                 }
                 TyView::Bool | TyView::Char | TyView::Int(_) | TyView::Uint(_) | TyView::Float(_)

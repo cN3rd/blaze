@@ -361,7 +361,7 @@ impl DropWith<Alloc<'_>> for CapturePlaces<'_> {
 }
 
 fn append<T: Copy>(out: &mut Vec<T>, value: T) -> Result<(), CheckError> {
-    ({ out.try_push(value) }).map_err(|r| table_alloc(r.why))
+    Ok(out.push(value))
 }
 
 fn projections(arena: &[Proj], start: u32, len: u32) -> Option<&[Proj]> {
@@ -554,7 +554,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         cp.fru_ix.try_extend_from_slice(&self.fru_fields).map_err(table_alloc)?;
         // Within one struct update, by field index in declaration order.
         cp.fru_ix.sort_unstable_by_key(|r| (r.0, r.1));
-        cp.calls.try_extend_from_iter(self.callees.iter().map(|r| r.0)).map_err(table_alloc)?;
+        cp.calls.extend(self.callees.iter().map(|r| r.0));
         cp.calls.sort_unstable();
         cp.root_slot_epoch.try_resize(self.body.pats.len(), 0).map_err(table_alloc)?;
         cp.root_slot.try_resize(self.body.pats.len(), 0).map_err(table_alloc)?;
@@ -873,7 +873,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 append(&mut cp.tasks, Task::Consume(operand))?;
             }
             Expr::Repeat { elem, .. } => append(&mut cp.tasks, Task::Consume(elem))?,
-            Expr::Break { value, .. } | Expr::Return { value } => { cp.tasks.try_extend_from_iter(value.map(Task::Consume)) }.map_err(table_alloc)?,
+            Expr::Break { value, .. } | Expr::Return { value } => cp.tasks.extend(value.map(Task::Consume)),
             Expr::Become { value } => append(&mut cp.tasks, Task::Consume(value))?,
             // A comparison takes its operands by reference (rustc's autoref of `PartialEq` and
             // `PartialOrd`, present when the closure is analysed); the others by value.
@@ -956,7 +956,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 append(&mut cp.tasks, Task::Consume(receiver))?;
             }
             Expr::Block { stmts, tail, .. } => {
-                ({ cp.tasks.try_extend_from_iter(tail.map(Task::Consume)) }).map_err(table_alloc)?;
+                cp.tasks.extend(tail.map(Task::Consume));
                 for &s in b.stmt_list(stmts)?.iter().rev() {
                     if b.ghost_let(s) {
                         continue;
@@ -965,7 +965,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                         // `walk_local`: the initializer is walked, its place matched, then the
                         // `else` block.
                         Stmt::Let { pat, init: Some(init), else_, .. } => {
-                            ({ cp.tasks.try_extend_from_iter(else_.map(Task::Consume)) }).map_err(table_alloc)?;
+                            cp.tasks.extend(else_.map(Task::Consume));
                             append(&mut cp.tasks, Task::Pat { pat, init, guard: false, plain_let: true })?;
                             let need = if self.binds_ref_mut(pat, &mut cp.pats)? { Mutbl::Mut } else { Mutbl::Not };
                             append(&mut cp.tasks, Task::Walk(init, need))?;
@@ -976,7 +976,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 }
             }
             Expr::If { cond, then, else_ } => {
-                ({ cp.tasks.try_extend_from_iter(else_.map(Task::Consume)) }).map_err(table_alloc)?;
+                cp.tasks.extend(else_.map(Task::Consume));
                 append(&mut cp.tasks, Task::Consume(then))?;
                 append(&mut cp.tasks, Task::Consume(cond))?;
             }
@@ -992,7 +992,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                         need = Mutbl::Mut;
                     }
                     append(&mut cp.tasks, Task::Consume(arm.body))?;
-                    ({ cp.tasks.try_extend_from_iter(arm.guard.map(Task::Consume)) }).map_err(table_alloc)?;
+                    cp.tasks.extend(arm.guard.map(Task::Consume));
                     append(&mut cp.tasks, Task::Pat { pat: arm.pat, init: scrutinee, guard: arm.guard.is_some(), plain_let: false })?;
                 }
                 append(&mut cp.tasks, Task::Walk(scrutinee, need))?;
