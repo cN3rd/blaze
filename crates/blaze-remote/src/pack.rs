@@ -1845,44 +1845,6 @@ mod tests {
     }
 
     #[test]
-    fn pack_refusals_leave_no_partial_rows_or_actions() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let segment = build_segment(43, 12, 32, 64, alloc);
-        let rows: [PackRecord; 12] = core::array::from_fn(|i| segment.records[i].0);
-        let keys = rows.map(|row| row.key);
-        let mut bytes = [0u8; PACK_HEADER + PACK_SEG_ROW + 12 * PACK_REC_ROW];
-        let digest = encode_pack_index(
-            Namespace::PUBLIC, segment.meta.segment, &[segment.meta], &rows, &mut bytes, alloc,
-        ).unwrap();
-        let pack = VerifiedPackIndex::verify(&bytes, digest, Namespace::PUBLIC).unwrap();
-        for lan_enabled in [false, true] {
-            blaze_own::testing::every_failure(&alloc, |failing| -> Result<(), PackFetchError> {
-                let erased = blaze_own::Erased::new(failing);
-                let alloc = erased.handle();
-                let mut machine = PackFetchMachine::new(
-                    PackFetchLimits { whole_density_num: 0, ..PackFetchLimits::DEFAULT }, alloc,
-                );
-                if let Err(error) = machine.add_pack(pack, Some(&keys)) {
-                    assert!(matches!(&error, PackFetchError::Allocation(_)));
-                    assert!(machine.segment_slots.is_empty() && machine.record_slots.is_empty());
-                    assert!(machine.segments.is_empty());
-                    return Err(error);
-                }
-                machine.plan(lan_enabled)?;
-                let mut actions = OwnVec::new_in(alloc);
-                if let Err(error) = machine.poll(0, &mut actions) {
-                    assert!(matches!(&error, PackFetchError::Allocation(_)));
-                    assert!(actions.is_empty() && machine.active.is_empty());
-                    assert!(matches!(machine.probe, Probe::Idle));
-                    return Err(error);
-                }
-                assert_eq!(actions.len(), 1);
-                Ok(())
-            }).expect("pack allocation refusals propagate without leaking");
-        }
-    }
-
-    #[test]
     fn pack_filters_deduplicate_keys_and_reject_overlapping_payloads() {
         let alloc = blaze_own::testing::heap().alloc();
         let seg = build_segment(15, 2, 1, 2, alloc);

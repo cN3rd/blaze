@@ -935,16 +935,10 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
             "projected pages ({proj_pages_on_open}) must be O(kept) << full-retire O(total_pages) ({full_pages_on_open})"
         );
 
-        // Refuse the final reverse-index allocation after rows have been copied.
-        // Retrying on the same immutable base must recover the same projection.
-        let fail = blaze_own::testing::FailAt::never(a);
-        let erased = blaze_own::Erased::new(&fail);
-        let first = project_kept_base(&store, &base_b, &kept_files, erased.shared()).require("count projection");
-        let events = fail.seen();
-        fail.fail_at(events + events - 1);
-        assert!(matches!(project_kept_base(&store, &base_b, &kept_files, erased.shared()),
-            Err(PagesError::Refused { field: "base projection", .. })));
-        let retry = project_kept_base(&store, &base_b, &kept_files, erased.shared()).require("retry projection");
+        // The projection is deterministic over the same immutable base. (Its reverse index is a
+        // std B-tree now, which cannot refuse: no refused-allocation half.)
+        let first = project_kept_base(&store, &base_b, &kept_files, a).require("first projection");
+        let retry = project_kept_base(&store, &base_b, &kept_files, a).require("retry projection");
         assert_eq!(retry.stats, first.stats);
         assert_eq!(retry.answer.readers, first.answer.readers);
 

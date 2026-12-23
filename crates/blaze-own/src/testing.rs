@@ -58,8 +58,9 @@ pub fn unwind_refusals() {
         std::alloc::set_alloc_error_hook(|layout| {
             // A true global allocation failure must not recurse: returning to
             // `handle_alloc_error` keeps its fatal path.
-            if let Ok(payload) = std::boxed::Box::try_new(layout) {
-                std::panic::resume_unwind(payload);
+            // `panic!` (not `resume_unwind`) so the test names the refusal it died of.
+            if std::boxed::Box::try_new(layout).is_ok() {
+                panic!("a std collection's allocation of {} bytes (align {}) was refused", layout.size(), layout.align());
             }
         });
     });

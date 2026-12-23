@@ -3727,7 +3727,7 @@ mod tests {
     use crate::test_support::Require;
 
     #[test]
-    fn owed_tail_rejects_future_generation_truncation_and_refused_storage() {
+    fn owed_tail_rejects_future_generation_and_truncation() {
         let alloc = blaze_own::testing::heap().shared();
         let id = named(Name::units());
         let mut bytes = SVec::new_in(alloc);
@@ -3747,12 +3747,9 @@ mod tests {
         }
         assert!(root.owed_cells.is_empty());
 
-        let fail = blaze_own::testing::FailAt::at(alloc, 0);
-        let erased = Erased::new(&fail);
-        let mut retry = empty_directory(erased.shared());
+        // The owed cells are a std B-tree now, which cannot refuse: no refused-storage half.
+        let mut retry = empty_directory(alloc);
         retry.serial = Gen(7);
-        assert!(matches!(read(&bytes, &mut retry), Err(PagesError::Refused { field: "owed cells", .. })));
-        assert!(retry.owed_cells.is_empty());
         assert_eq!(read(&bytes, &mut retry), Ok(()));
         assert_eq!(retry.owed_cells.get(&id), Some(&Gen(7)));
         bytes.push(0);

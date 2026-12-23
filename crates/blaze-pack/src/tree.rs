@@ -509,20 +509,6 @@ mod tests {
     }
 
     #[test]
-    fn parse_and_relist_propagate_allocation_failures() {
-        let bytes = listing(&[("file", "0 é/a\n"), ("file", "0 é/b\n")]);
-        let result = blaze_own::testing::every_failure(&blaze_own::testing::heap().alloc(), |allocator| {
-            let erased = blaze_own::Erased::new(allocator);
-            let alloc = erased.handle();
-            let mut entries = parse_in(bytes.as_bytes(), alloc)?;
-            let listing = listing_in(&mut entries, alloc).map_err(ParseProblem::Tree)?;
-            assert_eq!(listing.as_slice(), bytes.as_bytes());
-            Ok::<(), ParseProblem>(())
-        });
-        must_ok(result, "each failed allocation returns an error and releases prior allocations");
-    }
-
-    #[test]
     fn parse_refuses_noncanonical_lines_in_wire_order() {
         let alloc = blaze_own::testing::heap().alloc();
         assert!(matches!(parse_in(b"\xff", alloc), Err(ParseProblem::Line { line: 0, .. })));

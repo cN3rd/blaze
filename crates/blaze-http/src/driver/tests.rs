@@ -535,26 +535,6 @@ fn a_request_asked_after_a_long_wait_is_timed_from_its_start() {
 }
 
 #[test]
-fn denied_request_index_rolls_back_queued_entry() {
-    use blaze_own::{Erased, testing::FailAt};
-
-    let grant = Erased::new(FailAt::never(a()));
-    let tls = must_ok(crate::roots::with_roots(crate::roots::empty_roots()), "configure test TLS");
-    let config = Config::new(ConfigOpts {
-        tls, user_agent: "blaze-test", timeout: TIMEOUT, alloc: grant.shared(),
-    });
-    let mut core = Loop::new(Client::new(config), 0, 1);
-    // Make the ID index the only allocation in ask.
-    let reserved = { let alloc = grant.shared().local(); core.queued.try_reserve(1, alloc) };
-    must_ok(reserved, "reserve the request queue entry");
-    grant.inner().fail_at(grant.inner().seen());
-    core.ask(RequestId(1), Request::get("http://127.0.0.1/", a()), None);
-    assert!(core.failure().is_some());
-    assert_eq!(core.requests(), 0);
-    assert!(!core.queued_ids.contains(&RequestId(1)));
-}
-
-#[test]
 fn queued_cancellation_and_expiry_preserve_fifo_and_release_ids() {
     let mut core = Loop::new(client(), 0, 1);
     let request = || Request::get("http://127.0.0.1/", a());

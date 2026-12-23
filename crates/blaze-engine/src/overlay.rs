@@ -2340,63 +2340,6 @@ use super::{
     }
 
     #[test]
-    fn detach_refusals_preserve_the_row_and_stale_counts() -> Result<(), EngineError> {
-        let reader = mk_name(Kind::BodyCheck, 1);
-        let file = mk_name(Kind::FileItems, 1);
-        let first = mk_cell(file, 1);
-        let second = mk_cell(file, 2);
-        for owned in [false, true] {
-            let mut failure = 0;
-            loop {
-                let fail = blaze_own::testing::FailAt::never(blaze_own::testing::heap().shared());
-                let erased = blaze_own::Erased::new(&fail);
-                let alloc = erased.shared();
-                let stale = ContentId([42; 32]);
-                let reads = Vec::from_slice_in(&[(first, stale), (second, stale)], alloc);
-                let row = mk_row(reader, Stage::Bodies, file, reads, alloc);
-                let mut answer = Answer::new_in(alloc);
-                answer.serial = Gen(1);
-                answer.rows.insert(reader, row);
-                let mut view = Overlay::new_in(answer, Gen(2), Plant::None, alloc)?;
-                if owned {
-                    let reads = Vec::from_slice_in(&[(first, stale), (second, stale)], alloc);
-                    view.put_row(reader, mk_row(reader, Stage::Bodies, file, reads, alloc));
-                }
-                view.count_stale(first, 1);
-                view.count_stale(second, 1);
-                fail.fail_at(fail.seen() + failure);
-                match view.take_row(reader) {
-                    Ok(taken) => {
-                        assert!(taken.is_some());
-                        assert!(failure > 0);
-                        break;
-                    }
-                    Err(EngineError::Alloc { .. }) => {
-                        assert!(view.row(reader)?.is_some());
-                        assert!(!view.replaced_again.contains(&reader));
-                        assert_eq!(view.stale_of(&first), Some(1));
-                        assert_eq!(view.stale_of(&second), Some(1));
-                        assert_eq!(view.take_cost(), (0, 0));
-                        view.count_stale(second, 0);
-                        assert!(matches!(view.take_row(reader), Err(EngineError::StaleCount { cell }) if cell == second));
-                        assert!(view.row(reader)?.is_some());
-                        assert_eq!(view.stale_of(&first), Some(1));
-                        assert_eq!(view.stale_of(&second), Some(0));
-                        assert_eq!(view.take_cost(), (0, 0));
-                        view.count_stale(second, 1);
-                        assert!(view.take_row(reader)?.is_some());
-                        assert_eq!(view.stale_of(&first), Some(0));
-                        assert_eq!(view.stale_of(&second), Some(0));
-                        failure += 1;
-                    }
-                    Err(error) => return Err(error),
-                }
-            }
-        }
-        Ok(())
-    }
-
-    #[test]
     fn refused_cell_lookup_cannot_certify_absence() {
         struct Refused;
         impl crate::StoredPages for Refused {

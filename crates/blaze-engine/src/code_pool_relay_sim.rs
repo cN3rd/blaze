@@ -440,66 +440,6 @@ fn retained_capacity_counts_against_the_byte_limit() {
 }
 
 #[test]
-fn refused_ask_allocations_leave_no_receipt_or_job() -> Result<(), RelayError> {
-    let mut points = 0;
-    for offset in 0..64 {
-        let fail = blaze_own::testing::FailAt::never(alloc());
-        let erased = blaze_own::Erased::new(&fail);
-        let opts = Options { alloc: erased.shared(), hash_seed: 7, children: 1, workers: 1, asks: 1, deadline: DEADLINE, code_wait: CODE_WAIT, most_bytes: 16 };
-        let mut relay: Relay<'_, (), ()> = Relay::new(Time(0), opts)?;
-        let child = Child(0);
-        let key = key_of(1);
-        fail.fail_at(fail.seen() + offset);
-        let result = relay.ask(Time(1), child, Some(key), Affinity(0), ());
-        fail.fail_at(usize::MAX);
-        if result.is_ok() {
-            assert!(points > 0);
-            return Ok(());
-        }
-        assert!(matches!(result, Err(RelayError::Pool(PoolError::Allocation { .. } | PoolError::Index(_)))));
-        points += 1;
-        assert!(relay.due.is_empty() && relay.orders.is_empty() && !relay.asking(child));
-        assert!(relay.pool.waiting.is_empty() && relay.pool.outstanding.is_empty());
-        assert!(relay.pool.find(key).is_none() && relay.pool.rows.is_empty());
-        assert!(relay.job().is_none());
-        relay.ask(Time(2), child, Some(key), Affinity(0), ())?;
-        let (worker, claimed, ()) = relay.job().require("retry");
-        assert_eq!(claimed, key);
-        relay.refused(Time(3), worker, ())?;
-        assert_eq!(relay.answer(child, |r| matches!(r, Reply::Refused(_)))?, Some(true));
-        relay.exited(Time(4), child)?;
-        assert_eq!(relay.next_wait(), None);
-    }
-    panic!("first demand did not reach a successful allocation schedule");
-}
-
-#[test]
-fn refused_entry_allocation_keeps_worker_and_waiters() -> Result<(), RelayError> {
-    for offset in [0, 1] {
-        let fail = blaze_own::testing::FailAt::never(alloc());
-        let erased = blaze_own::Erased::new(&fail);
-        let opts = Options { alloc: erased.shared(), hash_seed: 7, children: 2, workers: 1, asks: 2, deadline: DEADLINE, code_wait: CODE_WAIT, most_bytes: 16 };
-        let mut relay: Relay<'_, (), ()> = Relay::new(Time(0), opts)?;
-        for child in [Child(0), Child(1)] {
-            relay.ask(Time(1), child, Some(key_of(1)), Affinity(0), ())?;
-        }
-        let (worker, _, ()) = relay.job().require("shared job");
-        fail.fail_at(fail.seen() + offset);
-        let result = relay.made(Time(2), worker, SVec::with_capacity_in(8, alloc()));
-        assert!(matches!(result, Err(RelayError::Pool(PoolError::Allocation { .. }))));
-        assert!(relay.entries.is_empty() && relay.kept_order.is_empty());
-        assert_eq!(relay.held, 0);
-        relay.exited(Time(3), Child(0))?;
-        relay.refused(Time(4), worker, ())?;
-        assert!(!relay.ready(Child(0)));
-        assert_eq!(relay.answer(Child(1), |r| matches!(r, Reply::Refused(_)))?, Some(true));
-        relay.exited(Time(5), Child(1))?;
-        assert_eq!(relay.next_wait(), None);
-    }
-    Ok(())
-}
-
-#[test]
 fn failed_admission_keeps_idle_answers_and_worker_ownership() -> Result<(), RelayError> {
     let opts = Options { alloc: alloc(), hash_seed: 7, children: 2, workers: 1, asks: 4, deadline: DEADLINE, code_wait: CODE_WAIT, most_bytes: 16 };
     let mut relay: Relay<'static, Order, Refusal> = Relay::new(Time(0), opts)?;

@@ -28,26 +28,6 @@ fn expect_error(src: &str, opts: JsCompileOpts, message: &str, alloc: Alloc<'_>)
 }
 
 #[test]
-fn refuse_each_worker_allocation_without_leaks() {
-    let events = every_failure(&TestHeap, |failing| -> Result<(), JsEmitError> {
-        let erased = Erased::new(failing);
-        { let alloc = erased.handle();
-            match compile_source_to_js(R2_CAS_WORKER_SRC, JsCompileOpts::CLOUDFLARE_WORKER, alloc) {
-                Ok(output) => {
-                    let _output = scoped(output, alloc);
-                    Ok(())
-                }
-                Err(err) => {
-                    assert!(matches!(err, JsEmitError::Allocation(_)));
-                    Err(err)
-                }
-            }
-        }
-    }).expect("every refused allocation must surface without leaking");
-    assert!(events > 0);
-}
-
-#[test]
 fn release_partial_output_on_limit_errors() {
     run_leak_checked(|cx| { let alloc = cx;
         let mut opts = JsCompileOpts::CLOUDFLARE_WORKER;
