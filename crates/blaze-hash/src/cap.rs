@@ -3114,7 +3114,7 @@ use crate::tests::bounded;
     fn run_fallible_growth(alloc: Alloc<'_>) -> Result<usize, AllocFailure> {
         let mut map: Map<u64, u32> = Map::new();
         for i in 0u64..48 {
-            if let Err(refused) = map.try_insert(i, bounded::<u32>(i), alloc) {
+            if let Err(refused) = map.try_put(i, bounded::<u32>(i), alloc) {
                 map.free(alloc);
                 return Err(refused.why);
             }
