@@ -787,10 +787,8 @@ fn read_column_meta<A: Allocator + Copy>(input: &mut In<'_>, alloc: A) -> Result
                 input.list(I32, "a column's encodings are not i32s", |input| {
                     input.charge(size_of::<i32>())?;
                     let encoding = input.i32()?;
-                    let pushed = {  Ok(it.encodings.push(encoding)) };
-                    pushed.map_err(|_| ParquetError::TooLarge {
-                        column: crate::column_name(""), what: "column encoding allocation refused",
-                    })
+                    it.encodings.push(encoding);
+                    Ok(())
                 })?;
             }
             3 => {
@@ -949,10 +947,8 @@ pub(crate) fn read_file_meta<A: Allocator + Copy>(bytes: &[u8], alloc: A) -> Res
                 input.list(STRUCT, "the footer's schema is not structs", |input| {
                     input.charge(size_of::<SchemaElement<A>>())?;
                     let element = read_schema_element(input, alloc)?;
-                    let pushed = {  Ok(it.schema.push(element)) };
-                    pushed.map_err(|_| ParquetError::TooLarge {
-                        column: crate::column_name(""), what: "schema allocation refused",
-                    })
+                    it.schema.push(element);
+                    Ok(())
                 })?;
             }
             3 => it.num_rows = i64_field(input, ty, "the footer's rows are not an i64")?,

@@ -1322,9 +1322,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
     }
 
     let mut ops = crate::scratch(storage);
-    let mut append = |op| {
-        Ok(ops.push(op))
-    };
+    let mut append = |op| ops.push(op);
     let mut next_init_idx = 0u32;
     let mut next_drop_idx = 0u32;
     let mut discarded_pod_fields = 0usize;
@@ -1363,7 +1361,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
                         dst_offset: nf.offset,
                         size: nf.size,
                         align: nf.align,
-                    })?;
+                    });
                 } else if let Some(converter_idx) =
                     converters.lookup(nf.name, of.type_id, nf.type_id)
                 {
@@ -1378,7 +1376,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
                         new_type: nf.type_id,
                         converter_idx,
                         dst_needs_drop: nf.flags.needs_drop(),
-                    })?;
+                    });
                 } else {
                     return Err(HotReloadRefused::field_type_changed(
                         type_name,
@@ -1398,7 +1396,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
                         dst_size: nf.size,
                         init_idx,
                         needs_drop: nf.flags.needs_drop(),
-                    })?;
+                    });
                 } else if !nf.flags.needs_drop()
                     && (nf.flags.is_zeroable() || plant.has(HotPatchPlant::ZeroInitNonZeroable))
                 {
@@ -1407,7 +1405,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
                         name: nf.name,
                         dst_offset: nf.offset,
                         dst_size: nf.size,
-                    })?;
+                    });
                 } else {
                     return Err(HotReloadRefused::added_field_needs_default(
                         type_name,
@@ -1428,7 +1426,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
                     src_offset: of.offset,
                     src_size: of.size,
                     drop_idx,
-                })?;
+                });
             } else if matches!(usage, SourceUse::Removed) {
                 discarded_pod_fields += 1;
             }

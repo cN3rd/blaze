@@ -631,10 +631,7 @@ impl Sink<'_, '_> {
     pub(crate) fn report_arg(&mut self, range: Span, arg: u32) {
         if self.refused.is_none() {
             let cand = Cand { template: self.template, range, arg: Some(Arg::Int(arg)), plan: Plan::None };
-            { 
-                let result = Ok(self.cands.push(cand));
-                let _ = self.record(result);
-            }
+            self.cands.push(cand);
         }
     }
 }

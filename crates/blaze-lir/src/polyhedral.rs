@@ -559,13 +559,8 @@ impl Solver {
         if rows.len() >= self.budget.max_constraints {
             return None;
         }
-        match Ok(rows.push(*row)) {
-            Ok(()) => Some(()),
-            Err(error) => {
-                self.allocation = Some(error.why);
-                None
-            }
-        }
+        rows.push(*row);
+        Some(())
     }
 
     fn run(&mut self, rows: &mut Vec<Row>, alloc: Alloc<'_>) -> Feasibility {

@@ -167,9 +167,8 @@ impl<'u> Bindings<'u> {
             return;
         }
         // Queue the exit first so a refused insertion needs only a non-allocating pop.
-        if let Err(blaze_own::Refused { why, .. }) = Ok(self.macro_shadow_exits.push((scope_end, name, previous))) {
-            self.refused = Some(LintError::Refused(why));
-        } else if let Err(blaze_own::Refused { why, .. }) = self.macro_shadows.try_insert(name, scope_end, alloc) {
+        self.macro_shadow_exits.push((scope_end, name, previous));
+        if let Err(blaze_own::Refused { why, .. }) = self.macro_shadows.try_insert(name, scope_end, alloc) {
             let _uncommitted = self.macro_shadow_exits.pop();
             self.refused = Some(LintError::Refused(why));
         }
@@ -312,9 +311,8 @@ impl<'u> Bindings<'u> {
         let index = self.stack.len();
         let previous = self.names.get(name).copied();
         let binding = Binding { name, previous, body, end, check, overwritten_until: 0 };
-        if let Err(error) = Ok(self.stack.push(binding)) {
-            self.refused = Some(error.into());
-        } else if let Err(error) = self.names.try_insert(name, index, alloc) {
+        self.stack.push(binding);
+        if let Err(error) = self.names.try_insert(name, index, alloc) {
             let _uncommitted = self.stack.pop();
             self.refused = Some(error.into());
         }

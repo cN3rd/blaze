@@ -589,7 +589,7 @@ impl Database {
         });
         let mut withdrawn_entries = crate::scratch(alloc);
         let mut newest = None;
-        for &(path, bytes) in ours.iter().copied() {
+        for (path, bytes) in ours.iter().copied() {
             let mut advisory = LinearGuard::new(Advisory::parse(path, bytes, alloc)?, |it: Advisory| it.drop_with(alloc));
             newest = newest.max(Some(advisory.date));
             if advisory.withdrawn.is_some() {

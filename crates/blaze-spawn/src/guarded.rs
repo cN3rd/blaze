@@ -147,8 +147,8 @@ impl<'a, T> GuardedVec<'a, T> {
         if index > self.len() {
             return Err(InsertError::OutOfBounds { index, len: self.len() });
         }
-        let result = {  Ok(self.0.0.insert(index, value)) };
-        result.map_err(|refused| InsertError::Allocation(refused.why))
+        self.0.0.insert(index, value);
+        Ok(())
     }
 
     pub fn remove_shift(&mut self, index: usize) -> Option<T> {

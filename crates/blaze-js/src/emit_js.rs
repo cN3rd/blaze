@@ -3114,17 +3114,11 @@ fn decode_string(raw: &str, byte_offset: u32, alloc: Alloc<'_>) -> Result<String
         return Ok(blaze_own::cap::try_to_owned(inner)?);
     }
     let mut decoded = scoped(<String as blaze_own::cap::TryAlloc>::try_reserved(inner.len().min(4096)).map_err(blaze_own::AllocFailure::from)?, alloc);
-    let mut status = Ok(());
     let mut invalid = false;
     parser::unescape::unescape_str(inner, |_, value| match value {
-        Ok(ch) => {
-            if status.is_ok() {
-                status = Ok(decoded.push(ch));
-            }
-        }
+        Ok(ch) => decoded.push(ch),
         Err(err) => invalid |= err.is_fatal(),
     });
-    status?;
     if invalid {
         return Err(JsEmitError::ParseError { byte_offset });
     }

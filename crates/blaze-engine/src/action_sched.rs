@@ -2999,8 +2999,8 @@ use ::alloc::format;
                 payload: PayloadSlice { offset: 0, len: 0 },
                 duration_ns: 0,
             };
-            assert!(slab.entries.try_push(entry).is_ok());
-            assert!(slab.entries.try_push(entry).is_ok());
+            slab.entries.push(entry);
+            slab.entries.push(entry);
             let mut slabs = Vec::new();
             slabs.push(slab);
             let deltas = FinalizedDeltas::finalize(slabs, alloc).require("slabs");
