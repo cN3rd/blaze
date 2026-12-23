@@ -33,6 +33,7 @@
 //!   position. A type that is not `OrderFree` has no `gather`, so a worker-order merge cannot be
 //!   written through this type.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 

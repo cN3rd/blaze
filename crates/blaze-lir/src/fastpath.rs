@@ -1093,7 +1093,7 @@ pub fn split_leaf_fastpaths<A: Allocator + Copy>(
         stats.cold_targets += split.stats.cold_targets;
     }
     bodies.try_reserve_exact(pending.len())
-        .map_err(|cause| SimplifyError::allocation(0, "outlined LTO bodies", cause))?;
+        .map_err(|cause| SimplifyError::allocation(0, "outlined LTO bodies", blaze_own::AllocFailure::from(cause)))?;
     // Indices came from the unchanged original prefix. Append in record order.
     pending.as_mut_slice().reverse();
     while let Some((i, fast, import, summary, slow)) = pending.pop() {

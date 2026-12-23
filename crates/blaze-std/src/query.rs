@@ -14,6 +14,7 @@
 //! - Zero `unsafe`, zero integer `as` casts, zero `.clone()`, zero recursion, zero panicking
 //!   slice indexing.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -307,7 +308,7 @@ fn percent_decode_impl<A: Allocator>(
     out: &mut Vec<u8, A>,
 ) -> Result<(), QueryError> {
     let bytes = input.as_bytes();
-    out.try_reserve(bytes.len()).map_err(QueryError::Alloc)?;
+    out.try_reserve(bytes.len()).map_err(blaze_own::AllocFailure::from).map_err(QueryError::Alloc)?;
     let mut seg_start = 0usize;
     let mut i = 0usize;
     while let Some(&b) = bytes.get(i) {

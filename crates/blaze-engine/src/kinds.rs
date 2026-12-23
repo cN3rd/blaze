@@ -416,7 +416,7 @@ impl<'a> Out<'a> {
     /// to be owed is refused.
     pub(crate) fn into_made(mut self, by: Name, into: &mut SVec<'a, Made<'a>>) -> Result<u32, Refusal> {
         let findings = self.findings;
-        into.try_reserve_exact(self.made.len()).map_err(|error| Refusal::Allocation { name: by, error })?;
+        into.try_reserve_exact(self.made.len()).map_err(|error| Refusal::Allocation { name: by, error: blaze_own::AllocFailure::from(error) })?;
         // Visit in insertion order. A refusal drops the remaining records with Out.
         self.made.reverse();
         while let Some(one) = self.made.pop() {

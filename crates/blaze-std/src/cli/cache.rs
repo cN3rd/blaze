@@ -10,6 +10,7 @@
 //!   malformed headers, invalid escape sequences, wrong column counts, trailing blank lines,
 //!   and candidate counts above [`MAX_CACHE_CANDIDATES`].
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt::{self, Write as _};
 

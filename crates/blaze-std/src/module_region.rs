@@ -648,7 +648,8 @@ impl<Owner: StableBacking + OwnedMarker, Dep: OwnedMarker> OwnedMarker for SelfC
 
 #[cfg(test)]
 mod tests {
-    use core::cell::Cell;
+    use blaze_own::BoxSliceCompat;
+use core::cell::Cell;
 
     use blaze_own::testing::heap;
 

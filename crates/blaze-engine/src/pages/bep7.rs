@@ -1827,7 +1827,7 @@ pub(super) fn encode_page_from_sources<'a>(
         .ok_or_else(|| invalid("page byte count"))?;
     dicts.finalize().map_err(invalid)?;
     let mut page: SVec<'a, u8> = SVec::try_with_capacity_in(total_len, out_alloc)
-        .map_err(|why| PagesError::allocation(index, "page", why))?;
+        .map_err(|why| PagesError::allocation(index, "page", blaze_own::AllocFailure::from(why)))?;
     write_header_v7(&mut page, bits, index, page_flags, &dicts, counts).map_err(invalid)?;
     let mut at = body_at;
     for &len in lengths.iter() {

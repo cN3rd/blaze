@@ -278,7 +278,7 @@ impl<'a> TaskChunk<'a> {
             .saturating_add(self.names.len().saturating_mul(NAME_BYTES))
             .saturating_add(self.cells.len().saturating_mul(COMPACT_CELL_BYTES));
         let mut out = Vec::try_with_capacity_in(cap, alloc)
-            .map_err(|why| PagesError::allocation(ROOT_PAGE, "task chunk bytes", why))?;
+            .map_err(|why| PagesError::allocation(ROOT_PAGE, "task chunk bytes", blaze_own::AllocFailure::from(why)))?;
         out.extend_from_slice(TASK_CHUNK_MAGIC);
         out.extend_from_slice(&self.index.to_le_bytes());
         let count_u16 = crate::pages::bep7::sat_u16(self.names.len());
@@ -1666,7 +1666,7 @@ impl<'a> TaskTable<'a> {
         alloc: SharedAlloc<'out>,
     ) -> Result<(SVec<'out, Key>, SVec<'out, (Key, SVec<'out, u8>)>), PagesError> {
         let mut keys = Vec::try_with_capacity_in(self.chunks.len(), alloc)
-            .map_err(|why| PagesError::allocation(ROOT_PAGE, "task chunk keys", why))?;
+            .map_err(|why| PagesError::allocation(ROOT_PAGE, "task chunk keys", blaze_own::AllocFailure::from(why)))?;
         let mut puts = Vec::new_in(alloc);
         for chunk in self.chunks.iter() {
             if chunk.dirty || chunk.key == Key::default() {
@@ -1705,9 +1705,9 @@ impl<'a> TaskTable<'a> {
         alloc: SharedAlloc<'out>,
     ) -> Result<(SVec<'out, Key>, SVec<'out, (Key, SVec<'out, u8>)>), PagesError> {
         let mut keys = Vec::try_with_capacity_in(self.chunks.len(), alloc)
-            .map_err(|why| PagesError::allocation(ROOT_PAGE, "task chunk keys", why))?;
+            .map_err(|why| PagesError::allocation(ROOT_PAGE, "task chunk keys", blaze_own::AllocFailure::from(why)))?;
         let mut puts = Vec::try_with_capacity_in(self.chunks.len(), alloc)
-            .map_err(|why| PagesError::allocation(ROOT_PAGE, "task chunk puts", why))?;
+            .map_err(|why| PagesError::allocation(ROOT_PAGE, "task chunk puts", blaze_own::AllocFailure::from(why)))?;
         for chunk in self.chunks.iter() {
             let (key, bytes) = chunk.encode(alloc)?;
             keys.push(key);
@@ -1926,7 +1926,7 @@ impl<'a> TaskTable<'a> {
     /// Allocate the journal before moving either map out of the table.
     pub(crate) fn edit(&mut self) -> Result<TaskEdit<'_, 'a>, PagesError> {
         let alloc = self.alloc;
-        let mut base = blaze_own::Box::try_new_in(EditBase {
+        let mut base = blaze_own::try_box_in(EditBase {
             chunks: self.chunks.len(),
             task_chunks: self.task_chunks_len,
             cell_chunks: self.cell_chunks_len,

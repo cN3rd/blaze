@@ -331,7 +331,7 @@ impl<A: Allocator + Copy> PatchEdits<A> {
 
     fn index_list(&mut self, len: usize) -> Result<(), ValuePatchError> {
         if self.slots.is_empty() {
-            self.slots.try_reserve(len).map_err(ValuePatchError::Alloc)?;
+            self.slots.try_reserve(len).map_err(blaze_own::AllocFailure::from).map_err(ValuePatchError::Alloc)?;
             for i in 0..len {
                 self.add_slot(i)?;
             }
@@ -364,7 +364,7 @@ fn finish_patch<A: Allocator + Copy>(
                     continue;
                 }
                 let len = edit.count(edit.root);
-                let mut ordered = Vec::try_with_capacity_in(len, storage).map_err(ValuePatchError::Alloc)?;
+                let mut ordered = Vec::try_with_capacity_in(len, storage).map_err(blaze_own::AllocFailure::from).map_err(ValuePatchError::Alloc)?;
                 for rank in 0..len {
                     let at = edit.select(rank).expect("live list rank");
                     ordered.push(core::mem::replace(&mut list[at], Value::Null));

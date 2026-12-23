@@ -11,6 +11,7 @@
 //!   cancellation via [`Machine::on_cancel`] — emits [`HttpStepReq::Close`] before terminating.
 //! - Zero ambient globals, `#![no_std]`, and explicit caller [`Alloc`] throughout (rule 11).
 
+use blaze_own::cap::VecCompat;
 use core::{fmt, num::NonZeroU32, time::Duration};
 
 use blaze_h1::{ContentRange, Range};

@@ -42,7 +42,7 @@ impl<A: Allocator + Copy> Effects<A> {
     pub(super) fn new(keeps: bool, alloc: A) -> Result<Effects<A>, TelemetryError> {
         let most = if keeps { CALLS } else { 0 };
         let mut dists = Vec::try_with_capacity_in(most, alloc)
-            .map_err(|cause| TelemetryError::reservation::<Dist>("the effect distributions", cause))?;
+            .map_err(|cause| TelemetryError::reservation::<Dist>("the effect distributions", blaze_own::AllocFailure::from(cause)))?;
         for _ in 0..most {
             dists.push(Dist::ZERO);
         }

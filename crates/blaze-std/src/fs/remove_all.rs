@@ -20,6 +20,7 @@
 //!   after its listing, so the folder is not empty) stops the call with that error, naming the
 //!   folder.
 
+use blaze_own::cap::VecCompat;
 use core::convert::Infallible;
 
 use blaze_mem::Frame;

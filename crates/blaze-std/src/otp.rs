@@ -52,7 +52,8 @@ impl<A: Allocator> fmt::Write for TryStringWriter<'_, A> {
 
 /// RFC 4648 §6 Base32 and Douglas Crockford's Base32 encoding and decoding.
 pub mod base32 {
-    use core::alloc::Allocator;
+    use blaze_own::cap::VecCompat;
+use core::alloc::Allocator;
     use core::fmt;
 
     use blaze_own::{AllocFailure, String, Vec};
@@ -371,7 +372,7 @@ pub mod base32 {
             _ => return Err(Base32Error::InvalidLength { len: bytes.len() }),
         };
         let out_cap = (data.len() / 8).saturating_mul(5).saturating_add(tail_bytes);
-        let mut out = Vec::try_with_capacity_in(out_cap, alloc)?;
+        let mut out = Vec::try_with_capacity_in(out_cap, alloc).map_err(blaze_own::AllocFailure::from)?;
 
         let mut chunks = data.chunks_exact(8);
         let mut offset = 0usize;
@@ -427,7 +428,7 @@ pub mod base32 {
         alloc: A,
     ) -> Result<Vec<u8, A>, Base32Error> {
         let max_out = (input.len() / 8).saturating_mul(5).saturating_add(5);
-        let mut out = Vec::try_with_capacity_in(max_out, alloc)?;
+        let mut out = Vec::try_with_capacity_in(max_out, alloc).map_err(blaze_own::AllocFailure::from)?;
 
         let mut vals = [0u8; 8];
         let mut count = 0usize;
@@ -626,7 +627,7 @@ use core::alloc::Allocator;
                         return Err(PemError::MismatchedEnd { line: line_no });
                     }
                     let max_dec = STANDARD.decoded_len_most(b64_buf.len());
-                    let mut der = Vec::try_with_capacity_in(max_dec, alloc)?;
+                    let mut der = Vec::try_with_capacity_in(max_dec, alloc).map_err(blaze_own::AllocFailure::from)?;
                     for _ in 0..max_dec {
                         der.try_push(0u8).map_err(|r| PemError::Alloc(r.why))?;
                     }

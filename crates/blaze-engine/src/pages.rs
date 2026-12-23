@@ -84,6 +84,7 @@
 //! made visible by the store's one commit (its generation flip, blaze-cas plain). A crash before
 //! that commit leaves the last root naming the last pages; after it, the new root naming the new.
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
@@ -3155,7 +3156,7 @@ pub fn decode_radix_shard<'a>(sealed: Sealed<'_>, shard: u32, bits: u8, alloc: S
             PagesError::Trailing { page: ROOT_PAGE, at: bep7::sat_u32(RADIX_SHARD_BYTES) }
         });
     }
-    let mut keys = blaze_own::Box::try_new_in([Key::default(); RADIX_LEAF_PAGES], alloc)
+    let mut keys = blaze_own::try_box_in([Key::default(); RADIX_LEAF_PAGES], alloc)
         .map_err(|r| PagesError::allocation(ROOT_PAGE, "radix keys", r.why))?;
     for slot in keys.iter_mut() {
         *slot = Key(r.id()?);
@@ -3207,7 +3208,7 @@ pub fn decode_root_with<'a, 'g>(root: Sealed<'_>, get: impl FnMut(Key) -> Got<'g
         return Err(PagesError::Count { page: ROOT_PAGE, count: 0 });
     }
     let mut task_chunks = Vec::try_with_capacity_in(task_chunk_count.min(4096), alloc)
-        .map_err(|why| PagesError::allocation(ROOT_PAGE, "task chunk keys", why))?;
+        .map_err(|why| PagesError::allocation(ROOT_PAGE, "task chunk keys", blaze_own::AllocFailure::from(why)))?;
     for _ in 0..task_chunk_count {
         let key = Key(r.id()?);
         if key == Key::default() {
@@ -3227,7 +3228,7 @@ pub fn decode_root_with<'a, 'g>(root: Sealed<'_>, get: impl FnMut(Key) -> Got<'g
             });
         }
         let mut pages = Vec::try_with_capacity_in(count, alloc)
-            .map_err(|why| PagesError::allocation(ROOT_PAGE, "page keys", why))?;
+            .map_err(|why| PagesError::allocation(ROOT_PAGE, "page keys", blaze_own::AllocFailure::from(why)))?;
         let mut nonzero = 0u32;
         for _ in 0..count {
             let key = Key(r.id()?);
@@ -3253,7 +3254,7 @@ pub fn decode_root_with<'a, 'g>(root: Sealed<'_>, get: impl FnMut(Key) -> Got<'g
             });
         }
         let mut page_shards = Vec::try_with_capacity_in(shard_count, alloc)
-            .map_err(|why| PagesError::allocation(ROOT_PAGE, "page shard keys", why))?;
+            .map_err(|why| PagesError::allocation(ROOT_PAGE, "page shard keys", blaze_own::AllocFailure::from(why)))?;
         let mut nonempty_shards = 0u32;
         for _ in 0..shard_count {
             let key = Key(r.id()?);
@@ -3554,7 +3555,8 @@ pub(crate) fn decode_page_for_test(bytes: &[u8], page: u32, bits: u8) -> Result<
 
 #[cfg(test)]
 mod codex_regression_tests {
-    use blaze_own::cap::VecCompat;
+    use blaze_own::cap::VecInCompat;
+use blaze_own::cap::VecCompat;
 use super::{
         Answer, BTreeMap, CELL, CELLS, CapVec, Cause, Cell, CellId, ContentId, Erased, FilePlace, Gen, Header, ID,
         Kept, Key, Kind, MOST_BITS, ModBloom, Name, PAGE_BYTES, PagesError, PagesPlant, Phase, Planned,

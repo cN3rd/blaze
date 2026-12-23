@@ -592,7 +592,7 @@ pub fn by_cell<'a>(name: Name, reads: &[(CellId, ContentId)], alloc: SharedAlloc
     if reads.len() > READS_CAP {
         return Err(EngineError::ReadsTooMany { name, count: reads.len() });
     }
-    let mut order: SVec<'a, u32> = Vec::try_with_capacity_in(reads.len(), alloc)?;
+    let mut order: SVec<'a, u32> = Vec::try_with_capacity_in(reads.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
     for (at, _) in (0u32..).zip(reads.iter()) {
         order.push(at);
     }
@@ -1966,7 +1966,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 if !old.names.is_empty() {
                     engine.has_prior_rows = true;
                 }
-                let mut names: SVec<'a, Name> = Vec::try_with_capacity_in(plan.len(), alloc)?;
+                let mut names: SVec<'a, Name> = Vec::try_with_capacity_in(plan.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
                 for planned in plan.iter() {
                     names.push(planned.name);
                 }
@@ -2001,7 +2001,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 if !old.names.is_empty() {
                     engine.has_prior_rows = true;
                 }
-                let mut names: SVec<'a, Name> = Vec::try_with_capacity_in(plan.len(), alloc)?;
+                let mut names: SVec<'a, Name> = Vec::try_with_capacity_in(plan.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
                 for planned in plan.iter() {
                     names.push(planned.name);
                 }
@@ -2629,7 +2629,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             return Err(EngineError::GrownTwice { by });
         }
         let alloc = self.alloc;
-        let mut names: SVec<'a, Name> = Vec::try_with_capacity_in(planned.len(), alloc)?;
+        let mut names: SVec<'a, Name> = Vec::try_with_capacity_in(planned.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
         for one in planned.iter() {
             if one.file != by {
                 return Err(EngineError::GrownForeign { by, name: one.name });
@@ -2800,7 +2800,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             }
         }
         let alloc = self.alloc;
-        let mut names: SVec<'a, Name> = Vec::try_with_capacity_in(planned.len(), alloc)?;
+        let mut names: SVec<'a, Name> = Vec::try_with_capacity_in(planned.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
         for one in planned.iter() {
             if one.file != file {
                 return Err(EngineError::FiledForeign { file, name: one.name });
@@ -2874,8 +2874,8 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             let mut changes = guarded_column(0, alloc.local());
             self.report.entered = self.report.entered.saturating_add(1);
             self.report.results = self.report.results.saturating_add(1);
-            self.entered.try_reserve(1)?;
-            self.causes.try_reserve(1)?;
+            self.entered.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+            self.causes.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             self.entered.push(file);
             let failed = outline.failed;
             let before_moved = changes.len();
@@ -3176,8 +3176,8 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             }
         }
         self.merged_from = self.entered.len();
-        self.entered.try_reserve(tasks.len())?;
-        self.causes.try_reserve(tasks.len())?;
+        self.entered.try_reserve(tasks.len()).map_err(blaze_own::AllocFailure::from)?;
+        self.causes.try_reserve(tasks.len()).map_err(blaze_own::AllocFailure::from)?;
         self.entered.extend(tasks.iter().map(|task| task.planned.name));
         // Each owed name is a task this phase entered (invariant 13), refused before anything is
         // written; a made record is never owed.
@@ -3309,8 +3309,8 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             self.report.made = self.report.made.saturating_add(1);
             self.report.entered = self.report.entered.saturating_add(1);
             self.report.results = self.report.results.saturating_add(1);
-            self.entered.try_reserve(1)?;
-            self.causes.try_reserve(1)?;
+            self.entered.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+            self.causes.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             self.entered.push(name);
             let failed = one.done.failed;
             let before_moved = changes.len();
@@ -4186,7 +4186,8 @@ pub fn drive_growing<'a, S: Scope, P: Pool<'a>, L: LastAnswer + Sync, R: ReaderI
 
 #[cfg(test)]
 mod readers_csr_tests {
-    use blaze_own::cap::VecCompat;
+    use blaze_own::cap::VecInCompat;
+use blaze_own::cap::VecCompat;
 use super::{
         ABSENT, Answer, BodyAdmission, Buffer, Cause, Cell, CellId, ContentId, Done, Edit, Engine,
         EngineError, Everything, Gen, IndexVec, LinearGuard, Made, Name, Phase, Planned, Plant,

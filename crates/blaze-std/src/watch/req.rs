@@ -3,6 +3,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::{fmt, marker::PhantomData, mem::size_of, num::NonZeroU32};
 
 use blaze_core::FileName;

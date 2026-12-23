@@ -405,7 +405,7 @@ impl<K: Hash + Eq, V, A: AllocatorClone, L: ShardLock, const S: usize> Core<K, V
     /// An entry of `key` and its `value`, in the memo's allocator, made before the lock.
     fn entry(&self, hash: u64, key: K, value: V) -> Result<Box<Entry<K, V>, A>, MemoError> {
         // clone: allocators that are clones of one another free each other's blocks.
-        match Box::try_new_in(Entry { hash, key, value }, self.alloc.clone()) {
+        match blaze_own::try_box_in(Entry { hash, key, value }, self.alloc.clone()) {
             Ok(entry) => {
                 marks::wrote(&*entry);
                 Ok(entry)
@@ -543,7 +543,7 @@ impl<K: Hash + Eq, V, A: AllocatorClone, L: ShardLock, const S: usize> Core<K, V
         }
         grown.older = old;
         // clone: allocators that are clones of one another free each other's blocks.
-        let boxed = Box::try_new_in(grown, self.alloc.clone()).map_err(|refused_table| refused(refused_table.why))?;
+        let boxed = blaze_own::try_box_in(grown, self.alloc.clone()).map_err(|refused_table| refused(refused_table.why))?;
         let (raw, _) = Box::into_raw_with_allocator(boxed);
         // Release: its slots, stored above, are seen by every reader that loads it.
         shard.table.store(raw, Ordering::Release);

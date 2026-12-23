@@ -288,7 +288,7 @@ impl<'a> Bytes<'a> {
     pub fn try_reserve(&mut self, more: usize) -> Result<(), Stopped> {
         self.bytes
             .try_reserve(more)
-            .map_err(|error| scratch_oom(error, self.arena))
+            .map_err(|error| scratch_oom(blaze_own::AllocFailure::from(error), self.arena))
     }
 
     /// `more` zero bytes added at the end, lent back to be filled (by a

@@ -28,6 +28,7 @@
 //! Every value is in the allocator its maker names (`A`): the launcher's is the process's
 //! heap, taken once by the entry ([`blaze_own::Heap::process`], D102) and handed down.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 

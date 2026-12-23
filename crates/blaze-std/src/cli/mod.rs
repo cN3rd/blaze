@@ -22,6 +22,7 @@
 //! - Zero-allocation `--help` renderer ([`format_help_into`], [`format_help_in`]) with optional
 //!   ANSI styling via [`crate::ansi::Style`].
 
+use blaze_own::cap::VecCompat;
 pub mod cache;
 pub mod complete;
 pub mod error;

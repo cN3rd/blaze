@@ -510,7 +510,8 @@ pub fn project_kept_base<'a>(
 
 #[cfg(test)]
 mod tests {
-    use ::alloc::collections::BTreeMap as StdBTreeMap;
+    use blaze_own::cap::VecInCompat;
+use ::alloc::collections::BTreeMap as StdBTreeMap;
     use ::alloc::vec::Vec as StdVec;
     use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 

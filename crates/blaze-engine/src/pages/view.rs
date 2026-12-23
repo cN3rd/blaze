@@ -920,11 +920,11 @@ impl<'b> StoredRow<'b> {
         // The checked columns bound every push, including the compact read
         // count. Acquire all three buffers before publishing any row.
         let by_cell = SVec::try_with_capacity_in(self.reads_count, alloc)
-            .map_err(|why| PagesError::allocation(page, "row index", why))?;
+            .map_err(|why| PagesError::allocation(page, "row index", blaze_own::AllocFailure::from(why)))?;
         let reads = SVec::try_with_capacity_in(self.reads_count, alloc)
-            .map_err(|why| PagesError::allocation(page, "row reads", why))?;
+            .map_err(|why| PagesError::allocation(page, "row reads", blaze_own::AllocFailure::from(why)))?;
         let defines = SVec::try_with_capacity_in(self.defines().len(), alloc)
-            .map_err(|why| PagesError::allocation(page, "row definitions", why))?;
+            .map_err(|why| PagesError::allocation(page, "row definitions", blaze_own::AllocFailure::from(why)))?;
         Ok(self.fill_row(tasks, by_cell, reads, defines, |_, _| {}))
     }
 

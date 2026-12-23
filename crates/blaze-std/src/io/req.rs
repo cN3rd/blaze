@@ -3,6 +3,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_machine::{Handler, Perform, Request};
@@ -276,7 +277,8 @@ impl Handler<StdioReq<'_>> for SimStdioHandler<'_> {
 
 #[cfg(test)]
 mod tests {
-    use core::time::Duration;
+    use blaze_own::cap::VecCompat;
+use core::time::Duration;
 
     use blaze_machine::{DriveOpts, Machine, Turn};
     use blaze_own::{Alloc, Vec, testing::heap};

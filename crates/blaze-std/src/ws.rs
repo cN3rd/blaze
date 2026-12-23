@@ -539,7 +539,7 @@ impl<A: Allocator + Copy> WsDecoder<A> {
 
         let raw_payload = avail.get(header_len..total_len).unwrap_or(&[]);
         let mut payload =
-            Vec::try_with_capacity_in(payload_len, self.alloc).map_err(WsError::Alloc)?;
+            Vec::try_with_capacity_in(payload_len, self.alloc).map_err(blaze_own::AllocFailure::from).map_err(WsError::Alloc)?;
         match mask_key {
             Some([k0, k1, k2, k3]) if !plant_skip_unmask => {
                 for (idx, &byte) in raw_payload.iter().enumerate() {

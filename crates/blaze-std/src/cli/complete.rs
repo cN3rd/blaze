@@ -10,6 +10,7 @@
 //!   candidates, and returns typed [`DynamicNeed`] requests for the binary's host driver to
 //!   fulfill from workspace/cache/network sources.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt::{self, Write as _};
 use core::str::FromStr;

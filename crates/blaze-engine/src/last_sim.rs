@@ -11,6 +11,7 @@
 //! [`rows_touched_by_one_edit`] is the cost claim: one edit to a 2,000-task answer asks for a
 //! twentieth of its rows or fewer.
 
+use blaze_own::cap::VecInCompat;
 use crate::test_support::Require;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use ::alloc::collections::{BTreeMap, BTreeSet};

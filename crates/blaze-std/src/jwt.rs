@@ -8,6 +8,7 @@
 //! - Zero `unsafe`, zero integer `as` casts, zero `.clone()`, zero recursion, zero panicking
 //!   slice indexing.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -797,7 +798,7 @@ fn b64url_encode_append<A: Allocator>(input: &[u8], out: &mut String<A>) -> Resu
 
 fn b64url_decode_in<A: Allocator>(input: &[u8], alloc: A) -> Result<Vec<u8, A>, JwtError> {
     let cap = URL_SAFE_NO_PAD.decoded_len_most(input.len());
-    let mut out = Vec::try_with_capacity_in(cap, alloc)?;
+    let mut out = Vec::try_with_capacity_in(cap, alloc).map_err(blaze_own::AllocFailure::from)?;
     for _ in 0..cap {
         if let Err(refused) = out.try_push(0u8) {
             return Err(JwtError::Alloc(refused.why));

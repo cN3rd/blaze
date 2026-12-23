@@ -1940,7 +1940,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         if tasks.is_empty() {
             return Err(EngineError::FiledUnplanned { file });
         }
-        let mut members = Vec::try_with_capacity_in(tasks.len(), alloc)?;
+        let mut members = Vec::try_with_capacity_in(tasks.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
         for one in tasks.iter() {
             members.push(self.name_of(*one, file)?);
         }
@@ -2009,7 +2009,8 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
 
 #[cfg(test)]
 mod cold_apply_tests {
-    use super::{
+    use blaze_own::cap::VecInCompat;
+use super::{
         ABSENT, Alloc, Answer, BTreeMap, Cell, CellDelta, CellId, CellTable, ContentId, EngineError, Fold,
         Gen, Key, Kind, LastAnswer, LastError, ModBloom, Name, Overlay, Phase, Plant, ReadAudit,
         ReadAuditRecord, Row, SMap, SVec, SharedAlloc, Stage, Vec, Work, sat_u64,

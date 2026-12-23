@@ -9,6 +9,7 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 
+use blaze_own::cap::VecInCompat;
 use std::time::{Duration, Instant};
 
 use blaze_core::reserve::{Next, Reserve, Step as Reserving};

@@ -19,6 +19,7 @@
 //! and a row's serial taken from the request's end instead of the rule's (a stale answer in a
 //! request that leaves a row of its own stale: the fixture, under `Plant::SameStageStale`).
 
+use blaze_own::cap::VecInCompat;
 use crate::test_support::Require;
 use ::alloc::collections::{BTreeMap, BTreeSet};
 use ::alloc::format;

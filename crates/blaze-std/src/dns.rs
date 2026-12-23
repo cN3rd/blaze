@@ -798,7 +798,7 @@ fn decode_message_in_planted<A: Allocator + Copy>(
     let mut pos = HEADER_LEN;
 
     let rem_q = packet.len().saturating_sub(pos);
-    let mut questions = Vec::try_with_capacity_in(qdcount.min(rem_q / 5), alloc)?;
+    let mut questions = Vec::try_with_capacity_in(qdcount.min(rem_q / 5), alloc).map_err(blaze_own::AllocFailure::from)?;
     for _ in 0..qdcount {
         let (name, next_pos) =
             decode_name_in_planted(packet, pos, limits, alloc, plant_skip_loop_check)?;
@@ -847,7 +847,7 @@ fn decode_records_section<A: Allocator + Copy>(
     plant_skip_loop_check: bool,
 ) -> Result<Vec<Record<A>, A>, DnsError> {
     let rem = packet.len().saturating_sub(*pos);
-    let mut records = Vec::try_with_capacity_in(count.min(rem / 11), alloc)?;
+    let mut records = Vec::try_with_capacity_in(count.min(rem / 11), alloc).map_err(blaze_own::AllocFailure::from)?;
     for _ in 0..count {
         let (name, after_name) =
             decode_name_in_planted(packet, *pos, limits, alloc, plant_skip_loop_check)?;
@@ -968,7 +968,7 @@ fn decode_rdata<A: Allocator + Copy>(
                 let Some(slice) = packet.get(data_start..data_end) else {
                     return Err(DnsError::Truncated);
                 };
-                let mut chunk = Vec::try_with_capacity_in(len, alloc)?;
+                let mut chunk = Vec::try_with_capacity_in(len, alloc).map_err(blaze_own::AllocFailure::from)?;
                 chunk.try_extend_from_slice(slice)?;
                 if let Err(refused) = chunks.try_push(chunk) {
                     return Err(DnsError::Alloc(refused.why));
@@ -1021,7 +1021,7 @@ fn decode_rdata<A: Allocator + Copy>(
             let Some(slice) = packet.get(rdata_start..rdata_end) else {
                 return Err(DnsError::Truncated);
             };
-            let mut raw = Vec::try_with_capacity_in(rdlen, alloc)?;
+            let mut raw = Vec::try_with_capacity_in(rdlen, alloc).map_err(blaze_own::AllocFailure::from)?;
             raw.try_extend_from_slice(slice)?;
             Ok(RData::Unknown { rtype: rtype.to_u16(), raw })
         }

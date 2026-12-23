@@ -13,6 +13,8 @@
 //!    parallel across worker threads inside `PageJob::run_in(alloc, scratch)` using each worker's
 //!    reusable bump `Frame`.
 
+use blaze_own::cap::VecCompat;
+use blaze_own::cap::VecInCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{BTreeMap, BTreeSet};
@@ -3389,7 +3391,7 @@ impl<'a> Encoded<'a> {
             return Err(PagesError::Base { serial: self.serial });
         }
         self.puts.try_reserve(chunk_puts.len())
-            .map_err(|why| PagesError::allocation(ROOT_PAGE, "task chunk publication", why))?;
+            .map_err(|why| PagesError::allocation(ROOT_PAGE, "task chunk publication", blaze_own::AllocFailure::from(why)))?;
         let root_rec = self.puts.pop().ok_or(PagesError::Base { serial: self.serial })?;
         for put in chunk_puts {
             self.puts.push(put);

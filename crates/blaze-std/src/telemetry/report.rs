@@ -146,14 +146,14 @@ impl TelemetryError {
 }
 
 fn grow<T, A: Allocator>(rows: &mut Vec<T, A>, more: usize, what: &'static str) -> Result<(), TelemetryError> {
-    rows.try_reserve(more).map_err(|cause| TelemetryError::reservation::<T>(what, cause))
+    rows.try_reserve(more).map_err(|cause| TelemetryError::reservation::<T>(what, blaze_own::AllocFailure::from(cause)))
 }
 
 impl<A: Allocator + Copy> Report<A> {
     /// An empty report; its scratch and rows are in `alloc` (the exit's).
     pub fn new(opts: ReportOpts, alloc: A) -> Result<Report<A>, TelemetryError> {
         let most = idx(opts.most_workers);
-        let mut merged = Vec::try_with_capacity_in(most, alloc).map_err(|cause| TelemetryError::reservation::<bool>("the report's merge marks", cause))?;
+        let mut merged = Vec::try_with_capacity_in(most, alloc).map_err(|cause| TelemetryError::reservation::<bool>("the report's merge marks", blaze_own::AllocFailure::from(cause)))?;
         for _ in 0..most {
             merged.push(false);
         }

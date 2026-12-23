@@ -12,6 +12,7 @@
 //! - Zero `unsafe`, zero integer `as` casts, zero `.clone()`, zero panicking slice indexes, and
 //!   zero recursion.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -251,7 +252,7 @@ impl Schedule {
         count: usize,
         alloc: A,
     ) -> Result<Vec<DateTime, A>, CronError> {
-        let mut out = Vec::try_with_capacity_in(count, alloc).map_err(CronError::Alloc)?;
+        let mut out = Vec::try_with_capacity_in(count, alloc).map_err(blaze_own::AllocFailure::from).map_err(CronError::Alloc)?;
         let mut cursor = after;
         for _ in 0..count {
             let next = self.next_after(cursor)?;

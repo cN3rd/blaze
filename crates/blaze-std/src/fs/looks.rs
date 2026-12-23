@@ -588,7 +588,7 @@ impl<P: Rights> Dir<P> {
 fn room<T>(column: &mut OwnVec<T, &Frame>, more: usize) -> Result<(), FactsError> {
     column
         .try_reserve(more)
-        .map_err(|error| FactsError::OutOfMemory(scratch_oom(error, COLUMNS)))
+        .map_err(|error| FactsError::OutOfMemory(scratch_oom(blaze_own::AllocFailure::from(error), COLUMNS)))
 }
 
 /// The text of `path` beneath `base`, joined in `joined` (the task's frame, reused for every

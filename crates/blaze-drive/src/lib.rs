@@ -35,6 +35,7 @@
 #![deny(blaze::sans_io_core)]
 #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
+#![feature(allocator_ext)]
 
 #[cfg(test)]
 extern crate alloc;

@@ -5,6 +5,7 @@
 //! per-block heap allocations, zero recursion, zero unchecked casts, and 100% deterministic
 //! iteration order.
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 

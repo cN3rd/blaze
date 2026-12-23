@@ -906,9 +906,9 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
                 let mut buffer = Buffer::new_in(self.alloc);
                 let findings = written.into_made(name, &mut buffer.made).map_err(|refusal| Error::Refused { name, refusal })?;
                 let (done, stands) = outcome.into_done(name, key, findings);
-                buffer.done.try_reserve_exact(1)?;
+                buffer.done.try_reserve_exact(1).map_err(blaze_own::AllocFailure::from)?;
                 if stands == crate::engine::Stands::OwedNextRequest {
-                    buffer.owed.try_reserve_exact(1)?;
+                    buffer.owed.try_reserve_exact(1).map_err(blaze_own::AllocFailure::from)?;
                 }
                 buffer.push(done, stands);
                 if self.plant.has(ReadyPlant::MergeInCompletionOrder) {
@@ -1471,7 +1471,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
                 match visited.get(&of) {
                     Some(Some(from)) => {
                         let cycle = path.get(*from..).ok_or(Error::PendingLeft { name: of })?;
-                        let mut names = Vec::try_with_capacity_in(cycle.len(), self.alloc)?;
+                        let mut names = Vec::try_with_capacity_in(cycle.len(), self.alloc).map_err(blaze_own::AllocFailure::from)?;
                         for &(node, _, _) in cycle {
                             names.push(node);
                         }

@@ -11,6 +11,7 @@
 //!   and attribute values with XML 1.0 entities, rejects invalid names, duplicate attributes,
 //!   `]]>` in CDATA, `--` in comments, and unclosed elements on [`XmlWriter::finish`].
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -791,7 +792,7 @@ impl<A: Allocator + Copy> XmlWriter<A> {
     pub fn start_element(&mut self, name: &str, attrs: &[(&str, &str)]) -> Result<(), XmlError> {
         validate_element_head(name, attrs, self.buf.len())?;
         let owned_name = String::try_from_str_in(name, self.alloc).map_err(XmlError::Alloc)?;
-        self.stack.try_reserve(1).map_err(XmlError::Alloc)?;
+        self.stack.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(XmlError::Alloc)?;
         self.write_open_tag(name, attrs, false)?;
         self.stack.try_push(owned_name).map_err(|r| XmlError::Alloc(r.why))
     }

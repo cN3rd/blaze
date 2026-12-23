@@ -13,6 +13,7 @@
 //!   and explicit token (`claim_token` / `release_token`) APIs with monotonic non-zero `u64`
 //!   tokens preventing ABA releases.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::{
     fmt,

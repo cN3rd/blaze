@@ -78,7 +78,7 @@ struct Kept<T: Copy, A: Allocator + Copy> {
 
 impl<T: Copy, A: Allocator + Copy> Kept<T, A> {
     fn new(most: usize, alloc: A, what: &'static str) -> Result<Kept<T, A>, TelemetryError> {
-        let rows = Vec::try_with_capacity_in(most, alloc).map_err(|cause| TelemetryError::reservation::<T>(what, cause))?;
+        let rows = Vec::try_with_capacity_in(most, alloc).map_err(|cause| TelemetryError::reservation::<T>(what, blaze_own::AllocFailure::from(cause)))?;
         Ok(Kept { rows, past: 0, heaped: false })
     }
 

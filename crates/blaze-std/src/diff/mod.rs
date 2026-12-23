@@ -21,6 +21,7 @@
 //!   and every patch parser takes explicit [`ParsePatchLimits`]: adversarial inputs end in a typed
 //!   error rather than unbounded work or memory.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 use core::hash::Hash;
@@ -596,7 +597,7 @@ fn ops_to_changes<'a, T, A: Allocator>(
     alloc: A,
 ) -> Result<Vec<Change<'a, T>, A>, DiffError> {
     let mut out = Vec::new_in(alloc);
-    out.try_reserve(ops.len()).map_err(DiffError::Alloc)?;
+    out.try_reserve(ops.len()).map_err(blaze_own::AllocFailure::from).map_err(DiffError::Alloc)?;
     for op in ops {
         let ch = match *op {
             Op::Equal { old_start, len, .. } => {
@@ -625,7 +626,7 @@ fn coalesce_token_ops<'a, A: Allocator>(
     alloc: A,
 ) -> Result<Vec<TextChange<'a>, A>, DiffError> {
     let mut out = Vec::new_in(alloc);
-    out.try_reserve(ops.len()).map_err(DiffError::Alloc)?;
+    out.try_reserve(ops.len()).map_err(blaze_own::AllocFailure::from).map_err(DiffError::Alloc)?;
 
     for op in ops {
         let ch = match *op {

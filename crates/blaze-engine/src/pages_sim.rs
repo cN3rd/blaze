@@ -19,6 +19,7 @@
 //! read in the boot of the last one to hash nothing. The control plants the boot ignored (a
 //! proof of an earlier boot taken as this one's): a torn page is then accepted, and caught.
 
+use blaze_own::cap::VecInCompat;
 use crate::test_support::Require;
 use ::alloc::collections::{BTreeMap, BTreeSet};
 use ::alloc::format;
