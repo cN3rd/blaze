@@ -1,6 +1,7 @@
 //! Builders for the shapes today's JSON call sites use, typed reading's paths, and the map
 //! against a model with its planted-bug control.
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, fmt};
 

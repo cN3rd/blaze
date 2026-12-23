@@ -29,6 +29,8 @@
 #![blaze::sans_io]
 #![deny(blaze::std_use)]
 #![blaze::trust(
+#![feature(allocator_ext)]
+#![feature(box_into_inner)]
     unsafe,
     reason = "wasm32 C-ABI boundary and freestanding linear-memory allocator over wasm32::memory_grow"
 )]

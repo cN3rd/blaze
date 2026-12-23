@@ -16,6 +16,7 @@
 //! format. The reference vectors show agreement for what they cover; the check that closes the
 //! rest is the real archive (blaze-fetch's native input for CEF, its tree digest against the pin).
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 

@@ -87,6 +87,7 @@
 //!   the allocator a table names.
 
 #![no_std]
+#![feature(allocator_ext)]
 // `#[may_dangle]` on the table's drop, as std's and hashbrown's tables have.
 #![feature(dropck_eyepatch)]
 // `KeyHash` for `FixedState` over a `PlainKey`, within the sound subset (`plain`'s

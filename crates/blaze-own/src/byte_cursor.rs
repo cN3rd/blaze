@@ -1416,7 +1416,8 @@ pub fn common_prefix_len(input: &[u8], a: usize, b: usize, limit_end: usize) -> 
 
 #[cfg(test)]
 mod tests {
-    use crate::testing::heap;
+    use crate::cap::VecBytesCompat;
+use crate::testing::heap;
     use crate::{Int, Vec};
 
     #[test]

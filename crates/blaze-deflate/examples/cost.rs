@@ -9,6 +9,8 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 
+use blaze_own::cap::VecCompat;
+use blaze_own::cap::VecInCompat;
 use core::hint::black_box;
 // The edge left on std: bstd's facade depends on blaze-deflate, so an example on bstd would
 // link two copies of this crate. Std's here: the command line, the directory walk and reads,

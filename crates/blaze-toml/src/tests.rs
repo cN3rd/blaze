@@ -6,6 +6,7 @@
 //! (D165). Every cap of [`Limits`] is drawn down to its smallest legal value and must refuse
 //! exactly what passes it.
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;

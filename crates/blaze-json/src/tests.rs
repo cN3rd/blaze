@@ -2,6 +2,7 @@
 //! numbers, escapes and surrogate pairs, invalid UTF-8; the writers' exact text; the round
 //! trips with their planted-bug controls; and the reader's caps, each drawn and reached.
 
+use blaze_own::cap::VecInCompat;
 use core::alloc::Allocator;
 use core::fmt;
 use core::iter::repeat_n;

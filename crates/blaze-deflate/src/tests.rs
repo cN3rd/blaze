@@ -7,6 +7,7 @@
 //!   are drawn down to their least legal values (D165) and each refusal is reached;
 //! - each frame's checksum is checked.
 
+use blaze_own::cap::VecInCompat;
 use core::fmt;
 
 use blaze_own::{Alloc, Vec, text::format};

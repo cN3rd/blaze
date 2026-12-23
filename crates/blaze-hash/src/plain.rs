@@ -324,7 +324,8 @@ impl<Q: HashOwner> BorrowedHash for Q {
 
 #[cfg(test)]
 mod tests {
-    use crate::tests::bounded;
+    use blaze_own::BoxSliceCompat;
+use crate::tests::bounded;
     use std::{alloc::Global, collections::BTreeMap, vec::Vec};
 
     use blaze_sim::{Config, Tape};

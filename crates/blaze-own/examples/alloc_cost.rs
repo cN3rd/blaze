@@ -15,7 +15,9 @@
 
 #![feature(register_tool)]
 #![register_tool(blaze)]
+#![feature(allocator_ext)]
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::StringCompat;
 use std::str::FromStr;

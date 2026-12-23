@@ -43,6 +43,9 @@
 //! | `Alloc`, `SharedAlloc`, `Erased` (the handle) | `handle`'s tests: `*_through_a_handle`, `a_handle_is_one_word_and_copies_are_the_same_allocator`, `a_handle_of_an_inline_buffer_grows_in_place_and_refuses_when_full`, `a_vector_over_a_shared_handle_crosses_threads`, `the_global_handle_allocates` |
 //! | the testing allocators (`testing`) | every `*_fail_cleanly_at_every_allocation`, `every_failure_catches_a_swallowed_refusal_and_a_leak` |
 
+use blaze_own::boxed::BoxSliceCompat;
+use crate::cap::VecCompat;
+use crate::cap::VecInCompat;
 use core::{
     alloc::{AllocError, Allocator, Layout},
     ptr::NonNull,
@@ -2131,7 +2134,7 @@ fn words<A: Allocator>(v: &Vec<u64, A>) -> StdVec<u64> {
 #[test]
 fn vec_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
     under_every_failure("Vec", |alloc| {
-        let mut v = Vec::try_with_capacity_in(2, alloc)?;
+        let mut v = Vec::try_with_capacity_in(2, alloc).map_err(crate::AllocFailure::from)?;
         for n in 0..9 {
             let value = Box::try_new_in(n, alloc)?;
             step(&mut v, boxed_values, |v| {
@@ -2143,7 +2146,7 @@ fn vec_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
         step(&mut v, boxed_values, |v| v.try_reserve(40))?;
         step(&mut v, boxed_values, |v| v.try_reserve_exact(100))?;
         step(&mut v, boxed_values, |v| v.try_shrink_to_fit())?;
-        let mut w = Vec::try_with_capacity_in(1, alloc)?;
+        let mut w = Vec::try_with_capacity_in(1, alloc).map_err(crate::AllocFailure::from)?;
         step(&mut w, words, |w| w.try_extend_from_slice(&[1, 2, 3, 4, 5]))?;
         step(&mut w, words, |w| w.try_extend_from_slice(&[6; 20]))?;
         if boxed_values(&v) != (0..9).collect::<StdVec<u64>>() || w.len() != 25 {
@@ -3195,7 +3198,7 @@ fn make_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
         }
 
         // Deep copies: a vector of strings, each string copied too.
-        let mut names = Vec::try_with_capacity_in(3, alloc)?;
+        let mut names = Vec::try_with_capacity_in(3, alloc).map_err(crate::AllocFailure::from)?;
         for name in ["zero", "one", "two"] {
             names.try_push(OwnString::try_from_str_in(name, alloc)?)?;
         }
