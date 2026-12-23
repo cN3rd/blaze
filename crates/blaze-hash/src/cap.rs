@@ -772,7 +772,7 @@ impl<K: Eq, V, S: KeyHash<K>> Map<K, V, S> {
     }
 
     /// Inserts `(key, value)`, returning the previous value if `key` was present.
-    pub fn try_insert(&mut self, key: K, value: V, alloc: Alloc<'_>) -> Result<Option<V>, Refused<(K, V)>>
+    pub fn try_put(&mut self, key: K, value: V, alloc: Alloc<'_>) -> Result<Option<V>, Refused<(K, V)>>
     {
         let hash = self.table.hash_of(&key);
         match self.slot_for(hash, &key, alloc) {
@@ -788,11 +788,11 @@ impl<K: Eq, V, S: KeyHash<K>> Map<K, V, S> {
         }
     }
 
-    /// [`Self::try_insert`], panicking with [`AllocFailure`] on overflow or OOM.
+    /// [`Self::try_put`], panicking with [`AllocFailure`] on overflow or OOM.
     #[inline]
     #[track_caller]
     pub fn insert(&mut self, key: K, value: V, alloc: Alloc<'_>) -> Option<V> {
-        match self.try_insert(key, value, alloc) {
+        match self.try_put(key, value, alloc) {
             Ok(old) => old,
             Err(refused) => fail(refused.why),
         }

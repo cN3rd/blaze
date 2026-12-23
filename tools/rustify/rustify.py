@@ -2115,6 +2115,13 @@ def own_edits(diagnostics):
                         text = source[parts[0][0]:parts[0][1]].decode()
                         add(path, (node.start_byte, node.end_byte, f"Ok::<_, {own_failure(path)}>({recv}.push_str({text}))"))
                     break
+        elif code == "E0599" and re.match(r"no method named `try_insert` found for (?:mutable reference `&mut )?struct `(?:blaze_hash::)?(?:cap::)?Map<", msg.get("message", "")):
+            # blaze-hash's capability map named its replacing insert `try_put` before the move to
+            # hashbrown, whose inherent `try_insert` refuses an occupied key: rename by type.
+            span = primary[0]
+            path = Path(os.path.normpath(span["file_name"]))
+            if path.read_bytes()[span["byte_start"]:span["byte_end"]] == b"try_insert":
+                add(path, (span["byte_start"], span["byte_end"], "try_put"))
         elif code == "E0599" and re.match(r"no method named `(?:free|drop_in_bump)` found for (?:mutable reference `&mut )?struct `(?:(?:alloc|std)::collections::(?:btree::)?(?:map::|set::)?)?BTree(?:Map|Set)<", msg.get("message", "")):
             # The capability B-trees freed into the allocator passed; std's free on drop.
             span = primary[0]
