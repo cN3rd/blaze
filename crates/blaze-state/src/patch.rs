@@ -759,8 +759,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> HotPatchSession<A> {
         }
         self.ensure_owner()?;
         // Publish the index only after reserving every append below.
-        let _ = { let alloc = erased.handle(); Ok(self.slot_indices.insert(slot_id, self.slots.len())) }
-            .map_err(|r| HotReloadRefused::Alloc(r.why))?;
+        let _ = self.slot_indices.insert(slot_id, self.slots.len());
         self.next_page_id = next_page_id;
 
         { 
@@ -811,8 +810,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> HotPatchSession<A> {
         self.ensure_owner()?;
         let erased = Erased::new(self.alloc);
         ({  self.states.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
-        let _ = { let alloc = erased.handle(); Ok(self.state_indices.insert(state_id, self.states.len())) }
-            .map_err(|r| HotReloadRefused::Alloc(r.why))?;
+        let _ = self.state_indices.insert(state_id, self.states.len());
         { 
             self.states.push(LiveStateEntry {
                 state_id,
@@ -843,8 +841,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> HotPatchSession<A> {
             self.assets.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             self.names.try_reserve(name.len()).map_err(blaze_own::AllocFailure::from)?;
         }
-        let _ = { let alloc = erased.handle(); Ok(self.asset_indices.insert(asset_id, self.assets.len())) }
-            .map_err(|r| HotReloadRefused::Alloc(r.why))?;
+        let _ = self.asset_indices.insert(asset_id, self.assets.len());
 
         { 
             let name_start = self.names.len();
@@ -1021,8 +1018,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> HotPatchSession<A> {
         // 1. Validate EVERY edited function's slot & `FnSigHash` ABI match.
         let mut edited_slots = LinearGuard::new(cap::BTreeSet::new(), |set| set.drop_with(storage));
         for patch in delta.fn_patches() {
-            let inserted = { let alloc = storage; Ok(edited_slots.insert(patch.slot_id)) }
-                .map_err(|r| HotReloadRefused::Alloc(r.why))?;
+            let inserted = edited_slots.insert(patch.slot_id);
             if !inserted {
                 return Err(HotReloadRefused::bound_exceeded("duplicate slot update", 1));
             }
@@ -1100,8 +1096,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> HotPatchSession<A> {
         }).map_err(blaze_own::AllocFailure::from)?;
         let mut edited_states = LinearGuard::new(cap::BTreeSet::new(), |set| set.drop_with(storage));
         for upd in delta.state_updates.as_slice() {
-            let inserted = { let alloc = storage; Ok(edited_states.insert(upd.state_id)) }
-                .map_err(|r| HotReloadRefused::Alloc(r.why))?;
+            let inserted = edited_states.insert(upd.state_id);
             if !inserted {
                 return Err(HotReloadRefused::bound_exceeded("duplicate state update", 1));
             }
@@ -1132,8 +1127,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> HotPatchSession<A> {
         ({  planned_blobs.try_reserve_exact(delta.blob_updates.len().min(64)) }).map_err(blaze_own::AllocFailure::from)?;
         let mut edited_assets = LinearGuard::new(cap::BTreeSet::new(), |set| set.drop_with(storage));
         for upd in delta.blob_updates.as_slice() {
-            let inserted = { let alloc = storage; Ok(edited_assets.insert(upd.asset_id)) }
-                .map_err(|r| HotReloadRefused::Alloc(r.why))?;
+            let inserted = edited_assets.insert(upd.asset_id);
             if !inserted {
                 return Err(HotReloadRefused::bound_exceeded("duplicate asset update", 1));
             }

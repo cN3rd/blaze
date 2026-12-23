@@ -66,8 +66,7 @@ pub(super) fn declare<'id, 'src>(
             Some(i) => Binding::Body(i, width?),
             None => Binding::Function(func, width?),
         };
-        let prior = { let alloc = *alloc.alloc(); Ok(symbols.insert(name, binding)) }
-            .map_err(|_| VerifyError::AllocFailure)?;
+        let prior = symbols.insert(name, binding);
         if prior.is_some() { return Err(Error::DuplicateName(TextHead::of(name))); }
     }
     for (index, (name, params, width)) in declarations.enumerate() {

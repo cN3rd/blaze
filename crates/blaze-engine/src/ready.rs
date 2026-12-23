@@ -1035,13 +1035,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
             if valid.is_err() {
                 return;
             }
-            let inserted = match Ok(held.insert(name)) {
-                Ok(inserted) => inserted,
-                Err(refused) => {
-                    valid = Err(Error::from(refused.why));
-                    return;
-                }
-            };
+            let inserted = held.insert(name);
             if inserted {
                 let count = match kinds.of(name.kind) {
                     Some(facts) => held_by_stage.get_mut(facts.stage.index()),

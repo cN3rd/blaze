@@ -460,7 +460,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
 
     fn insert(&mut self, id: usize, fact: Fact, alloc: Alloc<'_>) -> Step<(), F> {
         let id = self.root(id)?;
-        let Ok(fresh) = Ok(self.known.insert((id, fact))) else { return Err(Exit::LIMIT) };
+        let fresh = self.known.insert((id, fact));
         if fresh {
             let exposure = self.slots.get(id).ok_or(Exit::LIMIT)?.exposure;
             if exposure != Exposure::Private {
@@ -486,7 +486,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
 
     fn link(&mut self, id: usize, edge: Flow, alloc: Alloc<'_>) -> Step<(), F> {
         let id = self.root(id)?;
-        let Ok(fresh) = Ok(self.edges.insert((id, edge))) else { return Err(Exit::LIMIT) };
+        let fresh = self.edges.insert((id, edge));
         if fresh {
             let count = self.slots.get(id).ok_or(Exit::LIMIT)?.values.len();
             self.charge(count)?;

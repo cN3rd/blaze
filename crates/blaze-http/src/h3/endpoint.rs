@@ -795,14 +795,7 @@ impl<'a> Endpoint<'a> {
             reqs: requests::Requests::new(serves, alloc),
         };
         // QUIC has installed CID routes already. Roll them back if either table refuses admission.
-        let registered = { let alloc = self.alloc.local();
-            Ok(self.handles.insert(handle.0, id))
-        };
-        if let Err(why) = registered {
-            drop(self.quic.handle_event(handle, blaze_quic::EndpointEvent::Drained));
-            return Err(error(alloc, Some(peer), Step::Handshake,
-                format_args!("cannot register connection handle: {why:?}")));
-        }
+        let _registered = self.handles.insert(handle.0, id);
         self.conns.insert(id, conn);
         Ok(id)
     }

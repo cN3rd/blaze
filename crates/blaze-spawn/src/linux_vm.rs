@@ -138,8 +138,8 @@ impl<'a> ResidentPages<'a> {
         if self.as_map().contains_key(&page) {
             return Err(EEXIST);
         }
-        let inserted = { let alloc = self.0.1; Ok(self.0.0.insert(page, frame)) };
-        inserted.map(|_| ()).map_err(refused_errno)
+        self.0.0.insert(page, frame);
+        Ok(())
     }
 
     pub(crate) fn as_map(&self) -> &BTreeMap<u64, ARc<'a, PageFrame>> {
