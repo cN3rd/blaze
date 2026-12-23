@@ -2337,7 +2337,11 @@ def orphan_generic(node, source, site):
 INDEXED_PLACE = re.compile(r"[&*]*\s*(?:[A-Za-z_]\w*(?:\(\))?|\d+)(?:(?:::|\.)(?:[A-Za-z_]\w*(?:\(\))?|\d+)|\[\s*(?:[A-Za-z_]\w*|\d+)\s*\])*")
 STD_NAMES = {"get_mut_at": "get_mut", "remove_shift": "remove", "remove_swap": "swap_remove",
              "insert_shift": "insert", "extend_from_iter": "extend", "clone_in": "clone",
-             "sort_stable_by": "sort_by"}
+             "sort_stable_by": "sort_by",
+             # Owners and guards of values that free themselves are the values (Phase 5b).
+             "push_in": "push", "reserve_in": "reserve", "extend_from_slice_in": "extend_from_slice",
+             "extend_in": "extend", "insert_shift_in": "insert", "resize_in": "resize",
+             "push_str_in": "push_str", "clone_into_in": "clone"}
 
 
 def own_std_edits(diagnostics):
@@ -2403,6 +2407,51 @@ INFALLIBLE = {"try_push": "push", "try_push_str": "push_str", "try_insert_shift"
               "try_sort_stable_by": "sort_by"}
 # Ways of consuming a fallible result that become nothing once the call cannot fail.
 DISCARDING = ("map_err", "expect", "unwrap", "ok", "map")
+
+
+# Teardown methods of the capability model; on a value that frees itself each is a plain drop.
+TEARDOWN = ("drop_with", "drop_with_alloc_elems", "drop_with_each", "drop_in_bump", "free", "free_in")
+# Unwrapping a value from an owner/guard that is now the value itself.
+UNWRAP = ("into_inner", "dismiss", "into_value")
+
+
+def own_teardown_edits(diagnostics):
+    """{path: [(start, end, text)]}: Phase 5b, teardown of values that free themselves (std's
+    containers on the global heap or in their own allocator): `x.drop_with(a)` and the other
+    `TEARDOWN` calls rustc no longer finds (E0599, or E0599 with unsatisfied `DropWith` bounds)
+    become `drop(x)`; `x.into_inner()` on such a value becomes `x`."""
+    edits, seen = {}, set()
+    for line in diagnostics.read_text().splitlines():
+        if not line.startswith("{"):
+            continue
+        record = json.loads(line)
+        msg = record.get("message") if record.get("reason") == "compiler-message" else None
+        if not msg or msg.get("level") != "error" or (msg.get("code") or {}).get("code") != "E0599":
+            continue
+        text = msg.get("message", "")
+        named = re.match(r"(?:no method named `(\w+)` found|the method `(\w+)` exists for .* but its trait bounds were not satisfied)", text)
+        method = named and (named[1] or named[2])
+        if method not in TEARDOWN + UNWRAP:
+            continue
+        span = next((sp for sp in msg["spans"] if sp.get("is_primary")), None)
+        if span is None or span.get("expansion") or not span_fresh(span):
+            continue
+        path = Path(os.path.normpath(span["file_name"]))
+        if (path, span["byte_start"]) in seen:
+            continue
+        seen.add((path, span["byte_start"]))
+        source = path.read_bytes()
+        if source[span["byte_start"]:span["byte_end"]] != method.encode():
+            continue
+        call = innermost_call(source, span["byte_start"], span["byte_end"])
+        fn = call and call.child_by_field_name("function")
+        if fn is None or fn.type != "field_expression" or fn.child_by_field_name("field").text != method.encode():
+            continue
+        recv = fn.child_by_field_name("value")
+        recv_text = source[recv.start_byte:recv.end_byte].decode()
+        out = recv_text if method in UNWRAP else f"drop({recv_text})"
+        edits.setdefault(path, []).append((call.start_byte, call.end_byte, out))
+    return edits
 
 
 def own_infallible_edits(diagnostics):
@@ -2764,7 +2813,7 @@ def own_refallible(source):
     return apply_edits(source, edits), []
 
 
-RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None, "own-diags": None, "own-refallible": own_refallible, "own-unparam": None, "own-std": None, "own-infallible": None, "own-okunit": own_okunit, "own-traitparam": None}
+RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None, "own-diags": None, "own-refallible": own_refallible, "own-unparam": None, "own-std": None, "own-infallible": None, "own-okunit": own_okunit, "own-traitparam": None, "own-teardown": None}
 
 
 def rust_files(paths):
@@ -2792,10 +2841,10 @@ def main():
         names += [n for n in args.files_from.read_bytes().decode().split("\0") if n]
     if not names:
         ap.error("no paths given")
-    if args.rule in ("rustc-args", "retired-calls", "own-diags", "own-unparam", "own-std", "own-infallible"):
+    if args.rule in ("rustc-args", "retired-calls", "own-diags", "own-unparam", "own-std", "own-infallible", "own-teardown"):
         total = 0
         for diag in names:
-            found = {"rustc-args": rustc_edits, "retired-calls": retired_edits, "own-diags": own_edits, "own-unparam": own_unparam_edits, "own-std": own_std_edits, "own-infallible": own_infallible_edits}[args.rule](Path(diag))
+            found = {"rustc-args": rustc_edits, "retired-calls": retired_edits, "own-diags": own_edits, "own-unparam": own_unparam_edits, "own-std": own_std_edits, "own-infallible": own_infallible_edits, "own-teardown": own_teardown_edits}[args.rule](Path(diag))
             for path, path_edits in found.items():
                 source = path.read_bytes()
                 # Two diagnostics may touch one span (two names of one list); the later edit

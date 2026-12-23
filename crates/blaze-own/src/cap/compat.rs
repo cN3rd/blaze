@@ -53,22 +53,6 @@ fn refused_at<T>(failure: TryReserveError, len: usize, additional: usize) -> All
     }
 }
 
-impl<T, C> DropWith<C> for Vec<T> {
-    #[inline]
-    fn drop_with(self, _: C) {}
-}
-
-impl<C> DropWith<C> for String {
-    #[inline]
-    fn drop_with(self, _: C) {}
-}
-
-// SAFETY: `drop_with` is a no-op; the value's ordinary drop glue is std's, which is `#[may_dangle]`
-// over `T` and never touches a payload but to drop it.
-unsafe impl<T, C> MayDangleDropWith<C> for Vec<T> {}
-// SAFETY: as for `Vec<T>`; a string holds no borrowed payload.
-unsafe impl<C> MayDangleDropWith<C> for String {}
-
 /// Tears down what is left of `items` with `teardown` if a teardown unwinds, as the arena
 /// vector's guard did: every element reaches `teardown` once.
 struct Resume<'v, T, A: Allocator, F: FnMut(T)> {
@@ -492,14 +476,6 @@ impl<T, A: Allocator> DequeInCompat<T, A> for VecDeque<T, A> {
     }
 }
 
-impl<K, V, C> DropWith<C> for BTreeMap<K, V> {
-    fn drop_with(self, _cx: C) {}
-}
-
-impl<T, C> DropWith<C> for BTreeSet<T> {
-    fn drop_with(self, _cx: C) {}
-}
-
 /// The arena map's methods std's `BTreeMap` lacks (see the module). std's nodes come from the
 /// allocator with no way to refuse (an out-of-memory unwinds through the hook), so the `try_`
 /// forms always succeed; they keep the callers' shape until those callers drop the `try_`.
@@ -686,11 +662,4 @@ fn refused_as_layout<T>(len: usize) -> AllocFailure {
     }
 }
 
-impl<T: ?Sized, C> DropWith<C> for StdArc<T> {
-    fn drop_with(self, _cx: C) {}
-}
-
-impl<T: ?Sized, C> DropWith<C> for StdRc<T> {
-    fn drop_with(self, _cx: C) {}
-}
 

@@ -32,11 +32,6 @@ unsafe impl<T> MayDangleDropWith<Alloc<'_>> for RawBuf<T> {}
 // SAFETY: PhantomData<T> covers both initialized runs. Ring metadata alone
 // determines the two slices to drop and the block to release.
 unsafe impl<T> MayDangleDropWith<Alloc<'_>> for VecDeque<T> {}
-// SAFETY: RawBTree witnesses (K, V). IntoIter tears down nodes and entries
-// by structural position without comparing keys or inspecting values.
-unsafe impl<K, V> MayDangleDropWith<Alloc<'_>> for BTreeMap<K, V> {}
-// SAFETY: The sole map owns (T, ()) and receives the context unchanged.
-unsafe impl<T> MayDangleDropWith<Alloc<'_>> for BTreeSet<T> {}
 
 // SAFETY: The owned vector witnesses (K, V) and drops entries without sorting.
 unsafe impl<K, V> MayDangleDropWith<Alloc<'_>> for FlatMap<K, V> {}
@@ -57,11 +52,6 @@ unsafe impl<T: Pack, const K: usize> MayDangleDropWith<Alloc<'_>> for Packed<T, 
 // uses segment pointers and length to run drop glue and release each block.
 unsafe impl<T> MayDangleDropWith<Alloc<'_>> for SharedSegs<T> {}
 
-// SAFETY: ArcInner owns T through the handle's PhantomData. Release touches
-// only the count until the last handle runs drop glue and frees the block.
-unsafe impl<T> MayDangleDropWith<Alloc<'_>> for Arc<T> {}
-// SAFETY: RcInner likewise witnesses T. Only the count is read before final drop.
-unsafe impl<T> MayDangleDropWith<Alloc<'_>> for Rc<T> {}
 // SAFETY: PhantomData<(H, T)> covers header and tail. Only the count and
 // length are inspected before final slice and header drop glue.
 unsafe impl<H, T> MayDangleDropWith<Alloc<'_>> for ThinArc<H, T> {}
@@ -160,10 +150,12 @@ pub struct Owner<T: for<'b> MayDangleDropWith<Alloc<'b>>, A: OwnerAlloc> {
 
 pub type Owned<'a, T> = Owner<T, Alloc<'a>>;
 pub type SharedOwned<'a, T> = Owner<T, SharedAlloc<'a>>;
-pub type OwnedVec<'a, T> = Owned<'a, Vec<T>>;
+/// A vector on the global heap: std's (it frees itself; no owner is needed).
+pub type OwnedVec<'a, T> = Vec<T>;
 pub type OwnedBox<'a, T> = Owned<'a, Box<T>>;
 pub type OwnedSoa<'a, C> = Owned<'a, Soa<C>>;
-pub type OwnedString<'a> = Owned<'a, String>;
+/// A string on the global heap: std's.
+pub type OwnedString<'a> = String;
 
 impl<T: for<'b> MayDangleDropWith<Alloc<'b>>, A: OwnerAlloc> Owner<T, A> {
     /// Adopt an existing linear owner.
@@ -293,77 +285,6 @@ where
     }
 }
 
-impl<T, A: OwnerAlloc> Borrow<[T]> for Owner<Vec<T>, A> {
-    fn borrow(&self) -> &[T] {
-        self.as_slice()
-    }
-}
-
-impl<T, A: OwnerAlloc> Owner<Vec<T>, A> {
-    pub fn new_in(alloc: A) -> Self {
-        // SAFETY: a std vector is on the global heap; the handle is kept for teardown only.
-        unsafe { Self::from_parts(Vec::new(), alloc) }
-    }
-
-    pub fn with_capacity_in(capacity: usize, provider: A) -> Self {
-        // SAFETY: a std vector is on the global heap; the handle is kept for teardown only.
-        unsafe { Self::from_parts(Vec::with_capacity(capacity), provider) }
-    }
-
-    pub fn from_slice_in(items: &[T], provider: A) -> Self where T: Clone {
-        // SAFETY: a std vector is on the global heap; the handle is kept for teardown only.
-        unsafe { Self::from_parts(items.to_vec(), provider) }
-    }
-
-    pub fn as_slice(&self) -> &[T] {
-        self.value.as_slice()
-    }
-
-    pub fn as_mut_slice(&mut self) -> &mut [T] {
-        self.value.as_mut_slice()
-    }
-
-    pub fn clone_into_in<'a>(&self, alloc: Alloc<'a>) -> Owned<'a, Vec<T>> where T: Clone {
-        Owned::<Vec<T>>::from_slice_in(self.as_slice(), alloc)
-    }
-
-    pub fn push_in(&mut self, value: T) {
-        self.value.push(value);
-    }
-
-    pub fn reserve_in(&mut self, additional: usize) {
-        self.value.reserve(additional);
-    }
-
-    pub fn extend_from_slice_in(&mut self, items: &[T]) where T: Clone {
-        self.value.extend_from_slice(items);
-    }
-
-    pub fn extend_in(&mut self, items: impl IntoIterator<Item = T>) {
-        self.value.extend(items);
-    }
-
-    pub fn insert_shift_in(&mut self, index: usize, value: T) {
-        self.value.insert(index, value);
-    }
-
-    pub fn resize_in(&mut self, len: usize, value: T) where T: Clone {
-        self.value.resize(len, value);
-    }
-}
-
-impl<T, A: OwnerAlloc> Extend<T> for Owner<Vec<T>, A> {
-    fn extend<It: IntoIterator<Item = T>>(&mut self, iter: It) {
-        self.extend_in(iter);
-    }
-}
-
-impl<T: Clone, A: OwnerAlloc> Clone for Owner<Vec<T>, A> {
-    fn clone(&self) -> Self {
-        Self::from_slice_in(self.as_slice(), self.alloc)
-    }
-}
-
 impl<T, A: OwnerAlloc> Owner<Box<T>, A> {
     pub fn new_in(value: T, provider: A) -> Self {
         { let alloc = provider.handle();
@@ -410,28 +331,3 @@ impl<C: CloneColumns, A: OwnerAlloc> Clone for Owner<Soa<C>, A> {
     }
 }
 
-impl<A: OwnerAlloc> Owner<String, A> {
-    pub fn new_in(alloc: A) -> Self {
-        // SAFETY: a std string is on the global heap; the handle is kept for teardown only.
-        unsafe { Self::from_parts(String::new(), alloc) }
-    }
-
-    pub fn from_str_in(text: &str, provider: A) -> Self {
-        // SAFETY: a std string is on the global heap; the handle is kept for teardown only.
-        unsafe { Self::from_parts(String::from(text), provider) }
-    }
-
-    pub fn push_str_in(&mut self, text: &str) {
-        self.value.push_str(text);
-    }
-
-    pub fn as_str(&self) -> &str {
-        self.value.as_str()
-    }
-}
-
-impl<A: OwnerAlloc> Clone for Owner<String, A> {
-    fn clone(&self) -> Self {
-        Self::from_str_in(self, self.alloc)
-    }
-}
