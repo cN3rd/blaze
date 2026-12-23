@@ -1,5 +1,6 @@
 //! Each rule of the correction has a fixture that fails without it.
 
+use blaze_own::cap::VecCompat;
 use blaze_lex::Cpu;
 use blaze_own::Alloc;
 use blaze_semver::Version;

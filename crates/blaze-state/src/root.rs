@@ -267,7 +267,7 @@ fn snapshot_size<A: Allocator + Copy>(
     if archived != 0 {
         size += head("unknown".len())? + "unknown".len() + head(archive.len())?;
     }
-    let mut scalar = OwnVec::try_with_capacity_in(9, alloc)?;
+    let mut scalar = OwnVec::try_with_capacity_in(9, alloc).map_err(blaze_own::AllocFailure::from)?;
     for (map, depth) in [(env, 1usize), (archive, 2usize)] {
         if !map.is_empty() && depth > limits.most_depth {
             return Err(StateError::WalkLimitExceeded { limit: limits.most_depth });
@@ -333,7 +333,7 @@ pub(crate) fn encode_snapshot_envelope<A: Allocator + Copy>(
     let limits = snapshot_limits(limits);
     let mut env = Map::new_in(alloc);
 
-    let mut hash_bytes = OwnVec::try_with_capacity_in(32, alloc)?;
+    let mut hash_bytes = OwnVec::try_with_capacity_in(32, alloc).map_err(blaze_own::AllocFailure::from)?;
     hash_bytes.try_extend_from_slice(&schema_hash.0.0)?;
     let _ = env.insert(OwnString::try_from_str_in("schema_hash", alloc)?, Value::Bytes(hash_bytes));
 
@@ -349,15 +349,15 @@ pub(crate) fn encode_snapshot_envelope<A: Allocator + Copy>(
             OwnString::try_from_str_in("generation", alloc)?,
             Value::Int(Int::from_u64(cg.generation)),
         );
-        let mut cb3 = OwnVec::try_with_capacity_in(32, alloc)?;
+        let mut cb3 = OwnVec::try_with_capacity_in(32, alloc).map_err(blaze_own::AllocFailure::from)?;
         cb3.try_extend_from_slice(&cg.commit_b3.0)?;
         let _ = cm.insert(OwnString::try_from_str_in("commit_b3", alloc)?, Value::Bytes(cb3));
 
-        let mut coid = OwnVec::try_with_capacity_in(20, alloc)?;
+        let mut coid = OwnVec::try_with_capacity_in(20, alloc).map_err(blaze_own::AllocFailure::from)?;
         coid.try_extend_from_slice(&cg.commit_oid)?;
         let _ = cm.insert(OwnString::try_from_str_in("commit_oid", alloc)?, Value::Bytes(coid));
 
-        let mut wt = OwnVec::try_with_capacity_in(32, alloc)?;
+        let mut wt = OwnVec::try_with_capacity_in(32, alloc).map_err(blaze_own::AllocFailure::from)?;
         wt.try_extend_from_slice(&cg.work_tree_b3.0)?;
         let _ = cm.insert(OwnString::try_from_str_in("work_tree_b3", alloc)?, Value::Bytes(wt));
 
@@ -374,7 +374,7 @@ pub(crate) fn encode_snapshot_envelope<A: Allocator + Copy>(
     }
 
     let mut root_val = Value::Map(env);
-    let mut cbor = OwnVec::try_with_capacity_in(size, alloc)?;
+    let mut cbor = OwnVec::try_with_capacity_in(size, alloc).map_err(blaze_own::AllocFailure::from)?;
     blaze_cbor::write_into(&root_val, &mut cbor, alloc);
     if cbor.len() != size {
         return Err(StateError::invariant("snapshot size differs from canonical CBOR"));
@@ -640,7 +640,7 @@ impl<S: StateSchema, A: Allocator + Copy> StateRoot<S, A> {
             },
             StateQuery::JsonPath { expr, limits } => {
                 let matches = pointer::query(&root_val, expr, limits, self.alloc)?;
-                let mut out = OwnVec::try_with_capacity_in(matches.len().min(256), self.alloc)?;
+                let mut out = OwnVec::try_with_capacity_in(matches.len().min(256), self.alloc).map_err(blaze_own::AllocFailure::from)?;
                 for item in matches.as_slice() {
                     out.try_push(item.copy_in(self.alloc))
                         .map_err(|r| StateError::Alloc(r.why))?;
@@ -983,7 +983,7 @@ pub fn diff_state_values_tab<A: Allocator + Copy>(
     data_alloc: A,
     alloc: Alloc<'_>,
 ) -> Result<cap::String, StateError> {
-    let mut rows = OwnVec::try_with_capacity_in(entries.len().min(256), data_alloc)?;
+    let mut rows = OwnVec::try_with_capacity_in(entries.len().min(256), data_alloc).map_err(blaze_own::AllocFailure::from)?;
     for entry in entries {
         let mut row = Map::new_in(data_alloc);
         let _ = row.insert(

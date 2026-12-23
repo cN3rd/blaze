@@ -418,7 +418,7 @@ impl<A: Allocator + Clone> Row<A> {
         self.check(cpu)?;
         let (name, decision) = (self.name.as_str(), self.decision.as_str());
         let mut out = Vec::try_with_capacity_in(self.files.len(), alloc.clone())
-            .map_err(|why| Refused::Alloc { name, decision, why })?;
+            .map_err(|why| Refused::Alloc { name, decision, why: blaze_own::AllocFailure::from(why) })?;
         for file in self.files.iter() {
             let file = file.as_str();
             let bytes = files(file).ok_or(Refused::MissingFile { name, version, file, decision })?;

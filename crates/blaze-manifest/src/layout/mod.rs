@@ -47,6 +47,7 @@
 //! cargo stops after `CARGO_HOME` and at `target/package`, which the caller chooses the anchor
 //! by.
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 mod extra;
 pub mod meta;

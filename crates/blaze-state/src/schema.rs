@@ -1350,7 +1350,7 @@ fn schema_to_value_bounded<A: Allocator + Copy>(
     if schema.fields.len() > MAX_SCHEMA_WALK - *steps {
         return Err(StateError::WalkLimitExceeded { limit: MAX_SCHEMA_WALK });
     }
-    let mut field_list = OwnVec::try_with_capacity_in(schema.fields.len().min(64), alloc)?;
+    let mut field_list = OwnVec::try_with_capacity_in(schema.fields.len().min(64), alloc).map_err(blaze_own::AllocFailure::from)?;
     for f in schema.fields.as_slice() {
         let mut fm = Map::new_in(alloc);
         let _ = fm.insert(
@@ -1783,7 +1783,7 @@ impl StateValueCodec for u128 {
         match u64::try_from(*self) {
             Ok(small) => Ok(Value::Int(Int::from_u64(small))),
             Err(_) => {
-                let mut bytes = OwnVec::try_with_capacity_in(16, alloc)?;
+                let mut bytes = OwnVec::try_with_capacity_in(16, alloc).map_err(blaze_own::AllocFailure::from)?;
                 bytes.try_extend_from_slice(&self.to_le_bytes())?;
                 Ok(Value::Bytes(bytes))
             }
@@ -1821,7 +1821,7 @@ impl StateValueCodec for i128 {
         match i64::try_from(*self) {
             Ok(small) => Ok(Value::Int(Int::from_i64(small))),
             Err(_) => {
-                let mut bytes = OwnVec::try_with_capacity_in(16, alloc)?;
+                let mut bytes = OwnVec::try_with_capacity_in(16, alloc).map_err(blaze_own::AllocFailure::from)?;
                 bytes.try_extend_from_slice(&self.to_le_bytes())?;
                 Ok(Value::Bytes(bytes))
             }
@@ -1925,7 +1925,7 @@ impl<T: StateFieldType, const N: usize> StateFieldType for FixedVec<T, N> {
 
 impl<T: StateValueCodec, const N: usize> StateValueCodec for FixedVec<T, N> {
     fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
-        let mut out = OwnVec::try_with_capacity_in(self.len().min(64), alloc)?;
+        let mut out = OwnVec::try_with_capacity_in(self.len().min(64), alloc).map_err(blaze_own::AllocFailure::from)?;
         for item in self.as_slice() {
             let encoded = item.encode_state_value(alloc)?;
             out.try_push(encoded).map_err(|r| StateError::Alloc(r.why))?;

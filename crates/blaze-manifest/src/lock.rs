@@ -248,7 +248,7 @@ impl<'a> Lock<'a> {
                 };
                 bad(1, "", why, "", alloc)
             };
-            packages.try_reserve_exact(count).map_err(allocation)?;
+            packages.try_reserve_exact(count).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
             let by_name = &mut index.by_name;
             let by_entry = &mut index.by_entry;
             by_entry.try_reserve_exact(count).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;

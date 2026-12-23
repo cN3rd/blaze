@@ -495,7 +495,7 @@ impl<A: Allocator> FrameOutput for Vec<u8, A> {
     }
 
     fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        Vec::try_reserve(self, additional)
+        Vec::try_reserve(self, additional).map_err(blaze_own::AllocFailure::from)
     }
 
     fn frame_extend(&mut self, bytes: &[u8]) -> Result<(), AllocFailure> {

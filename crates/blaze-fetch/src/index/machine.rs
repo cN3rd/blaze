@@ -388,7 +388,7 @@ impl<'a> Index<'a> {
             index_url: String::try_from_str_in(index_url, alloc).map_err(Refused::Alloc)?,
             base: String::try_from_str_in(base, alloc).map_err(Refused::Alloc)?,
             registry: RegistryKey::of(index_url),
-            auth: Box::try_new_in(auth, alloc).map_err(|error| Refused::Alloc(error.why))?,
+            auth: blaze_own::try_box_in(auth, alloc).map_err(|error| Refused::Alloc(error.why))?,
             update,
             limits,
             file_limits,
@@ -588,7 +588,7 @@ impl<'a> Index<'a> {
         );
         let authorization = if !index_planted(IndexPlant::DropAuth) && authenticate {
             match self.auth.credential.as_ref() {
-                Some(cred) => Some(Box::try_new_in(cred.token.clone_in(alloc), alloc).map_err(|error| error.why)?),
+                Some(cred) => Some(blaze_own::try_box_in(cred.token.clone_in(alloc), alloc).map_err(|error| error.why)?),
                 None => None,
             }
         } else {

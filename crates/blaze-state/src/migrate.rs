@@ -5,6 +5,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -450,7 +451,7 @@ pub fn build_migration_prompt_tab<A: Allocator + Copy>(
     );
 
     let mut steps = 0usize;
-    let mut breaking_rows = OwnVec::try_with_capacity_in(spec.breaking().len().min(64), data_alloc)?;
+    let mut breaking_rows = OwnVec::try_with_capacity_in(spec.breaking().len().min(64), data_alloc).map_err(blaze_own::AllocFailure::from)?;
     for delta in spec.breaking() {
         let mut row = Map::new_in(data_alloc);
         match delta {
@@ -589,7 +590,7 @@ fn truncate_sample_value<A: Allocator + Copy>(
                     push_scratch(&mut stack, SampleFrame::List {
                         src: items.as_slice(),
                         next: 0,
-                        out: OwnVec::try_with_capacity_in(take.min(64), alloc)?,
+                        out: OwnVec::try_with_capacity_in(take.min(64), alloc).map_err(blaze_own::AllocFailure::from)?,
                         limit: take,
                     })?;
                 }

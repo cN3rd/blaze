@@ -1561,7 +1561,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                         // The external encoder requires a legacy Vec. Keep that adapter on the stack.
                         let scratch = Inline::<256>::new();
                         let mut encoded = Vec::try_with_capacity_in(body.capacity(), &scratch)
-                            .map_err(|why| Why::Git(PktWhy::Alloc(why)))?;
+                            .map_err(|why| Why::Git(PktWhy::Alloc(blaze_own::AllocFailure::from(why))))?;
                         blaze_git_fetch::fetch_request(*commit, 1, &mut encoded).map_err(Why::Git)?;
                         if body.try_extend(encoded.as_slice().iter().copied()).is_err() {
                             return Err(Why::Git(PktWhy::Length));

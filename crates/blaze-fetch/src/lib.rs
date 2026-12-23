@@ -34,6 +34,7 @@
 #![cfg_attr(not(test), forbid(unsafe_code))]
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
+#![feature(allocator_ext)]
 
 
 extern crate alloc;

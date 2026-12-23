@@ -34,6 +34,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
@@ -367,7 +368,7 @@ impl Sink for Vec<u8, Alloc<'_>> {
         match exact {
             true => self.try_reserve_exact(more),
             false => self.try_reserve(more),
-        }
+        }.map_err(blaze_own::AllocFailure::from)
         .map_err(PackRefused::Alloc)
     }
 
@@ -377,7 +378,7 @@ impl Sink for Vec<u8, Alloc<'_>> {
 
     fn zeros(&mut self, n: usize) -> Result<(), PackRefused> {
         let end = Vec::len(self).checked_add(n).ok_or(PackRefused::Form { why: "sink size overflow" })?;
-        self.try_reserve(n).map_err(PackRefused::Alloc)?;
+        self.try_reserve(n).map_err(blaze_own::AllocFailure::from).map_err(PackRefused::Alloc)?;
         self.resize(end, 0);
         Ok(())
     }
