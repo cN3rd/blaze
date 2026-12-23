@@ -79,29 +79,18 @@ pub trait VecCompat<T> {
     fn try_resize(&mut self, len: usize, value: T) -> Result<(), AllocFailure>
     where
         T: Clone;
-    fn clear_and_free(&mut self);
-    fn free(self);
     fn drop_in_bump(self);
-    fn drop_with_fn<F: FnMut(T)>(self, teardown: F);
     fn drop_with_each<C: Copy>(self, elem_cx: C)
     where
         T: DropWith<C>;
     fn drop_with_alloc_elems<C: Copy>(self, alloc: C)
     where
         T: DropWith<C>;
-    fn get_mut_at(&mut self, index: usize) -> Option<&mut T>;
-    fn remove_shift(&mut self, index: usize) -> T;
-    fn remove_swap(&mut self, index: usize) -> T;
-    fn insert_shift(&mut self, index: usize, value: T);
     fn try_insert_shift(&mut self, index: usize, value: T) -> Result<(), Refused<T>>;
-    fn extend_from_iter<I: IntoIterator<Item = T>>(&mut self, iter: I);
     fn try_extend_from_iter<I: IntoIterator<Item = T>>(&mut self, iter: I) -> Result<(), AllocFailure>;
     fn dedup_with(&mut self, teardown: impl FnMut(T))
     where
         T: PartialEq;
-    fn clone_in(&self) -> Self
-    where
-        T: Clone;
 }
 
 impl<T> VecCompat<T> for Vec<T> {
@@ -134,20 +123,10 @@ impl<T> VecCompat<T> for Vec<T> {
         Ok(())
     }
 
-    fn clear_and_free(&mut self) {
-        *self = Vec::new();
-    }
-
-    fn free(self) {}
-
     fn drop_in_bump(self) {
         // A bump arena's value was never freed: callers may still point into it. Leaking keeps
         // those pointers valid, as the arena did until its reset.
         core::mem::forget(self);
-    }
-
-    fn drop_with_fn<F: FnMut(T)>(self, teardown: F) {
-        tear_down(self, teardown);
     }
 
     fn drop_with_each<C: Copy>(self, elem_cx: C)
@@ -164,22 +143,6 @@ impl<T> VecCompat<T> for Vec<T> {
         tear_down(self, |value| value.drop_with(alloc));
     }
 
-    fn get_mut_at(&mut self, index: usize) -> Option<&mut T> {
-        self.get_mut(index)
-    }
-
-    fn remove_shift(&mut self, index: usize) -> T {
-        self.remove(index)
-    }
-
-    fn remove_swap(&mut self, index: usize) -> T {
-        self.swap_remove(index)
-    }
-
-    fn insert_shift(&mut self, index: usize, value: T) {
-        self.insert(index, value);
-    }
-
     fn try_insert_shift(&mut self, index: usize, value: T) -> Result<(), Refused<T>> {
         match self.try_reserve(1) {
             Ok(()) => {
@@ -188,10 +151,6 @@ impl<T> VecCompat<T> for Vec<T> {
             }
             Err(failure) => Err(Refused { value, why: refused::<T>(failure, 1) }),
         }
-    }
-
-    fn extend_from_iter<I: IntoIterator<Item = T>>(&mut self, iter: I) {
-        self.extend(iter);
     }
 
     fn try_extend_from_iter<I: IntoIterator<Item = T>>(&mut self, iter: I) -> Result<(), AllocFailure> {
@@ -214,22 +173,13 @@ impl<T> VecCompat<T> for Vec<T> {
         *self = kept;
     }
 
-    fn clone_in(&self) -> Self
-    where
-        T: Clone,
-    {
-        self.clone()
-    }
 }
 
 /// The arena string's methods std's `String` lacks (see the module).
 pub trait StringCompat {
     fn try_push_str(&mut self, text: &str) -> Result<(), AllocFailure>;
     fn try_push(&mut self, ch: char) -> Result<(), AllocFailure>;
-    fn clear_and_free(&mut self);
-    fn free(self);
     fn drop_in_bump(self);
-    fn clone_in(&self) -> Self;
 }
 
 impl StringCompat for String {
@@ -245,20 +195,11 @@ impl StringCompat for String {
         Ok(())
     }
 
-    fn clear_and_free(&mut self) {
-        *self = String::new();
-    }
-
-    fn free(self) {}
-
     fn drop_in_bump(self) {
         // As for `Vec`: never freed in a bump arena, so callers may still point into it.
         core::mem::forget(self);
     }
 
-    fn clone_in(&self) -> Self {
-        self.clone()
-    }
 }
 
 /// Fallible construction where the arena collections refused rather than aborted: an input-size
