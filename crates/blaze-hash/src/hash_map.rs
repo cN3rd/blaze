@@ -304,15 +304,14 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator> Map<K, V, S, A> {
         Some(&bucket(&self.table, index).1)
     }
 
-    /// Warms the table's probe path for `key` without changing or returning an entry.
-    /// Unlike the former raw-table prefetch, this walks hashbrown's probe path.
+    /// A hint that a [`Map::get`] of `key` follows. hashbrown's `HashTable` exposes no way to
+    /// start loading a probe's control group, so this does nothing; a probe here would cost a
+    /// whole lookup.
     #[inline]
-    pub fn prefetch<Q: ?Sized>(&self, key: &Q)
+    pub fn prefetch<Q: ?Sized>(&self, _key: &Q)
     where
         S: KeyHash<Q>,
     {
-        let hash = <S as KeyHash<Q>>::hash_for::<K>(&self.hasher, key);
-        let _ = self.table.find_bucket_index(hash, |_| false);
     }
 
     /// The slots of `keys`, probing each key once.
