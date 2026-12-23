@@ -135,7 +135,7 @@ impl<I: Id, T, A: Allocator> Table<I, T, A> {
         if additional > blaze_int::idx(MOST) - self.values.len() {
             return Err(overflow(type_name::<Self>(), self.values.len(), additional));
         }
-        self.values.try_reserve(additional)
+        self.values.try_reserve(additional).map_err(blaze_own::AllocFailure::from)
     }
 
     /// Appends `value` and gives its id; refused, with the value back, when the allocator has
@@ -525,7 +525,7 @@ impl<I: Id, V, A: Allocator> TableMap<I, V, A> {
             }
             let needed = at + 1;
             if let Err(why) = self.slots.try_reserve(needed - self.slots.len()) {
-                return Err(Refused { value, why });
+                return Err(Refused { value, why: blaze_own::AllocFailure::from(why) });
             }
             self.slots.resize_with(needed, || None);
         }

@@ -1115,7 +1115,7 @@ impl<A: Allocator + Copy> WriteState<A> {
         if self.group_rows == 0 {
             return Ok(());
         }
-        let mut columns = Vec::try_with_capacity_in(self.chunks.len().min(1024), self.alloc).map_err(refused_alloc)?;
+        let mut columns = Vec::try_with_capacity_in(self.chunks.len().min(1024), self.alloc).map_err(blaze_own::AllocFailure::from).map_err(refused_alloc)?;
         let group_start = out.byte_len();
         let mut group_uncompressed = 0i64;
         for (chunk, field) in self.chunks.iter_mut().zip(self.fields.iter()) {
@@ -1203,7 +1203,7 @@ impl<A: Allocator + Copy> WriteState<A> {
     fn finish(&mut self, metadata: &[(&str, &str)], out: &mut impl ByteSink) -> Result<(), ParquetError> {
         self.end_group(out)?;
         let alloc = self.alloc;
-        let mut key_value = Vec::try_with_capacity_in(metadata.len().min(1024), alloc).map_err(refused_alloc)?;
+        let mut key_value = Vec::try_with_capacity_in(metadata.len().min(1024), alloc).map_err(blaze_own::AllocFailure::from).map_err(refused_alloc)?;
         for (key, value) in metadata {
             key_value.try_push(KeyValue {
                 key: String::try_from_str_in(key, alloc).map_err(refused_alloc)?,

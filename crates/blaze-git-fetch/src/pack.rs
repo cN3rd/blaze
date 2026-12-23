@@ -704,7 +704,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
         let entry = self.checked_entry(found)?;
         let refuse = |why| PackError { entry: Some(found.at), at: entry.at, why };
         let size = object_len(found.size).map_err(refuse)?;
-        out.try_reserve_exact(size).map_err(|e| refuse(PackWhy::Alloc(e)))?;
+        out.try_reserve_exact(size).map_err(|e| refuse(PackWhy::Alloc(blaze_own::AllocFailure::from(e))))?;
         out.resize(size, 0);
         let result = self.read(found, out.as_mut_slice());
         if result.is_err() {

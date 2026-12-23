@@ -1,3 +1,4 @@
+use blaze_own::cap::VecInCompat;
 use blaze_own::testing::TestHeap;
 use blaze_own::{String, Vec};
 

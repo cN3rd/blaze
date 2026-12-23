@@ -114,7 +114,7 @@ pub fn delta_encode<A: core::alloc::Allocator>(values: &[i64], out: &mut Vec<u8,
         size = size.checked_add(width).ok_or_else(|| overflow("blaze_kit::codec delta", size, width))?;
         last = value;
     }
-    out.try_reserve(size)?;
+    out.try_reserve(size).map_err(blaze_own::AllocFailure::from)?;
     let start = out.len();
     let mut last = 0i64;
     for &value in values {

@@ -42,6 +42,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use core::{fmt, time::Duration};
 // Spelled whole: the address type only, no IO; the `sans-io-core` lint reads a grouped `net::`
 // as a bare (std's) head.

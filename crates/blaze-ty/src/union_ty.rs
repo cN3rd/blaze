@@ -930,7 +930,7 @@ impl<'a> UnionTy<'a> {
         target: &UnionTy<'_>,
         alloc: A,
     ) -> Result<Vec<u16, A>, UnionError> {
-        let mut map = Vec::try_with_capacity_in(self.len(), alloc)?;
+        let mut map = Vec::try_with_capacity_in(self.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
         self.remap(target, |tag| map.try_push(tag).map_err(UnionError::from))?;
         Ok(map)
     }
@@ -1523,7 +1523,7 @@ pub fn check_match_exhaustiveness<A: Allocator>(
     }
 
     if remaining > 0 {
-        let mut missing = Vec::try_with_capacity_in(remaining, alloc)?;
+        let mut missing = Vec::try_with_capacity_in(remaining, alloc).map_err(blaze_own::AllocFailure::from)?;
         for (m, &is_cov) in union_ty.members.iter().zip(covered.iter()) {
             if !is_cov {
                 missing.try_push(m.ty)?;
@@ -1533,7 +1533,7 @@ pub fn check_match_exhaustiveness<A: Allocator>(
     }
 
     if !dead_scratch.is_empty() {
-        let mut dead = Vec::try_with_capacity_in(dead_scratch.len(), alloc)?;
+        let mut dead = Vec::try_with_capacity_in(dead_scratch.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
         dead.try_extend_from_slice(dead_scratch)?;
         return Ok(MatchExhaustiveness::DeadArm(dead));
     }

@@ -13,6 +13,7 @@
 //! generics; for an associated item, the parent's generics then its own). Predicates in answers
 //! are `Pred`s over the same table.
 
+use blaze_own::cap::VecCompat;
 use crate::error::Stop;
 use crate::prefilter::Columns;
 use crate::term::{Def, Lang, Pred, Shape, Ty, TyKind, List};

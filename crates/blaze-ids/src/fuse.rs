@@ -12,6 +12,7 @@
 //! The keys must already be uniform (the first word of a BLAKE3 key is). The hash is
 //! [`mix`] of the key plus the seed, a bijection, so distinct keys never share a hash.
 
+use blaze_own::BoxSliceCompat;
 use core::alloc::Allocator;
 
 use blaze_int::{Int, idx};

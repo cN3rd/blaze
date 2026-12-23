@@ -1,6 +1,7 @@
 //! The crate's tests: the `.solve` cases, the prefilter's equality property, fulfillment's
 //! strategies tested equal, and the planted-bug controls.
 
+use blaze_own::cap::VecCompat;
 pub(crate) mod plant;
 
 mod auto_copy_pub;

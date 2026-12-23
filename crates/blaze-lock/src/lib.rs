@@ -34,6 +34,7 @@
     not(any(target_os = "linux", target_os = "macos", windows)),
     expect(internal_features, reason = "targets without a process API require an abort trap")
 )]
+#![feature(allocator_ext)]
 
 #[cfg(test)]
 extern crate std;

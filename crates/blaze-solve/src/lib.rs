@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 #![feature(portable_simd, register_tool, custom_inner_attributes, default_field_values)]
 #![register_tool(blaze)]
+#![feature(allocator_ext)]
 
 #[cfg(any(test, feature = "testing"))]
 extern crate alloc;

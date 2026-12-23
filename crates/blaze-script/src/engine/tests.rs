@@ -1,3 +1,4 @@
+use blaze_own::cap::VecInCompat;
 use super::*;
 use crate::{json, json::Put};
 

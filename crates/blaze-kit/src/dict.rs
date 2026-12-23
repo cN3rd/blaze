@@ -163,7 +163,7 @@ impl<C: Id, K: Hash + Eq, A: Allocator + Clone> Dict<C, K, A> {
     pub fn try_push(&mut self, value: K) -> Result<C, Refused<K>> {
         let hash = hash32(&value);
         if let Err(why) = self.codes.try_reserve(1) {
-            return Err(Refused { value, why });
+            return Err(Refused { value, why: blaze_own::AllocFailure::from(why) });
         }
         if let Ok(code) = self.find(hash, &value) {
             self.codes.push(code);
@@ -175,7 +175,7 @@ impl<C: Id, K: Hash + Eq, A: Allocator + Clone> Dict<C, K, A> {
             Ok(_) | Err(_) => return Err(Refused { value, why: overflow(type_name::<Self>(), len, 1) }),
         };
         if let Err(why) = self.values.try_reserve(1) {
-            return Err(Refused { value, why });
+            return Err(Refused { value, why: blaze_own::AllocFailure::from(why) });
         }
         // Grow past a load of 3/4.
         if len >= self.slots.words.len() / 4 * 3 {

@@ -1440,7 +1440,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                         }
                     }
                     if let Some(out) = reads.as_deref_mut() {
-                        out.try_reserve(count).map_err(SolveError::Allocation)?;
+                        out.try_reserve(count).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
                         self.reads.export(reads_lo, out)?;
                     }
                     let answer = self.apply_root(tys, ans, orig_lo)?;
@@ -1521,7 +1521,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             let bad = || SolveError::Malformed(crate::error::bad_pred());
             let ids = self.marker_pool.get(s..s.checked_add(l).ok_or_else(bad)?).ok_or_else(bad)?;
             let mark = reads.len();
-            reads.try_reserve(ids.len()).map_err(SolveError::Allocation)?;
+            reads.try_reserve(ids.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             for &id in ids {
                 let Some(read) = self.reads.read(id) else {
                     reads.truncate(mark);

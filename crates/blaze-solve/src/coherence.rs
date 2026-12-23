@@ -501,7 +501,7 @@ pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, rule: 
 /// what was checked before it (tests/front2_order.rs in blaze-ladder).
 pub fn fresh_for<'a, T: Tys>(tys: &mut T, s: &mut Scratch<'_>, h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result<Vec<Ty, Alloc<'a>>, SolveError> {
     let (regions, is_const) = impl_params(s, h, alloc)?;
-    let mut v = Vec::try_with_capacity_in(crate::index(h.generics), alloc).map_err(SolveError::Allocation)?;
+    let mut v = Vec::try_with_capacity_in(crate::index(h.generics), alloc).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
     for kind in param_kinds(regions, &is_const.0) {
         v.push(tys.fresh(kind)?);
     }

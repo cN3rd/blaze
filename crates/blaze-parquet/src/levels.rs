@@ -11,6 +11,7 @@
 //! A bit-packed run is blaze-columns' bit-packing layout (`enc::bits`, value `i` at bit
 //! `i * width`, least significant first): it packs and unpacks them, the one copy of the kernel.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_columns::enc::bits;

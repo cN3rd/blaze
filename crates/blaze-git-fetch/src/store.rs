@@ -313,7 +313,7 @@ pub fn inflate_entry<B: Allocator>(window: &[u8], head: &EntryHead, most: u64, o
     let input = entry_input(window, head, most)?;
     out.clear();
     let size = pack::inflated_len(input, head.size).map_err(StoreWhy::Entry)?;
-    out.try_reserve(size).map_err(|e| StoreWhy::Entry(PackWhy::Alloc(e)))?;
+    out.try_reserve(size).map_err(|e| StoreWhy::Entry(PackWhy::Alloc(blaze_own::AllocFailure::from(e))))?;
     out.resize(size, 0);
     let result = pack::inflate_into(input, out.as_mut_slice())
         .map_err(StoreWhy::Entry)

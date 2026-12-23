@@ -3,6 +3,7 @@
 //! footer, or, where a chunk is of another codec than the merge's, its pages recompressed.
 //! Page indexes and bloom filters are not carried (this crate writes neither).
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, fmt::Write};
 

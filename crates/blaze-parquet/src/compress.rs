@@ -2,6 +2,8 @@
 //! blaze-parquet's own) and ZSTD (`blaze-zstd`, pure `#![no_std]` zero-unsafe RFC 8878 zstd).
 //! Which a file takes is the crate doc's table.
 
+use blaze_own::cap::VecCompat;
+use blaze_own::cap::VecInCompat;
 use core::alloc::Allocator;
 
 use blaze_own::Vec;

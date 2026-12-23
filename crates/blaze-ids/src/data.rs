@@ -4,6 +4,7 @@
 //! `BytesAs`), and the reader takes the form serde_json wrote, a list of exactly that many
 //! integers from 0 to 255, so a file written before the move still reads.
 
+use blaze_own::cap::VecInCompat;
 use core::alloc::Allocator;
 
 use blaze_data::{Cursor, FromValue, Kind, Shape, ShapeError, ToValue, Value};

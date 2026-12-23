@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use std::{format, vec, vec::Vec as StdVec};
 
 use blaze_own::{DropWith, Erased, LinearGuard, Vec, cap};

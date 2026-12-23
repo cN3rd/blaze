@@ -993,7 +993,7 @@ impl<T: Copy> WorkBuffer<T> for cap::Vec<T> {
 
 impl<T: Copy> WorkBuffer<T> for Vec<T, Alloc<'_>> {
     fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        Vec::try_reserve(self, additional)
+        Vec::try_reserve(self, additional).map_err(blaze_own::AllocFailure::from)
     }
 
     fn push(&mut self, item: T) {

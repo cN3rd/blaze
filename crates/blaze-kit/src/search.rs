@@ -170,7 +170,7 @@ impl<K: SearchKey, A: Allocator> StaticSearch<K, A> {
         }
         let sizes = sizes.get(..depth).ok_or_else(too_large)?;
         let inner: usize = sizes.iter().sum();
-        let mut nodes = Vec::try_with_capacity_in(inner + blocks, alloc)?;
+        let mut nodes = Vec::try_with_capacity_in(inner + blocks, alloc).map_err(blaze_own::AllocFailure::from)?;
         nodes.resize(inner + blocks, Node([K::MAX; B]));
         // Top first: the layer `depth - 1` (bottom-up numbering) is at 0.
         let mut starts = [0usize; LAYERS];

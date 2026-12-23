@@ -33,6 +33,7 @@
 // Simulation tests use std formatting for blaze-sim's owned failure diagnostics.
 #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
+#![feature(allocator_ext)]
 
 #[cfg(test)]
 extern crate std;

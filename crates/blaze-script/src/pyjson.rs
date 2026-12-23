@@ -173,7 +173,8 @@ pub fn float(f: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use blaze_own::cap::VecInCompat;
+use super::*;
     use crate::json;
 
     #[test]

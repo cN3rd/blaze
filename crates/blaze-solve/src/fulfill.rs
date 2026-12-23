@@ -151,7 +151,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
     pub fn register(&mut self, g: Goal) -> Result<u32, SolveError> {
         self.validate_columns()?;
         let id = crate::error::row(self.stamp.len())?;
-        self.state.try_reserve(1).map_err(SolveError::Allocation)?;
+        self.state.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
         { 
             self.stamp.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             self.queued.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
@@ -331,7 +331,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
                 *stamp = stamp
                     .checked_add(1)
                     .ok_or(SolveError::Limit(crate::error::Limit::Rounds))?;
-                self.resolved.try_reserve(1).map_err(SolveError::Allocation)?;
+                self.resolved.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
                 let a = match reads.as_deref_mut() {
                     Some(r) => solver.evaluate_from(tys, src, mode, g, r)?,
                     None => solver.evaluate_from_quiet(tys, src, mode, g)?,

@@ -377,9 +377,9 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
             return Err(corrupt("", "a row group of negative rows"));
         };
         let mut fields = Vec::try_with_capacity_in(columns.len().min(INITIAL_CAPACITY), self.schema.alloc)
-            .map_err(|why| allocation("", why))?;
+            .map_err(|why| allocation("", blaze_own::AllocFailure::from(why)))?;
         let mut out = Vec::try_with_capacity_in(columns.len().min(INITIAL_CAPACITY), self.schema.alloc)
-            .map_err(|why| allocation("", why))?;
+            .map_err(|why| allocation("", blaze_own::AllocFailure::from(why)))?;
         for &column in columns {
             let field = self.fields().get(column).ok_or(ParquetError::Field { column: column_name(""), why: "a column past the file's" })?;
             let meta = group.columns.get(column).ok_or_else(|| corrupt(field.name(), "a missing chunk"))?
@@ -414,7 +414,7 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
             all.extend(0..self.fields().len());
         }
         let mut out = Vec::try_with_capacity_in(self.row_groups().min(INITIAL_CAPACITY), self.schema.alloc)
-            .map_err(|why| allocation("", why))?;
+            .map_err(|why| allocation("", blaze_own::AllocFailure::from(why)))?;
         for group in 0..self.row_groups() {
             out.try_push(self.read_group(group, &all)?).map_err(|r| allocation("", r.why))?;
         }
@@ -664,15 +664,15 @@ impl<A: Allocator + Copy> Sink<A> {
         let capacity = capacity.min(INITIAL_CAPACITY);
         let refused = |why| allocation(name, why);
         Ok(match scalar {
-            Scalar::Bool => Sink::Bool(Vec::try_with_capacity_in(capacity, alloc).map_err(refused)?),
-            Scalar::I32 => Sink::I32(Vec::try_with_capacity_in(capacity, alloc).map_err(refused)?),
-            Scalar::U16 => Sink::U16(Vec::try_with_capacity_in(capacity, alloc).map_err(refused)?),
-            Scalar::U32 => Sink::U32(Vec::try_with_capacity_in(capacity, alloc).map_err(refused)?),
-            Scalar::I64 => Sink::I64(Vec::try_with_capacity_in(capacity, alloc).map_err(refused)?),
-            Scalar::U64 => Sink::U64(Vec::try_with_capacity_in(capacity, alloc).map_err(refused)?),
-            Scalar::F64 => Sink::F64(Vec::try_with_capacity_in(capacity, alloc).map_err(refused)?),
+            Scalar::Bool => Sink::Bool(Vec::try_with_capacity_in(capacity, alloc).map_err(blaze_own::AllocFailure::from).map_err(refused)?),
+            Scalar::I32 => Sink::I32(Vec::try_with_capacity_in(capacity, alloc).map_err(blaze_own::AllocFailure::from).map_err(refused)?),
+            Scalar::U16 => Sink::U16(Vec::try_with_capacity_in(capacity, alloc).map_err(blaze_own::AllocFailure::from).map_err(refused)?),
+            Scalar::U32 => Sink::U32(Vec::try_with_capacity_in(capacity, alloc).map_err(blaze_own::AllocFailure::from).map_err(refused)?),
+            Scalar::I64 => Sink::I64(Vec::try_with_capacity_in(capacity, alloc).map_err(blaze_own::AllocFailure::from).map_err(refused)?),
+            Scalar::U64 => Sink::U64(Vec::try_with_capacity_in(capacity, alloc).map_err(blaze_own::AllocFailure::from).map_err(refused)?),
+            Scalar::F64 => Sink::F64(Vec::try_with_capacity_in(capacity, alloc).map_err(blaze_own::AllocFailure::from).map_err(refused)?),
             Scalar::Text | Scalar::Dict => {
-                let mut offsets = Vec::try_with_capacity_in(capacity + 1, alloc).map_err(refused)?;
+                let mut offsets = Vec::try_with_capacity_in(capacity + 1, alloc).map_err(blaze_own::AllocFailure::from).map_err(refused)?;
                 offsets.try_push(0).map_err(|r| refused(r.why))?;
                 let texts = Texts::from_parts(offsets, String::new_in(alloc))
                     .map_err(|error| ParquetError::Column { column: column_name(name), error })?;
@@ -1074,7 +1074,7 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
             rows,
             alloc,
             values: Sink::new(name, leaf.scalar, if leaf.list { 0 } else { rows }, room, alloc)?,
-            valid: Vec::try_with_capacity_in(rows.min(INITIAL_CAPACITY), alloc).map_err(|why| allocation(name, why))?,
+            valid: Vec::try_with_capacity_in(rows.min(INITIAL_CAPACITY), alloc).map_err(|why| allocation(name, blaze_own::AllocFailure::from(why)))?,
             offsets,
             begun: 0,
             entries: 0,

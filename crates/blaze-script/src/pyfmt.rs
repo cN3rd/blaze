@@ -184,7 +184,8 @@ pub fn repr_bytes(b: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use blaze_own::cap::VecInCompat;
+use super::*;
     use crate::json;
 
     // Each expectation is what Python 3.13 prints for the same value.

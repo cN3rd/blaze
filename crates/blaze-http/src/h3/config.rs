@@ -14,6 +14,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::{fmt, time::Duration};
 use std::sync::{Arc as StdArc, OnceLock};
 

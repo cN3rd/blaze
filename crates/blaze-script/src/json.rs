@@ -19,6 +19,7 @@
 //!
 //! Python's `json.dumps` form is [`crate::pyjson`]'s, over the same [`Value`].
 
+use blaze_own::cap::VecInCompat;
 use std::alloc::Global;
 
 pub use blaze_data::{Int, Kind, ToValue, value};
@@ -158,7 +159,8 @@ pub fn is_int(value: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use blaze_own::cap::VecInCompat;
+use super::*;
 
     #[test]
     fn the_writers_are_serde_jsons_bytes() {

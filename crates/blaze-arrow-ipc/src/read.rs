@@ -116,7 +116,7 @@ fn read_schema<A: Allocator + Clone>(schema: Tab<'_>, alloc: &A) -> Result<Schem
     // FlatBuffers can share strings. Allow sharing but bound total UTF-8 work and owned copies.
     let mut remaining = schema.byte_len().saturating_mul(8);
     let tables = schema.tables(1)?;
-    let mut fields = Vec::try_with_capacity_in(tables.len().min(256), alloc.clone())?;
+    let mut fields = Vec::try_with_capacity_in(tables.len().min(256), alloc.clone()).map_err(blaze_own::AllocFailure::from)?;
     let mut layout = Layout {
         dicts: HashMap::new_in(alloc.clone()),
         storage: alloc.clone(),
@@ -164,7 +164,7 @@ fn read_schema<A: Allocator + Clone>(schema: Tab<'_>, alloc: &A) -> Result<Schem
         {  layout.leaves.push(leaf); }
     }
     let pairs = schema.tables(2)?;
-    let mut metadata = Vec::try_with_capacity_in(pairs.len().min(256), alloc.clone())?;
+    let mut metadata = Vec::try_with_capacity_in(pairs.len().min(256), alloc.clone()).map_err(blaze_own::AllocFailure::from)?;
     for at in 0..pairs.len() {
         let pair = pairs.nth(at)?;
         let key = String::try_from_str_in(pair.bounded_string(0, &mut remaining)?.unwrap_or(""), alloc.clone())?;
@@ -250,7 +250,7 @@ impl<'a> Parts<'a> {
         if bytes.len() < rows / 8 + usize::from(rows % 8 != 0) {
             return Err(IpcError::Corrupt { field: Some(field), what: "a bitmap shorter than its rows" });
         }
-        let mut out = Vec::try_with_capacity_in(rows.min(4096), alloc.clone())?;
+        let mut out = Vec::try_with_capacity_in(rows.min(4096), alloc.clone()).map_err(blaze_own::AllocFailure::from)?;
         for bit in bitmap(bytes, rows) {
             out.try_push(bit).map_err(|r| r.why)?;
         }
@@ -296,7 +296,7 @@ impl<'a> Parts<'a> {
         let corrupt = IpcError::Corrupt { field: Some(field), what: "offsets that are negative or go down" };
         let len = count.checked_add(1).ok_or(corrupt)?;
         let offsets = self.fixed::<4>(len, field)?;
-        let mut out = Vec::try_with_capacity_in(len.min(4096), alloc.clone())?;
+        let mut out = Vec::try_with_capacity_in(len.min(4096), alloc.clone()).map_err(blaze_own::AllocFailure::from)?;
         let mut first = None;
         for raw in offsets {
             let offset = extent(i32::from_le_bytes(raw), corrupt)?;
@@ -359,7 +359,7 @@ impl<'a> Parts<'a> {
             return Err(corrupt);
         }
         let values = self.fixed_bytes(count, width, field)?;
-        let mut out = Vec::try_with_capacity_in(count.min(4096), alloc.clone())?;
+        let mut out = Vec::try_with_capacity_in(count.min(4096), alloc.clone()).map_err(blaze_own::AllocFailure::from)?;
         for (row, raw) in values.chunks_exact(width).enumerate() {
             let present = match key_validity {
                 Some(bits) => *bits.get(row).ok_or(IpcError::Corrupt { field: Some(field), what: "missing dictionary validity bit" })?,
@@ -387,7 +387,7 @@ impl<'a> Parts<'a> {
         decode: impl Fn([u8; N]) -> f64,
     ) -> Result<Values<A>, IpcError> {
         let bytes = self.fixed::<N>(count, field)?;
-        let mut values = Vec::try_with_capacity_in(count.min(4096), alloc.clone())?;
+        let mut values = Vec::try_with_capacity_in(count.min(4096), alloc.clone()).map_err(blaze_own::AllocFailure::from)?;
         for raw in bytes {
             values.try_push(decode(raw)).map_err(|r| r.why)?;
         }
@@ -423,7 +423,7 @@ impl<'a> Parts<'a> {
                 let keys = self.integers(bytes, signed, count, field, valid, alloc)?;
                 let values = dicts.get(&id).and_then(|it| it.1.as_ref()).ok_or(IpcError::NoDictionary { id })?;
                 // A dictionary can be much larger than the batch naming it.
-                let mut offsets = Vec::try_with_capacity_in(values.offsets().len(), alloc.clone())?;
+                let mut offsets = Vec::try_with_capacity_in(values.offsets().len(), alloc.clone()).map_err(blaze_own::AllocFailure::from)?;
                 offsets.try_extend_from_slice(values.offsets())?;
                 let text = String::try_from_str_in(values.text(), alloc.clone())?;
                 let values = Texts::from_parts(offsets, text).map_err(|error| IpcError::Column { field, error })?;
@@ -444,7 +444,7 @@ fn record<A: Allocator + Clone>(
     if schema.fields.is_empty() && parts.rows != 0 {
         return Err(IpcError::Unsupported { field: None, what: "a nonempty batch with no columns", code: 0 });
     }
-    let mut columns = Vec::try_with_capacity_in(schema.fields.len().min(256), alloc.clone())?;
+    let mut columns = Vec::try_with_capacity_in(schema.fields.len().min(256), alloc.clone()).map_err(blaze_own::AllocFailure::from)?;
     for (at, (field, leaf)) in schema.fields.iter().zip(schema.layout.leaves.iter()).enumerate() {
         let (rows, nulls) = parts.node(at)?;
         if rows != parts.rows {
@@ -471,7 +471,7 @@ fn record<A: Allocator + Clone>(
         columns.try_push(column.map_err(|error| IpcError::Column { field: at, error })?).map_err(|r| r.why)?;
     }
     parts.finish()?;
-    let mut fields = Vec::try_with_capacity_in(schema.fields.len(), alloc.clone())?;
+    let mut fields = Vec::try_with_capacity_in(schema.fields.len(), alloc.clone()).map_err(blaze_own::AllocFailure::from)?;
     for field in schema.fields.iter() {
         let name = Name::Owned(String::try_from_str_in(field.name(), alloc.clone())?);
         fields.try_push(Field { name, ty: field.ty, nullable: field.nullable }).map_err(|r| r.why)?;

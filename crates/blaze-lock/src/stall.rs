@@ -193,7 +193,7 @@ pub fn analyze_in<A: Allocator + Clone>(
         Map::try_new(MapOpts { hasher: FixedState, alloc: alloc.clone(), capacity: Some(n) })
             .map_err(refused)?;
     let mut stalls: Vec<Stall<A>, A> =
-        Vec::try_with_capacity_in(n, alloc.clone()).map_err(refused)?;
+        Vec::try_with_capacity_in(n, alloc.clone()).map_err(blaze_own::AllocFailure::from).map_err(refused)?;
     // Each outgoing edge is walked once. A completed path either feeds a cycle or
     // shares its direct waiter with every later path joining it.
     #[derive(Clone, Copy)]
@@ -238,7 +238,7 @@ pub fn analyze_in<A: Allocator + Clone>(
                             && members.clone().any(old)
                         {
                             let mut cycle: Vec<WaitRow, A> =
-                                Vec::try_with_capacity_in(members.len(), output.clone())
+                                Vec::try_with_capacity_in(members.len(), output.clone()).map_err(blaze_own::AllocFailure::from)
                                     .map_err(refused)?;
                             let mut least = 0;
                             let mut least_thread = u64::MAX;

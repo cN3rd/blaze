@@ -1,6 +1,7 @@
 //! Bytes-level tests of the Thrift encoder and the level encoding against vectors computed by
 //! hand from the specs, and round trips of the writer through the reader and the merge.
 
+use blaze_own::cap::VecInCompat;
 use blaze_columns::{Batch, Column, Field, Scalar, Texts, Type, Values};
 use blaze_int::Int;
 use blaze_own::{CollectIn, DropWith, Erased, LinearGuard, String, Vec, cap, format_in, testing::TestHeap, vec_in};

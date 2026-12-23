@@ -79,6 +79,7 @@
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
+#![feature(allocator_ext)]
 
 extern crate std;
 
