@@ -809,29 +809,27 @@ pub const EXPIRES_SOON_S: u64 = 30 * 86_400;
 /// the key list's validity for this machine's signing key at `now_s`. Contacts nothing.
 pub fn doctor<'a>(root: &'a Path, env: Env<'_>, now_s: u64, alloc: Alloc<'a>) -> Result<LinearGuard<cap::Vec<Row<'a>>, impl FnOnce(cap::Vec<Row<'a>>) + use<'a>>, blaze_own::AllocFailure> {
     let mut rows = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
-    let add = |rows: &mut cap::Vec<Row<'a>>, row| {
-        Ok(rows.push(row))
-    };
+    let add = |rows: &mut cap::Vec<Row<'a>>, row| rows.push(row);
     let row = |what, verdict, said: String<Alloc<'a>>, fix: Option<&'static str>| Row { what, verdict, said, fix };
     let settings = match Settings::read(root, env, alloc) {
         Ok(it) => it,
         Err(why) => {
-            add(&mut rows, row("cache settings", Verdict::Fault, format_in!(alloc, "{why}"), Some("fix remote.json or remote-credentials.json, or the BLAZE_CACHE_* variables")))?;
+            add(&mut rows, row("cache settings", Verdict::Fault, format_in!(alloc, "{why}"), Some("fix remote.json or remote-credentials.json, or the BLAZE_CACHE_* variables")));
             return Ok(rows);
         }
     };
     let said = status(&settings, alloc);
     let first_line = String::from_str_in(said.lines().next().unwrap_or_default(), alloc);
-    add(&mut rows, row("cache", if settings.contacts().is_some() { Verdict::Ok } else { Verdict::Absent }, first_line, None))?;
+    add(&mut rows, row("cache", if settings.contacts().is_some() { Verdict::Ok } else { Verdict::Absent }, first_line, None));
     if settings.contacts().is_none() {
         return Ok(rows);
     }
     if settings.namespaces().is_empty() {
-        add(&mut rows, row("cache anchors", Verdict::Fault, String::from_str_in("no namespace has anchors, so every pull is refused", alloc), Some("set BLAZE_CACHE_PUBLIC_ANCHORS or remote.json `namespaces`")))?;
+        add(&mut rows, row("cache anchors", Verdict::Fault, String::from_str_in("no namespace has anchors, so every pull is refused", alloc), Some("set BLAZE_CACHE_PUBLIC_ANCHORS or remote.json `namespaces`")));
     }
     for ns in settings.namespaces().iter() {
         if ns.anchors().is_empty() {
-            add(&mut rows, row("cache anchors", Verdict::Fault, format_in!(alloc, "namespace {}: no anchor", ns.name()), Some("add the anchor's public key (`blaze cache keys public` where the anchor seed is)")))?;
+            add(&mut rows, row("cache anchors", Verdict::Fault, format_in!(alloc, "namespace {}: no anchor", ns.name()), Some("add the anchor's public key (`blaze cache keys public` where the anchor seed is)")));
         }
     }
     let (Some(path), Some(signer)) = (&settings.key_list, &settings.signer) else {
@@ -848,34 +846,34 @@ pub fn doctor<'a>(root: &'a Path, env: Env<'_>, now_s: u64, alloc: Alloc<'a>) ->
     let bytes = match read_whole(Path::new(path.as_str()), KEY_LIST_MOST, alloc) {
         Ok(Some(it)) => it.bytes,
         Ok(None) => {
-            add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "{path}: no such file"), None))?;
+            add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "{path}: no such file"), None));
             return Ok(rows);
         }
         Err(why) => {
-            add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "{path}: {why}"), None))?;
+            add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "{path}: {why}"), None));
             return Ok(rows);
         }
     };
     // The untrusted header only selects the configured anchors. Decode authenticates it.
     let Some(namespace) = crate::wire::u64_at(&bytes, 8).map(Namespace) else {
-        add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "{path}: truncated key list namespace ({} bytes)", bytes.len()), None))?;
+        add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "{path}: truncated key list namespace ({} bytes)", bytes.len()), None));
         return Ok(rows);
     };
     let Some(ns) = settings.namespace(namespace) else {
-        add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "{path}: no settings for namespace {}", Space(namespace)), Some("configure the namespace and its anchors")))?;
+        add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "{path}: no settings for namespace {}", Space(namespace)), Some("configure the namespace and its anchors")));
         return Ok(rows);
     };
     let ledger = Ledger::new(alloc);
     let list = match KeyList::decode(path, &bytes, ns.namespace, ns.anchors(), alloc, &ledger) {
         Ok(list) => list,
         Err(why) => {
-            add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "{why}"), Some("check the configured anchors and signed key list")))?;
+            add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "{why}"), Some("check the configured anchors and signed key list")));
             return Ok(rows);
         }
     };
     let me = signer.public();
     let Some(entry) = list.keys.iter().find(|it| it.key == me) else {
-        add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "namespace {}: serial {} does not list this machine's key {me}", ns.name(), list.serial), Some("add the key and sign a new serial")))?;
+        add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "namespace {}: serial {} does not list this machine's key {me}", ns.name(), list.serial), Some("add the key and sign a new serial")));
         return Ok(rows);
     };
     let (verdict, said) = if entry.revoked {
@@ -892,7 +890,7 @@ pub fn doctor<'a>(root: &'a Path, env: Env<'_>, now_s: u64, alloc: Alloc<'a>) ->
         (Verdict::Ok, format_in!(alloc, "key {me}: valid until {} (unix s), serial {} of namespace {}", entry.until, list.serial, ns.name()))
     };
     let fix = (verdict != Verdict::Ok).then_some("sign a new key list serial with `blaze cache keys sign`");
-    add(&mut rows, row("cache key list", verdict, said, fix))?;
+    add(&mut rows, row("cache key list", verdict, said, fix));
     Ok(rows)
 }
 

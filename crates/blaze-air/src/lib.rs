@@ -634,7 +634,7 @@ impl PortableTys {
         let id = u32::try_from(self.nodes.len());
         if !self.failed && self.nodes.len() < MAX_TYPE_ROWS {
             if let Ok(index) = id {
-                if Ok(self.nodes.push(encode_ty(ty))).is_ok() {
+                if ({ self.nodes.push(encode_ty(ty)); true }) {
                     return AirTy(index);
                 }
             }
@@ -647,7 +647,7 @@ impl PortableTys {
         let start = self.lists.len();
         if !self.failed && tys.len() <= MAX_LIST_ROWS.saturating_sub(start) {
             if let (Ok(start), Ok(end)) = (u32::try_from(start), u32::try_from(start + tys.len())) {
-                if Ok(self.lists.extend(tys.iter().map(|ty| ty.0))).is_ok() {
+                if ({ self.lists.extend(tys.iter().map(|ty| ty.0)); true }) {
                     return Range { start, end };
                 }
             }
@@ -660,7 +660,7 @@ impl PortableTys {
     pub fn push_const(&mut self, ty: AirTy, bits: u128) -> AirTy {
         if !self.failed && self.nodes.len() < MAX_TYPE_ROWS {
             if let Ok(index) = u32::try_from(self.const_bits.len()) {
-                if Ok(self.const_bits.push(split_wide(bits))).is_ok() {
+                if ({ self.const_bits.push(split_wide(bits)); true }) {
                     return self.push(PortableTy::ConstValue { ty, bits: ConstBitsId(index) });
                 }
             }

@@ -4385,7 +4385,7 @@ use blaze_own::testing::{Counting, TestHeap};
                     ),
                     "run 1 chunk",
                 );
-                must_ok({  Ok(local_store.push(c.digest)) }, "store digest");
+                local_store.push(c.digest);
             }
             assert!(run1.machine.bytes_downloaded() == bundle.total_bytes());
 
@@ -4555,7 +4555,7 @@ use blaze_own::testing::{Counting, TestHeap};
                     ),
                     "bin_3 recv",
                 );
-                must_ok({  Ok(local_store.push(c.digest)) }, "store bin_3 chunk");
+                local_store.push(c.digest);
             }
             assert!(run3.machine.bytes_downloaded() == bundle3.total_bytes());
 

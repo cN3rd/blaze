@@ -457,25 +457,25 @@ fn a_batch_cannot_be_replaced_or_dispatch_after_its_deadline() {
     let mut asks = LinearGuard::new(cap::Vec::<Ask>::new(), |v| v.drop_with(alloc));
     reader.begin(&[ContentId([1; 32])], 0).expect("first batch");
     assert_eq!(reader.begin(&[], 0), Err(super::BatchError::Busy));
-    assert_eq!(reader.poll(Limits::DEFAULT.batch_ns, |ask| { asks.try_push(ask).map_err(|error| error.why) }), Poll::Done);
+    assert_eq!(reader.poll(Limits::DEFAULT.batch_ns, |ask| { asks.push(ask); Ok(()) }), Poll::Done);
     assert!(asks.is_empty());
     assert!(matches!(reader.answer(0), Answer::Unfetched(super::Unfetched::Late { .. })));
     reader.begin(&[ContentId([2; 32])], Limits::DEFAULT.batch_ns).expect("next batch");
-    assert!(matches!(reader.poll(Limits::DEFAULT.batch_ns, |ask| { asks.try_push(ask).map_err(|error| error.why) }), Poll::Waiting { .. }));
+    assert!(matches!(reader.poll(Limits::DEFAULT.batch_ns, |ask| { asks.push(ask); Ok(()) }), Poll::Waiting { .. }));
     let ask = asks.as_slice()[0];
     asks.clear();
-    assert_eq!(reader.poll(ask.deadline_ns - 1, |ask| { asks.try_push(ask).map_err(|error| error.why) }), Poll::Waiting { until: ask.deadline_ns });
+    assert_eq!(reader.poll(ask.deadline_ns - 1, |ask| { asks.push(ask); Ok(()) }), Poll::Waiting { until: ask.deadline_ns });
     assert!(asks.is_empty());
     reader.with_pending_buffers(&[ask.id.wrapping_add(1), ask.id, ask.id], alloc, |batch| {
         assert_eq!(batch.len(), 1);
         assert_eq!(batch[0].id, ask.id);
     }).expect("rank live slots");
     reader.replied(ask.id, Ok(0), ask.deadline_ns);
-    assert_eq!(reader.poll(ask.deadline_ns, |ask| { asks.try_push(ask).map_err(|error| error.why) }), Poll::Done);
+    assert_eq!(reader.poll(ask.deadline_ns, |ask| { asks.push(ask); Ok(()) }), Poll::Done);
     assert!(matches!(reader.answer(0), Answer::Unfetched(super::Unfetched::Late { .. })));
     let mut reader = Reader::new_in(NS, &check, Limits { asks_most: 0, ..Limits::DEFAULT }, alloc);
     reader.begin(&[ContentId([2; 32])], 0).expect("no requests");
-    assert_eq!(reader.poll(0, |ask| { asks.try_push(ask).map_err(|error| error.why) }), Poll::Done);
+    assert_eq!(reader.poll(0, |ask| { asks.push(ask); Ok(()) }), Poll::Done);
     assert!(matches!(reader.answer(0), Answer::Unfetched(super::Unfetched::Limit { .. })));
 }
 
