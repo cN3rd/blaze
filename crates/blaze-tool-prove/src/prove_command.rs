@@ -2684,9 +2684,9 @@ impl<'t, 's, 'a> ExprLowerer<'t, 's, 'a> {
         for &(name, previous) in self.shadowed.as_slice().iter().skip(saved).rev() {
             { let alloc = self.alloc;
                 if let Some(binding) = previous {
-                    let _ = self.locals.0.insert(name, binding, alloc);
+                    let _ = self.locals.0.insert(name, binding);
                 } else {
-                    let _ = self.locals.0.remove(name, alloc);
+                    let _ = self.locals.0.remove(name);
                 }
             };
         }
@@ -2845,7 +2845,7 @@ impl<'t, 's, 'a> ExprLowerer<'t, 's, 'a> {
         }
         if name != "_" {
             { let alloc = self.alloc;
-                let previous = self.locals.0.insert(name, (init_id, ty), alloc);
+                let previous = self.locals.0.insert(name, (init_id, ty));
                 self.shadowed.push((name, previous));
             };
         }
@@ -4353,7 +4353,7 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
             return Some(var);
         }
         let v = self.ir.add_var(name, IntSort::Int).ok()?;
-        { let alloc = self.alloc; let _ = self.vars.0.insert(name, v, alloc); };
+        { let alloc = self.alloc; let _ = self.vars.0.insert(name, v); };
         Some(v)
     }
 
@@ -4746,7 +4746,7 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
     // shadow must never inherit a proof about the earlier binding (or vice versa).
     let mut aliases = guard(BTreeMap::new(), alloc);
     for binding in blk.locals.as_slice() {
-        let previous = { aliases.0.insert(binding.name, binding.init_src, alloc) };
+        let previous = { aliases.0.insert(binding.name, binding.init_src) };
         if previous.is_some() || params.binary_search_by(|p| p.name.cmp(binding.name)).is_ok() {
             return report_refused(
                 item_name,
@@ -4816,7 +4816,7 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
         }
         if let Some(rhs) = lower.lower_expr_src(lb.init_src, None, 0) {
             if let Ok(var) = lower.ir.add_var(lb.name, IntSort::Int) {
-                { let _ = lower.vars.0.insert(lb.name, var, alloc); };
+                { let _ = lower.vars.0.insert(lb.name, var); };
                 let next = lower.ir.var(var)
                     .and_then(|lhs| lower.ir.eq(lhs, rhs))
                     .and_then(|eq| lower.ir.and(caller_ctx, eq));
@@ -5304,7 +5304,7 @@ fn prove_unsafe_blocks_in_fn<'id, 'a, 's>(
                 if let Some(name) = tree.find_token(id, SyntaxKind::IDENT, 0) {
                     let stable = tree.first_child_of_kind(id, SyntaxKind::MUT_KW).is_none()
                         && !stable_names.0.contains_key(name);
-                    { let _ = stable_names.0.insert(name, stable, alloc); };
+                    { let _ = stable_names.0.insert(name, stable); };
                 }
             }
             id += 1;

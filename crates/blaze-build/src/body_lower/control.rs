@@ -1,3 +1,4 @@
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
@@ -1163,7 +1164,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         let scratch_error = |cause| BuildError::AirBody(blaze_typeck::typed_body::BodyError::Scratch(cause));
         pending.push(root);
         while let Some(id) = pending.pop() {
-            if !seen.0.try_insert(id, alloc).map_err(|r| scratch_error(r.why))? {
+            if !seen.0.try_insert(id).map_err(|r| scratch_error(r.why))? {
                 continue;
             }
             let expr = self.expr(id)?;

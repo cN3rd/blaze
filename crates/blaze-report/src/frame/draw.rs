@@ -233,7 +233,7 @@ pub(super) fn frames(
         }
         classes.free();
     }
-    shown_fixes.free(alloc);
+    drop(shown_fixes);
     drop(lines.starts);
 }
 
@@ -337,7 +337,7 @@ fn group(
                 headline(pen, finding);
             }
         }
-        said.free(alloc);
+        drop(said);
     }
     location(pen, &frame, input, lead);
 
@@ -460,7 +460,7 @@ fn group(
         hung.sort_unstable_by_key(|label| label.at);
         let mut seen = BTreeSet::new();
         hung.retain_mut(|label| seen.insert((label.text, label.ink)));
-        seen.free(alloc);
+        drop(seen);
         hung.reverse();
         label_rows(pen, &frame, &hung);
         while let Some(&(at, _, last)) = fixes.get(next_fix) {
@@ -475,11 +475,11 @@ fn group(
     }
     footer(pen, &frame, input, group, single_fix, alloc);
     drop(hung);
-    covering.free(alloc);
+    drop(covering);
     drop(edges);
     drop(visible);
-    strength.free(alloc);
-    active.free(alloc);
+    drop(strength);
+    drop(active);
     drop(events);
     drop(cells);
     drop(shown);
@@ -1083,7 +1083,7 @@ fn footer(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, input: &Input<'_>, group: &[
         pen.put(Style::DIM, "blaze explain ", 14);
         pen.safe(Style::DIM, rule);
     }
-    explained.free(alloc);
+    drop(explained);
     pen.end();
 }
 

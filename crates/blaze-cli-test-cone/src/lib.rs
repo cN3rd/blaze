@@ -29,6 +29,7 @@
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
+#![feature(allocator_ext)]
 
 use blaze_own::cap::VecCompat;
 #[cfg(test)]
@@ -971,7 +972,7 @@ pub fn cone_root_id(suite_id: ContentId, checkout: ContentId) -> ContentId {
 /// mutable `TestIndex::TAG` pointer in `Lent`.
 /// Returns `Ok(None)` when absent, evicted (`TargetGone`), or when bytes fail schema validation
 /// (triggering a sound rebuild).
-pub fn load_suite_cone<'a, D: Driver, A: Allocator + Clone>(
+pub fn load_suite_cone<'a, D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone>(
     lent: &Lent<D, A>,
     suite_id: ContentId,
     checkout: ContentId,
@@ -993,7 +994,7 @@ pub enum LoadedCone<'a> {
 }
 
 /// Preserves the decode failure for callers that distinguish a corrupt record from a miss.
-pub fn load_suite_cone_checked<'a, D: Driver, A: Allocator + Clone>(
+pub fn load_suite_cone_checked<'a, D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone>(
     lent: &Lent<D, A>,
     suite_id: ContentId,
     checkout: ContentId,
@@ -1020,7 +1021,7 @@ pub fn load_suite_cone_checked<'a, D: Driver, A: Allocator + Clone>(
 
 /// Stores the canonical record and advances its mutable pointer.
 /// The caller must pin the returned [pointer, record] keys under the suite root.
-pub fn save_suite_cone_unrooted<D: Driver, A: Allocator + Clone>(
+pub fn save_suite_cone_unrooted<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone>(
     lent: &Lent<D, A>,
     suite_id: ContentId,
     checkout: ContentId,

@@ -160,6 +160,7 @@
               builders read"
 )]
 #![register_tool(blaze)]
+#![feature(btreemap_alloc)]
 
 // Contracts (docs/plan/design/contracts.md): bstd's functions state what they
 // promise as nightly's `#[core::contracts::ensures(..)]`, which rustc and blaze both read (blaze

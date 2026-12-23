@@ -4579,7 +4579,7 @@ fn compile_unit_to_native(
                 continue;
             }
             let pos = unit_order.len();
-            unit_to_pos.0.insert(uid, pos, alloc);
+            unit_to_pos.0.insert(uid, pos);
             unit_order.push(uid);
             let Some(u) = graph.units.get(uid.index()) else {
                 continue;
@@ -9137,7 +9137,7 @@ use crate::own_process::TestValue;
         let unit_to_pos = {
             let mut positions = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
             for (pos, &uid) in unit_order.iter().enumerate() {
-                positions.0.insert(uid, pos, alloc);
+                positions.0.insert(uid, pos);
             }
             positions
         };
@@ -10223,7 +10223,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
             let positions = {
                 let mut m = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
                 for (pos, &uid) in unit_order.iter().enumerate() {
-                    m.0.insert(uid, pos, alloc);
+                    m.0.insert(uid, pos);
                 }
                 m
             };

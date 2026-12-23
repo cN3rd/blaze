@@ -973,7 +973,7 @@ impl ScriptSandbox {
                 if entries.0.len() == room - 2 {
                     return false;
                 }
-                entries.0.insert((parent, child), folder, alloc);
+                entries.0.insert((parent, child), folder);
                 if parent.is_empty() {
                     break;
                 }

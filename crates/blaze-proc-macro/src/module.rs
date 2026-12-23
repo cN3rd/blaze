@@ -125,7 +125,7 @@ impl<'l, 'a> LockedPackages<'l, 'a> {
     }
 }
 
-impl<'l, 'a, A: core::alloc::Allocator + Copy> LockedPackages<'l, 'a, A> {
+impl<'l, 'a, A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone> LockedPackages<'l, 'a, A> {
     /// The packages of `lock`, under the checked-in source corrections read into `alloc`.
     pub fn of_in(lock: &'l Lock<'a>, alloc: A) -> LockedPackages<'l, 'a, A> {
         LockedPackages::of_with(lock, blaze_fetch::correct::Table::checked_in(alloc), alloc)
@@ -596,7 +596,7 @@ pub(crate) fn sorted_unit_features<'u, 'a>(
 /// `LockSource::Path` dependency whose digest cannot be supplied ([`ClosureError::Unpinned`],
 /// rule 3).
 #[cfg(feature = "runtime")]
-pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::Allocator + Copy>(
+pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone>(
     lock_deps: &str,
     lock: &Lock<'_>,
     unit_graph: &blaze_unit_graph::UnitGraph<'_>,

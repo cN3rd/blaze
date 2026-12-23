@@ -288,12 +288,12 @@ fn function_runs(spans: &[FnSpan], alloc: Alloc<'_>) -> Vec<FnSpan> {
         let range = spans[idx].range;
         let key = (range.len(), idx);
         if pos == range.start {
-            active.insert(key, alloc);
+            active.insert(key);
         } else {
-            active.remove(&key, alloc);
+            active.remove(&key);
         }
     }
-    active.free(alloc);
+    drop(active);
     drop(edges);
     runs
 }

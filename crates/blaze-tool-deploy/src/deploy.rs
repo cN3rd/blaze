@@ -15,6 +15,7 @@
 //!   `blaze-http` (`https://` / DNS hostnames under `feature = "fetch"`), chosen once up front with
 //!   explicit timeouts and zero fallbacks (rule 3).
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecInCompat;
 use core::fmt;
 use core::time::Duration;
@@ -831,7 +832,7 @@ pub(crate) fn plan_upload_delta<'a, 's, 'data>(
     let mut requested = guard(blaze_own::cap::BTreeMap::new(), alloc);
     for &digest in missing {
         // Duplicate requests replace the same initial false flag before scanning.
-        let _previous = requested.0.try_insert(digest, false, alloc).map_err(|refused| {
+        let _previous = requested.0.try_insert(digest, false).map_err(|refused| {
             DeployError::Protocol {
                 endpoint: DeployEndpoint::Negotiate,
                 detail: format_scratch(alloc, format_args!("cannot index missing digest: {}", refused.why)),

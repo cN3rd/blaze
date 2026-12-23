@@ -124,7 +124,7 @@ impl<'a> Lower<'_, '_, 'a> {
                 self.builder.add_assume(domain);
             }
         }
-        let _ = self.vars.0.insert(var, id, alloc);
+        let _ = self.vars.0.insert(var, id);
         Ok(id)
     }
 
@@ -171,7 +171,7 @@ impl<'a> Lower<'_, '_, 'a> {
                 self.application(func, args, u32::from(args_len), alloc)?
             }
         };
-        let _ = self.terms.0.insert(id, term, alloc);
+        let _ = self.terms.0.insert(id, term);
         Ok(term)
     }
 
@@ -214,7 +214,7 @@ impl<'a> Lower<'_, '_, 'a> {
                 }
             }
         };
-        let _ = self.preds.0.insert(id, pred, alloc);
+        let _ = self.preds.0.insert(id, pred);
         Ok(pred)
     }
 
@@ -223,7 +223,7 @@ impl<'a> Lower<'_, '_, 'a> {
     // the caller discards the builder, never solving with a partial axiom set.
     fn application(&mut self, func: FuncSymId, args: Scratch<'a, BvId>, arity: u32, alloc: Alloc<'a>)
         -> Result<BvId, BvLowerError> {
-        let mut calls = match self.calls.0.remove(&func, alloc) {
+        let mut calls = match self.calls.0.remove(&func) {
             Some(calls) => calls,
             None => Scratch::new(alloc),
         };
@@ -233,7 +233,7 @@ impl<'a> Lower<'_, '_, 'a> {
             })?;
             if args == old.args {
                 let result = old.result;
-                let _ = self.calls.0.insert(func, calls, alloc);
+                let _ = self.calls.0.insert(func, calls);
                 return Ok(result);
             }
         }
@@ -250,7 +250,7 @@ impl<'a> Lower<'_, '_, 'a> {
             self.builder.add_assume(axiom);
         }
         calls.push(Application { args, result });
-        let _ = self.calls.0.insert(func, calls, alloc);
+        let _ = self.calls.0.insert(func, calls);
         Ok(result)
     }
 }

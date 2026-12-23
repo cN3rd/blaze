@@ -18,6 +18,8 @@
 //! runs allocate one page at a time.
 //! [`IndexCost`] says both, and readers_sim.rs prints the ratios.
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::VacantEntryCompat;
 use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::mem::size_of;

@@ -311,7 +311,7 @@ pub fn candidate_paths<'a>(
             // Index borrowed directory components before appending the binary name.
             // A nonempty all-separator directory always denotes the root.
             let normalized = dir.trim_end_matches(['/', sep]);
-            if seen.0.insert(normalized, alloc) {
+            if seen.0.insert(normalized) {
                 let mut path = guard(String::new(), alloc);
                 join_path(&mut path.0, dir, parts, sep, exe_suffix);
                 if !paths.as_slice().iter().take(preferred).any(|p| p.as_str() == path.as_str()) {

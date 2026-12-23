@@ -128,23 +128,23 @@ pub(crate) fn deduplicate(spec: &mut CliSpec<'_>, alloc: Alloc<'_>) {
     let mut seen = BTreeSet::new();
     let mut keep = Vec::with_capacity(spec.flags.len().max(spec.subcommands.len()).min(4096));
     for flag in spec.flags.iter() {
-        let fresh = seen.insert((flag.long.is_some(), flag.primary()), alloc);
+        let fresh = seen.insert((flag.long.is_some(), flag.primary()));
         if fresh && flag.long.is_some() {
             if let Some(short) = &flag.short {
-                seen.insert((false, short.as_str()), alloc);
+                seen.insert((false, short.as_str()));
             }
         }
         keep.push(fresh);
     }
-    seen.free(alloc);
+    drop(seen);
     compact(&mut spec.flags, |i, _| keep.as_slice().get(i) == Some(&true), alloc);
     keep.clear();
 
     let mut names = BTreeSet::new();
     for sub in spec.subcommands.iter() {
-        keep.push(names.insert(sub.name.as_str(), alloc));
+        keep.push(names.insert(sub.name.as_str()));
     }
-    names.free(alloc);
+    drop(names);
     compact(&mut spec.subcommands, |i, _| keep.as_slice().get(i) == Some(&true), alloc);
     drop(keep);
 }

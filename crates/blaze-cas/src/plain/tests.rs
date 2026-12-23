@@ -470,7 +470,7 @@ fn reader<'f>(sim: &mut Sim, n: u64, boot: u64, root: &'f Frame) -> Actor<'f> {
 }
 
 /// The segments a report names lost.
-fn named_lost<A: Allocator + Clone>(store: &Plain<A>) ->BTreeSet<u64> {
+fn named_lost<A: Allocator + Clone + core::alloc::AllocatorClone>(store: &Plain<A>) ->BTreeSet<u64> {
     store.report().lost.iter().filter_map(|it| it.segment).collect()
 }
 
@@ -672,7 +672,7 @@ impl Trace {
         }
     }
 
-    fn opened<A: Allocator + Clone>(&mut self, i: usize, store: &Plain<A>) {
+    fn opened<A: Allocator + Clone + core::alloc::AllocatorClone>(&mut self, i: usize, store: &Plain<A>) {
         let report = store.report();
         let mut lost = String::new();
         for it in &report.lost {
@@ -933,7 +933,7 @@ impl Ledger {
 /// The oracle. `cut`: a power cut happened; `durable`: the writers synced every commit, so a
 /// cut may take only what no commit completed (an interrupted flip's traces, reported, are
 /// right to report) and every committed record must read back.
-fn oracle<A: Allocator + Clone>(store: &Plain<A>, ledger: &Ledger, cut: bool, durable: bool) -> Result<(), String> {
+fn oracle<A: Allocator + Clone + core::alloc::AllocatorClone>(store: &Plain<A>, ledger: &Ledger, cut: bool, durable: bool) -> Result<(), String> {
     oracle_with(store, ledger, cut, durable, &BTreeSet::new())
 }
 
@@ -941,7 +941,7 @@ fn oracle<A: Allocator + Clone>(store: &Plain<A>, ledger: &Ledger, cut: bool, du
 /// the segments named by the reports earlier opens since the cut handed to their callers (a
 /// loss is reported at least once, by some open whose open returned; one whose report dies
 /// with its process does not count).
-fn oracle_with<A: Allocator + Clone>(store: &Plain<A>, ledger: &Ledger, cut: bool, durable: bool, handed: &BTreeSet<u64>) -> Result<(), String> {
+fn oracle_with<A: Allocator + Clone + core::alloc::AllocatorClone>(store: &Plain<A>, ledger: &Ledger, cut: bool, durable: bool, handed: &BTreeSet<u64>) -> Result<(), String> {
     oracle_since(store, ledger, cut, durable, handed, store.report().whole.unwrap_or(0))
 }
 
@@ -951,7 +951,7 @@ fn oracle_with<A: Allocator + Clone>(store: &Plain<A>, ledger: &Ledger, cut: boo
 /// the openers' own flips number on from what survived (from 1 again when no slot did), so a
 /// later open's newest whole generation is not one a writer committed, and only the first
 /// open's says what survived the cut.
-fn oracle_since<A: Allocator + Clone>(store: &Plain<A>, ledger: &Ledger, cut: bool, durable: bool, handed: &BTreeSet<u64>, survived: u64) -> Result<(), String> {
+fn oracle_since<A: Allocator + Clone + core::alloc::AllocatorClone>(store: &Plain<A>, ledger: &Ledger, cut: bool, durable: bool, handed: &BTreeSet<u64>, survived: u64) -> Result<(), String> {
     let mut lost = named_lost(store);
     lost.extend(handed.iter().copied());
     // Verify once: no segment checked twice by this process, and no read checked anything.

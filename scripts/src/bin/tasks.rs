@@ -828,12 +828,12 @@ use blaze_own::{
         let mut ready = LinearGuard::new(BTreeSet::<(&str, usize)>::new(), |v| v.drop_with(alloc));
         for (idx, task) in file.tasks.iter().enumerate() {
             if task.deps.is_empty() {
-                ready.insert((task.id.as_str(), idx), alloc);
+                ready.insert((task.id.as_str(), idx));
             }
         }
 
         let mut topo = LinearGuard::new(Vec::<String>::new(), |v| v.drop_with_alloc_elems(alloc));
-        while let Some((id, node)) = ready.pop_first(alloc) {
+        while let Some((id, node)) = ready.pop_first() {
             topo.push(String::from(id));
             let incoming = dependents.as_slice().get(node).ok_or_else(|| {
                 err_text(|out| out.str("missing dependency bucket for ").str(id), alloc)
@@ -850,7 +850,7 @@ use blaze_own::{
                     err_text(|out| out.str("inconsistent dependency count for ").str(name), alloc)
                 })?;
                 if *degree == 0 {
-                    ready.insert((name, nxt), alloc);
+                    ready.insert((name, nxt));
                 }
             }
         }
@@ -1959,7 +1959,7 @@ use blaze_own::{Alloc, DropWith, cap::{BTreeSet, FlatMap, FlatSet, String, Vec},
         }
         let mut green = BTreeSet::<&str>::new();
         for name in green_crates {
-            green.insert(name, alloc);
+            green.insert(name);
         }
         // Borrow the actual generation IDs only after record has finished growing the file.
         let mut failing = FlatMap::<&str, (usize, &str)>::new();

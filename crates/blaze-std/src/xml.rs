@@ -11,6 +11,7 @@
 //!   and attribute values with XML 1.0 entities, rejects invalid names, duplicate attributes,
 //!   `]]>` in CDATA, `--` in comments, and unclosed elements on [`XmlWriter::finish`].
 
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
@@ -323,7 +324,7 @@ impl<A: Allocator> fmt::Debug for XmlReader<'_, A> {
     }
 }
 
-impl<'a, A: Allocator + Copy> XmlReader<'a, A> {
+impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> XmlReader<'a, A> {
     /// Create a pull parser over `src` with explicit `limits` and allocator `alloc`.
     pub fn new_in(src: &'a str, limits: XmlLimits, alloc: A) -> Result<Self, XmlError> {
         Self::new_in_inner(src, limits, alloc, false)
@@ -1107,7 +1108,7 @@ mod tests {
 
     use super::*;
 
-    fn collect_events<'a, A: Allocator + Copy>(
+    fn collect_events<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
         src: &'a str,
         limits: XmlLimits,
         alloc: A,
@@ -1330,7 +1331,7 @@ mod tests {
         s
     }
 
-    fn build_and_verify_random_tree<A: Allocator + Copy>(
+    fn build_and_verify_random_tree<A: Allocator + Copy + core::alloc::AllocatorClone>(
         tape: &Tape,
         alloc: A,
     ) -> Result<(), Broke> {
@@ -1527,7 +1528,7 @@ mod tests {
         Ok(())
     }
 
-    fn fuzz_hostile_xml<A: Allocator + Copy>(tape: &Tape, alloc: A) {
+    fn fuzz_hostile_xml<A: Allocator + Copy + core::alloc::AllocatorClone>(tape: &Tape, alloc: A) {
         const HOSTILE_FRAGS: &[&str] = &[
             "<",
             ">",
@@ -1567,7 +1568,7 @@ mod tests {
         }
     }
 
-    fn check_mismatched_end_tag_oracle<A: Allocator + Copy>(
+    fn check_mismatched_end_tag_oracle<A: Allocator + Copy + core::alloc::AllocatorClone>(
         tape: &Tape,
         plant_skip_end_tag_check: bool,
         alloc: A,

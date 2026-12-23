@@ -368,10 +368,10 @@ fn fingerprint_file_into(
         let body_tokens = crate::low_u32(close.saturating_sub(open + 1));
         if body_tokens >= min_tokens {
             locals.clear();
-            active.clear(alloc);
+            active.clear();
             seed_params(&toks[params], text, &mut locals);
             for (id, binding) in locals.iter().enumerate() {
-                let _previous = active.insert((binding.word, id), (), alloc);
+                let _previous = active.insert((binding.word, id), ());
             }
             norm_ids.clear();
             let mut hasher = blaze_blake3::Hasher::new_derive_key("blaze-lint dup alpha 2");
@@ -385,7 +385,7 @@ fn fingerprint_file_into(
                     if let Some(last) = locals.last_mut() {
                         if last.depth == depth && last.pending == Some(tok.kind) {
                             last.pending = None;
-                            let _previous = active.insert((last.word, id), (), alloc);
+                            let _previous = active.insert((last.word, id), ());
                             if tok.kind == TokenKind::OpenBrace {
                                 last.depth += 1;
                             }
@@ -397,7 +397,7 @@ fn fingerprint_file_into(
                 } else if tok.closes_group() && depth > 0 {
                     while locals.last().is_some_and(|b| b.depth == depth) {
                         if let Some(binding) = locals.pop() {
-                            let _removed = active.remove(&(binding.word, locals.len()), alloc);
+                            let _removed = active.remove(&(binding.word, locals.len()));
                         }
                     }
                     depth -= 1;
@@ -466,7 +466,7 @@ fn fingerprint_file_into(
     }
 
     drop(norm_ids);
-    active.free(alloc);
+    drop(active);
     drop(locals);
     drop(toks);
 }

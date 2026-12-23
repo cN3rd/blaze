@@ -3159,10 +3159,10 @@ enum Plant {
 fn boundaries(text: &str, alloc: Alloc<'_>) -> BTreeSet<u32> {
     let mut at = 0u32;
     let mut set = BTreeSet::new();
-    set.insert(0, alloc);
+    set.insert(0);
     for token in tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) {
         at += token.len;
-        set.insert(at, alloc);
+        set.insert(at);
     }
     set
 }
@@ -3236,7 +3236,7 @@ fn check_file(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resul
     };
     let all = LinearGuard::new(shift(whole(text, scope, alloc)), move |rows| rows.drop_with(alloc));
     let parts = LinearGuard::new(shift(split(text, scope, true, alloc)), move |rows| rows.drop_with(alloc));
-    let cut = LinearGuard::new(boundaries(text, alloc), move |cut| { cut.free(alloc) });
+    let cut = LinearGuard::new(boundaries(text, alloc), move |cut| { drop(cut) });
     for (template, start, end) in all.iter() {
         if !cut.contains(start) || !cut.contains(end) {
             return Err(blaze_sim::broke!(oracle: format_args!(

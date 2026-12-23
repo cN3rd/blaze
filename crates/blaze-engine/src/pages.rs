@@ -84,6 +84,7 @@
 //! made visible by the store's one commit (its generation flip, blaze-cas plain). A crash before
 //! that commit leaves the last root naming the last pages; after it, the new root naming the new.
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;

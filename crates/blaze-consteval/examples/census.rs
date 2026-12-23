@@ -19,7 +19,9 @@
 #![forbid(unsafe_code)]
 #![feature(macro_attr, register_tool)]
 #![register_tool(blaze)]
+#![feature(btreemap_alloc)]
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use core::time::Duration;
 

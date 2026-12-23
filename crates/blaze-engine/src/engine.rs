@@ -151,6 +151,7 @@
 //! reaches and everything a buffer holds is over a [`SharedAlloc`] (a `Sync` allocator's
 //! handle); the work is `&(dyn Fn(..) + Sync)`, called from any worker.
 
+use blaze_own::cap::VacantEntryCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 

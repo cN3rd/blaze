@@ -27,6 +27,7 @@
 #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
 #![feature(allocator_ext)]
+#![feature(btreemap_alloc)]
 
 // Test oracles use alloc for collections and formatting. The host tests also need
 // std for real threads, synchronization, the machine clock and panic recovery.

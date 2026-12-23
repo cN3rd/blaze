@@ -8,6 +8,7 @@
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use core::time::Duration;
 
@@ -687,7 +688,7 @@ fn complete(
         let mut seen = guard(BTreeSet::new(), alloc);
         for candidate in plan.static_candidates.as_slice().iter().chain(dynamic.as_slice()) {
             let value = candidate.value.as_str();
-            if safe_completion_word(value) && seen.0.try_insert(value, alloc).map_err(|refused| {
+            if safe_completion_word(value) && seen.0.try_insert(value).map_err(|refused| {
                 out.failure = Some(refused.why);
                 core::fmt::Error
             })? {

@@ -2,6 +2,7 @@
 //! method spelling and written types, but cannot prove a receiver is Option
 //! or that moving evaluation into a closure preserves effects. Advice only.
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use core::cell::Cell;
 
@@ -104,7 +105,7 @@ impl<'u> Stream<'u> {
                             // Duplicate names (e.g. cfg alternatives) cannot be resolved reliably.
                             def.set(Definition::Unknown);
                         } else {
-                            let _previous = self.definitions.try_insert(key, Cell::new(Definition::At(i)), alloc)?;
+                            let _previous = self.definitions.try_insert(key, Cell::new(Definition::At(i)))?;
                         }
                         if t.word() == W_ENUM && error_name(name) {
                             self.errors.push((scope, i));
@@ -130,7 +131,7 @@ impl<'u> Stream<'u> {
 
     pub(crate) fn finish(self, cands: &mut Vec<Cand>, alloc: Alloc<'_>) -> Result<(), LintError> {
         drop(self.scopes);
-        self.definitions.free(alloc);
+        drop(self.definitions);
         drop(self.errors);
         if let Some(modules) = self.modules {
             modules.finish(cands, alloc)?;

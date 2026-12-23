@@ -40,7 +40,7 @@ const fn named_id(name: &str) -> Part<'static> {
     Part::U64(u64::from_le_bytes([a, b, c, d, 0, 0, 0, 0]))
 }
 
-fn reflected<T: StateFieldType + StateValueCodec, A: Allocator + Copy>(
+fn reflected<T: StateFieldType + StateValueCodec, A: Allocator + Copy + core::alloc::AllocatorClone>(
     name: &'static str,
     id: Option<FieldId>,
     default: Option<T>,
@@ -54,7 +54,7 @@ fn reflected<T: StateFieldType + StateValueCodec, A: Allocator + Copy>(
     Ok(ReflectedSchemaField { name, id, ty: T::type_desc(alloc)?, default, renamed_from })
 }
 
-fn encode_field<T: StateValueCodec, A: Allocator + Copy>(
+fn encode_field<T: StateValueCodec, A: Allocator + Copy + core::alloc::AllocatorClone>(
     map: &mut Map<A>,
     name: &str,
     value: &T,
@@ -82,7 +82,7 @@ impl StateSchema for Sample {
         SchemaDesc::from_reflected_fields("Sample", 1, &fields, alloc)
     }
 
-    fn to_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn to_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         let mut map = Map::new_in(alloc);
         encode_field(&mut map, "ratio", &self.ratio, alloc)?;
         Ok(Value::Map(map))
@@ -142,7 +142,7 @@ impl StateSchema for AppStateV1 {
         SchemaDesc::from_reflected_fields("AppStateV1", 1, &fields, alloc)
     }
 
-    fn to_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn to_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         let mut map = Map::new_in(alloc);
         encode_field(&mut map, "tick", &self.tick, alloc)?;
         encode_field(&mut map, "score", &self.score, alloc)?;
@@ -233,7 +233,7 @@ impl StateSchema for AppStateV2 {
         SchemaDesc::from_reflected_fields("AppStateV2", 2, &fields, alloc)
     }
 
-    fn to_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn to_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         let mut map = Map::new_in(alloc);
         encode_field(&mut map, "name", &self.name, alloc)?;
         encode_field(&mut map, "tick", &self.tick, alloc)?;
@@ -296,7 +296,7 @@ impl StateSchema for SimpleV1 {
         SchemaDesc::from_reflected_fields("SimpleV1", 1, &fields, alloc)
     }
 
-    fn to_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn to_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         let mut map = Map::new_in(alloc);
         encode_field(&mut map, "counter", &self.counter, alloc)?;
         encode_field(&mut map, "legacy", &self.legacy, alloc)?;
@@ -334,7 +334,7 @@ impl StateSchema for SimpleV2 {
         SchemaDesc::from_reflected_fields("SimpleV2", 2, &fields, alloc)
     }
 
-    fn to_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn to_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         let mut map = Map::new_in(alloc);
         encode_field(&mut map, "counter", &self.counter, alloc)?;
         encode_field(&mut map, "doubled", &self.doubled, alloc)?;

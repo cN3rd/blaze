@@ -234,9 +234,9 @@ impl<'a> CliSpec<'a> {
             let mut shorts = BTreeMap::<&str, Option<usize>>::new();
             for flag in other.flags.iter() {
                 if let Some(long) = flag.long.as_deref() {
-                    let _previous = longs.insert(long, None, alloc);
+                    let _previous = longs.insert(long, None);
                 } else if let Some(short) = flag.short.as_deref() {
-                    let _previous = shorts.insert(short, None, alloc);
+                    let _previous = shorts.insert(short, None);
                 }
             }
             // Reverse iteration preserves the original first-match rule.
@@ -286,12 +286,12 @@ impl<'a> CliSpec<'a> {
                     *slot = Some(slot.map_or(i, |old| old.min(i)));
                 }
             }
-            longs.free(alloc);
-            shorts.free(alloc);
+            drop(longs);
+            drop(shorts);
 
             let mut names = BTreeMap::<&str, Option<usize>>::new();
             for sub in other.subcommands.iter() {
-                let _previous = names.insert(sub.name.as_str(), None, alloc);
+                let _previous = names.insert(sub.name.as_str(), None);
             }
             for (i, sub) in self.subcommands.iter().enumerate().rev() {
                 if let Some(slot) = names.get_mut(sub.name.as_str()) {
@@ -309,13 +309,13 @@ impl<'a> CliSpec<'a> {
                         }
                     }
                 } else {
-                    let _previous = names.insert(key, Some(self.subcommands.len()), alloc);
+                    let _previous = names.insert(key, Some(self.subcommands.len()));
                     { 
                         self.subcommands.push(sub.clone_in());
                     }
                 }
             }
-            names.free(alloc);
+            drop(names);
         }
         if self.source != other.source {
             self.source = SpecSource::Merged;

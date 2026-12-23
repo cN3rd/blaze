@@ -25,6 +25,7 @@
 #![cfg_attr(all(target_os = "macos", not(test)), no_main)]
 #![feature(allocator_ext)]
 #![feature(box_into_inner)]
+#![feature(btreemap_alloc)]
 
 use blaze_own::cap::VecCompat;
 mod bin_shelf;

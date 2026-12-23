@@ -421,7 +421,7 @@ fn validate_int_fits_prim<A: Allocator>(
 /// Build a compact, token-efficient `blaze-tab` prompt payload containing old schema, new schema,
 /// exact breaking diff table, and bounded sample rows from `live_sample` so an LLM can synthesize
 /// `#[blaze::pure] fn migrate(old: V1) -> Result<V2, StateError>`.
-pub fn build_migration_prompt_tab<A: Allocator + Copy>(
+pub fn build_migration_prompt_tab<A: Allocator + Copy + core::alloc::AllocatorClone>(
     spec: &MigrationPromptSpec<A>,
     live_sample: &Value<A>,
     max_sample_rows: usize,

@@ -20,6 +20,8 @@
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![feature(box_into_inner)]
+#![feature(btreemap_alloc)]
+#![feature(allocator_ext)]
 
 #[doc(hidden)]
 pub use bstd;

@@ -342,7 +342,7 @@ pub enum Asked<A: Allocator> {
 }
 
 /// The bytes a parent writes to its child's file descriptor 3: [`SPEC_HEADER`], then the spec.
-pub fn delivery<A: Allocator + Clone>(spec: &RunSpec<A>, alloc: A) -> Vec<u8, A> {
+pub fn delivery<A: Allocator + Clone + core::alloc::AllocatorClone>(spec: &RunSpec<A>, alloc: A) -> Vec<u8, A> {
     let text = spec.write(alloc.clone());
     let mut bytes = Vec::with_capacity_in(SPEC_HEADER.len() + text.len(), alloc);
     bytes.extend_from_slice(SPEC_HEADER);
@@ -351,7 +351,7 @@ pub fn delivery<A: Allocator + Clone>(spec: &RunSpec<A>, alloc: A) -> Vec<u8, A>
 }
 
 /// What `bytes`, all file descriptor 3 held, ask.
-pub fn read_delivery<A: Allocator + Clone>(bytes: &[u8], alloc: A) -> Result<Asked<A>, SpecError<A>> {
+pub fn read_delivery<A: Allocator + Clone + core::alloc::AllocatorClone>(bytes: &[u8], alloc: A) -> Result<Asked<A>, SpecError<A>> {
     if bytes == MANIFEST_HEADER {
         return Ok(Asked::Manifest);
     }
@@ -361,7 +361,7 @@ pub fn read_delivery<A: Allocator + Clone>(bytes: &[u8], alloc: A) -> Result<Ask
     }
 }
 
-impl<A: Allocator + Clone> RunSpec<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> RunSpec<A> {
     /// The spec of a program started with none: its command line, its environment and its
     /// directory as they are, no grants, the real provider, no layers, no limits, its parent's
     /// streams.
@@ -581,7 +581,7 @@ fn granted_value<A: Allocator + Clone>(granted: &Granted<A>, a: &A) -> Value<A> 
     Value::Map(map)
 }
 
-fn read_env<A: Allocator + Clone>(at: &Cursor<'_, '_, A>, alloc: A) -> Result<Vec<(String<A>, String<A>), A>, SpecError<A>> {
+fn read_env<A: Allocator + Clone + core::alloc::AllocatorClone>(at: &Cursor<'_, '_, A>, alloc: A) -> Result<Vec<(String<A>, String<A>), A>, SpecError<A>> {
     let mut env = Vec::new_in(alloc.clone());
     at.entries(|name, value| {
         if let Err(why) = VarName::new(name) {
@@ -594,11 +594,11 @@ fn read_env<A: Allocator + Clone>(at: &Cursor<'_, '_, A>, alloc: A) -> Result<Ve
     Ok(env)
 }
 
-fn read_provider<A: Allocator + Clone>(at: &Cursor<'_, '_, A>) -> Result<Provider, ShapeError<A>> {
+fn read_provider<A: Allocator + Clone + core::alloc::AllocatorClone>(at: &Cursor<'_, '_, A>) -> Result<Provider, ShapeError<A>> {
     at.one_of(&Provider::NAMES).map(Provider::of)
 }
 
-fn read_layers<A: Allocator + Clone>(at: &Cursor<'_, '_, A>) -> Result<Layers, ShapeError<A>> {
+fn read_layers<A: Allocator + Clone + core::alloc::AllocatorClone>(at: &Cursor<'_, '_, A>) -> Result<Layers, ShapeError<A>> {
     let mut layers = Layers::NONE;
     at.each(|item| {
         let layer = Layer::ALL[item.one_of(&Layer::NAMES)?];
@@ -611,7 +611,7 @@ fn read_layers<A: Allocator + Clone>(at: &Cursor<'_, '_, A>) -> Result<Layers, S
     Ok(layers)
 }
 
-fn read_stream<A: Allocator + Clone>(at: &Cursor<'_, '_, A>) -> Result<Stream<A>, ShapeError<A>> {
+fn read_stream<A: Allocator + Clone + core::alloc::AllocatorClone>(at: &Cursor<'_, '_, A>) -> Result<Stream<A>, ShapeError<A>> {
     match at.value() {
         Value::Map(_) => at.fields(|f| {
             let file = f.cursor("file")?;
@@ -631,7 +631,7 @@ fn read_stream<A: Allocator + Clone>(at: &Cursor<'_, '_, A>) -> Result<Stream<A>
 /// The scope keys a grant object may hold, one of them.
 const SCOPES: [&str; 4] = ["dir", "net", "env", "whole"];
 
-fn read_grants<A: Allocator + Clone>(at: &Cursor<'_, '_, A>, alloc: A) -> Result<Vec<Granted<A>, A>, SpecError<A>> {
+fn read_grants<A: Allocator + Clone + core::alloc::AllocatorClone>(at: &Cursor<'_, '_, A>, alloc: A) -> Result<Vec<Granted<A>, A>, SpecError<A>> {
     let mut grants: Vec<Granted<A>, A> = Vec::new_in(alloc.clone());
     at.entries(|name, value| {
         let name = match GrantName::new(name, alloc.clone()) {
@@ -669,7 +669,7 @@ fn read_grants<A: Allocator + Clone>(at: &Cursor<'_, '_, A>, alloc: A) -> Result
     Ok(grants)
 }
 
-fn read_scope<A: Allocator + Clone>(key: &str, at: &Cursor<'_, '_, A>, alloc: A) -> Result<Scope<A>, ShapeError<A>> {
+fn read_scope<A: Allocator + Clone + core::alloc::AllocatorClone>(key: &str, at: &Cursor<'_, '_, A>, alloc: A) -> Result<Scope<A>, ShapeError<A>> {
     match key {
         "dir" => at.fields(|f| {
             let path_at = f.cursor("path")?;

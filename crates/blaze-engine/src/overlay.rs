@@ -80,6 +80,8 @@
 //! to its maps ([`Work::apply_to`]); a form by generation takes [`Work::generations`] with it
 //! (last_gen_sim.rs `GenLast`, blaze-cli's `RowsAnswer` through `NextAnswer`).
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use core::sync::atomic::{AtomicBool, Ordering};
 

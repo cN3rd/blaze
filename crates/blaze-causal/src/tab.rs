@@ -94,7 +94,7 @@ fn query_error<'a>(failure: AllocFailure, alloc: Alloc<'a>) -> Value<Alloc<'a>> 
     alloc)
 }
 
-fn overbroad_cells_value<'a, A: Allocator + Copy>(
+fn overbroad_cells_value<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     graph: &CausalGraph<A>,
     limit: usize,
     alloc: Alloc<'a>,
@@ -119,7 +119,7 @@ fn overbroad_cells_value<'a, A: Allocator + Copy>(
 }
 
 /// Converts the top `limit` causal roots into a tabular [`Value`].
-pub fn top_roots_to_value<'a, A: Allocator + Copy>(
+pub fn top_roots_to_value<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     graph: &CausalGraph<A>,
     limit: usize,
     alloc: Alloc<'a>,
@@ -133,7 +133,7 @@ pub fn top_roots_to_value<'a, A: Allocator + Copy>(
     }
 }
 
-fn ranked_roots_value<'a, A: Allocator + Copy>(
+fn ranked_roots_value<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     graph: &CausalGraph<A>,
     limit: usize,
     alloc: Alloc<'a>,
@@ -159,7 +159,7 @@ fn ranked_roots_value<'a, A: Allocator + Copy>(
 }
 
 /// Renders the top `limit` causal roots as a compact `blaze-tab` table.
-pub fn render_top_roots_tab<'a, A: Allocator + Copy>(
+pub fn render_top_roots_tab<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     graph: &CausalGraph<A>,
     limit: usize,
     alloc: Alloc<'a>,
@@ -169,7 +169,7 @@ pub fn render_top_roots_tab<'a, A: Allocator + Copy>(
 }
 
 /// Converts per-stage early-cutoff stats and top `limit` overbroad cells into a [`Value`].
-pub fn wasted_to_value<'a, A: Allocator + Copy>(
+pub fn wasted_to_value<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     graph: &CausalGraph<A>,
     limit: usize,
     alloc: Alloc<'a>,
@@ -189,7 +189,7 @@ pub fn wasted_to_value<'a, A: Allocator + Copy>(
 }
 
 /// Renders per-stage wasted work and top `limit` overbroad cells as compact `blaze-tab`.
-pub fn render_wasted_tab<'a, A: Allocator + Copy>(
+pub fn render_wasted_tab<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     graph: &CausalGraph<A>,
     limit: usize,
     alloc: Alloc<'a>,
@@ -199,7 +199,7 @@ pub fn render_wasted_tab<'a, A: Allocator + Copy>(
 }
 
 /// Converts the `[root -> ... -> task]` causal chain for `task_idx` into a tabular [`Value`].
-pub fn path_to_value<'a, A: Allocator + Copy>(
+pub fn path_to_value<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     graph: &CausalGraph<A>,
     task_idx: u32,
     alloc: Alloc<'a>,
@@ -232,7 +232,7 @@ pub fn path_to_value<'a, A: Allocator + Copy>(
 }
 
 /// Renders the causal chain for `task_idx` as a compact `blaze-tab` table.
-pub fn render_path_tab<'a, A: Allocator + Copy>(
+pub fn render_path_tab<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     graph: &CausalGraph<A>,
     task_idx: u32,
     alloc: Alloc<'a>,
@@ -243,7 +243,7 @@ pub fn render_path_tab<'a, A: Allocator + Copy>(
 
 /// Converts request metadata, aggregate counters, stage cutoffs, top roots, and overbroad cells
 /// into a single structured [`Value`].
-pub fn summary_to_value<'a, A: Allocator + Copy>(
+pub fn summary_to_value<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     graph: &CausalGraph<A>,
     meta: &CausalMeta,
     top_limit: usize,
@@ -306,7 +306,7 @@ pub fn summary_to_value<'a, A: Allocator + Copy>(
 }
 
 /// Renders a full causal summary report as compact `blaze-tab` using [`DEFAULT_SUMMARY_TOP`].
-pub fn render_summary_tab<'a, A: Allocator + Copy>(
+pub fn render_summary_tab<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     graph: &CausalGraph<A>,
     meta: &CausalMeta,
     alloc: Alloc<'a>,
@@ -315,7 +315,7 @@ pub fn render_summary_tab<'a, A: Allocator + Copy>(
 }
 
 /// Renders a full causal summary report as compact `blaze-tab` with a custom `top_limit`.
-pub fn render_summary_tab_with_limit<'a, A: Allocator + Copy>(
+pub fn render_summary_tab_with_limit<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     graph: &CausalGraph<A>,
     meta: &CausalMeta,
     top_limit: usize,

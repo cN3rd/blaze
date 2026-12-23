@@ -12,6 +12,8 @@
 //!   seen digests so standalone `VerifiedPage::open(sealed, page, bits)` works with zero
 //!   `TaskTable` parameter.
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use super::bep7::{
     self, BLOOM_RUN_V7, CAUSE_READ_MOVED_V7, CAUSE_SHORT_V7, CELL_ENTRY_V7_COMPACT, CELL_PREFIX_LEN,

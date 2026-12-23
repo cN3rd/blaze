@@ -22,6 +22,7 @@
 //! - Zero-allocation `--help` renderer ([`format_help_into`], [`format_help_in`]) with optional
 //!   ANSI styling via [`crate::ansi::Style`].
 
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 pub mod cache;
 pub mod complete;
@@ -230,7 +231,7 @@ pub struct CommandSpec<'a> {
 
 impl<'a> CommandSpec<'a> {
     /// Parse `args` (arguments after `argv[0]`) against this command specification.
-    pub fn parse_in<A: Allocator + Copy>(
+    pub fn parse_in<A: Allocator + Copy + core::alloc::AllocatorClone>(
         &'a self,
         args: &[&'a str],
         alloc: A,
@@ -606,7 +607,7 @@ impl<'a, A: Allocator> Matches<'a, A> {
 }
 
 /// Parse `args` (arguments after `argv[0]`) against `spec`, allocating results in `alloc`.
-pub fn parse_in<'a, A: Allocator + Copy>(
+pub fn parse_in<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     spec: &'a CommandSpec<'a>,
     args: &[&'a str],
     alloc: A,
@@ -614,7 +615,7 @@ pub fn parse_in<'a, A: Allocator + Copy>(
     parse_in_planted(spec, args, alloc, false)
 }
 
-fn parse_in_planted<'a, A: Allocator + Copy>(
+fn parse_in_planted<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     spec: &'a CommandSpec<'a>,
     args: &[&'a str],
     alloc: A,
@@ -977,7 +978,7 @@ fn bump_flag<'a, A: Allocator>(
     flags.try_push((long, 1)).map_err(|r| CliError::Alloc(r.why))
 }
 
-fn record_opt<'a, A: Allocator>(
+fn record_opt<'a, A: Allocator + core::alloc::AllocatorClone>(
     opts: &mut Vec<(&'a str, &'a str), A>,
     values_seen: &mut BTreeSet<&'a str, A>,
     spec: &'a OptSpec<'a>,
@@ -1033,7 +1034,7 @@ fn validate_positionals<'a>(
     Ok(())
 }
 
-fn validate_required_opts<'a, A: Allocator>(
+fn validate_required_opts<'a, A: Allocator + core::alloc::AllocatorClone>(
     spec: &'a CommandSpec<'a>,
     values_seen: &BTreeSet<&'a str, A>,
     rest_seen: &BTreeSet<&'a str, A>,

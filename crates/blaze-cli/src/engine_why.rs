@@ -168,7 +168,7 @@ fn find_target_row<'g, A: core::alloc::Allocator>(
 }
 
 /// Formats target attribution, root cause, structured causal hops, and compact `blaze-tab` path.
-fn format_target_causal<A: core::alloc::Allocator + Copy>(
+fn format_target_causal<A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone>(
     graph: &blaze_causal::CausalGraph<A>,
     meta: &blaze_causal::CausalMeta,
     row: &blaze_causal::CausalRow<A>,

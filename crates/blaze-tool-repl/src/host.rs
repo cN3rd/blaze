@@ -607,7 +607,7 @@ pub mod pkg_selector {
                         return Ok(());
                     }
                 }
-                dirs.0.insert(full, alloc);
+                dirs.0.insert(full);
                 if dirs.0.len() > MAX_WORKSPACE_MEMBERS {
                     return Err(CliError::Usage("workspace exceeds the REPL catalog member limit"));
                 }
@@ -662,7 +662,7 @@ pub mod pkg_selector {
                 }
             }
             let mut out = Vec::with_capacity(dirs.0.len().min(MAX_WORKSPACE_MEMBERS));
-            while let Some(dir) = dirs.0.pop_first(alloc) {
+            while let Some(dir) = dirs.0.pop_first() {
                 out.push(dir.dismiss().0);
             }
             Ok(out)

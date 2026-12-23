@@ -487,7 +487,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
                     row.0 += 1;
                     row.1 += distinct;
                 } else {
-                    per_kind.insert(key, (1, distinct), alloc);
+                    per_kind.insert(key, (1, distinct));
                 }
                 fixes += found.fixes_of(finding).len();
                 if let Some(dump) = dump.as_mut() {

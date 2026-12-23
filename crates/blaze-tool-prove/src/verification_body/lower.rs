@@ -1,5 +1,6 @@
 //! Resolve declarations before bodies so both spec and lemma references may point forward.
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use super::{
     BvWidth, FnMode, VerificationError as Error, VerificationExpr as Expr, VerificationModule,
@@ -65,7 +66,7 @@ pub(super) fn declare<'id, 'src>(
             Some(i) => Binding::Body(i, width?),
             None => Binding::Function(func, width?),
         };
-        let prior = { let alloc = *alloc.alloc(); symbols.try_insert(name, binding, alloc) }
+        let prior = { let alloc = *alloc.alloc(); symbols.try_insert(name, binding) }
             .map_err(|_| VerifyError::AllocFailure)?;
         if prior.is_some() { return Err(Error::DuplicateName(TextHead::of(name))); }
     }

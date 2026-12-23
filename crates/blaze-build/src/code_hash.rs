@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::BTreeSetCompat;
 use core::fmt;
 
 use blaze_ids::Hasher;
@@ -140,7 +141,7 @@ pub fn visit_arguments(
     let mut pending = guard(BTreeSet::new(), alloc);
     {
         for &arg in tys.list(args).map_err(FnCodeHashError::TypeTable)? {
-            pending.0.try_insert(arg, alloc).map_err(|err| FnCodeHashError::Scratch(err.why))?;
+            pending.0.try_insert(arg).map_err(|err| FnCodeHashError::Scratch(err.why))?;
         }
         while let Some(ty) = pending.0.pop_last() {
             let node = tys.node(ty).map_err(FnCodeHashError::TypeTable)?;
@@ -167,7 +168,7 @@ pub fn visit_arguments(
                         return Err(FnCodeHashError::InvalidArguments);
                     }
                     {
-                        pending.0.try_insert(child, alloc).map_err(|err| FnCodeHashError::Scratch(err.why))?;
+                        pending.0.try_insert(child).map_err(|err| FnCodeHashError::Scratch(err.why))?;
                     }
                     Ok(())
                 },

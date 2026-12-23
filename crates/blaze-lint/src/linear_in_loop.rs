@@ -16,6 +16,7 @@
 //! Respects `#[allow(blaze::linear_in_loop)]`, `#[expect(blaze::linear_in_loop)]`, and inner
 //! `#![allow(blaze::linear_in_loop)]` / `#![expect(blaze::linear_in_loop)]` attributes.
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::Alloc;
 use blaze_own::cap::{BTreeMap, Vec};
@@ -164,7 +165,7 @@ impl<'u> LinearMethods<'u> {
 
     pub(crate) fn finish(self, alloc: Alloc<'_>) {
         drop(self.functions);
-        self.evidence.free(alloc);
+        drop(self.evidence);
     }
 
     fn function(&self) -> usize {
@@ -247,7 +248,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 }
                 if let Some(kind) = binding_kind(self.text, self.toks, self.match_pos, i) {
                     let key = (tok_str(self.text, tok), kind, state.function());
-                    let _previous = state.evidence.try_insert(key, (), alloc)?;
+                    let _previous = state.evidence.try_insert(key, ())?;
                 }
             }
             K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}

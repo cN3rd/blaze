@@ -1984,7 +1984,7 @@ fn list_sessions(
                             return Err(CliError::Usage("REPL session listing exceeds 512 sessions"));
                         }
                         { let alloc = raw_alloc;
-                            let _previous = names.0.insert(name, snapshot.is_some(), alloc);
+                            let _previous = names.0.insert(name, snapshot.is_some());
                         }
                     }
                 }

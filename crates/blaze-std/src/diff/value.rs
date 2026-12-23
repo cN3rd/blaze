@@ -5,6 +5,7 @@
 //!   nested JSON/TOML/YAML/CBOR documents).
 //! - Deterministic order: map keys are visited in sorted byte order (`Map::sorted`).
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt::{self, Write as _};
@@ -114,7 +115,7 @@ struct DiffTask<'a, A: Allocator> {
 }
 
 /// Compute a deterministic RFC 6902 patch transforming `old` into `new` (iterative, zero recursion).
-pub fn diff_values<A: Allocator + Copy>(
+pub fn diff_values<A: Allocator + Copy + core::alloc::AllocatorClone>(
     old: &Value<A>,
     new: &Value<A>,
     alloc: A,
@@ -232,13 +233,13 @@ struct PatchSlot {
     nested: usize,
 }
 
-struct PatchEdits<A: Allocator> {
+struct PatchEdits<A: Allocator + core::alloc::AllocatorClone> {
     fields: blaze_own::BTreeMap<String<A>, usize, A>,
     slots: Vec<PatchSlot, A>,
     root: usize,
 }
 
-impl<A: Allocator + Copy> PatchEdits<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> PatchEdits<A> {
     fn new(alloc: A) -> Self {
         Self { fields: blaze_own::BTreeMap::new_in(alloc), slots: Vec::new_in(alloc), root: NO_SLOT }
     }
@@ -341,7 +342,7 @@ impl<A: Allocator + Copy> PatchEdits<A> {
 }
 
 // Each visited container is materialized once, after all pointer lookups.
-fn finish_patch<A: Allocator + Copy>(
+fn finish_patch<A: Allocator + Copy + core::alloc::AllocatorClone>(
     root: &mut Value<A>,
     edits: &mut [PatchEdits<A>],
     storage: A,
@@ -385,7 +386,7 @@ fn finish_patch<A: Allocator + Copy>(
 }
 
 /// Apply a sequence of RFC 6902 [`ValuePatchOp`]s to a copy of `old`, returning the new [`Value`].
-pub fn apply_value_patch<A: Allocator + Copy>(
+pub fn apply_value_patch<A: Allocator + Copy + core::alloc::AllocatorClone>(
     old: &Value<A>,
     ops: &[ValuePatchOp<A>],
     alloc: A,

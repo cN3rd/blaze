@@ -34,6 +34,7 @@
 #![cfg_attr(feature = "std", feature(allocator_ext))]
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
+#![feature(btreemap_alloc)]
 
 use blaze_own::cap::VecCompat;
 #[cfg(any(test, feature = "std"))]

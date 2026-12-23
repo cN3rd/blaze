@@ -424,7 +424,7 @@ pub fn sign_hs256_in<A: Allocator + Copy>(
 ///
 /// Enforces `opts.alg == Alg::Hs256`, refuses `"none"` and algorithm confusion, verifies the
 /// 32-byte HMAC-SHA256 signature before trusting claims, and validates `exp`/`nbf`/`iat`.
-pub fn verify_hs256_in<A: Allocator + Copy>(
+pub fn verify_hs256_in<A: Allocator + Copy + core::alloc::AllocatorClone>(
     token: &str,
     secret: &[u8],
     opts: VerifyOpts,
@@ -433,7 +433,7 @@ pub fn verify_hs256_in<A: Allocator + Copy>(
     verify_hs256_in_planted(token, secret, opts, alloc, false, false)
 }
 
-fn verify_hs256_in_planted<A: Allocator + Copy>(
+fn verify_hs256_in_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
     token: &str,
     secret: &[u8],
     opts: VerifyOpts,
@@ -475,7 +475,7 @@ fn verify_hs256_in_planted<A: Allocator + Copy>(
 ///
 /// Enforces `opts.alg == Alg::EdDsa`, refuses `"none"` and algorithm confusion, verifies the
 /// 64-byte Ed25519 signature via [`crate::crypto::ed25519::verify`], and validates `exp`/`nbf`/`iat`.
-pub fn verify_eddsa_in<A: Allocator + Copy>(
+pub fn verify_eddsa_in<A: Allocator + Copy + core::alloc::AllocatorClone>(
     token: &str,
     public_key: &[u8; 32],
     opts: VerifyOpts,
@@ -513,7 +513,7 @@ pub fn verify_eddsa_in<A: Allocator + Copy>(
 /// Intended solely for inspecting routing fields such as `kid` before looking up a verification
 /// key and calling [`verify_hs256_in`] or [`verify_eddsa_in`]. Never trust the returned claims
 /// for authorization decisions.
-pub fn decode_unverified_in<A: Allocator + Copy>(
+pub fn decode_unverified_in<A: Allocator + Copy + core::alloc::AllocatorClone>(
     token: &str,
     limits: JwtLimits,
     alloc: A,
@@ -587,7 +587,7 @@ fn split_compact(token: &str) -> Result<(&str, &str, &str, &str), JwtError> {
     Ok((signing_input, header_b64, payload_b64, sig_b64))
 }
 
-fn parse_verified_header_in<A: Allocator + Copy>(
+fn parse_verified_header_in<A: Allocator + Copy + core::alloc::AllocatorClone>(
     header_b64: &str,
     expected_alg: Alg,
     limits: JwtLimits,
@@ -683,7 +683,7 @@ fn validate_claims<A: Allocator>(
     Ok(())
 }
 
-fn parse_json_value_in<A: Allocator + Copy>(
+fn parse_json_value_in<A: Allocator + Copy + core::alloc::AllocatorClone>(
     bytes: &[u8],
     limits: JwtLimits,
     alloc: A,
@@ -1102,7 +1102,7 @@ mod tests {
         );
     }
 
-    fn run_hs256_oracle<A: Allocator + Copy>(
+    fn run_hs256_oracle<A: Allocator + Copy + core::alloc::AllocatorClone>(
         tape: &Tape,
         plant_skip_sig: bool,
         plant_skip_exp: bool,

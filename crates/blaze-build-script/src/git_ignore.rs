@@ -72,7 +72,7 @@ impl<'a> Ignores<'a> {
         let ignore = join(&join(work, base, alloc).0, ".gitignore", alloc);
         let rules = self.parse(&ignore.0, files, alloc);
         let result = last_of(&rules, base, path, directory)?;
-        drop(self.folders.0.insert(GuardedString::from_str(base, alloc), rules, alloc));
+        drop(self.folders.0.insert(GuardedString::from_str(base, alloc), rules));
         Ok(result)
     }
 

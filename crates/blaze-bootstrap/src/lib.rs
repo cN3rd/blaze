@@ -23,6 +23,7 @@
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 #![deny(blaze::std_use)]
+#![feature(btreemap_alloc)]
 
 pub(crate) use blaze_own::blaze_int::idx as index;
 

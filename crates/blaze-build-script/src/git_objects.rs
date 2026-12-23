@@ -8,6 +8,7 @@
 //! recomputing `log -1` costs one read of HEAD and its ref, plus the object only when HEAD moved
 //! or the record is new.
 
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use blaze_git_fetch::{
     Kind, Oid, oid_of,

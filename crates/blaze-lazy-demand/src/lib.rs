@@ -42,7 +42,9 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 #![feature(allocator_ext)]
+#![feature(btreemap_alloc)]
 
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cmp::Ordering;

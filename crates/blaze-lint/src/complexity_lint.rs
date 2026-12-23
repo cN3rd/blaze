@@ -2581,11 +2581,11 @@ impl PushPaths {
     }
 
     fn record(&mut self, group: u32, var: usize, alloc: Alloc<'_>) {
-        let _previous = self.groups.insert((group, var), (), alloc);
+        let _previous = self.groups.insert((group, var), ());
         if self.receivers(group).nth(1).is_some() {
-            let _was_new = self.interleaved.insert(group, alloc);
+            let _was_new = self.interleaved.insert(group);
         }
-        let _was_new = self.declarations.insert((var, group), alloc);
+        let _was_new = self.declarations.insert((var, group));
     }
 
     // Both joins commute. Fold the smaller set of (declaration, allocator)
@@ -2599,16 +2599,16 @@ impl PushPaths {
         if matches!(join, Join::Sequence) {
             for &(var, group) in other.declarations.iter() {
                 if self.receivers(group).take(2).any(|seen| seen != var) {
-                    let _was_new = self.interleaved.insert(group, alloc);
+                    let _was_new = self.interleaved.insert(group);
                 }
             }
         }
         for &(var, group) in other.declarations.iter() {
-            let _was_new = self.declarations.insert((var, group), alloc);
-            let _previous = self.groups.insert((group, var), (), alloc);
+            let _was_new = self.declarations.insert((var, group));
+            let _previous = self.groups.insert((group, var), ());
         }
         for &group in other.interleaved.iter() {
-            let _was_new = self.interleaved.insert(group, alloc);
+            let _was_new = self.interleaved.insert(group);
         }
         other.free(alloc);
     }
@@ -2618,15 +2618,15 @@ impl PushPaths {
             if var < parent_open {
                 break;
             }
-            let _ = self.declarations.pop_last(alloc);
-            let _removed = self.groups.remove(&(group, var), alloc);
+            let _ = self.declarations.pop_last();
+            let _removed = self.groups.remove(&(group, var));
         }
     }
 
     fn free(self, alloc: Alloc<'_>) {
-        self.groups.free(alloc);
-        self.declarations.free(alloc);
-        self.interleaved.free(alloc);
+        drop(self.groups);
+        drop(self.declarations);
+        drop(self.interleaved);
     }
 }
 
@@ -2758,13 +2758,13 @@ impl PushWalk {
             }
         }
         let mut child = replace_linear(&mut self.seen, before);
-        while let Some(group) = child.interleaved.pop_first(alloc) {
+        while let Some(group) = child.interleaved.pop_first() {
             let mut observed = 0u32;
             loop {
                 let first = child.receivers(group).next();
                 let Some(var) = first else { break };
-                let _removed = child.groups.remove(&(group, var), alloc);
-                let _removed = child.declarations.remove(&(var, group), alloc);
+                let _removed = child.groups.remove(&(group, var));
+                let _removed = child.declarations.remove(&(var, group));
                 observed = observed.saturating_add(1);
             }
             if observed > 0 {

@@ -3,6 +3,7 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
+#![feature(btreemap_alloc)]
 
 extern crate alloc;
 

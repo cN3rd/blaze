@@ -90,7 +90,7 @@ impl MacroIdentity {
     /// different sources and dependency build-scripts) invalidates the proc-macro module key
     /// (rule 21). Refuses mismatched `wasm_graph` roots and unpinned reachable path dependencies
     /// with [`Unidentified::Closure`].
-    pub fn with_unit_features<D: AsRef<str>, A: core::alloc::Allocator + Copy>(
+    pub fn with_unit_features<D: AsRef<str>, A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone>(
         mut self,
         lock: &Lock<'_>,
         unit_graph: &blaze_unit_graph::UnitGraph<'_>,
@@ -417,7 +417,7 @@ pub struct Registered {
 /// A macro needing dependency probes is reported as unpinned. Use
 /// [`register_macro_crates_with_probes`] with the CLI's probe digest for those macros.
 #[cfg(feature = "procs-run")]
-pub fn register_macro_crates<'u, A: core::alloc::Allocator + Copy>(
+pub fn register_macro_crates<'u, A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone>(
     procs: &mut ProcMacros<'_>,
     modules: &Path,
     lock: &Lock<'_>,
@@ -477,7 +477,7 @@ impl PathPins<'_> {
 /// Like [`register_macro_crates`], with the command's checked dependency probe identity.
 /// Only macros reaching a build script depend on this digest.
 #[cfg(feature = "procs-run")]
-pub fn register_macro_crates_with_probes<'u, A: core::alloc::Allocator + Copy>(
+pub fn register_macro_crates_with_probes<'u, A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone>(
     procs: &mut ProcMacros<'_>,
     modules: &Path,
     lock: &Lock<'_>,

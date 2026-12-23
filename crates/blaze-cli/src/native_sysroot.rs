@@ -644,15 +644,15 @@ fn decode_stage_names_expansions_to_v2(
             let pos = extras.binary_search_by_key(&entry.record, |(k, _)| *k).ok()?;
             let (_, rec_mapping) = extras.get(pos)?;
             let rec = ExpansionRecord::open_in(rec_mapping.bytes(), bump).ok()?;
-            exp_map.0.insert(entry.call, rec.text, alloc);
+            exp_map.0.insert(entry.call, rec.text);
             if entry.call_part.is_empty() && rec.column.is_empty() {
-                orig_map.0.insert(entry.call, &[][..], alloc);
+                orig_map.0.insert(entry.call, &[][..]);
             } else {
                 let mut joined: OwnVec<u8, Bump<'_>> =
                     OwnVec::with_capacity_in(entry.call_part.len().checked_add(rec.column.len())?, bump);
                 joined.extend_from_slice(entry.call_part);
                 joined.extend_from_slice(rec.column);
-                orig_map.0.insert(entry.call, joined.into_bump_slice(), alloc);
+                orig_map.0.insert(entry.call, joined.into_bump_slice());
             }
         }
         encode_expansions_v2(&exp_map.0, &orig_map.0, alloc)?
@@ -755,7 +755,7 @@ impl SharedSysrootCrate {
 
     /// Rule 21 airtight check: returns `true` iff every dependency recorded in `self.handed_deps`
     /// is present in `deps` with the exact same `EXPORTS_DOMAIN` digest.
-    pub(crate) fn matches_deps(&self, deps: &[VerifiedExports<'_>], alloc: impl core::alloc::Allocator) -> bool {
+    pub(crate) fn matches_deps(&self, deps: &[VerifiedExports<'_>], alloc: impl core::alloc::Allocator + core::alloc::AllocatorClone) -> bool {
         let mut by_key = blaze_own::BTreeMap::new_in(alloc);
         for dep in deps {
             by_key.entry(dep.key()).or_insert(dep);
@@ -2266,12 +2266,12 @@ fn resolve_one_sysroot_crate<'tc>(
         let mut o_map = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
         for (call, e) in done.names.expansions.iter() {
             if let Some(m) = e.made.as_ref() {
-                e_map.0.insert(*call, m.text, alloc);
+                e_map.0.insert(*call, m.text);
                 let orig: &[u8] = match &m.origins {
                     Ok(b) => b,
                     Err(_) => &[],
                 };
-                o_map.0.insert(*call, orig, alloc);
+                o_map.0.insert(*call, orig);
             }
         }
         encode_expansions_v2(&e_map.0, &o_map.0, alloc).ok_or_else(|| std::format!("host sysroot expansion offsets exceed u32 for {}", tc.name))?
@@ -2844,10 +2844,10 @@ mod tests {
         let v2 = {
             let mut exps = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
             let mut origs = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
-            exps.0.insert(k1, "pub fn alpha() -> u32 { 1 }", alloc);
-            exps.0.insert(k2, "pub fn beta() -> u32 { 2 }", alloc);
-            origs.0.insert(k1, &[][..], alloc);
-            origs.0.insert(k2, &[][..], alloc);
+            exps.0.insert(k1, "pub fn alpha() -> u32 { 1 }");
+            exps.0.insert(k2, "pub fn beta() -> u32 { 2 }");
+            origs.0.insert(k1, &[][..]);
+            origs.0.insert(k2, &[][..]);
 
             encode_expansions_v2(&exps.0, &origs.0, alloc).expect("fixture expansions fit the wire format")
         };
@@ -3015,8 +3015,8 @@ mod tests {
         let v2 = {
             let mut exps = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
             let mut origs = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
-            exps.0.insert(k1, "pub const CORE_VAL: u32 = 7;", alloc);
-            origs.0.insert(k1, &[][..], alloc);
+            exps.0.insert(k1, "pub const CORE_VAL: u32 = 7;");
+            origs.0.insert(k1, &[][..]);
             encode_expansions_v2(&exps.0, &origs.0, alloc).expect("fixture expansions fit the wire format")
         };
 

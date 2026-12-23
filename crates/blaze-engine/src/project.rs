@@ -14,6 +14,8 @@
 //! whose definer was dropped in `owed_cells` so kept readers wake with the exact
 //! `Cause::ReadMoved { now: ABSENT }`.
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use blaze_drive::key::{ABSENT, Key, Name};
 use blaze_hash::{DigestState, Map, MapOpts, Set, SetOpts};

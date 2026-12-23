@@ -384,7 +384,7 @@ fn drive<'a>(
     let mut generated: Buffer<'a, Option<(String, Generated<'a>)>> =
         Buffer::from_elem_in(None, unit_crates_val.crates.len(), alloc);
     let mut captures = LinearGuard::new(
-        cap::BTreeMap::<(String, ContentId), Capture<'a>>::new(), |m| m.drop_in_bump(),
+        cap::BTreeMap::<(String, ContentId), Capture<'a>>::new(), |m| drop(m),
     );
     let build_root = Path::new(out_dir.unwrap_or("target/blaze-bootstrap"));
     let out_path = match args.out.as_ref() {
@@ -443,7 +443,7 @@ fn drive<'a>(
                 stored
             } else {
                 let stored = read_capture(build_root, dir.as_str(), script_key, bump)?;
-                captures.insert(locator, stored, alloc);
+                captures.insert(locator, stored);
                 stored
             };
             *vars_slot = join_script(c, capture.output, capture.digest, native, bump)?;
@@ -463,7 +463,7 @@ fn drive<'a>(
     let mut places: Buffer<'a, (String, SourcePlace<'a>)> = Buffer::with_capacity_in(crates.crates.len(), alloc);
     let mut envs: Buffer<'a, CrateEnv<'a>> = Buffer::with_capacity_in(crates.crates.len(), alloc);
     let mut loaded_packs = LinearGuard::new(
-        cap::BTreeMap::<u32, PackView<'a>>::new(), |m| m.drop_in_bump(),
+        cap::BTreeMap::<u32, PackView<'a>>::new(), |m| drop(m),
     );
     for (index, c) in crates.crates.iter().enumerate() {
         let env = crates.env_of(index, graph, bump).map_err(|err| {
@@ -498,7 +498,7 @@ fn drive<'a>(
                             alloc,
                         ))
                     })?;
-                    loaded_packs.insert(krate, pv, alloc);
+                    loaded_packs.insert(krate, pv);
                     pv
                 };
                 SourcePlace::Pack(pack_view, String::new())

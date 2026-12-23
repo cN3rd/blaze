@@ -586,7 +586,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         {
             let mut stale_before = BTreeMap::new();
             for (name, cutoff) in stale.iter() {
-                let _previous = stale_before.insert(name.0.as_str(), *cutoff, alloc);
+                let _previous = stale_before.insert(name.0.as_str(), *cutoff);
             }
             // Prune a shadowed binding only if no retained cell needs its
             // value first (including the RHS of the replacement itself).
@@ -614,18 +614,18 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                         replay_turns.push(cell.turn);
                     }
                     if let Some(name) = &cell.bound_var {
-                        let _previous = shadowed.insert(name.as_str(), cell.pure_binding, alloc);
+                        let _previous = shadowed.insert(name.as_str(), cell.pure_binding);
                     }
                     for used in cell.used_vars.iter() {
-                        let _previous = shadowed.insert(used.as_str(), false, alloc);
+                        let _previous = shadowed.insert(used.as_str(), false);
                     }
                 }
             }
             retained.as_mut_slice().reverse();
             retained_turns.as_mut_slice().reverse();
             replay_turns.as_mut_slice().reverse();
-            shadowed.free(alloc);
-            stale_before.free(alloc);
+            drop(shadowed);
+            drop(stale_before);
         }
 
         // A changed layout can also invalidate a cell producing a different,

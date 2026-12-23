@@ -272,7 +272,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Drop for ReceivedSchema<
 }
 
 /// Sans-IO commit-per-transaction verification gate (`bgit tx commit --verify`).
-pub struct VfsTxGate<A: Allocator + Copy> {
+pub struct VfsTxGate<A: Allocator + Copy + core::alloc::AllocatorClone> {
     tx_id: u64,
     base: Option<CommittedGen>,
     base_schema: ReceivedSchema<A>,

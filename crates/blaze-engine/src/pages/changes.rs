@@ -13,6 +13,7 @@
 //!    parallel across worker threads inside `PageJob::run_in(alloc, scratch)` using each worker's
 //!    reusable bump `Frame`.
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::VecInCompat;
 use core::alloc::Allocator;

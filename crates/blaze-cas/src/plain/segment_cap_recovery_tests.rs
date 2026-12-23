@@ -716,7 +716,7 @@ fn eof_gc_oracle_catches_segment_loss_and_index_following_plants() {
     blaze_sim::controls(SimConfig::cases(4), run_gc_recovery);
 }
 
-fn settle<E, A: core::alloc::Allocator + Clone>(
+fn settle<E, A: core::alloc::Allocator + Clone + core::alloc::AllocatorClone>(
     sim: &mut Sim,
     store: &mut Plain<A>,
     effects: &mut EffectList,
@@ -727,7 +727,7 @@ fn settle<E, A: core::alloc::Allocator + Clone>(
     settle_with_mapped(sim, store, effects, &[], &[], doing, map_err, stuck)
 }
 
-fn settle_with_mapped<E, A>(
+fn settle_with_mapped<E, A: core::alloc::AllocatorClone>(
     sim: &mut Sim,
     store: &mut Plain<A>,
     effects: &mut EffectList,
@@ -738,7 +738,7 @@ fn settle_with_mapped<E, A>(
     stuck: impl Fn(&'static str) -> Broken<E>,
 ) -> Result<(), Broken<E>>
 where
-    A: core::alloc::Allocator + Clone,
+    A: core::alloc::Allocator + Clone + core::alloc::AllocatorClone,
 {
     let mut done: Vec<Completion> = Vec::new_in(Global);
     for _ in 0..200_000u32 {

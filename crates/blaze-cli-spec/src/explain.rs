@@ -879,7 +879,7 @@ fn explain_flag_in<'a>(
         let mut aliases = BTreeMap::new();
         for flag in sp.flags.iter().rev() {
             for alias in [flag.short.as_deref(), flag.long.as_deref()].into_iter().flatten() {
-                aliases.insert(alias, flag, alloc);
+                aliases.insert(alias, flag);
             }
         }
         for ch in flag_part.chars().skip(1) {
@@ -906,7 +906,7 @@ fn explain_flag_in<'a>(
             });
         }
 
-        aliases.free(alloc);
+        drop(aliases);
         if matched_count > 0 {
             let mut summary = FixedString::<96>::new();
             if write!(summary, "Combined short flags ({total_count} options)").is_err() {
