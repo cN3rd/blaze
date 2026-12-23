@@ -10,6 +10,7 @@
 //! ([`Wire::epoch`]), rustls's DER ([`Identity`]), and the wall clock rustls checks a
 //! certificate and a ticket against (the test is its own entry, so it reads it).
 
+use blaze_own::cap::VecInCompat;
 use core::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
     time::Duration,

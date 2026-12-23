@@ -2,6 +2,8 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
+use blaze_own::cap::VecInCompat;
 use blaze_flow::flow::Origin;
 use blaze_own::cap::BrandedVec;
 use blaze_own::{BrandedAlloc, LinearGuard, Vec};

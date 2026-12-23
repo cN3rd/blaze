@@ -15,6 +15,8 @@
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
+#![feature(allocator_ext)]
+#![feature(box_into_inner)]
 
 use blaze_own::cap::VecCompat;
 #[cfg(any(test, feature = "testing"))]
@@ -630,7 +632,7 @@ fn machine_boxed<'b, 'w, 'c, 'a, W: World, C: TypeCtx>(
     plant: Plant,
     alloc: Alloc<'a>,
 ) -> Result<blaze_own::Box<Machine<'b, 'w, 'c, 'a, W, C>, Alloc<'a>>, CheckError> {
-    blaze_own::Box::try_new_in(Machine::new_in(body, reads, ty, plant, alloc)?, alloc)
+    blaze_own::try_box_in(Machine::new_in(body, reads, ty, plant, alloc)?, alloc)
         .map_err(|r| error::table_alloc(r.why))
 }
 

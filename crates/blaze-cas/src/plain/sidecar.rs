@@ -13,6 +13,7 @@
 #![deny(blaze::sans_io_core)]
 #![deny(blaze::discarded_error)]
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::sync::atomic::{AtomicU8, Ordering};
 

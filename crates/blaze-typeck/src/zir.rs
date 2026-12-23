@@ -921,7 +921,7 @@ impl Guarded<'_, TypeckBody> {
             || !rows.callables.is_empty() || !rows.param_callables.is_empty()
         {
             let saved = rows.try_clone_in(alloc).map_err(tc::error::table_alloc)?;
-            self.projected = Some(blaze_own::Box::try_new_in(saved, alloc).map_err(|r| tc::error::table_alloc(r.why))?);
+            self.projected = Some(blaze_own::try_box_in(saved, alloc).map_err(|r| tc::error::table_alloc(r.why))?);
         }
         Ok(())
     }

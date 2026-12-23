@@ -8,6 +8,7 @@
 //! [`Bump`](blaze_own::Bump) handle, and handed back as a slice of the arena, so they are the
 //! bytes the allocator-carrying builder wrote.
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::hash::BuildHasher;

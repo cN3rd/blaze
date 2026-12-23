@@ -25,6 +25,7 @@
 //! a `SharedAlloc<'static>` (blaze-http's `Fetched<'static>`); each answer is copied into the
 //! machines' allocator `'a` as it is taken (blaze-own has no move between the two).
 
+use blaze_own::cap::VecCompat;
 use core::{fmt, time::Duration};
 
 use blaze_core::chan::{self, Receiver, Sender};
@@ -243,7 +244,7 @@ pub fn request<'s>(access: &Access<'_>, op: &Op<'_>, unix_s: u64, scratch: Alloc
     let signed = signed.map_err(refused)?;
     // The client writes `Host` and `Range` itself, from the URL and the typed range; the signed
     // values are the same bytes (`bytes=a-b`), so the signature holds.
-    let mut headers = Vec::try_with_capacity_in(signed.headers().len(), alloc).map_err(allocation)?;
+    let mut headers = Vec::try_with_capacity_in(signed.headers().len(), alloc).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
     for (k, v) in signed.headers() {
         if k != "host" && k != "range" {
             let key = String::try_from_str_in(k, alloc).map_err(allocation)?;

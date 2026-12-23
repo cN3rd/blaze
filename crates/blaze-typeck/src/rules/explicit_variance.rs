@@ -2,6 +2,7 @@
 //! Keep the first incompatible occurrence as a witness, even when another occurrence
 //! later makes the inferred variance invariant.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::cap::{Map, Set};
 use blaze_own::{Alloc, AllocFailure, Vec};
 use blaze_ty::Variance;

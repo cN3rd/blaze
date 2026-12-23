@@ -2945,7 +2945,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
                 if !self.digests.contains_key(&q) {
                     let d = digest(&mut self.hashes, &v)?;
                     if d.is_some() {
-                        self.entries.try_reserve(1).map_err(crate::error::table_alloc)?;
+                        self.entries.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
                     }
                     self.digests.try_get_or_insert_with(&q, |&key| (key, d)).map_err(crate::error::table_alloc)?;
                     if let Some(d) = d {

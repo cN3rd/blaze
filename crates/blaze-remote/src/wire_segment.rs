@@ -735,10 +735,10 @@ fn decode_columns<'w, A: Allocator + Copy>(
     let expected_tags_bytes = count.checked_mul(2).ok_or(WireSegmentError::Malformed { what: "tags byte length overflow", at: 16 })?;
     let expected_lens_bytes = count.checked_mul(4).ok_or(WireSegmentError::Malformed { what: "lens byte length overflow", at: 16 })?;
 
-    let mut tags_buf: Vec<u8, A> = Vec::try_with_capacity_in(expected_tags_bytes, backing)?;
+    let mut tags_buf: Vec<u8, A> = Vec::try_with_capacity_in(expected_tags_bytes, backing).map_err(blaze_own::AllocFailure::from)?;
     decode_column(backing, tags_codec, PayloadKind::Tags, tags_wire, expected_tags_bytes, "tags", &mut tags_buf)?;
 
-    let mut lens_buf: Vec<u8, A> = Vec::try_with_capacity_in(expected_lens_bytes, backing)?;
+    let mut lens_buf: Vec<u8, A> = Vec::try_with_capacity_in(expected_lens_bytes, backing).map_err(blaze_own::AllocFailure::from)?;
     decode_column(backing, lens_codec, PayloadKind::SymbolIds, lens_wire, expected_lens_bytes, "lens", &mut lens_buf)?;
 
     let mut record_stream = LinearGuard::new(<CapVec::<u16> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)?, |v| v.drop_with(alloc));
@@ -848,7 +848,7 @@ pub fn decode_wire_segment<A: Allocator + Copy>(
     // Reconstruct the exact `BLPS` format-4 segment in `out`.
     let raw_len_usize = address(raw_len, "raw segment length")?;
     out.clear();
-    out.try_reserve(raw_len_usize)?;
+    out.try_reserve(raw_len_usize).map_err(blaze_own::AllocFailure::from)?;
 
     out.try_extend_from_slice(&header(namespace))?;
 

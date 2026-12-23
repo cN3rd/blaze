@@ -273,7 +273,7 @@ fn group_rows<'a>(
     if count > MAX_STEPS {
         return Err(CheckError::Limit(Limit::Steps).into());
     }
-    let mut groups = Vec::try_with_capacity_in(count + 1, alloc).map_err(table_alloc)?;
+    let mut groups = Vec::try_with_capacity_in(count + 1, alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
     for _ in 0..=count {
         groups.try_push(Vec::new_in(alloc)).map_err(|r| table_alloc(r.why))?;
     }
@@ -400,7 +400,7 @@ impl<'a> MatrixScratch<'a> {
         self.charge(len)?;
         let mut row = self.rows.pop().unwrap_or_else(|| Vec::new_in(alloc));
         row.clear();
-        row.try_reserve(len).map_err(table_alloc)?;
+        row.try_reserve(len).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         Ok(row)
     }
 
@@ -412,7 +412,7 @@ impl<'a> MatrixScratch<'a> {
         self.charge(len)?;
         let mut types = self.columns.pop().unwrap_or_else(|| Vec::new_in(alloc));
         types.clear();
-        types.try_reserve(len).map_err(table_alloc)?;
+        types.try_reserve(len).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         Ok(types)
     }
 }
@@ -421,7 +421,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn indexed_matrix_scratch(&mut self) -> Result<blaze_own::Box<MatrixScratch<'a>, Alloc<'a>>, Stop> {
         let mut scratch = match self.matrix_scratch.take() {
             Some(cache) => cache,
-            None => blaze_own::Box::try_new_in(MatrixScratch::new(self.alloc), self.alloc)
+            None => blaze_own::try_box_in(MatrixScratch::new(self.alloc), self.alloc)
                 .map_err(|r| table_alloc(r.why))?,
         };
         scratch.index_new_patterns(&self.defs, &self.const_args, &self.union_pats)?;
@@ -1303,7 +1303,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         scratch: &mut MatrixScratch<'a>,
     ) -> Result<Matrix<'a>, Stop> {
         let mut out = scratch.matrix(self.alloc);
-        out.try_reserve(rows.len()).map_err(table_alloc)?;
+        out.try_reserve(rows.len()).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for mut row in rows.drain(..) {
             let Some(&c0) = row.first() else { continue };
             scratch.expand.clear();
@@ -1564,7 +1564,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
 
             TyView::Record(_, _) => {
-                let mut fields: Vec<(Name, Ty), Alloc<'a>> = Vec::try_with_capacity_in(8, self.alloc).map_err(table_alloc)?;
+                let mut fields: Vec<(Name, Ty), Alloc<'a>> = Vec::try_with_capacity_in(8, self.alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
                 let Some(flat) = self.flatten_record(ty0, &mut fields)? else {
                     self.push_wildcards_only_col0(norm, rest_tys, depth, witness, scratch)?;
                     return Ok(());
@@ -1665,7 +1665,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 // sub-matrix is exhaustively covered; otherwise specialize on wildcards plus
                 // any individually universal regex rows (e.g. `(re".*", true)` + `(re".*", false)`).
                 let mut col0_regex: Vec<RegexArm<'_>, Alloc<'a>> =
-                    Vec::try_with_capacity_in(norm.len(), self.alloc).map_err(table_alloc)?;
+                    Vec::try_with_capacity_in(norm.len(), self.alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
                 let mut has_wild = false;
                 for r in norm.iter() {
                     match r.first().copied() {

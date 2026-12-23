@@ -3,6 +3,7 @@
 //! before parents in one node column, lists of children in one side column. Becomes blaze-ty's
 //! portable type table; what this crate needs of it is exactly this shape.
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, CloneIn, DropWith, LinearGuard, Vec, blaze_int::Cast};
 use blaze_own::cap::Vec as CapVec;
@@ -1373,7 +1374,7 @@ impl<'a> OwnIndex<'a> {
                     schemas: HashMap::new_in(alloc),
                     defaults: HashMap::new_in(alloc),
                 };
-                Ok(slot.insert(Box::try_new_in(records, alloc).map_err(|r| table_alloc(r.why))?))
+                Ok(slot.insert(blaze_own::try_box_in(records, alloc).map_err(|r| table_alloc(r.why))?))
             }
         }
     }
@@ -2116,7 +2117,7 @@ impl<'a> PortableTys<'a> {
         // Neither column may expose its pending tail to that reader.
         let record_schemas = Committed { column: record_schemas, committed: Cell::new(0) };
         let record_names = Committed { column: record_names, committed: Cell::new(0) };
-        let cols = Box::try_new_in(
+        let cols = blaze_own::try_box_in(
             StableCols {
                 nodes, lists, record_schemas, record_names, record_defaults,
                 overlays: Cell::new(0), index: RefCell::new(OwnIndex::new_in(alloc)),

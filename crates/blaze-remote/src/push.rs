@@ -299,7 +299,7 @@ impl<'p, 'a> Push<'p, 'a> {
             if out.segments.len() > bundle::SEGMENTS_MOST {
                 return Err(refused(&object, None, Why::TooMany { count: crate::wide(out.segments.len()), most: crate::wide(bundle::SEGMENTS_MOST) }));
             }
-            let mut refs = Vec::try_with_capacity_in(out.segments.len(), alloc).map_err(Failure::Allocation)?;
+            let mut refs = Vec::try_with_capacity_in(out.segments.len(), alloc).map_err(blaze_own::AllocFailure::from).map_err(Failure::Allocation)?;
             for digest in out.segments {
                 let Some(&at) = by_digest.get(digest) else {
                     return Err(refused(&object, Some(About::Segment(digest.0)), Why::Malformed("a bundle names a segment this push does not hold")));
@@ -684,7 +684,7 @@ impl<'p, 'a> Push<'p, 'a> {
     /// ([`shard::RUNS_MOST`]): the merge keeps them under it, so this names a broken merge.
     fn put_root(&mut self, now: u64, out: &mut Asks<'a>) -> Result<(), Failure<'a>> {
         // A lost compare-and-swap reconstructs runs from the fresh root and new_run.
-        let mut runs = Vec::try_with_capacity_in(self.runs.len(), self.alloc).map_err(Failure::Allocation)?;
+        let mut runs = Vec::try_with_capacity_in(self.runs.len(), self.alloc).map_err(blaze_own::AllocFailure::from).map_err(Failure::Allocation)?;
         while let Some(run) = self.runs.pop() {
             runs.push(run);
         }

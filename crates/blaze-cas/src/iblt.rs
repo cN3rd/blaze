@@ -127,7 +127,7 @@ pub fn batch_len(symbols: usize) -> Result<usize, Error> {
 pub fn encode_batch(symbols: &[CodedSymbol], out: &mut Vec<u8, Alloc<'_>>) -> Result<(), Error> {
     let len = batch_len(symbols.len())?;
     let count = symbols.len().narrow::<u32>().map_err(Error::Narrow)?;
-    out.try_reserve(len).map_err(Error::Allocation)?;
+    out.try_reserve(len).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
     let start = out.len();
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(&VERSION.to_le_bytes());
@@ -448,7 +448,7 @@ impl<'a> Decoder<'a> {
 }
 
 fn sorted_digests<'a>(schedule: &Schedule<'a>) -> Result<Vec<Digest, Alloc<'a>>, Error> {
-    let mut out = Vec::try_with_capacity_in(schedule.items.len(), schedule.alloc).map_err(Error::Allocation)?;
+    let mut out = Vec::try_with_capacity_in(schedule.items.len(), schedule.alloc).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
     for symbol in schedule.items.iter() {
         out.push(symbol.key_sum);
     }

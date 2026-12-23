@@ -1295,7 +1295,7 @@ impl<'a> PackFetchMachine<'a> {
             self.probe_seg_indices.clear();
             // Reserve the complete wave before changing any segment to Probing.
             let slots = cap.min(self.segments.len().saturating_sub(self.next_wire));
-            out.try_reserve(1).map_err(PackFetchError::Allocation)?;
+            out.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
             { 
                 self.probe_digests.try_reserve(slots).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
                 self.probe_seg_indices.try_reserve(slots).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
@@ -1333,7 +1333,7 @@ impl<'a> PackFetchMachine<'a> {
         let pending = self.segments.len().saturating_sub(self.next_wire)
             .saturating_add(self.ranges.len().saturating_sub(self.next_range));
         let slots = cap.saturating_sub(self.active.len()).min(pending);
-        out.try_reserve(slots).map_err(PackFetchError::Allocation)?;
+        out.try_reserve(slots).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
         ({  self.active.try_reserve(slots) }).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
         while self.next_wire < self.segments.len() && self.active.len() < cap {
             let idx = self.next_wire;

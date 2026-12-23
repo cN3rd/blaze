@@ -17,6 +17,7 @@
 #![feature(register_tool)]
 #![forbid(unsafe_code)]
 #![register_tool(blaze)]
+#![feature(allocator_ext)]
 
 use std::io::Read as _;
 use std::path::Path;

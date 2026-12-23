@@ -1,6 +1,7 @@
 //! A catch-all hides newly added enum variants, even when the arm has a guard.
 //! Inspect only the discriminant pattern. Payloads such as `Some(_)` are fine.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::{FixedState, Set, SetOpts};
 use blaze_own::{Alloc, Vec};
 

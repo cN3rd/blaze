@@ -175,7 +175,7 @@ impl<'a> Bundle<'a> {
         if names != (Some(id.toolchain.as_str()), Some(id.target.as_str()), Some(id.cfg.as_str())) {
             return Err(refuse(Why::Malformed("a bundle manifest for other coordinates than where it lies")));
         }
-        let mut segments = Vec::try_with_capacity_in(count, alloc).map_err(|error| refuse(Why::Allocation(error)))?;
+        let mut segments = Vec::try_with_capacity_in(count, alloc).map_err(|error| refuse(Why::Allocation(blaze_own::AllocFailure::from(error))))?;
         let rows = signed.get(HEADER..body - 32).ok_or_else(|| refuse(Why::Malformed("truncated bundle segment list")))?;
         for row in rows.chunks_exact(ROW) {
             segments.push(SegmentRef::decode(row).map_err(|why| refuse(Why::Wire(why)))?);

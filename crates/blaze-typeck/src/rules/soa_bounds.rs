@@ -2230,7 +2230,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let base = self.idx_int_ty_of(pat_ty).unwrap_or(IdxIntTy::USIZE);
         // Even an untracked loop gets a scope, so its exit cannot pop an outer loop.
         let scope = self.soa_len_env.push_scope();
-        self.soa_loop_scopes.try_reserve(1).map_err(table_alloc)?;
+        self.soa_loop_scopes.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         if let Some(len) = self.soa_len_env.len_of(ContainerRef::Local(fi.col_root)) {
             ({ 
                 self.soa_len_env.value_mut().record_guard(fi.pat, base, len, RefinementOrigin::ForIndices)

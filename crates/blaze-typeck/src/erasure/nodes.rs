@@ -600,7 +600,7 @@ pub(super) fn compact<'a>(
                 rows.is_patterns.try_push((id, mapped)).map_err(|r| table_alloc(r.why))?;
             }
         }
-        out.projected = Some(blaze_own::Box::try_new_in(rows, alloc).map_err(|r| table_alloc(r.why))?);
+        out.projected = Some(blaze_own::try_box_in(rows, alloc).map_err(|r| table_alloc(r.why))?);
     }
     Ok((out, ids))
 }

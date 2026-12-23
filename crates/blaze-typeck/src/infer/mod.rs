@@ -2418,7 +2418,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         use crate::rules::union_try::check_union_try_sites;
         use blaze_ty::union_ty::{UnionError, UnionTy};
 
-        let mut results = Vec::try_with_capacity_in(sites.len(), alloc).map_err(table_alloc)?;
+        let mut results = Vec::try_with_capacity_in(sites.len(), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         let mut raw = crate::scratch_vec(alloc);
         let mut tags = HashMap::new_in(alloc);
         for i in 0..self.list_len(target) {

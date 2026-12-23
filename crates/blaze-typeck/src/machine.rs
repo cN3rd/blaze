@@ -1020,22 +1020,22 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         let err = common.err;
         let expr_buckets = crate::expr_buckets::ExprBuckets::build(&body, alloc)?;
         let n_exprs = body.exprs.len();
-        let mut expr_ty = Vec::try_with_capacity_in(n_exprs, alloc)
+        let mut expr_ty = Vec::try_with_capacity_in(n_exprs, alloc).map_err(blaze_own::AllocFailure::from)
             .map_err(crate::error::table_alloc)?;
         expr_ty.resize(n_exprs, err);
-        let mut reached = Vec::try_with_capacity_in(n_exprs, alloc)
+        let mut reached = Vec::try_with_capacity_in(n_exprs, alloc).map_err(blaze_own::AllocFailure::from)
             .map_err(crate::error::table_alloc)?;
         reached.resize(n_exprs, false);
-        let mut closure_first_row = Vec::try_with_capacity_in(n_exprs, alloc)
+        let mut closure_first_row = Vec::try_with_capacity_in(n_exprs, alloc).map_err(blaze_own::AllocFailure::from)
             .map_err(crate::error::table_alloc)?;
         closure_first_row.resize(n_exprs, usize::MAX);
-        let mut closure_kind_by_expr = Vec::try_with_capacity_in(n_exprs, alloc)
+        let mut closure_kind_by_expr = Vec::try_with_capacity_in(n_exprs, alloc).map_err(blaze_own::AllocFailure::from)
             .map_err(crate::error::table_alloc)?;
         closure_kind_by_expr.resize(n_exprs, 0u8);
-        let mut pat_ty = Vec::try_with_capacity_in(body.pats.len(), alloc)
+        let mut pat_ty = Vec::try_with_capacity_in(body.pats.len(), alloc).map_err(blaze_own::AllocFailure::from)
             .map_err(crate::error::table_alloc)?;
         pat_ty.resize(body.pats.len(), err);
-        let mut local_ty = Vec::try_with_capacity_in(body.pats.len(), alloc)
+        let mut local_ty = Vec::try_with_capacity_in(body.pats.len(), alloc).map_err(blaze_own::AllocFailure::from)
             .map_err(crate::error::table_alloc)?;
         local_ty.resize(body.pats.len(), err);
         let mut record_schemas = Vec::new_in(alloc);

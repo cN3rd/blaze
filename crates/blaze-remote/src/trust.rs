@@ -491,7 +491,7 @@ impl<'a> KeyList<'a> {
             return Err(refuse(Why::Malformed("nonzero key list padding")));
         }
         let mut unique = BTreeSet::new_in(alloc);
-        let mut keys = Vec::try_with_capacity_in(count, alloc).map_err(|error| refuse(Why::Allocation(error)))?;
+        let mut keys = Vec::try_with_capacity_in(count, alloc).map_err(|error| refuse(Why::Allocation(blaze_own::AllocFailure::from(error))))?;
         for i in 0..count {
             let at = KEYS_HEADER + i * KEY_ENTRY;
             let key = PublicKey(key_at(bytes, at).ok_or_else(truncated)?);

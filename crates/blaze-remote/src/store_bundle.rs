@@ -308,7 +308,7 @@ fn pack_store_bundle_impl<A: Allocator + Copy>(
     let table_at = BUNDLE_HEADER_LEN + unique.len() * SEGMENT_CONTRACT;
     let payload_at = table_at + unique.len() * EXTENT_ENTRY_LEN;
     out.clear();
-    out.try_reserve(payload_at)?;
+    out.try_reserve(payload_at).map_err(blaze_own::AllocFailure::from)?;
     out.try_extend_from_slice(&[0; MANIFEST_HEADER_LEN])?;
     out.try_extend_from_slice(&meta.namespace.0.to_le_bytes())?;
     out.try_extend_from_slice(&startup_segments.to_le_bytes())?;
@@ -667,7 +667,7 @@ pub fn parse_bundle_prefix_checked<A: Allocator + Copy>(
     validate_bundle_header(&header, expected, limits)?;
     let dir_end = bundle_prefix_len(&header)?;
     let manifest = UnifiedExtentManifest::decode(prefix_bytes)?;
-    let mut entries: Vec<BundleDirEntry, A> = Vec::try_with_capacity_in(manifest.entries().len(), alloc)?;
+    let mut entries: Vec<BundleDirEntry, A> = Vec::try_with_capacity_in(manifest.entries().len(), alloc).map_err(blaze_own::AllocFailure::from)?;
     let mut wire_cursor = dir_end;
     let mut raw_sum: u64 = 0;
     let rows = manifest.contract.get(FIXED_CONTRACT..).ok_or(StoreBundleError::Malformed {
@@ -838,7 +838,7 @@ pub fn plan_missing_segment_ranges<A: Allocator + Copy>(
             last.end_offset = seg_end;
             last.segment_indices.try_push(idx).map_err(|r| r.why)?;
         } else {
-            let mut segment_indices = Vec::try_with_capacity_in(1, alloc)?;
+            let mut segment_indices = Vec::try_with_capacity_in(1, alloc).map_err(blaze_own::AllocFailure::from)?;
             segment_indices.try_push(idx).map_err(|r| r.why)?;
             ranges
                 .try_push(CoalescedSegmentRange { start_offset: seg_start, end_offset: seg_end, segment_indices })
@@ -1412,7 +1412,8 @@ where
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
+    use blaze_own::cap::VecInCompat;
+use blaze_own::cap::VecCompat;
 use blaze_cas::plain::{Namespace, check_segment};
     use blaze_ids::ContentId;
     use blaze_keyed::kind::{CodeRecord, Kind as _, SpanTable, Tag};

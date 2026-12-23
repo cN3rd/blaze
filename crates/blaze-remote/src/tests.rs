@@ -12,6 +12,7 @@
 //! store's segment writer and directory source answer in std's types, blaze-sim's `Broke`
 //! holds std's text, and the command tests read and write a temporary directory.
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::cell::Cell;
 

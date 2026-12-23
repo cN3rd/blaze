@@ -110,6 +110,7 @@
 #![feature(register_tool, custom_inner_attributes)]
 // `#![blaze::sans_io]` in each core module; inert under rustc.
 #![register_tool(blaze)]
+#![feature(allocator_ext)]
 
 // The drivers' (above) and the tests'; the read path never names it.
 #[cfg(any(feature = "sign", test))]

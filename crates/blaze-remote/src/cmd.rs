@@ -743,7 +743,7 @@ fn keys_sign<'a>(env: Env<'_>, json: &str, alloc: Alloc<'a>) -> Result<String<Al
     if !name::valid_relative(&input.out) {
         return Err(CmdError::Write { path: input.out, why: std::io::ErrorKind::InvalidInput.into() });
     }
-    let mut keys = Vec::try_with_capacity_in(entries.len(), alloc).map_err(Failure::Allocation)?;
+    let mut keys = Vec::try_with_capacity_in(entries.len(), alloc).map_err(blaze_own::AllocFailure::from).map_err(Failure::Allocation)?;
     let mut unique = blaze_own::BTreeSet::new_in(alloc);
     for it in entries.iter() {
         let Some(key) = PublicKey::from_hex(&it.key) else {

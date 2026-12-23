@@ -146,7 +146,7 @@ pub fn publish_bound<'a>(
             return Err(PublishError::Entry { segment: described.digest, index: described.count, what: "index too large for this platform" });
         }
         let mut remaining = described.index_at - crate::wide(blaze_keyed::store::HEADER);
-        let mut index: Vec<u8, Alloc<'_>> = Vec::try_with_capacity_in(count * REMOTE_ENTRY, alloc)?;
+        let mut index: Vec<u8, Alloc<'_>> = Vec::try_with_capacity_in(count * REMOTE_ENTRY, alloc).map_err(blaze_own::AllocFailure::from)?;
         let mut keys = LinearGuard::new({ <cap::Vec::<ContentId> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)? }, |v| v.drop_with(alloc));
         for (i, raw) in (0..described.count).zip(run) {
             let entry = Entry::decode(raw).map_err(|what| PublishError::Entry { segment: described.digest, index: i, what })?;
@@ -185,7 +185,7 @@ pub fn publish_bound<'a>(
             wire_len: crate::wide(wire.len()),
         };
         rows.push(item);
-        let mut whole = Vec::try_with_capacity_in(bytes.len(), alloc)?;
+        let mut whole = Vec::try_with_capacity_in(bytes.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
         whole.extend_from_slice(bytes);
         emit(Sealed { object: Object::Segment(described.digest), bytes: whole })?;
         emit(Sealed { object: Object::SegmentWire(described.digest), bytes: wire })?;
@@ -216,7 +216,7 @@ pub fn publish_bound<'a>(
     let Ok(capacity) = usize::try_from(prefix_len) else {
         return Err(PublishError::PrefixTooLarge { len: prefix_len });
     };
-    let mut prefix = Vec::try_with_capacity_in(capacity, alloc)?;
+    let mut prefix = Vec::try_with_capacity_in(capacity, alloc).map_err(blaze_own::AllocFailure::from)?;
     prefix.extend_from_slice(&head);
     prefix.extend_from_slice(&manifest);
     for row in rows.iter() {
@@ -226,7 +226,7 @@ pub fn publish_bound<'a>(
         emit(summary)?;
     }
     emit(Sealed { object: Object::Manifest(digest), bytes: manifest })?;
-    let mut bytes = Vec::try_with_capacity_in(head.len(), alloc)?;
+    let mut bytes = Vec::try_with_capacity_in(head.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
     bytes.extend_from_slice(&head);
     emit(Sealed { object: Object::Head, bytes })?;
     emit(Sealed { object: Object::Prefix, bytes: prefix })?;
@@ -318,7 +318,7 @@ pub fn seal_pack_index<'a>(
         }
     }
     let size = crate::pack::pack_index_len(pack_segs.len(), pack_recs.len()).map_err(PublishError::Pack)?;
-    let mut out_bytes = Vec::try_with_capacity_in(size, alloc)?;
+    let mut out_bytes = Vec::try_with_capacity_in(size, alloc).map_err(blaze_own::AllocFailure::from)?;
     out_bytes.resize(size, 0);
     let digest = encode_pack_index(
         namespace,

@@ -353,7 +353,7 @@ impl<'a> ImplTree<'a> {
     pub(crate) fn filter(&self, goal: &Fingerprint, cols: Columns<'_>, out: &mut Vec<u32, Alloc<'_>>) -> Result<(), CheckError> {
         let Some(rows) = cols.valid_layout().then(|| self.candidates(goal)).flatten() else {
             // The external SIMD filter appends each ordinal at most once.
-            out.try_reserve(idx(cols.len)).map_err(table_alloc)?;
+            out.try_reserve(idx(cols.len)).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             prefilter::filter(goal, cols, out);
             return Ok(());
         };

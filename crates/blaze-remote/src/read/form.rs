@@ -545,7 +545,7 @@ pub fn encode_summary<'a>(
     let Ok(offset) = usize::try_from(fences_at) else {
         return Err(EncodeError::Invalid("summary offset exceeds address space"));
     };
-    let mut bytes = Vec::try_with_capacity_in(len, alloc)?;
+    let mut bytes = Vec::try_with_capacity_in(len, alloc).map_err(blaze_own::AllocFailure::from)?;
     bytes.extend_from_slice(&SUMMARY_MAGIC);
     bytes.extend_from_slice(&FORMAT.to_le_bytes());
     bytes.extend_from_slice(&segment.0);

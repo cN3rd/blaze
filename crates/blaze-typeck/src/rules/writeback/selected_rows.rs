@@ -120,7 +120,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
             }
         }
-        let mut out: Vec<Projected, Alloc<'a>> = Vec::try_with_capacity_in(self.projected.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(table_alloc)?;
+        let mut out: Vec<Projected, Alloc<'a>> = Vec::try_with_capacity_in(self.projected.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         if self.projected.is_empty() && !has_unsize && !has_fn_path {
             return Ok(out);
         }

@@ -9,6 +9,7 @@
 //! blaze-cas's `seal_segment` and `Entry::encode_into` write into std's `Vec` (over the test
 //! heap's handle), and the counts remote-read.md quotes are printed (`std::println!`).
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use blaze_cas::plain::{Namespace, seal_segment};
 use blaze_ids::ContentId;

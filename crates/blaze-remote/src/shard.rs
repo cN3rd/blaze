@@ -24,6 +24,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use blaze_cas::plain::Namespace;
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, BTreeMap, DropWith, LinearGuard, Vec, cap, replace_linear};
@@ -549,7 +550,7 @@ impl<'a> Root<'a> {
             return Err(refuse(Why::Malformed("a root of more runs than a reader takes")));
         }
         let mut at = 80;
-        let mut runs = Vec::try_with_capacity_in(runs_n, alloc).map_err(|error| refuse(Why::Allocation(error)))?;
+        let mut runs = Vec::try_with_capacity_in(runs_n, alloc).map_err(|error| refuse(Why::Allocation(blaze_own::AllocFailure::from(error))))?;
         for _ in 0..runs_n {
             if at + 16 > end {
                 return Err(refuse(Why::Malformed("a root cut short")));
@@ -563,7 +564,7 @@ impl<'a> Root<'a> {
             if n > (end - at) / 72 {
                 return Err(refuse(Why::Malformed("a run of more shards than the root holds")));
             }
-            let mut shards: Vec<ShardRef, Alloc<'a>> = Vec::try_with_capacity_in(n, alloc).map_err(|error| refuse(Why::Allocation(error)))?;
+            let mut shards: Vec<ShardRef, Alloc<'a>> = Vec::try_with_capacity_in(n, alloc).map_err(|error| refuse(Why::Allocation(blaze_own::AllocFailure::from(error))))?;
             for _ in 0..n {
                 if u32_at(bytes, at + 68).ok_or_else(truncated)? != 0 {
                     return Err(refuse(Why::Malformed("a shard reference whose last four bytes are not zero")));

@@ -185,7 +185,7 @@ impl<'a> BucketIndex<'a> {
     fn filter(&self, goal: &Fingerprint, columns: Columns<'_>, out: &mut Vec<u32, Alloc<'_>>, alloc: Alloc<'a>) -> Result<(), CheckError> {
         out.clear();
         if crate::u32_to_usize(columns.len) <= crate::machine::NAME_HASH_THRESHOLD {
-            out.try_reserve(crate::u32_to_usize(columns.len)).map_err(crate::error::table_alloc)?;
+            out.try_reserve(crate::u32_to_usize(columns.len)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
             prefilter::filter(goal, columns, out);
             return Ok(());
         }

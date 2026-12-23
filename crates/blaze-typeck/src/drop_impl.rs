@@ -9,6 +9,7 @@
 //! imported, and nothing is selected by the solver (a closure among them would need its owner's
 //! checked record, which the run path's world need not hold).
 
+use blaze_own::cap::VecCompat;
 use crate::ids::ItemKey;
 use crate::instance::ResolveError;
 use crate::portable::PNode;
