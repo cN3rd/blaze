@@ -320,8 +320,7 @@ pub fn check_union_match_arms<'a>(
     let scratch = cx.tys.allocator();
 
     let mut raw_arms = crate::scratch_vec::<MatchArm>(scratch);
-    ({  raw_arms.try_extend_from_iter(arms.iter().map(|input| input.arm)) })
-        .map_err(|cause| UnionTryError::Allocation(cause.into()))?;
+    raw_arms.extend(arms.iter().map(|input| input.arm));
     let exhaustiveness = check_match_exhaustiveness(cx, scrutinee, &raw_arms, alloc)?;
 
     let member_count = blaze_own::blaze_int::Cast::<usize, u32>::narrow(scrutinee.len())
@@ -352,8 +351,7 @@ pub fn check_union_match_arms<'a>(
             bound_ty,
             remaining_after: remaining.snapshot(scrutinee, alloc),
         };
-        arm_decisions.try_push(decision)
-            .map_err(|r| UnionTryError::Allocation(r.why.into()))?;
+        arm_decisions.push(decision);
     }
 
     let final_remaining = remaining.snapshot(scrutinee, alloc);

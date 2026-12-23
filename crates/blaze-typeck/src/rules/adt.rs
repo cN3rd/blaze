@@ -1545,7 +1545,7 @@ use crate::tests::success;
                         let mut out = crate::scratch_vec(alloc);
                         for &id in ids {
                             let member = self.ty(view, blaze_zir::body::form::TypeId(id), tys)?;
-                            ({ out.try_push(member) }).map_err(|r| crate::error::table_alloc(r.why))?;
+                            out.push(member);
                         }
                         let list = tys.intern_list(&out)?;
                         Ok(tys.intern(PNode::Union(list))?)

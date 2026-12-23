@@ -2669,10 +2669,10 @@ use crate::tests::{present, success};
                 };
                 let tuple = b.tuple_pat(&[range, tail]);
                 let pat = b.bind_typed_sub("pair", ty, Some(tuple));
-                ({ patterns.try_push(pat) }).map_err(|r| super::table_alloc(r.why))?;
+                patterns.push(pat);
             }
             let rest = b.bind("rest");
-            ({ patterns.try_push(rest) }).map_err(|r| super::table_alloc(r.why))?;
+            patterns.push(rest);
             let checked = check_match_record(fx, union, b, &patterns, &[])?;
             assert!(checked.diags.is_empty(), "{lower_flags:?}: {:?}", checked.diags);
             let residual = present(checked.local_ty.get(rest.ix()).copied());
