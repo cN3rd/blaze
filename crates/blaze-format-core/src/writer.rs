@@ -99,7 +99,7 @@ pub struct Writer<P: WriterIn> {
 
 #[cfg(feature = "alloc")]
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(size_of::<Writer<Global>>() == 24);
+const _: () = assert!(size_of::<Writer<Own<Global>>>() == 24);
 
 /// The room a writer's buffer is made with when its opts say `capacity: None`: what every writer
 /// was made with before the opts existed. It changes no byte written, only when the buffer grows.
