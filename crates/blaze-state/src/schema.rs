@@ -855,7 +855,7 @@ impl<A: Allocator> TypeDesc<A> {
     }
 }
 
-impl<A: Allocator + Copy> SchemaDesc<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> SchemaDesc<A> {
     pub(crate) fn clear_iteratively(&mut self) {
         for field in self.fields.as_mut_slice() {
             field.ty.clear_iteratively();
@@ -1324,7 +1324,7 @@ fn tick_walk(steps: &mut usize) -> Result<(), StateError> {
 }
 
 /// Bounded structured rendering of a [`SchemaDesc`] as a [`Value`] (for `blaze-tab` prompts).
-fn schema_to_value_bounded<A: Allocator + Copy>(
+fn schema_to_value_bounded<A: Allocator + Copy + core::alloc::AllocatorClone>(
     schema: &SchemaDesc<A>,
     steps: &mut usize,
     alloc: A,

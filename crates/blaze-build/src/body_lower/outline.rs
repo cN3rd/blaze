@@ -17,7 +17,7 @@ fn subst_has_symbolic_param(tys: PTys<'_>, args: &[PTy]) -> bool {
     args.iter().any(|&ty| matches!(tys.get(ty), Some(PNode::Param(_) | PNode::ConstParam(_))))
 }
 
-impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
+impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     pub(super) fn plan_outlines(
         &mut self,
         exec: &blaze_typeck::CheckedExecBody<'_>,

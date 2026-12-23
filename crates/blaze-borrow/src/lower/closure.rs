@@ -85,7 +85,7 @@ use crate::lower::{At, ClosureSigWhy, Facts, Form, Lower, LowerFacts, Lowered, M
 
 /// The body of closure `closure` (an `Expr::Closure` of `body`, not `async`) as its own flow:
 /// its captures, then its parameters, as the arguments (the module doc).
-pub fn lower_closure<A: Allocator + Copy, F: LowerFacts>(
+pub fn lower_closure<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     closure: ExprId,
@@ -203,7 +203,7 @@ pub fn escapes_closure<A: Allocator>(
 /// [`lower_closure`], with what each placeholder of the flow stands for in the owner
 /// ([`ClosureFlow::externals`]), so the flow's outlives results among its captures become the
 /// owner's requirements ([`requirement`]).
-pub fn lower_closure_external<A: Allocator + Copy, F: LowerFacts>(
+pub fn lower_closure_external<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     closure: ExprId,
@@ -216,7 +216,7 @@ pub fn lower_closure_external<A: Allocator + Copy, F: LowerFacts>(
 /// [`lower_closure_external`], overriding the closure's call kind to `kind` (for example,
 /// `ClosureKind::FnOnce` when the enclosing call consumes the closure strictly as `FnOnce` even
 /// though `blaze-typeck` inferred `FnMut` because captures are only reborrowed).
-pub fn lower_closure_with_kind<A: Allocator + Copy, F: LowerFacts>(
+pub fn lower_closure_with_kind<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     closure: ExprId,
@@ -231,7 +231,7 @@ pub fn lower_closure_with_kind<A: Allocator + Copy, F: LowerFacts>(
 /// inferred kind: `ByValue` captures become owned argument locals (dropped at closure exit, so
 /// returning a reference to a capture local itself is still rejected as a dangling local borrow,
 /// while reborrowing `&mut *captured_ref` keeps its capture lifetime without `External::Env`).
-pub fn lower_closure_as_fn_once<A: Allocator + Copy, F: LowerFacts>(
+pub fn lower_closure_as_fn_once<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     closure: ExprId,

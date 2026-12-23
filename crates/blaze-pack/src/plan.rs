@@ -9,6 +9,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Hasher, git_oid::Oid};
 use blaze_manifest::lock::{Checksum, Lock, LockId, LockPackage, LockSource};

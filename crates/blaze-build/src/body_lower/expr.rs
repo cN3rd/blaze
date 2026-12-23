@@ -159,7 +159,7 @@ impl ExprScratch {
     }
 }
 
-impl<'a, 'b, A: Allocator + Copy> Lower<'a, 'b, '_, '_, '_, '_, '_, A> {
+impl<'a, 'b, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, 'b, '_, '_, '_, '_, '_, A> {
     pub(super) fn lower_into(&mut self, expr: ExprId, dest: PlaceId, alloc: Alloc<'a>) -> Result<(), BuildError>
 {
         let expr = self.unadjusted_parens(expr)?;

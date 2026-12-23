@@ -1887,7 +1887,7 @@ fn exec_body<'a>(
 /// any body that holds it by value is built; a body that asks a state not laid is refused with
 /// [`BuildError::MissingRecord`] naming the owner (never built late). `plan` is `None` only in
 /// this crate's unit tests.
-pub fn build_coroutine<A: Allocator + Copy>(
+pub fn build_coroutine<A: Allocator + Copy + core::alloc::AllocatorClone>(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     ordinal: u32,
@@ -1906,7 +1906,7 @@ pub fn build_coroutine<A: Allocator + Copy>(
 
 /// Builds the instance `subst` names of `body`, checked once generically as `checked`, of a fn
 /// whose signature is `sig`, in `alloc`.
-pub fn build<A: Allocator + Copy>(
+pub fn build<A: Allocator + Copy + core::alloc::AllocatorClone>(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sig: &FnSig<'_>,
@@ -1940,7 +1940,7 @@ fn finish_build<A: Allocator + Copy>(lowered: AirStageB<A>, alloc: A) -> Built<A
 /// Builds the 1× compiled witness-parameterized generic body (`WITNESS_BODY_ITEM`) for `body`,
 /// taking `bounds.len()` hidden trailing `*const PolyWitness` parameters and dispatching trait
 /// methods on witness-erased parameters through `Op::CallIndirect` from slot `HEADER_WORDS + slot`.
-pub fn build_witness_body<A: Allocator + Copy>(
+pub fn build_witness_body<A: Allocator + Copy + core::alloc::AllocatorClone>(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sig: &FnSig<'_>,
@@ -2009,7 +2009,7 @@ pub fn build_witness_trampoline<A: Allocator + Copy>(
 ///
 /// Built with **zero generic arguments** (`subst.args` must be empty): every monomorphization of
 /// `body.owner` shares this exact single compiled helper.
-pub fn build_mono_outline<A: Allocator + Copy>(
+pub fn build_mono_outline<A: Allocator + Copy + core::alloc::AllocatorClone>(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sig: &FnSig<'_>,
@@ -2036,7 +2036,7 @@ pub fn build_mono_outline<A: Allocator + Copy>(
 /// and the Fn traits"): the closure's body when `which` is its kind, a thin entry over the body
 /// when weaker. The caller finds the owner, its arguments and the ordinal from the closure's
 /// ground type ([`closure_of`]) and `which` from the instance's item.
-pub fn build_closure<A: Allocator + Copy>(
+pub fn build_closure<A: Allocator + Copy + core::alloc::AllocatorClone>(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     ordinal: u32,

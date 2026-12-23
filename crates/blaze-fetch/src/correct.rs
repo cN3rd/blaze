@@ -448,7 +448,7 @@ impl<A: Allocator + Clone> Row<A> {
     }
 }
 
-impl<A: Allocator + Clone> Table<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone + std::alloc::AllocatorClone> Table<A> {
     /// The table from its JSON text; unknown fields are refused, every row's shape checked.
     pub fn read(text: &str, cpu: Cpu, alloc: A) -> Result<Table<A>, TableError<A>> {
         let table: Table<A> =

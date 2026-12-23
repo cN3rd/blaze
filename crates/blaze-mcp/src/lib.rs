@@ -22,6 +22,7 @@
 #![deny(blaze::implicit_allocator)]
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
+#![feature(allocator_ext)]
 
 use blaze_own::cap::StringCompat;
 use core::str::FromStr;
@@ -110,7 +111,7 @@ impl fmt::Debug for RequestId {
     }
 }
 
-impl<B: Allocator + Clone> ToValue<B> for RequestId {
+impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for RequestId {
     fn to_value(&self, alloc: B) -> Value<B> {
         match self {
             Self::Int(n) => Value::Int(*n),

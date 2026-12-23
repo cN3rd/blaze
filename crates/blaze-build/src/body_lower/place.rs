@@ -203,7 +203,7 @@ impl<A: Allocator> Products<'_, A> {
     }
 }
 
-impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
+impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     // Discover products before creating any projections. A tuple or struct
     // with only ordinary glue keeps its single, possibly partial DropPlace.
     pub(super) fn product_drop(

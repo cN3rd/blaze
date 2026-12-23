@@ -206,7 +206,7 @@ impl<A: Allocator> DirectAirLowering<A> {
 }
 
 /// Lower an executable function into Stage A AIR. Verification clauses stay in typeck.
-pub fn lower_checked_to_air<A: Allocator + Copy>(
+pub fn lower_checked_to_air<A: Allocator + Copy + core::alloc::AllocatorClone>(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sig: &FnSig<'_>,
@@ -228,7 +228,7 @@ pub(crate) enum LowerEntry {
     Owned { source_entry: bool },
 }
 
-pub(crate) fn lower_checked_direct<A: Allocator + Copy>(
+pub(crate) fn lower_checked_direct<A: Allocator + Copy + core::alloc::AllocatorClone>(
     exec: &blaze_typeck::CheckedExecBody<'_>,
     sig: &FnSig<'_>,
     subst: &mut Subst<'_, '_>,
@@ -277,7 +277,7 @@ pub(crate) fn lower_checked_direct<A: Allocator + Copy>(
 }
 
 /// Lower a closure's principal implementation using its checked environment and call trait.
-pub fn lower_closure_to_air<A: Allocator + Copy>(
+pub fn lower_closure_to_air<A: Allocator + Copy + core::alloc::AllocatorClone>(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     closure: ExprId,
@@ -303,7 +303,7 @@ fn allocator_parameter(sig: &FnSig<'_>) -> Result<Option<usize>, BuildError> {
         .ok_or(malformed("an invalid allocator parameter index"))
 }
 
-pub(crate) fn lower_closure_direct<A: Allocator + Copy>(
+pub(crate) fn lower_closure_direct<A: Allocator + Copy + core::alloc::AllocatorClone>(
     exec: &blaze_typeck::CheckedExecBody<'_>,
     closure: ExprId,
     which: FnTrait,
@@ -358,7 +358,7 @@ pub(super) struct CoroLower {
 }
 
 #[expect(clippy::too_many_arguments, reason = "explicit coroutine lowering inputs avoid ambient state")]
-pub(crate) fn lower_ready_coroutine<A: Allocator + Copy>(
+pub(crate) fn lower_ready_coroutine<A: Allocator + Copy + core::alloc::AllocatorClone>(
     exec: &blaze_typeck::CheckedExecBody<'_>,
     expr: ExprId,
     root: ExprId,
@@ -987,7 +987,7 @@ fn hash_proj_key(parent: PlaceId, projection: Proj) -> u64 {
         ^ p_hash.wrapping_mul(0xbf58_476d_1ce4_e5b9)
 }
 
-impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 's, 't, A> {
+impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, 'b, 'v, 'c, 'g, 's, 't, A> {
     fn new(
         body: &'b BodyView<'v>,
         checked: &'b Checked<'c>,

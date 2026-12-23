@@ -29,7 +29,7 @@ pub(super) enum CaptureReceiver {
     Coroutine,
 }
 
-impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
+impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     pub(super) fn closure(&mut self, expr: ExprId, which: FnTrait, owner_alloc: OwnerAlloc, alloc: Alloc<'a>) -> Result<(), BuildError>
 {
         let Expr::Closure { body, params, is_async, .. } = self.expr(expr)? else {

@@ -897,7 +897,7 @@ fn and_head<T, U>(answer: Answer<T, HeadNeed>, next: Result<U, RegionsUnread>) -
     }
 }
 
-impl<F: Facts, A: Allocator + Copy> Selected for CallSel<'_, F, A> {
+impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone> Selected for CallSel<'_, F, A> {
     /// Unkeyed: every row of the trait and name, which must agree.
     fn select(&self, ask: Ask) -> Selection<'_> {
         self.select_keyed(ask, &Unkeyed)

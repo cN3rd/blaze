@@ -220,11 +220,11 @@ pub(super) fn frames(
             let slice = order.get(at..end).unwrap_or_default();
             group(&mut pen, input, slice, &lines, &classes, single_fix, plant, alloc);
             // Emit each rule's fix box once beneath the frame group it applies to.
-            shown_fixes.clear(alloc);
+            shown_fixes.clear();
             for &(_, finding) in slice {
                 let rule = finding.rule;
                 if let Some(callout) = super::lint_fix_box(rule) {
-                    if shown_fixes.insert(rule, alloc) {
+                    if shown_fixes.insert(rule) {
                         fix_callout(pen.out, &callout, caps);
                     }
                 }
@@ -333,7 +333,7 @@ fn group(
     {
         let mut said = BTreeSet::new();
         for &(_, finding) in group {
-            if said.insert((finding.severity.label(), finding.message), alloc) {
+            if said.insert((finding.severity.label(), finding.message)) {
                 headline(pen, finding);
             }
         }
@@ -377,9 +377,9 @@ fn group(
             if event_line != line || entering {
                 break;
             }
-            active.remove(&index, alloc);
+            active.remove(&index);
             if let Some(mark) = marks.get(index) {
-                strength.remove(&(mark.ink, index), alloc);
+                strength.remove(&(mark.ink, index));
             }
             visible.push(index);
             pending += 1;
@@ -396,8 +396,8 @@ fn group(
             }
             visible.push(index);
             if let Some(mark) = marks.get(index).filter(|mark| mark.last > line) {
-                active.insert(index, alloc);
-                strength.insert((mark.ink, index), alloc);
+                active.insert(index);
+                strength.insert((mark.ink, index));
             }
             pending += 1;
         }
@@ -434,9 +434,9 @@ fn group(
             }
             cursor = edge;
             if entering {
-                covering.insert(priority, alloc);
+                covering.insert(priority);
             } else {
-                covering.remove(&priority, alloc);
+                covering.remove(&priority);
             }
         }
         let window = Window::around(&cells, focus, budget, glyphs.ellipsis_width);
@@ -459,7 +459,7 @@ fn group(
         // A label said once on a line: the leftmost of its marks carries it. Hung rightmost first.
         hung.sort_unstable_by_key(|label| label.at);
         let mut seen = BTreeSet::new();
-        hung.retain_mut(|label| seen.insert((label.text, label.ink), alloc));
+        hung.retain_mut(|label| seen.insert((label.text, label.ink)));
         seen.free(alloc);
         hung.reverse();
         label_rows(pen, &frame, &hung);
@@ -1067,7 +1067,7 @@ fn footer(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, input: &Input<'_>, group: &[
     let mut explained = BTreeSet::new();
     for &(_, finding) in group {
         let rule = finding.rule;
-        if rule.is_empty() || !explained.insert(rule, alloc) {
+        if rule.is_empty() || !explained.insert(rule) {
             continue;
         }
         let width = safe_width(rule, caps.unicode).saturating_add(14 + if first { 1 } else { 3 });

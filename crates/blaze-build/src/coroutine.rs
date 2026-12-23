@@ -181,7 +181,7 @@ pub(crate) enum Stage {
     Owned,
 }
 
-pub(crate) fn build_ready<A: Allocator + Copy>(
+pub(crate) fn build_ready<A: Allocator + Copy + core::alloc::AllocatorClone + std::alloc::AllocatorClone>(
     exec: &blaze_typeck::CheckedExecBody<'_>,
     expr: ExprId,
     ordinal: u32,
@@ -722,7 +722,7 @@ pub fn has_do_exprs(body: &BodyView<'_>) -> bool {
 /// Builds a type-checked one-shot lexical `.do` body and feeds it directly into
 /// [`blaze_lir::coroutine_machine::split_machine`], returning a verified zero-`Pin` sans-IO
 /// machine (`step`, `on_cancel`, `layout`, and `graph`).
-pub fn split_do_machine_body<A: Allocator + Copy>(
+pub fn split_do_machine_body<A: Allocator + Copy + core::alloc::AllocatorClone>(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sig: &FnSig<'_>,
@@ -740,7 +740,7 @@ pub fn split_do_machine_body<A: Allocator + Copy>(
 /// Builds a type-checked one-shot lexical `.do` body and feeds it directly into
 /// [`blaze_lir::coroutine_machine::split_machine_bounded`], enforcing `budget` on the lowered
 /// zero-`Pin` machine's suspended state size (`#[blaze::max_state_bytes]`).
-pub fn split_do_machine_body_bounded<A: Allocator + Copy>(
+pub fn split_do_machine_body_bounded<A: Allocator + Copy + core::alloc::AllocatorClone>(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sig: &FnSig<'_>,

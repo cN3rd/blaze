@@ -142,7 +142,7 @@ pub fn visit_arguments(
         for &arg in tys.list(args).map_err(FnCodeHashError::TypeTable)? {
             pending.0.try_insert(arg, alloc).map_err(|err| FnCodeHashError::Scratch(err.why))?;
         }
-        while let Some(ty) = pending.0.pop_last(alloc) {
+        while let Some(ty) = pending.0.pop_last() {
             let node = tys.node(ty).map_err(FnCodeHashError::TypeTable)?;
             match node {
                 PNode::Adt(key, _) | PNode::FnDef(key, _)

@@ -515,7 +515,7 @@ impl ReplSession {
                             stale_var_names.push(CompactString::from(var.name.as_str()));
                         }
                     }
-                    definitions.free(alloc);
+                    drop(definitions);
                 }
 
                 let snippet = Snippet::Item { key, src };
@@ -746,7 +746,7 @@ impl ReplSession {
                         &mut evicted_slots,
                         |slot| indexed_layout_hash(slot.ty_text.as_str(), &definitions, alloc) != slot.layout_hash,
                     );
-                    definitions.free(alloc);
+                    drop(definitions);
                     self.remove_evicted_vars(evicted_slots.as_slice());
                 }
                 None
@@ -838,7 +838,7 @@ impl ReplSession {
         self.state_table.evict_matching(EvictReason::Moved, evicted_slots, |slot| {
             moves.get(slot.name.as_str()) == Some(&slot.layout_hash)
         });
-        moves.free(alloc);
+        drop(moves);
         self.remove_evicted_vars(evicted_slots.as_slice());
     }
 
@@ -950,7 +950,7 @@ pub fn compute_type_layout_hash(
 ) -> [u8; 32] {
     let definitions = type_definitions(items, alloc);
     let digest = indexed_layout_hash(ty_text, &definitions, alloc);
-    definitions.free(alloc);
+    drop(definitions);
     digest
 }
 
@@ -1026,7 +1026,7 @@ fn indexed_layout_hash(
         }
         source = item.src.as_str();
     }
-    visited.free(alloc);
+    drop(visited);
     drop(queue);
     drop(canon_ty);
 
@@ -1404,7 +1404,7 @@ pub fn render_session_main_rs(
             out.push_str(";\n");
         }
     }
-    declared.free(alloc);
+    drop(declared);
     out.push_str(CELL_MODULES_END);
     for &t in replay_turns {
         out.push_str("    let _ = cell_");

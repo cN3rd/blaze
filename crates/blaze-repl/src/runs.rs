@@ -633,7 +633,7 @@ fn parse_all_spans(
             }
         }
 
-        phase_cpu.free(alloc);
+        drop(phase_cpu);
     }
 
     if let Some(start) = telemetry.start_txt.as_ref() {
@@ -1305,7 +1305,7 @@ pub fn detect_changepoints_table(
             else {
                 TableValue::new(columns, rows).free(alloc);
                 drop(suffixes);
-                strata.free(alloc);
+                drop(strata);
                 drop(p_cps);
                 drop(map_lengths);
                 drop(values);
@@ -1347,7 +1347,7 @@ pub fn detect_changepoints_table(
     }
 
     drop(suffixes);
-    strata.free(alloc);
+    drop(strata);
     drop(p_cps);
     drop(map_lengths);
     drop(values);

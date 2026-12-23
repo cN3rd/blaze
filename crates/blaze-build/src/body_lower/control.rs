@@ -35,7 +35,7 @@ enum PatternChildren {
     Skip,
 }
 
-impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
+impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     // A move on one edge cannot invalidate the origins on sibling edges or
     // loop backedges. Restore the enclosing depth even when lowering fails.
     pub(super) fn in_control(

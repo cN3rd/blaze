@@ -1349,7 +1349,7 @@ pub fn differentiate_reverse(
     let verified = builder.graph.verify().map_err(map_graph_error)?;
     let simplifications = builder.simplification_count()?;
     let builder = LinearGuard::dismiss(builder);
-    builder.aux_nodes.free(alloc);
+    drop(builder.aux_nodes);
     Ok(ReverseDiffResult {
         graph: builder.graph,
         verified,
@@ -1735,7 +1735,7 @@ pub fn differentiate_forward(
     let verified = builder.graph.verify().map_err(map_graph_error)?;
     let simplifications = builder.simplification_count()?;
     let builder = LinearGuard::dismiss(builder);
-    builder.aux_nodes.free(alloc);
+    drop(builder.aux_nodes);
     Ok(ForwardDiffResult {
         graph: builder.graph,
         verified,

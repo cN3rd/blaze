@@ -75,7 +75,7 @@ impl StateSchema for Sample {
         Part::Str("ratio"), named_id("ratio"), Part::Schema(<f32 as StateFieldType>::TYPE_HASH),
     ]);
 
-    fn schema_desc<A: Allocator + Copy>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
+    fn schema_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
         let fields = [
             reflected::<f32, A>("ratio", None, Some(0.1), None, alloc)?,
         ];
@@ -126,7 +126,7 @@ impl StateSchema for AppStateV1 {
         Part::Str("raw"), named_id("raw"), Part::Schema(<StateBytes<16> as StateFieldType>::TYPE_HASH),
     ]);
 
-    fn schema_desc<A: Allocator + Copy>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
+    fn schema_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
         let fields = [
             reflected::<u64, A>("tick", None, None, None, alloc)?,
             reflected::<u32, A>("score", None, Some(0u32), None, alloc)?,
@@ -216,7 +216,7 @@ impl StateSchema for AppStateV2 {
         Part::Str("opt_flag"), named_id("opt_flag"), Part::Schema(<Option<bool> as StateFieldType>::TYPE_HASH),
     ]);
 
-    fn schema_desc<A: Allocator + Copy>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
+    fn schema_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
         let fields = [
             reflected::<FixedString<64>, A>("name", None, None, None, alloc)?,
             reflected::<u64, A>("tick", None, None, None, alloc)?,
@@ -288,7 +288,7 @@ impl StateSchema for SimpleV1 {
         Part::Str("legacy"), named_id("legacy"), Part::Schema(<u32 as StateFieldType>::TYPE_HASH),
     ]);
 
-    fn schema_desc<A: Allocator + Copy>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
+    fn schema_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
         let fields = [
             reflected::<u32, A>("counter", None, None, None, alloc)?,
             reflected::<u32, A>("legacy", None, None, None, alloc)?,
@@ -326,7 +326,7 @@ impl StateSchema for SimpleV2 {
         Part::Str("doubled"), named_id("doubled"), Part::Schema(<u64 as StateFieldType>::TYPE_HASH),
     ]);
 
-    fn schema_desc<A: Allocator + Copy>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
+    fn schema_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
         let fields = [
             reflected::<u64, A>("counter", None, None, None, alloc)?,
             reflected::<u64, A>("doubled", None, None, None, alloc)?,
@@ -412,7 +412,7 @@ fn field<A: Allocator + Copy>(
         .expect("field creation succeeds")
 }
 
-fn mk_schema<A: Allocator + Copy>(
+fn mk_schema<A: Allocator + Copy + core::alloc::AllocatorClone>(
     name: &str,
     version: u32,
     fields: impl IntoIterator<Item = FieldDesc<A>>,

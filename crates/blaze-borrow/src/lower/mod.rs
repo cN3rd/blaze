@@ -903,7 +903,7 @@ pub trait LowerFacts: Facts {
 }
 
 /// Lowers one checked body.
-pub fn lower<A: Allocator + Copy, F: LowerFacts>(
+pub fn lower<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     facts: &F,
@@ -913,7 +913,7 @@ pub fn lower<A: Allocator + Copy, F: LowerFacts>(
 }
 
 #[doc(hidden)]
-pub fn lower_planted<A: Allocator + Copy, F: LowerFacts>(
+pub fn lower_planted<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     facts: &F,
@@ -926,7 +926,7 @@ pub fn lower_planted<A: Allocator + Copy, F: LowerFacts>(
 
 /// Lower with the successful source-to-parameter plans from type checking.
 /// Call and argument IDs must refer to this body, including after erasure.
-pub fn lower_with_bindings<A: Allocator + Copy, F: LowerFacts>(
+pub fn lower_with_bindings<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     facts: &F,
@@ -939,7 +939,7 @@ pub fn lower_with_bindings<A: Allocator + Copy, F: LowerFacts>(
 /// Lower with the source argument metadata supplied to type checking. BodyView
 /// and Checked omit labels, so callers with named arguments must pass the specs
 /// alongside the plans, using expression IDs from the same projected body.
-pub fn lower_with_arg_specs<A: Allocator + Copy, F: LowerFacts>(
+pub fn lower_with_arg_specs<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     facts: &F,

@@ -1013,7 +1013,7 @@ impl<T, const N: usize, A: Allocator + Copy> PushBuf<T> for SmallBuf<T, N, A> {
 
 /// Instantiates `callee` into reusable `envs`, `inputs_out`, and `clauses_out` buffers (clearing
 /// them first so their capacities are reused across calls), returning the instantiated output.
-pub fn instantiate_into<'c, A: Allocator + Copy>(
+pub fn instantiate_into<'c, A: Allocator + Copy + core::alloc::AllocatorClone>(
     callee: Callee<'c>,
     generics: GenericArgs<'_>,
     fresh: &mut impl FnMut(Late) -> Origin,
@@ -1194,7 +1194,7 @@ pub(crate) fn instantiate_into_buf<'c, A: Allocator + Copy + core::alloc::Alloca
 /// the instantiated binder's fresh (`fresh`, called once per region in `Param` order, then per
 /// binder variable in column order), its clauses instantiated. Normalization is done as the
 /// relation meets an alias (relate.rs `normalize`), with the same environments.
-pub fn instantiate<'c, A: Allocator + Copy>(
+pub fn instantiate<'c, A: Allocator + Copy + core::alloc::AllocatorClone>(
     callee: Callee<'c>,
     generics: GenericArgs<'_>,
     fresh: &mut impl FnMut(Late) -> Origin,

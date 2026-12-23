@@ -30,6 +30,7 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 #![register_tool(blaze)]
+#![feature(btreemap_alloc)]
 
 #[cfg(test)]
 extern crate alloc;

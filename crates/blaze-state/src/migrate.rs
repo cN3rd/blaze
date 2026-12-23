@@ -676,7 +676,7 @@ impl<V2: StateSchema + fmt::Debug, A: Allocator> fmt::Debug for VerifiedMigratio
 /// 4. Executes a second independent invocation of `migrate_fn` and re-encodes `V2` twice as
 ///    canonical CBOR, refusing any non-determinism or non-canonical bytes with
 ///    [`StateError::NonDeterministicMigration`].
-pub fn verify_synthesized_migration<V2: StateSchema, A: Allocator + Copy>(
+pub fn verify_synthesized_migration<V2: StateSchema, A: Allocator + Copy + core::alloc::AllocatorClone>(
     v1_cbor: &[u8],
     migrate_fn: impl FnMut(&[u8], A) -> Result<StateSnapshot<A>, StateError>,
     limits: CborLimits,
@@ -686,7 +686,7 @@ pub fn verify_synthesized_migration<V2: StateSchema, A: Allocator + Copy>(
 }
 
 /// [`verify_synthesized_migration`] with a planted-bug control seam (rule 43 `dst-not-review`).
-pub fn verify_synthesized_migration_planted<V2: StateSchema, A: Allocator + Copy>(
+pub fn verify_synthesized_migration_planted<V2: StateSchema, A: Allocator + Copy + core::alloc::AllocatorClone>(
     v1_cbor: &[u8],
     mut migrate_fn: impl FnMut(&[u8], A) -> Result<StateSnapshot<A>, StateError>,
     limits: CborLimits,

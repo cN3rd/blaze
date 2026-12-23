@@ -12,6 +12,7 @@
 #![deny(blaze::std_use)]
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
+#![feature(btreemap_alloc)]
 
 extern crate alloc;
 

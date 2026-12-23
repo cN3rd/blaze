@@ -204,10 +204,10 @@ fn filled() -> (Memory, ToolchainId) {
     let id = ToolchainView::id_of_bytes(bytes.as_ref());
     let mut files: LinearGuard<Files, fn(Files)> = LinearGuard::new(Files::new(), release);
     { let alloc = heap();
-        files.insert(id.0, bytes, alloc);
+        files.insert(id.0, bytes);
         for p in packs {
             let Some(digest) = shelf::pack_digest(p.as_ref()) else { panic!("a pack") };
-            files.insert(digest, p, alloc);
+            files.insert(digest, p);
         }
     }
     (Memory(files), id)
@@ -246,7 +246,7 @@ fn a_shelf_opens_what_it_holds_and_names_what_it_lacks() {
     assert_eq!(root.bytes.as_slice(), b"pub mod result;");
 
     // Absent: names the toolchain, the crate, the digest and the folder.
-    { let alloc = heap(); shelf.0.remove(&core.pack, alloc) };
+    { let alloc = heap(); shelf.0.remove(&core.pack) };
     let Err(error) = shelf::open_pack(&mut shelf, id, &core) else { panic!("gone") };
     assert_eq!(error.why, Why::Absent);
     assert_eq!(error.what, What::pack(&core));
@@ -291,7 +291,7 @@ fn a_shelf_refuses_a_changed_pack_before_and_after_reading() {
     // A manifest that is another's bytes under this id's name.
     let Some(bytes) = shelf.0.get(&core.pack) else { panic!("there") };
     let other = Bytes::copy(bytes.as_ref());
-    { let alloc = heap(); shelf.0.insert(id.0, other, alloc) };
+    { let alloc = heap(); shelf.0.insert(id.0, other) };
     let Err(error) = shelf::open_manifest(&mut shelf, id) else { panic!("not a manifest") };
     assert!(matches!(error.why, Why::Record(_)));
 }

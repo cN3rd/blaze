@@ -22,7 +22,7 @@ use crate::vtable::{PolyWitnessBound, Shape};
 use crate::{Abi, Adts, AirCoroutine, BuildError, Instance, Subst};
 
 /// Build the verified pre-split form used by the bounded and unbounded machine splitters.
-pub fn build_do_machine_body<A: Allocator + Copy>(
+pub fn build_do_machine_body<A: Allocator + Copy + core::alloc::AllocatorClone>(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sig: &FnSig<'_>,

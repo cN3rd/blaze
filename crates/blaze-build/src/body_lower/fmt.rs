@@ -276,7 +276,7 @@ struct PointerField {
     pointee: PTy,
 }
 
-impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
+impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     pub(super) fn format_args(
         &mut self,
         expr: ExprId,

@@ -44,7 +44,7 @@ use crate::vfs_tx::{CommittedGen, ReceivedSchema};
 // Release only a verified, depth-bounded plan into the host state machine.
 struct ReceivedPlan<A: Allocator + Copy>(MigrationPlan<A>);
 
-impl<A: Allocator + Copy> Drop for ReceivedPlan<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> Drop for ReceivedPlan<A> {
     fn drop(&mut self) {
         if let MigrationPlan::NeedsSynthesizedMigration { report, prompt_spec } = &mut self.0 {
             prompt_spec.from_schema.clear_iteratively();

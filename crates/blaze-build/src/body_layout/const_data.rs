@@ -59,7 +59,7 @@ enum Allocation {
     Emitted(RefId),
 }
 
-impl<'g, A: Allocator + Copy> LowerCx<'_, 'g, '_, A> {
+impl<'g, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'_, 'g, '_, A> {
     /// The frozen direct selector retains scalar facts and cannot read evaluator records.
     pub(super) fn needs_const_data(&mut self) -> Result<bool, BuildError> {
         let body = self.body;

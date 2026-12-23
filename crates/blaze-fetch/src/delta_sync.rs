@@ -3,6 +3,8 @@
 
 //! Wire codecs and bounded, sans-IO reconciliation for content-addressed records.
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeMap, BTreeSet, Vec, VecDeque};
 use blaze_own::{Alloc, AllocFailure, DropWith, FixedString, LinearGuard, Refused};
@@ -2112,7 +2114,7 @@ impl DeltaSyncMachine {
                 let state = self.in_flight_pulls.get_mut(&id).ok_or(DeltaSyncError::UnexpectedResponse)?;
                 state.waiting = waiter.previous;
                 if state.idle() {
-                    self.in_flight_pulls.remove(&id, alloc).ok_or(DeltaSyncError::UnexpectedResponse)?;
+                    self.in_flight_pulls.remove(&id).ok_or(DeltaSyncError::UnexpectedResponse)?;
                 }
             }
             self.awaiting_ribbon.pop();
@@ -2149,7 +2151,7 @@ impl DeltaSyncMachine {
                 let waiter = RibbonWaiter { key, since_ms: now_ms, previous: state.waiting };
                 reserve_batch(&mut self.awaiting_ribbon, 1)?;
                 state.waiting = Some(self.awaiting_ribbon.len());
-                let _previous = self.in_flight_pulls.try_insert(id, state, alloc).map_err(DeltaSyncError::insertion)?;
+                let _previous = self.in_flight_pulls.try_insert(id, state).map_err(DeltaSyncError::insertion)?;
                 self.awaiting_ribbon.push(Some(waiter));
                 return Ok(DeltaKeyResolution::QueuedRemoteFetch);
             }
@@ -2186,7 +2188,7 @@ impl DeltaSyncMachine {
         state.queued = state.queued.checked_add(1).ok_or(DeltaSyncError::BatchLimitExceeded)?;
         let pending = self.pending_pulls.get_mut(index).ok_or(DeltaSyncError::InvalidNamespace)?;
         reserve_batch(pending, 1)?;
-        let _previous = self.in_flight_pulls.try_insert(id, state, alloc).map_err(DeltaSyncError::insertion)?;
+        let _previous = self.in_flight_pulls.try_insert(id, state).map_err(DeltaSyncError::insertion)?;
         pending.push(Queued { item: key.key, since_ms: now_ms });
         Ok(())
     }
@@ -2503,7 +2505,7 @@ impl DeltaSyncMachine {
         let pending = self.pending_pushes.get_mut(index).ok_or(DeltaSyncError::InvalidNamespace)?;
         let bytes = self.pending_push_bytes.get_mut(index).ok_or(DeltaSyncError::InvalidNamespace)?;
         reserve_batch(pending, 1)?;
-        self.pushed_keys.try_insert(key, alloc).map_err(DeltaSyncError::insertion)?;
+        self.pushed_keys.try_insert(key).map_err(DeltaSyncError::insertion)?;
         pending.push(Queued { item: record, since_ms: now_ms });
         *bytes += record.byte_len;
         if pending.len() >= self.config.flush_batch_threshold {
@@ -2618,7 +2620,7 @@ impl DeltaSyncMachine {
             let state = self.in_flight_pulls.get_mut(&id).ok_or(DeltaSyncError::UnexpectedResponse)?;
             self.idle_head = state.next_idle.take();
             if state.idle() {
-                self.in_flight_pulls.remove(&id, alloc).ok_or(DeltaSyncError::UnexpectedResponse)?;
+                self.in_flight_pulls.remove(&id).ok_or(DeltaSyncError::UnexpectedResponse)?;
             }
         }
         Ok(())

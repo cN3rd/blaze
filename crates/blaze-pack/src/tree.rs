@@ -7,6 +7,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VacantEntryCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 

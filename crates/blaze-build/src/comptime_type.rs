@@ -2,6 +2,7 @@
 //! A store borrows one portable type universe. Descriptors can be discarded after
 //! registration. Use the same allocation grant for registration and teardown.
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::cap::{BTreeMap, Vec};
@@ -187,7 +188,7 @@ impl<'w> ComptimeTypes<'w> {
         {
             return Err(Error::Collision(key));
         }
-        index.try_insert(key, row, alloc).map(|_| ()).map_err(|r| Error::Alloc(r.why))
+        index.try_insert(key, row).map(|_| ()).map_err(|r| Error::Alloc(r.why))
     }
 
     /// Register an evaluator descriptor. The resolver must return
@@ -257,7 +258,7 @@ impl<'w> ComptimeTypes<'w> {
         for (n, (key, target)) in entry.keys(item, alias, row).enumerate() {
             if let Err(error) = Self::claim(&mut self.index, self.occupied, key, target, alloc) {
                 for (prior, _) in entry.keys(item, alias, row).take(n) {
-                    self.index.remove(&prior, alloc);
+                    self.index.remove(&prior);
                 }
                 return Err(error);
             }

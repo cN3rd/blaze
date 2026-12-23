@@ -2,6 +2,8 @@
 //! roots. Both are explicit worklists (no recursion); every set grows only, so the fixpoint is
 //! reached whatever order the work is taken in (the property tests take it in drawn orders).
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use blaze_manifest::layout::{DepKind, ExtraKind};
 use blaze_manifest::lock::{GitReference, Lock, LockId, LockSource, git_url, is_git_oid};
@@ -1289,7 +1291,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
             let at = keys.len();
             keys.try_push(key)?;
             {
-                let _previous = index.try_insert(key, at, alloc).map_err(|refused| UnitError::Allocation(refused.why))?;
+                let _previous = index.try_insert(key, at).map_err(|refused| UnitError::Allocation(refused.why))?;
             }
             tmp.try_push(Tmp { target, deps: scratch(alloc), build_script: None })?;
             Ok(at)

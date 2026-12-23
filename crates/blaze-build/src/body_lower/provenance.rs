@@ -27,7 +27,7 @@ fn is_deref(proj: Proj) -> bool {
     }
 }
 
-impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
+impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     pub(super) fn is_reference(&self, place: PlaceId) -> Result<bool, BuildError> {
         Ok(matches!(self.node(self.place_row(place)?.ty)?, PNode::Ref(..) | PNode::Ptr(..)))
     }

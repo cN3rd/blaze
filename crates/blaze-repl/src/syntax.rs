@@ -1327,7 +1327,7 @@ pub fn infer_var_accesses(
             out.push(VarUseIndex { var_index: idx, access });
         }
     }
-    accesses.free(alloc);
+    drop(accesses);
     out
 }
 

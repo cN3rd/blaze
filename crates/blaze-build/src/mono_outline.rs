@@ -205,7 +205,7 @@ impl<'a> MonoOutlinePlan<'a> {
 }
 
 /// Lowers the independently callable body of a planned outline through Stage A.
-pub(crate) fn lower_region<A: Allocator + Copy>(
+pub(crate) fn lower_region<A: Allocator + Copy + core::alloc::AllocatorClone>(
     exec: &blaze_typeck::CheckedExecBody<'_>,
     sig: &FnSig<'_>,
     target: MonoOutlineTarget,

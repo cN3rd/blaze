@@ -39,6 +39,7 @@
 //! Only attributes that can change the answer have their predicates evaluated: a
 //! `#![cfg_attr(debug_assertions, allow(dead_code))]` is not refused.
 
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeSet, ThinStr, Vec};
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
@@ -750,7 +751,7 @@ fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: C
     // different children in those contexts, even though the bytes coincide.
     let release_index = move |mut paths: BTreeSet<ThinStr>| {
         {
-            while let Some(path) = paths.pop_first(alloc) {
+            while let Some(path) = paths.pop_first() {
                 path.drop_with(alloc);
             }
         }
@@ -818,7 +819,7 @@ fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: C
 
 /// Only called for new paths. A rejected insert returns ownership of the shared handle.
 fn remember(seen: &mut BTreeSet<ThinStr>, path: &ThinStr, alloc: Alloc<'_>) -> Result<(), ImpliedRefused<'static>> {
-    if let Err(err) = seen.try_insert(path.share(), alloc) {
+    if let Err(err) = seen.try_insert(path.share()) {
         err.value.drop_with(alloc);
         return Err(scan_alloc(err.why, 1));
     }

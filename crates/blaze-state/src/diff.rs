@@ -998,7 +998,7 @@ fn tick_schema_walk(steps: &mut usize) -> Result<(), StateError> {
 
 /// Iteratively diff `v1` against `v2` and produce a [`MigrationPlan`] (`Trivial`,
 /// `AutoMigratable`, or `NeedsSynthesizedMigration`).
-pub fn diff_schemas<A: Allocator + Copy>(
+pub fn diff_schemas<A: Allocator + Copy + core::alloc::AllocatorClone>(
     v1: &SchemaDesc<A>,
     v2: &SchemaDesc<A>,
     alloc: A,
@@ -1007,7 +1007,7 @@ pub fn diff_schemas<A: Allocator + Copy>(
 }
 
 /// [`diff_schemas`] with a planted-bug control seam (rule 43 `dst-not-review`).
-pub fn diff_schemas_planted<A: Allocator + Copy>(
+pub fn diff_schemas_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
     v1: &SchemaDesc<A>,
     v2: &SchemaDesc<A>,
     alloc: A,
@@ -1261,7 +1261,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
     }
 }
 
-fn diff_field_list<'a, A: Allocator + Copy>(
+fn diff_field_list<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     parent_path: &str,
     v1_fields: &'a [FieldDesc<A>],
     v2_fields: &'a [FieldDesc<A>],

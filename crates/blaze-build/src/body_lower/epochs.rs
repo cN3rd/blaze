@@ -12,7 +12,7 @@ use super::{
     WrongAllocatorDrop, ix, malformed, scratch,
 };
 
-impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 's, 't, A> {
+impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, 'b, 'v, 'c, 'g, 's, 't, A> {
     // Projected drops share the epoch of the root that a whole move consumes.
     fn current_epoch(&self, place: PlaceId) -> Result<u32, BuildError> {
         let root = self.root_place(self.place_row(place)?.local)?;

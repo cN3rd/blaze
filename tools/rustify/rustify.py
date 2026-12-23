@@ -2006,6 +2006,36 @@ def own_edits(diagnostics):
                 if node.type in ("expression_statement", "let_declaration", "function_item"):
                     break
                 node = node.parent
+        elif code in ("E0277", "E0599") and "AllocatorClone" in json.dumps(msg) and not any(
+                "AllocatorClone" in (sp.get("suggested_replacement") or "") for ch in msg.get("children", []) for sp in ch.get("spans", [])):
+            # An unsatisfied `X: AllocatorClone` with no suggestion (a bound one item up, or a
+            # method whose impl needs it): add it where `X` is declared, the innermost generic
+            # item around the span. Not on a trait impl's own method (stricter than the trait).
+            names = set(re.findall(r"`(\w+): (?:core::alloc::)?AllocatorClone`", json.dumps(msg)))
+            span = primary[0] if primary else None
+            if not names or span is None or span.get("expansion"):
+                continue
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            node = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+            pending = set(names)
+            while node is not None and pending:
+                params = node.child_by_field_name("type_parameters") if node.type in ("function_item", "impl_item", "struct_item", "enum_item", "trait_item") else None
+                trait_method = node.type == "function_item" and node.parent is not None and node.parent.parent is not None \
+                    and node.parent.parent.type == "impl_item" and node.parent.parent.child_by_field_name("trait") is not None
+                for param in (params.children if params is not None else []):
+                    name = param.child_by_field_name("name") if param.type == "type_parameter" else None
+                    if name is None or name.text.decode() not in pending:
+                        continue
+                    pending.discard(name.text.decode())
+                    if trait_method:
+                        continue
+                    bounds = param.child_by_field_name("bounds")
+                    if bounds is None:
+                        add(path, (name.end_byte, name.end_byte, ": core::alloc::AllocatorClone"))
+                    elif b"AllocatorClone" not in bounds.text:
+                        add(path, (bounds.end_byte, bounds.end_byte, " + core::alloc::AllocatorClone"))
+                node = node.parent
         elif code == "E0277" and (marker := next((m for m in ("AllocatorNightly", "AllocatorClone") if m in msg.get("message", "")), None)):
             # std's allocator-API collections bound their allocator on these marker traits: take
             # rustc's "further restrict the type parameter" suggestion.

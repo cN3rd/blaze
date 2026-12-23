@@ -674,7 +674,7 @@ fn charge_value(
                         && keys.insert(f.key.as_str())
                         && charge_value(&f.value, depth + 1, remaining, catalog, alloc)
                 });
-            keys.free(alloc);
+            drop(keys);
             valid
         }
         PipelineValue::CrateSet(cs) => cs.indices().iter().all(|&idx| {
@@ -701,7 +701,7 @@ fn charge_value(
                             CellValue::List(items) => charge_strings(items.as_slice(), remaining),
                         })
                 });
-            names.free(alloc);
+            drop(names);
             valid
         }
         PipelineValue::Closure(cl) => {
@@ -725,7 +725,7 @@ fn charge_value(
                         && names.insert(cap.name.as_str())
                         && charge_value(&cap.value, depth + 1, remaining, catalog, alloc)
                 });
-            names.free(alloc);
+            drop(names);
             valid
         }
         PipelineValue::EphemeralHandle { kind, label } => {
@@ -2098,12 +2098,12 @@ fn parse_record_body<H: PipelineHost>(
     let mut keys = BTreeSet::new();
     while !p.peek().is_some_and(|t| t.text == "}") {
         let Some(key_tok) = p.bump().filter(|t| t.kind == TokKind::Ident) else {
-            keys.free(alloc);
+            drop(keys);
             fields.drop_with_alloc_elems(alloc);
             return Err(PipelineError::new_in("expected field name in record literal"));
         };
         if !p.eat_punct(":") {
-            keys.free(alloc);
+            drop(keys);
             fields.drop_with_alloc_elems(alloc);
             return Err(PipelineError::new_in("expected `:` after record field name"));
         }
@@ -2111,14 +2111,14 @@ fn parse_record_body<H: PipelineHost>(
             let mut msg = CompactString::from("duplicate record field `");
             msg.push_str(key_tok.text);
             msg.push('`');
-            keys.free(alloc);
+            drop(keys);
             fields.drop_with_alloc_elems(alloc);
             return Err(PipelineError { message: msg });
         }
         let val = match eval_expr(p, ctx, alloc) {
             Ok(v) => v,
             Err(e) => {
-                keys.free(alloc);
+                drop(keys);
                 fields.drop_with_alloc_elems(alloc);
                 return Err(e);
             }
@@ -2133,7 +2133,7 @@ fn parse_record_body<H: PipelineHost>(
             break;
         }
     }
-    keys.free(alloc);
+    drop(keys);
     if let Err(e) = p.expect_delim("}") {
         fields.drop_with_alloc_elems(alloc);
         return Err(e);
@@ -2199,7 +2199,7 @@ fn parse_closure_literal<H: PipelineHost>(
     };
     let mut referenced = BTreeSet::new();
     if params.iter().any(|p| !referenced.insert(p.as_str()) && p.as_str() != "_") {
-        referenced.free(alloc);
+        drop(referenced);
         params.drop_with_alloc_elems(alloc);
         captures.drop_with_alloc_elems(alloc);
         return Err(PipelineError::new_in("duplicate closure parameter"));
@@ -2215,8 +2215,8 @@ fn parse_closure_literal<H: PipelineHost>(
         {
             if let Some(&ev) = bindings.get(bt.text) {
                 if !charge_value(ev, 1, &mut ctx.remaining, ctx.catalog, alloc) {
-                    bindings.free(alloc);
-                    referenced.free(alloc);
+                    drop(bindings);
+                    drop(referenced);
                     params.drop_with_alloc_elems(alloc);
                     captures.drop_with_alloc_elems(alloc);
                     return Err(PipelineError::new_in("invalid capture or pipeline capture limit exceeded"));
@@ -2228,8 +2228,8 @@ fn parse_closure_literal<H: PipelineHost>(
             }
         }
     }
-    bindings.free(alloc);
-    referenced.free(alloc);
+    drop(bindings);
+    drop(referenced);
 
     Ok(PipelineValue::Closure(PersistedClosure {
         params,
@@ -4297,13 +4297,13 @@ pub fn decode_session_snapshot_json(
             match entry_res {
                 Ok(()) => {
                     let Some((name, pv)) = built_entry else {
-                        names.free(alloc);
+                        drop(names);
                         env.free(alloc);
                         return Err(ic.invalid("bindings", &"missing binding entry"));
                     };
                     if !charge_binding(name, &pv, &mut remaining, catalog, alloc) {
                         pv.free(alloc);
-                        names.free(alloc);
+                        drop(names);
                         env.free(alloc);
                         return Err(ic.invalid(
                             "bindings",
@@ -4312,7 +4312,7 @@ pub fn decode_session_snapshot_json(
                     }
                     if !names.insert(name) {
                         pv.free(alloc);
-                        names.free(alloc);
+                        drop(names);
                         env.free(alloc);
                         return Err(ic.invalid("bindings", &"duplicate binding name in snapshot"));
                     }
@@ -4325,13 +4325,13 @@ pub fn decode_session_snapshot_json(
                     if let Some((_, pv)) = built_entry {
                         pv.free(alloc);
                     }
-                    names.free(alloc);
+                    drop(names);
                     env.free(alloc);
                     return Err(err);
                 }
             }
         }
-        names.free(alloc);
+        drop(names);
         if let Some((_, _, _, old_env)) =
             replace_linear(&mut built_snapshot, Some((edition, turn, fp, env)))
         {
@@ -4586,13 +4586,13 @@ fn decode_pipeline_value<'a>(
                     match pair {
                         Ok(()) => {
                             let Some((k, v)) = built_pair else {
-                                keys.free(alloc);
+                                drop(keys);
                                 fields.drop_with_alloc_elems(alloc);
                                 return Err(ic.invalid("record.fields", &"missing record field"));
                             };
                             if !keys.insert(k) {
                                 v.free(alloc);
-                                keys.free(alloc);
+                                drop(keys);
                                 fields.drop_with_alloc_elems(alloc);
                                 return Err(ic.invalid("record.fields", &"duplicate record field key"));
                             }
@@ -4607,13 +4607,13 @@ fn decode_pipeline_value<'a>(
                             if let Some((_, v)) = built_pair {
                                 v.free(alloc);
                             }
-                            keys.free(alloc);
+                            drop(keys);
                             fields.drop_with_alloc_elems(alloc);
                             return Err(e);
                         }
                     }
                 }
-                keys.free(alloc);
+                drop(keys);
                 PipelineValue::Record {
                     type_tag: type_tag.map(|t| CompactString::from(t)),
                     fields,
@@ -4646,11 +4646,11 @@ fn decode_pipeline_value<'a>(
                 let mut names = BTreeSet::new();
                 for col in columns.iter() {
                     if !names.insert(col.as_str()) {
-                        names.free(alloc);
+                        drop(names);
                         return Err(c.invalid("table.columns", &"duplicate column name"));
                     }
                 }
-                names.free(alloc);
+                drop(names);
                 let columns = LinearGuard::dismiss(columns);
                 let mut rows: CompactVec<CompactVec<CellValue>> =
                     CompactVec::with_capacity(rows_v.len().min(MAX_PREALLOC));

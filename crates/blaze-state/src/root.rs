@@ -873,7 +873,7 @@ fn diff_pointer<'a, A: Allocator + Copy>(
 /// Iteratively compute the structural diff between two state snapshot [`Value`]s, bounded by
 /// `max_entries` (zero recursion, deterministic sorted-key order).
 /// Release the returned vector and its paths with `drop_with_alloc_elems(alloc)`.
-pub fn diff_state_values<A: Allocator + Copy>(
+pub fn diff_state_values<A: Allocator + Copy + core::alloc::AllocatorClone>(
     before: &Value<A>,
     after: &Value<A>,
     max_entries: usize,
@@ -978,7 +978,7 @@ pub fn diff_state_values<A: Allocator + Copy>(
 }
 
 /// Render [`diff_state_values`] entries as a compact `blaze-tab` table (`[[after before kind path]; ...]`).
-pub fn diff_state_values_tab<A: Allocator + Copy>(
+pub fn diff_state_values_tab<A: Allocator + Copy + core::alloc::AllocatorClone>(
     entries: &[ValueDiffEntry<A>],
     data_alloc: A,
     alloc: Alloc<'_>,

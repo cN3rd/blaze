@@ -308,7 +308,7 @@ impl<A: Allocator> core::ops::Deref for StageBStatics<A> {
 /// For bodies naming synthesized nominal types, pass [`crate::ComptimeAdts`]
 /// as `adts`. Both direct lowering and Stage B must see the same overlay so
 /// constructor indices, discriminants and layout agree.
-pub fn build_checked_stage_b<A: Allocator + Copy>(
+pub fn build_checked_stage_b<A: Allocator + Copy + core::alloc::AllocatorClone>(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sig: &FnSig<'_>,
@@ -324,7 +324,7 @@ pub fn build_checked_stage_b<A: Allocator + Copy>(
     build_direct_stage_b(air, Some(body), subst, adts, alloc)
 }
 
-pub(crate) fn build_direct<A: Allocator + Copy>(
+pub(crate) fn build_direct<A: Allocator + Copy + std::alloc::AllocatorClone>(
     #[blaze::consumes] air: DirectAirLowering<A>,
     reject_do: Option<&BodyView<'_>>,
     subst: &mut Subst<'_, '_>,
@@ -335,7 +335,7 @@ pub(crate) fn build_direct<A: Allocator + Copy>(
 }
 
 /// Keep the source columns alive through emission, including on errors.
-fn build_direct_stage_b<A: Allocator + Copy>(
+fn build_direct_stage_b<A: Allocator + Copy + std::alloc::AllocatorClone>(
     #[blaze::consumes] air: DirectAirLowering<A>,
     reject_do: Option<&BodyView<'_>>,
     subst: &mut Subst<'_, '_>,
@@ -356,7 +356,7 @@ pub(crate) struct DirectStage<'b, A: Allocator> {
     direct: DirectHints<'b, A>,
 }
 
-impl<'b, A: Allocator + Copy> DirectStage<'b, A> {
+impl<'b, A: Allocator + Copy + std::alloc::AllocatorClone> DirectStage<'b, A> {
     pub(crate) fn verify(
         air: &'b mut DirectAirLowering<A>,
         reject_do: Option<&BodyView<'_>>,
@@ -417,7 +417,7 @@ impl<'b, A: Allocator + Copy> DirectStage<'b, A> {
 
 /// Resolve layout, moves and references for checked AIR, then write one verified
 /// function into the destination allocator. Reference places index the returned directory.
-pub fn build_air_stage_b<A: Allocator + Copy>(
+pub fn build_air_stage_b<A: Allocator + Copy + std::alloc::AllocatorClone>(
     air: &LoweredAir<A>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
@@ -441,7 +441,7 @@ pub(crate) fn build_owned_coroutine<A: Allocator + Copy>(
     materialize_air_stage_b(cx, Some(locals), alloc, scratch)
 }
 
-fn materialize_air_stage_b<A: Allocator + Copy>(
+fn materialize_air_stage_b<A: Allocator + Copy + std::alloc::AllocatorClone>(
     mut cx: LowerCx<'_, '_, '_, A>,
     slot_locals_out: Option<&mut CapVec<(u32, Local)>>,
     alloc: A,
@@ -742,7 +742,7 @@ fn prepare_cold<'a>(
     }
 }
 
-pub(crate) fn build_pre_split_machine<A: Allocator + Copy>(
+pub(crate) fn build_pre_split_machine<A: Allocator + Copy + std::alloc::AllocatorClone>(
     air: &mut DirectAirLowering<A>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
@@ -903,7 +903,7 @@ struct LowerCx<'b, 'g, 't, A: Allocator + Copy> {
     failure: Option<BuildError>,
 }
 
-impl<'b, 'g, 't, A: Allocator + Copy> LowerCx<'b, 'g, 't, A> {
+impl<'b, 'g, 't, A: Allocator + Copy + std::alloc::AllocatorClone> LowerCx<'b, 'g, 't, A> {
     fn owned(
         air: &'b LoweredAir<A>,
         subst: &'g mut Subst<'_, 't>,
@@ -1873,7 +1873,7 @@ impl<'b, 'g, 't, A: Allocator + Copy> LowerCx<'b, 'g, 't, A> {
     }
 }
 
-impl<A: Allocator + Copy> LowerCx<'_, '_, '_, A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'_, '_, '_, A> {
     fn target_intrinsic<B: Allocator + Clone, S: Sink<B>>(
         &mut self,
         builder: &mut Builder<B, S>,
@@ -2101,7 +2101,7 @@ fn caller_location_error(statement: u32) -> StageBError {
     StageBError::Unsupported { statement, operation: "caller location" }
 }
 
-impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> StageBLowerCx for LowerCx<'_, '_, '_, A> {
     fn entry_abi(&mut self, conv: Conv) -> Result<CallAbi, StageBError> {
         let Some(entry) = self.entry else { return Ok(CallAbi::rust(conv)) };
         self.item_abi(entry.item).map_err(|why| {

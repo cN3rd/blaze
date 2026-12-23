@@ -95,7 +95,7 @@ impl CrateRecord {
         for &d in deps {
             push_unique_ustr(&mut dep_vec, &mut seen, d, alloc);
         }
-        seen.free(alloc);
+        drop(seen);
         Self {
             name: CompactString::from(name),
             path: CompactString::from(path),
@@ -342,7 +342,7 @@ impl WorkspaceCatalog {
                 dir = dir.rsplit_once('/').map_or("", |(parent, _)| parent);
             }
         }
-        by_dir.free(alloc);
+        drop(by_dir);
         CrateSet::from_indices_topo(self, indices)
     }
 
@@ -454,7 +454,7 @@ impl CrateSet {
                 }
             }
         }
-        seen.free(alloc);
+        drop(seen);
         Self::from_indices_topo(catalog, raw)
     }
 
@@ -717,7 +717,7 @@ impl CrateSet {
                 indices.push(idx);
             }
         }
-        members.free(alloc);
+        drop(members);
         Self { indices }
     }
 
@@ -1450,7 +1450,7 @@ impl TableValue {
                 rows.push(row);
             }
         }
-        seen.free(alloc);
+        drop(seen);
         Self::new(columns, rows)
     }
 
@@ -1470,13 +1470,13 @@ impl TableValue {
         }
         for &name in col_names {
             let Some(idx) = remaining.remove(name) else {
-                remaining.free(alloc);
+                drop(remaining);
                 drop(col_indices);
                 return None;
             };
             col_indices.push(idx);
         }
-        remaining.free(alloc);
+        drop(remaining);
         let mut columns = CompactVec::with_capacity(col_names.len().min(MAX_PREALLOC));
         for &name in col_names {
             columns.push(CompactString::from(name));
@@ -1532,7 +1532,7 @@ impl TableValue {
         for c in self.columns.iter() {
             if !names.insert(c.as_str()) {
                 // Equal left names would overwrite one another in TAB row maps.
-                names.free(alloc);
+                drop(names);
                 columns.drop_with_alloc_elems(alloc);
                 return None;
             }
@@ -1571,8 +1571,8 @@ impl TableValue {
             let _ = next_suffix.insert(name, suffix);
             names.insert(candidate.as_str());
         }
-        next_suffix.free(alloc);
-        names.free(alloc);
+        drop(next_suffix);
+        drop(names);
 
         // Sort borrowed keys with input positions so ties retain right-table order.
         let mut right = CompactVec::with_capacity(other.rows.len().min(MAX_PREALLOC));
@@ -2010,7 +2010,7 @@ pub fn parse_cargo_toml_crate_record(
         }
     }
 
-    seen.free(alloc);
+    drop(seen);
     let Some(pkg_name) = name else {
         deps.drop_with_alloc_elems(alloc);
         return None;
