@@ -2236,6 +2236,81 @@ def own_std_edits(diagnostics):
     return edits
 
 
+INFALLIBLE = {"try_push": "push", "try_push_str": "push_str", "try_insert_shift": "insert", "try_extend_from_iter": "extend"}
+# Ways of consuming a fallible result that become nothing once the call cannot fail.
+DISCARDING = ("map_err", "expect", "unwrap", "ok", "map")
+
+
+def own_infallible_edits(diagnostics):
+    """{path: [(start, end, text)]}: calls of the fallible one-element compat methods deleted
+    from `VecCompat`/`StringCompat` (E0599), made infallible std calls (`INFALLIBLE`), per
+    docs/plan/design/allocator-model.md: growth by one element aborts on OOM like std. The
+    consumer of the result goes with it — `?`, `.map_err(..)?`, `.expect(..)`, `let _ =`, and an
+    `if let Err(..)` / `.is_err()` guard without `else` — and any other use keeps its type as
+    `Ok(x.push(v))`."""
+    edits, seen = {}, set()
+    for line in diagnostics.read_text().splitlines():
+        if not line.startswith("{"):
+            continue
+        record = json.loads(line)
+        msg = record.get("message") if record.get("reason") == "compiler-message" else None
+        if not msg or msg.get("level") != "error" or (msg.get("code") or {}).get("code") != "E0599":
+            continue
+        named = re.match(r"no method named `(\w+)` found", msg.get("message", ""))
+        span = next((s for s in msg["spans"] if s.get("is_primary")), None)
+        if named is None or named[1] not in INFALLIBLE or span is None or span.get("expansion") or not span_fresh(span):
+            continue
+        path = Path(os.path.normpath(span["file_name"]))
+        if (path, span["byte_start"]) in seen:
+            continue
+        seen.add((path, span["byte_start"]))
+        source = path.read_bytes()
+        call = innermost_call(source, span["byte_start"], span["byte_end"])
+        fn = call and call.child_by_field_name("function")
+        if fn is None or fn.type != "field_expression":
+            continue
+        recv, args = fn.child_by_field_name("value"), call.child_by_field_name("arguments")
+        plain = f"{source[recv.start_byte:recv.end_byte].decode()}.{INFALLIBLE[named[1]]}{source[args.start_byte:args.end_byte].decode()}"
+        edits.setdefault(path, []).append(infallible_site(call, source, plain))
+    return edits
+
+
+def infallible_site(call, source, plain):
+    """The (start, end, text) replacing `call` (and the consumer of its result) by `plain`."""
+    node = call
+    # x.try_push(v).map_err(..) / .expect(..) / .unwrap() / .ok()
+    up = node.parent
+    if up is not None and up.type == "field_expression" and up.parent is not None and up.parent.type == "call_expression":
+        method = source[up.child_by_field_name("field").start_byte:up.child_by_field_name("field").end_byte].decode()
+        if method in DISCARDING:
+            node = up.parent
+    tried = node.parent is not None and node.parent.type == "try_expression"
+    outer = node.parent if tried else node
+    holder = outer.parent
+    if holder is not None and holder.type == "expression_statement" and (tried or node is not call):
+        return outer.start_byte, outer.end_byte, plain
+    if holder is not None and holder.type == "match_arm" and tried:
+        return outer.start_byte, outer.end_byte, plain
+    if node is call and holder is not None and holder.type == "let_declaration":
+        pattern = holder.child_by_field_name("pattern")
+        if pattern is not None and source[pattern.start_byte:pattern.end_byte] == b"_" and holder.child_by_field_name("type") is None:
+            return holder.start_byte, holder.end_byte, plain + ";"
+    guard = None
+    if node is call and holder is not None and holder.type == "let_condition":
+        pattern = holder.child_by_field_name("pattern")
+        if pattern is not None and source[pattern.start_byte:pattern.end_byte].startswith(b"Err("):
+            guard = holder.parent
+    up = call.parent
+    if node is call and up is not None and up.type == "field_expression" and up.parent is not None and up.parent.type == "call_expression":
+        if source[up.child_by_field_name("field").start_byte:up.child_by_field_name("field").end_byte] == b"is_err":
+            test = up.parent
+            if test.parent is not None and test.parent.type == "if_expression" and test.parent.child_by_field_name("condition") == test:
+                guard = test.parent
+    if guard is not None and guard.type == "if_expression" and guard.child_by_field_name("alternative") is None:
+        return guard.start_byte, guard.end_byte, plain + ";"
+    return call.start_byte, call.end_byte, f"Ok({plain})"
+
+
 def own_refallible(source):
     """Restore the refusal own-diags lost: `Ok::<_, AllocFailure>(T::with_capacity(n))` and its
     `from_iter(repeat_n(..))`, `<[_]>::to_vec(..)` and string forms become the fallible
@@ -2276,7 +2351,7 @@ def own_refallible(source):
     return apply_edits(source, edits), []
 
 
-RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None, "own-diags": None, "own-refallible": own_refallible, "own-unparam": None, "own-std": None}
+RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None, "own-diags": None, "own-refallible": own_refallible, "own-unparam": None, "own-std": None, "own-infallible": None}
 
 
 def rust_files(paths):
@@ -2304,10 +2379,10 @@ def main():
         names += [n for n in args.files_from.read_bytes().decode().split("\0") if n]
     if not names:
         ap.error("no paths given")
-    if args.rule in ("rustc-args", "retired-calls", "own-diags", "own-unparam", "own-std"):
+    if args.rule in ("rustc-args", "retired-calls", "own-diags", "own-unparam", "own-std", "own-infallible"):
         total = 0
         for diag in names:
-            found = {"rustc-args": rustc_edits, "retired-calls": retired_edits, "own-diags": own_edits, "own-unparam": own_unparam_edits, "own-std": own_std_edits}[args.rule](Path(diag))
+            found = {"rustc-args": rustc_edits, "retired-calls": retired_edits, "own-diags": own_edits, "own-unparam": own_unparam_edits, "own-std": own_std_edits, "own-infallible": own_infallible_edits}[args.rule](Path(diag))
             for path, path_edits in found.items():
                 source = path.read_bytes()
                 # Two diagnostics may touch one span (two names of one list); the later edit
