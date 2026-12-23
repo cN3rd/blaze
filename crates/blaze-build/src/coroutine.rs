@@ -181,7 +181,7 @@ pub(crate) enum Stage {
     Owned,
 }
 
-pub(crate) fn build_ready<A: Allocator + Copy + core::alloc::AllocatorClone + std::alloc::AllocatorClone>(
+pub(crate) fn build_ready<A: Allocator + Copy + core::alloc::AllocatorClone>(
     exec: &blaze_typeck::CheckedExecBody<'_>,
     expr: ExprId,
     ordinal: u32,

@@ -112,7 +112,7 @@ impl Lane {
 
 /// The plain store, as one process holds it: lock-free reads, a lane per worker for puts, one
 /// writer for the commit and compaction.
-pub struct PlainStore<D: Driver, A: Allocator + Clone + std::alloc::AllocatorClone> {
+pub struct PlainStore<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> {
     writer: CachePadded<Lock<Driven<D, A>>>,
     /// Index `i` is the `i`th segment mapped; written under the writer's lock, read without it.
     table: SharedMap<usize, Mapped, Global>,
@@ -143,7 +143,7 @@ pub struct PlainStore<D: Driver, A: Allocator + Clone + std::alloc::AllocatorClo
     released: CachePadded<AtomicU64>,
 }
 
-impl<A: Allocator + Clone + std::alloc::AllocatorClone> PlainStore<Native, A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<Native, A> {
     /// The plain store in `root/plain`, with the namespaces `settings` name, the writer's
     /// store in `alloc`.
     pub fn open(root: &std::path::Path, settings: &Settings, alloc: A) -> Result<PlainStore<Native, A>, StoreError> {
@@ -152,7 +152,7 @@ impl<A: Allocator + Clone + std::alloc::AllocatorClone> PlainStore<Native, A> {
 }
 
 // `S`, the store's allocator: `A` names a read's frame in the methods below.
-impl<D: Driver, S: Allocator + Clone + std::alloc::AllocatorClone> PlainStore<D, S> {
+impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D, S> {
     /// The handle over an opened store, made whole first ([`Driven::map_all_for_maintenance`]): a reader of the
     /// handle cannot map, so every row is mapped (and every parked row checked) here.
     pub fn new(mut driven: Driven<D, S>) -> Result<PlainStore<D, S>, StoreError> {
@@ -516,7 +516,7 @@ fn copied<A: Allocator>(mapped: &Mapped, entry: &Entry, frame: A) -> Option<(Tag
 }
 
 // `S`, the store's allocator: `A` is the trait's, a read's frame.
-impl<D: Driver, S: Allocator + Clone + std::alloc::AllocatorClone> Store for PlainStore<D, S> {
+impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> Store for PlainStore<D, S> {
     type Held<A: Allocator> = Vec<u8, A>;
     type Verified = Proof;
 

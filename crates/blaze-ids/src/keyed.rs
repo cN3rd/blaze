@@ -86,7 +86,7 @@ enum Under {
 /// is the hash of its two halves. Its entries and nodes are in `A`, the allocator its maker
 /// names ([`Keyed::new_in`]).
 #[derive(Clone)] // clone: a set kept for one build moved to the next's, no hash made again
-pub struct Keyed<A: Allocator + Clone + std::alloc::AllocatorClone> {
+pub struct Keyed<A: Allocator + Clone + core::alloc::AllocatorClone> {
     /// Each entry's value and leaf, by key.
     // BTreeMap: the entries under a prefix are a range of it.
     entries: BTreeMap<Hash, (Hash, Hash), A>,
@@ -99,7 +99,7 @@ pub struct Keyed<A: Allocator + Clone + std::alloc::AllocatorClone> {
     pub(crate) plant_keeps_removed: bool,
 }
 
-impl<A: Allocator + Clone + std::alloc::AllocatorClone> Keyed<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> Keyed<A> {
     /// The empty set, its entries and nodes to be in `alloc`; nothing is allocated until an
     /// entry is set.
     pub fn new_in(alloc: A) -> Keyed<A> {

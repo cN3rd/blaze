@@ -183,7 +183,7 @@ impl SnapshotPlant {
     }
 }
 
-fn snapshot_ready<P: Allocator + Clone + std::alloc::AllocatorClone>(plain: &Plain<P>) -> Result<(), SnapshotError> {
+fn snapshot_ready<P: Allocator + Clone + core::alloc::AllocatorClone>(plain: &Plain<P>) -> Result<(), SnapshotError> {
     let doing = "taking a snapshot";
     let why = if let Some(why) = plain.broken() {
         why.clone()
@@ -343,7 +343,7 @@ struct Listed {
 }
 
 impl Listed {
-    fn mapped<P: Allocator + Clone + std::alloc::AllocatorClone>(plain: &Plain<P>, manifest_row: usize, at: usize, generation: Generation) -> Result<Self, SnapshotError> {
+    fn mapped<P: Allocator + Clone + core::alloc::AllocatorClone>(plain: &Plain<P>, manifest_row: usize, at: usize, generation: Generation) -> Result<Self, SnapshotError> {
         let verified = plain.try_mapped_at(at).ok_or(SnapshotError::NotWhole { generation: generation.0 })?;
         let seg = *verified.seg();
         Ok(Self {
@@ -491,7 +491,7 @@ type SnapshotExtents = Map<[u8; 32], SnapshotExtent, BuildKeyHasher, blaze_mem::
 
 /// Translate generation-bound locations to this snapshot's namespace-filtered order.
 /// The temporary join uses full digests, never the file name's 64-bit prefix.
-fn snapshot_extents<P: Allocator + Clone + std::alloc::AllocatorClone>(plain: &Plain<P>, listed: &[Listed]) -> Result<SnapshotExtents, SnapshotError> {
+fn snapshot_extents<P: Allocator + Clone + core::alloc::AllocatorClone>(plain: &Plain<P>, listed: &[Listed]) -> Result<SnapshotExtents, SnapshotError> {
     let mut extents = SnapshotExtents::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: SIDECAR_ALLOC, capacity: None });
     let mut locations = plain.extent_locations().peekable();
     if locations.peek().is_none() {
@@ -526,7 +526,7 @@ impl<A: Allocator> Snapshot<A> {
     /// The snapshot of `plain`'s generation as it stands: every mapped, proved local segment of
     /// each namespace it reads, in probe order, each mapping cloned (no byte copied). `plain`
     /// must be whole ([`Plain::whole`]); the plant [`SnapshotPlant::SkipsMapAll`] takes it anyway.
-    pub(crate) fn of<P: Allocator + Clone + std::alloc::AllocatorClone>(plain: &Plain<P>, alloc: A, plant: SnapshotPlant) -> Result<Snapshot<A>, SnapshotError> {
+    pub(crate) fn of<P: Allocator + Clone + core::alloc::AllocatorClone>(plain: &Plain<P>, alloc: A, plant: SnapshotPlant) -> Result<Snapshot<A>, SnapshotError> {
         snapshot_ready(plain)?;
         let generation = plain.generation();
         if !plain.whole() && !plant.skips_map_all() {
@@ -572,7 +572,7 @@ impl<A: Allocator> Snapshot<A> {
     /// require `plain.whole()` (`map_all_for_maintenance`). Already-mapped segments reuse their
     /// `Mapping`; unmapped local segments carry their already-mapped Ribbon sidecar and map
     /// on demand at the first possible hit (verifying at most once per snapshot via `OnceLock`).
-    pub(crate) fn of_lazy<P: Allocator + Clone + std::alloc::AllocatorClone>(
+    pub(crate) fn of_lazy<P: Allocator + Clone + core::alloc::AllocatorClone>(
         plain: &Plain<P>,
         root_dir: &std::path::Path,
         now_ns: u64,
@@ -821,7 +821,7 @@ impl<A: Allocator> Snapshot<A> {
 /// The indexes (in `plain`'s maps) of the staged and committed segments of `space`, in the
 /// order `Plain::find_in` probes them. Keep missing mappings visible so a stale
 /// file ID cannot silently omit a live row from an eager snapshot.
-fn in_space<P: Allocator + Clone + std::alloc::AllocatorClone>(plain: &Plain<P>, space: Namespace) -> impl Iterator<Item = (usize, Option<usize>)> + '_ {
+fn in_space<P: Allocator + Clone + core::alloc::AllocatorClone>(plain: &Plain<P>, space: Namespace) -> impl Iterator<Item = (usize, Option<usize>)> + '_ {
     let committed = plain
         .view
         .iter()
@@ -847,7 +847,7 @@ fn find_by_prefix(run: &[u8], key: &ContentId) -> Option<usize> {
     None
 }
 
-impl<D: Driver, A: Allocator + Clone + std::alloc::AllocatorClone> Lent<D, A> {
+impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A> {
     /// A [`Snapshot`] of what is committed now, its list in `alloc`: the store made whole first
     /// ([`Lent::map_all_for_maintenance`]; nothing when it is whole already), then every mapped
     /// segment of the generation listed. Prefer [`Lent::open_lazy_snapshot_in`] on CLI/JIT boot

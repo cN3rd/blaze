@@ -42,7 +42,7 @@ use crate::vfs_tx::{CommittedGen, ReceivedSchema};
 
 // A driver may deliver an arbitrarily deep plan even on a stale generation.
 // Release only a verified, depth-bounded plan into the host state machine.
-struct ReceivedPlan<A: Allocator + Copy>(MigrationPlan<A>);
+struct ReceivedPlan<A: Allocator + Copy + core::alloc::AllocatorClone>(MigrationPlan<A>);
 
 impl<A: Allocator + Copy + core::alloc::AllocatorClone> Drop for ReceivedPlan<A> {
     fn drop(&mut self) {

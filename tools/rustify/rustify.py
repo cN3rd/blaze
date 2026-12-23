@@ -2006,8 +2006,9 @@ def own_edits(diagnostics):
                 if node.type in ("expression_statement", "let_declaration", "function_item"):
                     break
                 node = node.parent
-        elif code in ("E0277", "E0599") and "AllocatorClone" in json.dumps(msg) and not any(
-                "AllocatorClone" in (sp.get("suggested_replacement") or "") for ch in msg.get("children", []) for sp in ch.get("spans", [])):
+        elif (code == "E0599" or (code == "E0277" and not any(
+                "AllocatorClone" in (sp.get("suggested_replacement") or "") for ch in msg.get("children", []) for sp in ch.get("spans", [])))) \
+                and re.search(r"`\w+: (?:core::alloc::)?AllocatorClone`", json.dumps(msg)):
             # An unsatisfied `X: AllocatorClone` with no suggestion (a bound one item up, or a
             # method whose impl needs it): add it where `X` is declared, the innermost generic
             # item around the span. Not on a trait impl's own method (stricter than the trait).
@@ -2042,6 +2043,8 @@ def own_edits(diagnostics):
             for child in msg.get("children", []):
                 for span in child.get("spans", []):
                     text = span.get("suggested_replacement") or ""
+                    # rustc spells the path `std::alloc::` (or not at all, in a where clause).
+                    text = re.sub(r"(?<![\w:])(?:std::alloc::)?(AllocatorNightly|AllocatorClone)\b", r"core::alloc::\1", text)
                     if marker in text and not span.get("expansion"):
                         add(Path(os.path.normpath(span["file_name"])), (span["byte_start"], span["byte_end"], text))
         elif code in ("E0277", "E0658"):
@@ -2112,7 +2115,7 @@ def own_edits(diagnostics):
                         text = source[parts[0][0]:parts[0][1]].decode()
                         add(path, (node.start_byte, node.end_byte, f"Ok::<_, {own_failure(path)}>({recv}.push_str({text}))"))
                     break
-        elif code == "E0599" and re.match(r"no method named `(?:free|drop_in_bump)` found for (?:mutable reference `&mut )?struct `(?:alloc|std)::collections::(?:btree::)?(?:map::|set::)?BTree(?:Map|Set)<", msg.get("message", "")):
+        elif code == "E0599" and re.match(r"no method named `(?:free|drop_in_bump)` found for (?:mutable reference `&mut )?struct `(?:(?:alloc|std)::collections::(?:btree::)?(?:map::|set::)?)?BTree(?:Map|Set)<", msg.get("message", "")):
             # The capability B-trees freed into the allocator passed; std's free on drop.
             span = primary[0]
             path = Path(os.path.normpath(span["file_name"]))

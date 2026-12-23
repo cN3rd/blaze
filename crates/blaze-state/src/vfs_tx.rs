@@ -263,7 +263,7 @@ impl<A: Allocator> Request for VfsTxEffect<A> {
 
 // Driver-provided schemas can be discarded before validation, including on a
 // phase mismatch. Keep the drop guard private so SchemaDesc fields stay movable.
-pub(crate) struct ReceivedSchema<A: Allocator + Copy>(pub(crate) SchemaDesc<A>);
+pub(crate) struct ReceivedSchema<A: Allocator + Copy + core::alloc::AllocatorClone>(pub(crate) SchemaDesc<A>);
 
 impl<A: Allocator + Copy + core::alloc::AllocatorClone> Drop for ReceivedSchema<A> {
     fn drop(&mut self) {

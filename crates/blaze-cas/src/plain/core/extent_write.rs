@@ -11,7 +11,7 @@ use blaze_keyed::{kind::Namespace, store::StoreError};
 use super::{Change, CommitScope, EffectList, Liveness, Plain, PutError, ReadySegment, RootEdit, Segment, Serial, SidecarBuilder, Width};
 use crate::{Key, plain::extent::{EXTENT_TAG, ExtentError, ExtentLoc}};
 
-impl<A: Allocator + Clone + std::alloc::AllocatorClone> Plain<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     pub(in crate::plain) fn reserve_extent(&mut self, namespace: Namespace, len: u64) -> Result<FileName, ExtentError> {
         self.check_ready_for_map()?;
         // A payload flip consumes staged segments. Never publish a different transaction.

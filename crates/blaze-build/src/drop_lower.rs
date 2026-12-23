@@ -207,7 +207,7 @@ impl<A: Allocator> DropAnalysis<A> {
 
 /// A moved-out binding needs no teardown. Defer this question until
 /// the lexical exits and their unwind edges are in logical statement order.
-pub(super) fn live_unresolved_drop<A: Allocator + Copy + core::alloc::AllocatorClone + std::alloc::AllocatorClone>(
+pub(super) fn live_unresolved_drop<A: Allocator + Copy + core::alloc::AllocatorClone>(
     view: LoweringView<'_>, missing: impl Iterator<Item = PlaceId>, coroutine: Option<(Local, Block)>, alloc: A,
 ) -> Result<Option<PlaceId>, BuildError> {
     let erased = Erased::new(alloc);
@@ -247,7 +247,7 @@ pub(super) fn live_unresolved_drop<A: Allocator + Copy + core::alloc::AllocatorC
     Ok(None)
 }
 
-fn move_facts<A: Allocator + Copy + core::alloc::AllocatorClone + std::alloc::AllocatorClone>(
+fn move_facts<A: Allocator + Copy + core::alloc::AllocatorClone>(
     view: LoweringView<'_>, builder: FlowBuilder<A>, obligations: &[ObligationRow], alloc: A,
 ) -> Result<(Flow<A>, Inits<A>), BuildError> {
     let error = |what| BuildError::AirDrop { statement: 0, what };
@@ -278,7 +278,7 @@ fn move_facts<A: Allocator + Copy + core::alloc::AllocatorClone + std::alloc::Al
 }
 
 #[expect(clippy::too_many_arguments, reason = "explicit drop-analysis inputs avoid ambient state")]
-pub(crate) fn analyze_with_coroutine<A: Allocator + Copy + core::alloc::AllocatorClone + std::alloc::AllocatorClone>(
+pub(crate) fn analyze_with_coroutine<A: Allocator + Copy + core::alloc::AllocatorClone>(
     body: VerifiedLowering<'_>,
     ground_types: &[PTy],
     layouts: &mut Layouts<A>,
@@ -900,7 +900,7 @@ struct ObligationRow {
     kind: ObligationKind,
 }
 
-struct Projection<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone + std::alloc::AllocatorClone> {
+struct Projection<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> {
     view: LoweringView<'a>,
     entry: FlowBlock,
     builder: FlowBuilder<A>,
@@ -916,7 +916,7 @@ struct Projection<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone + st
     targets: Guarded<'s, Vec<FlowBlock>>,
 }
 
-impl<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone + std::alloc::AllocatorClone> Projection<'a, 's, A> {
+impl<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> Projection<'a, 's, A> {
     fn new(view: LoweringView<'a>, coroutine_state: Option<Local>, alloc: A, cx: Alloc<'s>) -> Result<Self, BuildError> {
         // Points double statement IDs. Each source row adds at most five rows.
         let error = |what| BuildError::AirDrop { statement: 0, what };

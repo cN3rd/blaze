@@ -11,32 +11,32 @@ use blaze_data::{Cursor, FromValue, Kind, Shape, ShapeError, ToValue, Value};
 
 use crate::{ContentId, Fingerprint};
 
-impl<A: Allocator + Clone + std::alloc::AllocatorClone> ToValue<A> for ContentId {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for ContentId {
     fn to_value(&self, alloc: A) -> Value<A> {
         Value::Bytes(blaze_own::Vec::from_array_in(self.0, alloc))
     }
 }
 
-impl<A: Allocator + Clone + std::alloc::AllocatorClone> FromValue<A> for ContentId {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for ContentId {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<ContentId, ShapeError<A>> {
         exact(c, "ContentId").map(ContentId)
     }
 }
 
-impl<A: Allocator + Clone + std::alloc::AllocatorClone> ToValue<A> for Fingerprint {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for Fingerprint {
     fn to_value(&self, alloc: A) -> Value<A> {
         Value::Bytes(blaze_own::Vec::from_array_in(self.0.to_le_bytes(), alloc))
     }
 }
 
-impl<A: Allocator + Clone + std::alloc::AllocatorClone> FromValue<A> for Fingerprint {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Fingerprint {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Fingerprint, ShapeError<A>> {
         exact(c, "Fingerprint").map(|bytes| Fingerprint(u128::from_le_bytes(bytes)))
     }
 }
 
 /// `N` bytes from a byte string of exactly `N`, or a list of exactly `N` integers that fit a byte.
-fn exact<A: Allocator + Clone + std::alloc::AllocatorClone, const N: usize>(
+fn exact<A: Allocator + Clone + core::alloc::AllocatorClone, const N: usize>(
     c: &Cursor<'_, '_, A>,
     ty: &'static str,
 ) -> Result<[u8; N], ShapeError<A>> {

@@ -18,7 +18,7 @@ use crate::plain::extent::{
     seal_segment_parts, segment_len,
 };
 
-impl<D: Driver, A: Allocator + Clone + std::alloc::AllocatorClone> Driven<D, A> {
+impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A> {
     /// The private inode is never a reader-visible segment name. Each writer
     /// drives its own effects, taking the store flip lock only after sync.
     pub fn admit_extent(&mut self, ns: Namespace, spec: ExtentSpec, bytes: &[u8]) -> Result<AdmittedExtent, ExtentError> {

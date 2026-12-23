@@ -150,7 +150,7 @@ impl<'a> ResidentPages<'a> {
 impl Clone for ResidentPages<'_> {
     fn clone(&self) -> Self {
         let alloc = self.0.1;
-        let pages = { self.0.0.clone_in(alloc) };
+        let pages = self.0.0.clone();
         Self(guard(pages, alloc))
     }
 }

@@ -1463,7 +1463,7 @@ pub trait StateSchema: Sized + 'static {
     const SCHEMA_HASH: SchemaHash;
 
     /// Build the full queryable/diffable [`SchemaDesc`] in `alloc`.
-    fn schema_desc<A: Allocator + Copy>(alloc: A) -> Result<SchemaDesc<A>, StateError>;
+    fn schema_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<SchemaDesc<A>, StateError>;
 
     /// Serialize this state root into a format-neutral [`blaze_data::Value`].
     fn to_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError>;
@@ -1490,7 +1490,7 @@ pub trait StateFieldType {
 
 /// Value codec bridging Rust field types in a state root with [`blaze_data::Value`].
 pub trait StateValueCodec: Sized {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError>;
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError>;
     fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError>;
