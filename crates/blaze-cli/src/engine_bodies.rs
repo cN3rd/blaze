@@ -6569,7 +6569,7 @@ impl BodyDepFlights {
         let key = blaze_ladder::front2::tables::head::want_bytes(cell);
         let mut guard = shard.entries.lock();
         if let Some(pos) = guard.iter().position(|e| e.key == key && e.token == token) {
-            guard.remove_swap(pos);
+            guard.swap_remove(pos);
             shard.signal.notify_all();
         }
     }

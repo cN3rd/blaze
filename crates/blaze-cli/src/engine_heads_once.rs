@@ -1435,7 +1435,7 @@ impl<R: HeadRecords> HeadsOnce<R> {
         };
         let mut guard = shard.entries.lock();
         if let Some(pos) = guard.iter().position(|e| e.key == key && e.token == token) {
-            guard.remove_swap(pos);
+            guard.swap_remove(pos);
             shard.signal.notify_all();
         }
     }
@@ -1479,7 +1479,7 @@ impl<R: HeadRecords> HeadsOnce<R> {
         };
         let mut guard = shard.entries.lock();
         if let Some(pos) = guard.iter().position(|e| e.key == key && e.token == token) {
-            guard.remove_swap(pos);
+            guard.swap_remove(pos);
             shard.signal.notify_all();
         }
     }

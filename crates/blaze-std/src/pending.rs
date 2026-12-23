@@ -410,11 +410,11 @@ impl<'f, 'buf, C: Complete<'buf>> WaitSet<'f, 'buf, C> {
 
     fn remove_slot(&mut self, slot_pos: usize) -> Slot<'buf, C> {
         let last_slot = self.slots.len() - 1;
-        let removed = self.slots.remove_swap(slot_pos);
+        let removed = self.slots.swap_remove(slot_pos);
         if removed.tag.is_some() {
             if let Some(tpos) = self.settle.tag_to_slot.iter().position(|&s| s == slot_pos) {
-                self.settle.tags.remove_swap(tpos);
-                self.settle.tag_to_slot.remove_swap(tpos);
+                self.settle.tags.swap_remove(tpos);
+                self.settle.tag_to_slot.swap_remove(tpos);
             }
         }
         if slot_pos != last_slot {

@@ -1539,7 +1539,7 @@ pub fn file_impl_assoc(head: &mut HeadRegions<Mem>, name: blaze_typeck::Name, co
     match head.impl_assoc.binary_search_by(|e| e.0.cmp(&name)) {
         Ok(_) => Err(RegionsRefusal::AssocTwice { name }),
         Err(i) => {
-            head.impl_assoc.insert_shift(i, (name, col));
+            head.impl_assoc.insert(i, (name, col));
             Ok(())
         }
     }

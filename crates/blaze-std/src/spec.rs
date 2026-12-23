@@ -389,7 +389,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> RunSpec<A> {
     pub fn put_grant(&mut self, granted: Granted<A>) {
         match self.grants.binary_search_by(|it| it.name.as_str().cmp(granted.name.as_str())) {
             Ok(at) => self.grants[at] = granted,
-            Err(at) => self.grants.insert_shift(at, granted),
+            Err(at) => self.grants.insert(at, granted),
         }
     }
 

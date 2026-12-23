@@ -723,7 +723,7 @@ impl<'f> Graph<'f> {
             },
             Err(at) => {
                 let bytes = crate::fetch::hold_mapping(mapping, heap);
-                self.mapped.insert_shift(at, (key, bytes));
+                self.mapped.insert(at, (key, bytes));
                 bytes
             }
         }
@@ -984,7 +984,7 @@ impl Records<'static> for Mapped<'_, '_> {
                 // Kept for the command: the bytes are read in place by every later entry and by
                 // `names::world_with_mapped` without a second `mmap`.
                 let bytes = crate::fetch::hold_mapping(mapping, self.heap);
-                self.mapped.insert_shift(at, (key, bytes));
+                self.mapped.insert(at, (key, bytes));
                 Some(bytes)
             }
             // The first unmapped record is kept; a later one ends by name.

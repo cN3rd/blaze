@@ -149,7 +149,7 @@ impl<'a> Origin<'a> {
 
     fn remove(&mut self, object: &Object) {
         if let Some(at) = self.files.iter().position(|(o, _)| o == object) {
-            self.files.remove_swap(at);
+            self.files.swap_remove(at);
         }
     }
 

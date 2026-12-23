@@ -295,7 +295,7 @@ impl<A: Allocator + Copy> LocalLane<'_, A> {
     fn pop_entered(&self, span_id: u64) {
         let mut stack = self.0.entered.borrow_mut();
         if let Some(at) = stack.iter().rposition(|it| *it == span_id) {
-            stack.remove_shift(at);
+            stack.remove(at);
         }
     }
 }

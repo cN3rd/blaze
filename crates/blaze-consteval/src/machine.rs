@@ -1343,7 +1343,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let Some(&target) = self.work.type_ids.get(&bits) else { continue };
                 if let Err(at) = named.binary_search_by_key(&bits, |t| t.bits) {
                     named.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-                    named.insert_shift(at, ConstTypeId { bits, target });
+                    named.insert(at, ConstTypeId { bits, target });
                 }
             }
         }
@@ -1361,7 +1361,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let Err(at) = fns.binary_search_by_key(&key, |f| f.key) else { continue };
                 let &(instance, _) = self.work.fns.get(&key).ok_or(malformed("a fn word whose instance the evaluation did not make"))?;
                 fns.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-                fns.insert_shift(at, ConstFn { key, instance });
+                fns.insert(at, ConstFn { key, instance });
             }
         }
         Ok(fns)
@@ -1378,7 +1378,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let Err(at) = vtables.binary_search_by_key(&key, |v| v.key) else { continue };
                 let &(vtable, _) = self.work.vtables.get(&key).ok_or(malformed("a vtable word whose table the evaluation did not make"))?;
                 vtables.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-                vtables.insert_shift(at, vtable);
+                vtables.insert(at, vtable);
             }
         }
         Ok(vtables)

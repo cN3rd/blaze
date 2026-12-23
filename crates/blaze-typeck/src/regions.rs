@@ -653,7 +653,7 @@ impl<A: Allocator> LifetimeParams<A> {
     pub fn set_late(&mut self, i: u32) -> Result<(), RegionError> {
         self.check(i)?;
         if let Err(at) = self.late.binary_search(&i) {
-            self.late.insert_shift(at, i);
+            self.late.insert(at, i);
         }
         Ok(())
     }

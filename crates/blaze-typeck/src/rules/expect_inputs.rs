@@ -171,6 +171,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// ([`Machine::expected_inputs`]), taken once by `next_arg`.
     pub(crate) fn take_unsized_arg_hint(&mut self, arg: ExprId) -> Option<Ty> {
         let at = self.unsized_arg_hints.iter().position(|&(e, _)| e == arg)?;
-        Some(self.unsized_arg_hints.remove_shift(at).1)
+        Some(self.unsized_arg_hints.remove(at).1)
     }
 }

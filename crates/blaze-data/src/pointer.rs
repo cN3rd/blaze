@@ -416,7 +416,7 @@ fn remove_planted<A: Allocator + Copy>(
             if idx >= list.len() {
                 return Ok(None);
             }
-            Ok(Some(list.remove_shift(idx)))
+            Ok(Some(list.remove(idx)))
         }
         Value::Null
         | Value::Bool(_)

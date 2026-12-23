@@ -121,7 +121,7 @@ impl<K: Eq + Clone, H: Clone, A: core::alloc::Allocator> Table<K, H, A> {
         // Prepare the replacement before unlinking anything. A failed allocation or
         // clone leaves the old entry in place. Its destructor must run after unlock.
         let entry = Entry { held: held.clone(), key: key.clone(), attempt, running: true };
-        let evicted = replace.map(|at| self.entries.remove_shift(at));
+        let evicted = replace.map(|at| self.entries.remove(at));
         self.entries.push(entry);
         Ask::Compute { attempt, held, evicted }
     }
@@ -134,7 +134,7 @@ impl<K: Eq + Clone, H: Clone, A: core::alloc::Allocator> Table<K, H, A> {
             self.entries[at].running = false;
             None
         } else {
-            Some(self.entries.remove_shift(at))
+            Some(self.entries.remove(at))
         }
     }
 

@@ -6345,7 +6345,7 @@ fn heads_of<'e, 'a, 'p, 'r, 'h>(
         }
         let one = RecursiveOwner { scope, index, pointer_reads: reads.into_bump_slice(), pointers };
         let held: &RecursiveOwner<'_> = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(one, frame));
-        cache.insert_shift(at, (prefix, held));
+        cache.insert(at, (prefix, held));
         Ok(held)
     };
     let owner_scope = |prefix| owner(prefix).map(|one| (&one.scope, &one.index));

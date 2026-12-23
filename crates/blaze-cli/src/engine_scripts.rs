@@ -3027,7 +3027,7 @@ impl<'f> ScriptsStage<'f> {
     pub(crate) fn mark(&mut self, name: Name, made: Option<(Key, ContentId)>) {
         match self.made.binary_search_by_key(&name, |(name, _)| *name) {
             Ok(at) => self.made[at].1 = made,
-            Err(at) => self.made.insert_shift(at, (name, made)),
+            Err(at) => self.made.insert(at, (name, made)),
         }
     }
 }

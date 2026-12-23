@@ -427,16 +427,16 @@ fn vec_case_in<A: Allocator + core::alloc::AllocatorNightly + Copy>(tape: &Tape,
                 2 => same("pop", ours.pop().map(|t| t.value).into_iter(), model.pop().into_iter())?,
                 3 => {
                     let at = tape.index(len + 1, "at");
-                    ours.insert_shift(at, Token::new(v));
+                    ours.insert(at, Token::new(v));
                     model.insert(at, v);
                 }
                 4 if len > 0 => {
                     let at = tape.index(len, "at");
-                    same("remove", [ours.remove_shift(at).value].into_iter(), [model.remove(at)].into_iter())?;
+                    same("remove", [ours.remove(at).value].into_iter(), [model.remove(at)].into_iter())?;
                 }
                 5 if len > 0 => {
                     let at = tape.index(len, "at");
-                    let (o, m) = (ours.remove_swap(at).value, model.swap_remove(at));
+                    let (o, m) = (ours.swap_remove(at).value, model.swap_remove(at));
                     same("swap_remove", [o].into_iter(), [m].into_iter())?;
                 }
                 6 => {
@@ -1376,12 +1376,12 @@ fn deque_case_in<A: Allocator + Copy>(tape: &Tape, alloc: A) -> Result<(), Broke
                 5 => same("pop_front", ours.pop_front().map(|t| t.value).into_iter(), model.pop_front().into_iter())?,
                 6 => {
                     let at = tape.index(len + 1, "at");
-                    ours.insert_shift(at, Token::new(v));
+                    ours.insert(at, Token::new(v));
                     model.insert(at, v);
                 }
                 7 => {
                     let at = tape.index(len + 1, "at");
-                    same("remove", ours.remove_shift(at).map(|t| t.value).into_iter(), model.remove(at).into_iter())?;
+                    same("remove", ours.remove(at).map(|t| t.value).into_iter(), model.remove(at).into_iter())?;
                 }
                 8 => {
                     let to = tape.index(len + 1, "len");

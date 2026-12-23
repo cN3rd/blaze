@@ -3401,7 +3401,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             return Ok(t);
         }
         match low.pool.iter().rposition(|&(n, _)| n == t.0) {
-            Some(i) => Ok(low.pool.remove_swap(i).1),
+            Some(i) => Ok(low.pool.swap_remove(i).1),
             None => Err(CheckError::Malformed(Malformed::TypeOrder { node: t.0, child: t.0 }).into()),
         }
     }
