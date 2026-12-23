@@ -143,7 +143,10 @@ impl<K, V, S, A: Allocator + Clone> OrderMap<K, V, S, A> {
     pub fn new(opts: OrderMapOpts<S, A>) -> Self {
         let capacity = opts.capacity.unwrap_or(0);
         check_room(0, capacity);
-        let table = HashTable::with_capacity_in(capacity, opts.alloc);
+        let mut table = HashTable::new_in(opts.alloc);
+        if let Err(error) = table.try_reserve(capacity, |_| 0) {
+            crate::raw::fail(failure(error, 0, capacity));
+        }
         let entries = {  Vec::with_capacity(capacity) };
         OrderMap { entries, table, hasher: opts.hasher }
     }

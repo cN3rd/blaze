@@ -741,6 +741,31 @@ fn hashbrown_reservation_preserves_capacity_overflow() {
     assert!(map.is_empty());
 }
 
+#[test]
+fn infallible_map_creation_panics_on_allocator_refusal() {
+    use blaze_own::testing::FailAt;
+    use crate::{Map, MapOpts};
+
+    let result = std::panic::catch_unwind(|| {
+        let _: Map<u64, u64, FixedState, _> = Map::new(MapOpts {
+            hasher: FixedState,
+            alloc: FailAt::at(Global, 0),
+            capacity: Some(1),
+        });
+    });
+    assert!(result.is_err());
+
+    let result = std::panic::catch_unwind(|| {
+        let mut map: Map<u64, u64, FixedState, _> = Map::new(MapOpts {
+            hasher: FixedState,
+            alloc: FailAt::at(Global, 0),
+            capacity: None,
+        });
+        map.entry(7).or_insert(9);
+    });
+    assert!(result.is_err());
+}
+
 /// D125: a keyed table is made the same way, its key as the hasher; two tables under two
 /// different keys hold the same contents after the same inserts (their order may differ: it is
 /// the key's).

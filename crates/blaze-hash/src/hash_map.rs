@@ -103,8 +103,10 @@ impl<K, V, S, A: Allocator> Map<K, V, S, A> {
     /// returns it). A map of an iterator's pairs is `new` then [`Extend::extend`].
     #[inline]
     pub fn new(opts: MapOpts<S, A>) -> Self {
-        let table = HashTable::with_capacity_in(opts.capacity.unwrap_or(0), opts.alloc);
-        Map { table, hasher: opts.hasher }
+        match Self::try_new(opts) {
+            Ok(map) => map,
+            Err(failure) => raw::fail(failure),
+        }
     }
 
     /// [`Map::new`], with a refused allocation of `opts.capacity` returned.
@@ -664,6 +666,9 @@ impl<'a, K, V, S: KeyHash<K>, A: Allocator> VacantEntry<'a, K, V, S, A> {
         let VacantEntry { map, hash, key } = self;
         let index = {
             let Map { table, hasher } = &mut *map;
+            if let Err(error) = table.try_reserve(1, by_key(&*hasher)) {
+                raw::fail(failure(error, table.len(), 1));
+            }
             table.insert_unique(hash, (key, value), by_key(&*hasher)).bucket_index()
         };
         OccupiedEntry { map, index }
