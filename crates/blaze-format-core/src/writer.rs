@@ -25,7 +25,7 @@ use blaze_own::{Erased, cap::Vec};
 // The `alloc` feature's two names, each once: the feature goes whole when its callers are ported
 // (tools/switches.txt).
 #[cfg(feature = "alloc")]
-use alloc::{alloc::Global, vec::Vec as AllocVec};
+use alloc::alloc::Global;
 
 use crate::{ALIGN, HEADER_LEN, LEN_AT, MAGIC, ROOT_AT, Record, SchemaHash, raw};
 
@@ -83,17 +83,6 @@ impl<A: Allocator> WriteBuffer for blaze_own::Vec<u8, A> {
     }
     fn as_mut_slice(&mut self) -> &mut [u8] {
         blaze_own::Vec::as_mut_slice(self)
-    }
-}
-
-/// `alloc`'s `Vec<u8, A>` as a buffer, in the allocator `A` the caller names: kept until the
-/// crates the module's comment names hold their record buffers in `blaze_own::Vec`, then
-/// deleted with the `alloc` feature.
-#[cfg(feature = "alloc")]
-impl<A: Allocator> WriterIn for A {
-    type Buffer = AllocVec<u8, A>;
-    fn buffer(self, capacity: usize) -> AllocVec<u8, A> {
-        AllocVec::with_capacity_in(capacity.min(MAX_INITIAL_CAPACITY), self)
     }
 }
 
