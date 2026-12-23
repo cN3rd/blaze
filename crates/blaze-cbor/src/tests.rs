@@ -2,6 +2,8 @@
 //! the bounds, the field reader, the event stream, and the round trip against `Value` with its
 //! planted-bug control.
 
+use blaze_own::BoxSliceCompat;
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
