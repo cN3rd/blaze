@@ -1393,12 +1393,12 @@ fn first_row<K: Ord>(col: &[K], key: K) -> Option<usize> {
 /// Per-pattern binding local (`u32::MAX` = unbound). Top-level bodies use a dense `Vec`; nested
 /// closure/async bodies use a sparse `BTreeMap` so lowering `K` closures in a large enclosing
 /// function never allocates `O(K * body.pats.len())` bytes in the bump frame.
-enum PatLocals<A: Allocator + core::alloc::AllocatorClone> {
+enum PatLocals<A: core::alloc::AllocatorClone> {
     Dense(ScratchVec<u32, A>),
     Sparse(blaze_own::BTreeMap<PatId, u32, A>),
 }
 
-impl<A: Allocator + core::alloc::AllocatorClone> PatLocals<A> {
+impl<A: core::alloc::AllocatorClone> PatLocals<A> {
     fn dense(n_pats: usize, alloc: A) -> Self {
         let mut v = ScratchVec::new_in(alloc);
         v.resize(n_pats, u32::MAX);
@@ -2007,7 +2007,7 @@ struct ClosureSite {
     receiver: Option<ExprId>,
 }
 
-struct CallableIndex<A: Allocator + core::alloc::AllocatorClone> {
+struct CallableIndex<A: core::alloc::AllocatorClone> {
     pats: ScratchVec<PatSources, A>,
     invalid: BTreeMap<PatId, PatSources, A>,
     roots: ScratchVec<BindingRoot, A>,
@@ -2018,7 +2018,7 @@ struct CallableIndex<A: Allocator + core::alloc::AllocatorClone> {
     call_error: Option<Refusal>,
 }
 
-impl<A: Allocator + core::alloc::AllocatorClone> CallableIndex<A> {
+impl<A: core::alloc::AllocatorClone> CallableIndex<A> {
     fn closure(&self, p: PatId) -> Result<Option<(&BindingRoot, &ClosureSite)>, Refusal> {
         let at = self.row(p).closure;
         self.closures.check(0, at.unwrap_or(usize::MAX))?;

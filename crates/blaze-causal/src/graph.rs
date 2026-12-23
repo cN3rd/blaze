@@ -79,7 +79,7 @@ impl<A: Allocator> CausalRow<A> {
     }
 }
 
-impl<A: Allocator + Clone> Clone for CausalGraph<A> {
+impl<A: core::alloc::AllocatorClone> Clone for CausalGraph<A> {
     fn clone(&self) -> Self {
         let alloc = self.alloc.clone();
         let rows = {  self.rows.clone() };

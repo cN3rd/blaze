@@ -44,7 +44,7 @@ pub(crate) const MOST_BODY_NEST: usize = 64;
 /// Sharing a completed capture count across siblings avoids re-expanding
 /// zero-width diamonds. Depth is part of the key because the remaining
 /// nesting budget is observable, and an active ancestor is never a hit.
-struct CaptureWalk<A: Allocator + core::alloc::AllocatorClone> {
+struct CaptureWalk<A: core::alloc::AllocatorClone> {
     active: BTreeSet<ExprId, A>,
     widths: BTreeMap<(PTy, usize), u32, A>,
 }

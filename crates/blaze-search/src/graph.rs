@@ -33,7 +33,7 @@ pub fn authority_boost(pagerank: f32) -> f32 {
 }
 
 /// Sparse directed weighted relationship graph over [`DocId`]s.
-pub struct EntityGraph<A: Allocator + Clone> {
+pub struct EntityGraph<A: core::alloc::AllocatorClone> {
     edges: cap::Vec<Edge>,
     // Keep the cache with the public, replaceable graph. The same edges can
     // yield different ranks for different document counts.
@@ -43,7 +43,7 @@ pub struct EntityGraph<A: Allocator + Clone> {
     alloc: A,
 }
 
-impl<A: Allocator + Clone> Drop for EntityGraph<A> {
+impl<A: core::alloc::AllocatorClone> Drop for EntityGraph<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
         replace_linear(&mut self.authority, cap::Vec::new()).drop_with(storage.handle());
@@ -51,7 +51,7 @@ impl<A: Allocator + Clone> Drop for EntityGraph<A> {
     }
 }
 
-impl<A: Allocator + Clone> EntityGraph<A> {
+impl<A: core::alloc::AllocatorClone> EntityGraph<A> {
     /// Creates an empty graph in `alloc`.
     pub fn new_in(alloc: A) -> Self {
         Self {

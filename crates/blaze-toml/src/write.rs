@@ -96,7 +96,7 @@ impl<A: Allocator> core::error::Error for WriteError<A> {}
 
 /// The error for `what` at the steps `prefix` (a document's table path) and then where `walk`
 /// stands (inside an inline value).
-fn fail<A: Allocator, B: Allocator + Clone>(
+fn fail<A: Allocator, B: core::alloc::AllocatorClone>(
     owner: B,
     prefix: &[Step<'_>],
     walk: &Walk<'_, A, B>,
@@ -353,7 +353,7 @@ pub fn write_inline<'a, A: Allocator>(value: &Value<A>, out: &mut cap::String, a
 }
 
 /// [`write_inline`] for the value at the steps `prefix`, which an error's path starts with.
-pub(super) fn inline<A: Allocator, B: Allocator + Clone>(
+pub(super) fn inline<A: Allocator, B: core::alloc::AllocatorClone>(
     value: &Value<A>,
     out: &mut impl Put,
     prefix: &[Step<'_>],
@@ -462,7 +462,7 @@ impl<A: Allocator> Copy for Table<'_, A> {}
 
 /// `map` as a TOML document appended to `out`, by the order rule in this module's docs. Tables
 /// are walked with a stack, and the path in steps, in `out`'s allocator, so no depth recurses.
-pub fn write_document<A: Allocator, B: Allocator + Clone>(
+pub fn write_document<A: Allocator, B: core::alloc::AllocatorClone>(
     map: &Map<A>,
     out: &mut String<B>,
     options: DocumentOptions,
@@ -548,7 +548,7 @@ fn header<B: Allocator>(out: &mut String<B>, steps: &[Step<'_>], array: bool) {
 
 /// The plain entries of `map`, a table at `depth` whose path is `steps`, as `key = value`
 /// lines; `steps` is as it was after.
-fn plain<'v, A: Allocator, B: Allocator + Clone>(
+fn plain<'v, A: Allocator, B: core::alloc::AllocatorClone>(
     map: &'v Map<A>,
     path: Path,
     out: &mut String<B>,

@@ -99,7 +99,7 @@ use super::TypeWalk;
 
 /// Parameter origins are allocated in first-visit order, including for
 /// sparse parameter IDs. The index only controls admission to the column.
-pub(super) struct Params<A: Allocator + core::alloc::AllocatorClone> {
+pub(super) struct Params<A: core::alloc::AllocatorClone> {
     pub(super) order: ScratchVec<u32, A>,
     bits: u64,
     sparse: BTreeSet<u32, A>,
@@ -133,7 +133,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Params<A> {
 /// Reusable scratch buffers for `Lower::call_one` and `Lower::call_value_one`, retaining
 /// capacities across calls in one body so repeated calls do not leak ~15 temporary `Vec`s per call
 /// into the bump frame.
-pub(crate) struct CallOneScratch<'b, A: Allocator + core::alloc::AllocatorClone> {
+pub(crate) struct CallOneScratch<'b, A: core::alloc::AllocatorClone> {
     // The owning Lower has one immutable Checked record. Retain this
     // trait index across calls, preserving row order within a trait.
     by_trait: OnceCell<RowIndex<A>>,
@@ -1213,7 +1213,7 @@ impl<'s> ClosureSigs<'s> {
 
 /// The caller: its universal origins, its type parameters' `ρ_P`, its own `P: Tr<..>` bounds
 /// (subject-first clause columns, `ExTrait(Tr, [P, ..])`).
-struct CallOwner<'s, A: Allocator + core::alloc::AllocatorClone> {
+struct CallOwner<'s, A: core::alloc::AllocatorClone> {
     item: ItemKey,
     uni: &'s BTreeMap<Region, Origin, A>,
     params: &'s BTreeMap<u32, Origin, A>,

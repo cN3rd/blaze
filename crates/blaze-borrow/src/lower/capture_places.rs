@@ -35,7 +35,7 @@ enum Node {
     Leaf(usize),
 }
 
-pub(super) struct CaptureIndex<A: Allocator + core::alloc::AllocatorClone>(BTreeMap<Edge, Node, A>);
+pub(super) struct CaptureIndex<A: core::alloc::AllocatorClone>(BTreeMap<Edge, Node, A>);
 
 impl<A: Allocator + Copy + core::alloc::AllocatorClone> CaptureIndex<A> {
     pub(super) fn new_in(alloc: A) -> Self {

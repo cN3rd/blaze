@@ -315,7 +315,7 @@ impl SearchResponse {
     }
 
     /// Formats the search response as deterministic RFC 8259 JSON text.
-    pub fn format_json<A: Allocator + Clone>(&self, alloc: A) -> Result<String<A>, blaze_json::WriteError<A>> {
+    pub fn format_json<A: core::alloc::AllocatorClone>(&self, alloc: A) -> Result<String<A>, blaze_json::WriteError<A>> {
         let value = self.to_value(alloc.clone());
         blaze_json::to_string_in(&value, blaze_json::WriteOptions::COMPACT, alloc)
     }
@@ -362,7 +362,7 @@ impl SearchResponse {
     }
 
     /// Converts hits and facets into structured values in the wire allocator.
-    pub fn to_value<B: Allocator + Clone + core::alloc::AllocatorClone>(&self, alloc: B) -> Value<B> {
+    pub fn to_value<B: core::alloc::AllocatorClone>(&self, alloc: B) -> Value<B> {
         let mut root = DataMap::new_in(alloc.clone());
         root.insert(
             String::from_str_in("total_matched", alloc.clone()),
@@ -461,13 +461,13 @@ impl SearchResponse {
     }
 }
 
-impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for SearchResponse {
+impl<A: core::alloc::AllocatorClone> ToValue<A> for SearchResponse {
     fn to_value(&self, alloc: A) -> Value<A> {
         SearchResponse::to_value(self, alloc)
     }
 }
 
-fn facets_to_value_in<B: Allocator + Clone + core::alloc::AllocatorClone>(
+fn facets_to_value_in<B: core::alloc::AllocatorClone>(
     facets: &[FacetCount],
     alloc: B,
 ) -> Value<B> {
@@ -579,13 +579,13 @@ struct CandidateAcc<T> {
 /// Combines BM25F lexical scoring, multi-branch cross-language RRF, sparse PageRank /
 /// Personalized PageRank authority, exponentially decayed behavioral frecency & dwell time,
 /// live Navboost query-document voting, document recency, and optional external/dense scores.
-pub struct SearchEngine<A: Allocator + Clone> {
+pub struct SearchEngine<A: core::alloc::AllocatorClone> {
     index: InvertedIndex<A>,
     pub graph: EntityGraph<A>,
     pub ledger: SignalLedger<A>,
 }
 
-impl<A: Allocator + Clone> SearchEngine<A> {
+impl<A: core::alloc::AllocatorClone> SearchEngine<A> {
     /// Creates an empty search engine backed by `alloc`.
     pub fn new_in(alloc: A) -> Self {
         Self {

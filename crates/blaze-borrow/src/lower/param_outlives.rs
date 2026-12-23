@@ -75,7 +75,7 @@ impl ArgumentSlots<'_> {
 
 /// Read bounds in discovery order per parameter. Precomputed facts retain their
 /// multiplicity, while additional walks only contribute previously unseen pairs.
-pub(super) struct ParamBounds<A: Allocator + core::alloc::AllocatorClone> {
+pub(super) struct ParamBounds<A: core::alloc::AllocatorClone> {
     by_param: BTreeMap<u32, ScratchVec<Origin, A>, A>,
     seen: BTreeSet<(u32, Origin), A>,
     declared: Option<BTreeMap<u32, ScratchVec<Region, A>, A>>,
@@ -84,7 +84,7 @@ pub(super) struct ParamBounds<A: Allocator + core::alloc::AllocatorClone> {
 
 /// Rigid inputs use the complete region key. A clause that binds an input
 /// lifetime must still be unified against the actual slots in grain.rs.
-pub(super) struct ProjectionGroup<A: Allocator + core::alloc::AllocatorClone> {
+pub(super) struct ProjectionGroup<A: core::alloc::AllocatorClone> {
     // Each erased argument class is identified by its first clause row.
     shapes: BTreeMap<u64, ScratchVec<(List, usize), A>, A>,
     rows: BTreeMap<(usize, Option<u64>), ScratchVec<usize, A>, A>,
@@ -963,7 +963,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: cra
 }
 
 /// Index sparse clause numbers, retaining the first column for each number.
-fn clause_index<'a, A: Allocator + core::alloc::AllocatorClone>(views: &[ClauseView<'a>], alloc: A) -> BTreeMap<u32, ClauseView<'a>, A> {
+fn clause_index<'a, A: core::alloc::AllocatorClone>(views: &[ClauseView<'a>], alloc: A) -> BTreeMap<u32, ClauseView<'a>, A> {
     let mut index = BTreeMap::new_in(alloc);
     for &cv in views {
         index.entry(cv.nth).or_insert(cv);
@@ -973,7 +973,7 @@ fn clause_index<'a, A: Allocator + core::alloc::AllocatorClone>(views: &[ClauseV
 
 /// Supplemental bounds are additive. Read the explicit rows first and then
 /// the inline right-hand regions, even when the former are unavailable.
-fn supplemental_bounds<'a, A: Allocator + core::alloc::AllocatorClone>(
+fn supplemental_bounds<'a, A: core::alloc::AllocatorClone>(
     regions: &dyn RegionFacts,
     owner: ItemKey,
     views: &[ClauseView<'a>],

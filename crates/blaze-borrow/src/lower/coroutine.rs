@@ -330,7 +330,7 @@ impl<A: Allocator + Copy> AsyncWitness<A> {
         parts_with(&self.lowered, ck, block, false, alloc)
     }
     /// The state recipe (state_recipe.rs over the witness).
-    pub fn state_recipe<B: Allocator + Clone>(&self, body: &BodyView<'_>, alloc: B) -> Result<crate::lower::state_recipe::StateRecipe<B>, Refusal> {
+    pub fn state_recipe<B: core::alloc::AllocatorClone>(&self, body: &BodyView<'_>, alloc: B) -> Result<crate::lower::state_recipe::StateRecipe<B>, Refusal> {
         crate::lower::state_recipe::state_recipe(body, &self.lowered, alloc)
     }
     /// The witness's lowering, for the oracle's differential (test_support.rs `witness_differs`)

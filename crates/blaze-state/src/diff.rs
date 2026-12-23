@@ -109,7 +109,7 @@ impl<'a, A: Allocator> DropWith<Alloc<'a>> for AutoOp<A> {
     }
 }
 
-impl<A: Allocator + Clone> AutoOp<A> {
+impl<A: core::alloc::AllocatorClone> AutoOp<A> {
     fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         match self {
             AutoOp::CopyField { path, src_name, dst_name } => {
@@ -264,7 +264,7 @@ impl<A: Allocator> Drop for AutoPlan<A> {
     }
 }
 
-impl<A: Allocator + Clone> Clone for AutoPlan<A> {
+impl<A: core::alloc::AllocatorClone> Clone for AutoPlan<A> {
     fn clone(&self) -> Self {
         let owner = self.alloc.clone();
         let erased = Erased::new(&owner);
@@ -355,7 +355,7 @@ impl<A: Allocator> Drop for RenameConflict<A> {
     }
 }
 
-impl<A: Allocator + Clone> Clone for RenameConflict<A> {
+impl<A: core::alloc::AllocatorClone> Clone for RenameConflict<A> {
     fn clone(&self) -> Self {
         let mut copy = Self::new(self.alloc.clone());
         { 
@@ -402,7 +402,7 @@ impl<'a, A: Allocator> DropWith<Alloc<'a>> for BreakingDelta<A> {
     }
 }
 
-impl<A: Allocator + Clone> BreakingDelta<A> {
+impl<A: core::alloc::AllocatorClone> BreakingDelta<A> {
     fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         match self {
             BreakingDelta::AddedRequiredFieldNoDefault { path, ty } => {
@@ -536,7 +536,7 @@ impl<A: Allocator> Drop for SchemaDiffReport<A> {
     }
 }
 
-impl<A: Allocator + Clone> Clone for SchemaDiffReport<A> {
+impl<A: core::alloc::AllocatorClone> Clone for SchemaDiffReport<A> {
     fn clone(&self) -> Self {
         let owner = self.alloc.clone();
         let erased = Erased::new(&owner);
@@ -610,7 +610,7 @@ impl<A: Allocator> Drop for MigrationPromptSpec<A> {
     }
 }
 
-impl<A: Allocator + Clone> Clone for MigrationPromptSpec<A> {
+impl<A: core::alloc::AllocatorClone> Clone for MigrationPromptSpec<A> {
     fn clone(&self) -> Self {
         let owner = self.alloc.clone();
         let erased = Erased::new(&owner);
@@ -689,7 +689,7 @@ impl<A: Allocator> MigrationPlan<A> {
     }
 }
 
-impl<A: Allocator + Clone> Clone for MigrationPlan<A> {
+impl<A: core::alloc::AllocatorClone> Clone for MigrationPlan<A> {
     fn clone(&self) -> Self {
         match self {
             MigrationPlan::Trivial { schema_hash } => {

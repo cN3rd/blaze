@@ -25,7 +25,7 @@ pub(crate) enum ImplAssocSlot {
 type Spans<A> = BTreeMap<u32, (u32, u32), A>;
 type Positions<A> = BTreeMap<u32, Option<u32>, A>;
 
-enum Bindings<'a, A: Allocator + core::alloc::AllocatorClone> {
+enum Bindings<'a, A: core::alloc::AllocatorClone> {
     Deref(&'a mut BTreeMap<u32, (u32, u32, PTy), A>, &'a mut Positions<A>),
     Index(&'a mut Spans<A>, Option<&'a mut Positions<A>>),
 }

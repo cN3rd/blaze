@@ -207,7 +207,7 @@ impl<A: Allocator> TypeDesc<A> {
     }
 }
 
-impl<A: Allocator + Clone> TypeDesc<A> {
+impl<A: core::alloc::AllocatorClone> TypeDesc<A> {
     // Build one level at a time. Only take references into a destination vector
     // after all its entries are in place, so the queued slots never move.
     fn clone_fields(fields: &[FieldDesc<A>], owner: &A) -> CapVec<FieldDesc<A>> {
@@ -328,7 +328,7 @@ fn queue_fields<'s, 'd, A: Allocator>(
     }
 }
 
-impl<A: Allocator + Clone> Clone for TypeDesc<A> {
+impl<A: core::alloc::AllocatorClone> Clone for TypeDesc<A> {
     fn clone(&self) -> Self {
         let alloc = match self.walk_allocator() {
             ControlFlow::Break(p) => return Self::Prim(p),
@@ -532,7 +532,7 @@ impl<A: Allocator> Drop for FieldDesc<A> {
     }
 }
 
-impl<A: Allocator + Clone> FieldDesc<A> {
+impl<A: core::alloc::AllocatorClone> FieldDesc<A> {
     fn clone_with_type(&self, ty: TypeDesc<A>) -> Self {
         let default = self.default.clone();
         let owner = self.alloc.clone();
@@ -548,7 +548,7 @@ impl<A: Allocator + Clone> FieldDesc<A> {
     }
 }
 
-impl<A: Allocator + Clone> Clone for FieldDesc<A> {
+impl<A: core::alloc::AllocatorClone> Clone for FieldDesc<A> {
     fn clone(&self) -> Self {
         self.clone_with_type(self.ty.clone())
     }
@@ -622,7 +622,7 @@ impl<A: Allocator> Drop for EnumVariantDesc<A> {
     }
 }
 
-impl<A: Allocator + Clone> EnumVariantDesc<A> {
+impl<A: core::alloc::AllocatorClone> EnumVariantDesc<A> {
     fn clone_with_fields(&self, fields: CapVec<FieldDesc<A>>, owner: A) -> Self {
         let erased = Erased::new(&owner);
         let storage = erased.handle();
@@ -632,7 +632,7 @@ impl<A: Allocator + Clone> EnumVariantDesc<A> {
     }
 }
 
-impl<A: Allocator + Clone> Clone for EnumVariantDesc<A> {
+impl<A: core::alloc::AllocatorClone> Clone for EnumVariantDesc<A> {
     fn clone(&self) -> Self {
         let owner = self.alloc.clone();
         let fields = {  self.fields.clone() };
@@ -701,7 +701,7 @@ impl<A: Allocator> Drop for EnumDesc<A> {
     }
 }
 
-impl<A: Allocator + Clone> Clone for EnumDesc<A> {
+impl<A: core::alloc::AllocatorClone> Clone for EnumDesc<A> {
     fn clone(&self) -> Self {
         let owner = self.alloc.clone();
         let erased = Erased::new(&owner);
@@ -759,7 +759,7 @@ impl<A: Allocator> Drop for SchemaDesc<A> {
     }
 }
 
-impl<A: Allocator + Clone> Clone for SchemaDesc<A> {
+impl<A: core::alloc::AllocatorClone> Clone for SchemaDesc<A> {
     fn clone(&self) -> Self {
         let owner = self.alloc.clone();
         let erased = Erased::new(&owner);

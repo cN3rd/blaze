@@ -16,12 +16,12 @@ const INITIAL_CAPACITY: usize = 32;
 
 impl Document<'_, '_> {
     /// The whole document as a map in `alloc`.
-    pub fn to_value_in<B: Allocator + Clone>(&self, alloc: B) -> Value<B> {
+    pub fn to_value_in<B: core::alloc::AllocatorClone>(&self, alloc: B) -> Value<B> {
         Value::Map(self.to_map_in(alloc))
     }
 
     /// The whole document as a map in `alloc`, unwrapped: the root is always a table.
-    pub fn to_map_in<B: Allocator + Clone>(&self, alloc: B) -> Map<B> {
+    pub fn to_map_in<B: core::alloc::AllocatorClone>(&self, alloc: B) -> Map<B> {
         let root = self.root();
         let mut map = root.table_in(alloc.clone());
         for child in root.children() {
@@ -31,12 +31,12 @@ impl Document<'_, '_> {
     }
 }
 
-enum Container<B: Allocator + Clone + core::alloc::AllocatorClone> {
+enum Container<B: core::alloc::AllocatorClone> {
     Table(Map<B>),
     Array(ArrayBuilder<B>),
 }
 
-fn put<B: Allocator + Clone>(map: &mut Map<B>, key: &str, value: Value<B>, alloc: &B) {
+fn put<B: core::alloc::AllocatorClone>(map: &mut Map<B>, key: &str, value: Value<B>, alloc: &B) {
     if let Some(slot) = map.get_mut(key) {
         *slot = value;
     } else {
@@ -48,7 +48,7 @@ impl Item<'_, '_, '_> {
     // Build wide indexes once, avoiding quadratic shifts for descending keys. Only keys
     // are staged, so if scratch allocation fails ordinary insertion can still fill every
     // entry in order, with the same infallible allocation policy as the other containers.
-    fn table_in<B: Allocator + Clone + core::alloc::AllocatorClone>(&self, alloc: B) -> Map<B> {
+    fn table_in<B: core::alloc::AllocatorClone>(&self, alloc: B) -> Map<B> {
         let len = self.len();
         if len <= INITIAL_CAPACITY {
             return Map::with_capacity_in(len, alloc);
@@ -67,7 +67,7 @@ impl Item<'_, '_, '_> {
     }
 
     /// This node and all under it as a value in `alloc`; the walk's stack is in `alloc` too.
-    pub fn to_value_in<B: Allocator + Clone + core::alloc::AllocatorClone>(&self, alloc: B) -> Value<B> {
+    pub fn to_value_in<B: core::alloc::AllocatorClone>(&self, alloc: B) -> Value<B> {
         let owner = alloc;
         { 
             let mut stack = cap::Vec::new();

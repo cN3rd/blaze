@@ -182,7 +182,7 @@ const COMP_STACK_CAP: usize = 512;
 // Pair ordering groups each source's distinct outgoing edges together.
 type FnEdges<A> = blaze_own::BTreeSet<(At, At), A>;
 
-fn outgoing<A: Allocator + core::alloc::AllocatorClone>(edges: &FnEdges<A>, src: At) -> impl Iterator<Item = At> + '_ {
+fn outgoing<A: core::alloc::AllocatorClone>(edges: &FnEdges<A>, src: At) -> impl Iterator<Item = At> + '_ {
     edges.range((src, At::O(Origin(0)))..=(src, At::Static)).map(|&(_, dst)| dst)
 }
 

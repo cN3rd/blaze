@@ -100,13 +100,13 @@ struct Splice {
 const _: () = assert!(core::mem::size_of::<Splice>() == 64);
 
 /// Edits to one [`Document`], applied together by [`Edit::finish`].
-pub struct Edit<'d, 't, 'id, B: Allocator + Clone> {
+pub struct Edit<'d, 't, 'id, B: core::alloc::AllocatorClone> {
     doc: &'d Document<'t, 'id>,
     splices: Vec<Splice>,
     alloc: B,
 }
 
-impl<B: Allocator + Clone> Drop for Edit<'_, '_, '_, B> {
+impl<B: core::alloc::AllocatorClone> Drop for Edit<'_, '_, '_, B> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
         let owner = erased.handle();
@@ -131,7 +131,7 @@ fn comma_after(bytes: &[u8], mut at: usize) -> Option<usize> {
     }
 }
 
-impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
+impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
     /// No edits yet to `doc`; the edits' texts and the result in `alloc`.
     pub fn new_in(doc: &'d Document<'t, 'id>, alloc: B) -> Edit<'d, 't, 'id, B> {
         Edit { doc, splices: Vec::new(), alloc }

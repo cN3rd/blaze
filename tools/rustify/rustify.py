@@ -2082,6 +2082,16 @@ def own_edits(diagnostics):
                         text = source[parts[0][0]:parts[0][1]].decode()
                         add(path, (node.start_byte, node.end_byte, f"Ok::<_, {own_failure(path)}>({recv}.push_str({text}))"))
                     break
+        elif code == "E0599" and re.match(r"no method named `(?:free|drop_in_bump)` found for (?:mutable reference `&mut )?struct `(?:alloc|std)::collections::(?:btree::)?(?:map::|set::)?BTree(?:Map|Set)<", msg.get("message", "")):
+            # The capability B-trees freed into the allocator passed; std's free on drop.
+            span = primary[0]
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            call = innermost_call(source, span["byte_start"], span["byte_end"])
+            fn = call and call.child_by_field_name("function")
+            if fn is not None and fn.type == "field_expression":
+                recv = fn.child_by_field_name("value")
+                add(path, (call.start_byte, call.end_byte, "drop(" + source[recv.start_byte:recv.end_byte].decode() + ")"))
         elif code == "E0599":
             done = False
             receiver = "StringCompat" if re.search(r"found for (?:mutable reference `&mut )?struct `(?:alloc|std)::string::String", msg.get("message", "")) else "VecCompat"
