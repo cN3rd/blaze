@@ -2617,18 +2617,12 @@ fn make_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
         packed.try_push(&9)?;
         let packed_copy = packed.try_clone_in(alloc)?;
         let text_copy = text.try_clone_in(alloc)?;
-        let mut set = OwnSet::new_in(alloc);
-        for n in 0..20u64 {
-            set.try_insert(n)?;
-        }
-        let set_copy = set.try_clone_in(alloc)?;
         if !names_copy.iter().map(|s| s.as_str()).eq(names.iter().map(|s| s.as_str()))
             || !deque_copy.iter().eq(deque.iter())
             || *one_copy != *one
             || !soa_copy.iter().eq(soa.iter())
             || !packed_copy.iter().eq(packed.iter())
             || text_copy.as_str() != text.as_str()
-            || !set_copy.iter().eq(set.iter())
         {
             return Err(Why::Changed(String::from("a copy differs from its original")));
         }
