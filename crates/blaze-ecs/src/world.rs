@@ -4684,7 +4684,7 @@ impl<'a> World<'a> {
         alloc: Alloc<'a>,
     ) -> Result<ObserverId, EcsError>
 {
-        let boxed = OwnBox::try_new_in(callback, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        let boxed = blaze_own::try_box_in(callback, alloc).map_err(|r| EcsError::Alloc(r.why))?;
         let callback: ObserverCallback<'a> = boxed;
         self.observe_inner(kind, filter, DEFAULT_OBSERVER_CAP, Some(callback), alloc)
     }
@@ -4747,7 +4747,7 @@ impl<'a> World<'a> {
     ) -> Result<MonitorId, EcsError>
 {
         let spec = guard(spec, alloc);
-        let boxed = OwnBox::try_new_in(callback, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        let boxed = blaze_own::try_box_in(callback, alloc).map_err(|r| EcsError::Alloc(r.why))?;
         let callback: ObserverCallback<'a> = boxed;
         self.monitor_inner(dismiss(spec), DEFAULT_OBSERVER_CAP, Some(callback), alloc)
     }

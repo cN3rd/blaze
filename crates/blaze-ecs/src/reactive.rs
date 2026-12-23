@@ -261,7 +261,7 @@ impl<'a> ReactiveGraph<'a> {
 {
         let id = NodeId(usize_to_u32(self.nodes.len()).ok_or(EcsError::EntityCapacityExceeded)?);
         let boxed =
-            OwnBox::try_new_in(TypedCell { val: initial }, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            blaze_own::try_box_in(TypedCell { val: initial }, alloc).map_err(|r| EcsError::Alloc(r.why))?;
         let cell: OwnBox<dyn AnyValueCell + 'a, Alloc<'a>> = boxed;
         let node = ReactiveNode {
             kind: NodeKind::Signal,
@@ -345,10 +345,10 @@ impl<'a> ReactiveGraph<'a> {
 {
         let id = NodeId(usize_to_u32(self.nodes.len()).ok_or(EcsError::EntityCapacityExceeded)?);
         self.reserve_propagation()?;
-        let boxed_cell = OwnBox::try_new_in(TypedCell { val: None::<T> }, alloc)
+        let boxed_cell = blaze_own::try_box_in(TypedCell { val: None::<T> }, alloc)
             .map_err(|r| EcsError::Alloc(r.why))?;
         let cell: OwnBox<dyn AnyValueCell + 'a, Alloc<'a>> = boxed_cell;
-        let boxed_fn = OwnBox::try_new_in(
+        let boxed_fn = blaze_own::try_box_in(
             TypedMemoCompute::<T, F> { f: compute, _marker: PhantomData },
             alloc,
         )
@@ -401,7 +401,7 @@ impl<'a> ReactiveGraph<'a> {
         let id = NodeId(usize_to_u32(self.nodes.len()).ok_or(EcsError::EntityCapacityExceeded)?);
         self.prepare_memos(alloc)?;
         self.reserve_propagation()?;
-        let boxed = OwnBox::try_new_in(TypedEffectFn(f), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        let boxed = blaze_own::try_box_in(TypedEffectFn(f), alloc).map_err(|r| EcsError::Alloc(r.why))?;
         let effect_fn: OwnBox<dyn AnyEffectFn<'a> + 'a, Alloc<'a>> = boxed;
         let node = ReactiveNode {
             kind: NodeKind::Effect,

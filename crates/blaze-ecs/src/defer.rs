@@ -57,7 +57,7 @@ pub(crate) fn box_deferred_set<'a, T: 'static>(
 ) -> Result<OwnBox<dyn AnyDeferredSet<'a> + 'a, Alloc<'a>>, EcsError>
 {
     let boxed: OwnBox<DeferredWrite<T, false>, Alloc<'a>> =
-        OwnBox::try_new_in(DeferredWrite(Some(value)), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        blaze_own::try_box_in(DeferredWrite(Some(value)), alloc).map_err(|r| EcsError::Alloc(r.why))?;
     let erased: OwnBox<dyn AnyDeferredSet<'a> + 'a, Alloc<'a>> = boxed;
     Ok(erased)
 }
@@ -83,7 +83,7 @@ pub(crate) fn box_deferred_set_copy<'a, T: Copy + 'static>(
 ) -> Result<OwnBox<dyn AnyDeferredSet<'a> + 'a, Alloc<'a>>, EcsError>
 {
     let boxed: OwnBox<DeferredWrite<T, true>, Alloc<'a>> =
-        OwnBox::try_new_in(DeferredWrite(Some(value)), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        blaze_own::try_box_in(DeferredWrite(Some(value)), alloc).map_err(|r| EcsError::Alloc(r.why))?;
     let erased: OwnBox<dyn AnyDeferredSet<'a> + 'a, Alloc<'a>> = boxed;
     Ok(erased)
 }
@@ -110,7 +110,7 @@ pub(crate) fn box_deferred_pair_set<'a, T: 'static>(
 ) -> Result<OwnBox<dyn AnyDeferredPairSet<'a> + 'a, Alloc<'a>>, EcsError>
 {
     let boxed: OwnBox<DeferredWrite<T, false>, Alloc<'a>> =
-        OwnBox::try_new_in(DeferredWrite(Some(value)), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        blaze_own::try_box_in(DeferredWrite(Some(value)), alloc).map_err(|r| EcsError::Alloc(r.why))?;
     let erased: OwnBox<dyn AnyDeferredPairSet<'a> + 'a, Alloc<'a>> = boxed;
     Ok(erased)
 }

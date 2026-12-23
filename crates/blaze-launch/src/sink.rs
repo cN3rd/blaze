@@ -104,42 +104,4 @@ impl<A: Allocator> Bytes for blaze_own::Vec<u8, A> {
     }
 }
 
-// The switch's old side: `alloc`'s vector, for the drivers not yet ported (module docs). Each
-// call below names the vector's inherent method, which a type path takes before the trait's.
-use alloc::vec::Vec as AllocVec;
 
-impl<T, A: Allocator> Items<T> for AllocVec<T, A> {
-    fn push(&mut self, value: T) {
-        AllocVec::push(self, value);
-    }
-}
-
-impl<A: Allocator> Bytes for AllocVec<u8, A> {
-    fn reserve(&mut self, additional: usize) {
-        AllocVec::reserve(self, additional);
-    }
-
-    fn as_mut_slice(&mut self) -> &mut [u8] {
-        AllocVec::as_mut_slice(self)
-    }
-
-    fn push(&mut self, byte: u8) {
-        AllocVec::push(self, byte);
-    }
-
-    fn extend_from_slice(&mut self, bytes: &[u8]) {
-        AllocVec::extend_from_slice(self, bytes);
-    }
-
-    fn truncate(&mut self, len: usize) {
-        AllocVec::truncate(self, len);
-    }
-
-    fn clear(&mut self) {
-        AllocVec::clear(self);
-    }
-
-    fn resize(&mut self, len: usize, byte: u8) {
-        AllocVec::resize(self, len, byte);
-    }
-}

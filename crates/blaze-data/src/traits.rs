@@ -305,17 +305,6 @@ impl<A: Allocator + Clone, T: FromValue<A>> FromValue<A> for Option<T> {
     }
 }
 
-impl<A: Allocator + Clone, T: FromValue<A>> FromValue<A> for Vec<T, A> {
-    fn from_value(c: &Cursor<'_, '_, A>) -> Result<Vec<T, A>, ShapeError<A>> {
-        let mut out = Vec::with_capacity_in(c.list()?.len().min(crate::map::INITIAL_ITEMS), c.alloc().clone());
-        c.each(|item| {
-            out.push(item.get()?);
-            Ok::<(), ShapeError<A>>(())
-        })?;
-        Ok(out)
-    }
-}
-
 impl<A: Allocator + Clone> FromValue<A> for Value<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Value<A>, ShapeError<A>> {
         Ok(c.value().copy_in(c.alloc().clone()))

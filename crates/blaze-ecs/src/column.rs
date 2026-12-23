@@ -1424,7 +1424,7 @@ pub(crate) fn make_column_plain<'a, T: 'static>(
 ) -> Result<OwnBox<dyn AnyColumn + 'a, Alloc<'a>>, AllocFailure> {
     let wrapped = GuardedColumn { inner: guard(TypedColumn::<T>::new(None), alloc) };
     let boxed: OwnBox<GuardedColumn<'a, T>, Alloc<'a>> =
-        OwnBox::try_new_in(wrapped, alloc).map_err(|r| r.why)?;
+        blaze_own::try_box_in(wrapped, alloc).map_err(|r| r.why)?;
     let dyn_box: OwnBox<dyn AnyColumn + 'a, Alloc<'a>> = boxed;
     Ok(dyn_box)
 }
@@ -1435,7 +1435,7 @@ pub(crate) fn make_sparse_plain<'a, T: 'static>(
 ) -> Result<OwnBox<dyn AnySparseColumn + 'a, Alloc<'a>>, AllocFailure> {
     let wrapped = GuardedSparseColumn { inner: guard(SparseColumn::<T>::new(), alloc) };
     let boxed: OwnBox<GuardedSparseColumn<'a, T>, Alloc<'a>> =
-        OwnBox::try_new_in(wrapped, alloc).map_err(|r| r.why)?;
+        blaze_own::try_box_in(wrapped, alloc).map_err(|r| r.why)?;
     let dyn_box: OwnBox<dyn AnySparseColumn + 'a, Alloc<'a>> = boxed;
     Ok(dyn_box)
 }
