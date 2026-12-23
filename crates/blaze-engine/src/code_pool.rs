@@ -592,7 +592,7 @@ impl<'a> CodePool<'a> {
         self.live(child)?;
         self.check_demand_limit(child, key)?;
         self.children.get_mut(child.0).ok_or(Error::UnknownChild(child))?.pending.try_reserve(1)
-            .map_err(|cause| Error::Allocation { column: "pending demands", cause })?;
+            .map_err(|cause| Error::Allocation { column: "pending demands", cause: blaze_own::AllocFailure::from(cause) })?;
         let known = self.find(key);
         let before = out.len();
         let id = match known {

@@ -5,6 +5,7 @@
 //! freed. Then the panic-safety of the paths that write past a length (`insert_many`, the
 //! `TrustedLen` extend), and the one allocation of `collect_in` from an exact iterator.
 
+use crate::cap::DequeInCompat;
 use crate::cap::VecCompat;
 use crate::cap::VecInCompat;
 use super::*;

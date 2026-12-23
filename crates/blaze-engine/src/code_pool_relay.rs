@@ -256,7 +256,7 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
         // Each worker owns at most one job. One feed emits either Lookup +
         // Build or up to one answer per child. Free is a separate feed.
         relay.jobs.try_reserve(opts.workers)
-            .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "jobs", cause }))?;
+            .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "jobs", cause: blaze_own::AllocFailure::from(cause) }))?;
         { 
             relay.actions.try_reserve_exact(opts.children.min(opts.asks).max(2))
                 .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "actions", cause: cause.into() }))?;
@@ -370,7 +370,7 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
             let len = made.held_bytes();
             if !unkeyed {
                 self.kept_order.try_reserve(1)
-                    .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "kept order", cause }))?;
+                    .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "kept order", cause: blaze_own::AllocFailure::from(cause) }))?;
             }
             self.entries.try_insert(key, Entry {
                 made: Some(made), charge: len, refusal: None, unkeyed,
