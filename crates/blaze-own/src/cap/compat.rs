@@ -120,15 +120,12 @@ pub trait VecCompat<T> {
     fn try_resize(&mut self, len: usize, value: T) -> Result<(), AllocFailure>
     where
         T: Clone;
-    fn insert_shift(&mut self, index: usize, value: T);
     fn insert_slice_shift(&mut self, index: usize, values: &[T])
     where
         T: Clone;
     fn try_insert_slice_shift(&mut self, index: usize, values: &[T]) -> Result<(), AllocFailure>
     where
         T: Clone;
-    fn remove_shift(&mut self, index: usize) -> T;
-    fn remove_swap(&mut self, index: usize) -> T;
     fn scan_for(&self, needle: &T) -> Option<usize>
     where
         T: PartialEq;
@@ -181,14 +178,6 @@ impl<T, A: Allocator> VecCompat<T> for Vec<T, A> {
     }
 
     #[track_caller]
-    fn insert_shift(&mut self, index: usize, value: T) {
-        if index > self.len() {
-            out_of_bounds("Vec::insert_shift", index, self.len());
-        }
-        self.insert(index, value);
-    }
-
-    #[track_caller]
     fn insert_slice_shift(&mut self, index: usize, values: &[T])
     where
         T: Clone,
@@ -213,22 +202,6 @@ impl<T, A: Allocator> VecCompat<T> for Vec<T, A> {
         let into = RotateBack { vec: self, index, end };
         into.vec.extend_from_slice(values);
         Ok(())
-    }
-
-    #[track_caller]
-    fn remove_shift(&mut self, index: usize) -> T {
-        if index >= self.len() {
-            out_of_bounds("Vec::remove_shift", index, self.len());
-        }
-        self.remove(index)
-    }
-
-    #[track_caller]
-    fn remove_swap(&mut self, index: usize) -> T {
-        if index >= self.len() {
-            out_of_bounds("Vec::remove_swap", index, self.len());
-        }
-        self.swap_remove(index)
     }
 
     fn scan_for(&self, needle: &T) -> Option<usize>
@@ -548,25 +521,11 @@ pub fn try_to_owned(text: &str) -> Result<String, AllocFailure> {
 
 /// The arena deque's methods std's `VecDeque` lacks (see the module).
 pub trait DequeCompat<T> {
-    fn insert_shift(&mut self, index: usize, value: T);
-    fn remove_shift(&mut self, index: usize) -> Option<T>;
     /// `try_reserve`, refusing with an [`AllocFailure`] (see [`VecCompat::try_grow`]).
     fn try_grow(&mut self, additional: usize) -> Result<(), AllocFailure>;
 }
 
 impl<T, A: Allocator> DequeCompat<T> for VecDeque<T, A> {
-    #[track_caller]
-    fn insert_shift(&mut self, index: usize, value: T) {
-        if index > self.len() {
-            out_of_bounds("VecDeque::insert_shift", index, self.len());
-        }
-        self.insert(index, value);
-    }
-
-    fn remove_shift(&mut self, index: usize) -> Option<T> {
-        self.remove(index)
-    }
-
     fn try_grow(&mut self, additional: usize) -> Result<(), AllocFailure> {
         self.try_reserve(additional).map_err(|failure| refused_at::<T>(failure, self.len(), additional))
     }
