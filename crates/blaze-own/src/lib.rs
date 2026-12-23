@@ -105,6 +105,7 @@
 // Rule 83's defaulted tunables in an options struct.
 #![feature(default_field_values)]
 #![feature(try_reserve_kind)]
+#![feature(btreemap_alloc)]
 #![register_tool(blaze)]
 // The ambient lint reads crate attributes. Outside tests, no_std keeps std scoped to mod host.
 #![expect(blaze::std_use, reason = "the std feature bridges std::alloc::Global, OsStr, and Path in mod host")]

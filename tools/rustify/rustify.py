@@ -1859,7 +1859,7 @@ def surplus_by_name(msg):
     return path, (args[i].start_byte, args[i].end_byte, "")
 
 
-COMPAT_IMPORT = re.compile(r"\b(?:VecCompat|StringCompat|VecInCompat|VecBytesCompat|BoxCompat|BoxSliceCompat|TryAlloc|CloneIn|VecIntoGlobal|DequeCompat|DequeInCompat);")
+COMPAT_IMPORT = re.compile(r"\b(?:VecCompat|StringCompat|VecInCompat|VecBytesCompat|BoxCompat|BoxSliceCompat|TryAlloc|CloneIn|VecIntoGlobal|DequeCompat|DequeInCompat|BTreeMapCompat|BTreeSetCompat|VacantEntryCompat);")
 
 
 def own_edits(diagnostics):
@@ -1980,11 +1980,13 @@ def own_edits(diagnostics):
                 if node.type in ("expression_statement", "let_declaration", "function_item"):
                     break
                 node = node.parent
-        elif code == "E0277" and "AllocatorNightly" in msg.get("message", ""):
+        elif code == "E0277" and (marker := next((m for m in ("AllocatorNightly", "AllocatorClone") if m in msg.get("message", "")), None)):
+            # std's allocator-API collections bound their allocator on these marker traits: take
+            # rustc's "further restrict the type parameter" suggestion.
             for child in msg.get("children", []):
                 for span in child.get("spans", []):
                     text = span.get("suggested_replacement") or ""
-                    if "AllocatorNightly" in text and not span.get("expansion"):
+                    if marker in text and not span.get("expansion"):
                         add(Path(os.path.normpath(span["file_name"])), (span["byte_start"], span["byte_end"], text))
         elif code in ("E0277", "E0658"):
             span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)

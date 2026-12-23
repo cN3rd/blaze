@@ -54,7 +54,6 @@ use crate::{
     Packed, String, VecDeque,
     arc::{self, Arc},
     boxed::Box,
-    btree::{BTreeMap, BTreeSet},
     error::{AllocFailure, fail},
     packed::Pack,
     rc::{self, Rc},
@@ -250,22 +249,6 @@ impl<A: Allocator, B: Allocator> CloneIn<B> for String<A> {
     }
 }
 
-impl<K: CloneIn<B>, V: CloneIn<B>, A: Allocator, B: Allocator + Clone> CloneIn<B> for BTreeMap<K, V, A> {
-    type In = BTreeMap<K::In, V::In, B>;
-
-    fn try_clone_in(&self, alloc: B) -> Result<BTreeMap<K::In, V::In, B>, AllocFailure> {
-        BTreeMap::<K, V, A>::try_clone_in(self, alloc)
-    }
-}
-
-impl<T: CloneIn<B>, A: Allocator, B: Allocator + Clone> CloneIn<B> for BTreeSet<T, A> {
-    type In = BTreeSet<T::In, B>;
-
-    fn try_clone_in(&self, alloc: B) -> Result<BTreeSet<T::In, B>, AllocFailure> {
-        BTreeSet::<T, A>::try_clone_in(self, alloc)
-    }
-}
-
 impl<C: CloneColumns, A: Allocator, B: Allocator> CloneIn<B> for Soa<C, A> {
     type In = Soa<C, B>;
 
@@ -314,18 +297,6 @@ impl<T: Copy + Default, A: Allocator> DefaultIn<A> for T {
 impl<A: Allocator> DefaultIn<A> for String<A> {
     fn try_default_in(alloc: A) -> Result<String<A>, AllocFailure> {
         Ok(String::new_in(alloc))
-    }
-}
-
-impl<K, V, A: Allocator> DefaultIn<A> for BTreeMap<K, V, A> {
-    fn try_default_in(alloc: A) -> Result<BTreeMap<K, V, A>, AllocFailure> {
-        Ok(BTreeMap::new_in(alloc))
-    }
-}
-
-impl<T, A: Allocator> DefaultIn<A> for BTreeSet<T, A> {
-    fn try_default_in(alloc: A) -> Result<BTreeSet<T, A>, AllocFailure> {
-        Ok(BTreeSet::new_in(alloc))
     }
 }
 
