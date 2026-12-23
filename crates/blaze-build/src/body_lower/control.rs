@@ -1167,7 +1167,10 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 continue;
             }
             let expr = self.expr(id)?;
-            let mut enqueue = |child| pending.push(child);
+            let mut enqueue = |child| {
+                pending.push(child);
+                Ok::<(), BuildError>(())
+            };
             if let Expr::Local(local) = expr {
                 if bindings.iter().any(|&(_, pat)| pat == local) {
                     return Ok(true);
