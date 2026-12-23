@@ -469,7 +469,7 @@ fn parse_table_separator<A: Allocator>(
         let Some(align) = parse_align_cell(cell) else {
             return Ok(None);
         };
-        aligns.try_push(align).map_err(|r| MarkdownError::Alloc(r.why))?;
+        aligns.push(align);
     }
     if aligns.is_empty() {
         return Ok(None);
@@ -520,7 +520,7 @@ fn push_block<'a, A: Allocator>(
     if blocks.len() >= limits.most_blocks {
         return Err(MarkdownError::TooManyBlocks { limit: limits.most_blocks });
     }
-    blocks.try_push(block).map_err(|r| MarkdownError::Alloc(r.why))
+    Ok(blocks.push(block))
 }
 
 fn push_inline<'a, A: Allocator>(
@@ -531,7 +531,7 @@ fn push_inline<'a, A: Allocator>(
     if inlines.len() >= limits.most_inlines {
         return Err(MarkdownError::TooManyInlines { limit: limits.most_inlines });
     }
-    inlines.try_push(inline).map_err(|r| MarkdownError::Alloc(r.why))
+    Ok(inlines.push(inline))
 }
 
 /// Find the byte offset of a closing exact run of `run_len` copies of `delim` starting at `from`.
@@ -898,11 +898,11 @@ pub fn parse_in<'a, A: Allocator + Copy>(
         // 4. Block quote.
         if let Some(first_quote) = parse_blockquote_line(line.text) {
             let mut lines = Vec::new_in(alloc);
-            lines.try_push(first_quote).map_err(|r| MarkdownError::Alloc(r.why))?;
+            lines.push(first_quote);
             while let Some(peeked) = cursor.peek() {
                 if let Some(q) = parse_blockquote_line(peeked.text) {
                     let _consumed = cursor.next_line();
-                    lines.try_push(q).map_err(|r| MarkdownError::Alloc(r.why))?;
+                    lines.push(q);
                 } else {
                     break;
                 }
@@ -920,7 +920,7 @@ pub fn parse_in<'a, A: Allocator + Copy>(
             let mut headers = Vec::new_in(alloc);
             for cell in PipeCells::new(line.text).take(num_cols) {
                 let r = parse_inlines(cell, &mut inlines, limits)?;
-                headers.try_push(r).map_err(|r| MarkdownError::Alloc(r.why))?;
+                headers.push(r);
             }
             let mut rows = Vec::new_in(alloc);
             while let Some(peeked) = cursor.peek() {
@@ -941,15 +941,15 @@ pub fn parse_in<'a, A: Allocator + Copy>(
                         break;
                     }
                     let r = parse_inlines(cell, &mut inlines, limits)?;
-                    row.try_push(r).map_err(|r| MarkdownError::Alloc(r.why))?;
+                    row.push(r);
                     count += 1;
                 }
                 while count < num_cols {
                     let empty = inlines.len()..inlines.len();
-                    row.try_push(empty).map_err(|r| MarkdownError::Alloc(r.why))?;
+                    row.push(empty);
                     count += 1;
                 }
-                rows.try_push(row).map_err(|r| MarkdownError::Alloc(r.why))?;
+                rows.push(row);
             }
             push_block(&mut blocks, Block::Table { headers, aligns, rows }, limits)?;
             continue;
@@ -963,7 +963,7 @@ pub fn parse_in<'a, A: Allocator + Copy>(
             };
             let mut items = Vec::new_in(alloc);
             let first_range = parse_inlines(first_item, &mut inlines, limits)?;
-            items.try_push(first_range).map_err(|r| MarkdownError::Alloc(r.why))?;
+            items.push(first_range);
             while let Some(peeked) = cursor.peek() {
                 if is_thematic_break(peeked.text) {
                     break;
@@ -974,7 +974,7 @@ pub fn parse_in<'a, A: Allocator + Copy>(
                 }
                 let _consumed = cursor.next_line();
                 let r = parse_inlines(item_text, &mut inlines, limits)?;
-                items.try_push(r).map_err(|r| MarkdownError::Alloc(r.why))?;
+                items.push(r);
             }
             push_block(&mut blocks, Block::List { ordered, start, items }, limits)?;
             continue;

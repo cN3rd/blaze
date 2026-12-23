@@ -220,7 +220,7 @@ impl<'a> Shape<'a> {
         let mut stack = crate::guarded::guard(CapVec::new(), alloc);
         let mut copied = crate::guarded::guard(CapVec::new(), alloc);
         let mut parent_with_self = crate::guarded::guard(CapVec::new(), alloc);
-        seen.0.try_insert(principal, TraitArgs::Principal).map_err(|r| VtableError::Allocation(r.why))?;
+        seen.0.insert(principal, TraitArgs::Principal);
         stack.0.push((principal, 0, true, TraitArgs::Principal));
         while let Some(frame) = stack.0.last_mut() {
             let (t, next, first, at) = *frame;
@@ -268,8 +268,7 @@ impl<'a> Shape<'a> {
                         }
                     }
                     None => {
-                        seen.0.try_insert(s.trait_, TraitArgs::At(composed))
-                            .map_err(|r| VtableError::Allocation(r.why))?;
+                        seen.0.insert(s.trait_, TraitArgs::At(composed));
                         stack.0.push((s.trait_, 0, first && is_first, TraitArgs::At(composed)));
                     }
                 }

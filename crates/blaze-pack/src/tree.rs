@@ -272,7 +272,7 @@ fn verify_names_in<'e, 'p>(
                 match names.entry((parent, part)) {
                     Entry::Vacant(slot) => {
                         let name = if file { Name::File(path) } else { Name::Dir { id, spelling, descendant: path } };
-                        slot.try_insert(name).map_err(|e| TreeProblem::Alloc(e.why))?;
+                        slot.insert(name);
                         parent = Some(id);
                     }
                     Entry::Occupied(slot) => match slot.get() {
@@ -422,8 +422,7 @@ pub fn parse_in<'p, 'a>(
         if entries.last().is_some_and(|it| it.path.as_bytes() >= path.as_bytes()) {
             return Err(refused("is not after the line before it"));
         }
-        entries.try_push(TreeEntry { path, kind, blake3: Blake3(blake3), len })
-            .map_err(|e| ParseProblem::Tree(TreeProblem::Alloc(e.why)))?;
+        entries.push(TreeEntry { path, kind, blake3: Blake3(blake3), len });
     }
     if !text.ends_with('\n') {
         return Err(ParseProblem::Line {

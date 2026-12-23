@@ -172,7 +172,7 @@ impl<A: Allocator> Document<'_, A> {
                             header_cell_style,
                             alloc,
                         )?;
-                        rendered_headers.try_push(cell).map_err(|r| AnsiRenderError::Alloc(r.why))?;
+                        rendered_headers.push(cell);
                     }
                     let mut rendered_rows: Vec<Vec<String<&A>, &A>, &A> =
                         Vec::try_with_capacity_in(rows.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
@@ -185,13 +185,9 @@ impl<A: Allocator> Document<'_, A> {
                                 Style::PLAIN,
                                 alloc,
                             )?;
-                            rendered_row
-                                .try_push(cell)
-                                .map_err(|r| AnsiRenderError::Alloc(r.why))?;
+                            rendered_row.push(cell);
                         }
-                        rendered_rows
-                            .try_push(rendered_row)
-                            .map_err(|r| AnsiRenderError::Alloc(r.why))?;
+                        rendered_rows.push(rendered_row);
                     }
                     render_table_into(
                         rendered_headers.as_slice(),

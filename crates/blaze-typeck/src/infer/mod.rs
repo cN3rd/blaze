@@ -2432,7 +2432,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
             Err(UnionError::AllocationRefused(cause)) => return Err(table_alloc(cause)),
             Err(error) => {
                 for _site in sites {
-                    results.try_push(Err(error)).map_err(|r| table_alloc(r.why))?;
+                    results.push(Err(error));
                 }
                 return Ok(results);
             }
@@ -2454,7 +2454,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
                 Err(UnionError::AllocationRefused(cause)) => return Err(table_alloc(cause)),
                 Err(error) => Err(error),
             };
-            results.try_push(adjustment).map_err(|r| table_alloc(r.why))?;
+            results.push(adjustment);
         }
         Ok(results)
     }

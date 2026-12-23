@@ -218,9 +218,9 @@ pub(crate) fn push_op<A: Allocator>(ops: &mut Vec<Op, A>, op: Op) -> Result<(), 
                         Some(Op::Equal { .. } | Op::Insert { .. } | Op::Delete { .. }) | None => false,
                     };
                     if !merged {
-                        ops.try_push(op).map_err(|r| DiffError::Alloc(r.why))?;
+                        ops.push(op);
                     }
-                    ops.try_push(prev_insert).map_err(|r| DiffError::Alloc(r.why))?;
+                    ops.push(prev_insert);
                 }
                 return Ok(());
             }
@@ -229,7 +229,7 @@ pub(crate) fn push_op<A: Allocator>(ops: &mut Vec<Op, A>, op: Op) -> Result<(), 
         }
     }
 
-    ops.try_push(op).map_err(|r| DiffError::Alloc(r.why))
+    Ok(ops.push(op))
 }
 
 struct MiddleSnake {

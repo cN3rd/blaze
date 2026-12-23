@@ -549,9 +549,7 @@ impl<A: Allocator + Copy> WsDecoder<A> {
                         2 => k2,
                         _ => k3,
                     };
-                    payload
-                        .try_push(byte ^ k)
-                        .map_err(|r| WsError::Alloc(r.why))?;
+                    payload.push(byte ^ k);
                 }
             }
             Some(_) | None => {

@@ -538,9 +538,7 @@ pub fn build_migration_prompt_tab<A: Allocator + Copy + core::alloc::AllocatorCl
                 let _ = row.insert(OwnString::try_from_str_in("detail", data_alloc)?, Value::Text(detail));
             }
         }
-        breaking_rows
-            .try_push(Value::Map(row))
-            .map_err(|r| StateError::Alloc(r.why))?;
+        breaking_rows.push(Value::Map(row));
     }
     let _ = doc.insert(
         OwnString::try_from_str_in("breaking_deltas", data_alloc)?,
@@ -611,7 +609,7 @@ fn truncate_sample_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
             };
             match top {
                 SampleFrame::List { out, .. } => {
-                    out.try_push(val).map_err(|r| StateError::Alloc(r.why))?;
+                    out.push(val);
                 }
                 SampleFrame::Map { out, cur_key, .. } => {
                     if let Some(k) = cur_key.take() {

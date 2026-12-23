@@ -584,12 +584,12 @@ pub(super) fn compact<'a>(
         rows.param_callables.try_extend_from_slice(types.param_callables).map_err(table_alloc)?;
         for &(old, hazards) in types.block_hazards {
             if let Some(id) = ids.operation(old)? {
-                rows.block_hazards.try_push((id, hazards)).map_err(|r| table_alloc(r.why))?;
+                rows.block_hazards.push((id, hazards));
             }
         }
         for &(old, contract) in types.callables {
             if let Some(id) = ids.operation(old)? {
-                rows.callables.try_push((id, contract)).map_err(|r| table_alloc(r.why))?;
+                rows.callables.push((id, contract));
             }
         }
         for &(old, origin) in types.is_patterns {
@@ -597,7 +597,7 @@ pub(super) fn compact<'a>(
                 let scrutinee = ids.expr(origin.scrutinee)?.ok_or(CheckError::Malformed(Malformed::Expr(origin.scrutinee)))?;
                 let pat = ids.pat(origin.pat)?.ok_or(CheckError::Malformed(Malformed::Pat(origin.pat)))?;
                 let mapped = blaze_zir::body::view::IsPatternExpr { scrutinee, pat, ..origin };
-                rows.is_patterns.try_push((id, mapped)).map_err(|r| table_alloc(r.why))?;
+                rows.is_patterns.push((id, mapped));
             }
         }
         out.projected = Some(blaze_own::try_box_in(rows, alloc).map_err(|r| table_alloc(r.why))?);

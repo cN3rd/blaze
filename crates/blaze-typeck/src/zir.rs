@@ -197,7 +197,7 @@ fn record_param_callables(
         if let Some(ty) = Param::decode(row)?.ty
             && let Some(contract) = callable_annotation(signature, ty)?
         {
-            out.try_push((slot, contract)).map_err(|r| tc::error::table_alloc(r.why))?;
+            out.push((slot, contract));
         }
     }
     Ok(())
@@ -1970,7 +1970,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                     BlockKind::Unsafe => {
                         self.out.unsafe_blocks.push(e);
                         let hazards = self.v.block_hazards(e).unwrap_or(blaze_zir::UnsafeHazards::Invalid);
-                        self.tys.body.block_hazards.try_push((e, hazards)).map_err(|r| tc::error::table_alloc(r.why))?;
+                        self.tys.body.block_hazards.push((e, hazards));
                     }
                     BlockKind::Ghost => self.out.ghost_blocks.push(e),
                     BlockKind::Proof => self.out.proof_blocks.push(e),
@@ -2565,7 +2565,7 @@ impl Conv<'_, '_, '_, '_, '_> {
 
     fn record_callable(&mut self, expr: ExprId, ty: TypeId) -> Result<(), Refused> {
         if let Some(contract) = callable_annotation(self.v, ty)? {
-            self.tys.body.callables.try_push((expr, contract)).map_err(|r| tc::error::table_alloc(r.why))?;
+            self.tys.body.callables.push((expr, contract));
         }
         Ok(())
     }
@@ -2920,7 +2920,7 @@ pub fn to_typeck<'a>(
         let ed = mark.map_or(body_edition, |m| edition(m.edition));
         push_run(&mut c.out.expr_editions, id, ed, body_edition);
         if let Some(origin) = view.is_pattern_expr(id) {
-            c.tys.body.is_patterns.try_push((id, origin)).map_err(|r| tc::error::table_alloc(r.why))?;
+            c.tys.body.is_patterns.push((id, origin));
         }
         let e = c.expr(id, mark.is_some(), alloc)?;
         c.out.exprs.push(e);

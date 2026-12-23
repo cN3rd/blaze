@@ -1376,7 +1376,7 @@ fn schema_to_value_bounded<A: Allocator + Copy + core::alloc::AllocatorClone>(
                 Value::Text(OwnString::try_from_str_in(ren.as_str(), alloc)?),
             );
         }
-        field_list.try_push(Value::Map(fm)).map_err(|r| StateError::Alloc(r.why))?;
+        field_list.push(Value::Map(fm));
     }
     let _ = root.insert(OwnString::try_from_str_in("fields", alloc)?, Value::List(field_list));
     Ok(Value::Map(root))
@@ -1928,7 +1928,7 @@ impl<T: StateValueCodec, const N: usize> StateValueCodec for FixedVec<T, N> {
         let mut out = OwnVec::try_with_capacity_in(self.len().min(64), alloc).map_err(blaze_own::AllocFailure::from)?;
         for item in self.as_slice() {
             let encoded = item.encode_state_value(alloc)?;
-            out.try_push(encoded).map_err(|r| StateError::Alloc(r.why))?;
+            out.push(encoded);
         }
         Ok(Value::List(out))
     }

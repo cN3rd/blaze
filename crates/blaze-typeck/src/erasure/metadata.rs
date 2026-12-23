@@ -227,14 +227,14 @@ pub(super) fn compact<'a>(
                 }
                 types.ty(*checked.expr_ty.get(i).ok_or(CheckError::Malformed(Malformed::Expr(old)))?)?
             };
-            out.expr_ty.try_push(ty).map_err(|r| table_alloc(r.why))?;
+            out.expr_ty.push(ty);
         }
     }
     for (i, pat) in map.pats.iter().enumerate() {
         if pat.is_some() {
             let old = PatId(crate::table_index(i)?);
-            out.pat_ty.try_push(types.ty(*checked.pat_ty.get(i).ok_or(CheckError::Malformed(Malformed::Pat(old)))?)?).map_err(|r| table_alloc(r.why))?;
-            out.local_ty.try_push(types.ty(*checked.local_ty.get(i).ok_or(CheckError::Malformed(Malformed::Pat(old)))?)?).map_err(|r| table_alloc(r.why))?;
+            out.pat_ty.push(types.ty(*checked.pat_ty.get(i).ok_or(CheckError::Malformed(Malformed::Pat(old)))?)?);
+            out.local_ty.push(types.ty(*checked.local_ty.get(i).ok_or(CheckError::Malformed(Malformed::Pat(old)))?)?);
         }
     }
     for (&old, &kind, &ty) in checked.adjusts.iter() {
@@ -302,11 +302,11 @@ pub(super) fn compact<'a>(
         }
     }
     for &(key, ty) in checked.hidden.iter() {
-        out.hidden.try_push((key, types.ty(ty)?)).map_err(|r| table_alloc(r.why))?;
+        out.hidden.push((key, types.ty(ty)?));
     }
     for &old in checked.promoted.iter() {
         if let Some(e) = map.operation(old)? {
-            out.promoted.try_push(e).map_err(|r| table_alloc(r.why))?;
+            out.promoted.push(e);
         }
     }
     for mut row in checked.stalled.iter().copied() {
@@ -331,17 +331,17 @@ pub(super) fn compact<'a>(
                     types.goal(term)?;
                 }
             }
-            out.stalled.try_push(row).map_err(|r| table_alloc(r.why))?;
+            out.stalled.push(row);
         }
     }
     for &(old, witness) in checked.coroutine_witnesses.iter() {
         if let Some(e) = map.operation(old)? {
-            out.coroutine_witnesses.try_push((e, witness)).map_err(|r| table_alloc(r.why))?;
+            out.coroutine_witnesses.push((e, witness));
         }
     }
     for &(old, ty) in checked.awaited.iter() {
         if let Some(e) = map.operation(old)? {
-            out.awaited.try_push((e, types.ty(ty)?)).map_err(|r| table_alloc(r.why))?;
+            out.awaited.push((e, types.ty(ty)?));
         }
     }
     for mut row in checked.selected.iter().copied() {
@@ -351,7 +351,7 @@ pub(super) fn compact<'a>(
             if let Selected::Impl { args, .. } = &mut row.selected {
                 *args = types.list(*args)?;
             }
-            out.selected.try_push(row).map_err(|r| table_alloc(r.why))?;
+            out.selected.push(row);
         }
     }
     for (&old, &field, &ty) in checked.fru_fields.iter() {
@@ -366,12 +366,12 @@ pub(super) fn compact<'a>(
     }
     for &old in checked.index_mut.iter() {
         if let Some(e) = map.operation(old)? {
-            out.index_mut.try_push(e).map_err(|r| table_alloc(r.why))?;
+            out.index_mut.push(e);
         }
     }
     for &old in checked.bounds_elided.iter() {
         if let Some(e) = map.operation(old)? {
-            out.bounds_elided.try_push(e).map_err(|r| table_alloc(r.why))?;
+            out.bounds_elided.push(e);
         }
     }
     for mut arg in checked.call_using_args.iter().copied() {
@@ -381,12 +381,12 @@ pub(super) fn compact<'a>(
                 arg.binding = map.pat(arg.binding)?.ok_or(CheckError::Malformed(Malformed::Pat(arg.binding)))?;
             }
             arg.target_ty = types.ty(arg.target_ty)?;
-            out.call_using_args.try_push(arg).map_err(|r| table_alloc(r.why))?;
+            out.call_using_args.push(arg);
         }
     }
     for &(value, region) in checked.local_region_owners.iter() {
         if let (Some(v), Some(r)) = (map.pat(value)?, map.pat(region)?) {
-            out.local_region_owners.try_push((v, r)).map_err(|r| table_alloc(r.why))?;
+            out.local_region_owners.push((v, r));
         }
     }
     out.types = types.dst;

@@ -1350,11 +1350,7 @@ impl ComptimeTypeArena {
         let id = u32::try_from(self.ty_kinds.len()).map_err(|_| TypeSynthesisError::AllocFailed)?;
         self.ty_kinds.push(kind);
         self.ty_keys.push(key);
-        if self.index.try_insert(key, (ComptimeType(id), None)).is_err() {
-            let _ = self.ty_keys.pop();
-            let _ = self.ty_kinds.pop();
-            return Err(TypeSynthesisError::AllocFailed);
-        }
+        self.index.insert(key, (ComptimeType(id), None));
         Ok(ComptimeType(id))
     }
 

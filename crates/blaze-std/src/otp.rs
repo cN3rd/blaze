@@ -291,7 +291,7 @@ use core::alloc::Allocator;
                 if (v1 & 0x03) != 0 {
                     return Err(Base32Error::NonZeroTrailingBits { offset: last_offset });
                 }
-                out.try_push((v0 << 3) | (v1 >> 2)).map_err(|r| Base32Error::Alloc(r.why))
+                Ok(out.push((v0 << 3) | (v1 >> 2)))
             }
             4 => {
                 if (v3 & 0x0f) != 0 {
@@ -629,15 +629,13 @@ use core::alloc::Allocator;
                     let max_dec = STANDARD.decoded_len_most(b64_buf.len());
                     let mut der = Vec::try_with_capacity_in(max_dec, alloc).map_err(blaze_own::AllocFailure::from)?;
                     for _ in 0..max_dec {
-                        der.try_push(0u8).map_err(|r| PemError::Alloc(r.why))?;
+                        der.push(0u8);
                     }
                     let n = STANDARD
                         .decode_into(b64_buf.as_slice(), der.as_mut_slice())
                         .map_err(|error| PemError::InvalidBase64 { line: line_no, error })?;
                     der.truncate(n);
-                    blocks
-                        .try_push(PemBlock { label: open_label, der })
-                        .map_err(|r| PemError::Alloc(r.why))?;
+                    blocks.push(PemBlock { label: open_label, der });
                     b64_buf.clear();
                 } else if parse_begin_label(line).is_some() {
                     return Err(PemError::UnterminatedBlock { start_line });

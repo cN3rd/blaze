@@ -164,7 +164,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 },
                 PClause::RowLacks { row, field } => {
                     let row_ty = self.lower(preds.types, row, Lower::Assumed, Cause::Body)?;
-                    self.assumed_row_lacks.try_push((row_ty, field)).map_err(|r| table_alloc(r.why))?;
+                    self.assumed_row_lacks.push((row_ty, field));
                     Goal::ConstHolds { cond: crate::world::row_condition(field), args: self.mk_list(&[row_ty])? }
                 }
                 // Outlives clauses are the borrow checker's (D148); the checker takes them as true.
@@ -331,8 +331,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             self.select()?;
         }
         let site = self.new_coerce_many(output)?;
-        self.ret_sites.try_push(site).map_err(|r| table_alloc(r.why))?;
-        self.async_sites.try_push(self.body.coroutine.is_some() && !async_root).map_err(|r| table_alloc(r.why))?;
+        self.ret_sites.push(site);
+        self.async_sites.push(self.body.coroutine.is_some() && !async_root);
         let ensures = self.body.ensures;
         for &ens in ensures.iter().rev() {
             self.push_clause(ens, true)?;
@@ -523,8 +523,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 (key, (blaze_own::Vec::new_in(self.alloc), None))
             }).map_err(table_alloc)?;
             let ok = self.checked_expr_ty(pending.expr)?;
-            order.try_push((members, sites.len(), dst, At::of(cause), i)).map_err(|r| table_alloc(r.why))?;
-            sites.try_push((pending.expr, ok, src)).map_err(|r| table_alloc(r.why))?;
+            order.push((members, sites.len(), dst, At::of(cause), i));
+            sites.push((pending.expr, ok, src));
         }
         if order.is_empty() {
             return Ok(());
@@ -545,7 +545,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 Ok(Some(kind)) => {
                     let &(item, args, _, _) = self.deferred.try_obs.get(obligation).ok_or(CheckError::Limit(Limit::Table))?;
                     if !unsatisfied.contains(&callee) && self.matches_core_residual_impl(item, args)? {
-                        self.try_adjusts.try_push((expr, kind, dst)).map_err(|r| table_alloc(r.why))?;
+                        self.try_adjusts.push((expr, kind, dst));
                     }
                 }
                 Ok(None) => {}
@@ -884,7 +884,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     self.uniformity.enter_branch(cond_u, cond);
                 }
                 let soa_scope = self.soa_len_env.push_scope();
-                self.soa_if_scopes.try_push(soa_scope).map_err(|r| table_alloc(r.why))?;
+                self.soa_if_scopes.push(soa_scope);
                 self.narrow_if_cond_for_soa(cond)?;
                 f.expect = self.adjust_for_branches(f.expect);
                 self.resume(f, 2)?;
@@ -1085,7 +1085,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                 let (roots, coverage) = narrow.payloads.try_get_or_insert_with(&tag, |&key| {
                                     (key, (blaze_own::Vec::new_in(self.alloc), super::match_exhaust::PayloadCoverage::new(self.alloc)))
                                 }).map_err(table_alloc)?;
-                                roots.try_push(sub).map_err(|r| table_alloc(r.why))?;
+                                roots.push(sub);
                                 let member = self.ty.list_get(narrow.orig_members, tag);
                                 if !self.payloads_may_cover(sub, member, coverage, roots.len())?
                                     || !self.payloads_cover_type(roots.as_slice(), member, &mut narrow.steps)?
@@ -1103,7 +1103,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             });
                         }
                     }
-                    self.match_narrow.try_push(narrow).map_err(|r| table_alloc(r.why))?;
+                    self.match_narrow.push(narrow);
                     if let Some(ty) = redundant {
                         if all_typed || alternatives.len() == 1 {
                             self.diag(DiagCode::RedundantPattern, At::Pat(prev_arm.pat), About::found(ty));
@@ -1164,8 +1164,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     }
                     let remaining = super::union_try::UnionRemaining::new(n, self.alloc).map_err(table_alloc)?;
                     let payloads = blaze_hash::HashMap::new_in(self.alloc);
-                    self.match_narrow.try_push(MatchNarrow { orig_members, remaining, payloads, steps: 0, peeled_mode })
-                        .map_err(|r| table_alloc(r.why))?;
+                    self.match_narrow.push(MatchNarrow { orig_members, remaining, payloads, steps: 0, peeled_mode });
                     return Ok(true);
                 }
                 TyView::Bool | TyView::Char | TyView::Int(..) | TyView::Uint(..) | TyView::Float(..) | TyView::Str
@@ -1207,7 +1206,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         }
                     };
                     if let Some(kind) = pattern {
-                        self.union_pats.try_push((arm.pat, kind)).map_err(|r| table_alloc(r.why))?;
+                        self.union_pats.push((arm.pat, kind));
                     }
                     self.push_pat(arm.pat, bound, mode)?;
                     return Ok(Flow::Wait);
@@ -1252,7 +1251,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if f.state == 0 {
             let target = self.coercion_target(f.expect)?;
             f.a = self.new_coerce_many(target)?;
-            self.breaks.try_push(BreakCtx { target: e, coerce: Some(f.a), may_break: false }).map_err(|r| table_alloc(r.why))?;
+            self.breaks.push(BreakCtx { target: e, coerce: Some(f.a), may_break: false });
             if self.in_device_body {
                 self.uniformity.enter_loop();
             }

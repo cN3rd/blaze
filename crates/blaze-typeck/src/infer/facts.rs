@@ -3262,8 +3262,8 @@ impl<'a> FactCache<'a> {
                     continue;
                 }
                 let fp = fingerprint_portable_impl(h.types, h.self_ty, h.trait_args.list());
-                self.header_impl_defs.try_push(imp).map_err(|r| crate::error::table_alloc(r.why))?;
-                self.fp_scratch.try_push(fp).map_err(|r| crate::error::table_alloc(r.why))?;
+                self.header_impl_defs.push(imp);
+                self.fp_scratch.push(fp);
             }
             let (span, at, stride) = append_columns(
                 &mut self.header_columns, &mut self.col_scratch, &self.fp_scratch, def_start,

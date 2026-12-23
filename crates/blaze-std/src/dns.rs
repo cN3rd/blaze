@@ -805,9 +805,7 @@ fn decode_message_in_planted<A: Allocator + Copy>(
         let qtype = RecordType::from_u16(read_u16(packet, next_pos)?);
         let qclass = RecordClass::from_u16(read_u16(packet, next_pos + 2)?);
         pos = next_pos + 4;
-        if let Err(refused) = questions.try_push(Question { name, qtype, qclass }) {
-            return Err(DnsError::Alloc(refused.why));
-        }
+        questions.push(Question { name, qtype, qclass });
     }
 
     let answers = decode_records_section(
@@ -872,9 +870,7 @@ fn decode_records_section<A: Allocator + Copy>(
             plant_skip_loop_check,
         )?;
         *pos = rdata_end;
-        if let Err(refused) = records.try_push(Record { name, rtype, rclass, ttl, rdata }) {
-            return Err(DnsError::Alloc(refused.why));
-        }
+        records.push(Record { name, rtype, rclass, ttl, rdata });
     }
     Ok(records)
 }
@@ -970,9 +966,7 @@ fn decode_rdata<A: Allocator + Copy>(
                 };
                 let mut chunk = Vec::try_with_capacity_in(len, alloc).map_err(blaze_own::AllocFailure::from)?;
                 chunk.try_extend_from_slice(slice)?;
-                if let Err(refused) = chunks.try_push(chunk) {
-                    return Err(DnsError::Alloc(refused.why));
-                }
+                chunks.push(chunk);
                 cur = data_end;
             }
             Ok(RData::Txt(chunks))

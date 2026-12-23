@@ -150,7 +150,7 @@ pub(crate) fn build_hunks<'a, A: Allocator + Copy>(
         if let Some(lead_slice) = old_lines.get(lead_old_start..(lead_old_start + lead_len)) {
             for &raw in lead_slice {
                 let (body, had_lf) = strip_lf(raw);
-                lines.try_push(HunkLine::Context(body)).map_err(|r| DiffError::Alloc(r.why))?;
+                lines.push(HunkLine::Context(body));
                 old_count += 1;
                 new_count += 1;
                 last_old_had_lf = had_lf;
@@ -165,9 +165,7 @@ pub(crate) fn build_hunks<'a, A: Allocator + Copy>(
                         if let Some(slice) = old_lines.get(old_start..(old_start + len)) {
                             for &raw in slice {
                                 let (body, had_lf) = strip_lf(raw);
-                                lines
-                                    .try_push(HunkLine::Context(body))
-                                    .map_err(|r| DiffError::Alloc(r.why))?;
+                                lines.push(HunkLine::Context(body));
                                 old_count += 1;
                                 new_count += 1;
                                 last_old_had_lf = had_lf;
@@ -179,9 +177,7 @@ pub(crate) fn build_hunks<'a, A: Allocator + Copy>(
                         if let Some(slice) = old_lines.get(old_start..(old_start + len)) {
                             for &raw in slice {
                                 let (body, had_lf) = strip_lf(raw);
-                                lines
-                                    .try_push(HunkLine::Delete(body))
-                                    .map_err(|r| DiffError::Alloc(r.why))?;
+                                lines.push(HunkLine::Delete(body));
                                 old_count += 1;
                                 last_old_had_lf = had_lf;
                             }
@@ -191,9 +187,7 @@ pub(crate) fn build_hunks<'a, A: Allocator + Copy>(
                         if let Some(slice) = new_lines.get(new_start..(new_start + len)) {
                             for &raw in slice {
                                 let (body, had_lf) = strip_lf(raw);
-                                lines
-                                    .try_push(HunkLine::Insert(body))
-                                    .map_err(|r| DiffError::Alloc(r.why))?;
+                                lines.push(HunkLine::Insert(body));
                                 new_count += 1;
                                 last_new_had_lf = had_lf;
                             }
@@ -206,7 +200,7 @@ pub(crate) fn build_hunks<'a, A: Allocator + Copy>(
         if let Some(trail_slice) = old_lines.get(trail_old_start..(trail_old_start + trail_len)) {
             for &raw in trail_slice {
                 let (body, had_lf) = strip_lf(raw);
-                lines.try_push(HunkLine::Context(body)).map_err(|r| DiffError::Alloc(r.why))?;
+                lines.push(HunkLine::Context(body));
                 old_count += 1;
                 new_count += 1;
                 last_old_had_lf = had_lf;
@@ -221,8 +215,7 @@ pub(crate) fn build_hunks<'a, A: Allocator + Copy>(
         let new_no_newline_at_eof =
             plant != DiffPlant::SkipNoNewlineMarker && new_count > 0 && !last_new_had_lf;
 
-        hunks
-            .try_push(Hunk {
+        hunks.push(Hunk {
                 old_start,
                 old_count,
                 new_start,
@@ -231,8 +224,7 @@ pub(crate) fn build_hunks<'a, A: Allocator + Copy>(
                 lines,
                 old_no_newline_at_eof,
                 new_no_newline_at_eof,
-            })
-            .map_err(|r| DiffError::Alloc(r.why))?;
+            });
     }
 
     Ok(hunks)
@@ -606,9 +598,7 @@ pub(crate) fn parse_multi_patch<'a, A: Allocator + Copy>(
             || line.starts_with("new mode ")
         {
             if let Some(patch) = current.take().filter(|p| !p.hunks.is_empty() || p.old_name.is_some()) {
-                patches
-                    .try_push(patch)
-                    .map_err(|refused| ParsePatchError { line: line_no, why: ParseWhy::OutOfMemory(refused.why) })?;
+                patches.push(patch);
             }
             i += 1;
             continue;
@@ -616,9 +606,7 @@ pub(crate) fn parse_multi_patch<'a, A: Allocator + Copy>(
 
         if let Some(old_rest) = line.strip_prefix("--- ") {
             if let Some(patch) = current.take().filter(|p| !p.hunks.is_empty() || p.old_name.is_some()) {
-                patches
-                    .try_push(patch)
-                    .map_err(|refused| ParsePatchError { line: line_no, why: ParseWhy::OutOfMemory(refused.why) })?;
+                patches.push(patch);
             }
             let Some(&next_raw) = raw_lines.get(i + 1) else {
                 return Err(ParsePatchError { line: line_no, why: ParseWhy::MissingNewHeader });
@@ -694,9 +682,7 @@ pub(crate) fn parse_multi_patch<'a, A: Allocator + Copy>(
                 }
 
                 if body_line.is_empty() {
-                    hunk_lines
-                        .try_push(HunkLine::Context(""))
-                        .map_err(|refused| ParsePatchError { line: cur_line_no, why: ParseWhy::OutOfMemory(refused.why) })?;
+                    hunk_lines.push(HunkLine::Context(""));
                     seen_old += 1;
                     seen_new += 1;
                     last_kind = Some(b' ');
@@ -705,22 +691,16 @@ pub(crate) fn parse_multi_patch<'a, A: Allocator + Copy>(
                 }
 
                 if let Some(rest) = body_line.strip_prefix(' ') {
-                    hunk_lines
-                        .try_push(HunkLine::Context(rest))
-                        .map_err(|refused| ParsePatchError { line: cur_line_no, why: ParseWhy::OutOfMemory(refused.why) })?;
+                    hunk_lines.push(HunkLine::Context(rest));
                     seen_old += 1;
                     seen_new += 1;
                     last_kind = Some(b' ');
                 } else if let Some(rest) = body_line.strip_prefix('-') {
-                    hunk_lines
-                        .try_push(HunkLine::Delete(rest))
-                        .map_err(|refused| ParsePatchError { line: cur_line_no, why: ParseWhy::OutOfMemory(refused.why) })?;
+                    hunk_lines.push(HunkLine::Delete(rest));
                     seen_old += 1;
                     last_kind = Some(b'-');
                 } else if let Some(rest) = body_line.strip_prefix('+') {
-                    hunk_lines
-                        .try_push(HunkLine::Insert(rest))
-                        .map_err(|refused| ParsePatchError { line: cur_line_no, why: ParseWhy::OutOfMemory(refused.why) })?;
+                    hunk_lines.push(HunkLine::Insert(rest));
                     seen_new += 1;
                     last_kind = Some(b'+');
                 } else {
@@ -763,8 +743,7 @@ pub(crate) fn parse_multi_patch<'a, A: Allocator + Copy>(
                 hunks: Vec::new_in(alloc),
             });
             patch
-                .hunks
-                .try_push(Hunk {
+                .hunks.push(Hunk {
                     old_start,
                     old_count,
                     new_start,
@@ -773,8 +752,7 @@ pub(crate) fn parse_multi_patch<'a, A: Allocator + Copy>(
                     lines: hunk_lines,
                     old_no_newline_at_eof: old_no_newline,
                     new_no_newline_at_eof: new_no_newline,
-                })
-                .map_err(|refused| ParsePatchError { line: line_no, why: ParseWhy::OutOfMemory(refused.why) })?;
+                });
             continue;
         }
 
@@ -787,9 +765,7 @@ pub(crate) fn parse_multi_patch<'a, A: Allocator + Copy>(
     }
 
     if let Some(patch) = current {
-        patches
-            .try_push(patch)
-            .map_err(|refused| ParsePatchError { line: total_lines, why: ParseWhy::OutOfMemory(refused.why) })?;
+        patches.push(patch);
     }
 
     Ok(patches)

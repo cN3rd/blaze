@@ -272,10 +272,7 @@ impl ComptimeTypeTable {
         };
         let id = SynthTypeId(row);
         self.digests.push(incoming);
-        if let Err(e) = self.index.try_insert(key, id) {
-            self.digests.truncate(count);
-            return Err(e.why.into());
-        }
+        self.index.insert(key, id);
         Ok((id, false))
     }
 }

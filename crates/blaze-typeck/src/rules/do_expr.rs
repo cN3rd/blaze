@@ -971,8 +971,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(());
         }
         emitted.push((name, at));
-        self.typed_findings.try_push(TypedFinding::LocalBorrowAcrossDo { local: name, at })
-            .map_err(|r| table_alloc(r.why))
+        Ok(self.typed_findings.push(TypedFinding::LocalBorrowAcrossDo { local: name, at }))
     }
 }
 

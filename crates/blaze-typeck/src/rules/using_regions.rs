@@ -933,7 +933,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         let rty = region_env.analysis.region_ref(r.id, scalar_rty, None);
                         *pat_region_ty.get_mut(pat.ix()).ok_or(CheckError::Malformed(Malformed::Pat(pat)))? = rty;
                         *pat_owner_region.get_mut(pat.ix()).ok_or(CheckError::Malformed(Malformed::Pat(pat)))? = Some(r.pat);
-                        self.local_region_owners.try_push((pat, r.pat)).map_err(|r| table_alloc(r.why))?;
+                        self.local_region_owners.push((pat, r.pat));
                     } else if let Some(tier) =
                         resolve_builtin_region_tier(r_name, current_module, current_actor)
                     {
@@ -2956,7 +2956,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
             let _previous = { resolved_here.try_put(cap.pat, req_is_mut, alloc) }
                 .map_err(|r| table_alloc(r.why))?;
-            self.call_using_args.try_push((call, ord_u32, cap.pat, pass, final_req_ty)).map_err(|r| table_alloc(r.why))?;
+            self.call_using_args.push((call, ord_u32, cap.pat, pass, final_req_ty));
             return Ok(());
         }
 
@@ -2983,7 +2983,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     witness_adt,
                     by_ref: req_ref_mutbl.is_some(),
                 };
-                self.call_using_args.try_push((call, ord_u32, PatId(u32::MAX), pass, final_req_ty)).map_err(|r| table_alloc(r.why))?;
+                self.call_using_args.push((call, ord_u32, PatId(u32::MAX), pass, final_req_ty));
                 return Ok(());
             }
         }
@@ -3314,9 +3314,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let _previous = { resolved_here.try_put(cap.pat, req_is_mut, alloc) }
                 .map_err(|r| table_alloc(r.why))?;
             if let Some((provide_trait, provide_args)) = provide_sel {
-                self.projected.try_push((call, provide_trait, None, provide_args)).map_err(|r| table_alloc(r.why))?;
+                self.projected.push((call, provide_trait, None, provide_args));
             }
-            self.call_using_args.try_push((call, ord_u32, cap.pat, pass, req_ty)).map_err(|r| table_alloc(r.why))?;
+            self.call_using_args.push((call, ord_u32, cap.pat, pass, req_ty));
         }
         Ok(())
     }
@@ -3502,7 +3502,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     *pat_rcaps.get_mut(p.ix()).ok_or(CheckError::Malformed(Malformed::Pat(p)))? = rcaps;
                     *pat_region_tier.get_mut(p.ix()).ok_or(CheckError::Malformed(Malformed::Pat(p)))? = tier;
                     if let Some(owner_pat) = owner {
-                        m.local_region_owners.try_push((p, owner_pat)).map_err(|r| table_alloc(r.why))?;
+                        m.local_region_owners.push((p, owner_pat));
                     }
                 }
             }

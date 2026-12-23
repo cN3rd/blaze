@@ -393,7 +393,7 @@ pub fn struct_schema<'a>(
     let mut list = blaze_own::Vec::try_with_capacity_in(fields.len(), alloc)?;
     for &(fname, ftype) in fields {
         let fobj = schema_map(&[("name", fname), ("type", ftype)], alloc)?;
-        list.try_push(Value::Map(fobj)).map_err(|r| r.why)?;
+        list.push(Value::Map(fobj));
     }
     let _: Option<_> = root.insert(OwnString::try_from_str_in("fields", alloc)?, Value::List(list));
     Ok(Value::Map(root))

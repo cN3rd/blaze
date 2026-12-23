@@ -702,10 +702,7 @@ impl<'a> ReactiveGraph<'a> {
         for &(dep, _) in self.deps_scratch.as_slice() {
             if kept.0.as_slice().binary_search_by_key(&dep, |p| p.0).is_err() {
                 if let Some(dn) = self.nodes.get_mut(u32_to_usize(dep.0)) {
-                    if let Err(r) = dn.subs.try_insert(nid) {
-                        failure = Some(EcsError::Alloc(r.why));
-                        break;
-                    }
+                    dn.subs.insert(nid);
                 }
             }
         }
@@ -800,7 +797,7 @@ impl<K: Ord + Copy> IncrementalCount<K> {
         if prev == matches && prev_opt.is_some() {
             return Ok(false);
         }
-        let _ = self.flags.try_insert(key, matches).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = self.flags.insert(key, matches);
         match (prev, matches) {
             (false, true) => self.count = self.count.saturating_add(1),
             (true, false) => self.count = self.count.saturating_sub(1),
@@ -899,7 +896,7 @@ impl<K: Ord + Copy> IncrementalFilter<K> {
         if matches {
             let pos = self.matched.len();
             self.matched.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-            let _ = self.pos_by_key.try_insert(key, pos).map_err(|r| EcsError::Alloc(r.why))?;
+            let _ = self.pos_by_key.insert(key, pos);
             self.matched.push(key);
         } else {
             let Some(pos) = self.pos_by_key.remove(&key) else {

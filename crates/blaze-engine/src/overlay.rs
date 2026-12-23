@@ -1024,7 +1024,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         let mut owed_tasks: SMap<'a, Name, Planned> = BTreeMap::new_in(alloc);
         let cap = Alloc::from(alloc);
         for planned in guard_column({ let alloc = cap; last.owed(alloc)? }, cap).iter() {
-            if owed_tasks.try_insert(planned.name, *planned).map_err(|r| r.why)?.is_some() {
+            if owed_tasks.insert(planned.name, *planned).is_some() {
                 return Err(invalid("duplicate owed task").into());
             }
         }
@@ -1034,7 +1034,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
             if Gen(at.0) > base_serial {
                 return Err(invalid("future owed cell generation").into());
             }
-            if owed_cells.try_insert(id, Gen(at.0)).map_err(|r| r.why)?.is_some() {
+            if owed_cells.insert(id, Gen(at.0)).is_some() {
                 return Err(invalid("duplicate owed cell").into());
             }
         }
@@ -1197,7 +1197,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         let mut pending = guard_column(CapVec::new(), cap);
         if let Some(slot) = self.work.rows.get(&name) {
             let Some(row) = slot.as_ref() else {
-                let _ = self.replaced_again.try_insert(name).map_err(|refused| refused.why)?;
+                let _ = self.replaced_again.insert(name);
                 return Ok(None);
             };
             let mut taken = Taken {
@@ -1214,7 +1214,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
                 }
             }
             self.check_last()?;
-            let added = self.replaced_again.try_insert(name).map_err(|r| r.why)?;
+            let added = self.replaced_again.insert(name);
             if let Err(error) = self.unstale_all(&pending) {
                 if added {
                     let _ = self.replaced_again.remove(&name);
@@ -1239,7 +1239,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
             let mut taken = Taken { alloc, facts, reads: fast_reads, defines: fast_defines, from_last: true };
             taken.defines.sort_unstable_by_key(|(cell, _)| *cell);
             let has_grown = last_has_grown || self.work.by_file.contains_key(&name);
-            let _ = self.work.rows.try_insert(name, None).map_err(|refused| refused.why)?;
+            let _ = self.work.rows.insert(name, None);
             return Ok(Some((taken, has_grown)));
         }
         let Some(facts) = self.last_facts(task)? else { return Ok(None) };
@@ -1317,7 +1317,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
             }
         }
         self.check_last()?;
-        let _ = self.work.rows.try_insert(name, None).map_err(|refused| refused.why)?;
+        let _ = self.work.rows.insert(name, None);
         if let Err(error) = self.unstale_all(&pending) {
             let _ = self.work.rows.remove(&name);
             return Err(error);
@@ -1898,7 +1898,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
                 }
             }
             canonicalize(&mut names, Alloc::from(alloc), |&name| name_order(name))?;
-            let _ = self.work.by_file.try_insert(file, None).map_err(|refused| refused.why)?;
+            let _ = self.work.by_file.insert(file, None);
             return Ok(TakenFile { alloc, names: LinearGuard::dismiss(names), standing: Some(standing) });
         }
         let names = { let alloc = cap; self.take_file(file, alloc) }?;
@@ -1923,7 +1923,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         }
         canonicalize(&mut out, alloc, |&name| name_order(name))?;
         if !out.is_empty() {
-            let _ = self.work.by_file.try_insert(file, None).map_err(|refused| refused.why)?;
+            let _ = self.work.by_file.insert(file, None);
         }
         Ok(LinearGuard::dismiss(out))
     }
@@ -1952,7 +1952,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
 
     /// `file`'s planned tasks from now on, sorted.
     pub fn put_file(&mut self, file: Name, names: SVec<'a, Name>) -> Result<(), EngineError> {
-        let _ = self.work.by_file.try_insert(file, Some(names)).map_err(|refused| refused.why)?;
+        let _ = self.work.by_file.insert(file, Some(names));
         Ok(())
     }
 

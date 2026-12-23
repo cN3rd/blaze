@@ -729,8 +729,7 @@ where
                             let start = spellings.len();
                             ({ spellings.try_extend_from_slice(part.as_bytes()) })
                                 .map_err(|e| TarGzError::Unpack(UnpackError::Alloc(e)))?;
-                            components.try_insert(key, (parent, start..spellings.len()))
-                                .map_err(|e| TarGzError::Unpack(UnpackError::Alloc(e.why)))?;
+                            components.insert(key, (parent, start..spellings.len()));
                         }
                     }
                     let mut count_file = || {

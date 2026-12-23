@@ -102,7 +102,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             f.u = output;
             f.a = self.new_coerce_many(output)?;
             f.b = u32::from(self.diverges);
-            self.ret_sites.try_push(f.a).map_err(|r| table_alloc(r.why))?;
+            self.ret_sites.push(f.a);
             self.resume(f, 1)?;
             self.push_expr(body, body_expect, Then::CoerceMany(f.a))?;
             return Ok(Flow::Wait);
@@ -151,10 +151,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(crate) fn open_future(&mut self, e: ExprId, body: ExprId, output: Ty, capture: Capture) -> Result<Ty, Stop> {
         let interior = self.fresh()?;
         let fut = self.mk(TyView::Future(e, output, interior))?;
-        self.async_sites.try_push(true).map_err(|r| table_alloc(r.why))?;
-        self.futures.try_push(PendingFuture {
+        self.async_sites.push(true);
+        self.futures.push(PendingFuture {
             expr: e, body, interior, capture, initial: None, witness: crate::CoroutineWitness::NeedsCapturePlaces,
-        }).map_err(|r| table_alloc(r.why))?;
+        });
         Ok(fut)
     }
 

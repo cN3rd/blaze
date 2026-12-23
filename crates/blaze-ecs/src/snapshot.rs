@@ -235,7 +235,7 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
             .filter(|&n| n < BUILTIN_FLAG)
             .ok_or(EcsError::EntityCapacityExceeded)?;
         user_entities.0.push(ent);
-        let _ = user_map.0.try_insert(ent, code).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = user_map.0.insert(ent, code);
     }
 
     let mut out = guard(cap::Vec::<u8>::new(), alloc);
@@ -542,8 +542,7 @@ pub(crate) fn restore_world_snapshot<'a>(
                 return Err(EcsError::InvalidSnapshot { reason: "incompatible component traits" });
             }
         }
-        let old = traits.0.try_insert(name, (cid, policy, sparse, toggle))
-            .map_err(|e| EcsError::Alloc(e.why))?;
+        let old = traits.0.insert(name, (cid, policy, sparse, toggle));
         if old.is_some() {
             return Err(EcsError::InvalidSnapshot { reason: "duplicate component metadata" });
         }
@@ -559,7 +558,7 @@ pub(crate) fn restore_world_snapshot<'a>(
     for _ in 0..count {
         let name = if r.flag()? {
             let s = r.str()?;
-            if !unique_names.0.try_insert(s).map_err(|e| EcsError::Alloc(e.why))?
+            if !unique_names.0.insert(s)
                 || world.entity_by_name(s).is_some_and(|e| builtins.contains(&e) || world.is_pair_relation(e))
             {
                 return Err(EcsError::DuplicateEntityName);
@@ -604,7 +603,7 @@ pub(crate) fn restore_world_snapshot<'a>(
                     {
                         return Err(EcsError::InvalidSnapshot { reason: "wrong component section" });
                     }
-                    if !seen.0.try_insert((e, cid, target)).map_err(|err| EcsError::Alloc(err.why))? {
+                    if !seen.0.insert((e, cid, target)) {
                         return Err(EcsError::InvalidSnapshot { reason: "duplicate component record" });
                     }
                     let tick = r.u64()?;
@@ -625,11 +624,11 @@ pub(crate) fn restore_world_snapshot<'a>(
                     // A parent must precede all its children in section 7. A node
                     // already seen as a parent cannot acquire a parent later.
                     if e == p || has_children.0.contains(&e)
-                        || !parents.0.try_insert(e).map_err(|err| EcsError::Alloc(err.why))?
+                        || !parents.0.insert(e)
                     {
                         return Err(EcsError::InvalidSnapshot { reason: "invalid parent order or cycle" });
                     }
-                    let _ = has_children.0.try_insert(p).map_err(|err| EcsError::Alloc(err.why))?;
+                    let _ = has_children.0.insert(p);
                     Record::ParentLink(e, p)
                 }
                 _ => return Err(EcsError::InvalidSnapshot { reason: "invalid snapshot section" }),
@@ -642,7 +641,7 @@ pub(crate) fn restore_world_snapshot<'a>(
         for _ in 0..r.u32()? {
             let rel = check(r.u32()?, true)?;
             let scope = check(r.u32()?, false)?;
-            let old = scopes.0.try_insert(rel, scope).map_err(|e| EcsError::Alloc(e.why))?;
+            let old = scopes.0.insert(rel, scope);
             if old.is_some() {
                 return Err(EcsError::InvalidSnapshot { reason: "duplicate OneOf scope" });
             }
@@ -726,7 +725,7 @@ fn replay_relations<'a>(
                 let relation = decode(rel)?;
                 if (relation == dst.child_of()) == child_of {
                     if (dst.has_tag(relation, dst.exclusive())? || dst.has_tag(relation, dst.union_rel())?)
-                        && !exclusive.0.try_insert((e, rel)).map_err(|err| EcsError::Alloc(err.why))?
+                        && !exclusive.0.insert((e, rel))
                     {
                         return Err(EcsError::InvalidSnapshot { reason: "duplicate exclusive relation" });
                     }

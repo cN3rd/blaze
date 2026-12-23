@@ -2742,10 +2742,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             let blaze_own::btree::Entry::Vacant(slot) = self.scratch.body_members.entry(file) else {
                 return Err(EngineError::OutOfTurn);
             };
-            if let Err(refused) = slot.try_insert(LinearGuard::dismiss(first)) {
-                refused.value.1.drop_with(cap);
-                return Err(refused.why.into());
-            }
+            slot.insert(LinearGuard::dismiss(first));
         }
         self.planned.insert(name, body);
         let count = self.edit_counts.entry(phase).or_insert(0);

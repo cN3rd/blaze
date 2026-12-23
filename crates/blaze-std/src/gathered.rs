@@ -150,9 +150,7 @@ impl<T: Send + 'static> Gathered<T> {
                     if refused.is_some() {
                         return;
                     }
-                    if let Err(failed) = items.try_push((key, value)) {
-                        refused = Some(failed.why);
-                    }
+                    items.push((key, value));
                 });
             });
         }

@@ -66,7 +66,7 @@ impl<'a, A: Allocator + Copy> GlobSet<'a, A> {
             };
             let pattern =
                 Pattern::new_in(body, alloc).map_err(|error| GlobSetError::Pattern { index, error })?;
-            rules.try_push(GlobRule { pattern, exclude }).map_err(|r| GlobSetError::Alloc(r.why))?;
+            rules.push(GlobRule { pattern, exclude });
         }
         Ok(Self { rules })
     }

@@ -719,9 +719,7 @@ impl EvalMem {
         buf.bytes.as_mut_slice().copy_from_slice(bytes);
         buf.is_static_data = true;
         {
-            let Ok(_) = data_bufs.try_insert(key, id) else {
-                return Err(EvalOutcome::EvalFailed("data table allocation failed"));
-            };
+            data_bufs.insert(key, id);
             pending.push((data, id));
         }
         Ok(id)
@@ -1246,9 +1244,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
             BTreeMap::<BodyKey, crate::Verified<'v>>::new(), |map| map.drop_with(alloc),
         );
         {
-            let Ok(_) = proofs.try_insert(body_key(view), entry) else {
-                return Err(EvalOutcome::EvalFailed("proof cache allocation failed"));
-            };
+            proofs.insert(body_key(view), entry);
         }
         let mut callers = guard_vec(Vec::new(), alloc);
         let mut active = self.enter(entry, args, alloc)?;
@@ -1692,9 +1688,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                                 let proof = crate::verify_in(callee, alloc)
                                     .map_err(|e| EvalOutcome::EvalFailed(e.rule))?;
                                 {
-                                    let Ok(_) = proofs.try_insert(key, proof) else {
-                                        return Err(EvalOutcome::EvalFailed("proof cache allocation failed"));
-                                    };
+                                    proofs.insert(key, proof);
                                 }
                                 proof
                             }

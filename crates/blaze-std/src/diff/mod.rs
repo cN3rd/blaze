@@ -610,7 +610,7 @@ fn ops_to_changes<'a, T, A: Allocator>(
                 Change::Insert(new.get(new_start..(new_start + len)).unwrap_or(&[]))
             }
         };
-        out.try_push(ch).map_err(|r| DiffError::Alloc(r.why))?;
+        out.push(ch);
     }
     Ok(out)
 }
@@ -643,7 +643,7 @@ fn coalesce_token_ops<'a, A: Allocator>(
                 TextChange::Insert(slice)
             }
         };
-        out.try_push(ch).map_err(|r| DiffError::Alloc(r.why))?;
+        out.push(ch);
     }
     Ok(out)
 }

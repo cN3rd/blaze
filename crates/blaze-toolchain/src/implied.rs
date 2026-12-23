@@ -819,10 +819,7 @@ fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: C
 
 /// Only called for new paths. A rejected insert returns ownership of the shared handle.
 fn remember(seen: &mut BTreeSet<ThinStr>, path: &ThinStr, alloc: Alloc<'_>) -> Result<(), ImpliedRefused<'static>> {
-    if let Err(err) = seen.try_insert(path.share()) {
-        err.value.drop_with(alloc);
-        return Err(scan_alloc(err.why, 1));
-    }
+    seen.insert(path.share());
     Ok(())
 }
 

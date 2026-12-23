@@ -227,7 +227,7 @@ pub fn argument_params<'a>(
         }
         if let PNode::Param(index) = node {
             let param = type_index(index, consts).ok_or(ParametricViolation::UnresolvedArgument { ty })?;
-            params.try_push(param).map_err(|r| ParametricViolation::InvalidArgument(crate::error::table_alloc(r.why)))?;
+            params.push(param);
         }
         stack.children(tys, ty, node).map_err(ParametricViolation::InvalidArgument)?;
     }

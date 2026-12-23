@@ -363,17 +363,17 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 ImplSigFinding::Unmet { at, found, goal } => {
                     self.errors = self.errors.saturating_add(1);
-                    self.diags.try_push(PendingDiag::unmet(DiagCode::StricterImplRequirement, at, found, goal, None)).map_err(|r| table_alloc(r.why))?;
+                    self.diags.push(PendingDiag::unmet(DiagCode::StricterImplRequirement, at, found, goal, None));
                 }
                 ImplSigFinding::UnmetConst { at, cond, found } => {
                     self.errors = self.errors.saturating_add(1);
-                    self.diags.try_push(PendingDiag::because(
+                    self.diags.push(PendingDiag::because(
                         DiagCode::StricterImplRequirement,
                         at,
                         crate::diag::Because::False(cond),
                         found,
                         None,
-                    )).map_err(|r| table_alloc(r.why))?;
+                    ));
                 }
                 ImplSigFinding::UnmetForFields { at, container } => {
                     self.diag(DiagCode::StricterImplRequirement, at, About::found(container));

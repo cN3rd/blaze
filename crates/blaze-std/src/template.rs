@@ -187,7 +187,7 @@ fn push_node<'a, A: Allocator>(
     if nodes.len() >= limit {
         return Err(TemplateError::TooManyNodes { limit });
     }
-    nodes.try_push(node).map_err(|r| TemplateError::Alloc(r.why))
+    Ok(nodes.push(node))
 }
 
 impl<'a, A: Allocator + Copy> Template<'a, A> {

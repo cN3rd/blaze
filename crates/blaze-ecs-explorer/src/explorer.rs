@@ -591,7 +591,7 @@ fn handle_query<'a>(
         ents.0.as_mut_slice().sort_unstable_by_key(|e| e.slot());
         entities.try_reserve(ents.0.len())?;
         if let Err(err) = world.for_each_entity_value(ents.0.as_slice(), |value| {
-            entities.try_push(value).map_err(|r| ReflectError::Alloc(r.why))
+            Ok(entities.push(value))
         },
         alloc) {
             return reflect_error_response(err, alloc);

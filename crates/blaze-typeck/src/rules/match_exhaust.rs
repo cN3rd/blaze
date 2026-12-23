@@ -275,7 +275,7 @@ fn group_rows<'a>(
     }
     let mut groups = Vec::try_with_capacity_in(count + 1, alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
     for _ in 0..=count {
-        groups.try_push(Vec::new_in(alloc)).map_err(|r| table_alloc(r.why))?;
+        groups.push(Vec::new_in(alloc));
     }
     for (i, row) in rows.iter().enumerate() {
         let bucket = match row.first() {
@@ -287,7 +287,7 @@ fn group_rows<'a>(
             }
             None => continue,
         };
-        bucket.try_push(i).map_err(|r| table_alloc(r.why))?;
+        bucket.push(i);
     }
     Ok(groups)
 }
@@ -384,9 +384,9 @@ impl<'a> MatrixScratch<'a> {
 
     fn recycle(&mut self, mut matrix: Matrix<'a>) -> Result<(), Stop> {
         while let Some(row) = matrix.pop() {
-            self.rows.try_push(row).map_err(|r| table_alloc(r.why))?;
+            self.rows.push(row);
         }
-        self.matrices.try_push(matrix).map_err(|r| table_alloc(r.why))?;
+        self.matrices.push(matrix);
         Ok(())
     }
 
@@ -977,7 +977,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         has_error: impl Fn(PatId) -> bool,
     ) -> Result<bool, Stop> {
         pending.clear();
-        pending.try_push(root).map_err(|r| table_alloc(r.why))?;
+        pending.push(root);
         let mut local = self.body.pats.len()
             .saturating_add(self.body.pat_lists.len())
             .saturating_add(self.body.field_pats.len());
@@ -993,7 +993,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
             match self.body.pat(p)? {
                 Pat::Missing => return Ok(true),
-                Pat::Bind { sub: Some(s), .. } | Pat::Ref { inner: s, .. } => pending.try_push(s).map_err(|r| table_alloc(r.why))?,
+                Pat::Bind { sub: Some(s), .. } | Pat::Ref { inner: s, .. } => pending.push(s),
                 Pat::Tuple { elems, .. }
                 | Pat::TupleStruct { elems, .. }
                 | Pat::Slice { elems, .. }
@@ -1010,15 +1010,15 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
                     for fp in children {
-                        pending.try_push(fp.pat).map_err(|r| table_alloc(r.why))?;
+                        pending.push(fp.pat);
                     }
                 }
                 Pat::Range { lo, hi, .. } => {
                     if let Some(p) = lo {
-                        pending.try_push(p).map_err(|r| table_alloc(r.why))?;
+                        pending.push(p);
                     }
                     if let Some(p) = hi {
-                        pending.try_push(p).map_err(|r| table_alloc(r.why))?;
+                        pending.push(p);
                     }
                 }
                 Pat::Wild
@@ -1169,27 +1169,27 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             return Err(CheckError::Limit(Limit::Steps).into());
                         }
                         for i in (0..self.ty.list_len(members)).rev() {
-                            variants.try_push(fields.len()).map_err(|r| table_alloc(r.why))?;
-                            fields.try_push(self.ty.list_get(members, i)).map_err(|r| table_alloc(r.why))?;
+                            variants.push(fields.len());
+                            fields.push(self.ty.list_get(members, i));
                         }
                     }
                     TyView::Tuple(elems) | TyView::Record(_, elems) => {
                         if idx(self.ty.list_len(elems)) > MAX_STEPS {
                             return Err(CheckError::Limit(Limit::Steps).into());
                         }
-                        variants.try_push(fields.len()).map_err(|r| table_alloc(r.why))?;
+                        variants.push(fields.len());
                         for i in (0..self.ty.list_len(elems)).rev() {
-                            fields.try_push(self.ty.list_get(elems, i)).map_err(|r| table_alloc(r.why))?;
+                            fields.push(self.ty.list_get(elems, i));
                         }
                     }
                     TyView::Pat(base, _) => {
-                        variants.try_push(fields.len()).map_err(|r| table_alloc(r.why))?;
-                        fields.try_push(base).map_err(|r| table_alloc(r.why))?;
+                        variants.push(fields.len());
+                        fields.push(base);
                     }
                     TyView::Array(elem, len) => {
-                        variants.try_push(fields.len()).map_err(|r| table_alloc(r.why))?;
+                        variants.push(fields.len());
                         if self.len_of(len).is_some_and(|n| n > 0) {
-                            fields.try_push(elem).map_err(|r| table_alloc(r.why))?;
+                            fields.push(elem);
                         }
                     }
                     TyView::Adt(k, args) => {
@@ -1200,21 +1200,21 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                 || adt.kind == AdtKind::Union
                                 || cases.iter().any(|v| v.fields.len == 0)
                             {
-                                variants.try_push(fields.len()).map_err(|r| table_alloc(r.why))?;
+                                variants.push(fields.len());
                             } else {
                                 let mut remaining = MAX_STEPS;
                                 for v in cases.iter().rev() {
                                     let declared = adt.checked_fields(v)?;
                                     remaining = remaining.checked_sub(declared.len())
                                         .ok_or(CheckError::Limit(Limit::Steps))?;
-                                    variants.try_push(fields.len()).map_err(|r| table_alloc(r.why))?;
+                                    variants.push(fields.len());
                                     for f in declared.iter().rev() {
-                                        fields.try_push(self.match_field_ty(k, adt, args, f)?).map_err(|r| table_alloc(r.why))?;
+                                        fields.push(self.match_field_ty(k, adt, args, f)?);
                                     }
                                 }
                             }
                         } else {
-                            variants.try_push(fields.len()).map_err(|r| table_alloc(r.why))?;
+                            variants.push(fields.len());
                         }
                     }
                     TyView::Bool
@@ -1245,11 +1245,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     | TyView::ExTrait(_, _)
                     | TyView::ExProj { .. }
                     | TyView::ExAuto(_)
-                    | TyView::Foreign(_) => variants.try_push(fields.len()).map_err(|r| table_alloc(r.why))?,
+                    | TyView::Foreign(_) => variants.push(fields.len()),
                 }
                 if let Some(child) = frame.next_field(variants, fields) {
                     nodes.try_get_or_insert_with(&t, |&key| (key, None)).map_err(table_alloc)?;
-                    stack.try_push(frame).map_err(|r| table_alloc(r.why))?;
+                    stack.push(frame);
                     next = child;
                     continue 'eval;
                 }
@@ -1307,7 +1307,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         for mut row in rows.drain(..) {
             let Some(&c0) = row.first() else { continue };
             scratch.expand.clear();
-            scratch.expand.try_push(c0).map_err(|r| table_alloc(r.why))?;
+            scratch.expand.push(c0);
             let mut expand_steps = 0usize;
             while let Some(cell) = scratch.expand.pop() {
                 expand_steps += 1;
@@ -1324,11 +1324,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         Pat::Bind { sub: Some(inner), .. }
                             if !matches!(scratch.union_pats.get(&pid), Some(UnionPat::Variant(_))) =>
                         {
-                            scratch.expand.try_push(Cell::Pat(inner)).map_err(|r| table_alloc(r.why))?;
+                            scratch.expand.push(Cell::Pat(inner));
                             continue;
                         }
                         Pat::Ref { inner, .. } => {
-                            scratch.expand.try_push(Cell::Pat(inner)).map_err(|r| table_alloc(r.why))?;
+                            scratch.expand.push(Cell::Pat(inner));
                             continue;
                         }
                         Pat::Or { alts } => {
@@ -1337,7 +1337,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                 return Err(CheckError::Limit(Limit::Steps).into());
                             }
                             for &a in alternatives.iter().rev() {
-                                scratch.expand.try_push(Cell::Pat(a)).map_err(|r| table_alloc(r.why))?;
+                                scratch.expand.push(Cell::Pat(a));
                             }
                             continue;
                         }
@@ -1359,15 +1359,15 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 // Only extra or-pattern alternatives need their own row.
                 *row.first_mut().ok_or(CheckError::Limit(Limit::Table))? = head;
                 if scratch.expand.is_empty() {
-                    out.try_push(row).map_err(|r| table_alloc(r.why))?;
+                    out.push(row);
                     break;
                 }
                 let mut copy = scratch.row(row.len(), self.alloc)?;
                 copy.try_extend_from_slice(&row).map_err(table_alloc)?;
-                out.try_push(copy).map_err(|r| table_alloc(r.why))?;
+                out.push(copy);
             }
         }
-        scratch.matrices.try_push(rows).map_err(|r| table_alloc(r.why))?;
+        scratch.matrices.push(rows);
         Ok(out)
     }
 
@@ -1387,12 +1387,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut rows = scratch.matrix(self.alloc);
         for pat in patterns {
             let mut row = scratch.row(1, self.alloc)?;
-            row.try_push(Cell::Pat(pat)).map_err(|r| table_alloc(r.why))?;
-            rows.try_push(row).map_err(|r| table_alloc(r.why))?;
+            row.push(Cell::Pat(pat));
+            rows.push(row);
         }
         let mut types = scratch.types(1, self.alloc)?;
-        types.try_push(root_ty).map_err(|r| table_alloc(r.why))?;
-        scratch.work.try_push((rows, types, 0, None)).map_err(|r| table_alloc(r.why))?;
+        types.push(root_ty);
+        scratch.work.push((rows, types, 0, None));
 
         while let Some((rows, col_tys, depth, witness)) = scratch.work.pop() {
             if *steps >= MAX_STEPS || depth >= MAX_DEPTH {
@@ -1408,7 +1408,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     return Ok(Some(witness.unwrap_or(root_ty)));
                 }
                 scratch.recycle(rows)?;
-                scratch.columns.try_push(col_tys).map_err(|r| table_alloc(r.why))?;
+                scratch.columns.push(col_tys);
                 continue;
             }
             if rows.is_empty() {
@@ -1436,7 +1436,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     return Ok(Some(witness.unwrap_or(root_ty)));
                 }
                 scratch.recycle(rows)?;
-                scratch.columns.try_push(col_tys).map_err(|r| table_alloc(r.why))?;
+                scratch.columns.push(col_tys);
                 continue;
             }
 
@@ -1447,7 +1447,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 self.specialize(&norm, &col_tys, depth, witness, scratch, MAX_STEPS.saturating_sub(*steps))?;
             }
             scratch.recycle(norm)?;
-            scratch.columns.try_push(col_tys).map_err(|r| table_alloc(r.why))?;
+            scratch.columns.push(col_tys);
         }
         Ok(None)
     }
@@ -1502,12 +1502,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         if matched {
                             let mut nr = scratch.row(rest_tys.len(), self.alloc)?;
                             nr.try_extend_from_slice(r.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
-                            sub_bool.try_push(nr).map_err(|r| table_alloc(r.why))?;
+                            sub_bool.push(nr);
                         }
                     }
                     let mut next_tys = scratch.types(rest_tys.len(), self.alloc)?;
                     next_tys.try_extend_from_slice(rest_tys).map_err(table_alloc)?;
-                    scratch.work.try_push((sub_bool, next_tys, depth + 1, witness)).map_err(|r| table_alloc(r.why))?;
+                    scratch.work.push((sub_bool, next_tys, depth + 1, witness));
                 }
             }
 
@@ -1516,7 +1516,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let arity = idx(count);
                 let mut next_tys_tup = scratch.types(arity.saturating_add(rest_tys.len()), self.alloc)?;
                 for i in 0..count {
-                    next_tys_tup.try_push(self.ty.list_get(elems, i)).map_err(|r| table_alloc(r.why))?;
+                    next_tys_tup.push(self.ty.list_get(elems, i));
                 }
                 next_tys_tup.try_extend_from_slice(rest_tys).map_err(table_alloc)?;
 
@@ -1526,7 +1526,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     match r.first().copied() {
                         Some(Cell::Wild) => {
                             for _ in 0..arity {
-                                nr_tup.try_push(Cell::Wild).map_err(|r| table_alloc(r.why))?;
+                                nr_tup.push(Cell::Wild);
                             }
                         }
                         Some(Cell::Pat(p)) => match self.body.pat(p)? {
@@ -1554,9 +1554,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         None => continue,
                     }
                     nr_tup.try_extend_from_slice(r.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
-                    sub_tup.try_push(nr_tup).map_err(|r| table_alloc(r.why))?;
+                    sub_tup.push(nr_tup);
                 }
-                scratch.work.try_push((sub_tup, next_tys_tup, depth + 1, witness)).map_err(|r| table_alloc(r.why))?;
+                scratch.work.push((sub_tup, next_tys_tup, depth + 1, witness));
             }
 
             TyView::Adt(adt_key, adt_args) => {
@@ -1579,7 +1579,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let mut positions = blaze_hash::HashMap::new_in(self.alloc);
                 for (pos, &(name, fty)) in fields.iter().enumerate() {
                     *positions.try_get_or_insert_with(&name, |&key| (key, pos)).map_err(table_alloc)? = pos;
-                    next_tys_rec.try_push(fty).map_err(|r| table_alloc(r.why))?;
+                    next_tys_rec.push(fty);
                 }
                 next_tys_rec.try_extend_from_slice(rest_tys).map_err(table_alloc)?;
 
@@ -1589,13 +1589,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     match r.first().copied() {
                         Some(Cell::Wild) => {
                             for _ in 0..arity {
-                                nr_rec.try_push(Cell::Wild).map_err(|r| table_alloc(r.why))?;
+                                nr_rec.push(Cell::Wild);
                             }
                         }
                         Some(Cell::Pat(p)) => match self.body.pat(p)? {
                             Pat::Record { fields: pat_fields, .. } => {
                                 for _ in 0..arity {
-                                    nr_rec.try_push(Cell::Wild).map_err(|r| table_alloc(r.why))?;
+                                    nr_rec.push(Cell::Wild);
                                 }
                                 let fps = self.body.field_pat_list(pat_fields)?;
                                 let mut unknown_field = false;
@@ -1635,9 +1635,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         None => continue,
                     }
                     nr_rec.try_extend_from_slice(r.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
-                    sub_rec.try_push(nr_rec).map_err(|r| table_alloc(r.why))?;
+                    sub_rec.push(nr_rec);
                 }
-                scratch.work.try_push((sub_rec, next_tys_rec, depth + 1, witness)).map_err(|r| table_alloc(r.why))?;
+                scratch.work.push((sub_rec, next_tys_rec, depth + 1, witness));
             }
 
             TyView::Int(ity) => {
@@ -1673,7 +1673,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         Some(Cell::Pat(p)) => {
                             if let Pat::Regex { first, len } = self.body.pat(p)? {
                                 let pattern = self.body.regex_text_at(first, len)?;
-                                col0_regex.try_push(RegexArm { pattern }).map_err(|r| table_alloc(r.why))?;
+                                col0_regex.push(RegexArm { pattern });
                             }
                         }
                         None => {}
@@ -1702,12 +1702,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         if is_universal {
                             let mut nr = scratch.row(rest_tys.len(), self.alloc)?;
                             nr.try_extend_from_slice(r.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
-                            sub.try_push(nr).map_err(|r| table_alloc(r.why))?;
+                            sub.push(nr);
                         }
                     }
                     let mut next_tys = scratch.types(rest_tys.len(), self.alloc)?;
                     next_tys.try_extend_from_slice(rest_tys).map_err(table_alloc)?;
-                    scratch.work.try_push((sub, next_tys, depth + 1, witness)).map_err(|r| table_alloc(r.why))?;
+                    scratch.work.push((sub, next_tys, depth + 1, witness));
                 } else {
                     self.push_wildcards_only_col0(norm, rest_tys, depth, witness, scratch)?;
                 }
@@ -1777,7 +1777,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 for len in (lower..=upper).rev() {
                     let mut sub_tys = scratch.types(len + rest_tys.len(), self.alloc)?;
                     for _ in 0..len {
-                        sub_tys.try_push(elem_ty).map_err(|r| table_alloc(r.why))?;
+                        sub_tys.push(elem_ty);
                     }
                     sub_tys.try_extend_from_slice(rest_tys).map_err(table_alloc)?;
 
@@ -1788,10 +1788,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             Some(Cell::Wild) => {
                                 let mut nr = scratch.row(len + tail.len(), self.alloc)?;
                                 for _ in 0..len {
-                                    nr.try_push(Cell::Wild).map_err(|r| table_alloc(r.why))?;
+                                    nr.push(Cell::Wild);
                                 }
                                 nr.try_extend_from_slice(tail).map_err(table_alloc)?;
-                                sub.try_push(nr).map_err(|r| table_alloc(r.why))?;
+                                sub.push(nr);
                             }
                             Some(Cell::Pat(p)) => match slice_pattern(self.body.pat(p)?) {
                                 Pat::Slice { elems, rest: None } => {
@@ -1799,10 +1799,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                     if list.len() == len {
                                         let mut nr = scratch.row(len + tail.len(), self.alloc)?;
                                         for &ep in list {
-                                            nr.try_push(Cell::Pat(ep)).map_err(|r| table_alloc(r.why))?;
+                                            nr.push(Cell::Pat(ep));
                                         }
                                         nr.try_extend_from_slice(tail).map_err(table_alloc)?;
-                                        sub.try_push(nr).map_err(|r| table_alloc(r.why))?;
+                                        sub.push(nr);
                                     }
                                 }
                                 Pat::Slice { elems, rest: Some(rpos) } => {
@@ -1827,16 +1827,16 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                         let gap = len.saturating_sub(prefix.len() + suffix.len());
                                         let mut nr = scratch.row(len + tail.len(), self.alloc)?;
                                         for &ep in prefix {
-                                            nr.try_push(Cell::Pat(ep)).map_err(|r| table_alloc(r.why))?;
+                                            nr.push(Cell::Pat(ep));
                                         }
                                         for _ in 0..gap {
-                                            nr.try_push(Cell::Wild).map_err(|r| table_alloc(r.why))?;
+                                            nr.push(Cell::Wild);
                                         }
                                         for &ep in suffix {
-                                            nr.try_push(Cell::Pat(ep)).map_err(|r| table_alloc(r.why))?;
+                                            nr.push(Cell::Pat(ep));
                                         }
                                         nr.try_extend_from_slice(tail).map_err(table_alloc)?;
-                                        sub.try_push(nr).map_err(|r| table_alloc(r.why))?;
+                                        sub.push(nr);
                                     }
                                 }
                                 Pat::Lit(_) | Pat::NegLit(_) | Pat::Missing | Pat::Wild | Pat::Path(_)
@@ -1847,7 +1847,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             None => {}
                         }
                     }
-                    scratch.work.try_push((sub, sub_tys, depth + 1, witness)).map_err(|r| table_alloc(r.why))?;
+                    scratch.work.push((sub, sub_tys, depth + 1, witness));
                 }
             }
 
@@ -1958,7 +1958,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 continue;
             }
             let mut next_tys = scratch.types(1 + rest_tys.len(), self.alloc)?;
-            next_tys.try_push(member_ty).map_err(|r| table_alloc(r.why))?;
+            next_tys.push(member_ty);
             next_tys.try_extend_from_slice(rest_tys).map_err(table_alloc)?;
 
             let mut sub = scratch.matrix(self.alloc);
@@ -1977,12 +1977,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     None => continue,
                 };
                 let mut nr = scratch.row(1 + rest_tys.len(), self.alloc)?;
-                nr.try_push(payload_cell).map_err(|r| table_alloc(r.why))?;
+                nr.push(payload_cell);
                 nr.try_extend_from_slice(r.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
-                sub.try_push(nr).map_err(|r| table_alloc(r.why))?;
+                sub.push(nr);
             }
             let branch_witness = witness.or_else(|| (depth == 0).then_some(member_ty));
-            scratch.work.try_push((sub, next_tys, depth + 1, branch_witness)).map_err(|r| table_alloc(r.why))?;
+            scratch.work.push((sub, next_tys, depth + 1, branch_witness));
         }
         Ok(())
     }
@@ -2111,11 +2111,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         for row in rows {
             let mut nr = scratch.row(rest_tys.len(), self.alloc)?;
             nr.try_extend_from_slice(row.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
-            sub.try_push(nr).map_err(|r| table_alloc(r.why))?;
+            sub.push(nr);
         }
         let mut next_tys = scratch.types(rest_tys.len(), self.alloc)?;
         next_tys.try_extend_from_slice(rest_tys).map_err(table_alloc)?;
-        scratch.work.try_push((sub, next_tys, depth + 1, witness)).map_err(|r| table_alloc(r.why))?;
+        scratch.work.push((sub, next_tys, depth + 1, witness));
         Ok(())
     }
 
@@ -2131,13 +2131,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(false);
         }
         for &p in pats.iter().take(prefix) {
-            out.try_push(Cell::Pat(p)).map_err(|r| table_alloc(r.why))?;
+            out.push(Cell::Pat(p));
         }
         for _ in pats.len()..arity {
-            out.try_push(Cell::Wild).map_err(|r| table_alloc(r.why))?;
+            out.push(Cell::Wild);
         }
         for &p in pats.iter().skip(prefix) {
-            out.try_push(Cell::Pat(p)).map_err(|r| table_alloc(r.why))?;
+            out.push(Cell::Pat(p));
         }
         Ok(true)
     }
@@ -2178,12 +2178,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 if ok {
                     let mut nr = scratch.row(rest_tys.len(), self.alloc)?;
                     nr.try_extend_from_slice(r.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
-                    sub.try_push(nr).map_err(|r| table_alloc(r.why))?;
+                    sub.push(nr);
                 }
             }
             let mut next_tys = scratch.types(rest_tys.len(), self.alloc)?;
             next_tys.try_extend_from_slice(rest_tys).map_err(table_alloc)?;
-            scratch.work.try_push((sub, next_tys, depth + 1, witness)).map_err(|r| table_alloc(r.why))?;
+            scratch.work.push((sub, next_tys, depth + 1, witness));
             return Ok(());
         }
 
@@ -2214,10 +2214,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             for f in declared {
                 let ft = self.match_field_ty(adt_key, adt, adt_args, f)?;
                 if self.is_uninhabited(ft, &mut scratch.inhabitation)? {
-                    scratch.columns.try_push(next_tys).map_err(|r| table_alloc(r.why))?;
+                    scratch.columns.push(next_tys);
                     continue 'variant;
                 }
-                next_tys.try_push(ft).map_err(|r| table_alloc(r.why))?;
+                next_tys.push(ft);
             }
             let arity = next_tys.len();
             next_tys.try_extend_from_slice(rest_tys).map_err(table_alloc)?;
@@ -2238,20 +2238,20 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 match cell {
                     Cell::Wild => {
                         for _ in 0..arity {
-                            nr.try_push(Cell::Wild).map_err(|r| table_alloc(r.why))?;
+                            nr.push(Cell::Wild);
                         }
                     }
                     Cell::Pat(p) => {
                         if !self.push_ctor_subpats(p, adt_key, variant, declared, arity, &mut nr)? {
-                            scratch.rows.try_push(nr).map_err(|r| table_alloc(r.why))?;
+                            scratch.rows.push(nr);
                             continue;
                         }
                     }
                 }
                 nr.try_extend_from_slice(tail).map_err(table_alloc)?;
-                sub.try_push(nr).map_err(|r| table_alloc(r.why))?;
+                sub.push(nr);
             }
-            scratch.work.try_push((sub, next_tys, depth + 1, witness)).map_err(|r| table_alloc(r.why))?;
+            scratch.work.push((sub, next_tys, depth + 1, witness));
         }
         Ok(())
     }
@@ -2268,7 +2268,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         match self.body.pat(p)? {
             Pat::Path(_) => {
                 for _ in 0..arity {
-                    out.try_push(Cell::Wild).map_err(|r| table_alloc(r.why))?;
+                    out.push(Cell::Wild);
                 }
                 Ok(true)
             }
@@ -2279,7 +2279,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             Pat::Struct { fields, .. } => {
                 let base = out.len();
                 for _ in 0..arity {
-                    out.try_push(Cell::Wild).map_err(|r| table_alloc(r.why))?;
+                    out.push(Cell::Wild);
                 }
                 let fps = self.body.field_pat_list(fields)?;
                 for fp in fps {

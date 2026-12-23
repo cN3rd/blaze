@@ -648,7 +648,7 @@ fn append_block(
                 body_snippet: *body,
             };
             let index = out.len();
-            let old = out.names.try_insert(slot, index).map_err(|r| r.why)?;
+            let old = out.names.insert(slot, index);
             debug_assert_eq!(old, None);
             // All slots were reserved before the first insertion.
             out.items.push(item);

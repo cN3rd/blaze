@@ -321,9 +321,7 @@ pub fn decode_cache_entry_in<A: Allocator + Copy>(
             Some(g) => Some(unescape_field_in(g, line_no, alloc)?),
             None => None,
         };
-        candidates
-            .try_push(Candidate { value, description, group })
-            .map_err(|r| CacheCodecError::Alloc(r.why))?;
+        candidates.push(Candidate { value, description, group });
     }
 
     Ok(CompletionCacheEntry { key, fetched_at_secs, ttl_secs, candidates })

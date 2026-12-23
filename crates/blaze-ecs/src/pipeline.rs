@@ -330,11 +330,11 @@ impl Pipeline {
                     if let Some((_, after_access)) = barriers.0.get_mut(&id) {
                         *after_access = (*after_access).max(next);
                     } else {
-                        barriers.0.try_insert(id, (0, next)).map_err(|r| EcsError::Alloc(r.why))?;
+                        barriers.0.insert(id, (0, next));
                     }
                 }
                 for &id in sys.writes.as_slice() {
-                    barriers.0.try_insert(id, (next, next)).map_err(|r| EcsError::Alloc(r.why))?;
+                    barriers.0.insert(id, (next, next));
                 }
                 assigned.push((batch, sys_idx));
             }

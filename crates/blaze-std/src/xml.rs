@@ -686,7 +686,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> XmlReader<'a, A> {
                     let attr_name = attr_rest
                         .get(..attr_name_len)
                         .ok_or(XmlError::InvalidName { offset: attr_start })?;
-                    if !names.try_insert(attr_name).map_err(|r| XmlError::Alloc(r.why))? {
+                    if !names.insert(attr_name) {
                         return Err(XmlError::DuplicateAttr { offset: attr_start });
                     }
                     cur += attr_name_len;
@@ -723,9 +723,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> XmlReader<'a, A> {
                         .ok_or(XmlError::InvalidAttr { offset: val_start })?;
                     let value = unescape_xml_in(raw_val, val_start, true, self.alloc)?;
                     cur = end_quote + 1;
-                    attrs
-                        .try_push(XmlAttr { name: attr_name, value })
-                        .map_err(|r| XmlError::Alloc(r.why))?;
+                    attrs.push(XmlAttr { name: attr_name, value });
                 }
             }
         }
@@ -738,7 +736,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> XmlReader<'a, A> {
         }
         self.count_event(start)?;
         if !empty {
-            self.stack.try_push(name).map_err(|r| XmlError::Alloc(r.why))?;
+            self.stack.push(name);
         }
         self.pos = cur;
         Ok(XmlEvent::StartElement { name, attrs, empty })
@@ -795,7 +793,7 @@ impl<A: Allocator + Copy> XmlWriter<A> {
         let owned_name = String::try_from_str_in(name, self.alloc).map_err(XmlError::Alloc)?;
         self.stack.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(XmlError::Alloc)?;
         self.write_open_tag(name, attrs, false)?;
-        self.stack.try_push(owned_name).map_err(|r| XmlError::Alloc(r.why))
+        Ok(self.stack.push(owned_name))
     }
 
     /// Write a self-closing empty element `<name k="v".../>`.

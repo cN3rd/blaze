@@ -606,8 +606,7 @@ impl<'a> SpvCtx<'a> {
                 emit_inst(self.sec_types, OP_TYPE_FUNCTION, &[id, ret])?;
             }
         }
-        let _previous = self.type_cache.try_insert(key, id)
-            .map_err(|r| LowerGpuError::Allocation(r.why))?;
+        let _previous = self.type_cache.insert(key, id);
         Ok(id)
     }
 
@@ -718,8 +717,7 @@ impl<'a> SpvCtx<'a> {
                 cid
             }
         };
-        let _previous = self.const_cache.try_insert(key, id)
-            .map_err(|r| LowerGpuError::Allocation(r.why))?;
+        let _previous = self.const_cache.insert(key, id);
         Ok(id)
     }
 

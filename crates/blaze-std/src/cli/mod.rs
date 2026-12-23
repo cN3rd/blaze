@@ -506,12 +506,12 @@ impl<'a, A: Allocator> Matches<'a, A> {
         let mut out = Vec::new_in(alloc);
         for &(name, val) in self.opts.as_slice() {
             if name == long {
-                out.try_push(val).map_err(|r| r.why)?;
+                out.push(val);
             }
         }
         if out.is_empty() {
             if let Some(default) = self.default_for_opt(long) {
-                out.try_push(default).map_err(|r| r.why)?;
+                out.push(default);
             }
         }
         Ok(out)
@@ -623,7 +623,7 @@ fn parse_in_planted<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
 ) -> Result<ParseOutcome<'a, A>, CliError<'a>> {
     let mut active = spec;
     let mut command_path = Vec::new_in(alloc);
-    command_path.try_push(spec.name).map_err(|r| CliError::Alloc(r.why))?;
+    command_path.push(spec.name);
     let mut flags: Vec<(&'a str, usize), A> = Vec::new_in(alloc);
     let mut opts: Vec<(&'a str, &'a str), A> = Vec::new_in(alloc);
     // A rest option can consume zero values. Track its occurrence separately
@@ -639,7 +639,7 @@ fn parse_in_planted<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
 
     'args: while let Some(&arg) = args.get(idx) {
         if after_double_dash {
-            positionals.try_push(arg).map_err(|r| CliError::Alloc(r.why))?;
+            positionals.push(arg);
             idx += 1;
             continue;
         }
@@ -682,16 +682,14 @@ fn parse_in_planted<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
             if let Some(opt_spec) = find_long_opt(active, name) {
                 if opt_spec.rest_until_flag {
                     let before = opts.len();
-                    let first = rest_seen.try_insert(opt_spec.long).map_err(|r| CliError::Alloc(r.why))?;
+                    let first = rest_seen.insert(opt_spec.long);
                     if !opt_spec.multiple && !first {
                         return Err(CliError::DuplicateOpt { opt: opt_spec.long });
                     }
                     if let Some(v) = inline_val {
                         validate_possible_value(opt_spec.long, v, opt_spec.possible_values)?;
-                        opts.try_push((opt_spec.long, v)).map_err(|r| CliError::Alloc(r.why))?;
-                        opt_spans
-                            .try_push((opt_spec.long, (idx, idx + 1)))
-                            .map_err(|r| CliError::Alloc(r.why))?;
+                        opts.push((opt_spec.long, v));
+                        opt_spans.push((opt_spec.long, (idx, idx + 1)));
                         idx += 1;
                     } else {
                         let start = idx + 1;
@@ -705,17 +703,14 @@ fn parse_in_planted<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
                                 tok,
                                 opt_spec.possible_values,
                             )?;
-                            opts.try_push((opt_spec.long, tok))
-                                .map_err(|r| CliError::Alloc(r.why))?;
+                            opts.push((opt_spec.long, tok));
                             end += 1;
                         }
-                        opt_spans
-                            .try_push((opt_spec.long, (start, end)))
-                            .map_err(|r| CliError::Alloc(r.why))?;
+                        opt_spans.push((opt_spec.long, (start, end)));
                         idx = end;
                     }
                     if before != opts.len() {
-                        values_seen.try_insert(opt_spec.long).map_err(|r| CliError::Alloc(r.why))?;
+                        values_seen.insert(opt_spec.long);
                     }
                     continue;
                 }
@@ -759,7 +754,7 @@ fn parse_in_planted<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
                     let tail = rest.get(val_start..).unwrap_or("");
                     if opt_spec.rest_until_flag {
                         let before = opts.len();
-                        let first = rest_seen.try_insert(opt_spec.long).map_err(|r| CliError::Alloc(r.why))?;
+                        let first = rest_seen.insert(opt_spec.long);
                         if !opt_spec.multiple && !first {
                             return Err(CliError::DuplicateOpt { opt: opt_spec.long });
                         }
@@ -769,11 +764,8 @@ fn parse_in_planted<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
                                 tail,
                                 opt_spec.possible_values,
                             )?;
-                            opts.try_push((opt_spec.long, tail))
-                                .map_err(|r| CliError::Alloc(r.why))?;
-                            opt_spans
-                                .try_push((opt_spec.long, (idx, idx + 1)))
-                                .map_err(|r| CliError::Alloc(r.why))?;
+                            opts.push((opt_spec.long, tail));
+                            opt_spans.push((opt_spec.long, (idx, idx + 1)));
                             idx += 1;
                         } else {
                             let start = idx + 1;
@@ -787,17 +779,14 @@ fn parse_in_planted<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
                                     tok,
                                     opt_spec.possible_values,
                                 )?;
-                                opts.try_push((opt_spec.long, tok))
-                                    .map_err(|r| CliError::Alloc(r.why))?;
+                                opts.push((opt_spec.long, tok));
                                 end += 1;
                             }
-                            opt_spans
-                                .try_push((opt_spec.long, (start, end)))
-                                .map_err(|r| CliError::Alloc(r.why))?;
+                            opt_spans.push((opt_spec.long, (start, end)));
                             idx = end;
                         }
                         if before != opts.len() {
-                            values_seen.try_insert(opt_spec.long).map_err(|r| CliError::Alloc(r.why))?;
+                            values_seen.insert(opt_spec.long);
                         }
                         continue 'args;
                     }
@@ -826,7 +815,7 @@ fn parse_in_planted<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
             if !active.subcommands.is_empty() && command_path.len() <= MAX_SUBCOMMAND_DEPTH {
                 if let Some(sub) = find_subcommand(active, arg) {
                     active = sub.spec;
-                    command_path.try_push(sub.name).map_err(|r| CliError::Alloc(r.why))?;
+                    command_path.push(sub.name);
                     idx += 1;
                     continue;
                 }
@@ -843,7 +832,7 @@ fn parse_in_planted<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
                         }
                         if let Some(sub) = find_subcommand(target, tok) {
                             target = sub.spec;
-                            command_path.try_push(sub.name).map_err(|r| CliError::Alloc(r.why))?;
+                            command_path.push(sub.name);
                             look += 1;
                         } else if let Some(ren) = find_renamed(target, tok) {
                             let instead =
@@ -866,7 +855,7 @@ fn parse_in_planted<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
             }
         }
 
-        positionals.try_push(arg).map_err(|r| CliError::Alloc(r.why))?;
+        positionals.push(arg);
         idx += 1;
     }
 
@@ -975,7 +964,7 @@ fn bump_flag<'a, A: Allocator>(
             return Ok(());
         }
     }
-    flags.try_push((long, 1)).map_err(|r| CliError::Alloc(r.why))
+    Ok(flags.push((long, 1)))
 }
 
 fn record_opt<'a, A: Allocator + core::alloc::AllocatorClone>(
@@ -987,7 +976,7 @@ fn record_opt<'a, A: Allocator + core::alloc::AllocatorClone>(
     if spec.value_delimiter.is_none() {
         validate_possible_value(spec.long, value, spec.possible_values)?;
     }
-    let first = values_seen.try_insert(spec.long).map_err(|r| CliError::Alloc(r.why))?;
+    let first = values_seen.insert(spec.long);
     if !spec.multiple && !first {
         return Err(CliError::DuplicateOpt { opt: spec.long });
     }
@@ -997,10 +986,10 @@ fn record_opt<'a, A: Allocator + core::alloc::AllocatorClone>(
                 return Err(CliError::InvalidValue { opt: spec.long, value: part });
             }
             validate_possible_value(spec.long, part, spec.possible_values)?;
-            opts.try_push((spec.long, part)).map_err(|r| CliError::Alloc(r.why))?;
+            opts.push((spec.long, part));
         }
     } else {
-        opts.try_push((spec.long, value)).map_err(|r| CliError::Alloc(r.why))?;
+        opts.push((spec.long, value));
     }
     Ok(())
 }

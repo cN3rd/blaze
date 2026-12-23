@@ -932,7 +932,7 @@ impl<'a> UnionTy<'a> {
         alloc: A,
     ) -> Result<Vec<u16, A>, UnionError> {
         let mut map = Vec::try_with_capacity_in(self.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
-        self.remap(target, |tag| map.try_push(tag).map_err(UnionError::from))?;
+        self.remap(target, |tag| Ok(map.push(tag)))?;
         Ok(map)
     }
 
@@ -1310,9 +1310,9 @@ fn visit_union_members<'cx>(
         if let TyKind::Union(list) = cx.tys.ty_kind(ty) {
             // Shared subgraphs need one visit for deduplication or two to witness
             // duplicates. Further expansion can cost exponentially many visits.
-            let first = { seen.0.try_insert((ty, false)) }?;
+            let first = seen.0.insert((ty, false));
             let repeat = !first && policy == DuplicatePolicy::RejectDuplicate
-                && ({ seen.0.try_insert((ty, true)) })?;
+                && seen.0.insert((ty, true));
             if first || repeat {
                 for &arg in cx.tys.list(list) {
                     pending.try_push(arg.ty().ok_or(UnionError::UnknownMember { key: ty })?)?;
@@ -1527,7 +1527,7 @@ pub fn check_match_exhaustiveness<A: Allocator>(
         let mut missing = Vec::try_with_capacity_in(remaining, alloc).map_err(blaze_own::AllocFailure::from)?;
         for (m, &is_cov) in union_ty.members.iter().zip(covered.iter()) {
             if !is_cov {
-                missing.try_push(m.ty)?;
+                missing.push(m.ty);
             }
         }
         return Ok(MatchExhaustiveness::MissingMembers(missing));

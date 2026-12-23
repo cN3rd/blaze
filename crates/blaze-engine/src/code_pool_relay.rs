@@ -324,15 +324,11 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
             return Err(RelayError::PrivateKey(key));
         }
         let due = now.0.saturating_add(self.opts.code_wait);
-        self.due.try_insert((due, child.0))
-            .map_err(|err| RelayError::Pool(PoolError::Allocation { column: "deadlines", cause: err.why }))?;
+        self.due.insert((due, child.0));
         // A key the pool has never seen is made by this ask's order; otherwise it is made or
         // being made already, and this ask only waits for it.
         if existing.is_none() {
-            if let Err(err) = self.orders.try_insert(key, order) {
-                self.due.remove(&(due, child.0));
-                return Err(RelayError::Pool(PoolError::Allocation { column: "orders", cause: err.why }));
-            }
+            self.orders.insert(key, order);
         }
         self.askers.get_mut(child.0).ok_or(RelayError::UnknownChild(child))?.asked = Some(Asked { key, started: now.0, due });
         let prior_slot = self.pool.children.get(child.0).ok_or(RelayError::UnknownChild(child))?.slots.contains_key(&key);
@@ -374,11 +370,11 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
                 self.kept_order.try_reserve(1)
                     .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "kept order", cause: blaze_own::AllocFailure::from(cause) }))?;
             }
-            self.entries.try_insert(key, Entry {
+            self.entries.insert(key, Entry {
                 made: Some(made), charge: len, refusal: None, unkeyed,
                 #[cfg(test)]
                 answered: 0,
-            }).map_err(|err| RelayError::Pool(PoolError::Allocation { column: "entries", cause: err.why }))?;
+            });
             // Reserve the map node before eviction. Undo this unpublished
             // entry on Full or if an evicted payload's destructor unwinds.
             let mut staged = LinearGuard::new(&mut *self, |relay: &mut Self| {
@@ -403,11 +399,11 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
         self.expire(now)?;
         let (key, unkeyed, asked) = self.owned(worker)?;
         if !unkeyed || asked {
-            self.entries.try_insert(key, Entry {
+            self.entries.insert(key, Entry {
                 made: None, charge: 0, refusal: Some(why), unkeyed,
                 #[cfg(test)]
                 answered: 0,
-            }).map_err(|err| RelayError::Pool(PoolError::Allocation { column: "entries", cause: err.why }))?;
+            });
         }
         *self.building.get_mut(worker.0).ok_or(RelayError::NotOwner { worker })? = None;
         self.feed(now, Event::Finished { worker, key, result: Finished::Refused(Cause::Build(key.0)) })?;

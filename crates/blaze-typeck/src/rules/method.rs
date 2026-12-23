@@ -291,8 +291,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             Some((goal, leaf)) => {
                                 let at = self.body.method_name_range(e).map_or(At::Expr(e), At::Written);
                                 self.errors = self.errors.saturating_add(1);
-                                self.diags.try_push(PendingDiag::unmet(DiagCode::NoMethod, at, Some(recv), goal, leaf).with_name(Some(name)))
-                                    .map_err(|r| table_alloc(r.why))?;
+                                self.diags.push(PendingDiag::unmet(DiagCode::NoMethod, at, Some(recv), goal, leaf).with_name(Some(name)));
                             }
                             None => self.diag(code, At::Expr(e), About::found_named(recv, name)),
                         }

@@ -2163,7 +2163,7 @@ impl AbstractExprPool {
         let Ok(raw) = u32::try_from(self.exprs.len()) else { return None };
         let id = AbstractExprId(raw);
         // Reserve first so an allocation failure cannot leave the two tables out of sync.
-        if self.exprs.try_reserve(1).is_err() || self.ids.try_insert(canon, id).is_err() {
+        if self.exprs.try_reserve(1).is_err() || ({ self.ids.insert(canon, id); false }) {
             return None;
         }
         self.exprs.push(canon);

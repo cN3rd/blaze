@@ -117,7 +117,7 @@ impl<A: Allocator> Target<A> {
     {
         let mut out = Vec::try_with_capacity_in(names.len().min(MAX_INITIAL_ITEMS), alloc.clone())?;
         for name in names {
-            out.try_push(String::try_from_str_in(name, alloc.clone())?).map_err(|err| err.why)?;
+            out.push(String::try_from_str_in(name, alloc.clone())?);
         }
         Ok(Self::Packages(out))
     }

@@ -105,7 +105,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                 self.adjust.push((e, AdjustKind::NeverToAny, b));
             }
             if self.is_ty_var(b) && self.active_inferred_err_var() != Some(b) {
-                self.diverging.try_push(b).map_err(|r| table_alloc(r.why))?;
+                self.diverging.push(b);
             }
             return Ok(true);
         }
@@ -155,7 +155,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         // original pointee fails one of its associated-type equalities.
         if self.commit_if(|m| m.coerce_without_unsizing(a, b, two_phase, cause))?.is_none() {
             self.errors = self.errors.checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
-            self.diags.try_push(mismatch).map_err(|r| table_alloc(r.why))?;
+            self.diags.push(mismatch);
         }
         Ok(Some(()))
     }

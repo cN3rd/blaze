@@ -642,8 +642,7 @@ impl<S: StateSchema, A: Allocator + Copy + core::alloc::AllocatorClone> StateRoo
                 let matches = pointer::query(&root_val, expr, limits, self.alloc)?;
                 let mut out = OwnVec::try_with_capacity_in(matches.len().min(256), self.alloc).map_err(blaze_own::AllocFailure::from)?;
                 for item in matches.as_slice() {
-                    out.try_push(item.copy_in(self.alloc))
-                        .map_err(|r| StateError::Alloc(r.why))?;
+                    out.push(item.copy_in(self.alloc));
                 }
                 Ok(Value::List(out))
             }
@@ -1000,7 +999,7 @@ pub fn diff_state_values_tab<A: Allocator + Copy + core::alloc::AllocatorClone>(
         if let Some(a) = &entry.after {
             let _ = row.insert(OwnString::try_from_str_in("after", data_alloc)?, a.copy_in(data_alloc));
         }
-        rows.try_push(Value::Map(row)).map_err(|r| StateError::Alloc(r.why))?;
+        rows.push(Value::Map(row));
     }
     let val = Value::List(rows);
     render_value_tab(&val, blaze_tab::WriteOptions::COMPACT, alloc)

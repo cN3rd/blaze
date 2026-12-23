@@ -594,7 +594,7 @@ pub fn render_all_man_pages_in<A: Allocator + Copy>(
     path.push(root.name);
     let root_filename = build_man_filename_in(path.as_slice(), opts.section, alloc)?;
     let root_content = render_man_in(root, path.as_slice(), opts, alloc)?;
-    pages.try_push(ManPage { filename: root_filename, content: root_content }).map_err(|r| r.why)?;
+    pages.push(ManPage { filename: root_filename, content: root_content });
     stack.push((root, 0));
 
     while let Some((cmd, next_idx)) = stack.pop() {
@@ -615,7 +615,7 @@ pub fn render_all_man_pages_in<A: Allocator + Copy>(
         path.push(sub.name);
         let filename = build_man_filename_in(path.as_slice(), opts.section, alloc)?;
         let content = render_man_in(sub.spec, path.as_slice(), opts, alloc)?;
-        pages.try_push(ManPage { filename, content }).map_err(|r| r.why)?;
+        pages.push(ManPage { filename, content });
         stack.push((sub.spec, 0));
     }
 

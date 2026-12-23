@@ -150,7 +150,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if self.diags.len() > before {
             let named = self.diags.iter().skip(before).any(|d| d.code == DiagCode::UnresolvedPath && d.at == At::Expr(e));
             if named && bp.anchor.is_none() && bp.lang.is_none() && bp.segments.len == 1 {
-                self.named_holes.try_push((e, expect)).map_err(|r| table_alloc(r.why))?;
+                self.named_holes.push((e, expect));
             }
         }
         Ok(Flow::Done(ty))
@@ -211,7 +211,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         };
         let t = self.ctor_ty(at, k, vkey, ctor, args, Some(seg.name))?;
         if !self.is_err(t) {
-            self.defs.try_push((at, Def::Ctor { adt: k, variant, kind: ctor })).map_err(|r| table_alloc(r.why))?;
+            self.defs.push((at, Def::Ctor { adt: k, variant, kind: ctor }));
         }
         Ok(t)
     }
@@ -588,7 +588,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                 let args = self.explicit_args(at, Some(seg), k, 0, adt.generics)?;
                                 let t = self.ctor_ty(at, k, vkey, ctor, args, Some(seg.name))?;
                                 if !self.is_err(t) {
-                                    self.defs.try_push((at, def)).map_err(|r| table_alloc(r.why))?;
+                                    self.defs.push((at, def));
                                 }
                                 return Ok(t);
                             }
@@ -841,7 +841,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         };
         let t = self.ctor_ty(at, adt, vkey, ctor, args, name)?;
         if !self.is_err(t) {
-            self.defs.try_push((at, Def::Ctor { adt, variant: 0, kind: ctor })).map_err(|r| table_alloc(r.why))?;
+            self.defs.push((at, Def::Ctor { adt, variant: 0, kind: ctor }));
         }
         Ok(t)
     }
@@ -851,7 +851,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn value_def(&mut self, at: At, cause: Cause, def: Def, segs: &[Segment]) -> Result<Ty, Stop> {
         let t = self.value_def_ty(at, cause, def, segs)?;
         if !self.is_err(t) {
-            self.defs.try_push((at, def)).map_err(|r| table_alloc(r.why))?;
+            self.defs.push((at, def));
         }
         Ok(t)
     }
@@ -867,7 +867,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// pattern never takes from a generic parameter (E0158), so they are known once checked.
     fn record_const_args(&mut self, at: At, args: TyList) -> Result<(), Stop> {
         if matches!(at, At::Expr(_) | At::Pat(_)) && self.ty.list_len(args) != 0 {
-            self.const_args.try_push((at, args)).map_err(|r| table_alloc(r.why))?;
+            self.const_args.push((at, args));
         }
         Ok(())
     }
@@ -1106,7 +1106,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if let Some(args) = self.impl_args(imp, self_ty, Cause::Body)? {
                 if let Some(goal) = self.first_unmet_impl_clause(imp, args)? {
                     self.errors = self.errors.saturating_add(1);
-                    self.diags.try_push(PendingDiag::unmet(DiagCode::NoMethod, at, Some(self_ty), goal, None).with_name(Some(seg.name))).map_err(|r| table_alloc(r.why))?;
+                    self.diags.push(PendingDiag::unmet(DiagCode::NoMethod, at, Some(self_ty), goal, None).with_name(Some(seg.name)));
                     return Ok(self.common.err);
                 }
             }
@@ -1212,7 +1212,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let def = Def::Ctor { adt: k, variant: crate::table_index(i)?, kind: ctor };
         let t = self.ctor_ty(at, k, vkey, ctor, args, Some(seg.name))?;
         if !self.is_err(t) {
-            self.defs.try_push((at, def)).map_err(|r| table_alloc(r.why))?;
+            self.defs.push((at, def));
         }
         Ok(Some(t))
     }
@@ -1327,12 +1327,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let own = self.explicit_fn_args(at, seg, item, &sig)?;
                 let args = self.concat(parent_args, own)?;
                 self.register_predicates(item, args, cause)?;
-                self.defs.try_push((at, Def::Fn(item))).map_err(|r| table_alloc(r.why))?;
+                self.defs.push((at, Def::Fn(item)));
                 self.mk(TyView::FnDef(item, args))
             }
             AssocKind::Const => {
                 self.register_predicates(item, parent_args, cause)?;
-                self.defs.try_push((at, Def::Const(item))).map_err(|r| table_alloc(r.why))?;
+                self.defs.push((at, Def::Const(item)));
                 self.record_const_args(at, parent_args)?;
                 self.lower(sig.types, sig.output, Lower::Args(parent_args), cause)
             }

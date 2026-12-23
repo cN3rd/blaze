@@ -1673,8 +1673,7 @@ impl<'a> TaskTable<'a> {
                 let (new_key, bytes) = chunk.encode(alloc)?;
                 keys.push(new_key);
                 if new_key != chunk.key {
-                    puts.try_push((new_key, bytes))
-                        .map_err(|refused| PagesError::allocation(ROOT_PAGE, "dirty task chunk puts", refused.why))?;
+                    puts.push((new_key, bytes));
                 }
             } else {
                 keys.push(chunk.key);

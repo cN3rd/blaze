@@ -137,8 +137,7 @@ pub fn diff_values<A: Allocator + Copy + core::alloc::AllocatorClone>(
                 for (k, _) in om.sorted() {
                     if !nm.contains_key(k) {
                         let child_path = append_pointer_segment(task.path.as_str(), k, alloc)?;
-                        ops.try_push(ValuePatchOp::Remove { path: child_path })
-                            .map_err(|r| r.why)?;
+                        ops.push(ValuePatchOp::Remove { path: child_path });
                     }
                 }
                 // Reverse only the newly appended tasks so the LIFO walk visits keys in order.
@@ -147,11 +146,10 @@ pub fn diff_values<A: Allocator + Copy + core::alloc::AllocatorClone>(
                     let child_path = append_pointer_segment(task.path.as_str(), k, alloc)?;
                     match om.get(k) {
                         None => {
-                            ops.try_push(ValuePatchOp::Add {
+                            ops.push(ValuePatchOp::Add {
                                 path: child_path,
                                 value: nv.copy_in(alloc),
-                            })
-                            .map_err(|r| r.why)?;
+                            });
                         }
                         Some(ov) if ov != nv => {
                             let child = DiffTask { path: child_path, old: ov, new: nv };
@@ -172,8 +170,7 @@ pub fn diff_values<A: Allocator + Copy + core::alloc::AllocatorClone>(
                     while idx > nl.len() {
                         idx -= 1;
                         let child_path = append_pointer_index(task.path.as_str(), idx, alloc)?;
-                        ops.try_push(ValuePatchOp::Remove { path: child_path })
-                            .map_err(|r| r.why)?;
+                        ops.push(ValuePatchOp::Remove { path: child_path });
                     }
                 }
                 // Append new elements beyond `ol.len()`.
@@ -182,11 +179,10 @@ pub fn diff_values<A: Allocator + Copy + core::alloc::AllocatorClone>(
                     {
                         let child_path =
                             append_pointer_index(task.path.as_str(), ol.len() + offset, alloc)?;
-                        ops.try_push(ValuePatchOp::Add {
+                        ops.push(ValuePatchOp::Add {
                             path: child_path,
                             value: nv.copy_in(alloc),
-                        })
-                        .map_err(|r| r.why)?;
+                        });
                     }
                 }
                 // Diff shared index positions (push in reverse onto LIFO stack for ascending order).
@@ -208,11 +204,10 @@ pub fn diff_values<A: Allocator + Copy + core::alloc::AllocatorClone>(
             | (Value::List(_), Value::Map(_))
             | (Value::Map(_) | Value::List(_), Value::Null | Value::Bool(_) | Value::Int(_)
             | Value::Float(_) | Value::Text(_) | Value::Bytes(_)) => {
-                ops.try_push(ValuePatchOp::Replace {
+                ops.push(ValuePatchOp::Replace {
                     path: task.path,
                     value: task.new.copy_in(alloc),
-                })
-                .map_err(|r| r.why)?;
+                });
             }
         }
     }
@@ -320,9 +315,9 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> PatchEdits<A> {
             [self.root, NO_SLOT]
         };
         let at = self.slots.len();
-        self.slots.try_push(PatchSlot {
+        self.slots.push(PatchSlot {
             parent: NO_SLOT, child: [left, right], count: 1, live: true, nested: NO_SLOT,
-        }).map_err(|r| ValuePatchError::Alloc(r.why))?;
+        });
         self.root = at;
         self.link(at, 0, left);
         self.link(at, 1, right);
@@ -451,7 +446,7 @@ pub fn apply_value_patch<A: Allocator + Copy + core::alloc::AllocatorClone>(
                         Some(&known) => known,
                         None => {
                             let key = String::try_from_str_in(seg.as_str(), alloc).map_err(ValuePatchError::Alloc)?;
-                            edit.fields.try_insert(key, next).map_err(|r| ValuePatchError::Alloc(r.why))?;
+                            edit.fields.insert(key, next);
                             next
                         }
                     };
@@ -516,7 +511,7 @@ pub fn apply_value_patch<A: Allocator + Copy + core::alloc::AllocatorClone>(
                             return Err(ValuePatchError::InvalidIndex { op_index });
                         }
                         edit.add_slot(idx)?;
-                        list.try_push(value.copy_in(alloc)).map_err(|r| ValuePatchError::Alloc(r.why))?;
+                        list.push(value.copy_in(alloc));
                     }
                     ValuePatchOp::Replace { value, .. } => {
                         let at = edit.select(idx).ok_or(ValuePatchError::TargetNotFound { op_index })?;

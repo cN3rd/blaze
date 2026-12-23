@@ -366,7 +366,7 @@ impl<'a> ImplTree<'a> {
                 let at = p * idx(cols.stride) + idx(row);
                 g == 0 || cols.bytes.get(at).map_or(true, |&b| b == 0 || b == g)
             }) {
-                out.try_push(row).map_err(|r| table_alloc(r.why))?;
+                out.push(row);
             }
         }
         Ok(())

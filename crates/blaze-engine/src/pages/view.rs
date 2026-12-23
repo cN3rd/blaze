@@ -1479,11 +1479,9 @@ impl<'b> VerifiedPage<'b> {
             // a narrow row hint behind after the filter was cleared.
             let owned = self.materialize_row(b, None, alloc)?;
             if owned.findings > 0 || owned.failed {
-                let _ = kept.answer.with_findings.try_insert(n)
-                    .map_err(|refused| PagesError::allocation(page, "restored finding", refused.why))?;
+                let _ = kept.answer.with_findings.insert(n);
             }
-            let _ = kept.answer.rows.try_insert(n, owned)
-                .map_err(|refused| PagesError::allocation(page, "restored row", refused.why))?;
+            let _ = kept.answer.rows.insert(n, owned);
         }
         for b in self.entries(CELLS) {
             let cid = cell_at(word(b))?;
@@ -1493,14 +1491,12 @@ impl<'b> VerifiedPage<'b> {
         for b in self.entries(OWED_CELLS) {
             let cid = cell_at(word(b))?;
             let moved = Gen(Rd { bytes: b, at: IDX, page }.u64()?);
-            let _ = kept.answer.owed_cells.try_insert(cid, moved)
-                .map_err(|refused| PagesError::allocation(page, "restored owed cell", refused.why))?;
+            let _ = kept.answer.owed_cells.insert(cid, moved);
         }
         for b in self.entries(OWED_TASKS) {
             let n = name_at(word(b))?;
             if let Some(plan) = self.decode_plan(b, n, None)? {
-                let _ = kept.answer.owed_tasks.try_insert(n, plan)
-                    .map_err(|refused| PagesError::allocation(page, "restored owed task", refused.why))?;
+                let _ = kept.answer.owed_tasks.insert(n, plan);
             }
         }
         for b in self.entries(FILES) {
@@ -1508,23 +1504,19 @@ impl<'b> VerifiedPage<'b> {
             let members = b.get(8..).unwrap_or(&[]);
             let mut names = SVec::new_in(alloc);
             for member in members.chunks_exact(FILE_MEMBER_V7) {
-                names.try_push(name_at(word(member))?)
-                    .map_err(|refused| PagesError::allocation(page, "restored file member", refused.why))?;
+                names.push(name_at(word(member))?);
             }
-            let _ = kept.answer.by_file.try_insert(f, names)
-                .map_err(|refused| PagesError::allocation(page, "restored file", refused.why))?;
+            let _ = kept.answer.by_file.insert(f, names);
         }
         for b in self.entries(CAUSES) {
             let n = name_at(word(b))?;
             let c = read_cause_v7(&mut Rd { bytes: b, at: IDX, page }, self.dicts, false, None)?;
-            let _ = kept.causes.try_insert(n, c)
-                .map_err(|refused| PagesError::allocation(page, "restored cause", refused.why))?;
+            let _ = kept.causes.insert(n, c);
         }
         for b in self.entries(RECORDS) {
             let idx = Rd { bytes: b, at: IDX, page }.u32()?;
             let digest = self.dicts.get_id(idx).ok_or(PagesError::Count { page, count: idx })?;
-            let _ = kept.records.try_insert(name_at(word(b))?, Key(digest))
-                .map_err(|refused| PagesError::allocation(page, "restored record", refused.why))?;
+            let _ = kept.records.insert(name_at(word(b))?, Key(digest));
         }
         self.restore_readers(kept, reader_pairs, None)
     }
@@ -1544,11 +1536,9 @@ impl<'b> VerifiedPage<'b> {
             // Restore current filters from READERS as in the self-contained form.
             let owned = self.materialize_row(b, Some(tasks), alloc)?;
             if owned.findings > 0 || owned.failed {
-                let _ = kept.answer.with_findings.try_insert(n)
-                    .map_err(|refused| PagesError::allocation(page, "restored finding", refused.why))?;
+                let _ = kept.answer.with_findings.insert(n);
             }
-            let _ = kept.answer.rows.try_insert(n, owned)
-                .map_err(|refused| PagesError::allocation(page, "restored row", refused.why))?;
+            let _ = kept.answer.rows.insert(n, owned);
         }
         for b in self.entries(CELLS) {
             // Untouched pages may retain a retired slot. Restoring its raw name
@@ -1560,14 +1550,12 @@ impl<'b> VerifiedPage<'b> {
         for b in self.entries(OWED_CELLS) {
             let Some(cid) = tasks.cell_id_of(CellNo(word(b))) else { continue };
             let moved = Gen(Rd { bytes: b, at: IDX, page }.u64()?);
-            let _ = kept.answer.owed_cells.try_insert(cid, moved)
-                .map_err(|refused| PagesError::allocation(page, "restored owed cell", refused.why))?;
+            let _ = kept.answer.owed_cells.insert(cid, moved);
         }
         for b in self.entries(OWED_TASKS) {
             let Some(n) = tasks.name_of(TaskId(word(b))) else { continue };
             if let Some(plan) = self.decode_plan(b, n, Some(tasks))? {
-                let _ = kept.answer.owed_tasks.try_insert(n, plan)
-                    .map_err(|refused| PagesError::allocation(page, "restored owed task", refused.why))?;
+                let _ = kept.answer.owed_tasks.insert(n, plan);
             }
         }
         for b in self.entries(FILES) {
@@ -1576,26 +1564,22 @@ impl<'b> VerifiedPage<'b> {
             let mut names = SVec::new_in(alloc);
             for m in members.chunks_exact(FILE_MEMBER_V7) {
                 if let Some(mn) = tasks.name_of(TaskId(word(m))) {
-                    names.try_push(mn)
-                        .map_err(|refused| PagesError::allocation(page, "restored file member", refused.why))?;
+                    names.push(mn);
                 }
             }
             names.sort_unstable();
-            let _ = kept.answer.by_file.try_insert(f, names)
-                .map_err(|refused| PagesError::allocation(page, "restored file", refused.why))?;
+            let _ = kept.answer.by_file.insert(f, names);
         }
         for b in self.entries(CAUSES) {
             let Some(n) = tasks.name_of(TaskId(word(b))) else { continue };
             let c = read_cause_v7(&mut Rd { bytes: b, at: IDX, page }, self.dicts, global_delta, Some(tasks))?;
-            let _ = kept.causes.try_insert(n, c)
-                .map_err(|refused| PagesError::allocation(page, "restored cause", refused.why))?;
+            let _ = kept.causes.insert(n, c);
         }
         for b in self.entries(RECORDS) {
             if let Some(n) = tasks.name_of(TaskId(word(b))) {
                 let idx = Rd { bytes: b, at: IDX, page }.u32()?;
                 let digest = self.dicts.get_id(idx).ok_or(PagesError::Count { page, count: idx })?;
-                let _ = kept.records.try_insert(n, Key(digest))
-                    .map_err(|refused| PagesError::allocation(page, "restored record", refused.why))?;
+                let _ = kept.records.insert(n, Key(digest));
             }
         }
         self.restore_readers(kept, reader_pairs, Some(tasks))
@@ -1630,8 +1614,7 @@ impl<'b> VerifiedPage<'b> {
                     let pair = (id, name);
                     pairs.push(pair);
                     if let Some(filter) = bloom {
-                        let _old = kept.answer.reader_blooms.try_insert(pair, filter)
-                            .map_err(|refused| PagesError::allocation(page, "reader bloom", refused.why))?;
+                        let _old = kept.answer.reader_blooms.insert(pair, filter);
                     }
                 }
             }

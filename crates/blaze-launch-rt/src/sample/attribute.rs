@@ -251,7 +251,7 @@ impl<'a> FirstCalls<'a> {
         { let alloc = *alloc;
             // Reserve before inserting. Either failure must leave the symbol retryable.
             self.startup.order.try_reserve(1)?;
-            if seen.try_insert(symbol, ()).map_err(|err| err.why)?.is_none() {
+            if seen.insert(symbol, ()).is_none() {
                 self.startup.order.push(symbol);
             }
         }

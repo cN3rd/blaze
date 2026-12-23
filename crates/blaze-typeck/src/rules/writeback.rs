@@ -304,7 +304,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 Some((trait_, args)) => Some(self.export_goal(ex, crate::diag::PendingGoal::Trait { trait_, args }, at)?),
                 None => None,
             };
-            out.try_push(crate::diag::WhyStep { goal, reached: step.reached }).map_err(|r| table_alloc(r.why))?;
+            out.push(crate::diag::WhyStep { goal, reached: step.reached });
         }
         Ok(crate::diag::Why { start, len: w.len, leaf: w.leaf })
     }
@@ -462,7 +462,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     // What is undecided (rule 19): the variable's origin and its pending goals.
                     let undecided = self.undecided_of(t)?;
                     self.errors += 1;
-                    self.diags.try_push(crate::diag::PendingDiag::new(DiagCode::AnnotationsNeeded, at, crate::diag::About::found(t)).with_undecided(undecided)).map_err(|r| table_alloc(r.why))?;
+                    self.diags.push(crate::diag::PendingDiag::new(DiagCode::AnnotationsNeeded, at, crate::diag::About::found(t)).with_undecided(undecided));
                     ex.reported = true;
                 }
                 let p = ex.out.intern(PNode::Error)?;
@@ -769,19 +769,19 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 },
                 None => self.export(ex, ty, At::Expr(e))?,
             };
-            expr_ty.try_push(p).map_err(|r| table_alloc(r.why))?;
+            expr_ty.push(p);
         }
         let mut pat_ty: Vec<PTy, Alloc<'a>> = Vec::try_with_capacity_in(self.pat_ty.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for i in 0..self.pat_ty.len() {
             let t = writeback_row(&self.pat_ty, i, "pat_ty")?;
             let idx = crate::table_index(i)?;
-            pat_ty.try_push(self.export(ex, t, At::Pat(PatId(idx)))?).map_err(|r| table_alloc(r.why))?;
+            pat_ty.push(self.export(ex, t, At::Pat(PatId(idx)))?);
         }
         let mut local_ty: Vec<PTy, Alloc<'a>> = Vec::try_with_capacity_in(self.local_ty.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for i in 0..self.local_ty.len() {
             let t = writeback_row(&self.local_ty, i, "local_ty")?;
             let idx = crate::table_index(i)?;
-            local_ty.try_push(self.export(ex, t, At::Pat(PatId(idx)))?).map_err(|r| table_alloc(r.why))?;
+            local_ty.push(self.export(ex, t, At::Pat(PatId(idx)))?);
         }
         Ok((expr_ty, pat_ty, local_ty))
     }
@@ -1031,7 +1031,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             };
             // No chain: one walked on the superset interior is not the exact interior's.
             let diag = d.export(at, None, found, because, None, None);
-            stalled.try_push(crate::stalled::Stalled { trait_: s.trait_, ty, diag }).map_err(|r| table_alloc(r.why))?;
+            stalled.push(crate::stalled::Stalled { trait_: s.trait_, ty, diag });
         }
         Ok(stalled)
     }
@@ -1082,7 +1082,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 Some(u) => Some(self.export_undecided(ex, u, d.at)?),
                 None => None,
             };
-            diags.try_push(d.export(at, expected, found, because, why, undecided)).map_err(|r| table_alloc(r.why))?;
+            diags.push(d.export(at, expected, found, because, why, undecided));
         }
         Ok((diags, why_rows))
     }
@@ -1195,7 +1195,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let p = self.export(ex, t, At::Body)?;
             let p = self.canonicalize_futures(&mut ex.out, p)?;
             if self.diags.len() == n {
-                hidden.try_push((k, p)).map_err(|r| table_alloc(r.why))?;
+                hidden.push((k, p));
             } else {
                 self.diags.truncate(n);
             }
@@ -1212,7 +1212,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let n = self.diags.len();
             let p = self.export(ex, t, At::Expr(e))?;
             if self.diags.len() == n {
-                awaited.try_push((e, p)).map_err(|r| table_alloc(r.why))?;
+                awaited.push((e, p));
             } else {
                 self.diags.truncate(n);
             }
@@ -1259,7 +1259,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let witnesses = self.soa_len_env.witnesses();
         let mut bounds_elided: Vec<ExprId, Alloc<'a>> = Vec::try_with_capacity_in(witnesses.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for w in witnesses {
-            bounds_elided.try_push(w.expr).map_err(|r| table_alloc(r.why))?;
+            bounds_elided.push(w.expr);
         }
         bounds_elided.sort_unstable();
         bounds_elided.dedup();
@@ -1269,13 +1269,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let (call, ordinal, binding, pass, target_ty) = writeback_row(&self.call_using_args, i, "call_using_args")?;
             let exported = self.export(ex, target_ty, At::Expr(call))?;
             let exported = self.canonicalize_futures(&mut ex.out, exported)?;
-            call_using_args.try_push(crate::columns::ResolvedUsingArg {
+            call_using_args.push(crate::columns::ResolvedUsingArg {
                 call,
                 ordinal,
                 binding,
                 pass,
                 target_ty: exported,
-            }).map_err(|r| table_alloc(r.why))?;
+            });
         }
         call_using_args.sort_unstable_by_key(|a| (a.call, a.ordinal));
         let mut local_region_owners: Vec<(PatId, PatId), Alloc<'a>> =
@@ -1285,7 +1285,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         local_region_owners.dedup_by_key(|(pat, _)| *pat);
         let mut coroutine_witnesses = Vec::try_with_capacity_in(self.futures.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for f in self.futures.iter() {
-            coroutine_witnesses.try_push((f.expr, f.witness)).map_err(|r| table_alloc(r.why))?;
+            coroutine_witnesses.push((f.expr, f.witness));
         }
         coroutine_witnesses.sort_unstable_by_key(|r| r.0);
         let inferred_output = match self.inferred_output_ty {

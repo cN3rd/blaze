@@ -1183,8 +1183,7 @@ fn read_owed(r: &mut Rd<'_>, root: &mut Root<'_>) -> Result<(), PagesError> {
     for _ in 0..r.count(OWED_TASK)? {
         let name = r.name()?;
         ordered(&mut prev, name, r.at - NAME, "owed tasks directory")?;
-        let _old = root.owed_tasks.try_insert(name, Planned { name, phase: r.phase()?, source: r.id()?, file: r.name()? })
-            .map_err(|e| PagesError::allocation(ROOT_PAGE, "owed tasks", e.why))?;
+        let _old = root.owed_tasks.insert(name, Planned { name, phase: r.phase()?, source: r.id()?, file: r.name()? });
     }
     let mut prev = None;
     for _ in 0..r.count(OWED_CELL)? {
@@ -1194,8 +1193,7 @@ fn read_owed(r: &mut Rd<'_>, root: &mut Root<'_>) -> Result<(), PagesError> {
         if moved > root.serial {
             return Err(PagesError::Total { page: ROOT_PAGE, field: "future generation" });
         }
-        let _old = root.owed_cells.try_insert(id, moved)
-            .map_err(|e| PagesError::allocation(ROOT_PAGE, "owed cells", e.why))?;
+        let _old = root.owed_cells.insert(id, moved);
     }
     if r.at != r.bytes.len() {
         return Err(PagesError::Trailing {
@@ -1238,8 +1236,7 @@ pub(super) fn read_flat_directory<'a>(
             1 => Some(r.id()?),
             tag => return Err(r.tag(tag)),
         };
-        let _old = root.files.try_insert(name, value)
-            .map_err(|e| PagesError::allocation(ROOT_PAGE, "file directory", e.why))?;
+        let _old = root.files.insert(name, value);
     }
     prev = None;
     for _ in 0..r.count(FILE_PLACE)? {
@@ -1254,22 +1251,19 @@ pub(super) fn read_flat_directory<'a>(
                 at: u32::try_from(at).unwrap_or(u32::MAX),
             });
         }
-        let _old = root.places.try_insert(file, place)
-            .map_err(|e| PagesError::allocation(ROOT_PAGE, "file places", e.why))?;
+        let _old = root.places.insert(file, place);
     }
     prev = None;
     for _ in 0..r.count(NAME)? {
         let n = r.name()?;
         ordered(&mut prev, n, r.at - NAME, "units directory")?;
-        root.units.try_push(n)
-            .map_err(|e| PagesError::allocation(ROOT_PAGE, "units", e.why))?;
+        root.units.push(n);
     }
     prev = None;
     for _ in 0..r.count(NAME + 4)? {
         let n = r.name()?;
         ordered(&mut prev, n, r.at - NAME, "findings directory")?;
-        let _old = root.findings.try_insert(n, r.u32()?)
-            .map_err(|e| PagesError::allocation(ROOT_PAGE, "findings", e.why))?;
+        let _old = root.findings.insert(n, r.u32()?);
     }
     read_owed(&mut r, &mut root)?;
     Ok(root)
@@ -1327,8 +1321,7 @@ pub(super) fn read_radix_directory<'a, 'g>(
                 1 => Some(sr.id()?),
                 tag => return Err(sr.tag(tag)),
             };
-            let _old = root.files.try_insert(name, value)
-                .map_err(|e| PagesError::allocation(ROOT_PAGE, "file directory", e.why))?;
+            let _old = root.files.insert(name, value);
         }
         if sr.at != sr.bytes.len() {
             return Err(PagesError::Trailing {
@@ -1358,8 +1351,7 @@ pub(super) fn read_radix_directory<'a, 'g>(
                     at: u32::try_from(at).unwrap_or(u32::MAX),
                 });
             }
-            let _old = root.places.try_insert(file, place)
-                .map_err(|e| PagesError::allocation(ROOT_PAGE, "file places", e.why))?;
+            let _old = root.places.insert(file, place);
         }
         if pr.at != pr.bytes.len() {
             return Err(PagesError::Trailing {
@@ -1380,15 +1372,13 @@ pub(super) fn read_radix_directory<'a, 'g>(
         for _ in 0..sr.count(NAME)? {
             let n = sr.name()?;
             ordered(&mut prev, n, sr.at - NAME, "units directory")?;
-            root.units.try_push(n)
-                .map_err(|e| PagesError::allocation(ROOT_PAGE, "units", e.why))?;
+            root.units.push(n);
         }
         prev = None;
         for _ in 0..sr.count(NAME + 4)? {
             let n = sr.name()?;
             ordered(&mut prev, n, sr.at - NAME, "findings directory")?;
-            let _old = root.findings.try_insert(n, sr.u32()?)
-                .map_err(|e| PagesError::allocation(ROOT_PAGE, "findings", e.why))?;
+            let _old = root.findings.insert(n, sr.u32()?);
         }
         if sr.at != sr.bytes.len() {
             return Err(PagesError::Trailing {
@@ -3483,8 +3473,7 @@ where
                 else { PagesError::Base { serial: last.serial } }
             })?;
             if let Some(value) = stamp {
-                let _old = promoted.try_insert(id, Some(value))
-                    .map_err(|e| PagesError::allocation(ROOT_PAGE, "first reader cell", e.why))?;
+                let _old = promoted.insert(id, Some(value));
             }
         }
     }

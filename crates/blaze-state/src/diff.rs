@@ -1137,7 +1137,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
                             let mut variants = LinearGuard::new(cap::BTreeMap::new(), |m| m.drop_with(storage));
                             for variant in e2.variants.as_slice() {
                                 let _ = { let alloc = storage;
-                                    variants.try_insert(variant.name.as_str(), variant)
+                                    Ok(variants.insert(variant.name.as_str(), variant))
                                 }.map_err(|r| StateError::Alloc(r.why))?;
                             }
                             let mut removed = false;
@@ -1175,7 +1175,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
                             let mut components = LinearGuard::new(cap::BTreeMap::new(), |m| m.drop_with(storage));
                             for component in c2 {
                                 let _ = { let alloc = storage;
-                                    components.try_insert(component.name.as_str(), component)
+                                    Ok(components.insert(component.name.as_str(), component))
                                 }.map_err(|r| StateError::Alloc(r.why))?;
                             }
                             if c1.len() != c2.len()
@@ -1282,21 +1282,21 @@ fn diff_field_list<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     let mut by_id = LinearGuard::new(cap::BTreeMap::new(), |m| m.drop_with(storage));
     let mut by_name = LinearGuard::new(cap::BTreeMap::new(), |m| m.drop_with(storage));
     for (idx, field) in v1_fields.iter().enumerate() {
-        let _ = { let alloc = storage; by_id.try_insert(field.id, field) }
+        let _ = { let alloc = storage; Ok(by_id.insert(field.id, field)) }
             .map_err(|r| StateError::Alloc(r.why))?;
-        let _ = { let alloc = storage; by_name.try_insert(field.name.as_str(), (idx, field)) }
+        let _ = { let alloc = storage; Ok(by_name.insert(field.name.as_str(), (idx, field))) }
             .map_err(|r| StateError::Alloc(r.why))?;
     }
     let mut names = LinearGuard::new(cap::BTreeSet::new(), |s| s.drop_with(storage));
     let mut claims = LinearGuard::new(cap::BTreeMap::new(), |m| m.drop_with(storage));
     for field in v2_fields {
-        ({ let alloc = storage; names.try_insert(field.name.as_str()) })
+        ({ let alloc = storage; Ok(names.insert(field.name.as_str())) })
             .map_err(|r| StateError::Alloc(r.why))?;
         if let Some(source) = field.renamed_from.as_deref() {
             if let Some(duplicate) = claims.get_mut(source) {
                 *duplicate = true;
             } else {
-                let _ = { let alloc = storage; claims.try_insert(source, false) }
+                let _ = { let alloc = storage; Ok(claims.insert(source, false)) }
                     .map_err(|r| StateError::Alloc(r.why))?;
             }
         }
@@ -1309,7 +1309,7 @@ fn diff_field_list<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
         if let Some(previous) = by_id.get(&f2.id) {
             let source = f2.renamed_from.as_deref().unwrap_or(f2.name.as_str());
             if previous.name.as_str() != source {
-                ({ let alloc = storage; reported.try_insert(previous.name.as_str()) })
+                ({ let alloc = storage; Ok(reported.insert(previous.name.as_str())) })
                     .map_err(|r| StateError::Alloc(r.why))?;
                 RenameConflict::<A>::push_name(&mut conflict.removed, previous.name.as_str())?;
                 RenameConflict::<A>::push_name(&mut conflict.added, f2.name.as_str())?;
@@ -1322,7 +1322,7 @@ fn diff_field_list<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
             let target_missing_in_v1 = !by_name.contains_key(old_name.as_str());
             let would_overwrite = old_name != &f2.name && by_name.contains_key(f2.name.as_str());
             if duplicate_target || target_still_exists || target_missing_in_v1 || would_overwrite {
-                let first_report = { let alloc = storage; reported.try_insert(old_name.as_str()) }
+                let first_report = { let alloc = storage; Ok(reported.insert(old_name.as_str())) }
                     .map_err(|r| StateError::Alloc(r.why))?;
                 if first_report {
                     RenameConflict::<A>::push_name(&mut conflict.removed, old_name.as_str())?;

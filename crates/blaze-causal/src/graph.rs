@@ -366,7 +366,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> CausalGraph<A> {
                 continue;
             }
             let key = (definer, cell);
-            let entry = by_cell.try_get_or_insert_with(&key, |&(d, c)| {
+            let entry = by_cell.get_or_insert_with(&key, |&(d, c)| {
                 (
                     (d, c),
                     Accum {
@@ -376,7 +376,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> CausalGraph<A> {
                         identical_triggers: 0,
                     },
                 )
-            }).map_err(|refused| refused.why)?;
+            });
             entry.triggered_total = entry.triggered_total.saturating_add(1);
             entry.total_dur_ns = entry.total_dur_ns.saturating_add(row.dur_ns);
             if row.identical {

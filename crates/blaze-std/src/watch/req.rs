@@ -317,7 +317,7 @@ impl<'io, 'a> SimWatchHandler<'io, 'a> {
 
     /// Pre-queues a scripted `change` that will be seeded into the next watch opened for `dir`.
     pub fn queue_for_dir(&mut self, dir: &'a str, change: WatchChange) -> Result<(), WatchError> {
-        self.prequeued.try_push((dir, change)).map_err(|_| WatchError::OutOfMemory)
+        Ok(self.prequeued.push((dir, change)))
     }
 
     /// Pushes a scripted `change` onto an already-open `watch` handle.
@@ -336,7 +336,7 @@ impl<'io, 'a> SimWatchHandler<'io, 'a> {
         }
         match &mut entry.state {
             SlotState::Live { events, .. } => {
-                events.try_push(change).map_err(|_| WatchError::OutOfMemory)
+                Ok(events.push(change))
             }
             SlotState::Vacant | SlotState::Retired => {
                 Err(WatchError::StaleHandle { slot, generation })

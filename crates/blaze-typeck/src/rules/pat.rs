@@ -206,8 +206,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                     };
                     if let Some(v) = unique {
                         // Consteval matches a residual subpattern after remapping the union.
-                        self.union_pats.try_push((p, crate::columns::UnionPat::Variant(v)))
-                            .map_err(|r| table_alloc(r.why))?;
+                        self.union_pats.push((p, crate::columns::UnionPat::Variant(v)));
                         ann_ty
                     } else {
                         self.diag(DiagCode::Mismatch, at, About::types(resolved, ann_ty));

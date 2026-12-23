@@ -1033,14 +1033,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let findings = crate::guard_nested_vec(check_adt_capabilities_in(&mut self.reads, adt, alloc)?, alloc);
             let at = self.range_of(At::Expr(e));
             for f in findings.iter() {
-                self.typed_findings.try_push(TypedFinding::CapabilityInSansIo {
+                self.typed_findings.push(TypedFinding::CapabilityInSansIo {
                     adt: f.adt,
                     capability: f.capability,
                     field: f.field,
                     via_adt: f.via_adt,
                     borrowed: f.borrowed,
                     at,
-                }).map_err(|r| table_alloc(r.why))?;
+                });
             }
         }
         Ok(())
@@ -1062,7 +1062,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         for &e in self.expr_buckets.of(ExprArchetype::Do) {
             let at = self.range_of(At::Expr(e));
-            self.typed_findings.try_push(TypedFinding::SuspendInSansIo { owner, at }).map_err(|r| table_alloc(r.why))?;
+            self.typed_findings.push(TypedFinding::SuspendInSansIo { owner, at });
         }
         Ok(())
     }
@@ -1093,7 +1093,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 None => (Name::of("_"), self.range_of(At::Expr(self.body.root))),
             };
-            self.typed_findings.try_push(TypedFinding::CoarseKeyInItemQuery {
+            self.typed_findings.push(TypedFinding::CoarseKeyInItemQuery {
                 func: f.func,
                 param,
                 param_index: f.param_index,
@@ -1101,7 +1101,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 via_adt: f.via_adt,
                 borrowed: f.borrowed,
                 at,
-            }).map_err(|r| table_alloc(r.why))?;
+            });
         }
         Ok(())
     }

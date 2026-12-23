@@ -80,8 +80,8 @@ pub fn instantiate_array_ty(
             }
             let c = cx.tys.const_value(USIZE, coeff);
             let p = cx.tys.const_param(term.param);
-            operands.try_push(c.arg()).map_err(|e| LinearConstError::Alloc(e.why))?;
-            operands.try_push(p.arg()).map_err(|e| LinearConstError::Alloc(e.why))?;
+            operands.push(c.arg());
+            operands.push(p.arg());
         }
     }
     if !target.domain_fits_uint(offset, offset, blaze_ty::UintTy::Usize) {
@@ -98,7 +98,7 @@ pub fn instantiate_array_ty(
             return Ok(Some(cx.tys.array(element, len)));
         }
     }
-    operands.try_push(value.arg()).map_err(|e| LinearConstError::Alloc(e.why))?;
+    operands.push(value.arg());
     operands.as_mut_slice().rotate_right(1);
     let args = cx.tys.mk_list(&operands);
     let len = cx.tys.const_unevaluated(sum_def, args);
@@ -758,7 +758,7 @@ impl SiblingIndex {
                 // Preserve the first declaration in each parent namespace.
                 if !map.contains_key(&key) {
                     let index = blaze_own::blaze_int::len32(i).map_err(ComptimeTypeError::ZirItemIndex)?;
-                    let _ = map.try_insert(key, ItemIdx(index)).map_err(|e| e.why)?;
+                    let _ = map.insert(key, ItemIdx(index));
                 }
             }
         }
@@ -914,7 +914,7 @@ impl ComptimeTypeResolver {
             return self.intern_layout(ty, key, alloc);
         }
         // Reserve the identity before publishing to AIR and undo it on failure.
-        self.result_keys.try_insert(key, result_key).map_err(|e| e.why)?;
+        self.result_keys.insert(key, result_key);
         let result = self.intern_layout(ty, key, alloc);
         if result.is_err() {
             let _ = self.result_keys.remove(&key);
@@ -1084,7 +1084,7 @@ impl ComptimeTypeResolver {
                     return Err(TypeSynthesisError::ConflictingTypeKey { key: previous }.into());
                 }
             } else {
-                self.result_keys.try_insert(key, result_key).map_err(|e| e.why)?;
+                self.result_keys.insert(key, result_key);
             }
             self.register_alias(alias_name, ty)?;
             return Ok(ComptimeTypeEvalResult::Direct(ty));
@@ -1903,7 +1903,7 @@ impl ComptimeTypeResolver {
                 if item != root {
                     dependencies.try_push(cx, (name, rhs)).map_err(|r| r.why)?;
                 }
-                let _ = active.try_insert(item).map_err(|e| e.why)?;
+                let _ = active.insert(item);
                 let mut clean = LinearGuard::new(BrandedVecIdx::<u8, usize>::new(), |v| v.free(cx));
                 let expr = strip_rust_comments(cx, rhs, &mut clean)?;
                 let target = alias_operand(cx, expr, |depth, head| {

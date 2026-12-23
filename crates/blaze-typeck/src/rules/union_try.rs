@@ -184,7 +184,7 @@ impl<'a> UnionRemaining<'a> {
         let mut alive = blaze_own::Vec::try_with_capacity_in(count.min(super::MAX_INITIAL_CAPACITY), alloc)?;
         let mut tag_xor = 0;
         for tag in 0..n {
-            alive.try_push(true).map_err(|r| r.why)?;
+            alive.push(true);
             tag_xor ^= tag;
         }
         Ok(Self { alive, count, tag_xor })

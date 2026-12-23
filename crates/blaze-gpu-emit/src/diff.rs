@@ -513,8 +513,7 @@ impl SymBuilder {
         let shape = kind.shape();
         let id = self.graph.input(slot, shape, ty, policy);
         self.aux_inputs.push(AuxInput { slot, shape, kind });
-        let previous = self.aux_nodes.try_insert((kind, ty), id)
-            .map_err(|err| map_diff_allocation(err.why))?;
+        let previous = self.aux_nodes.insert((kind, ty), id);
         if previous.is_some() {
             return Err(DiffError::InvalidNode);
         }

@@ -188,15 +188,15 @@ fn push_clean<'a, A: Allocator + Copy>(
     }
     if let Some(MergeRegion::Clean(prev)) = regions.last_mut() {
         for &l in lines {
-            prev.try_push(l).map_err(|r| DiffError::Alloc(r.why))?;
+            prev.push(l);
         }
         return Ok(());
     }
     let mut buf = Vec::new_in(alloc);
     for &l in lines {
-        buf.try_push(l).map_err(|r| DiffError::Alloc(r.why))?;
+        buf.push(l);
     }
-    regions.try_push(MergeRegion::Clean(buf)).map_err(|r| DiffError::Alloc(r.why))
+    Ok(regions.push(MergeRegion::Clean(buf)))
 }
 
 fn collect_slice<'a, A: Allocator>(
@@ -208,7 +208,7 @@ fn collect_slice<'a, A: Allocator>(
     let mut out = Vec::new_in(alloc);
     if let Some(slice) = lines.get(start..end) {
         for &l in slice {
-            out.try_push(l).map_err(|r| DiffError::Alloc(r.why))?;
+            out.push(l);
         }
     }
     Ok(out)
@@ -229,19 +229,19 @@ fn materialize_window<'a, A: Allocator>(
     for sp in spans {
         if let Some(unchanged) = base_lines.get(bpos..sp.base_start) {
             for &l in unchanged {
-                out.try_push(l).map_err(|r| DiffError::Alloc(r.why))?;
+                out.push(l);
             }
         }
         if let Some(changed) = side_lines.get(sp.side_start..sp.side_end) {
             for &l in changed {
-                out.try_push(l).map_err(|r| DiffError::Alloc(r.why))?;
+                out.push(l);
             }
         }
         bpos = sp.base_end;
     }
     if let Some(tail) = base_lines.get(bpos..win_end) {
         for &l in tail {
-            out.try_push(l).map_err(|r| DiffError::Alloc(r.why))?;
+            out.push(l);
         }
     }
     Ok(out)
@@ -387,13 +387,11 @@ pub fn merge3<'a, A: Allocator + Copy>(
                 push_clean(&mut regions, ours_mat.as_slice(), alloc)?;
             } else {
                 let base_mat = collect_slice(base_lines.as_slice(), win_start, win_end, alloc)?;
-                regions
-                    .try_push(MergeRegion::Conflict {
+                regions.push(MergeRegion::Conflict {
                         base: base_mat,
                         ours: ours_mat,
                         theirs: theirs_mat,
-                    })
-                    .map_err(|r| DiffError::Alloc(r.why))?;
+                    });
                 conflict_count += 1;
             }
         }

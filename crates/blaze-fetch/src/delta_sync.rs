@@ -2151,7 +2151,7 @@ impl DeltaSyncMachine {
                 let waiter = RibbonWaiter { key, since_ms: now_ms, previous: state.waiting };
                 reserve_batch(&mut self.awaiting_ribbon, 1)?;
                 state.waiting = Some(self.awaiting_ribbon.len());
-                let _previous = self.in_flight_pulls.try_insert(id, state).map_err(DeltaSyncError::insertion)?;
+                let _previous = self.in_flight_pulls.insert(id, state);
                 self.awaiting_ribbon.push(Some(waiter));
                 return Ok(DeltaKeyResolution::QueuedRemoteFetch);
             }
@@ -2188,7 +2188,7 @@ impl DeltaSyncMachine {
         state.queued = state.queued.checked_add(1).ok_or(DeltaSyncError::BatchLimitExceeded)?;
         let pending = self.pending_pulls.get_mut(index).ok_or(DeltaSyncError::InvalidNamespace)?;
         reserve_batch(pending, 1)?;
-        let _previous = self.in_flight_pulls.try_insert(id, state).map_err(DeltaSyncError::insertion)?;
+        let _previous = self.in_flight_pulls.insert(id, state);
         pending.push(Queued { item: key.key, since_ms: now_ms });
         Ok(())
     }
@@ -2505,7 +2505,7 @@ impl DeltaSyncMachine {
         let pending = self.pending_pushes.get_mut(index).ok_or(DeltaSyncError::InvalidNamespace)?;
         let bytes = self.pending_push_bytes.get_mut(index).ok_or(DeltaSyncError::InvalidNamespace)?;
         reserve_batch(pending, 1)?;
-        self.pushed_keys.try_insert(key).map_err(DeltaSyncError::insertion)?;
+        self.pushed_keys.insert(key);
         pending.push(Queued { item: record, since_ms: now_ms });
         *bytes += record.byte_len;
         if pending.len() >= self.config.flush_batch_threshold {

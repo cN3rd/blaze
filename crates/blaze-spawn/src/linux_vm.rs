@@ -138,7 +138,7 @@ impl<'a> ResidentPages<'a> {
         if self.as_map().contains_key(&page) {
             return Err(EEXIST);
         }
-        let inserted = { let alloc = self.0.1; self.0.0.try_insert(page, frame) };
+        let inserted = { let alloc = self.0.1; Ok(self.0.0.insert(page, frame)) };
         inserted.map(|_| ()).map_err(refused_errno)
     }
 
@@ -1180,16 +1180,14 @@ impl<'a> CowVfs<'a> {
         let mut merged = LinearGuard::new(BTreeMap::new(), move |map: BTreeMap<&str, (u64, VfsEntryKind)>| map.drop_with(alloc));
         for (path, entry) in self.base.iter() {
             if let Some(child) = direct_child(dir_path, path.as_str()) {
-                let _previous = { merged.try_insert(child, (entry.inode, entry.kind)) }
-                    .map_err(refused_errno)?;
+                let _previous = merged.insert(child, (entry.inode, entry.kind));
             }
         }
         for (path, slot) in self.overlay.iter() {
             if let Some(child) = direct_child(dir_path, path.as_str()) {
                 match slot {
                     OverlaySlot::Present(entry) => {
-                        let _previous = { merged.try_insert(child, (entry.inode, entry.kind)) }
-                            .map_err(refused_errno)?;
+                        let _previous = merged.insert(child, (entry.inode, entry.kind));
                     }
                     OverlaySlot::Whiteout => {
                         let _hidden = { merged.remove(child) };

@@ -393,7 +393,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         at: At,
     ) -> Result<(), Stop> {
         let at = self.range_of(at);
-        self.typed_findings.try_push(TypedFinding::Cost {
+        self.typed_findings.push(TypedFinding::Cost {
             violation,
             declared,
             actual,
@@ -402,7 +402,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             loop_depth,
             callee,
             at,
-        }).map_err(|r| table_alloc(r.why))?;
+        });
         Ok(())
     }
 }

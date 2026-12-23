@@ -360,7 +360,7 @@ impl<A: Allocator + Clone> Row<A> {
                 if let Some((args, start)) = groups.last_mut() {
                     if matches!(args, Arguments::Predicates | Arguments::Condition) {
                         if let Some(range) = matched_range(*start, i) {
-                            replaced.try_push(range).map_err(|error| error.why)?;
+                            replaced.push(range);
                         }
                     }
                     if matches!(args, Arguments::Condition) {

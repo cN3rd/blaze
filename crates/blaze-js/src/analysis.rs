@@ -205,7 +205,7 @@ impl<'src> ModuleInfo<'src> {
                 if let Some(name_node) = cst.child_of_kind(item, SyntaxKind::NAME) {
                     let enum_name = cst.trimmed_text(name_node);
                     let variants_start = info.variants.len();
-                    info.enum_names.try_insert(enum_name).map_err(|r| r.why)?;
+                    info.enum_names.insert(enum_name);
                     if let Some(vlist) = cst.child_of_kind(item, SyntaxKind::VARIANT_LIST) {
                         for v in cst.children(vlist) {
                             if cst.kind(v) != SyntaxKind::VARIANT {
@@ -259,11 +259,11 @@ impl<'src> ModuleInfo<'src> {
 
         // Reverse insertion preserves first-declaration lookup for ambiguous names.
         for (idx, f) in info.functions.iter().enumerate().rev() {
-            let _ = info.fn_index.try_insert(f.name, idx).map_err(|r| r.why)?;
+            let _ = info.fn_index.insert(f.name, idx);
         }
         for (idx, v) in info.variants.iter().enumerate().rev() {
-            let _ = info.variant_index.try_insert((None, v.variant_name), idx).map_err(|r| r.why)?;
-            let _ = info.variant_index.try_insert((Some(v.enum_name), v.variant_name), idx).map_err(|r| r.why)?;
+            let _ = info.variant_index.insert((None, v.variant_name), idx);
+            let _ = info.variant_index.insert((Some(v.enum_name), v.variant_name), idx);
         }
         info.propagate_async(cst, alloc)?;
 
@@ -277,7 +277,7 @@ impl<'src> ModuleInfo<'src> {
                 }
             }
             for u in f.using_params.as_slice() {
-                if seen.try_insert(u.name).map_err(|r| r.why)? {
+                if seen.insert(u.name) {
                     let mut ts_s = scoped(String::new(), alloc);
                     if let Some(known) = edge_binding_ts_type(u.kind) {
                         Ok::<_, blaze_own::AllocFailure>(ts_s.push_str(known))?;
@@ -441,7 +441,7 @@ fn analyze_fn<'src>(
             };
             let ty = rust_type.trim_start_matches('&').trim();
             if ty == "Request" || ty.ends_with("::Request") {
-                requests.try_insert(pname).map_err(|r| r.why)?;
+                requests.insert(pname);
             }
             params.push(FnParamInfo {
                 name: pname,
@@ -469,7 +469,7 @@ fn analyze_fn<'src>(
             };
             let kind = classify_edge_binding(rust_type);
             if !bindings.contains_key(uname) {
-                let _ = bindings.try_insert(uname, kind).map_err(|r| r.why)?;
+                let _ = bindings.insert(uname, kind);
             }
             using_params.push(UsingParamInfo {
                 name: uname,

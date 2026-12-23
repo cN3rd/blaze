@@ -1566,7 +1566,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         &mut self,
         site: blaze_air::const_eval_seam::ConstTryDischarge,
     ) -> Result<(), Stop> {
-        self.const_try_discharges.try_push(site).map_err(|r| crate::error::table_alloc(r.why))?;
+        self.const_try_discharges.push(site);
         Ok(())
     }
 

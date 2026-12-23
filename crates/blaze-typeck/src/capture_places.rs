@@ -626,7 +626,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             let fresh = { seen.try_insert(c.base, alloc) }.map_err(|r| table_alloc(r.why))?;
             if fresh {
                 let mode = strongest.get(&c.base).copied().unwrap_or_else(|| c.mode.row());
-                self.captures.try_push((owner, c.base, mode)).map_err(|r| table_alloc(r.why))?;
+                self.captures.push((owner, c.base, mode));
             }
         }
         let rows = self.captures.get_mut(first..).ok_or(CheckError::Limit(Limit::Table))?;
@@ -680,9 +680,9 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                     ProjKind::Field { variant, field } => (1u8, variant, field),
                     ProjKind::Index => (2u8, 0, 0),
                 };
-                self.capture_proj_rows.try_push((k, v, f, pr.ty)).map_err(|r| table_alloc(r.why))?;
+                self.capture_proj_rows.push((k, v, f, pr.ty));
             }
-            self.capture_place_rows.try_push((owner, c.base, c.start, c.len, c.mode.row(), c.stored)).map_err(|r| table_alloc(r.why))?;
+            self.capture_place_rows.push((owner, c.base, c.start, c.len, c.mode.row(), c.stored));
         }
         Ok(())
     }

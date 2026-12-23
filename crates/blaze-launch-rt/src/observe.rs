@@ -1857,9 +1857,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
                         rec.mark_not_kept(NotKept::Descriptor);
                     } else {
                         { let alloc = PROCESS_ALLOC.handle();
-                            if let Err(failure) = rec.open_dirs.try_insert(ptr_id) {
-                                rec.record_failure(failure.why);
-                            }
+                            rec.open_dirs.insert(ptr_id);
                         }
                     }
                 }

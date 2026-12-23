@@ -881,7 +881,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
         self.next += 1;
         let entry = self.tasks.get_mut(&name).ok_or(Error::NotRunning { name, worker })?;
         self.ready_set.remove(&name);
-        let _ = self.running_set.try_insert(name).map_err(|refused| refused.why)?;
+        let _ = self.running_set.insert(name);
         entry.state = TaskState::Running(worker);
         out.push(Action::Run { worker, task: entry.task });
         Ok(())
@@ -900,7 +900,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
             return Err(Error::Engine(error));
         }
         for proved in learned.finals.iter() {
-            let _ = self.finals.try_insert(*proved).map_err(|refused| refused.why)?;
+            let _ = self.finals.insert(*proved);
         }
         self.charge_run(name, took, matches!(ran, Ran::Need(_)))?;
         let next = match ran {
@@ -925,13 +925,13 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
             self.running_set.remove(&name);
             match &next {
                 TaskState::Answered(_) => {
-                    let _ = self.answered_set.try_insert(name).map_err(|refused| refused.why)?;
+                    let _ = self.answered_set.insert(name);
                 }
                 TaskState::Waiting(..) => {
-                    let _ = self.waiting_set.try_insert(name).map_err(|refused| refused.why)?;
+                    let _ = self.waiting_set.insert(name);
                 }
                 TaskState::Ready => {
-                    let _ = self.ready_set.try_insert(name).map_err(|refused| refused.why)?;
+                    let _ = self.ready_set.insert(name);
                 }
                 TaskState::Running(_) | TaskState::Merged => {}
             }
@@ -981,7 +981,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
     fn absorb(&mut self, memo: &SMap<'a, Name, Memo>) -> Result<(), Error<'a>> {
         for (name, known) in memo.iter() {
             if matches!(known, Memo::Final) {
-                let _ = self.finals.try_insert(*name).map_err(|refused| refused.why)?;
+                let _ = self.finals.insert(*name);
             }
         }
         Ok(())
@@ -1003,7 +1003,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
     /// Inserts `name` into `dormant`, maintaining per-stage dormant counters in O(1).
     #[inline]
     fn insert_dormant(&mut self, name: Name) -> Result<(), Error<'a>> {
-        if self.dormant.try_insert(name).map_err(|refused| refused.why)? {
+        if self.dormant.insert(name) {
             if let Some(facts) = self.kinds.of(name.kind) {
                 let count = self.dormant_by_stage.get_mut(facts.stage.index()).ok_or(Error::Accounting("dormant_by_stage"))?;
                 *count = count.checked_add(1).ok_or(Error::Accounting("dormant_by_stage"))?;
@@ -1035,7 +1035,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
             if valid.is_err() {
                 return;
             }
-            let inserted = match held.try_insert(name) {
+            let inserted = match Ok(held.insert(name)) {
                 Ok(inserted) => inserted,
                 Err(refused) => {
                     valid = Err(Error::from(refused.why));
@@ -1137,7 +1137,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
             match waits_on {
                 None if !lost => {
                     self.waiting_set.remove(name);
-                    let _ = self.ready_set.try_insert(*name).map_err(|refused| refused.why)?;
+                    let _ = self.ready_set.insert(*name);
                     entry.state = TaskState::Ready;
                 }
                 None => mark.since = now,
@@ -1192,7 +1192,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
         match self.engine.decide(name)? {
             Decision::Enter { task, cause } => {
                 admit(&mut self.tasks, task, cause, stage)?;
-                let _ = self.ready_set.try_insert(task.planned.name).map_err(|refused| refused.why)?;
+                let _ = self.ready_set.insert(task.planned.name);
                 let count = self.live_by_stage.get_mut(stage.index()).ok_or(Error::Accounting("live_by_stage"))?;
                 *count = count.checked_add(1).ok_or(Error::Accounting("live_by_stage"))?;
                 Ok(())
@@ -1325,7 +1325,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
     fn owe_growth(&mut self, merged: &[Name]) -> Result<(), Error<'a>> {
         for name in merged.iter() {
             if let Some(into) = self.kinds.of(name.kind).and_then(|facts| facts.grows_into) {
-                if self.to_grow.try_insert(*name).map_err(|refused| refused.why)? {
+                if self.to_grow.insert(*name) {
                     let count = self.to_grow_into.get_mut(into.index()).ok_or(Error::Accounting("to_grow_into"))?;
                     *count = count.checked_add(1).ok_or(Error::Accounting("to_grow_into"))?;
                 }
@@ -1383,7 +1383,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
         match acc.waited.get_mut(&on) {
             Some(time) => *time = time.saturating_add(waited),
             None => {
-                let _ = acc.waited.try_insert(on, waited).map_err(|refused| refused.why)?;
+                let _ = acc.waited.insert(on, waited);
             }
         }
         Ok(())
@@ -1459,12 +1459,12 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
             if visited.contains_key(start) {
                 continue;
             }
-            let _ = visited.try_insert(*start, Some(0)).map_err(|refused| refused.why)?;
+            let _ = visited.insert(*start, Some(0));
             self.blockers(*start, &mut edges)?;
             {  path.push((*start, 0usize, 0usize)) };
             while let Some((at, base, next)) = path.last_mut() {
                 let Some(&of) = edges.get(*next) else {
-                    let _ = visited.try_insert(*at, None).map_err(|refused| refused.why)?;
+                    let _ = visited.insert(*at, None);
                     edges.truncate(*base);
                     let _ = path.pop();
                     continue;
@@ -1481,7 +1481,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
                     }
                     Some(None) => {}
                     None => {
-                        let _ = visited.try_insert(of, Some(path.len())).map_err(|refused| refused.why)?;
+                        let _ = visited.insert(of, Some(path.len()));
                         let base = edges.len();
                         self.blockers(of, &mut edges)?;
                         {  path.push((of, base, base)) };
@@ -1501,7 +1501,7 @@ fn admit<'a>(tasks: &mut SMap<'a, Name, Entry<'a>>, task: Task, cause: Cause, st
     if tasks.contains_key(&name) {
         return Err(Error::EnteredTwice { name });
     }
-    let _ = tasks.try_insert(name, Entry { task, cause, stage, state: TaskState::Ready, parks: 0 }).map_err(|refused| refused.why)?;
+    let _ = tasks.insert(name, Entry { task, cause, stage, state: TaskState::Ready, parks: 0 });
     Ok(())
 }
 
@@ -1562,7 +1562,7 @@ impl<'r, 'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Facts<'r, 'a, S, L, R>
         let mut seen: SSet<'a, Name> = BTreeSet::new_in(self.alloc);
         let mut stack = guard_column(CapVec::new(), self.alloc.local());
         let mut reads = guard_column(CapVec::new(), self.alloc.local());
-        let _ = seen.try_insert(of).map_err(|refused| refused.why)?;
+        let _ = seen.insert(of);
         {  stack.push(of) };
         let mut all = true;
         while let Some(at) = stack.pop() {
@@ -1591,7 +1591,7 @@ impl<'r, 'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Facts<'r, 'a, S, L, R>
                     {  self.engine.producers_into(at, &mut reads)? };
                     for producer in reads.iter() {
                         if *producer != at && kinds.of(producer.kind).is_some_and(|facts| facts.stage == stage)
-                            && seen.try_insert(*producer).map_err(|refused| refused.why)?
+                            && seen.insert(*producer)
                         {
                             {  stack.push(*producer) };
                         }
@@ -1601,10 +1601,10 @@ impl<'r, 'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Facts<'r, 'a, S, L, R>
         }
         if all {
             for name in seen.iter() {
-                let _ = memo.try_insert(*name, Memo::Final).map_err(|refused| refused.why)?;
+                let _ = memo.insert(*name, Memo::Final);
             }
         } else {
-            let _ = memo.try_insert(of, Memo::NotYet).map_err(|refused| refused.why)?;
+            let _ = memo.insert(of, Memo::NotYet);
         }
         Ok(all)
     }

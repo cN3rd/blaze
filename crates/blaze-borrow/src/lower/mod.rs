@@ -13514,11 +13514,11 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
                             );
                             let row = match coverage.entry(tag) {
                                 Entry::Occupied(entry) => entry.into_mut(),
-                                Entry::Vacant(entry) => entry.try_insert(PayloadCoverage {
+                                Entry::Vacant(entry) => entry.insert(PayloadCoverage {
                                     state: TagCoverage::Required,
                                     bits: [0; 4],
                                     intervals: Vec::new_in(self.alloc),
-                                }).map_err(|err| failed(err.why))?,
+                                }),
                             };
                             if matches!(row.state, TagCoverage::Consumed) {
                                 continue;
@@ -13965,11 +13965,11 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
                 let Ok(tag) = u32::try_from(index) else {
                     return self.refuse_pat(Form::Bound, p);
                 };
-                if tags.try_insert(ty, tag).map_err(|err| failed(err.why))?.is_some() {
+                if tags.insert(ty, tag).is_some() {
                     return self.refuse_pat(Form::Malformed, p);
                 }
             }
-            let _ = self.union_tags.try_insert(source, tags).map_err(|err| failed(err.why))?;
+            let _ = self.union_tags.insert(source, tags);
         }
         match self.union_tags.get(&source).and_then(|tags| tags.get(&member)) {
             Some(&tag) => Ok(tag),

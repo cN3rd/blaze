@@ -363,7 +363,7 @@ fn decide<'a, 's, W: World>(
                         Some(c) => export_as(&mut cx.exporter(), found_ty, c.table, Keep::Owner, 0)?,
                         None => None,
                     };
-                    out.try_push(diag).map_err(|r| table_alloc(r.why))?;
+                    out.push(diag);
                     continue;
                 }
             }
@@ -427,7 +427,7 @@ fn decide<'a, 's, W: World>(
             if let Some((block, field)) = stored {
                 fields.push((diag, block, field));
             }
-            out.try_push(diag).map_err(|r| table_alloc(r.why))?;
+            out.push(diag);
         }
     }
     drop_implied_projections(&mut out, fields, record)?;
@@ -716,7 +716,7 @@ impl Stalled {
                 | WhyReached::Captures { .. } | WhyReached::Interior { .. } | WhyReached::Phantom
                 | WhyReached::Hidden { .. } | WhyReached::Other { .. } => step.reached,
             };
-            c.why.try_push(WhyStep { goal, reached }).map_err(|r| table_alloc(r.why))?;
+            c.why.push(WhyStep { goal, reached });
         }
         let mut diag = self.diag;
         diag.why = Some(Why { start, len, leaf });

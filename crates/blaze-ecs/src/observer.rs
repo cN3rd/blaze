@@ -192,7 +192,7 @@ impl<'a> Monitor<'a> {
             self.records.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         }
         let kind = if now_matches {
-            let _ = self.matched.try_insert(entity).map_err(|r| EcsError::Alloc(r.why))?;
+            let _ = self.matched.insert(entity);
             EventKind::OnEnter
         } else {
             let _: bool = self.matched.remove(&entity);

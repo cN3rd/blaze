@@ -637,7 +637,7 @@ impl<'i, A: Allocator + Copy + core::alloc::AllocatorClone> ObjectDb<'i, A> {
         if total > self.limits.most_total {
             return Err((0, StoreWhy::Entry(PackWhy::TotalOver { most: self.limits.most_total })));
         }
-        self.charged_oids.try_insert(oid).map_err(|r| (0, StoreWhy::Entry(PackWhy::Alloc(r.why))))?;
+        self.charged_oids.insert(oid);
         self.resolved_objects = count;
         self.resolved_bytes = total;
         Ok(())
@@ -709,7 +709,7 @@ impl<'i, A: Allocator + Copy + core::alloc::AllocatorClone> ObjectDb<'i, A> {
         let mut seen = BTreeSet::new_in(self.alloc);
 
         let kind = loop {
-            let fresh = seen.try_insert((cur_pack, cur_at)).map_err(|r| (cur_at, StoreWhy::Entry(PackWhy::Alloc(r.why))))?;
+            let fresh = seen.insert((cur_pack, cur_at));
             if !fresh {
                 return Err((cur_at, StoreWhy::Entry(PackWhy::DepthOver { most: self.limits.most_depth })));
             }

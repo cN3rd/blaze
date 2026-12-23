@@ -266,13 +266,7 @@ fn parse_in_planted<'a, A: Allocator + Copy>(
             Some(_) | None => parse_unquoted(input, bytes, &mut i, &mut line, saw_space_after_eq),
         };
 
-        entries
-            .try_push(Entry { key, value, line: entry_line })
-            .map_err(|r| DotenvError {
-                line: entry_line,
-                offset: key_start,
-                why: DotenvWhy::Alloc(r.why),
-            })?;
+        entries.push(Entry { key, value, line: entry_line });
     }
 
     Ok(entries)

@@ -216,7 +216,7 @@ impl<A: Allocator + Copy> SseParser<A> {
         if self.line_buf.len() >= self.limits.most_line_bytes {
             return Err(SseError::LineTooLong { limit: self.limits.most_line_bytes });
         }
-        self.line_buf.try_push(b).map_err(|r| SseError::Alloc(r.why))?;
+        self.line_buf.push(b);
         Ok(())
     }
 
@@ -330,8 +330,7 @@ impl<A: Allocator + Copy> SseParser<A> {
         }
         self.has_data = false;
         let data = core::mem::replace(&mut self.data_buf, String::new_in(self.alloc));
-        out.try_push(SseEvent { event, data, id, retry_ms })
-            .map_err(|r| SseError::Alloc(r.why))?;
+        out.push(SseEvent { event, data, id, retry_ms });
         Ok(())
     }
 }

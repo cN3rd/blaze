@@ -188,7 +188,7 @@ impl<'w> ComptimeTypes<'w> {
         {
             return Err(Error::Collision(key));
         }
-        index.try_insert(key, row).map(|_| ()).map_err(|r| Error::Alloc(r.why))
+        Ok(index.insert(key, row)).map(|_| ()).map_err(|r| Error::Alloc(r.why))
     }
 
     /// Register an evaluator descriptor. The resolver must return

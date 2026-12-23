@@ -561,7 +561,7 @@ impl<'t, 'a> Parse<'t, 'a> {
             if !group_ok(name) {
                 return Err(self.error(name, PinsWhy::BadName));
             }
-            if !group_names.try_insert(name).map_err(|e| self.error(name, PinsWhy::Memory(e.why)))? {
+            if !group_names.insert(name) {
                 return Err(self.error(name, PinsWhy::TwoKeys));
             }
             let Event::StartList = self.next()? else { return Err(self.shape("a list of program names")) };
@@ -576,15 +576,15 @@ impl<'t, 'a> Parse<'t, 'a> {
                 if !name_ok(program) {
                     return Err(self.error(program, PinsWhy::BadName));
                 }
-                if !program_names.try_insert(program).map_err(|e| self.error(program, PinsWhy::Memory(e.why)))? {
+                if !program_names.insert(program) {
                     return Err(self.error(program, PinsWhy::TwoPrograms));
                 }
                 if program_names.len() > MOST_PROGRAMS {
                     return Err(self.error(program, PinsWhy::TooMany));
                 }
-                programs.try_push(program).map_err(|e| self.error(program, PinsWhy::Memory(e.why)))?;
+                programs.push(program);
             }
-            groups.try_push(Group { name, programs }).map_err(|e| self.error(name, PinsWhy::Memory(e.why)))?;
+            groups.push(Group { name, programs });
         }
         Ok(())
     }

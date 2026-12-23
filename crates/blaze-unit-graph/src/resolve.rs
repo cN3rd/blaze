@@ -984,7 +984,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         }
         let mut requested = BTreeSet::new_in(alloc);
         for text in ask.features.iter() {
-            if !requested.try_insert(text.as_str()).map_err(|refused| UnitError::Allocation(refused.why))? {
+            if !requested.insert(text.as_str()) {
                 continue;
             }
             let missing = || match String::try_from_str_in(text.as_str(), self.alloc) {
@@ -1100,7 +1100,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         let side = n.side;
         let index = n.index();
         let no_dep = |name: &str| UnitError::NoSuchDependency { package: package.name.clone(), dep: own(name, self.alloc) };
-        if matches!(value, V::Dep(_) | V::DepFeature(_, _, _)) && !st.expanded.try_insert((index, value)).map_err(|refused| UnitError::Allocation(refused.why))? {
+        if matches!(value, V::Dep(_) | V::DepFeature(_, _, _)) && !st.expanded.insert((index, value)) {
             return Ok(());
         }
         match value {
@@ -1291,7 +1291,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
             let at = keys.len();
             keys.try_push(key)?;
             {
-                let _previous = index.try_insert(key, at).map_err(|refused| UnitError::Allocation(refused.why))?;
+                let _previous = index.insert(key, at);
             }
             tmp.try_push(Tmp { target, deps: scratch(alloc), build_script: None })?;
             Ok(at)

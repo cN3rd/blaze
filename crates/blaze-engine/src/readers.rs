@@ -1653,13 +1653,13 @@ impl<'a> ReaderIndex<'a> for Mapped<'a> {
 
         match self.readers.entry(id) {
             Entry::Occupied(mut entry) => {
-                let _ = entry.get_mut().try_insert(reader, reads).map_err(|r| r.why)?;
+                let _ = entry.get_mut().insert(reader, reads);
             }
             Entry::Vacant(entry) => {
                 // Publish a new cell only once its first reader is present.
                 let mut delta = BTreeMap::new_in(self.alloc);
-                let _ = delta.try_insert(reader, reads).map_err(|r| r.why)?;
-                let _ = entry.try_insert(delta).map_err(|r| r.why)?;
+                let _ = delta.insert(reader, reads);
+                let _ = entry.insert(delta);
             }
         }
         self.writes = self.writes.saturating_add(1);

@@ -2949,7 +2949,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
                     }
                     self.digests.try_get_or_insert_with(&q, |&key| (key, d)).map_err(crate::error::table_alloc)?;
                     if let Some(d) = d {
-                        self.entries.try_push((q, d)).map_err(|r| crate::error::table_alloc(r.why))?;
+                        self.entries.push((q, d));
                     }
                 }
                 self.count(q, false, asked_at, answered_at);
@@ -2960,7 +2960,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
                 // stop the run at it (nothing past a missing fact) or read the stand-in and go on
                 // (`Hole`). Either way the run is holed and makes no result.
                 self.count(q, true, asked_at, answered_at);
-                self.holes.try_push(Hole { question: q }).map_err(|r| crate::error::table_alloc(r.why))?;
+                self.holes.push(Hole { question: q });
                 if self.world.stops_at_holes() {
                     return Err(Stop::Need(q));
                 }

@@ -401,7 +401,7 @@ impl<'a> Decoder<'a> {
     }
 
     fn peel(&mut self, index: usize, pure: CodedSymbol) -> Result<(), Error> {
-        if !self.peeled.try_insert(pure.key_sum).map_err(|error| Error::Allocation(error.why))? {
+        if !self.peeled.insert(pure.key_sum) {
             return Err(Error::Corrupt);
         }
         let mut mapping = RandomMapping::new(&pure.key_sum);

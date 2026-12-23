@@ -196,7 +196,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         duplicate = Some(nm);
                     }
                 } else {
-                    fields.try_push((nm, fty)).map_err(|r| table_alloc(r.why))?;
+                    fields.push((nm, fty));
                 }
             }
 

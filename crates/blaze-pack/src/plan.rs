@@ -199,7 +199,7 @@ pub fn plan_with_registries<'l, 'a, 'id>(
     let mut git_units = BTreeMap::new_in(alloc);
     let mut registries = BTreeSet::new_in(alloc);
     for allowed in allowed_sparse_registries {
-        registries.try_insert(normalize(allowed)).map_err(|e| PlanRefused::Alloc(e.why))?;
+        registries.insert(normalize(allowed));
     }
     // Version strings belong to the plan even when the registry storage is separate.
     let plan_alloc = alloc;
@@ -213,15 +213,14 @@ pub fn plan_with_registries<'l, 'a, 'id>(
                     continue;
                 }
                 VerifiedLockEntry::Skip(reason) => {
-                    skipped.try_push(reason).map_err(|e| PlanRefused::Alloc(e.why))?;
+                    skipped.push(reason);
                     continue;
                 }
                 VerifiedLockEntry::Crate { package, name, version, sha256, registry } => {
                     (Unit::Crate { package, name, version, sha256 }, registry)
                 }
                 VerifiedLockEntry::Git { repo, commit } => {
-                    let index = *git_units.try_get_or_insert_with(&commit, |key| (*key, units.len()))
-                        .map_err(|e| PlanRefused::Alloc(e.why))?;
+                    let index = *git_units.get_or_insert_with(&commit, |key| (*key, units.len()));
                     if index != units.len() {
                         let Some(Unit::Git { packages, .. }) = units.get_mut(index) else {
                             return Err(PlanRefused::Commit { line: package.line, name: package.name.as_str() });
@@ -232,7 +231,7 @@ pub fn plan_with_registries<'l, 'a, 'id>(
                     (Unit::Git { repo, commit, packages: 1 }, None)
                 }
             };
-            units.try_push(unit).map_err(|e| PlanRefused::Alloc(e.why))?;
+            units.push(unit);
             unit_registries.push(registry);
         }
         Ok(PlannedWithRegistries {

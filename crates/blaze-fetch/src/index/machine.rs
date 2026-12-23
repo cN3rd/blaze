@@ -451,7 +451,7 @@ impl<'a> Index<'a> {
                     None => {
                         let next = batch_index(index.files.len())?;
                         let name = String::try_from_str_in(spelling.as_str(), alloc).map_err(Refused::Alloc)?;
-                        let _prior = by_spelling.try_insert(name, next).map_err(|error| Refused::Alloc(error.why))?;
+                        let _prior = by_spelling.insert(name, next);
                         index.add_file(next, spelling.as_str(), ask_id)?;
                         next
                     }
@@ -598,7 +598,7 @@ impl<'a> Index<'a> {
         };
         let token_sent = authorization.is_some();
         let deadline = now.saturating_add(self.limits.ask_ns);
-        self.asked.try_insert((deadline, file)).map_err(|error| error.why)?;
+        self.asked.insert((deadline, file));
         state.seq += 1;
         state.token_sent = token_sent;
         state.phase = Phase::Asked { seq: state.seq, deadline, conditional: condition.is_some() };

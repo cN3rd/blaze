@@ -330,7 +330,7 @@ impl<'io, 'a> SimProcsHandler<'io, 'a> {
                 return Ok(());
             }
         }
-        self.scripts.try_push((program, exit)).map_err(|_| ProcsReqError::OutOfMemory)
+        Ok(self.scripts.push((program, exit)))
     }
 
     /// Number of currently live (unreaped) child handles.
@@ -397,12 +397,10 @@ impl<'io, 'a> SimProcsHandler<'io, 'a> {
         // Every live slot needs one infallible return, including a discarded
         // wait. The free list is empty here, so reserve for all slots.
         self.free_list.try_reserve(self.slots.len() + 1).map_err(|_| ProcsReqError::OutOfMemory)?;
-        self.slots
-            .try_push(ChildSlot {
+        self.slots.push(ChildSlot {
                 generation,
                 state: SlotState::Live { exit, killed_by: None },
-            })
-            .map_err(|_| ProcsReqError::OutOfMemory)?;
+            });
         self.live_children = self.live_children.saturating_add(1);
         self.spawned_count = self.spawned_count.saturating_add(1);
         Ok(ChildHandle::new(slot_idx, generation, self.brand))
@@ -421,7 +419,7 @@ impl<'io, 'a> SimProcsHandler<'io, 'a> {
                 if killed_by.is_some() {
                     return Err(ProcsReqError::AlreadyExited);
                 }
-                self.signals.try_push((slot, signal)).map_err(|_| ProcsReqError::OutOfMemory)?;
+                self.signals.push((slot, signal));
                 if matches!(signal, Signal::Interrupt | Signal::Terminate | Signal::Kill) {
                     *killed_by = Some(signal);
                 }

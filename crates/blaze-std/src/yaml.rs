@@ -591,9 +591,7 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
                 self.root = Some(val);
             }
             Some(Frame::BlockSeq { items, pending_item, .. }) => {
-                items
-                    .try_push(val)
-                    .map_err(|r| self.cur.err(YamlWhy::Alloc(r.why)))?;
+                items.push(val);
                 *pending_item = false;
             }
             Some(Frame::BlockMap { map, pending_key, .. }) => {
@@ -604,9 +602,7 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
                     .map_err(|_| self.cur.err(YamlWhy::DuplicateKey))?;
             }
             Some(Frame::FlowSeq { items, expect_value }) => {
-                items
-                    .try_push(val)
-                    .map_err(|r| self.cur.err(YamlWhy::Alloc(r.why)))?;
+                items.push(val);
                 *expect_value = false;
             }
             Some(Frame::FlowMap { map, pending_key, expect_entry }) => {
@@ -629,9 +625,7 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
             Frame::BlockSeq { mut items, pending_item, .. } => {
                 if pending_item {
                     self.count_node()?;
-                    items
-                        .try_push(Value::Null)
-                        .map_err(|r| self.cur.err(YamlWhy::Alloc(r.why)))?;
+                    items.push(Value::Null);
                 }
                 self.deliver_value(Value::List(items))
             }

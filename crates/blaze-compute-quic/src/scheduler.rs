@@ -918,15 +918,7 @@ impl ComputeCluster {
         // All IDs are distinct and absent from the old index. Roll back only
         // this batch if a tree node allocation fails before publication.
         for &(task_id, index) in ids.as_slice() {
-            if let Err(refused) = self.task_index.try_insert(task_id, index) {
-                for &(prior_id, _) in ids.as_slice() {
-                    if prior_id == task_id {
-                        break;
-                    }
-                    let _removed = self.task_index.remove(&prior_id);
-                }
-                return Err(refused.why);
-            }
+            self.task_index.insert(task_id, index);
         }
         self.outcome = ClusterOutcome::Running;
         staged.reverse();
@@ -1658,8 +1650,7 @@ impl ComputeCluster {
 
         let phase = LinearGuard::new(phase, |v| v.drop_with(alloc));
         let frame = LinearGuard::new(frame, |v| v.drop_with(alloc));
-        let _previous = self.slice_positions.try_insert(slice_id, self.slices.len())
-            .map_err(|refused| refused.why)?;
+        let _previous = self.slice_positions.insert(slice_id, self.slices.len());
         self.slices.push(ActiveSlice {
             slice_id,
             peer_id,

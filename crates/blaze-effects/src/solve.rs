@@ -216,9 +216,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         if self.nodes.try_reserve(1).is_err() || self.settled.try_reserve(1).is_err() {
             return Err(SolveError::TooManyInstances);
         }
-        if self.by_inst.try_insert(inst, n).is_err() {
-            return Err(SolveError::TooManyInstances);
-        }
+        self.by_inst.insert(inst, n);
         // A source may enumerate equivalent sites or parameters in any order.
         // Normalize ties before taking the first witness of each strongest mode.
         let via = match &mut *known {
@@ -234,14 +232,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         via.retain_mut(|v| last.replace(v.param) != Some(v.param));
         if let Known::Summary(s) = &*known {
             for (index, v) in s.via.iter().enumerate() {
-                if self.via_slot.try_insert((n, v.param), index).is_err() {
-                    // A retry may give n to a different instance.
-                    for prior in s.via.iter().take(index) {
-                        let _removed = self.via_slot.remove(&(n, prior.param));
-                    }
-                    let _removed = self.by_inst.remove(&inst);
-                    return Err(SolveError::TooManyInstances);
-                }
+                self.via_slot.insert((n, v.param), index);
             }
         }
         let (scan, settled) = match LinearGuard::dismiss(known) {
@@ -612,7 +603,7 @@ fn add_via<I: Copy>(
             *current = v;
         }
         None => {
-            if summary.via.try_reserve(1).is_err() || slots.try_insert(key, summary.via.len()).is_err() {
+            if summary.via.try_reserve(1).is_err() || ({ slots.insert(key, summary.via.len()); false }) {
                 return None;
             }
             summary.via.push(v);

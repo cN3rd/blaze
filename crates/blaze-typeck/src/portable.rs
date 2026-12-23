@@ -2782,7 +2782,7 @@ impl<'a> OwnTys<'a> {
             return base.intern(node);
         }
         let id = PTy::from_parts(u32_to_usize(self.base_nodes), self.nodes.len())?;
-        self.nodes.try_push(node).map_err(|refused| table_alloc(refused.why))?;
+        self.nodes.push(node);
         Ok(id)
     }
 

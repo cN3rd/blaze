@@ -80,7 +80,7 @@ impl<'a> FactCache<'a> {
                     let K::Alias(rigid, SAlias::Projection, def, l) = node else { continue };
                     if let Some(l) = self.self_swapped(l, opaque, assoc)? {
                         let alias = STy(table_index(self.nodes.len())?);
-                        self.nodes.try_push(K::Alias(rigid, SAlias::Projection, def, l)).map_err(|r| crate::error::table_alloc(r.why))?;
+                        self.nodes.push(K::Alias(rigid, SAlias::Projection, def, l));
                         *self.preds.get_mut(i).ok_or(CheckError::Limit(Limit::Table))? = Pred::Projection { alias, term };
                     }
                 }
@@ -110,12 +110,12 @@ impl<'a> FactCache<'a> {
             return Ok(None);
         }
         let projection = STy(table_index(self.nodes.len())?);
-        self.nodes.try_push(K::Alias(rigid, SAlias::Projection, assoc, args)).map_err(|r| crate::error::table_alloc(r.why))?;
+        self.nodes.push(K::Alias(rigid, SAlias::Projection, assoc, args));
         let start = table_index(self.lists.len())?;
-        self.lists.try_push(projection).map_err(|r| crate::error::table_alloc(r.why))?;
+        self.lists.push(projection);
         for j in crate::u32_to_usize(l.start) + 1..end {
             let t = *self.lists.get(j).ok_or_else(malformed)?;
-            self.lists.try_push(t).map_err(|r| crate::error::table_alloc(r.why))?;
+            self.lists.push(t);
         }
         Ok(Some(SList { start, len: l.len }))
     }
@@ -162,7 +162,7 @@ impl<'a> FactCache<'a> {
                     if self.preds.len() - start >= MAX_ELABORATED {
                         return Err(CheckError::Limit(Limit::Supertraits).into());
                     }
-                    self.preds.try_push(sp).map_err(|r| crate::error::table_alloc(r.why))?;
+                    self.preds.push(sp);
                 }
                 Ok(())
             })();
@@ -250,7 +250,7 @@ impl<'a> FactCache<'a> {
                 let args = self.instance_list(c, args, subst, put, site)?;
                 let term = self.instance_ty(c, term, subst, put, site)?;
                 let alias = table_index(self.nodes.len())?;
-                self.nodes.try_push(K::Alias(Rigid::No, SAlias::Projection, SDef(d), args)).map_err(|r| crate::error::table_alloc(r.why))?;
+                self.nodes.push(K::Alias(Rigid::No, SAlias::Projection, SDef(d), args));
                 Pred::Projection { alias: STy(alias), term }
             }
             PClause::Const { cond, args } => {
@@ -339,7 +339,7 @@ impl<'a> FactCache<'a> {
             }
             let k = self.convert(c, PTy(n), node)?;
             let s = STy(table_index(self.nodes.len())?);
-            self.nodes.try_push(k).map_err(|r| crate::error::table_alloc(r.why))?;
+            self.nodes.push(k);
             {  put.push(n); }
             self.memo.insert((c.tab, n), s);
         }

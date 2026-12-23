@@ -336,7 +336,7 @@ use blaze_comptime::{ComptimeType, TypeExprKind as Kind};
         let mut types = LinearGuard::new(BTreeSet::new(), move |s: BTreeSet<ComptimeType>| s.drop_with(alloc));
         let hash = match &root {
             Root::Body(function, ..) => {
-                let _first = seen.try_insert(*function).map_err(|_| Error::Alloc)?;
+                let _first = seen.insert(*function);
                 let mut hash = Hasher::new("blaze-air transitive comptime type body and schemas 2");
                 hash.update(&function.0);
                 hash
@@ -409,7 +409,7 @@ use blaze_comptime::{ComptimeType, TypeExprKind as Kind};
             self.charge(1)?;
             let arena = self.arena;
             let key = arena.key_of(ty).ok_or(Stop::Incomplete)?;
-            let first = self.types.try_insert(ty).map_err(|_| Stop::Alloc)?;
+            let first = self.types.insert(ty);
             self.hash.update(&key.0).update(&[u8::from(first)]);
             if !first {
                 return Ok(());
@@ -572,7 +572,7 @@ use blaze_comptime::{ComptimeType, TypeExprKind as Kind};
                     for &arg in args {
                         self.expr(arg, next, alloc)?;
                     }
-                    let first = self.seen.try_insert(function).map_err(|_| Stop::Alloc)?;
+                    let first = self.seen.insert(function);
                     self.hash.update(&[u8::from(first)]);
                     if first {
                         let host = self.host;
@@ -694,7 +694,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                     invocation: key, ty, result_key, result_schema_digest, synth_deps, body_digest,
                     fuel_cost: initial_fuel - self.limits.fuel, depth_cost,
                 };
-                let _previous = self.completed.try_insert(key, entry).map_err(|_| Error::Alloc)?;
+                let _previous = self.completed.insert(key, entry);
             }
         }
         Ok((value, body.arg_index()))

@@ -201,7 +201,7 @@ impl<'a> Job<'a> {
         let (ran, out, learned) = match self.end {
             End::Ran { ran, out, learned } => (ran, out, learned),
             End::Panicked => {
-                panicked.try_push(name).map_err(|refused| refused.why)?;
+                panicked.push(name);
                 let (ran, out) = fault(alloc);
                 (ran, out, Learned::nothing(alloc))
             }

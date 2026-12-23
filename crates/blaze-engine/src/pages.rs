@@ -3215,7 +3215,7 @@ pub fn decode_root_with<'a, 'g>(root: Sealed<'_>, get: impl FnMut(Key) -> Got<'g
         if key == Key::default() {
             return Err(PagesError::Total { page: ROOT_PAGE, field: "task chunk key" });
         }
-        task_chunks.try_push(key).map_err(|r| PagesError::allocation(ROOT_PAGE, "task chunk keys", r.why))?;
+        task_chunks.push(key);
     }
     let root = if !is_radix {
         if bits > RADIX_FLAT_MAX_BITS {
@@ -3388,8 +3388,7 @@ pub fn decode_compact_at<'a, 'g>(
             }
         }
         if force_owe && !kept.answer.owed_tasks.contains_key(&name) {
-            let _ = kept.answer.owed_tasks.try_insert(name, crate::RowFacts::of(row).planned(name))
-                .map_err(|r| PagesError::allocation(content_page_of(name, root.bits), "owed task", r.why))?;
+            let _ = kept.answer.owed_tasks.insert(name, crate::RowFacts::of(row).planned(name));
         }
     }
     Ok(kept)
@@ -3417,8 +3416,7 @@ fn restore_pages<'a, 'g>(
     let mut kept = Kept::new_in(alloc);
     kept.answer.serial = root.serial;
     for (&file, &place) in root.places.iter() {
-        let _ = kept.places.try_insert(file, place)
-            .map_err(|r| PagesError::allocation(ROOT_PAGE, "file places", r.why))?;
+        let _ = kept.places.insert(file, place);
     }
     let mut reader_pairs = guarded_column(0, alloc.local());
     // File pages can precede their rows. Keep only borrowed views until the
@@ -3440,8 +3438,7 @@ fn restore_pages<'a, 'g>(
             None => page.restore(&mut kept, &mut reader_pairs, alloc),
         }?;
         if page.entries(FILES).next().is_some() {
-            let _ = file_pages.try_insert(index, page)
-                .map_err(|r| PagesError::allocation(index, "file pages", r.why))?;
+            let _ = file_pages.insert(index, page);
         }
         Ok(())
     };
