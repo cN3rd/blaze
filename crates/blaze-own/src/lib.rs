@@ -211,7 +211,7 @@ pub use alloc_ref::{Heap, VecIntoGlobal};
 pub use paths::{DirId, PathId, PathsView};
 pub use segs::{Appender, SharedSegs};
 pub use blaze_memchr::blaze_int::{self, Idx, Int};
-pub use arc::Arc;
+pub use arc::{Arc, try_arc_in};
 pub use archetypal::{ArchetypeHandle, MAX_ROWS_PER_VARIANT, MAX_VARIANTS};
 pub use arena_ptr::{ArenaBase, ArenaVec, ArenaVecIdx, Ref32};
 pub use buckets::{BucketBuilder, BucketCounts, BucketsIter};
@@ -255,7 +255,7 @@ pub use pod::{
 };
 pub use pow2_table::{FixedTable, Pow2Array, SlackSlice, low_u32, top_bits};
 pub use raw::RawBuf;
-pub use rc::Rc;
+pub use rc::{Rc, try_rc_in};
 pub use soa::{Soa, SoaSlab};
 pub use spin::{OnceCell, OnceCellError, OnceCellOpts, SpinGuard, SpinMutex, SpinMutexOpts, Stuck, Yield};
 pub use sorted_slice::SortedSlice;

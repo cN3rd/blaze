@@ -298,8 +298,6 @@ impl<T: ?Sized> HashOwner for &T {}
 impl<T: ?Sized> HashOwner for &mut T {}
 impl<T> HashOwner for blaze_own::cap::Box<T> {}
 impl<T> HashOwner for blaze_own::cap::BrandedBox<'_, T> {}
-impl<T> HashOwner for blaze_own::cap::Arc<T> {}
-impl<T> HashOwner for blaze_own::cap::Rc<T> {}
 // Only the unit-header alias compares by the slice alone.
 impl<T> HashOwner for blaze_own::cap::ThinArcSlice<T> {}
 impl<T, I: blaze_own::LenIdx> HashOwner for blaze_own::cap::VecIdx<T, I> {}

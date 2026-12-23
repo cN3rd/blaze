@@ -1859,7 +1859,7 @@ def surplus_by_name(msg):
     return path, (args[i].start_byte, args[i].end_byte, "")
 
 
-COMPAT_IMPORT = re.compile(r"\b(?:VecCompat|StringCompat|VecInCompat|VecBytesCompat|BoxCompat|BoxSliceCompat|TryAlloc|CloneIn|VecIntoGlobal|DequeCompat|DequeInCompat|BTreeMapCompat|BTreeSetCompat|VacantEntryCompat);")
+COMPAT_IMPORT = re.compile(r"\b(?:VecCompat|StringCompat|VecInCompat|VecBytesCompat|BoxCompat|BoxSliceCompat|TryAlloc|CloneIn|VecIntoGlobal|DequeCompat|DequeInCompat|BTreeMapCompat|BTreeSetCompat|VacantEntryCompat|SharedSliceIn|SharedStrIn);")
 
 
 def own_edits(diagnostics):
@@ -2001,7 +2001,9 @@ def own_edits(diagnostics):
                 if found is not None:
                     fn = found.child_by_field_name("function")
                     root = "crate" if str(path).startswith("crates/blaze-own/") else "blaze_own"
-                    add(path, (fn.start_byte, fn.end_byte, f"{root}::try_box_in"))
+                    owner = fn.text.decode().removesuffix("::try_new_in").split("::")[-1].split("<")[0]
+                    helper = "try_arc_in" if owner.endswith("Arc") else "try_rc_in" if owner.endswith("Rc") else "try_box_in"
+                    add(path, (fn.start_byte, fn.end_byte, f"{root}::{helper}"))
                     break
                 if node.type in ("expression_statement", "let_declaration", "function_item"):
                     break
@@ -2122,7 +2124,7 @@ def own_edits(diagnostics):
             path = Path(os.path.normpath(span["file_name"]))
             if path.read_bytes()[span["byte_start"]:span["byte_end"]] == b"try_insert":
                 add(path, (span["byte_start"], span["byte_end"], "try_put"))
-        elif code == "E0599" and re.match(r"no method named `(?:free|drop_in_bump)` found for (?:mutable reference `&mut )?struct `(?:(?:alloc|std)::collections::(?:btree::)?(?:map::|set::)?)?BTree(?:Map|Set)<", msg.get("message", "")):
+        elif code == "E0599" and re.match(r"no method named `(?:free|drop_in_bump)` found for (?:mutable reference `&mut )?struct `(?:(?:(?:alloc|std)::collections::(?:btree::)?(?:map::|set::)?)?BTree(?:Map|Set)|(?:(?:alloc|std)::(?:sync|rc)::)?(?:Arc|Rc))<", msg.get("message", "")):
             # The capability B-trees freed into the allocator passed; std's free on drop.
             span = primary[0]
             path = Path(os.path.normpath(span["file_name"]))

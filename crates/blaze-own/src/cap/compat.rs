@@ -4,6 +4,8 @@
 //! lacks, kept so callers compile; each goes once no caller names it.
 
 use alloc::{
+    rc::Rc as StdRc,
+    sync::Arc as StdArc,
     collections::{BTreeMap, BTreeSet, TryReserveError, TryReserveErrorKind, VecDeque, btree_map::VacantEntry},
     string::String,
     vec::Vec,
@@ -795,5 +797,82 @@ impl<'a, K: Ord, V, A: AllocatorClone> VacantEntryCompat<'a, K, V> for VacantEnt
     fn try_insert(self, value: V) -> Result<&'a mut V, Refused<(K, V)>> {
         Ok(self.insert(value))
     }
+}
+
+/// A shared slice copied in a named allocator: the arena `Arc`'s and `Rc`'s `from_slice_in`.
+pub trait SharedSliceIn<T: Clone, A: Allocator>: Sized {
+    fn try_from_slice_in(values: &[T], alloc: A) -> Result<Self, AllocFailure>;
+    #[track_caller]
+    fn from_slice_in(values: &[T], alloc: A) -> Self {
+        match Self::try_from_slice_in(values, alloc) {
+            Ok(shared) => shared,
+            Err(failure) => fail(failure),
+        }
+    }
+}
+
+/// A shared string copied in a named allocator: the arena `Arc`'s and `Rc`'s `from_str_in`.
+pub trait SharedStrIn<A: Allocator>: Sized {
+    fn try_from_str_in(text: &str, alloc: A) -> Result<Self, AllocFailure>;
+    #[track_caller]
+    fn from_str_in(text: &str, alloc: A) -> Self {
+        match Self::try_from_str_in(text, alloc) {
+            Ok(shared) => shared,
+            Err(failure) => fail(failure),
+        }
+    }
+}
+
+macro_rules! shared_in {
+    ($Shared:ident) => {
+        impl<T: Clone, A: Allocator> SharedSliceIn<T, A> for $Shared<[T], A> {
+            fn try_from_slice_in(values: &[T], alloc: A) -> Result<Self, AllocFailure> {
+                // std has no fallible form: an over-large slice is refused here, a refused block
+                // unwinds through the hook (`testing::unwind_refusals`).
+                if core::alloc::Layout::array::<T>(values.len()).is_err() {
+                    return Err(refused_as_layout::<T>(values.len()));
+                }
+                let mut uninit = $Shared::<[T], A>::new_uninit_slice_in(values.len(), alloc);
+                let Some(slots) = $Shared::get_mut(&mut uninit) else {
+                    unreachable!("a fresh shared slice has one owner")
+                };
+                // A panicking `clone` leaks the values written so far, never frees them twice.
+                for (slot, value) in slots.iter_mut().zip(values) {
+                    slot.write(value.clone());
+                }
+                // SAFETY: every slot was written above.
+                Ok(unsafe { uninit.assume_init() })
+            }
+        }
+
+        impl<A: Allocator> SharedStrIn<A> for $Shared<str, A> {
+            fn try_from_str_in(text: &str, alloc: A) -> Result<Self, AllocFailure> {
+                let bytes = <$Shared<[u8], A> as SharedSliceIn<u8, A>>::try_from_slice_in(text.as_bytes(), alloc)?;
+                let (ptr, alloc) = $Shared::into_raw_with_allocator(bytes);
+                // SAFETY: the bytes are a copy of a `str`, so valid UTF-8, and `str` has the
+                // layout of `[u8]`; the block came from this allocator.
+                Ok(unsafe { $Shared::from_raw_in(ptr as *const str, alloc) })
+            }
+        }
+    };
+}
+
+shared_in!(StdArc);
+shared_in!(StdRc);
+
+/// The failure for a refused block of `len` values of `T`.
+fn refused_as_layout<T>(len: usize) -> AllocFailure {
+    match core::alloc::Layout::array::<T>(len) {
+        Ok(layout) => AllocFailure::Refused { what: type_name::<T>(), layout },
+        Err(_) => AllocFailure::CapacityOverflow { what: type_name::<T>(), len: 0, additional: len },
+    }
+}
+
+impl<T: ?Sized, C> DropWith<C> for StdArc<T> {
+    fn drop_with(self, _cx: C) {}
+}
+
+impl<T: ?Sized, C> DropWith<C> for StdRc<T> {
+    fn drop_with(self, _cx: C) {}
 }
 

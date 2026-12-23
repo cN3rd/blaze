@@ -373,8 +373,6 @@ impl<T: OwnedMarker, I: LenIdx + 'static> OwnedMarker for blaze_own::cap::VecIdx
 impl<I: LenIdx + 'static> OwnedMarker for blaze_own::cap::StringIdx<I> {}
 impl<T: OwnedMarker> OwnedMarker for blaze_own::cap::Vec<T> {}
 impl OwnedMarker for blaze_own::cap::String {}
-impl<T: OwnedMarker> OwnedMarker for blaze_own::cap::Arc<T> {}
-impl<T: OwnedMarker> OwnedMarker for blaze_own::cap::Rc<T> {}
 impl<T: OwnedMarker, const N: usize> OwnedMarker for blaze_own::FixedVec<T, N> {}
 impl<const N: usize> OwnedMarker for blaze_own::FixedString<N> {}
 
@@ -401,8 +399,6 @@ impl<T, I: LenIdx> StableBacking for blaze_own::cap::VecIdx<T, I> {}
 impl<T> StableBacking for blaze_own::cap::Vec<T> {}
 impl StableBacking for blaze_own::cap::String {}
 impl<I: LenIdx> StableBacking for blaze_own::cap::StringIdx<I> {}
-impl<T> StableBacking for blaze_own::cap::Arc<T> {}
-impl<T> StableBacking for blaze_own::cap::Rc<T> {}
 
 impl<T, I: LenIdx> StableBacking for blaze_own::cap::BrandedVecIdx<'_, T, I> {}
 
