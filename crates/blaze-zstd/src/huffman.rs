@@ -1,6 +1,7 @@
 //! RFC 8878 §4.2 Huffman tree description codec, `HUF_4X2` double-symbol 4-stream decoder,
 //! and Treeless-reusing 4-stream Huffman literals encoder.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::blaze_int::Cast;

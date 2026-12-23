@@ -946,7 +946,8 @@ pub fn emit(words: [u64; WORDS]) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-    extern crate std;
+    use blaze_own::BoxCompat;
+extern crate std;
 
     use super::{
         Clock, Entry, Parent, Raw, RingConfig, Rings, TraceLimits, decode, head, kind, parent_tag, parent_word, tag,

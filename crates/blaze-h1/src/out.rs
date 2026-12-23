@@ -3,6 +3,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use alloc::vec::Vec;
@@ -33,7 +34,7 @@ impl Out for Vec<u8> {
 
 impl<B: Allocator> Out for blaze_own::Vec<u8, B> {
     fn try_reserve_more(&mut self, more: usize) -> Result<(), Why> {
-        self.try_reserve(more).map_err(Why::Alloc)
+        self.try_reserve(more).map_err(blaze_own::AllocFailure::from).map_err(Why::Alloc)
     }
 
     fn try_put(&mut self, bytes: &[u8]) -> Result<(), Why> {

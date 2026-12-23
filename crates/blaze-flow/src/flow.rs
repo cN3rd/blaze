@@ -1,5 +1,6 @@
 //! Stage A borrow and move IR: flat body tables, typed IDs, a builder and a stable text format.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{BTreeMap, Vec};
 use core::{alloc::Allocator, fmt};
 

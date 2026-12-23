@@ -6,6 +6,7 @@
 //! Nothing is ambient: the clock is a [`Clock`] value and the allocator an `A` the caller names
 //! (a test hands `blaze_own::testing::heap().shared()`, a simulation its frame's handle).
 
+use blaze_own::cap::VecCompat;
 use core::{
     alloc::Allocator,
     cell::{RefCell, UnsafeCell},

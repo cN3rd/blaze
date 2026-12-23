@@ -2,6 +2,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
+use blaze_own::cap::VecInCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{AllocFailure, Refused, String, Vec};

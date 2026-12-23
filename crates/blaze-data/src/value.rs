@@ -2,6 +2,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::{cmp::Ordering, fmt, ops::ControlFlow};

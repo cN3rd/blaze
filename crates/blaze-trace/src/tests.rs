@@ -1,6 +1,7 @@
 //! The core's promises: spans nest as the thread entered them, every field kind is given to
 //! the sink as written, and a site no sink wants evaluates nothing.
 
+use blaze_own::BoxCompat;
 extern crate std;
 
 use alloc::{format, string::String, vec::Vec};

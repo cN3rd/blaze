@@ -12,7 +12,8 @@ extern crate std;
 
 #[cfg(unix)]
 mod path {
-    use core::alloc::Allocator;
+    use blaze_own::cap::VecInCompat;
+use core::alloc::Allocator;
     use super::std::{
         ffi::OsStr,
         os::unix::ffi::OsStrExt,

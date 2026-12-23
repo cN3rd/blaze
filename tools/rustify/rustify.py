@@ -1941,6 +1941,29 @@ def own_edits(diagnostics):
                     field = source[span["byte_start"]:span["byte_end"]].decode() + ": "
                 add(path, (span["byte_start"], span["byte_start"], f"{field}{failure}::from("))
                 add(path, (span["byte_end"], span["byte_end"], ")"))
+        elif code == "E0658" and (feat := re.search(r"add `#!\[feature\((\w+)\)\]` to the crate attributes", json.dumps(msg))) and record.get("target", {}).get("src_path"):
+            root = Path(os.path.relpath(record["target"]["src_path"]))
+            source = root.read_bytes()
+            attr = f"#![feature({feat[1]})]"
+            if attr.encode() not in source and (root, attr) not in seen:
+                seen.add((root, attr))
+                # After the inner doc comments and attributes at the top.
+                at, cursor = 0, 0
+                for line in source.splitlines(keepends=True):
+                    stripped = line.strip()
+                    if stripped.startswith((b"//!", b"#![")) or stripped == b"":
+                        cursor += len(line)
+                        if stripped:
+                            at = cursor
+                        continue
+                    break
+                add(root, (at, at, attr + "\n"))
+        elif code == "E0277" and "AllocatorNightly" in msg.get("message", ""):
+            for child in msg.get("children", []):
+                for span in child.get("spans", []):
+                    text = span.get("suggested_replacement") or ""
+                    if "AllocatorNightly" in text and not span.get("expansion"):
+                        add(Path(os.path.normpath(span["file_name"])), (span["byte_start"], span["byte_end"], text))
         elif code in ("E0277", "E0658"):
             span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
             question = msg.get("message", "").startswith("`?` couldn't convert the error")

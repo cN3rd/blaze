@@ -4,6 +4,7 @@
 //! LZ77 scanners, Treeless-reusing 4-stream Huffman literals, custom/RLE/predefined FSE sequence
 //! tables, and zero-bounds-check reverse FSE bit-packing.
 
+use blaze_own::cap::VecCompat;
 use alloc::alloc::Global;
 use alloc::vec::Vec as StdVec;
 

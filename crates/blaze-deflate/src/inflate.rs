@@ -326,7 +326,7 @@ impl<B: Allocator> Ring<'_, B> {
         let first = pending.min(WINDOW - start);
         let head = self.window.get(start..start + first).ok_or(full)?;
         let tail = self.window.get(..pending - first).ok_or(full)?;
-        self.out.try_reserve(pending).map_err(Why::Alloc)?;
+        self.out.try_reserve(pending).map_err(blaze_own::AllocFailure::from).map_err(Why::Alloc)?;
         self.out.try_extend_from_slice(head).map_err(Why::Alloc)?;
         self.out.try_extend_from_slice(tail).map_err(Why::Alloc)?;
         *self.flushed = at;
