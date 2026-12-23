@@ -97,20 +97,20 @@ pub struct Record<A: Allocator> {
 }
 
 /// The move check, then tier one, then tier two only if tier one cannot accept.
-pub fn check<A: Allocator + Copy>(flow: &Flow<A>, alloc: A) -> Result<Record<A>, Bound> {
+pub fn check<A: Allocator + Copy + core::alloc::AllocatorClone>(flow: &Flow<A>, alloc: A) -> Result<Record<A>, Bound> {
     check_planted(flow, Plant::None, alloc)
 }
 
 /// Carry the caller's function identity in a refusal. This can be the complete
 /// borrowed spelling, or the item key a driver resolves when printing its diagnostic.
-pub fn check_named<N, A: Allocator + Copy>(
+pub fn check_named<N, A: Allocator + Copy + core::alloc::AllocatorClone>(
     function: N, flow: &Flow<A>, alloc: A,
 ) -> Result<Record<A>, Bound<N>> {
     check(flow, alloc).map_err(|bound| bound.in_function(function))
 }
 
 #[doc(hidden)]
-pub fn check_planted<A: Allocator + Copy>(
+pub fn check_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
     flow: &Flow<A>,
     plant: Plant,
     alloc: A,

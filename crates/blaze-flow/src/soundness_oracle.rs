@@ -1337,7 +1337,7 @@ fn explore<'a, A: Allocator>(
         step: TraceStep { stmt: flow.entry(), index_choice: None, branch_target: None },
         same_hash: None,
     });
-    hashes.insert(init_hash, 0, alloc);
+    hashes.insert(init_hash, 0);
 
     let release = move |v: Vec<BranchState>| v.drop_with(alloc);
     let mut frontier = LinearGuard::new(Vec::with_capacity(16), release);
@@ -2011,7 +2011,7 @@ fn enqueue_unique(
     }
     let new_idx = nodes.len();
     nodes.push(BfsNode { state: *next_state, causes: *causes, parent: Some(parent_idx), step, same_hash });
-    hashes.insert(fp, new_idx, alloc);
+    hashes.insert(fp, new_idx);
 }
 
 // --------------------------------------------------------------------------- soundness law checker
@@ -2900,9 +2900,9 @@ mod tests {
             let step = TraceStep { stmt: flow.entry(), index_choice: None, branch_target: None };
             enqueue_unique(&mut nodes.0, &mut hashes.0, 4, &a, &causes, 0, step, alloc);
             // Force both states into the same chain, then probe its head and tail.
-            hashes.0.insert(b.fingerprint(), 0, alloc);
+            hashes.0.insert(b.fingerprint(), 0);
             enqueue_unique(&mut nodes.0, &mut hashes.0, 4, &b, &causes, 0, step, alloc);
-            hashes.0.insert(a.fingerprint(), 1, alloc);
+            hashes.0.insert(a.fingerprint(), 1);
             for state in [&a, &b] {
                 enqueue_unique(&mut nodes.0, &mut hashes.0, 4, state, &causes, 0, step, alloc);
             }

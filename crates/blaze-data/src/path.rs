@@ -196,12 +196,12 @@ enum FieldPolicy {
 }
 
 /// Membership for decoding, with first-request order retained for diagnostics.
-pub(crate) struct Asked<A: Allocator> {
+pub(crate) struct Asked<A: Allocator + core::alloc::AllocatorClone> {
     names: cap::Vec<&'static str>,
     index: BTreeSet<&'static str, A>,
 }
 
-impl<A: Allocator> Asked<A> {
+impl<A: Allocator + core::alloc::AllocatorClone> Asked<A> {
     pub(crate) fn new(alloc: A) -> Self {
         Self { names: cap::Vec::new(), index: BTreeSet::new_in(alloc) }
     }
@@ -219,7 +219,7 @@ impl<A: Allocator> Asked<A> {
     }
 }
 
-impl<A: Allocator> Drop for Asked<A> {
+impl<A: Allocator + core::alloc::AllocatorClone> Drop for Asked<A> {
     fn drop(&mut self) {
         drop(replace_linear(&mut self.names, cap::Vec::new()));
     }
@@ -238,7 +238,7 @@ pub struct Cursor<'v, 'p, A: Allocator + Clone> {
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
 const _: () = assert!(core::mem::size_of::<Cursor<'static, 'static, blaze_own::Alloc<'static>>>() == 56);
 
-impl<'v, 'p, A: Allocator + Clone> Cursor<'v, 'p, A> {
+impl<'v, 'p, A: Allocator + Clone + core::alloc::AllocatorClone> Cursor<'v, 'p, A> {
     /// The root of `value`.
     pub fn root(value: &'v Value<A>, alloc: A) -> Cursor<'v, 'static, A> {
         Cursor { value, at: At::ROOT, alloc, policy: FieldPolicy::ReaderChoice, depth: 0 }
@@ -476,14 +476,14 @@ impl<A: Allocator + Clone> fmt::Debug for Cursor<'_, '_, A> {
 /// A map being read as a struct, inside [`Cursor::fields`]: each field is taken by name, and
 /// what is not taken is refused when the read ends. The names are `'static`, as a struct's
 /// field names are.
-pub struct Fields<'c, 'v, 'p, A: Allocator + Clone> {
+pub struct Fields<'c, 'v, 'p, A: Allocator + Clone + core::alloc::AllocatorClone> {
     cursor: &'c Cursor<'v, 'p, A>,
     map: &'v Map<A>,
     /// The names asked for, taken or not, in the order asked: the known names an error lists.
     asked: RefCell<Asked<A>>,
 }
 
-impl<'c, 'v, 'p, A: Allocator + Clone> Fields<'c, 'v, 'p, A> {
+impl<'c, 'v, 'p, A: Allocator + Clone + core::alloc::AllocatorClone> Fields<'c, 'v, 'p, A> {
     fn new(cursor: &'c Cursor<'v, 'p, A>) -> Result<Fields<'c, 'v, 'p, A>, ShapeError<A>> {
         Ok(Fields { map: cursor.map()?, asked: RefCell::new(Asked::new(cursor.alloc.clone())), cursor })
     }

@@ -22,6 +22,8 @@
 #![register_tool(blaze)]
 // Shipped code names no `std::`/`alloc::` path; tests take Rust's std below.
 #![deny(blaze::std_use)]
+#![feature(btreemap_alloc)]
+#![feature(allocator_ext)]
 
 use blaze_own::cap::VecCompat;
 #[cfg(test)]

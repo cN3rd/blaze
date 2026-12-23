@@ -1941,6 +1941,32 @@ def own_edits(diagnostics):
                     field = source[span["byte_start"]:span["byte_end"]].decode() + ": "
                 add(path, (span["byte_start"], span["byte_start"], f"{field}{failure}::from("))
                 add(path, (span["byte_end"], span["byte_end"], ")"))
+        elif code == "E0658" and "map_try_insert" in msg.get("message", ""):
+            # std's unstable inherent `BTreeMap::try_insert` shadows the compat trait's only while
+            # the trait is out of scope: import the trait into the call's module, never the
+            # feature (std's form errs on an occupied key where blaze's replaced the value).
+            span = primary[0]
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            root = "crate" if str(path).startswith("crates/blaze-own/") else "blaze_own"
+            text = f"use {root}::cap::BTreeMapCompat;\n"
+            scope = PARSER.parse(source).root_node
+            node = scope.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+            while node is not None:
+                if node.type == "declaration_list" and node.parent is not None and node.parent.type == "mod_item":
+                    scope = node
+                    break
+                node = node.parent
+            at = None
+            for item in scope.children:
+                if item.type in ("{", "inner_attribute_item", "line_comment", "block_comment"):
+                    continue
+                at = item.start_byte
+                break
+            if at is not None and (path, at, "BTreeMapCompat") not in imports and b"BTreeMapCompat" not in source[scope.start_byte:scope.end_byte]:
+                imports.add((path, at, "BTreeMapCompat"))
+                indent = source[source.rfind(b"\n", 0, at) + 1:at].decode()
+                add(path, (at, at, text + indent))
         elif code == "E0658" and (feat := re.search(r"add `#!\[feature\((\w+)\)\]` to the crate attributes", json.dumps(msg))) and record.get("target", {}).get("src_path"):
             root = Path(os.path.relpath(record["target"]["src_path"]))
             source = root.read_bytes()

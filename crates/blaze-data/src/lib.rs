@@ -58,6 +58,7 @@
 #![deny(blaze::implicit_allocator)]
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
+#![feature(btreemap_alloc)]
 
 mod builder;
 mod macros;

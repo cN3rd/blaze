@@ -593,7 +593,7 @@ fn unescape_token_to_string<A: Allocator + Copy>(
 // RFC 7396 JSON Merge Patch (100% iterative, bounded depth)
 // ------------------------------------------------------------------------------------------------
 
-struct MergeFrame<A: Allocator> {
+struct MergeFrame<A: Allocator + core::alloc::AllocatorClone> {
     parent_key: Option<String<A>>,
     target_map: MapBuilder<A>,
     pending_start: usize,
@@ -601,7 +601,7 @@ struct MergeFrame<A: Allocator> {
 
 // Partition the target in one pass. Scalar replacements keep their position,
 // nested maps rejoin in patch order, and deletions never shift the remaining keys.
-fn merge_frame<A: Allocator + Copy>(
+fn merge_frame<A: Allocator + Copy + core::alloc::AllocatorClone>(
     parent_key: Option<String<A>>,
     target: Map<A>,
     mut patch: Map<A>,
@@ -640,7 +640,7 @@ fn merge_frame<A: Allocator + Copy>(
 /// - Non-map patches replace `target` wholesale (including `Value::Null` and `Value::List`).
 /// - Inside map patches, `Value::Null` deletes the corresponding key from the target map; nested
 ///   maps merge recursively via an explicit stack; arrays and other scalars replace wholesale.
-pub fn merge_patch<A: Allocator + Copy>(
+pub fn merge_patch<A: Allocator + Copy + core::alloc::AllocatorClone>(
     target: Value<A>,
     patch: Value<A>,
     max_depth: usize,
@@ -676,7 +676,7 @@ pub fn merge_patch<A: Allocator + Copy>(
     }
 }
 
-fn merge_maps<A: Allocator + Copy>(
+fn merge_maps<A: Allocator + Copy + core::alloc::AllocatorClone>(
     root_target_map: Map<A>,
     root_patch_map: Map<A>,
     max_depth: usize,
@@ -1797,7 +1797,7 @@ mod tests {
         out
     }
 
-    fn check_pointer_and_merge_invariant<A: Allocator + Copy>(
+    fn check_pointer_and_merge_invariant<A: Allocator + Copy + core::alloc::AllocatorClone>(
         key: &str,
         plant_wrong_unescape_order: bool,
         alloc: A,

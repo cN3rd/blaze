@@ -9,6 +9,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::{fmt, mem, ops::ControlFlow};
@@ -46,7 +47,7 @@ impl<A: Allocator> Drop for Map<A> {
 /// Keep small objects compact. For wider objects build the sorted index once
 /// at close, avoiding repeated shifts when keys arrive in descending order.
 /// Only the builder sees the vacant key slots while the tree owns the keys.
-pub(crate) struct MapBuilder<A: Allocator> {
+pub(crate) struct MapBuilder<A: Allocator + core::alloc::AllocatorClone> {
     map: Map<A>,
     keys: BTreeMap<String<A>, usize, A>,
 }
@@ -62,7 +63,7 @@ impl From<AllocFailure> for MapBuildError {
     }
 }
 
-impl<A: Allocator + Clone> MapBuilder<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> MapBuilder<A> {
     pub(crate) fn new(capacity: usize, alloc: A) -> Result<Self, AllocFailure> {
         Ok(Self {
             map: Map::try_with_capacity_in(capacity, alloc.clone())?,

@@ -2,6 +2,7 @@
 //! miss, none per hit) and `SharedSegs` under concurrent readers. Every case runs under the
 //! counting allocator, so every block is freed once.
 
+use crate::cap::BTreeMapCompat;
 use super::*;
 use crate::{BTreeMap as OwnBTreeMap, SharedSegs};
 

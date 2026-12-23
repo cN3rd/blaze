@@ -13,6 +13,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use core::num::NonZeroU32;
 
@@ -339,7 +340,7 @@ impl SymPool {
         // One-based IDs leave zero for unassigned SSA slots and absent guards.
         let end = u32::try_from(self.nodes.len()).map_err(|_| TvRejection::DepthExceeded)?;
         let id = SymId(NonZeroU32::new(end).ok_or(TvRejection::DepthExceeded)?);
-        if self.ids.try_insert(node, id, alloc).map_err(|_| TvRejection::AllocFailure)?.is_some() {
+        if self.ids.try_insert(node, id).map_err(|_| TvRejection::AllocFailure)?.is_some() {
             return Err(TvRejection::InvalidIr);
         }
         Ok(id)

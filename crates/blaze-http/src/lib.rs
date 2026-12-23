@@ -80,6 +80,7 @@
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 #![feature(allocator_ext)]
+#![feature(btreemap_alloc)]
 
 extern crate std;
 

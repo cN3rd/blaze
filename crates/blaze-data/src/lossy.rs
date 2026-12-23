@@ -199,7 +199,7 @@ pub fn decode_lossy<T: FromValueLossy<A>, A: Allocator + Clone>(
     T::from_value_lossy(cursor)
 }
 
-struct LossyState<A: Allocator> {
+struct LossyState<A: Allocator + core::alloc::AllocatorClone> {
     /// Field names asked for, in order asked.
     asked: Asked<A>,
     /// Accumulate the output metadata while the reader is still constructing its value.
@@ -210,13 +210,13 @@ struct LossyState<A: Allocator> {
 /// defaulted fields record their exact dotted path when missing or null, nested lossy structs
 /// merge their `unknown` and `defaulted` with full paths, and every unconsumed key is captured
 /// into [`Decoded::unknown`].
-pub struct LossyFields<'f, 'v, 'p, A: Allocator + Clone> {
+pub struct LossyFields<'f, 'v, 'p, A: Allocator + Clone + core::alloc::AllocatorClone> {
     cursor: &'f Cursor<'v, 'p, A>,
     map: &'v Map<A>,
     state: RefCell<LossyState<A>>,
 }
 
-impl<'f, 'v, 'p, A: Allocator + Clone> LossyFields<'f, 'v, 'p, A> {
+impl<'f, 'v, 'p, A: Allocator + Clone + core::alloc::AllocatorClone> LossyFields<'f, 'v, 'p, A> {
     fn new(cursor: &'f Cursor<'v, 'p, A>) -> Result<LossyFields<'f, 'v, 'p, A>, ShapeError<A>> {
         let map = cursor.map()?;
         let alloc = cursor.alloc().clone();
@@ -399,7 +399,7 @@ impl<'f, 'v, 'p, A: Allocator + Clone> LossyFields<'f, 'v, 'p, A> {
     }
 }
 
-impl<'v, 'p, A: Allocator + Clone> Cursor<'v, 'p, A> {
+impl<'v, 'p, A: Allocator + Clone + core::alloc::AllocatorClone> Cursor<'v, 'p, A> {
     /// This value read lossily as a `T`.
     pub fn get_lossy<T: FromValueLossy<A>>(&self) -> Result<Decoded<T, A>, ShapeError<A>> {
         T::from_value_lossy(self)

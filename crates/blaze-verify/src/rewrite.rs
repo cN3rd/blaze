@@ -2,6 +2,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, BTreeMap, BrandedAlloc, DropWith, cap::Vec, replace_linear};
 

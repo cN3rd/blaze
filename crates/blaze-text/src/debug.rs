@@ -1130,13 +1130,13 @@ impl<T: ?Sized, A: Allocator> DebugForm for Rc<T, A> {
     }
 }
 
-impl<K, V, A: Allocator> DebugForm for BTreeMap<K, V, A> {
+impl<K, V, A: Allocator + core::alloc::AllocatorClone> DebugForm for BTreeMap<K, V, A> {
     fn debug_form(&self, out: &mut dyn Put) {
         map(self.iter(), out);
     }
 }
 
-impl<T, A: Allocator> DebugForm for BTreeSet<T, A> {
+impl<T, A: Allocator + core::alloc::AllocatorClone> DebugForm for BTreeSet<T, A> {
     fn debug_form(&self, out: &mut dyn Put) {
         set(self.iter(), out);
     }

@@ -152,6 +152,7 @@
 #![deny(blaze::std_use)]
 #![deny(blaze::implicit_allocator)]
 #![deny(blaze::process_static)]
+#![feature(allocator_ext)]
 
 // The tests compare against `core::fmt` through `alloc::format!`.
 #[cfg(test)]

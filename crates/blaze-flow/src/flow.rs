@@ -1032,7 +1032,7 @@ impl<A: Allocator> Flow<A> {
 }
 
 /// Builds a flow by hand: reserve blocks, then fill each in turn, ending it with a terminator.
-pub struct FlowBuilder<A: Allocator + Copy> {
+pub struct FlowBuilder<A: Allocator + Copy + core::alloc::AllocatorClone> {
     flow: Flow<A>,
     filled: crate::ScratchVec<bool, A>,
     /// Look up a projection without scanning its siblings. IDs follow first use in `flow.places`.
@@ -1045,7 +1045,7 @@ pub struct FlowBuilder<A: Allocator + Copy> {
     error: Option<FlowError>,
 }
 
-impl<A: Allocator + Copy> FlowBuilder<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> FlowBuilder<A> {
     // Infallible emitters defer errors to finish. Reserve MAX as a non-row so a
     // failed allocation of an ID cannot alias an earlier declaration.
     fn next_id(&mut self, len: usize) -> u32 {

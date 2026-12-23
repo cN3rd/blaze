@@ -1148,7 +1148,7 @@ fn object_supertraits<T: Tys, F: Facts>(
             let imported = import_pred(tys, &mut w.scratch, td.portable, p, w.list.as_slice(), w.cons.get_mut()).map_err(solve(step))?;
             let Pred::Trait { trait_, args, .. } = imported else { return Err(solve(step)(SolveError::Malformed(bad_pred()))) };
             if args.len == 0 || tys.list_get(args, 0) != self_ty
-                || (trait_, args) == principal || !seen.get_mut().insert((trait_, args), alloc)
+                || (trait_, args) == principal || !seen.get_mut().insert((trait_, args))
             {
                 continue;
             }

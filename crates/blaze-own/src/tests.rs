@@ -43,6 +43,9 @@
 //! | `Alloc`, `SharedAlloc`, `Erased` (the handle) | `handle`'s tests: `*_through_a_handle`, `a_handle_is_one_word_and_copies_are_the_same_allocator`, `a_handle_of_an_inline_buffer_grows_in_place_and_refuses_when_full`, `a_vector_over_a_shared_handle_crosses_threads`, `the_global_handle_allocates` |
 //! | the testing allocators (`testing`) | every `*_fail_cleanly_at_every_allocation`, `every_failure_catches_a_swallowed_refusal_and_a_leak` |
 
+use crate::cap::BTreeMapCompat;
+use crate::cap::BTreeSetCompat;
+use crate::cap::VacantEntryCompat;
 use crate::cap::DequeCompat;
 use crate::cap::DequeInCompat;
 use crate::boxed::BoxSliceCompat;
@@ -2571,7 +2574,7 @@ fn oracle(found: Result<(), String>) -> Result<(), Broke> {
     found.map_err(|why| Broke::Oracle(format!("the tree is malformed: {why}")))
 }
 
-fn entries<A: Allocator>(map: &OwnMap<u64, Token, A>) -> StdVec<(u64, u64)> {
+fn entries<A: Allocator + core::alloc::AllocatorClone>(map: &OwnMap<u64, Token, A>) -> StdVec<(u64, u64)> {
     map.iter().map(|(k, t)| (*k, t.value)).collect()
 }
 
@@ -3064,7 +3067,7 @@ fn btree_stays_whole_when_user_code_panics() {
     blaze_sim::check(cases(200), btree_panic_case);
 }
 
-fn tree_values<A: Allocator, B: Allocator>(m: &OwnMap<u64, Box<u64, A>, B>) -> StdVec<(u64, u64)> {
+fn tree_values<A: Allocator, B: Allocator + core::alloc::AllocatorClone>(m: &OwnMap<u64, Box<u64, A>, B>) -> StdVec<(u64, u64)> {
     m.iter().map(|(k, b)| (*k, **b)).collect()
 }
 

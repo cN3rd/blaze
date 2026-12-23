@@ -2,6 +2,7 @@
 //!
 //! Zero recursion, zero `unsafe`, zero panics, zero integer `as` casts.
 
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
@@ -623,7 +624,7 @@ fn parse_capture_name<'p, A: Allocator>(
         return Err(RegexError::new(open_offset, RegexErrorKind::InvalidCaptureName));
     };
 
-    if !declarations.try_insert(name, alloc).map_err(|r| RegexError::alloc(r.why))? {
+    if !declarations.try_insert(name).map_err(|r| RegexError::alloc(r.why))? {
         return Err(RegexError::new(open_offset, RegexErrorKind::DuplicateCaptureName));
     }
 

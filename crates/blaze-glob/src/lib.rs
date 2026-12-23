@@ -25,6 +25,8 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 #[cfg(test)]
@@ -554,7 +556,7 @@ impl<'a> DropWith<Alloc<'a>> for WalkPath {
         self.text.drop_with(cx);
         if let Some(mut edges) = self.edges {
             { let alloc = cx;
-                while let Some(((_, name), _)) = edges.pop_last(alloc) {
+                while let Some(((_, name), _)) = edges.pop_last() {
                     drop(name);
                 }
                 edges.free(alloc);
@@ -584,7 +586,7 @@ impl WalkPath {
                 drop(key.1);
             } else {
                 self.id = edges.len() + 1;
-                if let Err(refused) = edges.try_insert(key, self.id, alloc) {
+                if let Err(refused) = edges.try_insert(key, self.id) {
                     let ((_, name), _) = refused.value;
                     drop(name);
                     return Err(refused.why);
@@ -675,7 +677,7 @@ pub fn glob_in<T: Tree>(
                     // Only a second ** can reach the same directory at the same
                     // pattern position through different partitions of a path.
                     let overlap = at > first_recursive && part.recursive();
-                    if !overlap || expanded.try_insert((at, path.id), alloc).map_err(|refused| refused.why)? {
+                    if !overlap || expanded.try_insert((at, path.id)).map_err(|refused| refused.why)? {
                         match tree.list(path.text.as_str(), alloc) {
                             Ok(names) => {
                                 let mut names = LinearGuard::new(names, move |v| v.drop_with_alloc_elems(alloc));

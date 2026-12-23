@@ -7,6 +7,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use core::{fmt, time::Duration};
 // Spelled whole: the address type only, no IO; the `sans-io-core` lint reads a grouped `net::` as a bare (std's) head.
@@ -534,7 +535,7 @@ impl<'a> Endpoint<'a> {
                 most: 0,
                 exact: None,
             };
-            let inserted = { let alloc = conn.alloc.local(); conn.reqs.gets.try_insert(n, get, alloc) };
+            let inserted = { let alloc = conn.alloc.local(); conn.reqs.gets.try_insert(n, get) };
             inserted.map_err(|err| fail(format_args!("cannot store request {n}: {:?}", err.why)))?;
             if let Some(last) = conn.reqs.goaway {
                 let why = NotStarted::GoAway { last };
@@ -675,7 +676,7 @@ impl<'a> Endpoint<'a> {
             let overhead = body.len().div_ceil(DATA_FRAME).saturating_add(1).saturating_mul(16);
             stream.out.try_reserve(head.len().saturating_add(body.len()).saturating_add(overhead))
                 .map_err(reserve)?;
-            { let alloc = conn.alloc.local(); conn.reqs.served.remove(&request.n, alloc); }
+            { let alloc = conn.alloc.local(); conn.reqs.served.remove(&request.n); }
             frame::put(&mut stream.out, frame::HEADERS, head.as_slice());
             for chunk in body.chunks(DATA_FRAME) {
                 frame::put(&mut stream.out, frame::DATA, chunk);
@@ -783,7 +784,7 @@ impl<'a> Conn<'a> {
         }
         frame::put(&mut stream.out, frame::HEADERS, head.as_slice());
         stream.fin = true;
-        let inserted = { let alloc = self.alloc.local(); self.streams.try_insert(id, stream, alloc) };
+        let inserted = { let alloc = self.alloc.local(); self.streams.try_insert(id, stream) };
         if let Err(err) = inserted {
             return self.fail(code::H3_EXCESSIVE_LOAD, Step::Request,
                 format_args!("cannot store request stream {id}: {:?}", err.why), cx);
@@ -822,7 +823,7 @@ impl<'a> Conn<'a> {
             return;
         }
         let side = self.side;
-        { let alloc = self.alloc.local(); self.streams.retain(|id, _| id.initiator() != side, alloc); }
+        { let alloc = self.alloc.local(); self.streams.retain(|id, _| id.initiator() != side); }
         for get in self.reqs.gets.values_mut() {
             // connected() rejects duplicate handshake completion before this transition.
             get.stream = None;
@@ -836,10 +837,10 @@ impl<'a> Conn<'a> {
     }
 
     fn finish_get(&mut self, n: u64, end: RequestEnd<'a>, reason: u64, cx: &mut Cx<'_, 'a>) {
-        let removed = { let alloc = self.alloc.local(); self.reqs.gets.remove(&n, alloc) };
+        let removed = { let alloc = self.alloc.local(); self.reqs.gets.remove(&n) };
         let Some(get) = removed else { return };
         if let Some(id) = get.stream
-            && let Some(stream) = ({ let alloc = self.alloc.local(); self.streams.remove(&id, alloc) })
+            && let Some(stream) = ({ let alloc = self.alloc.local(); self.streams.remove(&id) })
         {
             let cancelled = h3_code(reason);
             if stream.recv_open {
@@ -869,7 +870,7 @@ impl<'a> Conn<'a> {
             };
             self.end_get(n, end, cx);
         }
-        { let alloc = self.alloc.local(); self.reqs.served.clear(alloc); }
+        { let alloc = self.alloc.local(); self.reqs.served.clear(); }
     }
 
     /// Ends each request whose deadline is past.
@@ -1015,7 +1016,7 @@ impl<'a> Conn<'a> {
                             }
                             Err(why) if why.code() == code::H3_MESSAGE_ERROR => {
                                 self.reject_stream(id, why.code());
-                                { let alloc = self.alloc.local(); self.reqs.served.remove(&n, alloc); }
+                                { let alloc = self.alloc.local(); self.reqs.served.remove(&n); }
                                 let error = self.error(Step::Request, format_args!("stream {id}: {why}"));
                                 cx.emit(Event::Refused { peer: self.peer, error });
                                 return;
@@ -1275,7 +1276,7 @@ impl<'a> Conn<'a> {
             remaining,
             framing: Framing::default(),
         };
-        let inserted = { let alloc = self.alloc.local(); self.reqs.served.try_insert(n, incoming, alloc) };
+        let inserted = { let alloc = self.alloc.local(); self.reqs.served.try_insert(n, incoming) };
         if let Err(err) = inserted {
             self.fail(code::H3_EXCESSIVE_LOAD, Step::Request,
                 format_args!("cannot store request on stream {id}: {:?}", err.why), cx);
@@ -1294,7 +1295,7 @@ impl<'a> Conn<'a> {
 
     fn reject_message(&mut self, id: StreamId, n: u64, cx: &mut Cx<'_, 'a>) {
         self.reject_stream(id, code::H3_MESSAGE_ERROR);
-        { let alloc = self.alloc.local(); self.reqs.served.remove(&n, alloc); }
+        { let alloc = self.alloc.local(); self.reqs.served.remove(&n); }
         let error = self.error(Step::Request, format_args!("malformed request on stream {id}"));
         cx.emit(Event::Refused { peer: self.peer, error });
     }
@@ -1311,8 +1312,8 @@ impl<'a> Conn<'a> {
         if let End::Reset(_) = end {
             self.reset_send(id, h3_code(code::H3_REQUEST_CANCELLED));
             { let alloc = self.alloc.local();
-                self.reqs.served.remove(&n, alloc);
-                self.streams.remove(&id, alloc);
+                self.reqs.served.remove(&n);
+                self.streams.remove(&id);
             }
             return;
         }
@@ -1339,8 +1340,8 @@ impl<'a> Conn<'a> {
         let Some(stream) = self.streams.get(&id) else { return };
         if stream.finished && !stream.recv_open {
             { let alloc = self.alloc.local();
-                self.streams.remove(&id, alloc);
-                self.reqs.served.remove(&n, alloc);
+                self.streams.remove(&id);
+                self.reqs.served.remove(&n);
             }
         }
     }

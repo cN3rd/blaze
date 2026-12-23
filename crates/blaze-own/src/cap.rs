@@ -5395,7 +5395,8 @@ impl<'a> ByteCursor<'a> {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use crate::cap::{StringCompat, VecCompat};
+    use crate::cap::BTreeMapCompat;
+use crate::cap::{StringCompat, VecCompat};
     use core::str::FromStr;
     use core::mem::size_of;
 
@@ -6279,12 +6280,12 @@ pub(crate) mod tests {
     fn run_btree_roundtrip(alloc: Alloc<'_>) -> (usize, usize, u32) {
         let mut map = crate::cap::BTreeMap::<u32, u32>::new();
         for i in (0..100u32).rev() {
-            assert_eq!(map.insert(i, i * 10, alloc), None);
+            assert_eq!(map.insert(i, i * 10), None);
         }
         assert_eq!(map.first_key_value(), Some((&0, &0)));
         assert_eq!(map.last_key_value(), Some((&99, &990)));
         assert_eq!(map.get(&42), Some(&420));
-        let Some(removed) = map.remove(&42, alloc) else { panic!("missing key 42") };
+        let Some(removed) = map.remove(&42) else { panic!("missing key 42") };
         let range_count = map.range(10..20).count();
         assert_eq!(range_count, 10);
         let cloned = map.clone_in(alloc);
@@ -6295,11 +6296,11 @@ pub(crate) mod tests {
 
         let mut set = crate::cap::BTreeSet::<u32>::new();
         for i in 0..50u32 {
-            assert!(set.insert(i * 2, alloc));
+            assert!(set.insert(i * 2));
         }
-        assert!(!set.insert(10, alloc));
+        assert!(!set.insert(10));
         assert!(set.contains(&10));
-        assert!(set.remove(&10, alloc));
+        assert!(set.remove(&10));
         let set_len = set.len();
         set.free(alloc);
         (map_len, set_len, removed)
@@ -6308,7 +6309,7 @@ pub(crate) mod tests {
     fn build_btree_u64(n: u32, alloc: Alloc<'_>) -> crate::cap::BTreeMap<u32, u64> {
         let mut m = crate::cap::BTreeMap::new();
         for i in 0..n {
-            m.insert(i, u64::from(i), alloc);
+            m.insert(i, u64::from(i));
         }
         m
     }
@@ -6317,7 +6318,7 @@ pub(crate) mod tests {
     {
         let mut m = crate::cap::BTreeMap::new();
         for i in 0..n {
-            m.insert(i, CountDrop(drops), alloc);
+            m.insert(i, CountDrop(drops));
         }
         m
     }
