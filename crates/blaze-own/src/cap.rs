@@ -632,7 +632,6 @@ impl<const BITS: u32> core::fmt::Debug for SmallTagCol<BITS> {
     }
 }
 
-impl_field_drop!([const BITS: u32] SmallTagCol<BITS>, words);
 
 
 /// Zero-stored-allocator capability-threaded vector parameterized by index width `I: LenIdx`.
@@ -3607,7 +3606,6 @@ impl<T: Ord> Heap4<T> {
     }
 }
 
-impl_field_drop!([T: Ord] Heap4<T>, data);
 
 // =================================================================================================
 // Buckets<T, K> — fixed partitions in one backing allocation
@@ -3710,7 +3708,6 @@ impl<T: core::fmt::Debug, const K: usize> core::fmt::Debug for Buckets<T, K> {
     }
 }
 
-impl_field_drop!([T, const K: usize] Buckets<T, K>, items);
 
 /// Scatters items directly into the final slots of a fixed set of buckets.
 #[blaze::linear]
@@ -4046,7 +4043,6 @@ impl<K: Ord, V> FlatMap<K, V> {
     }
 }
 
-impl_field_drop!([K, V] FlatMap<K, V>, entries);
 
 impl<K: core::fmt::Debug, V: core::fmt::Debug> core::fmt::Debug for FlatMap<K, V> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -4216,7 +4212,6 @@ impl<K: Ord> FlatSet<K> {
     }
 }
 
-impl_field_drop!([K] FlatSet<K>, values);
 
 impl<K: core::fmt::Debug> core::fmt::Debug for FlatSet<K> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {

@@ -33,14 +33,6 @@ unsafe impl<T> MayDangleDropWith<Alloc<'_>> for RawBuf<T> {}
 // determines the two slices to drop and the block to release.
 unsafe impl<T> MayDangleDropWith<Alloc<'_>> for VecDeque<T> {}
 
-// SAFETY: The owned vector witnesses (K, V) and drops entries without sorting.
-unsafe impl<K, V> MayDangleDropWith<Alloc<'_>> for FlatMap<K, V> {}
-// SAFETY: The owned vector witnesses K and drops keys without comparing them.
-unsafe impl<K> MayDangleDropWith<Alloc<'_>> for FlatSet<K> {}
-// SAFETY: The data vector owns T. Teardown delegates without invoking Ord.
-unsafe impl<T: Ord> MayDangleDropWith<Alloc<'_>> for Heap4<T> {}
-// SAFETY: Only the items vector owns elements and receives contextual teardown.
-unsafe impl<T, const K: usize> MayDangleDropWith<Alloc<'_>> for Buckets<T, K> {}
 // SAFETY: PhantomData<T> covers the initialized prefixes selected by the
 // cursors. drop_written runs slice glue, including on the unwind path.
 unsafe impl<T, const K: usize> MayDangleDropWith<Alloc<'_>> for BucketWriter<T, K> {}
@@ -61,9 +53,6 @@ unsafe impl MayDangleDropWith<Alloc<'_>> for ThinStr {}
 unsafe impl<I: LenIdx> MayDangleDropWith<Alloc<'_>> for StringIdx<I> {}
 // SAFETY: Delegates to the owned tag column without interpreting bits.
 unsafe impl MayDangleDropWith<Alloc<'_>> for BitCol {}
-// SAFETY: The words vector owns only integers and receives the context unchanged.
-unsafe impl<const BITS: u32> MayDangleDropWith<Alloc<'_>> for SmallTagCol<BITS> {}
-
 mod private {
     pub trait Sealed {}
     impl Sealed for crate::Alloc<'_> {}
