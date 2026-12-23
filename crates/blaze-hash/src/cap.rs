@@ -2756,7 +2756,7 @@ pub mod shared {
             let hash = self.hash_of(&key);
             let shard = self.shard_for_hash(hash);
             let mut guard = ShardGuard::lock_for_update(shard, &self.approx_len);
-            guard.map_mut().try_insert(key, value, alloc)
+            guard.map_mut().try_put(key, value, alloc)
         }
 
         #[inline]

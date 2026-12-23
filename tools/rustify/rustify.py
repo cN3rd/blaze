@@ -2115,7 +2115,7 @@ def own_edits(diagnostics):
                         text = source[parts[0][0]:parts[0][1]].decode()
                         add(path, (node.start_byte, node.end_byte, f"Ok::<_, {own_failure(path)}>({recv}.push_str({text}))"))
                     break
-        elif code == "E0599" and re.match(r"no method named `try_insert` found for (?:mutable reference `&mut )?struct `(?:blaze_hash::)?(?:cap::)?Map<", msg.get("message", "")):
+        elif code == "E0599" and re.match(r"no method named `try_insert` found for (?:mutable reference `&mut |struct `&mut |struct `)(?:blaze_hash::)?(?:cap::)?Map<", msg.get("message", "")):
             # blaze-hash's capability map named its replacing insert `try_put` before the move to
             # hashbrown, whose inherent `try_insert` refuses an occupied key: rename by type.
             span = primary[0]
