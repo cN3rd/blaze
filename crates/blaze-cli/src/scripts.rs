@@ -42,6 +42,7 @@
 //! facts (`Ask::facts`, DRIVER runner 17); a checkout file read becomes a read when
 //! `key::content_of` exists; `cargo:warning` lines are not printed yet.
 
+use blaze_own::cap::SharedStrIn;
 use blaze_own::BoxCompat;
 use blaze_own::cap::VecCompat;
 use std::alloc::Global;
@@ -3118,7 +3119,8 @@ pub(crate) fn outputs_record(name: Name, reads: &[(Name, ContentId)], ran_as: Ra
 
 #[cfg(test)]
 mod shared_command_probes_dst {
-    use core::sync::atomic::{AtomicU32, Ordering};
+    use blaze_own::cap::SharedStrIn;
+use core::sync::atomic::{AtomicU32, Ordering};
 
     use blaze_build_script::c_tasks_probe::{CanonicalProbe, ProbeAnswer, ProbeAnswerer};
     use blaze_build_script::guarded::GuardedString;

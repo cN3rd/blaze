@@ -6,6 +6,7 @@
 //! process.rs, `Command::env`, `env_remove`, `env_clear`: "the child inherits the parent's
 //! environment unless `env_clear` is called; later calls for one key replace earlier ones").
 
+use blaze_own::cap::SharedStrIn;
 use core::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 

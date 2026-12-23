@@ -18,6 +18,7 @@
 //!    `blaze_core::Mapping` records (`exports`, `read`, `names`, `items`, `links`, `expansions`)
 //!    in both directions during a command, and drops to zero memory when the command ends.
 
+use blaze_own::cap::SharedSliceIn;
 use blaze_own::BoxCompat;
 use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
@@ -2771,7 +2772,8 @@ pub(crate) fn load_verified_sysroot_from_store<'tc>(
 
 #[cfg(test)]
 mod tests {
-    use super::{
+    use blaze_own::cap::SharedSliceIn;
+use super::{
         CrateClaim, HostSysrootBridge, HostSysrootSingleflight, ResolvedHostSysroot, SharedExpansions,
         SharedSysrootCrate, bridge_claim_or_wait_on, decode_stage_names_exp_blob,
         decode_stage_names_expansions_to_v2, encode_expansions_v2, encode_expansions_v2_to_stage_names,

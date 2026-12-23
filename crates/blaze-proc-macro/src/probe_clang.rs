@@ -23,6 +23,8 @@
 
 #![blaze::host_glue]
 
+use blaze_own::cap::SharedSliceIn;
+use blaze_own::cap::SharedStrIn;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 #[cfg(target_os = "linux")]
@@ -1825,7 +1827,8 @@ fn path_utf8<'a>(path: &Path, shared: SharedAlloc<'static>, alloc: Alloc<'a>) ->
 
 #[cfg(test)]
 mod tests {
-    use bstd::cap::VecCompat;
+    use blaze_own::cap::SharedStrIn;
+use bstd::cap::VecCompat;
 use crate::TestValue as _;
     #[cfg(target_os = "linux")]
     use std::path::Path;
