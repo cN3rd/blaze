@@ -752,7 +752,7 @@ pub fn decode_prefix<'a>(bytes: &[u8], most: u64, namespace: Namespace, check: &
     let cut = Refused::Malformed { object, what: "cut inside its manifest", at: got };
     let Ok(mut at) = usize::try_from(manifest_end) else { return Err(cut) };
     let mut rows = Vec::new_in(alloc);
-    decode_manifest(bytes.get(HEAD_LEN..at).ok_or(cut)?, &head, |row| rows.try_push(row).map_err(|error| error.why))?;
+    decode_manifest(bytes.get(HEAD_LEN..at).ok_or(cut)?, &head, |row| Ok(rows.push(row)))?;
     // At most ROWS_MOST rows of at most SUMMARY_MOST each (`Row::decode`): no overflow.
     let total = rows.iter().fold(manifest_end, |sum, row| sum + row.summary_len);
     if total > most {

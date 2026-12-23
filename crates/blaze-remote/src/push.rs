@@ -286,7 +286,7 @@ impl<'p, 'a> Push<'p, 'a> {
 
         let mut by_digest = BTreeMap::new_in(alloc);
         for seg in segs.iter() {
-            by_digest.try_insert(seg.at.digest(), seg.at).map_err(|failure| Failure::Allocation(failure.why))?;
+            by_digest.insert(seg.at.digest(), seg.at);
         }
         let mut outs = LinearGuard::new(cap::Vec::<(Bundle<'a>, cap::Vec<u8>)>::new(), |v| {
             v.into_iter().rev().for_each(|(_, manifest)| manifest.drop_with(alloc));
@@ -541,7 +541,7 @@ impl<'p, 'a> Push<'p, 'a> {
                     // The bucket may own a different allocator. Pair these slots with
                     // the upload ID, whose allocator remains available to Upload::drop.
                     let etags = {  blaze_own::cap::try_from_elem(None, crate::index(parts)).map_err(Failure::Allocation)? };
-                    self.uploads.try_insert(i, Upload { id: upload, etags, remaining: parts }).map_err(|failure| Failure::Allocation(failure.why))?;
+                    self.uploads.insert(i, Upload { id: upload, etags, remaining: parts });
                     for n in 1..=parts {
                         self.enqueue(Doing::Part(i, n))?;
                     }
@@ -723,7 +723,7 @@ impl<'p, 'a> Push<'p, 'a> {
             let carry = LinearGuard::new(replace_linear(&mut m.carry, cap::Vec::new()), |v| v.drop_with(alloc));
             let mut shards = mem::replace(&mut m.out, Vec::new_in(alloc));
             if !carry.is_empty() {
-                shards.try_push(self.put_shard(now, out, generation, &carry)?).map_err(|failure| Failure::Allocation(failure.why))?;
+                shards.push(self.put_shard(now, out, generation, &carry)?);
             }
             let merged = Bounded::new(shards).and_then(|shards| Run::from_bounded(generation, shards)).map_err(|why| refused(&self.root_object, None, why))?;
             // The two runs merged (newest first) become the one.
@@ -839,7 +839,7 @@ impl<'p, 'a> Push<'p, 'a> {
             full.truncate(full_len);
             for part in shard::cut(&full) {
                 let shard = self.put_shard(now, out, generation, part)?;
-                self.merging.as_mut().ok_or(Failure::Misused(Misuse::ShardWithoutMerge))?.out.try_push(shard).map_err(|failure| Failure::Allocation(failure.why))?;
+                self.merging.as_mut().ok_or(Failure::Misused(Misuse::ShardWithoutMerge))?.out.push(shard);
             }
         }
         Ok(())
@@ -861,7 +861,7 @@ impl<'p, 'a> Push<'p, 'a> {
                         let entries = LinearGuard::new(replace_linear(&mut self.entries, cap::Vec::new()), |v| v.drop_with(alloc));
                         let mut shards = Vec::new_in(self.alloc);
                         for part in shard::cut(&entries) {
-                            shards.try_push(self.put_shard(now, out, self.generation, part)?).map_err(|failure| Failure::Allocation(failure.why))?;
+                            shards.push(self.put_shard(now, out, self.generation, part)?);
                         }
                         replace_linear(&mut self.entries, LinearGuard::dismiss(entries)).drop_with(alloc);
                         self.new_run = Some(Bounded::new(shards).and_then(|shards| Run::from_bounded(self.generation, shards)).map_err(|why| refused(&self.root_object, None, why))?);

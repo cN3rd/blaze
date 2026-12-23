@@ -728,8 +728,7 @@ pub fn parse_bundle_prefix_checked<A: Allocator + Copy>(
                 most: u64::from(u32::MAX),
             });
         };
-        entries
-            .try_push(BundleDirEntry {
+        entries.push(BundleDirEntry {
                 extent: edge.extent,
                 index: index_u32,
                 namespace: header.namespace,
@@ -737,8 +736,7 @@ pub fn parse_bundle_prefix_checked<A: Allocator + Copy>(
                 wire_len,
                 record_count,
                 wire_offset: wire_cursor,
-            })
-            .map_err(|r| r.why)?;
+            });
         wire_cursor = wire_end;
     }
 
@@ -836,13 +834,11 @@ pub fn plan_missing_segment_ranges<A: Allocator + Copy>(
             .filter(|last| seg_start - last.end_offset <= coalesce_gap_bytes)
         {
             last.end_offset = seg_end;
-            last.segment_indices.try_push(idx).map_err(|r| r.why)?;
+            last.segment_indices.push(idx);
         } else {
             let mut segment_indices = Vec::try_with_capacity_in(1, alloc).map_err(blaze_own::AllocFailure::from)?;
-            segment_indices.try_push(idx).map_err(|r| r.why)?;
-            ranges
-                .try_push(CoalescedSegmentRange { start_offset: seg_start, end_offset: seg_end, segment_indices })
-                .map_err(|r| r.why)?;
+            segment_indices.push(idx);
+            ranges.push(CoalescedSegmentRange { start_offset: seg_start, end_offset: seg_end, segment_indices });
         }
     }
 

@@ -123,13 +123,13 @@ impl WalkFailureCollector {
         let mut owned_msg = String::new_in(self.alloc);
         if owned_name.try_push_str(symbol_name).is_err()
             || owned_msg.try_push_str(message).is_err()
-            || entries.try_push(WalkFailureEntry {
+            || ({ entries.push(WalkFailureEntry {
                 item,
                 symbol,
                 symbol_name: owned_name,
                 message: owned_msg,
                 is_panic,
-            }).is_err()
+            }); false })
         {
             self.allocation_dropped.fetch_add(1, Ordering::Relaxed);
         }

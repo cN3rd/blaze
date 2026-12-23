@@ -250,7 +250,7 @@ pub fn request<'s>(access: &Access<'_>, op: &Op<'_>, unix_s: u64, scratch: Alloc
         if k != "host" && k != "range" {
             let key = String::try_from_str_in(k, alloc).map_err(allocation)?;
             let value = String::try_from_str_in(v, alloc).map_err(allocation)?;
-            headers.try_push((key, value)).map_err(|err| allocation(err.why))?;
+            headers.push((key, value));
         }
     }
     let url = String::try_from_str_in(signed.url(), alloc).map_err(allocation)?;
@@ -500,7 +500,7 @@ impl<'a> Bucket<'a> for HttpBucket<'a, '_> {
                     };
                     self.next_key = next;
                     let range = if let Op::Get { range, .. } = op { range } else { None };
-                    match self.asked.try_insert(key, (ticket, object, want, deadline_ms, range)) {
+                    match Ok(self.asked.insert(key, (ticket, object, want, deadline_ms, range))) {
                         Ok(_) => {
                             let allowed = Duration::from_millis(deadline_ms.saturating_sub(now));
                             self.http.fetch(req, allowed, key, &self.to_us);

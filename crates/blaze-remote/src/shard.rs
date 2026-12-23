@@ -282,7 +282,7 @@ pub(crate) type EntryMap<'a, K> = BTreeMap<K, cap::Vec<Entry>, Alloc<'a>>;
 
 pub(crate) fn keep_entries<K: Ord>(map: &mut EntryMap<'_, K>, key: K, #[blaze::consumes] entries: cap::Vec<Entry>) -> Result<(), blaze_own::AllocFailure> {
     let alloc = *map.allocator();
-    match map.try_insert(key, entries) {
+    match Ok(map.insert(key, entries)) {
         Ok(Some(old)) => old.drop_with(alloc),
         Ok(None) => {}
         Err(error) => {

@@ -70,8 +70,8 @@ impl<'a> Cache<'a> {
         self.block_tick = self.block_tick.wrapping_add(1);
         let tick = self.block_tick;
         let fresh = (tick, key.0, key.1);
-        self.block_lru.try_insert(fresh).map_err(|error| error.why)?;
-        match self.block_last_use.try_insert(key, tick) {
+        self.block_lru.insert(fresh);
+        match Ok(self.block_last_use.insert(key, tick)) {
             Ok(Some(prev)) if prev != tick => { self.block_lru.remove(&(prev, key.0, key.1)); }
             Ok(Some(_) | None) => {}
             Err(error) => {
@@ -130,7 +130,7 @@ impl<'a> Cache<'a> {
     }
 
     pub(crate) fn keep_head(&mut self, shard: ContentId, namespace: Namespace, generation: u64, head: Head<'a>) -> Result<(), blaze_own::AllocFailure> {
-        self.heads.try_insert(shard, (namespace, generation, head)).map_err(|error| error.why)?;
+        self.heads.insert(shard, (namespace, generation, head));
         Ok(())
     }
 
@@ -399,14 +399,14 @@ impl<'a> Find<'a> {
                         }
                         for shard in run.shards() {
                             let identity = (run.generation, shard.first, shard.count);
-                            if let Some(previous) = self.generation_of.try_insert(shard.digest, identity).map_err(|error| error.why)? {
+                            if let Some(previous) = self.generation_of.insert(shard.digest, identity) {
                                 if previous != identity {
                                     return Err(Refusal::new(&self.root_object, None, Why::Malformed("inconsistent references to one shard")).into());
                                 }
                             }
                         }
                     }
-                    cache.roots.try_insert(self.namespace.0, seen.clone()).map_err(|error| error.why)?;
+                    cache.roots.insert(self.namespace.0, seen.clone());
                     self.phase = Phase::Heads;
                     let mut wanted: BTreeMap<ContentId, ShardRef, Alloc<'a>> = BTreeMap::new_in(alloc);
                     for key in self.open_keys(seen, cache) {
@@ -416,7 +416,7 @@ impl<'a> Find<'a> {
                                     Refusal::new(&self.root_object, None, Why::Malformed("shard index outside run"))
                                 })?;
                                 if !cache.heads.contains_key(&shard.digest) {
-                                    wanted.try_insert(shard.digest, shard).map_err(|error| error.why)?;
+                                    wanted.insert(shard.digest, shard);
                                 }
                             }
                         }
@@ -445,8 +445,7 @@ impl<'a> Find<'a> {
                             })?;
                             let Some(b) = head.block_of(&key) else { continue };
                             if !cache.blocks.contains_key(&(shard.digest, b)) {
-                                wanted.try_get_or_insert_with(&shard.digest, |digest| (*digest, (shard, BTreeSet::new_in(alloc))))
-                                    .map_err(|error| error.why)?.1.try_insert(b).map_err(|error| error.why)?;
+                                wanted.get_or_insert_with(&shard.digest, |digest| (*digest, (shard, BTreeSet::new_in(alloc)))).1.insert(b);
                             }
                         }
                     }
@@ -530,13 +529,12 @@ impl<'a> Find<'a> {
                 }
             }
         }
-        let cached = cache.absent.try_get_or_insert_with(&self.namespace.0, |key| (*key, (seen.digest, BTreeSet::new_in(alloc))))
-            .map_err(|error| error.why)?;
+        let cached = cache.absent.get_or_insert_with(&self.namespace.0, |key| (*key, (seen.digest, BTreeSet::new_in(alloc))));
         if cached.0 != seen.digest {
             *cached = (seen.digest, BTreeSet::new_in(alloc));
         }
         for &key in absent.iter() {
-            cached.1.try_insert(key).map_err(|error| error.why)?;
+            cached.1.insert(key);
         }
         Ok(Answer { root: Some(seen.clone()), found: LinearGuard::dismiss(found), alloc })
     }

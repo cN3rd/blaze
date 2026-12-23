@@ -688,10 +688,7 @@ fn complete(
         let mut seen = guard(BTreeSet::new(), alloc);
         for candidate in plan.static_candidates.as_slice().iter().chain(dynamic.as_slice()) {
             let value = candidate.value.as_str();
-            if safe_completion_word(value) && seen.0.try_insert(value).map_err(|refused| {
-                out.failure = Some(refused.why);
-                core::fmt::Error
-            })? {
+            if safe_completion_word(value) && seen.0.insert(value) {
                 format_candidates_into(shell, core::slice::from_ref(candidate), out)?;
             }
         }

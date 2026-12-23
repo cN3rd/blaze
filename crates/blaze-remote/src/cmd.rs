@@ -750,7 +750,7 @@ fn keys_sign<'a>(env: Env<'_>, json: &str, alloc: Alloc<'a>) -> Result<String<Al
         let Some(key) = PublicKey::from_hex(&it.key) else {
             return Err(CmdError::NotAKey { text: it.key.clone() });
         };
-        if !unique.try_insert(key).map_err(|err| Failure::Allocation(err.why))? {
+        if !unique.insert(key) {
             return Err(CmdError::KeyList { namespace: input.namespace.clone(), why: Why::Malformed("duplicate builder key") });
         }
         let mut roles = Roles(0);
@@ -765,7 +765,7 @@ fn keys_sign<'a>(env: Env<'_>, json: &str, alloc: Alloc<'a>) -> Result<String<Al
         if it.from > it.until {
             return Err(CmdError::FromAfterUntil { key, from: it.from, until: it.until });
         }
-        keys.try_push(KeyEntry { key, roles, revoked: it.revoked, from: it.from, until: it.until }).map_err(|err| Failure::Allocation(err.why))?;
+        keys.push(KeyEntry { key, roles, revoked: it.revoked, from: it.from, until: it.until });
     }
     let keys = Bounded::new(keys).map_err(|why| CmdError::KeyList { namespace: input.namespace.clone(), why })?;
     let list = KeyList { namespace, serial: input.serial, issued: input.issued, keys };

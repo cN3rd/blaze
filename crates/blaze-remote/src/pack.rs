@@ -965,8 +965,7 @@ impl<'a> PackFetchMachine<'a> {
                 None => {
                     let idx = self.segments.len();
                     ({ self.segments.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
-                    self.segment_slots.try_insert(meta.segment, idx)
-                        .map_err(|error| PackFetchError::Allocation(error.why))?;
+                    self.segment_slots.insert(meta.segment, idx);
                     { 
                         self.segments.push(PlannedSegment {
                             meta,
@@ -982,8 +981,7 @@ impl<'a> PackFetchMachine<'a> {
             let seg = planned_segment_mut(&mut self.segments, slot)?;
             let records = &mut seg.records;
             ({ records.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
-            self.record_slots.try_insert(row.key, (slot, records.len()))
-                .map_err(|error| PackFetchError::Allocation(error.why))?;
+            self.record_slots.insert(row.key, (slot, records.len()));
             records.push(row);
             Ok(())
         });

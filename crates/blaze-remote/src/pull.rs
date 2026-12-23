@@ -187,7 +187,7 @@ impl<'a> Fetch<'a> {
         let mut seen = BTreeSet::new_in(alloc);
         let mut queue = LinearGuard::new(cap::VecDeque::new(), |v| v.drop_with(alloc));
         for it in wanted {
-            if seen.try_insert(it.digest()).map_err(|err| err.why)? {
+            if seen.insert(it.digest()) {
                 queue.try_push_back(it, alloc).map_err(|err| err.why)?;
             }
         }
@@ -241,7 +241,7 @@ impl<'a> Fetch<'a> {
                 break;
             }
             let (object, st_object) = self.names(&want.digest())?;
-            self.arriving.try_insert(want.digest(), (want, Arriving::default())).map_err(|err| err.why)?;
+            self.arriving.insert(want.digest(), (want, Arriving::default()));
             self.pending.ask(out, now, Op::Get { name: st_object, range: None, most: crate::wide(Statement::LEN) }, Part::Statement(want.digest()))?;
             self.pending.ask(out, now, Op::Get { name: object, range: None, most: want.size() }, Part::Bytes(want.digest()))?;
         }

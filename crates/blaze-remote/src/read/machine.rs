@@ -510,7 +510,7 @@ impl<'a> Reader<'a> {
         // Only live slots need space, even if the caller supplied many stale ids.
         let mut ranks = BTreeMap::new_in(alloc);
         for slot in self.slots.iter() {
-            ranks.try_insert(slot.ask.id, None).map_err(|error| error.why)?;
+            ranks.insert(slot.ask.id, None);
         }
         for (rank, &id) in ids.iter().enumerate().rev() {
             if let Some(place) = ranks.get_mut(&id) {

@@ -259,7 +259,7 @@ impl<'a> Batch<'a> {
             at += 40;
             let mut inputs = Vec::try_with_capacity_in(n, alloc).map_err(blaze_own::AllocFailure::from).map_err(ExecRefused::Allocate)?;
             for _ in 0..n {
-                inputs.try_push(ref_at(bytes, at).ok_or(ExecRefused::CutShort)?).map_err(|err| ExecRefused::Allocate(err.why))?;
+                inputs.push(ref_at(bytes, at).ok_or(ExecRefused::CutShort)?);
                 at += 36;
             }
             let inputs = Bounded::within_limit(inputs).ok_or(ExecRefused::TooManyInputs)?;
@@ -364,7 +364,7 @@ impl<'a> Outcome<'a> {
                 let mut refs = Vec::try_with_capacity_in(segments, alloc).map_err(blaze_own::AllocFailure::from).map_err(ExecRefused::Allocate)?;
                 for row in bytes.get(72..logs_at).ok_or(ExecRefused::CutShort)?.chunks_exact(ROW) {
                     let segment = SegmentRef::decode(row).map_err(ExecRefused::MalformedSegment)?;
-                    refs.try_push(segment).map_err(|err| ExecRefused::Allocate(err.why))?;
+                    refs.push(segment);
                 }
                 Status::Made(Bounded::within_limit(refs).ok_or(ExecRefused::OutcomePastBounds)?)
             }

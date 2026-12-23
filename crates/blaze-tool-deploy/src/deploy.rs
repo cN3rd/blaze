@@ -832,12 +832,7 @@ pub(crate) fn plan_upload_delta<'a, 's, 'data>(
     let mut requested = guard(blaze_own::cap::BTreeMap::new(), alloc);
     for &digest in missing {
         // Duplicate requests replace the same initial false flag before scanning.
-        let _previous = requested.0.try_insert(digest, false).map_err(|refused| {
-            DeployError::Protocol {
-                endpoint: DeployEndpoint::Negotiate,
-                detail: format_scratch(alloc, format_args!("cannot index missing digest: {}", refused.why)),
-            }
-        })?;
+        let _previous = requested.0.insert(digest, false);
     }
     let mut unique_blobs = {
         Scratch::with_capacity(requested.0.len().min(snapshot.files.len()), alloc)

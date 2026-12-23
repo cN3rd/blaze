@@ -723,7 +723,7 @@ impl<'a> Settings<'a> {
         let mut seen = blaze_own::BTreeSet::new_in(alloc);
         for it in configured.iter() {
             let namespace = name::namespace_named(&it.name)?;
-            if !seen.try_insert(namespace).map_err(|err| SettingsError::Allocation(err.why))? {
+            if !seen.insert(namespace) {
                 let why = FileWhy::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, "duplicate namespace"));
                 return Err(SettingsError::File { at, why });
             }

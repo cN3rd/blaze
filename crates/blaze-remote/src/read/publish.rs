@@ -101,7 +101,7 @@ fn payload<'a>(bytes: &'a [u8], entry: &Entry, segment: ContentId, index: u32) -
 pub fn publish<'a>(namespace: Namespace, generation: u64, signer: &Signer, segments: &[&[u8]], page_entries: u32, alloc: Alloc<'a>) -> Result<Vec<Sealed<'a>, Alloc<'a>>, PublishError> {
     let mut objects = Vec::new_in(alloc);
     publish_bound(namespace, generation, signer, None, segments, page_entries, alloc, |sealed| {
-        objects.try_push(sealed).map_err(|error| error.why)
+        Ok(objects.push(sealed))
     })?;
     Ok(objects)
 }
@@ -192,7 +192,7 @@ pub fn publish_bound<'a>(
         emit(Sealed { object: Object::Segment(described.digest), bytes: whole })?;
         emit(Sealed { object: Object::SegmentWire(described.digest), bytes: wire })?;
         emit(Sealed { object: Object::Index(described.digest), bytes: index })?;
-        summaries.try_insert(described.digest, summary).map_err(|error| error.why)?;
+        summaries.insert(described.digest, summary);
     }
     rows.sort_unstable_by_key(|row| row.segment);
     let mut manifest = Vec::new_in(alloc);
@@ -255,7 +255,7 @@ pub fn seal_pack_index<'a>(
             if wires.len() >= crate::index(form::PACK_SEGMENTS_MOST) {
                 return Err(PublishError::TooMany { segments: crate::wide(wires.len()) + 1 });
             }
-            if wires.try_insert(segment, sealed.bytes.as_slice()).map_err(|error| error.why)?.is_some() {
+            if wires.insert(segment, sealed.bytes.as_slice()).is_some() {
                 return Err(PublishError::Entry { segment, index: 0, what: "duplicate wire segment" });
             }
         }
@@ -274,7 +274,7 @@ pub fn seal_pack_index<'a>(
         if seg_digest != described.digest {
             return Err(PublishError::Entry { segment: seg_digest, index: 0, what: "segment name differs from its digest" });
         }
-        if !seen.try_insert(seg_digest).map_err(|error| error.why)? {
+        if !seen.insert(seg_digest) {
             continue;
         }
         if pack_segs.len() >= crate::index(form::PACK_SEGMENTS_MOST) {

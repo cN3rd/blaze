@@ -485,7 +485,7 @@ impl<'a, P> Pending<'a, P> {
         let Some(next) = self.next.checked_add(1) else {
             return Err(AllocFailure::CapacityOverflow { what: "bucket tickets", len: self.asked.len(), additional: 1 }.into());
         };
-        self.asked.try_insert(ticket.0, what).map_err(|error| error.why)?;
+        self.asked.insert(ticket.0, what);
         out.push(Asked { ticket, deadline_ms: deadline(now_ms, &op), op });
         if let Some(cause) = out.failure() {
             self.asked.remove(&ticket.0);

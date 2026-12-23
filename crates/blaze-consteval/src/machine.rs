@@ -2064,7 +2064,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let pl = self.place(b, place)?;
                 let failure = self.try_failure(pl, ty, expr.0, range)?;
                 let mut parts = Vec::new_in(self.alloc);
-                parts.try_push(PanicPart::ConstTry(failure))?;
+                parts.push(PanicPart::ConstTry(failure));
                 return Err(Stop::Refused(Refusal::Panic { parts }));
             }
             Op::Panic { k } => {
@@ -2073,7 +2073,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let mut parts = Vec::new_in(self.alloc);
                 for &(r, t) in code_rows(&code.regs_of, call.regs)? {
                     let v = self.val(b, r)?;
-                    parts.try_push(self.panic_part(v, t)?)?;
+                    parts.push(self.panic_part(v, t)?);
                 }
                 return Err(Stop::Refused(Refusal::Panic { parts }));
             }
@@ -4033,7 +4033,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     text.try_extend_from_slice(pre.as_bytes())?;
                     text.try_extend_from_slice(post.as_bytes())?;
                     let mut parts = Vec::new_in(self.alloc);
-                    parts.try_push(PanicPart::Str(text))?;
+                    parts.push(PanicPart::Str(text));
                     return Err(Stop::Refused(Refusal::Panic { parts }));
                 }
                 Ok(Val::Zst)
@@ -5115,7 +5115,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             bytes.try_reserve_exact(source.len()).map_err(|_| Refusal::MemoryLimit { limit })?;
             bytes.extend_from_slice(source);
             // Bytes never written (padding) are zero in the record.
-            init_masks.try_push(self.work.mem.init_mask(id, self.alloc)?)?;
+            init_masks.push(self.work.mem.init_mask(id, self.alloc)?);
             self.work.mem.zero_unwritten(id, &mut bytes)?;
             let a = self.work.mem.get(id)?;
             let mut relocs = alloc::vec::Vec::new_in(self.alloc);
@@ -5126,7 +5126,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let target = match t.origin {
                     Origin::Static(k) => {
                         if t.mut_static {
-                            mut_statics.try_push(k)?;
+                            mut_statics.push(k);
                         }
                         DataTarget::Static(k)
                     }

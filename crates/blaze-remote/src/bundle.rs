@@ -81,7 +81,7 @@ pub(crate) fn checked_segments<'a>(segments: Vec<SegmentRef, Alloc<'a>>, alloc: 
     let segments = Bounded::new(segments)?;
     let mut named = BTreeSet::new_in(alloc);
     for segment in &segments {
-        if !named.try_insert(segment.digest()).map_err(|failure| Why::Allocation(failure.why))? {
+        if !named.insert(segment.digest()) {
             return Err(Why::Malformed("a bundle names one segment twice"));
         }
     }

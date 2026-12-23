@@ -255,7 +255,7 @@ use core::fmt;
         // 4. Sealed into the origin's objects.
         let mut objects = Vec::new_in(alloc);
         publish_bound(Namespace::PUBLIC, layout.generation, signer, bound, refs.as_slice(), layout.page_entries, alloc, |sealed| {
-            objects.try_push(sealed).map_err(|error| error.why)
+            Ok(objects.push(sealed))
         }).map_err(LayOutError::Publish)?;
         let Ok(published) = u32::try_from(kept.len()) else {
             return Err(LayOutError::TooMany { records: crate::wide(kept.len()) });
