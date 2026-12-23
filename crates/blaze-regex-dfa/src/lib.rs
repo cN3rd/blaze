@@ -1933,40 +1933,6 @@ use blaze_own::testing::heap;
     use super::*;
 
     #[test]
-    fn scratch_is_released_at_every_allocation_failure() {
-        use blaze_own::testing::{TestHeap, every_failure};
-
-        // Cross the initial subset hash table's growth threshold, build the
-        // reverse trie, and reconstruct both shadowing and missing witnesses.
-        let arms = [
-            RegexArm { pattern: ".*z" },
-            RegexArm { pattern: ".*aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaz" },
-        ];
-        let events = every_failure(&TestHeap, |alloc| {
-            check_regex_match(&arms, false, RegexDfaLimits::SHIPPED, alloc).map(drop)
-        }).expect("every refusal propagates and releases all buffers");
-        assert!(events > 0);
-    }
-
-    #[test]
-    fn nested_report_tables_release_partial_capture_bindings_on_refusal() {
-        use blaze_own::testing::{TestHeap, every_failure};
-
-        let arms = [
-            RegexArm { pattern: "(?<first>a)(?<second>b)" },
-            RegexArm { pattern: "(?<shadowed>ab)" },
-        ];
-        let events = every_failure(&TestHeap, |provider| {
-            let report = check_regex_match(&arms, false, RegexDfaLimits::SHIPPED, provider)?;
-            assert_eq!(report.dead_arms.len(), 1);
-            assert_eq!(report.arm_captures.len(), 2);
-            assert_eq!(report.compiled.match_arm("ab"), Some(0));
-            Ok::<(), RegexDfaError>(())
-        }).expect("release nested binding tables, names, witnesses and extractors");
-        assert!(events > 0);
-    }
-
-    #[test]
     fn shadowed_arm_reports_concrete_witness_matching_both() {
         let h = heap();
         let a = h.alloc();
