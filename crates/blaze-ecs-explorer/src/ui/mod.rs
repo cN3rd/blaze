@@ -1974,7 +1974,9 @@ impl<'a> ExplorerApp<'a> {
             while let Some(s) = names.0.pop() {
                 if self.collapsed_comps.as_slice().iter().any(|c| c.as_str() == s.as_str()) {
                     drop(s);
-                } else self.collapsed_comps.push(s);
+                } else {
+                    self.collapsed_comps.push(s);
+                }
             }
         }
         Ok(())
