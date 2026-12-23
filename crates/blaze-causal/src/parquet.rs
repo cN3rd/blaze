@@ -4,6 +4,7 @@
 //! incremental builds persist 1,000-row causal graphs in well under a millisecond while remaining
 //! directly queryable by DuckDB (`read_parquet('causal.parquet')`) with zero joins.
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
