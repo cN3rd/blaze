@@ -836,10 +836,15 @@ macro_rules! shared_in {
                 let Some(slots) = $Shared::get_mut(&mut uninit) else {
                     unreachable!("a fresh shared slice has one owner")
                 };
-                // A panicking `clone` leaks the values written so far, never frees them twice.
-                for (slot, value) in slots.iter_mut().zip(values) {
+                // A panicking `clone` drops the values written so far (the guard) and frees the
+                // block (`uninit`'s own drop).
+                let mut written = DropPrefix { slots, len: 0 };
+                for value in values {
+                    let Some(slot) = written.slots.get_mut(written.len) else { unreachable!("one slot per value") };
                     slot.write(value.clone());
+                    written.len += 1;
                 }
+                core::mem::forget(written);
                 // SAFETY: every slot was written above.
                 Ok(unsafe { uninit.assume_init() })
             }
@@ -859,6 +864,23 @@ macro_rules! shared_in {
 
 shared_in!(StdArc);
 shared_in!(StdRc);
+
+/// The first `len` of `slots`, written, dropped if a clone unwinds before they are all written.
+struct DropPrefix<'s, T> {
+    slots: &'s mut [core::mem::MaybeUninit<T>],
+    len: usize,
+}
+
+impl<T> Drop for DropPrefix<'_, T> {
+    fn drop(&mut self) {
+        if let Some(written) = self.slots.get_mut(..self.len) {
+            for slot in written {
+                // SAFETY: the first `len` slots were written and are dropped only here, once.
+                unsafe { slot.assume_init_drop() };
+            }
+        }
+    }
+}
 
 /// The failure for a refused block of `len` values of `T`.
 fn refused_as_layout<T>(len: usize) -> AllocFailure {

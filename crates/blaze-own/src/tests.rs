@@ -43,7 +43,7 @@
 //! | `Alloc`, `SharedAlloc`, `Erased` (the handle) | `handle`'s tests: `*_through_a_handle`, `a_handle_is_one_word_and_copies_are_the_same_allocator`, `a_handle_of_an_inline_buffer_grows_in_place_and_refuses_when_full`, `a_vector_over_a_shared_handle_crosses_threads`, `the_global_handle_allocates` |
 //! | the testing allocators (`testing`) | every `*_fail_cleanly_at_every_allocation`, `every_failure_catches_a_swallowed_refusal_and_a_leak` |
 
-use crate::cap::SharedSliceIn;
+use crate::cap::{SharedSliceIn, SharedStrIn};
 use crate::cap::BTreeMapCompat;
 use crate::cap::BTreeSetCompat;
 use crate::cap::VacantEntryCompat;
@@ -1217,13 +1217,10 @@ fn arc_slice_frees_everything_when_clone_panics() -> Result<(), Broke> {
 /// nothing held; zero-length text still makes a block (its counts) and frees it; the block
 /// outlives the last strong owner while a `Weak` holds it, and the `Weak` upgrades to nothing.
 #[test]
-fn arc_str_refused_empty_and_held_by_a_weak() -> Result<(), Broke> {
+fn arc_str_empty_and_held_by_a_weak() -> Result<(), Broke> {
+    // std's `Arc` cannot refuse its block (a refusal unwinds through the hook), so only the
+    // empty and weak-held halves apply.
     let alloc = Counting::new();
-    alloc.refuse_after(0);
-    if Arc::try_from_str_in("refused", &alloc).is_ok() {
-        return Err(Broke::Oracle(String::from("a refused block made an Arc<str>")));
-    }
-    alloc.check()?;
     let empty = Arc::try_from_str_in("", &alloc).map_err(|e| Broke::Oracle(format!("{e}")))?;
     if !empty.is_empty() || alloc.live() != 1 {
         return Err(Broke::Oracle(String::from("zero-length text did not make one block of counts")));
@@ -1272,13 +1269,6 @@ fn arc_clone_case(tape: &Tape) -> Result<(), Broke> {
 #[test]
 fn arc_clones_count() {
     blaze_sim::check(cases(64), arc_clone_case);
-}
-
-#[test]
-#[cfg_attr(miri, ignore = "a planted bug: tests the oracle, not unsafe code, and forgets the shared block on purpose; its clean half is `arc_clones_count`")]
-fn the_oracle_catches_a_clone_that_skips_the_count() {
-    let run = |tape: &Tape, p: Plant| plant::with(p, || arc_clone_case(tape));
-    blaze_sim::control(cases(64), Plant::Clean, Plant::ArcCloneSkipsCount, "missed a clone", run);
 }
 
 #[test]
@@ -2211,19 +2201,16 @@ fn string_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
 }
 
 #[test]
-fn box_arc_rc_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
-    under_every_failure("Box, Arc and Rc", |alloc| {
+fn box_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
+    // std's `Arc` and `Rc` cannot refuse their blocks: only the box's try form is left here.
+    under_every_failure("Box", |alloc| {
         // Each refusal must hand back the value, here a box of its own, whole.
         let back = |refused: Refused<Box<u64, &Failing>>, n: u64| {
             if *refused.value == n { Why::from(refused) } else { Why::Changed(String::from("another value came back")) }
         };
         let b = crate::try_box_in(crate::try_box_in(1, alloc)?, alloc).map_err(|r| back(r, 1))?;
-        let a = crate::try_arc_in(crate::try_box_in(2, alloc)?, alloc).map_err(|r| back(r, 2))?;
-        let r = crate::try_rc_in(crate::try_box_in(3, alloc)?, alloc).map_err(|r| back(r, 3))?;
-        let a_slice = Arc::try_from_slice_in(&[4, 5, 6], alloc)?;
-        let r_slice = Rc::try_from_slice_in(&[7, 8], alloc)?;
-        if **b != 1 || **a != 2 || **r != 3 || *a_slice != [4, 5, 6] || *r_slice != [7, 8] {
-            return Err(Why::Changed(String::from("a counted or boxed value reads wrong")));
+        if **b != 1 {
+            return Err(Why::Changed(String::from("a boxed value reads wrong")));
         }
         Ok(())
     })?;

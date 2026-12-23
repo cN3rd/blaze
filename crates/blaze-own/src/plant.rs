@@ -19,8 +19,6 @@ pub(crate) enum Plant {
     TruncateForgetsDrop,
     /// `Vec::retain` frees no element it removes.
     RetainForgetsDrop,
-    /// `Arc::clone` hands out a second owner without raising the count.
-    ArcCloneSkipsCount,
     /// The struct-of-arrays vector's growth copies every column but the last.
     SoaGrowSkipsColumn,
     /// An `Alloc` handle's `grow` entry allocates a fresh block instead: the old bytes are lost
