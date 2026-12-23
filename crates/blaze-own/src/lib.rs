@@ -203,7 +203,7 @@ pub use alloc_ref::{
     ExtendTop, Extension, Headed, Header, Provide, SharedAlloc, with_alloc,
 };
 #[cfg(any(test, feature = "std"))]
-pub use alloc_ref::Heap;
+pub use alloc_ref::{Heap, VecIntoGlobal};
 pub use paths::{DirId, PathId, PathsView};
 pub use segs::{Appender, SharedSegs};
 pub use blaze_memchr::blaze_int::{self, Idx, Int};
@@ -211,7 +211,7 @@ pub use arc::Arc;
 pub use archetypal::{ArchetypeHandle, MAX_ROWS_PER_VARIANT, MAX_VARIANTS};
 pub use arena_ptr::{ArenaBase, ArenaVec, ArenaVecIdx, Ref32};
 pub use buckets::{BucketBuilder, BucketCounts, BucketsIter};
-pub use boxed::{Box, CallOnce};
+pub use boxed::{Box, BoxCompat, BoxSliceCompat, CallOnce, try_box_in};
 pub use brand::{
     Arena, Brand, BrandedAlloc, BrandedBump, DropWith, LinearGuard, MayDangleDropWith, replace_linear, swap_linear,
     take_option, with_brand,

@@ -1,5 +1,6 @@
 //! [`ToOwnedIn`]: making an owned copy of a borrowed value in an allocator the caller names.
 
+use crate::cap::VecInCompat;
 use core::{alloc::Allocator, borrow::Borrow};
 
 use crate::{boxed::Box, vec::Vec};

@@ -242,14 +242,6 @@ impl<T: CloneIn<B>, B: Allocator + Clone> CloneIn<B> for [T] {
     }
 }
 
-impl<T: CloneIn<B>, A: Allocator, B: Allocator + Clone> CloneIn<B> for Vec<T, A> {
-    type In = Vec<T::In, B>;
-
-    fn try_clone_in(&self, alloc: B) -> Result<Vec<T::In, B>, AllocFailure> {
-        Vec::<T, A>::try_clone_in(self, alloc)
-    }
-}
-
 impl<T: CloneIn<B>, A: Allocator, B: Allocator + Clone> CloneIn<B> for VecDeque<T, A> {
     type In = VecDeque<T::In, B>;
 
@@ -279,24 +271,6 @@ impl<T: CloneIn<B>, A: Allocator, B: Allocator + Clone> CloneIn<B> for BTreeSet<
 
     fn try_clone_in(&self, alloc: B) -> Result<BTreeSet<T::In, B>, AllocFailure> {
         BTreeSet::<T, A>::try_clone_in(self, alloc)
-    }
-}
-
-impl<T: CloneIn<B>, A: Allocator, B: Allocator + Clone> CloneIn<B> for Box<T, A> {
-    type In = Box<T::In, B>;
-
-    fn try_clone_in(&self, alloc: B) -> Result<Box<T::In, B>, AllocFailure> {
-        let copy = (**self).try_clone_in(alloc.clone())?;
-        Box::<T::In, B>::try_new_in(copy, alloc).map_err(|refused| refused.why)
-    }
-}
-
-impl<T: CloneIn<B>, A: Allocator, B: Allocator + Clone> CloneIn<B> for Box<[T], A> {
-    type In = Box<[T::In], B>;
-
-    fn try_clone_in(&self, alloc: B) -> Result<Box<[T::In], B>, AllocFailure> {
-        // The vector's room is exactly the length, so the box's shrink is a no-op.
-        Ok((**self).try_clone_in(alloc)?.into_boxed_slice())
     }
 }
 
@@ -335,17 +309,13 @@ pub trait DefaultIn<A: Allocator>: Sized {
     }
 }
 
-/// A `Copy` value's default owns no memory: the allocator goes unused.
+/// A `Copy` value's default owns no memory: the allocator goes unused. (std's `Vec` and `Box`,
+/// foreign types now, cannot also implement [`CloneIn`]/[`DefaultIn`] beside these blankets:
+/// their copies are [`crate::cap::VecInCompat::clone_in`] and [`crate::BoxCompat::clone_in`].)
 impl<T: Copy + Default, A: Allocator> DefaultIn<A> for T {
     #[inline]
     fn try_default_in(_alloc: A) -> Result<T, AllocFailure> {
         Ok(T::default())
-    }
-}
-
-impl<T, A: Allocator> DefaultIn<A> for Vec<T, A> {
-    fn try_default_in(alloc: A) -> Result<Vec<T, A>, AllocFailure> {
-        Ok(Vec::new_in(alloc))
     }
 }
 
@@ -443,7 +413,7 @@ impl<'a, T: Clone, A: Allocator> FromIn<&'a [T], A> for Vec<T, A> {
     fn try_from_in(values: &'a [T], alloc: A) -> Result<Vec<T, A>, Refused<&'a [T]>> {
         let mut out = match Vec::try_with_capacity_in(values.len(), alloc) {
             Ok(out) => out,
-            Err(why) => return Err(Refused { value: values, why }),
+            Err(why) => return Err(Refused { value: values, why: crate::AllocFailure::from(why) }),
         };
         // The room is reserved: nothing allocates.
         out.extend_from_slice(values);
@@ -455,7 +425,7 @@ impl<T, A: Allocator, const N: usize> FromIn<[T; N], A> for Vec<T, A> {
     fn try_from_in(array: [T; N], alloc: A) -> Result<Vec<T, A>, Refused<[T; N]>> {
         let mut out = match Vec::try_with_capacity_in(N, alloc) {
             Ok(out) => out,
-            Err(why) => return Err(Refused { value: array, why }),
+            Err(why) => return Err(Refused { value: array, why: crate::AllocFailure::from(why) }),
         };
         for value in array {
             // The room is reserved: the push does not allocate.
@@ -471,7 +441,7 @@ impl<T, A: Allocator, B: Allocator> FromIn<Vec<T, A>, B> for Box<[T], B> {
     fn try_from_in(values: Vec<T, A>, alloc: B) -> Result<Box<[T], B>, Refused<Vec<T, A>>> {
         let mut out = match Vec::try_with_capacity_in(values.len(), alloc) {
             Ok(out) => out,
-            Err(why) => return Err(Refused { value: values, why }),
+            Err(why) => return Err(Refused { value: values, why: crate::AllocFailure::from(why) }),
         };
         for value in values {
             // The room is reserved: the push does not allocate.

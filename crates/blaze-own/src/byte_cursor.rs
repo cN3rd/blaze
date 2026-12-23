@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::cap::VecCompat;
 use core::alloc::Allocator;
 
 use crate::{AllocFailure, Int, Vec};
@@ -93,7 +94,7 @@ impl<'a, A: Allocator> ByteCursor<'a, A> {
     /// Ensure at least `additional` spare bytes are available without zeroing them.
     #[inline(always)]
     pub fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        self.vec.try_reserve(additional)
+        self.vec.try_reserve(additional).map_err(crate::AllocFailure::from)
     }
 
     /// Append a single byte if at least 1 spare byte is available. Returns `false` if out of room.

@@ -1,17 +1,28 @@
 //! Transitional (Phase 5, `docs/plan/design/allocator-model.md`): [`crate::cap::Vec`] and
-//! [`crate::cap::String`] are std's `Vec` and `String`, on the global heap. These are the
-//! arena-vector methods std lacks, kept so callers compile while codemods delete the
-//! allocator arguments they pass; the allocator argument is ignored. Each goes once no caller
-//! names it.
+//! [`crate::cap::String`] are std's `Vec` and `String` on the global heap, and [`crate::Vec`] is
+//! std's `Vec<T, A>` in a named allocator (option A). These are the arena vector's methods std
+//! lacks, kept so callers compile; each goes once no caller names it.
 
 use alloc::{
     collections::{TryReserveError, TryReserveErrorKind},
     string::String,
     vec::Vec,
 };
-use core::any::type_name;
+use core::{
+    alloc::Allocator,
+    any::type_name,
+    cmp::Ordering,
+    mem::ManuallyDrop,
+    ops::{Range, RangeBounds},
+};
 
-use crate::{AllocFailure, DropWith, MayDangleDropWith, vec::Refused};
+use crate::{
+    AllocFailure, DropWith, MayDangleDropWith,
+    error::fail,
+    make::CloneIn,
+    spec::Find,
+    vec::{Refused, out_of_bounds, range_of},
+};
 
 impl From<TryReserveError> for AllocFailure {
     fn from(failure: TryReserveError) -> AllocFailure {
@@ -49,12 +60,12 @@ unsafe impl<C> MayDangleDropWith<C> for String {}
 
 /// Tears down what is left of `items` with `teardown` if a teardown unwinds, as the arena
 /// vector's guard did: every element reaches `teardown` once.
-struct Resume<'v, T, F: FnMut(T)> {
-    items: &'v mut Vec<T>,
+struct Resume<'v, T, A: Allocator, F: FnMut(T)> {
+    items: &'v mut Vec<T, A>,
     teardown: &'v mut F,
 }
 
-impl<T, F: FnMut(T)> Drop for Resume<'_, T, F> {
+impl<T, A: Allocator, F: FnMut(T)> Drop for Resume<'_, T, A, F> {
     fn drop(&mut self) {
         while let Some(value) = self.items.pop() {
             (self.teardown)(value);
@@ -62,7 +73,7 @@ impl<T, F: FnMut(T)> Drop for Resume<'_, T, F> {
     }
 }
 
-fn tear_down<T>(mut items: Vec<T>, mut teardown: impl FnMut(T)) {
+fn tear_down<T, A: Allocator>(mut items: Vec<T, A>, mut teardown: impl FnMut(T)) {
     // Last to first, as the arena vector tore down; the guard resumes only if one unwinds.
     let guard = Resume { items: &mut items, teardown: &mut teardown };
     while let Some(value) = guard.items.pop() {
@@ -72,12 +83,31 @@ fn tear_down<T>(mut items: Vec<T>, mut teardown: impl FnMut(T)) {
 
 /// The arena vector's methods std's `Vec` lacks (see the module).
 pub trait VecCompat<T> {
+    fn try_push(&mut self, value: T) -> Result<(), Refused<T>>;
     fn try_extend_from_slice(&mut self, items: &[T]) -> Result<(), AllocFailure>
     where
         T: Clone;
     fn try_resize(&mut self, len: usize, value: T) -> Result<(), AllocFailure>
     where
         T: Clone;
+    fn insert_shift(&mut self, index: usize, value: T);
+    fn insert_slice_shift(&mut self, index: usize, values: &[T])
+    where
+        T: Clone;
+    fn try_insert_slice_shift(&mut self, index: usize, values: &[T]) -> Result<(), AllocFailure>
+    where
+        T: Clone;
+    fn remove_shift(&mut self, index: usize) -> T;
+    fn remove_swap(&mut self, index: usize) -> T;
+    fn scan_for(&self, needle: &T) -> Option<usize>
+    where
+        T: PartialEq;
+    fn sort_stable_by<B: Allocator>(&mut self, cmp: impl FnMut(&T, &T) -> Ordering, scratch: B);
+    fn try_sort_stable_by<B: Allocator>(&mut self, cmp: impl FnMut(&T, &T) -> Ordering, scratch: B) -> Result<(), AllocFailure>;
+    fn dedup_range_by<R: RangeBounds<usize>>(&mut self, range: R, same: impl FnMut(&mut T, &mut T) -> bool);
+    fn dedup_range<R: RangeBounds<usize>>(&mut self, range: R)
+    where
+        T: PartialEq;
     fn drop_with_each<C: Copy>(self, elem_cx: C)
     where
         T: DropWith<C>;
@@ -89,7 +119,17 @@ pub trait VecCompat<T> {
         T: PartialEq;
 }
 
-impl<T> VecCompat<T> for Vec<T> {
+impl<T, A: Allocator> VecCompat<T> for Vec<T, A> {
+    fn try_push(&mut self, value: T) -> Result<(), Refused<T>> {
+        match self.try_reserve(1) {
+            Ok(()) => {
+                self.push(value);
+                Ok(())
+            }
+            Err(failure) => Err(Refused { value, why: refused::<T>(failure, 1) }),
+        }
+    }
+
     fn try_extend_from_slice(&mut self, items: &[T]) -> Result<(), AllocFailure>
     where
         T: Clone,
@@ -107,6 +147,166 @@ impl<T> VecCompat<T> for Vec<T> {
         self.try_reserve(more).map_err(|failure| refused::<T>(failure, more))?;
         self.resize(len, value);
         Ok(())
+    }
+
+    #[track_caller]
+    fn insert_shift(&mut self, index: usize, value: T) {
+        if index > self.len() {
+            out_of_bounds("Vec::insert_shift", index, self.len());
+        }
+        self.insert(index, value);
+    }
+
+    #[track_caller]
+    fn insert_slice_shift(&mut self, index: usize, values: &[T])
+    where
+        T: Clone,
+    {
+        if let Err(failure) = self.try_insert_slice_shift(index, values) {
+            fail(failure)
+        }
+    }
+
+    #[track_caller]
+    fn try_insert_slice_shift(&mut self, index: usize, values: &[T]) -> Result<(), AllocFailure>
+    where
+        T: Clone,
+    {
+        if index > self.len() {
+            out_of_bounds("Vec::insert_slice_shift", index, self.len());
+        }
+        self.try_reserve(values.len()).map_err(|failure| refused::<T>(failure, values.len()))?;
+        // Room is reserved: the clones land at the end, then rotate into place.
+        let end = self.len();
+        self.extend_from_slice(values);
+        self[index..].rotate_left(end - index);
+        Ok(())
+    }
+
+    #[track_caller]
+    fn remove_shift(&mut self, index: usize) -> T {
+        if index >= self.len() {
+            out_of_bounds("Vec::remove_shift", index, self.len());
+        }
+        self.remove(index)
+    }
+
+    #[track_caller]
+    fn remove_swap(&mut self, index: usize) -> T {
+        if index >= self.len() {
+            out_of_bounds("Vec::remove_swap", index, self.len());
+        }
+        self.swap_remove(index)
+    }
+
+    fn scan_for(&self, needle: &T) -> Option<usize>
+    where
+        T: PartialEq,
+    {
+        <T as Find>::find(self.as_slice(), needle)
+    }
+
+    fn sort_stable_by<B: Allocator>(&mut self, cmp: impl FnMut(&T, &T) -> Ordering, scratch: B) {
+        if let Err(failure) = self.try_sort_stable_by(cmp, scratch) {
+            fail(failure)
+        }
+    }
+
+    fn try_sort_stable_by<B: Allocator>(&mut self, mut cmp: impl FnMut(&T, &T) -> Ordering, scratch: B) -> Result<(), AllocFailure> {
+        let values = self.as_mut_slice();
+        let n = values.len();
+        if n <= 20 {
+            // Insertion by adjacent swaps: the slice is a permutation of itself after every step.
+            for end in 1..n {
+                for at in (1..=end).rev() {
+                    let (before, after) = values.split_at_mut(at);
+                    let (Some(prev), Some(curr)) = (before.last_mut(), after.first_mut()) else { break };
+                    if cmp(curr, prev) != Ordering::Less {
+                        break;
+                    }
+                    core::mem::swap(prev, curr);
+                }
+            }
+            return Ok(());
+        }
+        let Some(cells) = n.checked_mul(2) else {
+            return Err(AllocFailure::CapacityOverflow { what: type_name::<usize>(), len: n, additional: n });
+        };
+        let mut positions: Vec<usize, B> = Vec::try_with_capacity_in(cells, scratch)?;
+        positions.extend((0..n).chain(0..n));
+        let (order, spare) = positions.as_mut_slice().split_at_mut(n);
+        // Bottom-up merge sort of the positions by their values; `cmp` sees only `values`, which
+        // nothing moves until the order is known.
+        let (mut from, mut into) = (order, spare);
+        let mut width = 1;
+        while width < n {
+            for (runs, output) in from.chunks(2 * width).zip(into.chunks_mut(2 * width)) {
+                let (mut left, mut right) = runs.split_at(width.min(runs.len()));
+                let mut out = output.iter_mut();
+                while let (Some((&l, ls)), Some((&r, rs))) = (left.split_first(), right.split_first()) {
+                    let (Some(a), Some(b)) = (values.get(l), values.get(r)) else { break };
+                    let Some(slot) = out.next() else { break };
+                    // Stable: the right run's value goes first only when strictly less.
+                    if cmp(b, a) == Ordering::Less {
+                        *slot = r;
+                        right = rs;
+                    } else {
+                        *slot = l;
+                        left = ls;
+                    }
+                }
+                for (slot, &source) in out.zip(left.iter().chain(right.iter())) {
+                    *slot = source;
+                }
+            }
+            core::mem::swap(&mut from, &mut into);
+            width *= 2;
+        }
+        // `from[k]` is the position of the value that goes to `k`: follow each cycle once.
+        const DONE: usize = usize::MAX;
+        for first in 0..n {
+            let mut at = first;
+            while let Some(slot) = from.get_mut(at) {
+                let source = core::mem::replace(slot, DONE);
+                if source == DONE || source == first {
+                    break;
+                }
+                values.swap(at, source);
+                at = source;
+            }
+        }
+        Ok(())
+    }
+
+    #[track_caller]
+    fn dedup_range_by<R: RangeBounds<usize>>(&mut self, range: R, mut same: impl FnMut(&mut T, &mut T) -> bool) {
+        let Range { start, end } = range_of(&range, self.len(), "Vec::dedup_range_by");
+        if end - start <= 1 {
+            return;
+        }
+        // Kept values move down to `..write` in order; the duplicates collect in `write..end`.
+        let mut write = start + 1;
+        for read in start + 1..end {
+            let (kept, rest) = self.split_at_mut(read);
+            let (Some(kept), Some(value)) = (kept.get_mut(write - 1), rest.first_mut()) else { break };
+            if same(value, kept) {
+                continue;
+            }
+            self.swap(read, write);
+            write += 1;
+        }
+        // Drop the duplicates in `write..end`: rotate them to the back, then truncate.
+        let dropped = end - write;
+        self[write..].rotate_left(dropped);
+        self.truncate(self.len() - dropped);
+    }
+
+    #[track_caller]
+    fn dedup_range<R: RangeBounds<usize>>(&mut self, range: R)
+    where
+        T: PartialEq,
+    {
+        self.dedup_range_by(range, |value, kept| *value == *kept);
     }
 
     fn drop_with_each<C: Copy>(self, elem_cx: C)
@@ -127,17 +327,132 @@ impl<T> VecCompat<T> for Vec<T> {
     where
         T: PartialEq,
     {
-        let mut kept: Vec<T> = Vec::with_capacity(self.len());
-        for value in self.drain(..) {
-            if kept.last() == Some(&value) {
+        let n = self.len();
+        if n <= 1 {
+            return;
+        }
+        let mut write = 1;
+        for read in 1..n {
+            if self[read] == self[write - 1] {
+                continue;
+            }
+            self.swap(read, write);
+            write += 1;
+        }
+        while self.len() > write {
+            if let Some(value) = self.pop() {
                 teardown(value);
-            } else {
-                kept.push(value);
             }
         }
-        *self = kept;
+    }
+}
+
+/// The arena vector's constructors in a named allocator std lacks (see the module).
+pub trait VecInCompat<T, A: Allocator>: Sized {
+    fn from_iter_in<I: IntoIterator<Item = T>>(iter: I, alloc: A) -> Self;
+    fn from_array_in<const N: usize>(array: [T; N], alloc: A) -> Self;
+    fn from_elem_in(value: T, n: usize, alloc: A) -> Self
+    where
+        T: Clone;
+    fn from_slice_in(values: &[T], alloc: A) -> Self
+    where
+        T: Clone;
+    /// Freezes this bump-allocated vector into a slice that lives as long as the arena; nothing
+    /// is freed or dropped (the arena reclaims the block in bulk).
+    fn into_bump_slice<'a>(self) -> &'a mut [T]
+    where
+        A: crate::BumpAlloc + 'a;
+    /// Leaks this `'static`-backed vector for the rest of the process.
+    fn leak_static(self) -> &'static mut [T]
+    where
+        A: 'static;
+    /// A deep copy in another allocator: room for exactly the length in `alloc`, each value
+    /// copied with [`CloneIn`] into `alloc` too. A refusal drops what was copied.
+    fn try_clone_in<B: Allocator + Clone>(&self, alloc: B) -> Result<Vec<T::In, B>, AllocFailure>
+    where
+        T: CloneIn<B>;
+    /// [`VecInCompat::try_clone_in`], panicking with the [`AllocFailure`].
+    #[track_caller]
+    fn clone_in<B: Allocator + Clone>(&self, alloc: B) -> Vec<T::In, B>
+    where
+        T: CloneIn<B>,
+    {
+        match self.try_clone_in(alloc) {
+            Ok(copy) => copy,
+            Err(failure) => fail(failure),
+        }
+    }
+}
+
+impl<T, A: Allocator> VecInCompat<T, A> for Vec<T, A> {
+    fn from_iter_in<I: IntoIterator<Item = T>>(iter: I, alloc: A) -> Self {
+        let mut out = Vec::new_in(alloc);
+        out.extend(iter);
+        out
     }
 
+    fn from_array_in<const N: usize>(array: [T; N], alloc: A) -> Self {
+        let mut out = Vec::with_capacity_in(N, alloc);
+        out.extend(array);
+        out
+    }
+
+    fn from_elem_in(value: T, n: usize, alloc: A) -> Self
+    where
+        T: Clone,
+    {
+        let mut out = Vec::with_capacity_in(n, alloc);
+        out.resize(n, value);
+        out
+    }
+
+    fn from_slice_in(values: &[T], alloc: A) -> Self
+    where
+        T: Clone,
+    {
+        let mut out = Vec::with_capacity_in(values.len(), alloc);
+        out.extend_from_slice(values);
+        out
+    }
+
+    fn into_bump_slice<'a>(self) -> &'a mut [T]
+    where
+        A: crate::BumpAlloc + 'a,
+    {
+        let mut me = ManuallyDrop::new(self);
+        let len = me.len();
+        // SAFETY: `A: BumpAlloc + 'a` keeps the block alive for `'a`, reclaimed in bulk; `me` is
+        // never dropped and its first `len` slots hold values.
+        unsafe { core::slice::from_raw_parts_mut(me.as_mut_ptr(), len) }
+    }
+
+    fn leak_static(self) -> &'static mut [T]
+    where
+        A: 'static,
+    {
+        let mut me = ManuallyDrop::new(self);
+        let len = me.len();
+        // SAFETY: the vector is forgotten, so its block lives for the process; `len` slots hold values.
+        unsafe { core::slice::from_raw_parts_mut(me.as_mut_ptr(), len) }
+    }
+
+    fn try_clone_in<B: Allocator + Clone>(&self, alloc: B) -> Result<Vec<T::In, B>, AllocFailure>
+    where
+        T: CloneIn<B>,
+    {
+        crate::vec::clone_slice_in(self.as_slice(), alloc)
+    }
+}
+
+/// [`crate::ByteCursor`] over a byte vector in a named allocator.
+pub trait VecBytesCompat<A: Allocator> {
+    fn byte_cursor(&mut self) -> crate::ByteCursor<'_, A>;
+}
+
+impl<A: Allocator> VecBytesCompat<A> for Vec<u8, A> {
+    fn byte_cursor(&mut self) -> crate::ByteCursor<'_, A> {
+        crate::ByteCursor::new(self)
+    }
 }
 
 /// The arena string's methods std's `String` lacks (see the module).

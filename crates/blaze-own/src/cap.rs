@@ -67,7 +67,7 @@ use core::{
 
 mod compat;
 mod owned;
-pub use compat::{StringCompat, TryAlloc, VecCompat, try_from_elem, try_to_owned, try_to_vec};
+pub use compat::{StringCompat, TryAlloc, VecBytesCompat, VecCompat, VecInCompat, try_from_elem, try_to_owned, try_to_vec};
 pub use owned::{Owned, OwnedBox, OwnedSoa, OwnedString, OwnedVec, Owner, OwnerAlloc, SharedOwned};
 pub use crate::MayDangleDropWith;
 
