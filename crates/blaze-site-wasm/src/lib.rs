@@ -25,12 +25,12 @@
 
 #![no_std]
 #![feature(register_tool, custom_inner_attributes)]
+#![feature(allocator_ext)]
+#![feature(box_into_inner)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::std_use)]
 #![blaze::trust(
-#![feature(allocator_ext)]
-#![feature(box_into_inner)]
     unsafe,
     reason = "wasm32 C-ABI boundary and freestanding linear-memory allocator over wasm32::memory_grow"
 )]
@@ -461,7 +461,7 @@ fn build_handle(wasm_alloc: WasmAlloc, token: u32) -> Option<OwnBox<Handle, Wasm
         inputs: Vec::new(),
         erased,
     };
-    match OwnBox::try_new_in(value, wasm_alloc) {
+    match blaze_own::try_box_in(value, wasm_alloc) {
         Ok(boxed) => Some(boxed),
         Err(refused) => {
             refused.value.dispose();

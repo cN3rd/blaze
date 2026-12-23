@@ -126,8 +126,8 @@ fn vec_try_forms_fail_cleanly_through_a_handle() -> Result<(), Broke> {
                 })
             })?;
         }
-        step(&mut v, boxed_values, |v| v.try_reserve(40))?;
-        step(&mut v, boxed_values, |v| v.try_shrink_to_fit())?;
+        step(&mut v, boxed_values, |v| v.try_reserve(40).map_err(crate::AllocFailure::from))?;
+        step(&mut v, boxed_values, |v| v.try_shrink_to_fit().map_err(crate::AllocFailure::from))?;
         let mut w = Vec::try_with_capacity_in(1, alloc).map_err(crate::AllocFailure::from)?;
         step(&mut w, words, |w| w.try_extend_from_slice(&[6; 20]))?;
         if boxed_values(&v) != (0..9).collect::<StdVec<u64>>() || w.len() != 20 {

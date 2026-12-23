@@ -405,7 +405,7 @@ fn vec_case(tape: &Tape) -> Result<(), Broke> {
 }
 
 /// [`vec_case`] over any allocator, so `handle` runs it through an `Alloc` too.
-fn vec_case_in<A: Allocator + Copy>(tape: &Tape, alloc: A) -> Result<(), Broke> {
+fn vec_case_in<A: Allocator + core::alloc::AllocatorNightly + Copy>(tape: &Tape, alloc: A) -> Result<(), Broke> {
     tokens::fresh();
     {
         let mut ours: Vec<Token, A> = Vec::new_in(alloc);
@@ -2143,9 +2143,9 @@ fn vec_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
                 })
             })?;
         }
-        step(&mut v, boxed_values, |v| v.try_reserve(40))?;
-        step(&mut v, boxed_values, |v| v.try_reserve_exact(100))?;
-        step(&mut v, boxed_values, |v| v.try_shrink_to_fit())?;
+        step(&mut v, boxed_values, |v| v.try_reserve(40).map_err(crate::AllocFailure::from))?;
+        step(&mut v, boxed_values, |v| v.try_reserve_exact(100).map_err(crate::AllocFailure::from))?;
+        step(&mut v, boxed_values, |v| v.try_shrink_to_fit().map_err(crate::AllocFailure::from))?;
         let mut w = Vec::try_with_capacity_in(1, alloc).map_err(crate::AllocFailure::from)?;
         step(&mut w, words, |w| w.try_extend_from_slice(&[1, 2, 3, 4, 5]))?;
         step(&mut w, words, |w| w.try_extend_from_slice(&[6; 20]))?;
@@ -2231,7 +2231,7 @@ fn box_arc_rc_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> 
         let back = |refused: Refused<Box<u64, &Failing>>, n: u64| {
             if *refused.value == n { Why::from(refused) } else { Why::Changed(String::from("another value came back")) }
         };
-        let b = Box::try_new_in(crate::try_box_in(1, alloc)?, alloc).map_err(|r| back(r, 1))?;
+        let b = crate::try_box_in(crate::try_box_in(1, alloc)?, alloc).map_err(|r| back(r, 1))?;
         let a = Arc::try_new_in(crate::try_box_in(2, alloc)?, alloc).map_err(|r| back(r, 2))?;
         let r = Rc::try_new_in(crate::try_box_in(3, alloc)?, alloc).map_err(|r| back(r, 3))?;
         let a_slice = Arc::try_from_slice_in(&[4, 5, 6], alloc)?;
@@ -3130,8 +3130,9 @@ fn btree_try_forms(up_n: u64, down_n: u64, set_n: u64, tall: usize) -> Result<()
             Entry::Vacant(free) => free.try_insert(value).map(|_| ()),
             Entry::Occupied(_) => Ok(()),
         })?;
-        let copy = up.try_clone_in(alloc)?;
-        if tree_values(&copy) != tree_values(&up) {
+        // A map of boxes no longer deep-copies (std's Box has no `CloneIn`): copy the plain one.
+        let copy = down.try_clone_in(alloc)?;
+        if down_values(&copy) != down_values(&down) {
             return Err(Why::Changed(String::from("the copy differs from the map")));
         }
         let half = up_n / 2;
@@ -3146,9 +3147,10 @@ fn btree_try_forms(up_n: u64, down_n: u64, set_n: u64, tall: usize) -> Result<()
         if down_values(&low) != (cut..=1000).map(|k| (k, 1000 - k)).collect::<StdVec<_>>() {
             return Err(Why::Changed(format!("split_off gave {:?}", down_values(&low))));
         }
-        for map in [&up, &copy, &right] {
+        for map in [&up, &right] {
             map.invariants().map_err(Why::Changed)?;
         }
+        copy.invariants().map_err(Why::Changed)?;
         for map in [&down, &low] {
             map.invariants().map_err(Why::Changed)?;
         }
@@ -3185,7 +3187,7 @@ fn make_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
             ParseIn::Invalid(never) => match never {},
         })?;
         let number = <u64 as FromStrIn<&Failing>>::from_str_in("12", alloc);
-        let empty: Vec<u64, &Failing> = DefaultIn::try_default_in(alloc)?;
+        let empty: Vec<u64, &Failing> = Vec::new_in(alloc);
         if text.as_str() != source
             || words.as_slice() != [1, 2, 3]
             || boxed.iter().map(|b| **b).collect::<StdVec<u64>>() != [4, 5]
@@ -3209,8 +3211,7 @@ fn make_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
         }
         let deque_copy = deque.try_clone_in(alloc)?;
         let one = crate::try_box_in(8u64, alloc)?;
-        let one_copy = Box::try_clone_in(&one, alloc)?;
-        let boxed_copy = Box::try_clone_in(&boxed, alloc)?;
+        let one_copy = crate::BoxCompat::try_clone_in(&one, alloc)?;
         let mut soa: Soa<(u32, u64), &Failing> = Soa::new_in(alloc);
         soa.try_push((1, 2))?;
         let soa_copy = soa.try_clone_in(alloc)?;
@@ -3226,7 +3227,6 @@ fn make_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
         if !names_copy.iter().map(|s| s.as_str()).eq(names.iter().map(|s| s.as_str()))
             || !deque_copy.iter().eq(deque.iter())
             || *one_copy != *one
-            || boxed_copy.iter().map(|b| **b).collect::<StdVec<u64>>() != [4, 5]
             || !soa_copy.iter().eq(soa.iter())
             || !packed_copy.iter().eq(packed.iter())
             || text_copy.as_str() != text.as_str()
@@ -3312,12 +3312,12 @@ fn clone_in_leaves_the_first_allocator_alone() -> Result<(), Broke> {
         let text_copy = text.clone_in(b);
         let soa_copy = soa.clone_in(b);
         let rows_copy = rows.clone_in(b);
-        let one_copy = Box::clone_in(&one, b);
-        let many_copy = Box::clone_in(&many, b);
+        let one_copy = crate::BoxCompat::clone_in(&one, b);
+        let many_copy = crate::BoxSliceCompat::clone_in(&many, b);
         let packed_copy = packed.clone_in(b);
         let tree_copy = tree.clone_in(b);
         let tree_set_copy = tree_set.clone_in(b);
-        let generic: Vec<OwnString<&Counting>, &Counting> = CloneIn::clone_in(&names, b);
+        let generic: Vec<OwnString<&Counting>, &Counting> = names.clone_in(b);
         if first.allocs() != allocs {
             return Err(Broke::Oracle(format!("clone_in took {} blocks from the first allocator", first.allocs() - allocs)));
         }
