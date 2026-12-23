@@ -729,8 +729,7 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
                     if chain.len() >= usize::from(self.limits.most_depth) {
                         return Err((cur_at, StoreWhy::Entry(PackWhy::DepthOver { most: self.limits.most_depth })));
                     }
-                    ({  chain.try_push((cur_pack, cur_at, head)) })
-                        .map_err(|r| (cur_at, StoreWhy::Entry(PackWhy::Alloc(r.why))))?;
+                    chain.push((cur_pack, cur_at, head));
                     cur_at = match cur_at.checked_sub(back) {
                         Some(base) if base >= 12 => base,
                         Some(_) | None => return Err((cur_at, StoreWhy::Entry(PackWhy::BaseOffset { back }))),
@@ -740,8 +739,7 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
                     if chain.len() >= usize::from(self.limits.most_depth) {
                         return Err((cur_at, StoreWhy::Entry(PackWhy::DepthOver { most: self.limits.most_depth })));
                     }
-                    ({  chain.try_push((cur_pack, cur_at, head)) })
-                        .map_err(|r| (cur_at, StoreWhy::Entry(PackWhy::Alloc(r.why))))?;
+                    chain.push((cur_pack, cur_at, head));
                     // Cross-pack or loose base lookup across the entire object DB.
                     let mut loose_raw = Vec::new_in(self.alloc);
                     if source.read_loose(&base, &mut loose_raw).map_err(|why| (cur_at, why))? {

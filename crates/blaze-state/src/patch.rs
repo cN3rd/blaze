@@ -310,13 +310,11 @@ impl<A: Allocator + Copy> ReloadDelta<A> {
     }
 
     pub fn push_state_update(&mut self, update: StateLayoutUpdate<A>) -> Result<(), HotReloadRefused> {
-        ({  self.state_updates.try_push(update) })
-            .map_err(|r| HotReloadRefused::Alloc(r.why))
+        Ok(self.state_updates.push(update))
     }
 
     pub fn push_blob_update(&mut self, update: BlobUpdate) -> Result<(), HotReloadRefused> {
-        ({  self.blob_updates.try_push(update) })
-            .map_err(|r| HotReloadRefused::Alloc(r.why))
+        Ok(self.blob_updates.push(update))
     }
 
     /// Append a function patch into this delta's flat name and callee pools (zero per-patch
@@ -1062,8 +1060,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
             let dst_page = new_page_id
                 .ok_or_else(|| HotReloadRefused::bound_exceeded("missing patch page", 0))?;
             { 
-                planned_swaps
-                    .try_push(StagedFnSwap {
+                planned_swaps.push(StagedFnSwap {
                         slot_idx,
                         slot_id: patch.slot_id,
                         old_page: live.page_id,
@@ -1072,8 +1069,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
                         sig_hash: patch.sig_hash,
                         callees_start,
                         callees_end,
-                    })
-                    .map_err(|r| HotReloadRefused::Alloc(r.why))?;
+                    });
             }
         }
 
@@ -1125,9 +1121,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
             )?;
             let new_layout = upd.new_layout.try_clone_in(alloc)?;
             { 
-                planned_migrations
-                    .try_push((upd.state_id, plan, new_layout))
-                    .map_err(|r| HotReloadRefused::Alloc(r.why))?;
+                planned_migrations.push((upd.state_id, plan, new_layout));
             }
         }
 
@@ -1145,9 +1139,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
                 return Err(HotReloadRefused::AssetNotRegistered { asset_id: upd.asset_id });
             };
             { 
-                planned_blobs
-                    .try_push((upd.asset_id, live_asset.content_hash, upd.new_hash))
-                    .map_err(|r| HotReloadRefused::Alloc(r.why))?;
+                planned_blobs.push((upd.asset_id, live_asset.content_hash, upd.new_hash));
             }
         }
 

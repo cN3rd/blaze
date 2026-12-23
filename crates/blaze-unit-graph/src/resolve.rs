@@ -92,7 +92,7 @@ impl<'a, T> Scratch<'a, T> {
     // the uninserted value until its allocation cause is extracted.
     fn try_push(&mut self, value: T) -> Result<(), UnitError<'a>> {
         { 
-            self.values_mut().try_push(value).map_err(|refused| UnitError::Allocation(refused.why))
+            Ok(self.values_mut().push(value))
         }
     }
 }
@@ -622,7 +622,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
                     (on(self.target)?, on(self.host)?)
                 }
             };
-            holds.try_push(pair).map_err(|refused| UnitError::Allocation(refused.why))?;
+            holds.push(pair);
         }
         cached.try_reserve_exact(capacity).map_err(blaze_own::AllocFailure::from).map_err(UnitError::Allocation)?;
         // A single parent-local order supports name, source kind, normalized git
@@ -645,16 +645,16 @@ impl<'l, 'a> Resolution<'l, 'a> {
                 .ok_or(UnitError::RootUnanswered { root: id })?;
             let entry = select_child(lock, id, ids, &dep.source, self.alloc);
             needs_patches |= matches!(entry, CachedLock::PatchedGit);
-            cached.try_push(entry).map_err(|refused| UnitError::Allocation(refused.why))?;
+            cached.push(entry);
         }
         if needs_patches {
             for &child in row {
                 if matches!(lock.package(child).source, LockSource::Path) {
-                    paths.try_push(child).map_err(|refused| UnitError::Allocation(refused.why))?;
+                    paths.push(child);
                 }
             }
         }
-        aliases.try_extend_from_iter(0..package.deps.len()).map_err(UnitError::Allocation)?;
+        aliases.extend(0..package.deps.len());
         aliases.as_mut_slice().sort_unstable_by_key(|&e| (package.deps.get(e).map(|dep| dep.key.as_str()), e));
         swap_linear(self.aliases.0.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, aliases);
         swap_linear(self.patch_paths.0.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, paths);
@@ -1487,7 +1487,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         // are positions in it, so the bytes do not depend on the lock's order or the walk's.
         let count = u32::try_from(keys.len()).map_err(UnitError::IndexOverflow)?;
         let order = &mut numbering.order;
-        order.try_extend_from_iter(0..keys.len()).map_err(UnitError::Allocation)?;
+        order.extend(0..keys.len());
         let sort_key = |k: &Key| {
             let p = self.lock.package(LockId(k.id));
             (p.name.as_str(), &p.version, p.source_text.as_str(), k.kind, k.idx, k.platform, k.fside, k.id)
@@ -1513,7 +1513,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         }
         // Each package of a unit with its metadata, once, by id (`UnitGraph::meta`).
         let ids = &mut numbering.ids;
-        ids.try_extend_from_iter(units.iter().map(|unit| unit.package)).map_err(UnitError::Allocation)?;
+        ids.extend(units.iter().map(|unit| unit.package));
         ids.as_mut_slice().sort_unstable();
         ids.dedup();
         let mut meta = crate::try_scratch_capacity(ids.len(), alloc).map_err(UnitError::Allocation)?;

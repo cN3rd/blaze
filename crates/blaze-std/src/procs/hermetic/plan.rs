@@ -157,7 +157,7 @@ impl Plan {
             self.text.truncate(start);
             return Err(Fault::PathRefused { at });
         }
-        self.rows.try_push((start, self.text.len(), subtree, access, why)).map_err(|_| Fault::OutOfMemory)?;
+        self.rows.push((start, self.text.len(), subtree, access, why));
         Ok(())
     }
 

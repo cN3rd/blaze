@@ -121,7 +121,7 @@ impl<'id> SpecEnv<'id> {
         { 
             self.specs.try_reserve(1).map_err(|_| VerifyError::AllocFailure)?;
             self.params.try_extend_from_slice(params).map_err(|_| VerifyError::AllocFailure)?;
-            self.specs.try_insert_shift(pos, def).map_err(|_| VerifyError::AllocFailure)?;
+            self.specs.insert(pos, def);
         }
         Ok(def)
     }
@@ -144,7 +144,7 @@ impl<'id> SpecEnv<'id> {
         { 
             self.lemmas.try_reserve(1).map_err(|_| VerifyError::AllocFailure)?;
             self.params.try_extend_from_slice(params).map_err(|_| VerifyError::AllocFailure)?;
-            self.lemmas.try_insert_shift(pos, contract).map_err(|_| VerifyError::AllocFailure)?;
+            self.lemmas.insert(pos, contract);
         }
         Ok(contract)
     }
@@ -267,7 +267,7 @@ impl<'a, C: Copy + Ord> Walk<'a, C> {
     }
 
     fn push(&mut self, ctx: C, node: Option<Node>) -> Result<(), VerifyError> {
-        ({  self.pending.try_push((ctx, node)) }).map_err(|_| VerifyError::AllocFailure)
+        Ok(self.pending.push((ctx, node)))
     }
 
     fn next(
@@ -359,12 +359,12 @@ pub(crate) fn argument_domain<'id>(
             if let Some(lo) = lo {
                 let bound = ir.const_int(lo)?;
                 let guard = ir.le(bound, arg)?;
-                ({  guards.try_push(guard) }).map_err(|_| VerifyError::AllocFailure)?;
+                guards.push(guard);
             }
             if let Some(hi) = hi {
                 let bound = ir.const_int(hi)?;
                 let guard = ir.le(arg, bound)?;
-                ({  guards.try_push(guard) }).map_err(|_| VerifyError::AllocFailure)?;
+                guards.push(guard);
             }
         }
     }
@@ -436,12 +436,9 @@ pub fn instantiate_spec_definitions<'id>(
                             Some(domain) => ir.implies(domain, equation)?,
                             None => equation,
                         };
-                        ({  hypotheses.try_push(equation) }).map_err(|_| VerifyError::AllocFailure)?;
+                        hypotheses.push(equation);
                         if digests.try_insert(def.definition_digest).map_err(|_| VerifyError::AllocFailure)? {
-                            ({ 
-                                result.unfolded_spec_digests.try_push(def.definition_digest)
-                            })
-                                .map_err(|_| VerifyError::AllocFailure)?;
+                            result.unfolded_spec_digests.push(def.definition_digest);
                         }
                         walk.push(next, Some(Node::Expr(body)))?;
                     }

@@ -380,14 +380,7 @@ impl<'id> Slots<'id> {
         }
         let body = Body(next);
         let raw = *alloc.alloc();
-        self.bodies.try_push(Placed { slot, tier, code, life: Life::Bound, on_stack: false })
-            .map_err(|refused| Error::Config {
-                what: match refused.why {
-                    AllocFailure::CapacityOverflow { .. } => "body table exceeds address space",
-                    AllocFailure::Refused { .. } => "allocator refused body table growth",
-                },
-                value: u64::from(next),
-            })?;
+        self.bodies.push(Placed { slot, tier, code, life: Life::Bound, on_stack: false });
         let word = Word::of(body, tier);
         *body_word = word;
         #[cfg(test)]

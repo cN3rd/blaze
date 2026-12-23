@@ -1418,9 +1418,7 @@ impl ProofKernel {
                 *dst = *guard_hashes.as_slice().get(index).ok_or(invalid)?;
             }
             let h = hash_eq_term(node.op, children);
-            if guard_hashes.try_push(h).is_err() {
-                return Err(KernelError::AllocFailed);
-            }
+            guard_hashes.push(h);
         }
 
         // Index complete directed pairs once. A rule can have multiple instances.
@@ -1492,9 +1490,7 @@ impl ProofKernel {
                     (lhs, rhs)
                 }
             };
-            if guard_proven.try_push(pair).is_err() {
-                return Err(KernelError::AllocFailed);
-            }
+            guard_proven.push(pair);
         }
 
         let &(final_l, final_r) = guard_proven.as_slice().last().ok_or(KernelError::EmptyProof)?;

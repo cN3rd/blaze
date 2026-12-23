@@ -455,7 +455,7 @@ impl<'a> Index<'a> {
                     }
                 };
                 // Different combos differ at a separator, so a single ask never repeats a file.
-                ({ index.ask_files.try_push(file) }).map_err(|error| Refused::Alloc(error.why))?;
+                index.ask_files.push(file);
             }
             { index.asks.push((first, spellings)); }
         }
@@ -471,7 +471,7 @@ impl<'a> Index<'a> {
             return Err(Refused::Url);
         }
         { let alloc = self.alloc;
-            self.files.try_push(File {
+            self.files.push(File {
                 spelling: String::try_from_str_in(spelling, self.alloc).map_err(Refused::Alloc)?,
                 path,
                 held: Held::None,
@@ -479,7 +479,7 @@ impl<'a> Index<'a> {
                 phase: Phase::ReadQueued,
                 seq: 0,
                 end: FileEnd::Pending,
-            }).map_err(|error| Refused::Alloc(error.why))?;
+            });
             self.reads.try_push_back(at, alloc).map_err(|error| Refused::Alloc(error.why))?;
         }
         self.reads_left += 1;

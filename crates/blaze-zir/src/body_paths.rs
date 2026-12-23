@@ -101,9 +101,7 @@ fn tokens<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Option<Guarded<'a, Vec<Tok
             continue;
         }
         let Ok(offset) = u32::try_from(start) else { return None };
-        if out.try_push(Tok { kind: token.kind, text: t, at: offset }).is_err() {
-            return None;
-        }
+        out.push(Tok { kind: token.kind, text: t, at: offset });
     }
     (at == text.len()).then_some(out)
 }
@@ -282,9 +280,7 @@ fn index_group_ends(t: &mut [Tok<'_>], eof: u32, alloc: Alloc<'_>) -> bool {
     for token in t.iter_mut().rev() {
         match path_token(token.kind) {
             PathToken::Close => {
-                if ends.try_push(token.at.saturating_add(1)).is_err() {
-                    return false;
-                }
+                ends.push(token.at.saturating_add(1));
             }
             PathToken::Open | PathToken::OpenBrace => {
                 token.at = ends.pop().unwrap_or(eof);

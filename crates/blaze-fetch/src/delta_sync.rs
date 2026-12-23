@@ -484,7 +484,7 @@ fn classify_worktree_hits(
         } else {
             WorktreeSyncKind::HardlinkOrReflink
         };
-        hits.try_push(WorktreeSyncHit { key, kind }).map_err(DeltaSyncError::insertion)?;
+        hits.push(WorktreeSyncHit { key, kind });
     }
     Ok(WorktreeSyncPlan { hits: LinearGuard::dismiss(hits) })
 }
@@ -758,21 +758,15 @@ pub fn plan_function_delta_upgrade(
         if entry.wire_bytes > limits.max_record_bytes.min(DEFAULT_MAX_RECORD_BYTES) {
             return Err(DeltaSyncError::RecordTooLarge);
         }
-        key_lengths
-            .try_push((entry.key, entry.wire_bytes))
-            .map_err(DeltaSyncError::insertion)?;
+        key_lengths.push((entry.key, entry.wire_bytes));
         full_segment_bytes = full_segment_bytes
             .checked_add(entry.wire_bytes)
             .ok_or(DeltaSyncError::InvalidLength)?;
 
         if local_store_index.bloom_blocks.is_some_and(|blocks| !bloom_blocks_might_have(blocks, &entry.key)) {
-            bloom_guaranteed_missing
-                .try_push(entry.key)
-                .map_err(DeltaSyncError::insertion)?;
+            bloom_guaranteed_missing.push(entry.key);
         } else {
-            iblt_remote_candidates
-                .try_push(entry.key)
-                .map_err(DeltaSyncError::insertion)?;
+            iblt_remote_candidates.push(entry.key);
         }
     }
     // Reject manifests declaring conflicting wire lengths for identical content-addressed keys.
@@ -813,9 +807,7 @@ pub fn plan_function_delta_upgrade(
         );
         for &k in local_store_index.local_keys {
             if remote_ribbon.contains(&k) {
-                scoped_local
-                    .try_push(k)
-                    .map_err(DeltaSyncError::insertion)?;
+                scoped_local.push(k);
             }
         }
         canonicalize(&mut scoped_local)?;
@@ -902,9 +894,7 @@ pub fn plan_function_delta_upgrade(
 
     for &entry in remote_manifest.functions {
         if let Ok(slot) = missing_keys.as_slice().binary_search(&entry.key) {
-            missing_functions
-                .try_push(entry)
-                .map_err(DeltaSyncError::insertion)?;
+            missing_functions.push(entry);
             let counted = accounted.as_mut_slice().get_mut(slot).ok_or(DeltaSyncError::InvalidLength)?;
             if *counted == 0 {
                 *counted = 1;
@@ -949,7 +939,7 @@ fn filled_vec<T: Copy>(len: usize, value: T, alloc: Alloc<'_>) -> Result<Vec<T>,
         move |v: Vec<T>| v.drop_with(alloc),
     );
     for _ in 0..len {
-        result.try_push(value).map_err(DeltaSyncError::insertion)?;
+        result.push(value);
     }
     Ok(LinearGuard::dismiss(result))
 }
@@ -1473,7 +1463,7 @@ impl RatelessSketch {
             let key = symbol.key_sum;
             let output: &mut Vec<[u8; 32]> =
                 if symbol.count == 1 { &mut *only_local } else { &mut *only_remote };
-            output.try_push(key).map_err(DeltaSyncError::insertion)?;
+            output.push(key);
             let mut mapper = KeyMapper::new(&key, self.seed);
             while mapper.idx < u64::from(symbol_count(symbols.len())) {
                 let index = mapper.symbol_index();
@@ -1650,7 +1640,7 @@ fn decode_keys(bytes: &[u8], alloc: Alloc<'_>) -> Result<Vec<[u8; 32]>, DeltaSyn
         if keys.as_slice().last().is_some_and(|last| *last >= key) {
             return Err(DeltaSyncError::NonCanonicalKeys);
         }
-        keys.try_push(key).map_err(DeltaSyncError::insertion)?;
+        keys.push(key);
     }
     Ok(LinearGuard::dismiss(keys))
 }
@@ -1720,11 +1710,11 @@ pub fn decode_iblt_message(bytes: &[u8], limits: DeltaSyncLimits, alloc: Alloc<'
             let count = symbol.get(..4).ok_or(DeltaSyncError::InvalidLength)?;
             let key = symbol.get(4..36).ok_or(DeltaSyncError::InvalidLength)?;
             let hash = symbol.get(36..).ok_or(DeltaSyncError::InvalidLength)?;
-            symbols.try_push(CodedSymbol {
+            symbols.push(CodedSymbol {
                 count: i32::from_le_bytes(count.try_into().map_err(DeltaSyncError::field_width)?),
                 key_sum: key.try_into().map_err(DeltaSyncError::field_width)?,
                 hash_sum: u64::from_le_bytes(hash.try_into().map_err(DeltaSyncError::field_width)?),
-            }).map_err(DeltaSyncError::insertion)?;
+            });
         }
         let sketch = RatelessSketch { seed, start_index: first, symbols: LinearGuard::dismiss(symbols) };
         return Ok(if kind == IBLT_KIND_RECONCILE_REQ {
@@ -1796,7 +1786,7 @@ impl IbltPeerSession {
         if !slice.symbols.is_empty() && end > self.remote.len() {
             self.remote.try_reserve(end - self.remote.len()).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?;
             while self.remote.len() < end {
-                self.remote.try_push(None).map_err(DeltaSyncError::insertion)?;
+                self.remote.push(None);
             }
         }
         for (index, &symbol) in (start..end).zip(slice.symbols()) {
@@ -1818,7 +1808,7 @@ impl IbltPeerSession {
             for (&remote, local) in suffix.iter().zip(tail.symbols()) {
                 let mut symbol = remote.ok_or(DeltaSyncError::SketchMismatch)?;
                 symbol.add(local.count.wrapping_neg(), &local.key_sum, local.hash_sum);
-                self.difference.symbols.try_push(symbol).map_err(DeltaSyncError::insertion)?;
+                self.difference.symbols.push(symbol);
             }
         }
         if self.difference.symbols.is_empty() {
@@ -1992,7 +1982,7 @@ fn reserve_batch<T: Copy>(values: &mut Vec<T>, additional: usize) -> Result<(), 
 }
 
 fn push<T: Copy>(values: &mut Vec<T>, value: T) -> Result<(), DeltaSyncError> {
-    values.try_push(value).map_err(DeltaSyncError::insertion)
+    Ok(values.push(value))
 }
 
 #[derive(Clone, Copy)]

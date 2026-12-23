@@ -596,7 +596,7 @@ fn distinct_count<T>(
     let ids = <Vec::<Digest> as blaze_own::cap::TryAlloc>::try_reserved(entries.len()).map_err(blaze_own::AllocFailure::from)?;
     let mut ids = LinearGuard::new(ids, |v| v.drop_with(alloc));
     for entry in entries {
-        ids.try_push(id(entry)).map_err(|refused| ProtocolError::AllocFailed(refused.why))?;
+        ids.push(id(entry));
     }
     ids.sort_unstable();
     ids.dedup();
@@ -784,8 +784,7 @@ impl WireFrame {
                 let tasks = <Vec::<TaskSpec> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)?;
                 let mut tasks = LinearGuard::new(tasks, |v| v.drop_with(alloc));
                 for _ in 0..count {
-                    tasks.try_push(read_task_spec(&mut reader)?)
-                        .map_err(|refused| ProtocolError::AllocFailed(refused.why))?;
+                    tasks.push(read_task_spec(&mut reader)?);
                 }
                 WireFrame::TaskSliceRequest(TaskSliceRequest {
                     slice_id,
@@ -1005,8 +1004,7 @@ fn read_digest_list(
     let digests = <Vec::<Digest> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)?;
     let mut digests = LinearGuard::new(digests, |v| v.drop_with(alloc));
     for _ in 0..count {
-        digests.try_push(reader.read_array::<DIGEST_LEN>()?)
-            .map_err(|refused| ProtocolError::AllocFailed(refused.why))?;
+        digests.push(reader.read_array::<DIGEST_LEN>()?);
     }
     Ok((slice_id, LinearGuard::dismiss(digests)))
 }

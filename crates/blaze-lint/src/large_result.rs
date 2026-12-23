@@ -93,7 +93,7 @@ impl<'u> Stream<'u> {
             }
             if set.runs(Rule::LargeResultErr) {
                 if t.k == K::P(b'{') {
-                    self.scopes.try_push(i + 1)?;
+                    self.scopes.push(i + 1);
                 } else if t.k == K::P(b'}') {
                     let _ = self.scopes.pop();
                 } else if t.k == K::Ident && matches!(t.word(), W_ENUM | W_STRUCT) {
@@ -107,7 +107,7 @@ impl<'u> Stream<'u> {
                             let _previous = self.definitions.try_insert(key, Cell::new(Definition::At(i)), alloc)?;
                         }
                         if t.word() == W_ENUM && error_name(name) {
-                            self.errors.try_push((scope, i))?;
+                            self.errors.push((scope, i));
                         }
                     }
                 }
@@ -143,7 +143,7 @@ fn report(
     v: &View<'_, '_>, cands: &mut Vec<Cand>, at: usize, template: Template
 ) -> Result<(), LintError> {
     if !template.rule().lint().is_some_and(|name| is_locally_allowed(v, at, name)) {
-        cands.try_push(Cand { template, range: v.span(at, at), arg: None, plan: Plan::None })?;
+        cands.push(Cand { template, range: v.span(at, at), arg: None, plan: Plan::None });
     }
     Ok(())
 }

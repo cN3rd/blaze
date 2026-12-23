@@ -228,19 +228,17 @@ impl RawEnumLayout {
                     .part(&usize_to_u64(f.size).to_le_bytes())
                     .part(&usize_to_u64(f.align).to_le_bytes())
                     .part(&f.flags.bits().to_le_bytes());
-                variant_fields.try_push(*f).map_err(|r| HotReloadRefused::Alloc(r.why))?;
+                variant_fields.push(*f);
             }
             let fields_end = variant_fields.len();
-            variants
-                .try_push(RawVariantLayout {
+            variants.push(RawVariantLayout {
                     name_start,
                     name_end,
                     discriminant: v.discriminant,
                     payload_offset: v.payload_offset,
                     fields_start,
                     fields_end,
-                })
-                .map_err(|r| HotReloadRefused::Alloc(r.why))?;
+                });
         }
         Ok(())
     }

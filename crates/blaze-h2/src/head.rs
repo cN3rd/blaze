@@ -86,7 +86,7 @@ impl<'a> Fields<'a> {
             self.spans.vec_mut().try_reserve(1)?;
             self.bytes.vec_mut().try_extend_from_slice(name)?;
             self.bytes.vec_mut().try_extend_from_slice(value)?;
-            self.spans.vec_mut().try_push(Span { name_end, value_end, sensitive }).map_err(|refused| refused.why)
+            Ok(self.spans.vec_mut().push(Span { name_end, value_end, sensitive }))
         }
     }
 

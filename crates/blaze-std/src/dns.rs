@@ -1086,9 +1086,7 @@ fn encode_name_into(name: &str, out: &mut cap::Vec<u8>) -> Result<(), DnsError> 
     let wire_len = validate_name_wire_len(name)?;
     out.try_reserve(wire_len).map_err(blaze_own::AllocFailure::from)?;
     if name.is_empty() || name == "." {
-        if let Err(refused) = out.try_push(0) {
-            return Err(DnsError::Alloc(refused.why));
-        }
+        out.push(0);
         return Ok(());
     }
     let trimmed = name.strip_suffix('.').unwrap_or(name);
@@ -1096,14 +1094,10 @@ fn encode_name_into(name: &str, out: &mut cap::Vec<u8>) -> Result<(), DnsError> 
         let Ok(len_byte) = u8::try_from(label.len()) else {
             return Err(DnsError::LabelTooLong { len: label.len() });
         };
-        if let Err(refused) = out.try_push(len_byte) {
-            return Err(DnsError::Alloc(refused.why));
-        }
+        out.push(len_byte);
         out.try_extend_from_slice(label.as_bytes())?;
     }
-    if let Err(refused) = out.try_push(0) {
-        return Err(DnsError::Alloc(refused.why));
-    }
+    out.push(0);
     Ok(())
 }
 
@@ -1140,9 +1134,7 @@ fn encode_record_into<A: Allocator>(
                 let Ok(len_byte) = u8::try_from(chunk.len()) else {
                     return Err(DnsError::InvalidTxtChunkLen { len: chunk.len() });
                 };
-                if let Err(refused) = out.try_push(len_byte) {
-                    return Err(DnsError::Alloc(refused.why));
-                }
+                out.push(len_byte);
                 out.try_extend_from_slice(chunk.as_slice())?;
             }
         }
@@ -1252,8 +1244,7 @@ fn decode_name_in_planted<A: Allocator + Copy>(
                 {
                     return Err(DnsError::CompressionLoop { offset: target });
                 }
-                ({ visited_segments.try_push((seg_start, cur_seg_end)) })
-                    .map_err(|r| DnsError::Alloc(r.why))?;
+                visited_segments.push((seg_start, cur_seg_end));
             }
 
             jumps += 1;

@@ -417,7 +417,7 @@ fn head_shape_case(t: &Tape, head: Head) -> Result<(), Broke> {
         let stride = prefilter::columns_into(&fps, &mut cols.0);
         let columns = Columns { bytes: &cols.0, stride, len: count.truncate_to::<u32>() };
         prefilter::filter_n::<LANES, _>(&gfp, columns, |i| {
-            keep.0.try_push(i).map_err(|e| solve_err(SolveError::Allocation(e.why)))
+            Ok(keep.0.push(i))
         })?;
     }
     let mut deferred: blaze_own::Vec<(Ty, Ty), Alloc<'static>> = blaze_own::Vec::new_in(alloc);

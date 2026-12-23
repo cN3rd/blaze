@@ -235,16 +235,16 @@ fn variable_paths<'a>(
     let mut pending = crate::scratch_vec(alloc);
     let mut order = crate::scratch_vec(alloc);
     let root = Node::Pred(pred);
-    ({ pending.try_push((root, false)) }).map_err(|_| VerifyError::AllocFailure)?;
+    pending.push((root, false));
     while let Some((node, exiting)) = pending.pop() {
         let seen = node.slot(preds.as_mut_slice(), exprs.as_mut_slice())?;
         if exiting {
-            ({ order.try_push(node) }).map_err(|_| VerifyError::AllocFailure)?;
+            order.push(node);
         } else if *seen == 0 {
             *seen = 1;
-            ({ pending.try_push((node, true)) }).map_err(|_| VerifyError::AllocFailure)?;
+            pending.push((node, true));
             children(ir, node, |child| {
-                ({ pending.try_push((child, false)) }).map_err(|_| VerifyError::AllocFailure)
+                Ok(pending.push((child, false)))
             })?;
         }
     }
@@ -303,7 +303,7 @@ fn scan(
     let mut preds = counts(ir.pred_count(), alloc)?;
     let mut exprs = counts(ir.expr_count(), alloc)?;
     let mut pending = crate::scratch_vec(alloc);
-    ({ pending.try_push(Node::Pred(pred)) }).map_err(|_| VerifyError::AllocFailure)?;
+    pending.push(Node::Pred(pred));
     while let Some(node) = pending.pop() {
         if let Node::Expr(id) = node {
             let expr = ir.expr(id)?;
@@ -325,7 +325,7 @@ fn scan(
         if *seen == 0 {
             *seen = 1;
             children(ir, node, |child| {
-                ({ pending.try_push(child) }).map_err(|_| VerifyError::AllocFailure)
+                Ok(pending.push(child))
             })?;
         }
     }
@@ -488,7 +488,7 @@ fn walk_statements(
     mut visit: impl FnMut(Stmt) -> Result<bool, VerifyError>,
 ) -> Result<bool, VerifyError> {
     let mut pending = crate::scratch_vec(alloc);
-    ({ pending.try_push(root) }).map_err(|_| VerifyError::AllocFailure)?;
+    pending.push(root);
     while let Some(id) = pending.pop() {
         let stmt = ir.stmt(id)?;
         if visit(stmt)? {
@@ -497,15 +497,15 @@ fn walk_statements(
         match stmt {
             Stmt::Seq { start, len } => {
                 for &child in ir.seq_items(start, len).iter().rev() {
-                    ({ pending.try_push(child) }).map_err(|_| VerifyError::AllocFailure)?;
+                    pending.push(child);
                 }
             }
             Stmt::If { then_branch, else_branch, .. } => {
-                ({ pending.try_push(else_branch) }).map_err(|_| VerifyError::AllocFailure)?;
-                ({ pending.try_push(then_branch) }).map_err(|_| VerifyError::AllocFailure)?;
+                pending.push(else_branch);
+                pending.push(then_branch);
             }
             Stmt::While { body, .. } => {
-                ({ pending.try_push(body) }).map_err(|_| VerifyError::AllocFailure)?;
+                pending.push(body);
             }
             Stmt::Nop
             | Stmt::Call { .. }

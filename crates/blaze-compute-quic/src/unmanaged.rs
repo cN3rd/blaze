@@ -35,7 +35,7 @@ pub(crate) fn sorted_set_try_insert<T: Ord + Copy>(
 ) -> Result<bool, AllocFailure> {
     match set.as_slice().binary_search(&value) {
         Ok(_) => Ok(false),
-        Err(at) => set.try_insert_shift(at, value)
+        Err(at) => Ok(set.insert(at, value))
             .map(|()| true)
             .map_err(|refused| refused.why),
     }
@@ -61,6 +61,6 @@ pub(crate) fn sorted_map_try_insert<K: Ord + Copy, V>(
         },
         Err(at) => at,
     };
-    map.try_insert_shift(at, (key, value))?;
+    map.insert(at, (key, value));
     Ok(None)
 }

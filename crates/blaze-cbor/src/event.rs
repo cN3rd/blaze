@@ -233,11 +233,7 @@ impl<'a, A: Allocator> Decoder<'a, A> {
             return self.fail(start, if map { why::MAP_PAST_INPUT } else { why::ARRAY_PAST_INPUT });
         }
         let frame = Frame::opened(len, map, self.reader.at);
-        let pushed = {  self.stack.frames.try_push(frame) };
-        if pushed.is_err() {
-            self.reader.at = start;
-            return self.fail(start, why::ALLOCATION);
-        }
+        self.stack.frames.push(frame);
         self.values_left = left;
         self.heads_due += children;
         Ok(())

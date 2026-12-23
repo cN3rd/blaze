@@ -233,12 +233,12 @@ impl<'a> EdgeRun<'a> {
     fn push(&mut self, edge: CompactEdge) -> Result<(), ReaderIndexOverflow> {
         let cap = self.alloc.local();
         if let Some(page) = self.pages.get_mut(self.len / EDGE_PAGE) {
-            ({  page.try_push(edge) }).map_err(|r| r.why)?;
+            page.push(edge);
         } else {
             let capacity = self.limit.saturating_sub(self.len).min(EDGE_PAGE);
             let mut page = try_guarded_column(capacity, cap)?;
             { 
-                page.try_push(edge).map_err(|r| r.why)?;
+                page.push(edge);
                 self.pages.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
                 self.pages.push(LinearGuard::dismiss(page));
             }
@@ -1426,7 +1426,7 @@ fn push_run<'a>(runs: &mut CapVec<EdgeRun<'a>>, mut run: EdgeRun<'a>, alloc: Sha
         }
         run = merge_ranked_runs(older, run, alloc)?;
     }
-    ({  runs.try_push(run) }).map_err(|r| r.why)?;
+    runs.push(run);
     Ok(())
 }
 
@@ -1571,7 +1571,7 @@ impl<'a> ReaderIndex<'a> for Paired<'a> {
             let mut at = from;
             while let Some(&edge) = run.get(at).filter(|&&edge| edge_cell(edge) == cell_id) {
                 at += 1;
-                ({  scratch.try_push((edge_reader(edge), age, edge_reads(edge))) }).map_err(|r| r.why)?;
+                scratch.push((edge_reader(edge), age, edge_reads(edge)));
             }
         }
         *allocations = allocations.saturating_add(u64::from(scratch.capacity() != had));
@@ -1580,7 +1580,7 @@ impl<'a> ReaderIndex<'a> for Paired<'a> {
         for &(reader_id, _, reads) in newest_by(scratch, |write| write.0) {
             let missing = ReaderIndexOverflow::MissingRank(reader_id);
             let id = sat_usize(reader_id);
-            out.try_push((*names.get(id).ok_or(missing)?, reads)).map_err(|r| r.why)?;
+            out.push((*names.get(id).ok_or(missing)?, reads));
         }
         // Preserve exact ascending `Name` order (Rule 25).
         out.sort_unstable_by(|a, b| a.0.cmp(&b.0));
@@ -1669,7 +1669,7 @@ impl<'a> ReaderIndex<'a> for Mapped<'a> {
         out.clear();
         if let Some(delta) = self.readers.get(&id) {
             for (reader, reads) in delta.iter() {
-                out.try_push((*reader, *reads)).map_err(|r| r.why)?;
+                out.push((*reader, *reads));
             }
         }
         Ok(())
@@ -1751,7 +1751,7 @@ use super::{
         for kind in Kind::ALL.into_iter().rev() {
             for i in (0..64).rev() {
                 let id = mk_cell(kind, i / 8, i / 2);
-                ({ pairs.try_push((id, mk_name(Kind::BodyCheck, i))) }).map_err(|r| r.why)?;
+                pairs.push((id, mk_name(Kind::BodyCheck, i)));
             }
         }
         let mut expected = guard_column((*pairs).clone(), alloc);
@@ -1896,9 +1896,9 @@ use super::{
         let mut out = guard_column(CapVec::new(), alloc.local());
         // Neither a reader batch nor a cell's finished group divides a page.
         let mut cells = try_guarded_column(257, alloc.local())?;
-        ({  cells.try_extend_from_iter((0..257).map(|tag| mk_cell(Kind::Signature, 1, tag))) })?;
+        cells.extend((0..257).map(|tag| mk_cell(Kind::Signature, 1, tag)));
         let mut readers = try_guarded_column(257, alloc.local())?;
-        ({  readers.try_extend_from_iter((0..257).map(|i| mk_name(Kind::BodyCheck, i))) })?;
+        readers.extend((0..257).map(|i| mk_name(Kind::BodyCheck, i)));
         let count = readers.len() * cells.len();
         // A phase reservation and the two write paths must share the same cap.
         index.reserve(count)?;
@@ -1974,7 +1974,7 @@ use super::{
         let compact = paired.try_finish(alloc)?;
         let flat = mapped.try_finish(alloc)?;
         let mut expected = try_guarded_column(oracle.len(), alloc.local())?;
-        ({  expected.try_extend_from_iter(oracle.iter().map(|(&k, &v)| (k, v))) })?;
+        expected.extend(oracle.iter().map(|(&k, &v)| (k, v)));
         expected.sort_unstable_by_key(|&(k, _)| k);
 
         assert_eq!(compact.len(), 10_000);

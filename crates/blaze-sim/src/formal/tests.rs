@@ -928,10 +928,9 @@ impl TransitionSystem for RoundRobinScheduler {
     ) -> Result<(), BuchiError> {
         if self.planted_starve_actor0 {
             // Planted starvation/livelock: scheduler spins on actor 1 forever, never acking actor 0!
-            out.try_push(
+            out.push(
                 SchedState { turn: 1, req_pending: true, acked: false },
-            )
-            .map_err(|_| BuchiError::AllocFailure)?;
+            );
             return Ok(());
         }
 
@@ -946,7 +945,7 @@ impl TransitionSystem for RoundRobinScheduler {
         } else {
             SchedState { turn: 0, req_pending: state.req_pending, acked: false }
         };
-        out.try_push(next).map_err(|_| BuchiError::AllocFailure)
+        Ok(out.push(next))
     }
 }
 
@@ -1055,10 +1054,9 @@ impl TransitionSystem for NondetFairScheduler {
         alloc: Alloc<'_>,
     ) -> Result<(), BuchiError> {
         // Branch 1: schedule actor 1 (never services actor 0's request).
-        out.try_push(
+        out.push(
             FairSchedState { ran: 1, pending: state.pending, acked: false },
-        )
-        .map_err(|_| BuchiError::AllocFailure)?;
+        );
 
         // Branch 2: schedule actor 0 (services request unless `planted_lost_wakeup` drops the ack).
         let s0 = if self.planted_lost_wakeup {
@@ -1068,8 +1066,7 @@ impl TransitionSystem for NondetFairScheduler {
         } else {
             FairSchedState { ran: 0, pending: true, acked: false }
         };
-        out.try_push(s0)
-            .map_err(|_| BuchiError::AllocFailure)?;
+        out.push(s0);
         Ok(())
     }
 }

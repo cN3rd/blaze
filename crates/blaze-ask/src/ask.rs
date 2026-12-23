@@ -223,12 +223,8 @@ impl<A: Allocator + Clone> Board<A> {
                 sealed: AtomicU64::new(0),
                 parent: AtomicU64::new(0),
             });
-            if board.slots.try_extend_from_iter(rows).is_err() {
-                return Err(memory);
-            }
-            if board.tops.try_extend_from_iter((0..tasks).map(|_| AtomicU64::new(0))).is_err() {
-                return Err(memory);
-            }
+            board.slots.extend(rows);
+            board.tops.extend((0..tasks).map(|_| AtomicU64::new(0)));
         }
         Ok(board)
     }

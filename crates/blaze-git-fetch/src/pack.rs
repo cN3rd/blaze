@@ -389,7 +389,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
             };
             let entry = Entry { at, data: pos, raw, base, base_at, size, kind, oid, depth: 0 };
             { 
-                self.entries.try_push(entry).map_err(|refused| refuse(PackWhy::Alloc(refused.why)))?;
+                self.entries.push(entry);
             }
             pos += used;
         }
@@ -418,7 +418,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
             self.by_oid.try_resize(self.entries.len(), NO_BASE).map_err(fail)?;
         }
         { 
-            heads.try_push(NO_BASE).map_err(|r| fail(r.why))?;
+            heads.push(NO_BASE);
             for (row, entry) in self.entries.iter().enumerate() {
                 let Ok(at) = u32::try_from(row) else {
                     return Err(PackError { entry: None, at: 8, why: PackWhy::Header });
@@ -427,7 +427,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
                     self.by_oid[row] = heads[0];
                     heads[0] = at;
                 } else {
-                    waiting.try_push(at).map_err(|r| fail(r.why))?;
+                    waiting.push(at);
                 }
             }
         }
@@ -490,7 +490,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
                     let bucket = usize::from(row.depth);
                     if bucket == heads.len() {
                         { 
-                            heads.try_push(NO_BASE).map_err(|r| fail(r.why))?;
+                            heads.push(NO_BASE);
                         }
                     }
                     self.by_oid[idx(index)] = heads[bucket];
@@ -546,7 +546,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
                 return Err(PackWhy::DepthOver { most: self.limits.most_depth });
             }
             { 
-                self.chain.try_push(cur).map_err(|refused| PackWhy::Alloc(refused.why))?;
+                self.chain.push(cur);
             }
             cur = entry.base_at;
         }

@@ -277,7 +277,7 @@ pub struct DemandPlan<'f> {
 fn sorted_names<'f>(arena: Arena<'f>, names: impl Iterator<Item = Name>) -> Result<&'f [Name], AllocFailure> {
     { 
         let mut sorted = guarded(cap::Vec::new(), arena.alloc());
-        sorted.try_extend_from_iter(names)?;
+        sorted.extend(names);
         sorted.sort_unstable();
         sorted.dedup();
         let slice = arena.try_put_slice(sorted.as_slice())?;
@@ -620,8 +620,8 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
                 if let Ok(pos) = id_to_slot.binary_search_by_key(&id.0, |&(k, _)| k) {
                     if let Some(&(_, slot)) = id_to_slot.get(pos) {
                         if visited.try_insert(slot).map_err(|r| r.why)? {
-                            queue.try_push(slot).map_err(|r| r.why)?;
-                            out.try_push(id).map_err(|r| r.why)?;
+                            queue.push(slot);
+                            out.push(id);
                         }
                     }
                 }
@@ -632,8 +632,8 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
                 for &dep_slot in self.item_rev.row(u) {
                     if let Some(item) = self.items.get(dep_slot) {
                         if visited.try_insert(dep_slot).map_err(|r| r.why)? {
-                            queue.try_push(dep_slot).map_err(|r| r.why)?;
-                            out.try_push(item.item_id).map_err(|r| r.why)?;
+                            queue.push(dep_slot);
+                            out.push(item.item_id);
                         }
                     }
                 }
@@ -1381,9 +1381,7 @@ fn push_module_edge(
     }
     let (Ok(from), Ok(to)) = (u32::try_from(from), u32::try_from(to)) else { return None };
     let edge = ModuleEdge { from: ModuleId(from), to: ModuleId(to), kind };
-    if edges.try_push(edge).is_err() {
-        return None;
-    }
+    edges.push(edge);
     Some(())
 }
 
@@ -1950,16 +1948,16 @@ impl<A: Allocator + Copy> LiveStreamingSession<A> {
                     return Err(LivePlanError::TooManyUnits);
                 };
                 let uid = WorkUnitId(id_u32);
-                units.try_push(WorkUnit {
+                units.push(WorkUnit {
                     id: uid,
                     stage: stream_stage,
                     item_id: ItemId(id_u32),
                     weight: 1,
-                }).map_err(|r| r.why)?;
-                name_to_unit.try_push((task.name, uid)).map_err(|r| r.why)?;
+                });
+                name_to_unit.push((task.name, uid));
                 match stream_stage {
-                    StreamStage::Heads => file_heads.try_push((task.file, uid)).map_err(|r| r.why)?,
-                    StreamStage::Bodies => file_bodies.try_push((task.file, uid)).map_err(|r| r.why)?,
+                    StreamStage::Heads => file_heads.push((task.file, uid)),
+                    StreamStage::Bodies => file_bodies.push((task.file, uid)),
                     StreamStage::Outline | StreamStage::Names => {}
                 }
             }
@@ -1974,7 +1972,7 @@ impl<A: Allocator + Copy> LiveStreamingSession<A> {
                 let lo = file_heads.partition_point(|&(f, _)| f < file);
                 let hi = file_heads.partition_point(|&(f, _)| f <= file);
                 if let Some(&(_, first_head)) = file_heads.get(lo..hi).and_then(|heads| heads.first()) {
-                    edges.try_push(WorkEdge { from: first_head, to: body_uid }).map_err(|r| r.why)?;
+                    edges.push(WorkEdge { from: first_head, to: body_uid });
                 }
             }
 
@@ -2116,7 +2114,7 @@ fn enqueue_once(
     if *flag {
         return Ok(false);
     }
-    queue.try_push(slot).map_err(|r| r.why)?;
+    queue.push(slot);
     *flag = true;
     Ok(true)
 }
@@ -2313,9 +2311,7 @@ fn tokenize_non_ws<'a>(
         ) {
             continue;
         }
-        if tokens.try_push((tok.kind, slice.get(start..pos)?)).is_err() {
-            return None;
-        }
+        tokens.push((tok.kind, slice.get(start..pos)?));
     }
     Some(())
 }
@@ -2571,9 +2567,7 @@ fn impl_header_needs_eager_pull<'a, 'f>(
                 {
                     let ident = strip_raw_prefix(word);
                     if ident != "const" {
-                        if ({  generic_params.try_push(ident) }).is_err() {
-                            return None;
-                        }
+                        generic_params.push(ident);
                         expect_param = false;
                     }
                 }
@@ -2708,9 +2702,7 @@ fn parse_use_paths<'a, 'f>(
             is_glob,
             has_crate_or_super_root,
         };
-        if ({  out.try_push(path) }).is_err() {
-            return None;
-        }
+        out.push(path);
         Some(())
     };
 
@@ -2725,9 +2717,7 @@ fn parse_use_paths<'a, 'f>(
                 } else if word == "as" {
                     saw_as = true;
                 } else {
-                    if ({  prefix.try_push(word) }).is_err() {
-                        return None;
-                    }
+                    prefix.push(word);
                     seg_pushed_since_split = true;
                 }
             }
@@ -2736,7 +2726,7 @@ fn parse_use_paths<'a, 'f>(
                 seg_pushed_since_split = true;
             }
             TokenKind::OpenBrace => {
-                if group_stack.len() >= 128 || ({  group_stack.try_push(prefix.len()) }).is_err() {
+                if group_stack.len() >= 128 || ({ group_stack.push(prefix.len()); false }) {
                     return None;
                 }
                 seg_pushed_since_split = false;
@@ -2808,9 +2798,7 @@ fn scan_idents_and_macros_in_slice<'a>(
             TokenKind::Ident => {
                 let word = slice.get(start..pos)?;
                 if !is_rust_keyword(word) {
-                    if idents_out.try_push(word).is_err() {
-                        return None;
-                    }
+                    idents_out.push(word);
                     last_ident = Some(word);
                 } else {
                     last_ident = None;
@@ -2819,9 +2807,7 @@ fn scan_idents_and_macros_in_slice<'a>(
             TokenKind::RawIdent => {
                 let unraw = strip_raw_prefix(slice.get(start..pos)?);
                 if !unraw.is_empty() {
-                    if idents_out.try_push(unraw).is_err() {
-                        return None;
-                    }
+                    idents_out.push(unraw);
                     last_ident = Some(unraw);
                 } else {
                     last_ident = None;
@@ -2829,9 +2815,7 @@ fn scan_idents_and_macros_in_slice<'a>(
             }
             TokenKind::Bang => {
                 if let Some(mac) = last_ident.take() {
-                    if macros_out.try_push(mac).is_err() {
-                        return None;
-                    }
+                    macros_out.push(mac);
                 }
             }
             Frontmatter { .. } | InvalidIdent | ForcedKeywordIdent | UnknownPrefix

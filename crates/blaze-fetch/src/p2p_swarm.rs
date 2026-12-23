@@ -828,9 +828,7 @@ impl<'id> SwarmPeerScheduler<'id> {
                 return Ok(());
             }
         }
-        self.peers
-            .try_push(PeerEntry { id, is_lan, endpoint: ep, stats, availability })
-            .map_err(StreamExecError::push_refused)
+        Ok(self.peers.push(PeerEntry { id, is_lan, endpoint: ep, stats, availability }))
     }
 
     /// Periodic sans-IO timer tick: revives expired `DeadTransient` peers, detects stalled/dead
@@ -1979,9 +1977,7 @@ impl SpeculativeRaceCoordinator {
         if self.sources.len() >= MAX_SWARM_PEERS {
             return Err(RaceError::SourceLimitExceeded);
         }
-        self.sources
-            .try_push(RaceSourceEntry { source_id, transport, stats })
-            .map_err(RaceError::push_refused)
+        Ok(self.sources.push(RaceSourceEntry { source_id, transport, stats }))
     }
 
     /// Launches a 0-RTT speculative race across the fastest healthy LAN `IXTP01` peer AND
@@ -2020,8 +2016,7 @@ impl SpeculativeRaceCoordinator {
         if target_idx >= usize::try_from(MAX_CHUNKS).map_err(|_overflow| RaceError::AllocFailure)? {
             return Err(RaceError::AllocFailure);
         }
-        self.targets
-            .try_push(RaceTargetState {
+        self.targets.push(RaceTargetState {
                 digest: spec.digest,
                 kind: spec.kind,
                 byte_offset: spec.byte_offset,
@@ -2030,8 +2025,7 @@ impl SpeculativeRaceCoordinator {
                 active_legs: 0,
                 verified: false,
                 winner_latency_us: None,
-            })
-            .map_err(RaceError::push_refused)?;
+            });
         self.stats.races_started = self.stats.races_started.saturating_add(1);
         let legs = match self.dispatch_race_legs(target_idx, spec.now_us) {
             Ok(legs) => legs,
@@ -2300,12 +2294,10 @@ impl SpeculativeRaceCoordinator {
                 let other = *self.in_flight.as_slice().get(idx).ok_or(RaceError::UntrustedPayload)?;
                 if other.target_idx == leg.target_idx {
                     self.take_leg(idx)?;
-                    self.actions
-                        .try_push(RaceAction::CancelInFlight {
+                    self.actions.push(RaceAction::CancelInFlight {
                             source_id: other.source_id,
                             req_id: other.req_id,
-                        })
-                        .map_err(RaceError::push_refused)?;
+                        });
                     self.stats.cancels_emitted = self.stats.cancels_emitted.saturating_add(1);
                 } else {
                     idx += 1;
@@ -2313,15 +2305,13 @@ impl SpeculativeRaceCoordinator {
             }
         }
 
-        self.actions
-            .try_push(RaceAction::CommitVerifiedPayload {
+        self.actions.push(RaceAction::CommitVerifiedPayload {
                 winner_source: leg.source_id,
                 winner_req: leg.req_id,
                 digest: target.digest,
                 kind: target.kind,
                 byte_len: target.byte_len,
-            })
-            .map_err(RaceError::push_refused)?;
+            });
         Ok(true)
     }
 
@@ -2379,9 +2369,7 @@ impl SpeculativeRaceCoordinator {
                         break;
                     }
                 }
-                self.actions
-                    .try_push(RaceAction::BanTamperedSource { source_id: leg.source_id, reason })
-                    .map_err(RaceError::push_refused)?;
+                self.actions.push(RaceAction::BanTamperedSource { source_id: leg.source_id, reason });
 
                 // Immediately cancel & prune ALL other outstanding legs on this banned peer.
                 let mut idx = 0usize;
@@ -2389,12 +2377,10 @@ impl SpeculativeRaceCoordinator {
                     let other = *self.in_flight.as_slice().get(idx).ok_or(RaceError::UntrustedPayload)?;
                     if other.source_id == leg.source_id {
                         self.take_leg(idx)?;
-                        self.actions
-                            .try_push(RaceAction::CancelInFlight {
+                        self.actions.push(RaceAction::CancelInFlight {
                                 source_id: other.source_id,
                                 req_id: other.req_id,
-                            })
-                            .map_err(RaceError::push_refused)?;
+                            });
                         self.stats.cancels_emitted = self.stats.cancels_emitted.saturating_add(1);
                     } else {
                         idx += 1;
@@ -2468,20 +2454,17 @@ impl SpeculativeRaceCoordinator {
         let active_legs = state.active_legs.checked_add(1).ok_or(RaceError::UntrustedPayload)?;
         let req_id = ReqId(self.next_req_id);
         self.next_req_id = self.next_req_id.saturating_add(1);
-        self.in_flight
-            .try_push(RaceInFlightLeg {
+        self.in_flight.push(RaceInFlightLeg {
                 target_idx,
                 source_id,
                 req_id,
                 transport,
                 dispatched_us: now_us,
-            })
-            .map_err(RaceError::push_refused)?;
+            });
         // Dispatch reserves both queues and adds at most one leg per transport.
         state.active_legs = active_legs;
         self.increment_source_in_flight(source_id, u64::from(target.byte_len));
-        self.actions
-            .try_push(RaceAction::DispatchFetch {
+        Ok(self.actions.push(RaceAction::DispatchFetch {
                 source_id,
                 req_id,
                 transport,
@@ -2489,8 +2472,7 @@ impl SpeculativeRaceCoordinator {
                 kind: target.kind,
                 byte_offset: target.byte_offset,
                 byte_len: target.byte_len,
-            })
-            .map_err(RaceError::push_refused)
+            }))
     }
 
     fn pick_best_by_transport(

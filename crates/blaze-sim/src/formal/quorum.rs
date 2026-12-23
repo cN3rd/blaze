@@ -451,10 +451,7 @@ impl QuorumSystem {
         let mut c = 0u8;
         while c < cols {
             let col_mask = grid_col_mask(rows, cols, c);
-            if system.read_quorums.try_push(col_mask).is_err() {
-                system.drop_with(alloc);
-                return Err(QuorumError::AllocFailure);
-            }
+            system.read_quorums.push(col_mask);
             c += 1;
         }
 
@@ -464,10 +461,7 @@ impl QuorumSystem {
             let mut c2 = 0u8;
             while c2 < cols {
                 let col_mask = grid_col_mask(rows, cols, c2);
-                if system.write_quorums.try_push(row_mask.union(col_mask)).is_err() {
-                    system.drop_with(alloc);
-                    return Err(QuorumError::AllocFailure);
-                }
+                system.write_quorums.push(row_mask.union(col_mask));
                 c2 += 1;
             }
             r += 1;
@@ -496,9 +490,7 @@ impl QuorumSystem {
         &mut self,
         quorum: NodeSet
     ) -> Result<(), QuorumError> {
-        self.read_quorums
-            .try_push(quorum)
-            .map_err(|_| QuorumError::AllocFailure)
+        Ok(self.read_quorums.push(quorum))
     }
 
     /// Adds one write quorum.
@@ -506,9 +498,7 @@ impl QuorumSystem {
         &mut self,
         quorum: NodeSet
     ) -> Result<(), QuorumError> {
-        self.write_quorums
-            .try_push(quorum)
-            .map_err(|_| QuorumError::AllocFailure)
+        Ok(self.write_quorums.push(quorum))
     }
 
     /// Declared node universe.
@@ -717,8 +707,7 @@ fn generate_k_subsets(
         for &node in combo.iter() {
             bits |= 1u128 << node;
         }
-        out.try_push(NodeSet(bits))
-            .map_err(|_| QuorumError::AllocFailure)?;
+        out.push(NodeSet(bits));
 
         // Advance the rightmost movable node, then pack its suffix consecutively.
         let Some((pos, (node, _))) = combo.iter().copied()

@@ -96,9 +96,9 @@ fn join_store_bin<'a>(
     let mut out = LinearGuard::new(String::new(), String::drop_in_bump);
     let base = blaze_home.trim_end_matches('/');
     { 
-        out.try_push_str(base)?;
-        out.try_push('/')?;
-        out.try_push_str(store_rel_path.trim_start_matches('/'))?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(base))?;
+        out.push('/');
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(store_rel_path.trim_start_matches('/')))?;
     }
     arena.try_put_str(out.as_str()).map_err(EnvError::from)
 }

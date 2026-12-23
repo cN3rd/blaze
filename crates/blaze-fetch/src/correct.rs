@@ -190,11 +190,11 @@ fn significant<'a>(
         let Some(end) = at.checked_add(token.len) else { return Ok(None) };
         at = end;
         if token.kind == TokenKind::OpenParen {
-            expected.try_push(TokenKind::CloseParen).map_err(|error| error.why)?;
+            expected.push(TokenKind::CloseParen);
         } else if token.kind == TokenKind::OpenBracket {
-            expected.try_push(TokenKind::CloseBracket).map_err(|error| error.why)?;
+            expected.push(TokenKind::CloseBracket);
         } else if token.kind == TokenKind::OpenBrace {
-            expected.try_push(TokenKind::CloseBrace).map_err(|error| error.why)?;
+            expected.push(TokenKind::CloseBrace);
         } else if matches!(token.kind, TokenKind::CloseParen | TokenKind::CloseBracket | TokenKind::CloseBrace) {
             if expected.pop() != Some(token.kind) {
                 return Ok(None);
@@ -204,7 +204,7 @@ fn significant<'a>(
             if out.len() == MAX_TOKENS {
                 return Ok(None);
             }
-            out.try_push(Sig { kind: token.kind, start, end: at }).map_err(|error| error.why)?;
+            out.push(Sig { kind: token.kind, start, end: at });
         }
     }
     Ok((expected.is_empty() && !out.is_empty()).then_some(out))
@@ -355,7 +355,7 @@ impl<A: Allocator + Clone> Row<A> {
                         }
                     }
                 }
-                ({  groups.try_push((args, i + 1)) }).map_err(|error| error.why)?;
+                groups.push((args, i + 1));
             } else if matches!(token.kind, TokenKind::Comma | TokenKind::CloseParen | TokenKind::CloseBracket | TokenKind::CloseBrace) {
                 if let Some((args, start)) = groups.last_mut() {
                     if matches!(args, Arguments::Predicates | Arguments::Condition) {

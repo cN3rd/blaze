@@ -456,7 +456,7 @@ impl<'o, 'a> Stream<'o, 'a> {
                     self.pending_function = None;
                     if let Some(outer) = self.function.take() {
                         { 
-                            stack.columns_mut().try_push(outer)?;
+                            stack.columns_mut().push(outer);
                         }
                     }
                     self.function = Some(Function { start, end, score: 0, control_end: 0 });
@@ -507,7 +507,7 @@ impl<'o, 'a> Stream<'o, 'a> {
             }
             if let Some(range) = self.check(CHECKS[at], v, i, in_use, function_end) {
                 if let Some(out) = &mut self.out {
-                    out.try_push(SyntaxFinding { lint: IDS[at], range })?;
+                    out.push(SyntaxFinding { lint: IDS[at], range });
                 }
             }
         }

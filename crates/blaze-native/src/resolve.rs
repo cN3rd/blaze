@@ -324,7 +324,7 @@ fn name_state<'m, 'a>(
         (*n, UNKNOWN)
     }).map_err(ResolveError::Alloc)?;
     if fresh {
-        order.try_push(name).map_err(|e| ResolveError::Alloc(e.why))?;
+        order.push(name);
     }
     Ok(state)
 }
@@ -361,7 +361,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
             state.root_ref = true;
             if !state.queued {
                 state.queued = true;
-                self.queue.try_push(root).map_err(|e| ResolveError::Alloc(e.why))?;
+                self.queue.push(root);
             }
         }
         for &slot in eager.iter() {
@@ -388,7 +388,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                         why,
                     })?;
                     let slot = self.add_slot(Slot { input: input_index, member: u32::MAX, name: input.from.file.as_bytes(), object: Some(object) }, input.from, alloc)?;
-                    eager.try_push(slot).map_err(|e| ResolveError::Alloc(e.why))?;
+                    eager.push(slot);
                 }
                 InputKind::Archive { whole } => {
                     let archive = ar::read(input.bytes).map_err(|why| ResolveError::Ar { from: input.from, why })?;
@@ -402,7 +402,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                         let object = LinearGuard::new(object, |object| object.drop_with(alloc));
                         let slot = u32::try_from(self.slots.len()).map_err(limit("slot index"))?;
                         if whole {
-                            eager.try_push(slot).map_err(|e| ResolveError::Alloc(e.why))?;
+                            eager.push(slot);
                         } else {
                             for symbol in object.symbols.iter() {
                                 let defines = matches!(symbol.def, Def::In { .. } | Def::Absolute(_));
@@ -425,10 +425,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
     fn add_slot(&mut self, slot: Slot<'a>, from: Origin<'a>, alloc: Alloc<'_>) -> Result<u32, ResolveError<'a>> {
         let slot = LinearGuard::new(slot, |slot| slot.drop_with(alloc));
         let index = u32::try_from(self.slots.len()).map_err(|cause| ResolveError::InputOverflow { from, what: "slot index", cause })?;
-        self.slots.try_push(LinearGuard::dismiss(slot)).map_err(|refused| {
-            refused.value.drop_with(alloc);
-            ResolveError::Alloc(refused.why)
-        })?;
+        self.slots.push(LinearGuard::dismiss(slot));
         Ok(index)
     }
 
@@ -469,10 +466,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                 return Err(ResolveError::InputOverflow { from, what: "object index", cause });
             }
         };
-        objects.try_push(Pulled { input, member, name, object }).map_err(|refused| {
-            refused.value.drop_with(alloc);
-            ResolveError::Alloc(refused.why)
-        })?;
+        objects.push(Pulled { input, member, name, object });
         let object = &objects.last().ok_or(ResolveError::Inconsistent { table: "pulled objects" })?.object;
 
         let start = dropped.len();
@@ -486,7 +480,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                 .map_err(ResolveError::Alloc)?;
             if !fresh {
                 for &section in group.sections.iter() {
-                    dropped.try_push((index, section)).map_err(|e| ResolveError::Alloc(e.why))?;
+                    dropped.push((index, section));
                 }
             }
         }
@@ -514,7 +508,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                     let pulls = !weak || *platform == Platform::MacosArm64;
                     if pulls && !state.queued {
                         state.queued = true;
-                        queue.try_push(name).map_err(|e| ResolveError::Alloc(e.why))?;
+                        queue.push(name);
                     }
                     continue;
                 }
@@ -569,7 +563,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                     let backing = stub.backing();
                     let already = matches!(self.names.get(&backing), Some(b) if b.member_ref && b.strong_ref);
                     if !already {
-                        backings.try_push(backing).map_err(|e| ResolveError::Alloc(e.why))?;
+                        backings.push(backing);
                     }
                 }
             }
@@ -584,7 +578,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                 state.strong_ref = true;
                 if !state.queued {
                     state.queued = true;
-                    self.queue.try_push(backing).map_err(|e| ResolveError::Alloc(e.why))?;
+                    self.queue.push(backing);
                 }
             }
             self.drain_queue(alloc)?;
@@ -615,7 +609,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                 && (state.strong_ref || state.root_ref)
             {
                 let Some(stub) = NonsharedStub::of(self.platform, name) else { continue };
-                active_stubs.try_push(stub).map_err(|e| ResolveError::Alloc(e.why))?;
+                active_stubs.push(stub);
             }
         }
         active_stubs.sort_unstable();
@@ -635,7 +629,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                     if !state.member_ref && !overridden_alias {
                         continue;
                     }
-                    words.try_push(name).map_err(|e| ResolveError::Alloc(e.why))?;
+                    words.push(name);
                     Resolution::Rust { word: 0 }
                 }
                 // Linux glibc `libc_nonshared.a` stubs behave like static archive members:
@@ -682,11 +676,11 @@ impl<'i, 'a> Resolver<'i, 'a> {
                 // synthetic symbol only where the name is still undefined).
                 None if crate::synthetic::of(self.platform, name).is_some() => Resolution::Linker,
                 None => {
-                    imports.try_push(name).map_err(|e| ResolveError::Alloc(e.why))?;
+                    imports.push(name);
                     Resolution::Import { index: 0, weak: !state.strong_ref }
                 }
             };
-            names.try_push((name, resolution)).map_err(|e| ResolveError::Alloc(e.why))?;
+            names.push((name, resolution));
         }
         // Mirror pulling the full `libc_nonshared.a` archive member: record every non-overridden
         // alias of each active stub (or preserve an unreferenced Rust override so `layout::lay`
@@ -697,10 +691,10 @@ impl<'i, 'a> Resolver<'i, 'a> {
                     continue;
                 }
                 if self.rust.contains_key(&alias) {
-                    words.try_push(alias).map_err(|e| ResolveError::Alloc(e.why))?;
-                    names.try_push((alias, Resolution::Rust { word: 0 })).map_err(|e| ResolveError::Alloc(e.why))?;
+                    words.push(alias);
+                    names.push((alias, Resolution::Rust { word: 0 }));
                 } else {
-                    names.try_push((alias, Resolution::Nonshared { stub })).map_err(|e| ResolveError::Alloc(e.why))?;
+                    names.push((alias, Resolution::Nonshared { stub }));
                 }
             }
         }

@@ -355,7 +355,7 @@ fn batch_scratch<T>(
             .map_err(|why| Local(alloc::format!("shard batch: {why}")))?;
         let mut scratch: BatchScratch<T> = LinearGuard::new(values, release);
         for item in items {
-            scratch.try_push(item?).map_err(|failure| Local(alloc::format!("shard batch: {}", failure.why)))?;
+            scratch.push(item?);
         }
         Ok(scratch)
     }

@@ -88,11 +88,10 @@ pub(crate) fn guard_flatmap_linear_key<'a, K: DropWith<Alloc<'a>>, V>(
 #[blaze::consumes]
 pub(crate) fn push_linear<T: for<'b> DropWith<Alloc<'b>>>(
     #[blaze::consumes] vec: &mut cap::Vec<T>,
-    #[blaze::consumes] value: T,
-    alloc: Alloc<'_>,
+    #[blaze::consumes] value: T
 ) -> Result<(), EcsError>
 {
-    push_linear_in(vec, value, alloc)
+    push_linear_in(vec, value)
 }
 
 /// Push a `#[blaze::linear]` element onto a [`cap::Vec`] where `T: DropWith<Alloc<'a>>` (for `'a`-bound
@@ -101,14 +100,10 @@ pub(crate) fn push_linear<T: for<'b> DropWith<Alloc<'b>>>(
 #[blaze::consumes]
 pub(crate) fn push_linear_in<'a, T: DropWith<Alloc<'a>>>(
     #[blaze::consumes] vec: &mut cap::Vec<T>,
-    #[blaze::consumes] value: T,
-    alloc: Alloc<'a>,
+    #[blaze::consumes] value: T
 ) -> Result<(), EcsError>
 {
-    if let Err(refused) = vec.try_push(value) {
-        refused.value.drop_with(alloc);
-        return Err(EcsError::Alloc(refused.why));
-    }
+    vec.push(value);
     Ok(())
 }
 

@@ -429,8 +429,8 @@ impl<A: Allocator> MintermTable<A> {
         A: Copy,
     {
         let mut splits = scratch(CapVec::new(), alloc);
-        splits.try_push(0).map_err(|r| RegexDfaError::alloc(r.why))?;
-        splits.try_push(UNICODE_SCALAR_COUNT).map_err(|r| RegexDfaError::alloc(r.why))?;
+        splits.push(0);
+        splits.push(UNICODE_SCALAR_COUNT);
 
         for (arm, ast) in asts.iter().enumerate() {
             for (node_idx, &node) in ast.nodes.as_slice().iter().enumerate() {
@@ -456,10 +456,8 @@ impl<A: Allocator> MintermTable<A> {
                     Node::Class { range_start, range_len, .. } => {
                         for cr in class_ranges(ast, range_start, range_len, arm, limits.max_nfa_states)? {
                             // char::MAX maps to UNICODE_SCALAR_COUNT - 1.
-                            splits.try_push(scalar_to_dense(cr.start))
-                                .map_err(|r| RegexDfaError::alloc(r.why))?;
-                            splits.try_push(scalar_to_dense(cr.end) + 1)
-                                .map_err(|r| RegexDfaError::alloc(r.why))?;
+                            splits.push(scalar_to_dense(cr.start));
+                            splits.push(scalar_to_dense(cr.end) + 1);
                         }
                     }
                     Node::Empty
@@ -489,7 +487,7 @@ impl<A: Allocator> MintermTable<A> {
             let &[lo, end] = pair else { return Err(error) };
             let hi = end.checked_sub(1).ok_or(error)?;
             let rep = pick_representative(lo, hi).ok_or(error)?;
-            ranges.rows.try_push(DenseRange { lo, hi, rep }).map_err(|r| RegexDfaError::alloc(r.why))?;
+            ranges.rows.push(DenseRange { lo, hi, rep });
         }
 
         // Each ASCII interval contains at least one distinct ASCII scalar.
@@ -511,10 +509,8 @@ fn push_char_split(
     ch: char
 ) -> Result<(), RegexDfaError> {
     let d = scalar_to_dense(ch);
-    splits.try_push(d).map_err(|r| RegexDfaError::alloc(r.why))?;
-    splits
-        .try_push(d + 1)
-        .map_err(|r| RegexDfaError::alloc(r.why))?;
+    splits.push(d);
+    splits.push(d + 1);
     Ok(())
 }
 
@@ -697,9 +693,7 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
     let arm_for_err = Some(arm);
     let error = nfa_limit(arm_for_err, max_states);
     let accept = push_nfa_state(states, NfaInst::Accept { arm: arm_tag }, arm_for_err, max_states)?;
-    frames
-        .try_push(NfaBuildFrame::Emit { node: ast.root, next: accept })
-        .map_err(|r| RegexDfaError::alloc(r.why))?;
+    frames.push(NfaBuildFrame::Emit { node: ast.root, next: accept });
 
     while let Some(frame) = frames.pop() {
         *fuel = fuel.checked_sub(1).ok_or(error)?;
@@ -712,7 +706,7 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
                 match ast_node(ast, node).ok_or(error)? {
                     // All anchors were validated before emission.
                     Node::Empty | Node::Anchor(_) => {
-                        results.try_push(next).map_err(|r| RegexDfaError::alloc(r.why))?;
+                        results.push(next);
                     }
                     Node::Literal { ch, case_insensitive } => {
                         let (start_w, row) = push_zero_bitset(class_words, words_per_class)?;
@@ -727,7 +721,7 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
                             arm_for_err,
                             max_states,
                         )?;
-                        results.try_push(s).map_err(|r| RegexDfaError::alloc(r.why))?;
+                        results.push(s);
                     }
                     Node::AnyChar { dot_all } => {
                         let (start_w, row) = push_zero_bitset(class_words, words_per_class)?;
@@ -743,7 +737,7 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
                             arm_for_err,
                             max_states,
                         )?;
-                        results.try_push(s).map_err(|r| RegexDfaError::alloc(r.why))?;
+                        results.push(s);
                     }
                     Node::Class { range_start, range_len, negated } => {
                         let (start_w, row) = push_zero_bitset(class_words, words_per_class)?;
@@ -761,40 +755,32 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
                             arm_for_err,
                             max_states,
                         )?;
-                        results.try_push(s).map_err(|r| RegexDfaError::alloc(r.why))?;
+                        results.push(s);
                     }
                     Node::Capture { inner, .. } => {
-                        frames
-                            .try_push(NfaBuildFrame::Emit { node: inner, next })
-                            .map_err(|r| RegexDfaError::alloc(r.why))?;
+                        frames.push(NfaBuildFrame::Emit { node: inner, next });
                     }
                     Node::Concat { children_start, children_len } => {
                         if children_len == 0 {
-                            results.try_push(next).map_err(|r| RegexDfaError::alloc(r.why))?;
+                            results.push(next);
                         } else {
                             let last_idx = children_len.saturating_sub(1);
                             let last_child = ast_child(ast, children_start, last_idx).ok_or(error)?;
                             if last_idx > 0 {
-                                frames
-                                    .try_push(NfaBuildFrame::ConcatStep {
+                                frames.push(NfaBuildFrame::ConcatStep {
                                         children_start,
                                         remaining: last_idx,
-                                    })
-                                    .map_err(|r| RegexDfaError::alloc(r.why))?;
+                                    });
                             }
-                            frames
-                                .try_push(NfaBuildFrame::Emit { node: last_child, next })
-                                .map_err(|r| RegexDfaError::alloc(r.why))?;
+                            frames.push(NfaBuildFrame::Emit { node: last_child, next });
                         }
                     }
                     Node::Alt { children_start, children_len } => {
                         if children_len == 0 {
-                            results.try_push(next).map_err(|r| RegexDfaError::alloc(r.why))?;
+                            results.push(next);
                         } else if children_len == 1 {
                             let child = ast_child(ast, children_start, 0).ok_or(error)?;
-                            frames
-                                .try_push(NfaBuildFrame::Emit { node: child, next })
-                                .map_err(|r| RegexDfaError::alloc(r.why))?;
+                            frames.push(NfaBuildFrame::Emit { node: child, next });
                         } else {
                             let splits = error.index(usize::try_from(children_len - 1))?;
                             let pending = splits.checked_add(2).ok_or(error)?;
@@ -804,14 +790,10 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
                                 return Err(error);
                             }
                             frames.try_reserve(pending).map_err(blaze_own::AllocFailure::from).map_err(RegexDfaError::alloc)?;
-                            frames
-                                .try_push(NfaBuildFrame::AltFinish { count: children_len })
-                                .map_err(|r| RegexDfaError::alloc(r.why))?;
+                            frames.push(NfaBuildFrame::AltFinish { count: children_len });
                             for idx in (0..children_len).rev() {
                                 let child = ast_child(ast, children_start, idx).ok_or(error)?;
-                                frames
-                                    .try_push(NfaBuildFrame::Emit { node: child, next })
-                                    .map_err(|r| RegexDfaError::alloc(r.why))?;
+                                frames.push(NfaBuildFrame::Emit { node: child, next });
                             }
                         }
                     }
@@ -831,18 +813,14 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
                             } else {
                                 (min.saturating_sub(1), false)
                             };
-                            frames
-                                .try_push(NfaBuildFrame::RepeatLoopFinish {
+                            frames.push(NfaBuildFrame::RepeatLoopFinish {
                                     split,
                                     exit: next,
                                     inner,
                                     remaining_min,
                                     return_split,
-                                })
-                                .map_err(|r| RegexDfaError::alloc(r.why))?;
-                            frames
-                                .try_push(NfaBuildFrame::Emit { node: inner, next: split })
-                                .map_err(|r| RegexDfaError::alloc(r.why))?;
+                                });
+                            frames.push(NfaBuildFrame::Emit { node: inner, next: split });
                         }
                         Some(max_val) => {
                             let opt = max_val.checked_sub(min).ok_or(error)?;
@@ -850,29 +828,21 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
                                 return Err(error);
                             }
                             if opt > 0 {
-                                frames
-                                    .try_push(NfaBuildFrame::RepeatOptWrap {
+                                frames.push(NfaBuildFrame::RepeatOptWrap {
                                         inner,
                                         remaining_opt: opt.saturating_sub(1),
                                         exit: next,
                                         remaining_min: min,
-                                    })
-                                    .map_err(|r| RegexDfaError::alloc(r.why))?;
-                                frames
-                                    .try_push(NfaBuildFrame::Emit { node: inner, next })
-                                    .map_err(|r| RegexDfaError::alloc(r.why))?;
+                                    });
+                                frames.push(NfaBuildFrame::Emit { node: inner, next });
                             } else if min > 0 {
-                                frames
-                                    .try_push(NfaBuildFrame::RepeatReqStep {
+                                frames.push(NfaBuildFrame::RepeatReqStep {
                                         inner,
                                         remaining_min: min.saturating_sub(1),
-                                    })
-                                    .map_err(|r| RegexDfaError::alloc(r.why))?;
-                                frames
-                                    .try_push(NfaBuildFrame::Emit { node: inner, next })
-                                    .map_err(|r| RegexDfaError::alloc(r.why))?;
+                                    });
+                                frames.push(NfaBuildFrame::Emit { node: inner, next });
                             } else {
-                                results.try_push(next).map_err(|r| RegexDfaError::alloc(r.why))?;
+                                results.push(next);
                             }
                         }
                     },
@@ -883,16 +853,12 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
                 let prev_idx = remaining.saturating_sub(1);
                 let prev_child = ast_child(ast, children_start, prev_idx).ok_or(error)?;
                 if prev_idx > 0 {
-                    frames
-                        .try_push(NfaBuildFrame::ConcatStep {
+                    frames.push(NfaBuildFrame::ConcatStep {
                             children_start,
                             remaining: prev_idx,
-                        })
-                        .map_err(|r| RegexDfaError::alloc(r.why))?;
+                        });
                 }
-                frames
-                    .try_push(NfaBuildFrame::Emit { node: prev_child, next: tail_entry })
-                    .map_err(|r| RegexDfaError::alloc(r.why))?;
+                frames.push(NfaBuildFrame::Emit { node: prev_child, next: tail_entry });
             }
             NfaBuildFrame::AltFinish { count } => {
                 let mut tail = results.pop().ok_or(error)?;
@@ -905,7 +871,7 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
                         max_states,
                     )?;
                 }
-                results.try_push(tail).map_err(|r| RegexDfaError::alloc(r.why))?;
+                results.push(tail);
             }
             NfaBuildFrame::RepeatOptWrap { inner, remaining_opt, exit, remaining_min } => {
                 let copy_entry = results.pop().ok_or(error)?;
@@ -916,45 +882,33 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
                     max_states,
                 )?;
                 if remaining_opt > 0 {
-                    frames
-                        .try_push(NfaBuildFrame::RepeatOptWrap {
+                    frames.push(NfaBuildFrame::RepeatOptWrap {
                             inner,
                             remaining_opt: remaining_opt.saturating_sub(1),
                             exit,
                             remaining_min,
-                        })
-                        .map_err(|r| RegexDfaError::alloc(r.why))?;
-                    frames
-                        .try_push(NfaBuildFrame::Emit { node: inner, next: split })
-                        .map_err(|r| RegexDfaError::alloc(r.why))?;
+                        });
+                    frames.push(NfaBuildFrame::Emit { node: inner, next: split });
                 } else if remaining_min > 0 {
-                    frames
-                        .try_push(NfaBuildFrame::RepeatReqStep {
+                    frames.push(NfaBuildFrame::RepeatReqStep {
                             inner,
                             remaining_min: remaining_min.saturating_sub(1),
-                        })
-                        .map_err(|r| RegexDfaError::alloc(r.why))?;
-                    frames
-                        .try_push(NfaBuildFrame::Emit { node: inner, next: split })
-                        .map_err(|r| RegexDfaError::alloc(r.why))?;
+                        });
+                    frames.push(NfaBuildFrame::Emit { node: inner, next: split });
                 } else {
-                    results.try_push(split).map_err(|r| RegexDfaError::alloc(r.why))?;
+                    results.push(split);
                 }
             }
             NfaBuildFrame::RepeatReqStep { inner, remaining_min } => {
                 let tail_entry = results.pop().ok_or(error)?;
                 if remaining_min > 0 {
-                    frames
-                        .try_push(NfaBuildFrame::RepeatReqStep {
+                    frames.push(NfaBuildFrame::RepeatReqStep {
                             inner,
                             remaining_min: remaining_min.saturating_sub(1),
-                        })
-                        .map_err(|r| RegexDfaError::alloc(r.why))?;
-                    frames
-                        .try_push(NfaBuildFrame::Emit { node: inner, next: tail_entry })
-                        .map_err(|r| RegexDfaError::alloc(r.why))?;
+                        });
+                    frames.push(NfaBuildFrame::Emit { node: inner, next: tail_entry });
                 } else {
-                    results.try_push(tail_entry).map_err(|r| RegexDfaError::alloc(r.why))?;
+                    results.push(tail_entry);
                 }
             }
             NfaBuildFrame::RepeatLoopFinish {
@@ -969,17 +923,13 @@ fn emit_ast_into_nfa<A: Allocator + Copy>(
                 *states.get_mut(idx).ok_or(error)? = NfaInst::Split { a: inner_entry, b: exit };
                 let loop_entry = if return_split { split } else { inner_entry };
                 if remaining_min > 0 {
-                    frames
-                        .try_push(NfaBuildFrame::RepeatReqStep {
+                    frames.push(NfaBuildFrame::RepeatReqStep {
                             inner,
                             remaining_min: remaining_min.saturating_sub(1),
-                        })
-                        .map_err(|r| RegexDfaError::alloc(r.why))?;
-                    frames
-                        .try_push(NfaBuildFrame::Emit { node: inner, next: loop_entry })
-                        .map_err(|r| RegexDfaError::alloc(r.why))?;
+                        });
+                    frames.push(NfaBuildFrame::Emit { node: inner, next: loop_entry });
                 } else {
-                    results.try_push(loop_entry).map_err(|r| RegexDfaError::alloc(r.why))?;
+                    results.push(loop_entry);
                 }
             }
         }
@@ -1001,7 +951,7 @@ fn push_nfa_state(
         return Err(RegexDfaError::new(RegexDfaErrorKind::NfaStateBudgetExceeded { arm, limit }));
     }
     let id = nfa_limit(arm, limit).index(u32::try_from(states.len()))?;
-    states.try_push(inst).map_err(|r| RegexDfaError::alloc(r.why))?;
+    states.push(inst);
     Ok(id)
 }
 
@@ -1018,7 +968,7 @@ fn push_zero_bitset<'a>(
     }
     words.try_reserve(words_per_class).map_err(blaze_own::AllocFailure::from).map_err(RegexDfaError::alloc)?;
     for _ in 0..words_per_class {
-        words.try_push(0).map_err(|r| RegexDfaError::alloc(r.why))?;
+        words.push(0);
     }
     Ok((start, words.as_mut_slice().get_mut(start..).ok_or(error)?))
 }
@@ -1168,7 +1118,7 @@ impl<A: Allocator> Discovery<A> {
             if parent >= state {
                 return Err(error);
             }
-            reversed.try_push(ch).map_err(|r| RegexDfaError::alloc(r.why))?;
+            reversed.push(ch);
             state = parent;
         }
         let mut out = String::new_in(output);
@@ -1279,7 +1229,7 @@ fn subset_construct<A: Allocator + Copy>(
     let mut accept = DfaTable::new(output);
     let mut arms = scratch(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(arm_count).map_err(blaze_own::AllocFailure::from).map_err(RegexDfaError::alloc)?, alloc);
     for _ in 0..arm_count {
-        arms.try_push(ArmReach::default()).map_err(|r| RegexDfaError::alloc(r.why))?;
+        arms.push(ArmReach::default());
     }
 
     // A tight state limit says nothing about how many NFA instructions
@@ -1290,7 +1240,7 @@ fn subset_construct<A: Allocator + Copy>(
     }
     eps_closure(nfa, bits.as_mut_slice(), &mut stack, &mut fuel, error)?;
     let start = subsets.intern(bits.as_slice(), &mut fuel, alloc)?;
-    parents.try_push((0usize, '\0')).map_err(|r| RegexDfaError::alloc(r.why))?;
+    parents.push((0usize, '\0'));
 
     while accept.len() < parents.len() {
         let state = accept.len();
@@ -1315,8 +1265,7 @@ fn subset_construct<A: Allocator + Copy>(
                     NfaInst::Step { bitset_word_start, next } => {
                         let row = nfa.class_words.as_slice().get(bitset_word_start..)
                             .and_then(|tail| tail.get(..nfa.words_per_class)).ok_or(error)?;
-                        steps.try_push((row, next))
-                            .map_err(|r| RegexDfaError::alloc(r.why))?;
+                        steps.push((row, next));
                     }
                     NfaInst::Split { .. } => {}
                 }
@@ -1325,7 +1274,7 @@ fn subset_construct<A: Allocator + Copy>(
         if winner != NO_ARM {
             arms.get_mut(usize::from(winner)).ok_or(error)?.wins = true;
         }
-        accept.rows.try_push(winner).map_err(|r| RegexDfaError::alloc(r.why))?;
+        accept.rows.push(winner);
         transitions.rows.try_reserve(k).map_err(blaze_own::AllocFailure::from).map_err(RegexDfaError::alloc)?;
         for class in 0..k {
             // Even an empty subset must clear and hash a full row.
@@ -1340,10 +1289,9 @@ fn subset_construct<A: Allocator + Copy>(
             eps_closure(nfa, bits.as_mut_slice(), &mut stack, &mut fuel, error)?;
             let target = subsets.intern(bits.as_slice(), &mut fuel, alloc)?;
             if error.index(usize::try_from(target))? == parents.len() {
-                parents.try_push((state, minterms.rep_char(class)))
-                    .map_err(|r| RegexDfaError::alloc(r.why))?;
+                parents.push((state, minterms.rep_char(class)));
             }
-            transitions.rows.try_push(target).map_err(|r| RegexDfaError::alloc(r.why))?;
+            transitions.rows.push(target);
         }
     }
     let dfa = CompleteDfa { num_states: accept.len(), minterms, start, transitions, accept };
@@ -1366,7 +1314,7 @@ fn enqueue(
     let bit = 1u64 << (idx & 63);
     if *word & bit == 0 {
         *word |= bit;
-        stack.try_push(state).map_err(|r| RegexDfaError::alloc(r.why))?;
+        stack.push(state);
     }
     Ok(())
 }
@@ -1429,7 +1377,7 @@ fn minimize_dfa<A: Allocator + Copy>(
     }
     let mut order = scratch(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(RegexDfaError::alloc)?, alloc);
     for state in 0..n {
-        order.try_push(state).map_err(|r| RegexDfaError::alloc(r.why))?;
+        order.push(state);
     }
     order.as_mut_slice().sort_unstable_by_key(|&state| (dfa.accept_arm(state), state));
     let mut position = scratch(blaze_own::cap::try_from_elem(0usize, n).map_err(RegexDfaError::alloc)?, alloc);
@@ -1439,8 +1387,7 @@ fn minimize_dfa<A: Allocator + Copy>(
     for (pos, &state) in order.as_slice().iter().enumerate() {
         let tag = *dfa.accept.get(state).ok_or(error)?;
         if previous != Some(tag) {
-            blocks.try_push(Block { start: pos, end: pos, marked: 0 })
-                .map_err(|r| RegexDfaError::alloc(r.why))?;
+            blocks.push(Block { start: pos, end: pos, marked: 0 });
             previous = Some(tag);
         }
         let id = blocks.len().checked_sub(1).ok_or(error)?;
@@ -1489,7 +1436,7 @@ fn minimize_dfa<A: Allocator + Copy>(
                     let id = *owner.get(state).ok_or(error)?;
                     let part = blocks.get_mut(id).ok_or(error)?;
                     if part.marked == 0 {
-                        touched.try_push(id).map_err(|r| RegexDfaError::alloc(r.why))?;
+                        touched.push(id);
                     }
                     // Determinism visits each source at most once per column.
                     let front = part.start + part.marked;
@@ -1521,8 +1468,7 @@ fn minimize_dfa<A: Allocator + Copy>(
                     for &state in order.as_slice().get(lo..hi).ok_or(error)? {
                         *owner.get_mut(state).ok_or(error)? = blocks.len();
                     }
-                    blocks.try_push(Block { start: lo, end: hi, marked: 0 })
-                        .map_err(|r| RegexDfaError::alloc(r.why))?;
+                    blocks.push(Block { start: lo, end: hi, marked: 0 });
                 }
             }
         }
@@ -1541,12 +1487,12 @@ fn minimize_dfa<A: Allocator + Copy>(
         let block = blocks.get(remap(id)).ok_or(error)?;
         let rep = *order.get(block.start).ok_or(error)?;
         let tag = *dfa.accept.get(rep).ok_or(error)?;
-        accept.rows.try_push(tag).map_err(|r| RegexDfaError::alloc(r.why))?;
+        accept.rows.push(tag);
         for class in 0..k {
             let next = dfa.transition(rep, class).ok_or(error)?;
             let target = error.index(usize::try_from(next))?;
             let mapped = error.index(u32::try_from(remap(*owner.get(target).ok_or(error)?)))?;
-            transitions.rows.try_push(mapped).map_err(|r| RegexDfaError::alloc(r.why))?;
+            transitions.rows.push(mapped);
         }
     }
     Ok(CompleteDfa { num_states: count, minterms: dfa.minterms, start: 0, transitions, accept })
@@ -1628,13 +1574,9 @@ impl<A: Allocator> ReverseSuffixTrie<A> {
 }
 
 fn push_edge_list(
-    rows: &mut CapVec<CapVec<TrieEdge>>,
-    alloc: Alloc<'_>,
+    rows: &mut CapVec<CapVec<TrieEdge>>
 ) -> Result<(), RegexDfaError> {
-    if let Err(refused) = rows.try_push(CapVec::new()) {
-        refused.value.drop_with(alloc);
-        return Err(RegexDfaError::alloc(refused.why));
-    }
+    rows.push(CapVec::new());
     Ok(())
 }
 
@@ -1655,8 +1597,8 @@ fn try_build_reverse_suffix_trie<A: Allocator + Copy>(
     let mut adj = LinearGuard::new(CapVec::<CapVec<TrieEdge>>::new(), move |rows| {
         rows.drop_with_alloc_elems(alloc);
     });
-    best_arms.try_push(NO_ARM).map_err(|r| RegexDfaError::alloc(r.why))?;
-    push_edge_list(&mut adj, alloc)?;
+    best_arms.push(NO_ARM);
+    push_edge_list(&mut adj)?;
 
     let mut suffix = scratch(CapString::new(), alloc);
     for (arm_idx, ast) in asts.iter().enumerate() {
@@ -1678,10 +1620,9 @@ fn try_build_reverse_suffix_trie<A: Allocator + Copy>(
                     return Ok(None);
                 }
                 let new_id = error.index(u32::try_from(best_arms.len()))?;
-                best_arms.try_push(NO_ARM).map_err(|r| RegexDfaError::alloc(r.why))?;
-                push_edge_list(&mut adj, alloc)?;
-                adj.get_mut(cur).ok_or(error)?.try_push(TrieEdge { byte: b, next: new_id })
-                    .map_err(|r| RegexDfaError::alloc(r.why))?;
+                best_arms.push(NO_ARM);
+                push_edge_list(&mut adj)?;
+                adj.get_mut(cur).ok_or(error)?.push(TrieEdge { byte: b, next: new_id });
                 cur = error.index(usize::try_from(new_id))?;
             }
         }
@@ -1697,8 +1638,7 @@ fn try_build_reverse_suffix_trie<A: Allocator + Copy>(
         list.as_mut_slice().sort_unstable_by_key(|e| e.byte);
         let edges_len = error.index(u16::try_from(list.len()))?;
         edges.rows.try_extend_from_slice(list.as_slice()).map_err(RegexDfaError::alloc)?;
-        nodes.rows.try_push(TrieNode { best_arm, edges_start, edges_len })
-            .map_err(|r| RegexDfaError::alloc(r.why))?;
+        nodes.rows.push(TrieNode { best_arm, edges_start, edges_len });
     }
 
     Ok(Some(ReverseSuffixTrie { nodes, edges }))
@@ -1731,7 +1671,7 @@ fn extract_pure_suffix_literal<A: Allocator + Copy>(
         let Some(Node::Literal { ch, case_insensitive: false }) = ast_node(ast, child) else {
             return Ok(false);
         };
-        suffix.try_push(ch).map_err(RegexDfaError::alloc)?;
+        suffix.push(ch);
     }
     Ok(true)
 }
@@ -1799,7 +1739,7 @@ impl<A: Allocator> CompiledMultiDfa<A> {
                 let name = re.capture_name(nc);
                 let grp = nfa_limit(Some(arm_index), usize::MAX).index(usize::try_from(nc.group))?;
                 let val = caps.group_str(input, grp);
-                captures.try_push((name, val)).map_err(|r| RegexDfaError::alloc(r.why))?;
+                captures.push((name, val));
             }
         }
         Ok(Some(MatchedArm { arm_index, captures: LinearGuard::dismiss(captures) }))
@@ -1886,7 +1826,7 @@ fn check_in<A: Allocator + Copy>(
         retained = retained.checked_sub(ast.nodes.len())
             .and_then(|left| left.checked_sub(ast.ranges.len()))
             .ok_or_else(|| nfa_limit(Some(arm_idx), limits.max_nfa_states))?;
-        asts.try_push(ast).map_err(|r| RegexDfaError::alloc(r.why))?;
+        asts.push(ast);
     }
 
     let minterms = MintermTable::build(asts.as_slice(), limits, output, alloc)?;
@@ -1914,8 +1854,7 @@ fn check_in<A: Allocator + Copy>(
                     (Some(winner), Some(discovery.witness(state, &mut witness_chars, output, alloc)?))
                 }
             };
-            dead_arms.rows.try_push(DeadArm { arm_index, shadowed_by, witness })
-                .map_err(|r| RegexDfaError::alloc(r.why))?;
+            dead_arms.rows.push(DeadArm { arm_index, shadowed_by, witness });
         }
     }
     let missing_witness = if has_wildcard || plant == RegexDfaPlant::SkipComplementCheck {
@@ -1938,7 +1877,7 @@ fn check_in<A: Allocator + Copy>(
             let name = String::try_from_str_in(ast.capture_name(nc), output)
                 .map_err(RegexDfaError::alloc)?;
             let group = nfa_limit(Some(arm_idx), limits.max_nfa_states).index(usize::try_from(nc.group))?;
-            bindings.rows.try_push(CaptureBinding { name, group }).map_err(|r| RegexDfaError::alloc(r.why))?;
+            bindings.rows.push(CaptureBinding { name, group });
         }
 
         let extractor = if bindings.is_empty() {
@@ -1958,10 +1897,8 @@ fn check_in<A: Allocator + Copy>(
             Some(re)
         };
 
-        arm_captures.rows
-            .try_push(ArmCaptures { arm_index: arm_idx, bindings })
-            .map_err(|r| RegexDfaError::alloc(r.why))?;
-        capture_extractors.rows.try_push(extractor).map_err(|r| RegexDfaError::alloc(r.why))?;
+        arm_captures.rows.push(ArmCaptures { arm_index: arm_idx, bindings });
+        capture_extractors.rows.push(extractor);
     }
 
     let compiled = CompiledMultiDfa {
@@ -2290,7 +2227,7 @@ use blaze_own::testing::heap;
         { 
             Ok::<_, blaze_own::AllocFailure>(pattern.push_str("(?<")).expect("group");
             for _ in 0..limits.regex.most_pattern_bytes - 6 {
-                pattern.try_push('x').expect("name");
+                pattern.push('x');
             }
             Ok::<_, blaze_own::AllocFailure>(pattern.push_str(">a)")).expect("body");
         }

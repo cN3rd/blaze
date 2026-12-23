@@ -502,7 +502,7 @@ impl<'a> CodePool<'a> {
     }
 
     fn emit(out: &mut CapVec<Action>, action: Action) -> Result<(), Error> {
-        out.try_push(action).map_err(|err| Error::Allocation { column: "actions", cause: err.why })
+        Ok(out.push(action))
     }
 
     /// Append each action in scheduling order using the buffer's own allocator.
@@ -692,7 +692,7 @@ impl<'a> CodePool<'a> {
                 }
                 if callee != row.key && row.direct.last() != Some(&callee) {
                     { 
-                        row.direct.try_push(callee).map_err(|err| Error::Allocation { column: "direct calls", cause: err.why })?;
+                        row.direct.push(callee);
                     };
                 }
             }

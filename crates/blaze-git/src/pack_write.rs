@@ -428,7 +428,7 @@ fn write_pack<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEnginePlant>>(
         if !seen.0.contains_key(&oid) {
             pack_count(uniq.len() + 1, most_objects)?;
             seen.0.try_insert(oid, (), alloc).map_err(|err| pack_alloc_error(0, err.why))?;
-            uniq.try_push(oid).map_err(|err| pack_alloc_error(0, err.why))?;
+            uniq.push(oid);
         }
     }
     let count = pack_count(uniq.len(), opts.most_objects)?;

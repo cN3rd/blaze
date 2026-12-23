@@ -3219,7 +3219,7 @@ use std::panic;
         let arena = frame.arena();
         { 
             let mut v = cap::Vec::<u64>::new();
-            let pushed = v.try_extend_from_iter(0..64);
+            let pushed = Ok(v.extend(0..64));
             let ordered = v.iter().copied().eq(0..64);
             v.drop_with(arena);
             ok(pushed);

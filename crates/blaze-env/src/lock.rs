@@ -397,7 +397,7 @@ fn unescape_field<'a>(raw: &'a str, line: u32, arena: Arena<'a>) -> Result<&'a s
         } else {
             next
         };
-        ({  out.try_push(ch) })?;
+        out.push(ch);
     }
     arena.try_put_str(out.as_str()).map_err(EnvError::from)
 }

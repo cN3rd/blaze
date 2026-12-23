@@ -2537,7 +2537,7 @@ use blaze_own::cap::{String as CapString, Vec as CapVec};
                 move |v: CapVec<u32>| { drop(v) },
             );
             for item in ids_view.iter() {
-                ids.try_push(item.to_native()).map_err(|r| ArchiveError::from(r.why))?;
+                ids.push(item.to_native());
             }
             let meta = ArchivedMeta::decode_at(bytes, meta_ref.pos(), alloc)?;
             Ok(OwnedPacket {

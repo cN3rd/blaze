@@ -424,8 +424,7 @@ impl<'id> CodeDb<'id> {
                 .map_err(|_| CodeDbError::AllocFailure)?;
             self.names.try_extend_from_slice(name_bytes).map_err(|_| CodeDbError::AllocFailure)?;
             for &ob in opts.unsafe_obligations {
-                self.obligations.try_push(UnsafeObligation { item_id, ..ob })
-                    .map_err(|_| CodeDbError::AllocFailure)?;
+                self.obligations.push(UnsafeObligation { item_id, ..ob });
             }
         }
 
@@ -442,10 +441,8 @@ impl<'id> CodeDb<'id> {
         let slot = SpinMutex::new(SpinMutexOpts {
             name: "CodeDb proof key", value: None, yielder: KeyYield, rounds: 0,
         });
-        ({  self.current_keys.try_push(slot) })
-            .map_err(|_| CodeDbError::AllocFailure)?;
-        ({  self.items.try_push(record) })
-            .map_err(|_| CodeDbError::AllocFailure)?;
+        self.current_keys.push(slot);
+        self.items.push(record);
         Ok(item_id)
     }
 
@@ -465,8 +462,7 @@ impl<'id> CodeDb<'id> {
                 if count >= self.limits.max_edges {
                     return Err(CodeDbError::TooManyEdges { count, limit: self.limits.max_edges });
                 }
-                ({  self.call_edges.try_insert_shift(insert_pos, edge) })
-                    .map_err(|_| CodeDbError::AllocFailure)?;
+                self.call_edges.insert(insert_pos, edge);
                 self.invalidate_proof(caller)
             }
         }
@@ -568,8 +564,7 @@ impl<'id> CodeDb<'id> {
         let first = edges.partition_point(|edge| edge.caller < item_id);
         for edge in edges.iter().skip(first).take_while(|edge| edge.caller == item_id) {
             let rec = self.item(edge.callee)?;
-            ({  callees.try_push((self.item_name(&rec), rec.spec_digest)) })
-                .map_err(|_| CodeDbError::AllocFailure)?;
+            callees.push((self.item_name(&rec), rec.spec_digest));
         }
         callees.as_mut_slice().sort_unstable();
 
@@ -725,14 +720,11 @@ impl<'id> CodeDb<'id> {
             for (idx, &ob) in obs.iter().enumerate() {
                 if ob.status.is_unproven() {
                     let ob_idx = u32::try_from(idx).unwrap_or(0);
-                    ({ 
-                        hits.try_push(UnprovenUnsafeHit {
+                    hits.push(UnprovenUnsafeHit {
                             item_id: rec.item_id,
                             obligation_index: ob_idx,
                             obligation: ob,
-                        })
-                    })
-                    .map_err(|_| CodeDbError::AllocFailure)?;
+                        });
                 }
             }
         }
@@ -825,8 +817,7 @@ impl<'id> CodeDb<'id> {
                 let seen = visited.get_mut(index).ok_or(unknown)?;
                 if !*seen {
                     *seen = true;
-                    ({  affected.try_push(edge.caller) })
-                        .map_err(|_| CodeDbError::AllocFailure)?;
+                    affected.push(edge.caller);
                 }
             }
             next = affected.as_slice().get(cursor).copied();
@@ -865,15 +856,12 @@ impl<'id> CodeDb<'id> {
                 }
             }
             if rec.proof_status.is_unverified() || unproven_count > 0 {
-                ({ 
-                    entries.try_push(HotUnverifiedEntry {
+                entries.push(HotUnverifiedEntry {
                         item_id: rec.item_id,
                         self_cpu_ns: rec.self_cpu_ns,
                         proof_status: rec.proof_status,
                         unproven_unsafe_count: unproven_count,
-                    })
-                })
-                .map_err(|_| CodeDbError::AllocFailure)?;
+                    });
             }
         }
 

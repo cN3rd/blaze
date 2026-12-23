@@ -248,7 +248,7 @@ fn encode<'id>(
         |v| v.drop_with(alloc),
     );
     for (page_id, record_hash, _) in registry.live_pages_iter() {
-        sorted_pages.try_push((record_hash, page_id))?;
+        sorted_pages.push((record_hash, page_id));
     }
     sorted_pages.as_mut_slice().sort_unstable_by_key(|&(h, _)| h);
 
@@ -275,7 +275,7 @@ fn encode<'id>(
         |v| v.drop_with(alloc),
     );
     for manifest in registry.installed_apps() {
-        sorted_apps.try_push(manifest.root_hash)?;
+        sorted_apps.push(manifest.root_hash);
     }
     sorted_apps.as_mut_slice().sort_unstable();
 
@@ -309,14 +309,14 @@ fn encode<'id>(
     for g in log.generations() {
         push_u64(&mut out, g.id.raw())?;
         push_u64(&mut out, g.parent.map_or(0u64, GenerationId::raw))?;
-        out.try_push(u8::from(g.pinned))?;
+        out.push(u8::from(g.pinned));
         out.try_extend_from_slice(g.root_hash.as_bytes())?;
         let count_offset = out.len();
         let mut count = 0u32;
         push_u32(&mut out, count)?;
         for (name, value) in log.changes(g) {
             push_len_prefixed_bytes(&mut out, name.as_bytes())?;
-            out.try_push(u8::from(value.is_some()))?;
+            out.push(u8::from(value.is_some()));
             if let Some(app_hash) = value {
                 out.try_extend_from_slice(app_hash.as_bytes())?;
             }
@@ -586,7 +586,7 @@ fn decode<'id, A: Allocator>(
             let page = registry.read_verified_page_by_hash(&record_hash)
                 .ok_or(ProfileError::WireMissingReferencedRecord { record_hash })?;
             let kind = payload_kind(page.identity().target_chip);
-            refs.try_push(
+            refs.push(
                 CodeRecordRef {
                     kind,
                     record_hash,
@@ -594,7 +594,7 @@ fn decode<'id, A: Allocator>(
                     def_hash: page.identity().def_hash,
                     byte_len: u32::try_from(page.bytes().len()).map_err(|cause| ProfileError::WireInteger { field: "page length", cause })?,
                 },
-            )?;
+            );
         }
         registry.insert_verified_wire_manifest(
             brand,
@@ -654,7 +654,7 @@ fn decode<'id, A: Allocator>(
             } else {
                 None
             };
-            changes.try_push((cmd, value))?;
+            changes.push((cmd, value));
         }
 
         log.push_verified_wire_generation(

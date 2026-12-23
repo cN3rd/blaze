@@ -283,9 +283,7 @@ fn filled_table<T: Copy>(len: usize, value: T) -> Result<cap::Vec<T>, AlgebraErr
         return Err(AlgebraError::SaturationBoundHit { limit });
     };
     for _ in 0..len {
-        let Ok(()) = table.try_push(value) else {
-            return Err(AlgebraError::SaturationBoundHit { limit });
-        };
+        table.push(value);
     }
     Ok(table)
 }

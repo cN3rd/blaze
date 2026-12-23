@@ -1219,7 +1219,7 @@ fn read_all_scores<D: BlockDriver>(
         let Some(Value::Int(score)) = row.get(1) else {
             return Err(DbError::CorruptRecord { reason: "expected int score" });
         };
-        out.try_push((*id, *score))?;
+        out.push((*id, *score));
     }
     Ok(out)
 }

@@ -399,9 +399,7 @@ fn generate_vcs_in<'id>(
     let scratch_alloc = *alloc.alloc();
 
     let mut pending = scratch_vec::<PendingOb>(scratch_alloc);
-    ({ 
-        pending.try_push(PendingOb { kind: VcKind::Postcondition, pred: contract.ensures })
-    }).map_err(|_| VerifyError::AllocFailure)?;
+    pending.push(PendingOb { kind: VcKind::Postcondition, pred: contract.ensures });
 
     let mut params = scratch_vec(scratch_alloc);
     if contract.decreases.is_some() {
@@ -489,8 +487,7 @@ pub(crate) fn generate_spec_termination_vcs_budgeted<'id>(
     vc_gen.entry_domain(&mut obs)?;
 
     let mut work = scratch_vec(*alloc.alloc());
-    ({  work.try_push((Node::Expr(def.body), 0u32, None::<PredId>)) })
-        .map_err(|_| VerifyError::AllocFailure)?;
+    work.push((Node::Expr(def.body), 0u32, None::<PredId>));
     while let Some((node, depth, path)) = work.pop() {
         vc_gen.budget.step()?;
         if depth > limits.max_depth {
@@ -533,8 +530,7 @@ pub(crate) fn generate_spec_termination_vcs_budgeted<'id>(
                 }
             }
             node.children(vc_gen.ir, depth, |child, level| {
-                ({  work.try_push((child, level, path)) })
-                    .map_err(|_| VerifyError::AllocFailure)
+                Ok(work.push((child, level, path)))
             })?;
         }
     }
@@ -564,14 +560,11 @@ fn finish_vcs<'id>(
         let id = u32::try_from(i).map_err(|_| VerifyError::TooManyVcs {
             count: u32::MAX, limit: vc_gen.ir.limits().max_vcs,
         })?;
-        ({ 
-            out.try_push(VcObligation {
+        out.push(VcObligation {
                 id: VcId(id),
                 kind: ob.kind,
                 pred: guarded,
-            })
-        })
-        .map_err(|_| VerifyError::AllocFailure)?;
+            });
     }
 
     let obligations = LinearGuard::dismiss(out);
@@ -625,9 +618,7 @@ impl<'a, 'id> VcGen<'a, 'id> {
             self.check_vc_add(obs.as_slice(), 1)?;
             let zero = self.ir.const_int(0)?;
             let pred = self.ir.le(zero, mu)?;
-            ({ 
-                obs.try_push(PendingOb { kind: VcKind::MeasureDomain { label: 0 }, pred })
-            }).map_err(|_| VerifyError::AllocFailure)?;
+            obs.push(PendingOb { kind: VcKind::MeasureDomain { label: 0 }, pred });
         }
         Ok(())
     }
@@ -667,8 +658,7 @@ impl<'a, 'id> VcGen<'a, 'id> {
                 Some(guard) => self.ir.implies(guard, goal)?,
                 None => goal,
             };
-            ({  obs.try_push(PendingOb { kind, pred }) })
-                .map_err(|_| VerifyError::AllocFailure)?;
+            obs.push(PendingOb { kind, pred });
         }
         Ok(())
     }
@@ -761,8 +751,7 @@ impl<'a, 'id> VcGen<'a, 'id> {
                     }
                     let mut map = scratch_vec(scratch_alloc);
                     for (&param, &value) in params.iter().zip(args) {
-                        ({  map.try_push((param, value)) })
-                            .map_err(|_| VerifyError::AllocFailure)?;
+                        map.push((param, value));
                     }
                     let mut pre = substitute_pred(self.ir, pre, map.as_slice(), self.budget, alloc)?;
                     let post = substitute_pred(self.ir, post, map.as_slice(), self.budget, alloc)?;
@@ -782,9 +771,7 @@ impl<'a, 'id> VcGen<'a, 'id> {
                     )?;
                 }
                 self.check_vc_add(obs.as_slice(), 1)?;
-                ({ 
-                    obs.try_push(PendingOb { kind: VcKind::CallRequires { callee, label }, pred: requires })
-                }).map_err(|_| VerifyError::AllocFailure)?;
+                obs.push(PendingOb { kind: VcKind::CallRequires { callee, label }, pred: requires });
                 Ok(())
             }
             Stmt::Assume { pred } | Stmt::Assert { pred, .. } => {
@@ -798,27 +785,21 @@ impl<'a, 'id> VcGen<'a, 'id> {
                     return Ok(());
                 };
                 self.check_vc_add(obs.as_slice(), 1)?;
-                ({ 
-                    obs.try_push(PendingOb { kind: VcKind::Assertion { label }, pred })
-                }).map_err(|_| VerifyError::AllocFailure)?;
+                obs.push(PendingOb { kind: VcKind::Assertion { label }, pred });
                 Ok(())
             }
             Stmt::IndexCheck { idx, len, label } => {
                 let ok = BoundsObligation { idx, len }.predicate(self.ir)?;
                 self.guard_continuation(obs.as_mut_slice(), ok)?;
                 self.check_vc_add(obs.as_slice(), 1)?;
-                ({ 
-                    obs.try_push(PendingOb { kind: VcKind::IndexBounds { label }, pred: ok })
-                }).map_err(|_| VerifyError::AllocFailure)?;
+                obs.push(PendingOb { kind: VcKind::IndexBounds { label }, pred: ok });
                 Ok(())
             }
             Stmt::DisjointCheck { i: lhs, j: rhs, label } => {
                 let ok = self.ir.ne(lhs, rhs)?;
                 self.guard_continuation(obs.as_mut_slice(), ok)?;
                 self.check_vc_add(obs.as_slice(), 1)?;
-                ({ 
-                    obs.try_push(PendingOb { kind: VcKind::DisjointIndex { label }, pred: ok })
-                }).map_err(|_| VerifyError::AllocFailure)?;
+                obs.push(PendingOb { kind: VcKind::DisjointIndex { label }, pred: ok });
                 Ok(())
             }
             Stmt::NonOverflowCheck { expr, min, max, label } => {
@@ -829,9 +810,7 @@ impl<'a, 'id> VcGen<'a, 'id> {
                 let ok = self.ir.and(lo_ok, hi_ok)?;
                 self.guard_continuation(obs.as_mut_slice(), ok)?;
                 self.check_vc_add(obs.as_slice(), 1)?;
-                ({ 
-                    obs.try_push(PendingOb { kind: VcKind::Overflow { label }, pred: ok })
-                }).map_err(|_| VerifyError::AllocFailure)?;
+                obs.push(PendingOb { kind: VcKind::Overflow { label }, pred: ok });
                 Ok(())
             }
             Stmt::If { cond, then_branch, else_branch } => {
@@ -858,24 +837,20 @@ impl<'a, 'id> VcGen<'a, 'id> {
                     let g_then = self.ir.implies(cond, left.pred)?;
                     let g_else = self.ir.implies(not_cond, right.pred)?;
                     let both = self.ir.and(g_then, g_else)?;
-                    ({ 
-                        combined.try_push(PendingOb { kind: left.kind, pred: both })
-                    }).map_err(|_| VerifyError::AllocFailure)?;
+                    combined.push(PendingOb { kind: left.kind, pred: both });
                 }
                 // Branch-local obligations (checks/loops inside then or else).
                 for ob in then_obs {
                     self.budget.step()?;
                     self.check_vc_add(combined.as_slice(), 1)?;
                     let g = self.ir.implies(cond, ob.pred)?;
-                    ({  combined.try_push(PendingOb { kind: ob.kind, pred: g }) })
-                        .map_err(|_| VerifyError::AllocFailure)?;
+                    combined.push(PendingOb { kind: ob.kind, pred: g });
                 }
                 for ob in else_obs {
                     self.budget.step()?;
                     self.check_vc_add(combined.as_slice(), 1)?;
                     let g = self.ir.implies(not_cond, ob.pred)?;
-                    ({  combined.try_push(PendingOb { kind: ob.kind, pred: g }) })
-                        .map_err(|_| VerifyError::AllocFailure)?;
+                    combined.push(PendingOb { kind: ob.kind, pred: g });
                 }
                 swap_linear(obs, &mut *combined);
                 Ok(())
@@ -902,24 +877,20 @@ impl<'a, 'id> VcGen<'a, 'id> {
                 for &v in modified.as_slice() {
                     let v_iter = self.ir.add_synthetic_var(v, IntSort::Int, "_iter")?;
                     let v_iter_e = self.ir.var(v_iter)?;
-                    ({  iter_map.try_push((v, v_iter_e)) })
-                        .map_err(|_| VerifyError::AllocFailure)?;
+                    iter_map.push((v, v_iter_e));
 
                     let v_exit = self.ir.add_synthetic_var(v, IntSort::Int, "_exit")?;
                     let v_exit_e = self.ir.var(v_exit)?;
-                    ({  exit_map.try_push((v, v_exit_e)) })
-                        .map_err(|_| VerifyError::AllocFailure)?;
+                    exit_map.push((v, v_exit_e));
                 }
 
                 // 3. Compute WP of loop body with target invariant (inductive step + body checks).
                 let mut body_obs = scratch_vec::<PendingOb>(scratch_alloc);
                 if !self.plant_drop_inductive {
-                    ({ 
-                        body_obs.try_push(PendingOb {
+                    body_obs.push(PendingOb {
                             kind: VcKind::LoopInductiveStep { loop_stmt: stmt_id },
                             pred: invariant,
-                        })
-                    }).map_err(|_| VerifyError::AllocFailure)?;
+                        });
                 }
                 self.wp_stmt(body, &mut body_obs, depth + 1, alloc)?;
 
@@ -948,18 +919,15 @@ impl<'a, 'id> VcGen<'a, 'id> {
                     let havoced =
                         substitute_pred(self.ir, ob.pred, exit_map.as_slice(), self.budget, alloc)?;
                     let guarded = self.ir.implies(exit_guard, havoced)?;
-                    ({  result.try_push(PendingOb { kind: ob.kind, pred: guarded }) })
-                        .map_err(|_| VerifyError::AllocFailure)?;
+                    result.push(PendingOb { kind: ob.kind, pred: guarded });
                 }
 
                 // (a) Loop Base Case: `pre ==> invariant` (evaluated in pre-loop state).
                 self.check_vc_add(result.as_slice(), 1)?;
-                ({ 
-                    result.try_push(PendingOb {
+                result.push(PendingOb {
                         kind: VcKind::LoopBaseCase { loop_stmt: stmt_id },
                         pred: invariant,
-                    })
-                }).map_err(|_| VerifyError::AllocFailure)?;
+                    });
 
                 // (b) Inductive Step & Body Safety Obligations (havoced over `M`, preserving unmodified vars).
                 for ob in body_obs.as_slice() {
@@ -968,8 +936,7 @@ impl<'a, 'id> VcGen<'a, 'id> {
                     let havoced =
                         substitute_pred(self.ir, ob.pred, iter_map.as_slice(), self.budget, alloc)?;
                     let guarded = self.ir.implies(iter_guard, havoced)?;
-                    ({  result.try_push(PendingOb { kind: ob.kind, pred: guarded }) })
-                        .map_err(|_| VerifyError::AllocFailure)?;
+                    result.push(PendingOb { kind: ob.kind, pred: guarded });
                 }
 
                 swap_linear(obs, &mut *result);
@@ -1000,7 +967,7 @@ impl<'a, 'id> VcGen<'a, 'id> {
             | Stmt::Assume { .. } => Ok(()),
             Stmt::Assign { var, .. } => {
                 if !out.as_slice().contains(&var) {
-                    ({  out.try_push(var) }).map_err(|_| VerifyError::AllocFailure)?;
+                    out.push(var);
                 }
                 Ok(())
             }
@@ -1301,7 +1268,7 @@ fn push_unique_sym_from(
         None => &[],
     };
     if !tail.contains(&sym) {
-        ({  syms.try_push(sym) }).map_err(|_| VerifyError::AllocFailure)?;
+        syms.push(sym);
     }
     Ok(())
 }
@@ -1325,7 +1292,7 @@ fn flatten_and_conjuncts(
     scratch: Alloc<'_>,
 ) -> Result<(), VerifyError> {
     let mut stack = scratch_vec::<(PredId, u32)>(scratch);
-    ({  stack.try_push((pred, initial_depth)) }).map_err(|_| VerifyError::AllocFailure)?;
+    stack.push((pred, initial_depth));
     while let Some((cur, depth)) = stack.pop() {
         steps.step()?;
         if depth > max_depth {
@@ -1336,11 +1303,11 @@ fn flatten_and_conjuncts(
             Pred::And(a, b) => {
                 let next = depth.checked_add(1)
                     .ok_or(VerifyError::DepthExceeded { depth, limit: max_depth })?;
-                ({  stack.try_push((b, next)) }).map_err(|_| VerifyError::AllocFailure)?;
-                ({  stack.try_push((a, next)) }).map_err(|_| VerifyError::AllocFailure)?;
+                stack.push((b, next));
+                stack.push((a, next));
             }
             Pred::False | Pred::Cmp { .. } | Pred::Not(_) | Pred::Or(..) | Pred::Implies(..) => {
-                ({  out.try_push((cur, depth)) }).map_err(|_| VerifyError::AllocFailure)?;
+                out.push((cur, depth));
             }
         }
     }
@@ -1455,19 +1422,17 @@ pub(crate) fn prune_context_for_slice_budgeted<'id>(
     for &(h, hyp_depth) in all_assumptions.as_slice() {
         let h_slice = classify_pred_theory_budgeted(ir, h, steps)?;
         let is_ok = hypothesis_compatible_with_slice(h_slice, target_slice);
-        ({  eligible.try_push(u8::from(is_ok)) })
-            .map_err(|_| VerifyError::AllocFailure)?;
+        eligible.push(u8::from(is_ok));
 
         let start = hyp_syms.len();
         collect_pred_syms(ir, h, &mut hyp_syms, start, hyp_depth, max_depth, steps)?;
         let len = hyp_syms.len().saturating_sub(start);
-        ({  hyp_spans.try_push((start, len)) }).map_err(|_| VerifyError::AllocFailure)?;
+        hyp_spans.push((start, len));
 
         // Always keep eligible ground assumptions (e.g. `false` or `1 == 2`) and all eligible
         // assumptions when the goal itself has zero symbols (contradiction proof).
         let keep_init = is_ok && (len == 0 || goal_is_ground);
-        ({  kept_flags.try_push(u8::from(keep_init)) })
-            .map_err(|_| VerifyError::AllocFailure)?;
+        kept_flags.push(u8::from(keep_init));
     }
 
     // Transitive variable/predicate reachability fixpoint from `goal`.
@@ -1507,8 +1472,7 @@ pub(crate) fn prune_context_for_slice_budgeted<'id>(
     let mut pruned_count = 0u32;
     for (&flag, &(hyp, _)) in kept_flags.as_slice().iter().zip(all_assumptions.as_slice().iter()) {
         if flag != 0 {
-            ({  kept_guard.try_push(hyp) })
-                .map_err(|_| VerifyError::AllocFailure)?;
+            kept_guard.push(hyp);
             kept_count = kept_count.saturating_add(1);
         } else {
             pruned_count = pruned_count.saturating_add(1);
@@ -1561,7 +1525,7 @@ pub(crate) fn partition_obligations_by_theory_budgeted<'id>(
             TheorySlice::BitVector => &mut part.bit_vector,
             TheorySlice::NonlinearArith => &mut part.nonlinear_arith,
         };
-        ({  bucket.try_push(ob) }).map_err(|_| VerifyError::AllocFailure)?;
+        bucket.push(ob);
     }
     Ok(LinearGuard::dismiss(part))
 }

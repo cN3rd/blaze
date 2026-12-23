@@ -1753,7 +1753,7 @@ fn run_cluster_dst(
                                 let mut missing = LinearGuard::new(Vec::<Digest>::new(), |v| v.drop_with(alloc));
                                 for &d in offer.digests.as_slice() {
                                     if !worker.cas.contains_key(&d) {
-                                        missing.try_push(d).map_err(|refused| refused.why)?;
+                                        missing.push(d);
                                     }
                                 }
                                 let slice_id = offer.slice_id;

@@ -759,8 +759,7 @@ fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: C
     let mut owned_paths = LinearGuard::new(BTreeSet::new(), release_index);
     let mut stem_paths = LinearGuard::new(BTreeSet::new(), release_index);
     let root = ThinStr::try_from_str(root, alloc).map_err(|err| owned_refusal(ThinStr::empty(), scan_alloc(err, 1)))?;
-    files.try_push(Found { path: root, owned: true, live: Holds::Yes })
-        .map_err(|err| owned_refusal(err.value.path, scan_alloc(err.why, 1)))?;
+    files.push(Found { path: root, owned: true, live: Holds::Yes });
     let mut unique_files = 1;
     let mut facts = RootFacts { sysroot: ImplicitSysroot::Std, extern_core: false, extern_alloc: false, extern_std: false };
     let mut dir = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
@@ -811,8 +810,7 @@ fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: C
                 unique_files += 1;
             }
             remember(seen, &file.path, alloc).map_err(|why| refused(&file.path, why))?;
-            files.try_push(LinearGuard::dismiss(file))
-                .map_err(|err| owned_refusal(err.value.path, scan_alloc(err.why, 1)))?;
+            files.push(LinearGuard::dismiss(file));
         }
     }
     Ok(facts)
@@ -834,7 +832,7 @@ fn scan_alloc(why: AllocFailure, line: u32) -> ImpliedRefused<'static> {
 /// `segment` appended to the path `dir` with a `/` between.
 fn push_segment(dir: &mut Vec<u8>, segment: &[u8]) -> Result<(), AllocFailure> {
     if !dir.is_empty() {
-        dir.try_push(b'/').map_err(|err| err.why)?;
+        dir.push(b'/');
     }
     dir.try_extend_from_slice(segment)
 }
@@ -1004,18 +1002,14 @@ fn scan_file<'t>(
                             let owned = module_file(name, path, base, dir.as_slice(), read, (&mut candidate, &mut path_buf), line)?;
                             let path = core::str::from_utf8(&path_buf).map_err(|why| ImpliedRefused::PathEncoding { line: line(), why })?;
                             let path = ThinStr::try_from_str(path, alloc).map_err(|err| scan_alloc(err, line()))?;
-                            if let Err(err) = found.try_push(Found { path, owned, live }) {
-                                err.value.path.drop_with(alloc);
-                                return Err(scan_alloc(err.why, line()));
-                            }
+                            found.push(Found { path, owned, live });
                         }
                         prefix = Prefix::Start;
                         pending_live = Holds::Yes;
                         pending_path = None;
                     }
                     Tok::Open(b'{') => {
-                        braces.try_push(Brace { live, dir_len: dir.len(), group, module: true })
-                            .map_err(|err| scan_alloc(err.why, line()))?;
+                        braces.push(Brace { live, dir_len: dir.len(), group, module: true });
                         push_segment(dir, path.unwrap_or(name).as_bytes()).map_err(|err| scan_alloc(err, line()))?;
                         inline += 1;
                         group = 0;
@@ -1099,8 +1093,7 @@ fn scan_file<'t>(
                 lx.at = save;
             }
             Tok::Open(b'{') => {
-                braces.try_push(Brace { live, dir_len: dir.len(), group, module: false })
-                    .map_err(|err| scan_alloc(err.why, line()))?;
+                braces.push(Brace { live, dir_len: dir.len(), group, module: false });
                 group = 0;
                 pending_live = Holds::Yes;
                 pending_path = None;
@@ -1270,7 +1263,7 @@ pub fn first_in_cycle(deps: &[&[u32]], alloc: Alloc<'_>) -> Result<Option<usize>
                 continue;
             }
             *state = State::Visiting;
-            stack.try_push((root, 0)).map_err(|e| e.why)?;
+            stack.push((root, 0));
             while let Some(&mut (unit, ref mut next)) = stack.last_mut() {
                 let Some(edges) = deps.get(unit) else { return Ok(Some(root)) };
                 let Some(&dep) = edges.get(*next) else {
@@ -1287,7 +1280,7 @@ pub fn first_in_cycle(deps: &[&[u32]], alloc: Alloc<'_>) -> Result<Option<usize>
                     State::Visiting => return Ok(Some(root)),
                     State::New => {
                         *state = State::Visiting;
-                        stack.try_push((dep, 0)).map_err(|e| e.why)?;
+                        stack.push((dep, 0));
                     }
                 }
             }

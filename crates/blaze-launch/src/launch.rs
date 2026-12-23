@@ -454,8 +454,7 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
                     value: bind.align,
                 });
             }
-            ({  self.scratch.try_push(slot.0) })
-                .map_err(|failure| allocation(failure.why, "cannot reserve staged slot numbers", u64::from(count)))?;
+            self.scratch.push(slot.0);
             match self.area.plan(end, bind.len, bind.align) {
                 Some((_, after)) => end = after,
                 None => return Err(full(end, bind.len, bind.align)),
@@ -572,13 +571,11 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
                 let slot = self.slots.get(crate::index(body.slot.0))
                     .ok_or(Error::NoSlot { slot: body.slot, declared })?;
                 if let Some(old) = *slot {
-                    batch.bodies.try_push(old)
-                        .map_err(|failure| allocation(failure.why, "cannot reserve retired bodies", u64::from(staged.count)))?;
+                    batch.bodies.push(old);
                 }
             }
             if batch.gate.is_some() || !batch.bodies.is_empty() {
-                batch.waiting.try_extend_from_iter(self.threads.iter().map(|it| it.thread))
-                    .map_err(|failure| allocation(failure.into(), "cannot reserve retirement waiters", crate::wide(self.threads.len())))?;
+                batch.waiting.extend(self.threads.iter().map(|it| it.thread));
                 self.batches.try_reserve(1)
                     .map_err(|failure| allocation(failure.into(), "cannot reserve retirement batch", epoch))?;
             }
@@ -668,8 +665,7 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
                 batch.waiting.try_reserve(1)
                     .map_err(|failure| allocation(failure.into(), "cannot add retirement waiter", batch.stamp))?;
             }
-            self.threads.try_push(Known { thread, seen: epoch })
-                .map_err(|failure| allocation(failure.why, "cannot register thread", thread.0))?;
+            self.threads.push(Known { thread, seen: epoch });
             for batch in self.batches.iter_mut().filter(|it| it.stamp > epoch) {
                 batch.waiting.push(thread);
             }

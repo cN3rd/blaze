@@ -278,16 +278,14 @@ fn parse_with_stacks<A: Allocator + Copy>(
     let mut seq_stack = LinearGuard::new(cap::Vec::<NodeId>::new(), move |v| v.drop_with(alloc));
     let mut alt_stack = LinearGuard::new(cap::Vec::<NodeId>::new(), move |v| v.drop_with(alloc));
 
-    frames
-        .try_push(GroupFrame {
+    frames.push(GroupFrame {
             open_offset: 0,
             capture_group: None,
             saved_flags: initial_flags,
             seq_start: 0,
             alt_start: 0,
             can_quantify: false,
-        })
-        .map_err(|r| RegexError::alloc(r.why))?;
+        });
 
     let mut flags = initial_flags;
     let mut explicit_captures = 0usize;
@@ -309,16 +307,14 @@ fn parse_with_stacks<A: Allocator + Copy>(
                     match cursor.peek() {
                         Some(':') => {
                             let _ = cursor.next_char();
-                            frames
-                                .try_push(GroupFrame {
+                            frames.push(GroupFrame {
                                     open_offset: offset,
                                     capture_group: None,
                                     saved_flags: open_flags,
                                     seq_start: seq_stack.len(),
                                     alt_start: alt_stack.len(),
                                     can_quantify: false,
-                                })
-                                .map_err(|r| RegexError::alloc(r.why))?;
+                                });
                         }
                         // Lookahead `(?=...)` / `(?!...)` is non-regular.
                         Some('=' | '!') => {
@@ -350,16 +346,14 @@ fn parse_with_stacks<A: Allocator + Copy>(
                                 &mut capture_names,
                                 alloc,
                             )?;
-                            frames
-                                .try_push(GroupFrame {
+                            frames.push(GroupFrame {
                                     open_offset: offset,
                                     capture_group: Some(group_u32),
                                     saved_flags: open_flags,
                                     seq_start: seq_stack.len(),
                                     alt_start: alt_stack.len(),
                                     can_quantify: false,
-                                })
-                                .map_err(|r| RegexError::alloc(r.why))?;
+                                });
                         }
                         // Python-style named capture `(?P<name>...)`.
                         Some('P') if cursor.peek_second() == Some('<') => {
@@ -379,32 +373,28 @@ fn parse_with_stacks<A: Allocator + Copy>(
                                 &mut capture_names,
                                 alloc,
                             )?;
-                            frames
-                                .try_push(GroupFrame {
+                            frames.push(GroupFrame {
                                     open_offset: offset,
                                     capture_group: Some(group_u32),
                                     saved_flags: open_flags,
                                     seq_start: seq_stack.len(),
                                     alt_start: alt_stack.len(),
                                     can_quantify: false,
-                                })
-                                .map_err(|r| RegexError::alloc(r.why))?;
+                                });
                         }
                         Some(_) | None => {
                             let (new_flags, scoped) =
                                 parse_inline_flags(&mut cursor, offset, flags, plant)?;
                             flags = new_flags;
                             if scoped {
-                                frames
-                                    .try_push(GroupFrame {
+                                frames.push(GroupFrame {
                                         open_offset: offset,
                                         capture_group: None,
                                         saved_flags: open_flags,
                                         seq_start: seq_stack.len(),
                                         alt_start: alt_stack.len(),
                                         can_quantify: false,
-                                    })
-                                    .map_err(|r| RegexError::alloc(r.why))?;
+                                    });
                             } else if let Some(top) = frames.last_mut() {
                                 top.can_quantify = false;
                             }
@@ -413,16 +403,14 @@ fn parse_with_stacks<A: Allocator + Copy>(
                 } else {
                     let group_u32 =
                         next_capture_group(&mut explicit_captures, offset, limits.most_captures)?;
-                    frames
-                        .try_push(GroupFrame {
+                    frames.push(GroupFrame {
                             open_offset: offset,
                             capture_group: Some(group_u32),
                             saved_flags: open_flags,
                             seq_start: seq_stack.len(),
                             alt_start: alt_stack.len(),
                             can_quantify: false,
-                        })
-                        .map_err(|r| RegexError::alloc(r.why))?;
+                        });
                 }
             }
             ')' => {
@@ -439,7 +427,7 @@ fn parse_with_stacks<A: Allocator + Copy>(
                     frame.seq_start,
                     offset,
                 )?;
-                alt_stack.try_push(branch).map_err(|r| RegexError::alloc(r.why))?;
+                alt_stack.push(branch);
                 let inner = finish_alternation(
                     &mut nodes,
                     &mut children,
@@ -452,7 +440,7 @@ fn parse_with_stacks<A: Allocator + Copy>(
                     None => inner,
                 };
                 flags = frame.saved_flags;
-                seq_stack.try_push(group_node).map_err(|r| RegexError::alloc(r.why))?;
+                seq_stack.push(group_node);
                 if let Some(parent) = frames.last_mut() {
                     parent.can_quantify = true;
                 }
@@ -468,7 +456,7 @@ fn parse_with_stacks<A: Allocator + Copy>(
                     frame.seq_start,
                     offset,
                 )?;
-                alt_stack.try_push(branch).map_err(|r| RegexError::alloc(r.why))?;
+                alt_stack.push(branch);
                 frame.can_quantify = false;
             }
             '.' => {
@@ -560,7 +548,7 @@ fn parse_with_stacks<A: Allocator + Copy>(
         root_frame.seq_start,
         pattern.len(),
     )?;
-    alt_stack.try_push(final_branch).map_err(|r| RegexError::alloc(r.why))?;
+    alt_stack.push(final_branch);
     let root = finish_alternation(
         &mut nodes,
         &mut children,
@@ -674,7 +662,7 @@ fn push_atom(
     seq_stack: &mut cap::Vec<NodeId>,
     id: NodeId
 ) -> Result<(), RegexError> {
-    seq_stack.try_push(id).map_err(|r| RegexError::alloc(r.why))?;
+    seq_stack.push(id);
     if let Some(frame) = frames.last_mut() {
         frame.can_quantify = true;
     }
@@ -700,7 +688,7 @@ fn apply_quantifier<A: Allocator>(
         return Err(RegexError::new(offset, RegexErrorKind::InvalidQuantifier));
     };
     let rep = push_node(nodes, Node::Repeat { inner, min, max, greedy }, offset)?;
-    seq_stack.try_push(rep).map_err(|r| RegexError::alloc(r.why))?;
+    seq_stack.push(rep);
     frame.can_quantify = false;
     Ok(())
 }

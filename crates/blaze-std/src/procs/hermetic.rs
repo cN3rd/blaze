@@ -1355,7 +1355,7 @@ impl Outputs {
         let at = self.text.len();
         let bytes = path.as_str().as_bytes();
         self.text.try_extend_from_slice(bytes).map_err(|_| Fault::OutOfMemory)?;
-        self.rows.try_push((at, self.text.len(), digest, len)).map_err(|_| Fault::OutOfMemory)?;
+        self.rows.push((at, self.text.len(), digest, len));
         Ok(())
     }
 
@@ -1686,7 +1686,7 @@ pub fn drive<'a, Pt: Port, P: blaze_own::planted::Planted<HermeticPlant>>(
                 {
                     let mut env = LinearGuard::new(Vec::new(), move |v: Vec<(&str, &str)>| v.drop_with(alloc));
                     for pair in machine.env() {
-                        ({ env.try_push(pair) }).map_err(|_| Fault::OutOfMemory)?;
+                        env.push(pair);
                     }
                     let confine = if machine.drops_confinement() { None } else { Some(plan) };
                     port.start(&StartView { spec, confine, env: &env })?;

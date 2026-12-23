@@ -261,7 +261,7 @@ impl<'a> MacroDefinition<'a> {
             for helper in helpers {
                 crate::limit::check_table::<Text>(names.helpers.0.len(), 1, Table::Text)?;
                 let range = push_text(&mut names.bytes.0, helper, Table::Text)?;
-                names.helpers.0.try_push(range).map_err(|_| too_large)?;
+                names.helpers.0.push(range);
             }
             name
         };

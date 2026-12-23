@@ -97,7 +97,7 @@ impl ParseError for PatternError {
 
 impl ParseError for WalkError {
     fn push<T>(out: &mut cap::Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), Self> {
-        out.try_push(value).map_err(|failure| Self::Alloc(failure.why))
+        Ok(out.push(value))
     }
 }
 
@@ -575,7 +575,7 @@ impl WalkPath {
         // separator here would silently change C:foo into C:/foo.
         // A component named "C:" under a relative root is still a directory.
         if parent.len > self.drive_len && !self.text.ends_with(is_separator) {
-            self.text.try_push('/')?;
+            self.text.push('/');
         }
         Ok::<_, blaze_own::AllocFailure>(self.text.push_str(name))?;
         if let Some(edges) = &mut self.edges {
@@ -636,11 +636,11 @@ pub fn glob_in<T: Tree>(
             first_recursive = first_recursive.min(parts.len());
         }
         let part = Pattern::parse_in::<WalkError>(component, alloc)?;
-        parts.try_push(part).map_err(|refused| refused.why)?;
+        parts.push(part);
     }
     if has_root && rest.is_empty() {
         let root = Pattern::parse_in::<WalkError>("", alloc)?;
-        parts.try_push(root).map_err(|refused| refused.why)?;
+        parts.push(root);
     }
     let require_dir = pattern.chars().next_back().is_some_and(is_separator);
 

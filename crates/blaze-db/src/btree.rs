@@ -904,7 +904,7 @@ fn collect_pages_recursive<D: BlockDriver, A: Allocator + Copy>(
     mut path: Path<'_>,
     alloc: Alloc<'_>,
 ) -> Result<(), DbError> {
-    out.try_push(node_pba.pba)?;
+    out.push(node_pba.pba);
     if let VerifiedPage::Internal(VerifiedInteriorPage(internal)) = read_node(pager, node_pba, &mut path, alloc)? {
         for (index, &child) in internal.children.as_slice().iter().enumerate() {
             let child_path = path.child(internal.keys.as_slice(), index);

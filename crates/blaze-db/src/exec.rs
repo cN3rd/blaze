@@ -105,7 +105,7 @@ impl<A: Allocator> Row<A> {
     }
 
     pub(crate) fn try_push(&mut self, value: Value<A>) -> Result<(), DbError> {
-        {  self.values.try_push(value)?; }
+        {  self.values.push(value); }
         Ok(())
     }
 
@@ -230,9 +230,9 @@ impl<A: Allocator + Copy> RowScope<A> {
         { 
             slot.col_names.try_reserve_exact(table.columns.len()).map_err(blaze_own::AllocFailure::from)?;
             for c in table.columns.as_slice() {
-                slot.col_names.try_push(String::try_from_str_in(c.name.as_str(), self.alloc)?)?;
+                slot.col_names.push(String::try_from_str_in(c.name.as_str(), self.alloc)?);
             }
-            self.tables.try_push(slot)?;
+            self.tables.push(slot);
         }
         Ok(())
     }
@@ -407,10 +407,10 @@ enum ScanOutput<'a, A: Allocator> {
 impl<A: Allocator + Copy> ScanOutput<'_, A> {
     fn push(&mut self, key: &[u8], values: Row<A>) -> Result<(), DbError> {
         match self {
-            Self::Read(rows) => rows.try_push(values)?,
+            Self::Read(rows) => rows.push(values),
             Self::Edit(rows) => {
                 let pk_key = ThinArcSlice::try_from_slice_in(key, values.alloc)?;
-                rows.try_push(ScannedRow { pk_key, values })?;
+                rows.push(ScannedRow { pk_key, values });
             }
         }
         Ok(())
@@ -735,7 +735,7 @@ fn exec_select<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
             let mut left_quals = CapVec::new();
             left_quals.try_reserve_exact(scope.tables.len()).map_err(blaze_own::AllocFailure::from)?;
             for st in scope.tables.as_slice() {
-                left_quals.try_push(st.qualifier.as_str())?;
+                left_quals.push(st.qualifier.as_str());
             }
 
             let right_col_count = right_table.columns.len();
@@ -745,7 +745,7 @@ fn exec_select<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
             for (key, raw_row) in right_entries.as_slice() {
                 stats.rows_scanned = stats.rows_scanned.saturating_add(1);
                 let row = decode_table_row(right_table, key.as_slice(), raw_row.as_slice(), provider)?;
-                right_rows.try_push(row)?;
+                right_rows.push(row);
             }
 
             let equi = plan::extract_equi_join_with_columns(
@@ -776,7 +776,7 @@ fn exec_select<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
                     }
                     buckets.try_reserve(1)?;
                     let bucket = buckets.entry(rkey_val).or_insert_with(|| nested_buffer(alloc));
-                    bucket.try_push(rrow.as_slice())?;
+                    bucket.push(rrow.as_slice());
                 }
 
                 for lrow in combined_rows.as_slice() {
@@ -790,14 +790,14 @@ fn exec_select<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
                                 if eval_predicate(&join.on, &scope, merged.as_slice(), params, provider)?
                                 {
                                     matched_any = true;
-                                    next_rows.try_push(merged)?;
+                                    next_rows.push(merged);
                                 }
                             }
                         }
                     }
                     if !matched_any && join.kind == JoinKind::Left {
                         let padded = pad_null_row(lrow.as_slice(), right_col_count, provider)?;
-                        next_rows.try_push(padded)?;
+                        next_rows.push(padded);
                     }
                 }
             } else {
@@ -810,12 +810,12 @@ fn exec_select<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
                         let merged = concat_rows(lrow.as_slice(), rrow.as_slice(), provider)?;
                         if eval_predicate(&join.on, &scope, merged.as_slice(), params, provider)? {
                             matched_any = true;
-                            next_rows.try_push(merged)?;
+                            next_rows.push(merged);
                         }
                     }
                     if !matched_any && join.kind == JoinKind::Left {
                         let padded = pad_null_row(lrow.as_slice(), right_col_count, provider)?;
-                        next_rows.try_push(padded)?;
+                        next_rows.push(padded);
                     }
                 }
             }
@@ -826,7 +826,7 @@ fn exec_select<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
     } else {
         // Constant SELECT without FROM (`SELECT 1 + 2`): evaluate once over one empty row.
         let row = Row::new(provider);
-        combined_rows.try_push(row)?;
+        combined_rows.push(row);
     }
 
     let mut filtered_rows = combined_rows;
@@ -848,7 +848,7 @@ fn exec_select<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
     order_aliases.try_reserve_exact(select.order_by.len()).map_err(blaze_own::AllocFailure::from)?;
     for term in select.order_by.iter() {
         let pos = order_alias_position(term, select.columns.as_slice(), result.columns());
-        order_aliases.try_push(pos)?;
+        order_aliases.push(pos);
     }
 
     // Keep the original position alongside the projected row for stable ORDER BY ties.
@@ -901,10 +901,10 @@ fn exec_select<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
                         params, provider,
                     )?,
                 };
-                order_keys.try_push(kv)?;
+                order_keys.push(kv);
             }
             let index = output_items.len();
-            output_items.try_push((index, projected, order_keys))?;
+            output_items.push((index, projected, order_keys));
         }
     } else {
         for row in filtered_rows.as_slice() {
@@ -919,10 +919,10 @@ fn exec_select<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
                     )?,
                     None => eval_expr(&term.expr, &scope, row.as_slice(), params, provider)?,
                 };
-                order_keys.try_push(kv)?;
+                order_keys.push(kv);
             }
             let index = output_items.len();
-            output_items.try_push((index, projected, order_keys))?;
+            output_items.push((index, projected, order_keys));
         }
     }
 
@@ -969,7 +969,7 @@ fn exec_select<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
         if limit_opt.is_some_and(|lim| result.rows.len() >= lim) {
             break;
         }
-        result.rows.try_push(proj)?;
+        result.rows.push(proj);
     }
 
     Ok(result)
@@ -999,7 +999,7 @@ fn exec_insert<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
         let table = catalog.tables.get(table_idx).ok_or(DbError::TableNotFound)?;
         for col_name in insert.columns.iter() {
             let (ci, _) = table.find_column(col_name.text).ok_or(DbError::ColumnNotFound)?;
-            target_col_indices.try_push(ci)?;
+            target_col_indices.push(ci);
         }
         let pk_idx = table.pk_col_index.map(usize::try_from).transpose()?;
         (table.columns.len(), pk_idx, String::try_from_str_in(table.name.as_str(), provider)?)
@@ -1029,7 +1029,7 @@ fn exec_insert<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
         let mut row_vals = CapVec::new();
         row_vals.try_reserve_exact(table_col_count).map_err(blaze_own::AllocFailure::from)?;
         for _ in 0..table_col_count {
-            row_vals.try_push(Value::Null)?;
+            row_vals.push(Value::Null);
         }
         for (expr, &col_idx) in row_exprs.iter().zip(target_col_indices.as_slice().iter()) {
             let val = eval_expr(expr, &empty_scope, &empty_row, params, provider)?;
@@ -1102,7 +1102,7 @@ fn exec_insert<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
         if !insert.returning.is_empty() {
             let proj =
                 project_row(insert.returning.as_slice(), &ret_scope, row_vals.as_slice(), params, provider)?;
-            result.rows.try_push(proj)?;
+            result.rows.push(proj);
         }
     }
 
@@ -1136,7 +1136,7 @@ fn exec_update<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
         scope.push_table(table, None)?;
         for assign in update.sets.iter() {
             let (ci, _) = table.find_column(assign.column.text).ok_or(DbError::ColumnNotFound)?;
-            set_targets.try_push(ci)?;
+            set_targets.push(ci);
         }
         String::try_from_str_in(table.name.as_str(), provider)?
     };
@@ -1161,7 +1161,7 @@ fn exec_update<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
         new_vals.try_reserve_exact(old.values.len()).map_err(blaze_own::AllocFailure::from)?;
         for v in old.values.as_slice() {
             let copy = Value::from_value_ref(v.as_value_ref(), provider)?;
-            new_vals.try_push(copy)?;
+            new_vals.push(copy);
         }
         for (assign, &ci) in update.sets.iter().zip(set_targets.as_slice().iter()) {
             let v = eval_expr(&assign.value, &scope, old.values.as_slice(), params, provider)?;
@@ -1251,7 +1251,7 @@ fn exec_update<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
         if !update.returning.is_empty() {
             let proj =
                 project_row(update.returning.as_slice(), &scope, new_vals.as_slice(), params, provider)?;
-            result.rows.try_push(proj)?;
+            result.rows.push(proj);
         }
     }
 
@@ -1325,7 +1325,7 @@ fn exec_delete<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
                 params,
                 provider,
             )?;
-            result.rows.try_push(proj)?;
+            result.rows.push(proj);
         }
     }
 
@@ -1587,7 +1587,7 @@ fn retain_distinct<T, K: core::hash::Hash + Eq + ?Sized, A: Allocator + Copy>(
     for (i, item) in items.iter().enumerate() {
         seen.try_reserve(1)?;
         if seen.insert(key(item)) {
-            first.try_push(i)?;
+            first.push(i);
         }
     }
     drop(seen);
@@ -1613,7 +1613,7 @@ fn build_groups<A: Allocator + Copy, B: Allocator>(
         let group = groups.first_mut().ok_or(DbError::CorruptRecord {
             reason: "missing implicit group",
         })?;
-        group.try_extend_from_iter(0..rows.len())?;
+        group.extend(0..rows.len());
         return Ok(());
     }
 
@@ -1631,7 +1631,7 @@ fn build_groups<A: Allocator + Copy, B: Allocator>(
         probe.try_reserve_exact(group_by.len()).map_err(blaze_own::AllocFailure::from)?;
         for expr in group_by {
             let v = eval_expr(expr, scope, row.as_slice(), params, provider)?;
-            probe.try_push(v)?;
+            probe.push(v);
         }
         let pos = if let Some(&pos) = positions.get(&probe) {
             pos
@@ -1649,7 +1649,7 @@ fn build_groups<A: Allocator + Copy, B: Allocator>(
         let group = groups.get_mut(pos).ok_or(DbError::CorruptRecord {
             reason: "group position out of range",
         })?;
-        group.try_push(ri)?;
+        group.push(ri);
     }
 
     Ok(())
@@ -2246,7 +2246,7 @@ fn eval_aggregate<A: Allocator + Copy, B: Allocator>(
         if v.is_null() {
             continue;
         }
-        non_null.try_push(v)?;
+        non_null.push(v);
     }
     if *distinct {
         retain_distinct(&mut non_null, |v| v, provider)?;
@@ -2780,7 +2780,7 @@ fn decode_hex_blob<A: Allocator + Copy>(hex: &str, provider: A) -> Result<ThinAr
     while let [high, low, rest @ ..] = bytes {
         let hi = hex_nibble(*high)?;
         let lo = hex_nibble(*low)?;
-        out.try_push((hi << 4) | lo)?;
+        out.push((hi << 4) | lo);
         bytes = rest;
     }
     Ok(ThinArcSlice::try_from_slice_in(out.as_slice(), provider)?)
@@ -2813,7 +2813,7 @@ fn result_set<A: Allocator + Copy, B: Allocator>(
         { 
             result.columns.try_reserve_exact(cols.len()).map_err(blaze_own::AllocFailure::from)?;
             for c in cols.iter() {
-                result.columns.try_push(String::try_from_str_in(c.name, result.alloc)?)?;
+                result.columns.push(String::try_from_str_in(c.name, result.alloc)?);
             }
         }
     }

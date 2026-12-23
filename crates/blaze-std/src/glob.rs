@@ -120,7 +120,7 @@ pub fn glob_dir<P: Rights, A: Allocator + Copy>(
 ) -> Result<cap::Vec<Path>, GlobDirError> {
     let mut matches = LinearGuard::new(cap::Vec::<Path>::new(), move |v| v.drop_with(alloc));
     let mut pending_dirs = LinearGuard::new(cap::Vec::<Option<Path>>::new(), move |v| v.drop_with(alloc));
-    pending_dirs.try_push(None).map_err(|r| GlobDirError::Alloc(r.why))?;
+    pending_dirs.push(None);
     let mut visited = 0usize;
 
     while let Some(folder) = pending_dirs.pop() {
@@ -142,13 +142,13 @@ pub fn glob_dir<P: Rights, A: Allocator + Copy>(
             let path = entries.path(i).map_err(GlobDirError::Path)?;
             let kind = entries.kind(i);
             if pattern.matches(path.as_str()) {
-                matches.try_push(path).map_err(|r| GlobDirError::Alloc(r.why))?;
+                matches.push(path);
                 if kind == EntryKind::Dir {
                     let sub_path = entries.path(i).map_err(GlobDirError::Path)?;
-                    pending_dirs.try_push(Some(sub_path)).map_err(|r| GlobDirError::Alloc(r.why))?;
+                    pending_dirs.push(Some(sub_path));
                 }
             } else if kind == EntryKind::Dir {
-                pending_dirs.try_push(Some(path)).map_err(|r| GlobDirError::Alloc(r.why))?;
+                pending_dirs.push(Some(path));
             }
         }
         // Reverse just this folder's children so earlier paths pop first.

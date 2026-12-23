@@ -320,7 +320,7 @@ impl<'a> Canon<'a> {
         alloc: Alloc<'_>,
     ) -> Result<(), SolveError> {
         { 
-            self.work.0.try_push((root, false)).map_err(|e| SolveError::Allocation(e.why))?;
+            self.work.0.push((root, false));
         }
         while let Some((t, after)) = self.work.0.pop() {
             // Each pending entry must still emit at least one word, including
@@ -741,7 +741,7 @@ impl<'a> Decode<'a> {
         }
         if self.stacks.slots.len() == crate::index(i) {
             { 
-                self.stacks.slots.try_push(Ty::NONE).map_err(|e| SolveError::Allocation(e.why))?;
+                self.stacks.slots.push(Ty::NONE);
             }
         }
         let slot = self.stacks.slots.get_mut(crate::index(i)).ok_or(SolveError::Malformed(Malformed::Canonical { at: i }))?;
@@ -858,7 +858,7 @@ impl<'a> Decode<'a> {
                     let (h, binder) = fn_parts(word(1)?).ok_or_else(|| bad_word(at))?;
                     self.pop_kids(n, at)?;
                     let io = tys.mk_list(&self.stacks.kids)?;
-                    {  self.stacks.tys.try_push(tys.mk_fn_ptr(io, h, binder)?).map_err(|e| SolveError::Allocation(e.why))?; }
+                    {  self.stacks.tys.push(tys.mk_fn_ptr(io, h, binder)?); }
                     continue;
                 }
                 T_PAT => {
@@ -896,19 +896,19 @@ impl<'a> Decode<'a> {
                     } else {
                         (slot & !crate::term::CONST_SLOT, slot & crate::term::CONST_SLOT != 0)
                     };
-                    {  self.stacks.tys.try_push(tys.mk_slot(bound, level, index, konst)?).map_err(|e| SolveError::Allocation(e.why))?; }
+                    {  self.stacks.tys.push(tys.mk_slot(bound, level, index, konst)?); }
                     continue;
                 }
                 T_CANON => {
                     let v = self.slot(tys, word(1)?, word_var_kind(word(2)?))?;
-                    {  self.stacks.tys.try_push(v).map_err(|e| SolveError::Allocation(e.why))?; }
+                    {  self.stacks.tys.push(v); }
                     continue;
                 }
                 T_ERROR => TyKind::Error,
                 T_RE_STATIC => TyKind::ReStatic,
                 T_RE_PARAM | T_RE_LATE => {
                     let scope = if tag == T_RE_LATE { Some(Def(read_wide(w, at + 1)?)) } else { None };
-                    {  self.stacks.tys.try_push(tys.mk_region_param(scope, word(spec.payload_len)?)?).map_err(|e| SolveError::Allocation(e.why))?; }
+                    {  self.stacks.tys.push(tys.mk_region_param(scope, word(spec.payload_len)?)?); }
                     continue;
                 }
                 T_RE_ERASED => TyKind::ReErased,
@@ -927,7 +927,7 @@ impl<'a> Decode<'a> {
                 T_LIST => {
                     self.pop_kids(n, at)?;
                     let l = tys.mk_list(&self.stacks.kids)?;
-                    {  self.stacks.lists.try_push(l).map_err(|e| SolveError::Allocation(e.why))?; }
+                    {  self.stacks.lists.push(l); }
                     continue;
                 }
                 _ => {
@@ -944,7 +944,7 @@ impl<'a> Decode<'a> {
                 }
                 self.max_universe = self.max_universe.max(u);
             }
-            {  self.stacks.tys.try_push(tys.mk(k)?).map_err(|e| SolveError::Allocation(e.why))?; }
+            {  self.stacks.tys.push(tys.mk(k)?); }
         }
         Ok(None)
     }
@@ -1321,17 +1321,17 @@ impl<'a> Responses<'a> {
         c.clear();
         tmp.clear();
         let values = crate::error::row(vals.len())?;
-        tmp.try_push(values).map_err(|e| SolveError::Allocation(e.why))?;
+        tmp.push(values);
         let mut vars_identity = true;
         for (i, &v) in vals.iter().enumerate() {
             let at = tmp.len();
-            tmp.try_push(0).map_err(|e| SolveError::Allocation(e.why))?;
+            tmp.push(0);
             c.term_into(tys, tmp, v, alloc)?;
             let body = finish_binding(tmp, at)?;
             vars_identity &= matches!(body, [T_CANON, index, kind]
                 if crate::index(*index) == i && matches!(tys.kind(v), TyKind::Infer(var) if var_kind_word(var.kind) == *kind));
         }
-        tmp.try_push(crate::error::row(goals.len())?).map_err(|e| SolveError::Allocation(e.why))?;
+        tmp.push(crate::error::row(goals.len())?);
         for g in goals {
             tmp.try_reserve(3).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             tmp.push(source_word(g.source));
@@ -1470,7 +1470,7 @@ impl<'a> Responses<'a> {
                 return Err(bad_word(at));
             }
             at += len;
-            goals.try_push(RespGoal { source, bound, pred }).map_err(|e| SolveError::Allocation(e.why))?;
+            goals.push(RespGoal { source, bound, pred });
         }
         if at != w.len() || crate::index(d.next_slot) != d.stacks.slots.len() {
             return Err(bad_word(at));

@@ -1931,7 +1931,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         for planned in prior_tasks.iter() {
             engine.has_prior_rows = true;
             let names = owed_before.entry(NameKey(planned.file)).or_insert_with(CapVec::new);
-            {  names.try_push(planned.name).map_err(|refused| refused.why)?; }
+            {  names.push(planned.name); }
         }
         drop(prior_tasks);
         let mut cells = guard_column({ let alloc = cap; engine.view.owed_cells(alloc)? }, cap);
@@ -1953,12 +1953,12 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                         engine.has_prior_rows = true;
                         for name in old_names.iter() {
                             engine.view.unowe(*name);
-                            {  retire_stack.try_push(*name).map_err(|refused| refused.why)?; }
+                            {  retire_stack.push(*name); }
                         }
                     }
                     for &name in owed {
                         engine.view.unowe(name);
-                        {  retire_stack.try_push(name).map_err(|refused| refused.why)?; }
+                        {  retire_stack.push(name); }
                     }
                     continue;
                 }
@@ -1973,7 +1973,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 canonicalize(&mut names, Alloc::from(alloc), |&name| name_order(name))?;
                 for name in removed_members(&old.names, &names).chain(removed_members(owed, &names)) {
                     engine.view.unowe(name);
-                    {  retire_stack.try_push(name).map_err(|refused| refused.why)?; }
+                    {  retire_stack.push(name); }
                 }
                 {  file_entries.push((*file, old.standing.take(), names, *plan)) }
             }
@@ -2107,7 +2107,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         let mut wave = 0;
         while let Some((&phase, names)) = self.pending.range(Phase::new(stage, wave)..=Phase::new(stage, u16::MAX)).next() {
             let mut selected = guarded_column(0, self.alloc.local());
-            {  selected.try_extend_from_iter(names.iter().copied().filter(|name| ready(phase, *name, &|producer| self.unsettled(producer))))?; }
+            {  selected.extend(names.iter().copied().filter(|name| ready(phase, *name, &|producer| self.unsettled(producer)))); }
             let all = selected.len() == names.len();
             if all {
                 self.pending.remove(&phase);
@@ -2175,12 +2175,12 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 continue;
             }
             if let Some(stale) = self.consider(phase, name)?.filter(|&stale| made_seen.insert(stale)) {
-                {  made_rows.try_push(stale).map_err(|refused| refused.why)?; }
+                {  made_rows.push(stale); }
             }
         }
         for name in selected {
             if self.plant != Plant::RemakesUnneeded && !self.planned.contains_key(&name) && self.view.made_only(name)? && made_seen.insert(name) {
-                {  made_rows.try_push(name).map_err(|refused| refused.why)?; }
+                {  made_rows.push(name); }
             }
         }
         // Revalidate a made row only if another row the scope runs, and this batch does not
@@ -2188,7 +2188,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         let mut needed = guarded_column(0, self.alloc.local());
         for name in made_rows.iter() {
             if self.still_needed(*name)? && self.scratch.tasks.binary_search_by_key(name, |task| task.planned.name).is_err() {
-                {  needed.try_push(*name).map_err(|refused| refused.why)?; }
+                {  needed.push(*name); }
             }
         }
         if !needed.is_empty() {
@@ -2658,7 +2658,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             for name in removed_members(&old.names, &names) {
                 self.view.unowe(name);
                 self.planned.remove(&name);
-                {  stack.try_push(name).map_err(|refused| refused.why)?; }
+                {  stack.push(name); }
             }
             self.retire_batch(&mut stack, Some(after), None)?;
         } else {
@@ -2730,7 +2730,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         }
         let cap = self.alloc.local();
         if let Some(members) = self.scratch.body_members.get_mut(&file) {
-            {  members.try_push(name).map_err(|refused| refused.why)?; }
+            {  members.push(name); }
         } else {
             if self.planned_of(file)?.is_some_and(|owner| owner.file != file) {
                 return Err(EngineError::FiledUnplanned { file });
@@ -2835,7 +2835,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             for name in removed_members(&old.names, &names) {
                 self.view.unowe(name);
                 self.planned.remove(&name);
-                {  stack.try_push(name).map_err(|refused| refused.why)?; }
+                {  stack.push(name); }
             }
             self.retire_batch(&mut stack, Some(own.phase), None)?;
         } else {
@@ -2981,7 +2981,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                     }
                     if !read {
                         self.view.unowe(name);
-                        {  dead.try_push(name).map_err(|refused| refused.why)?; }
+                        {  dead.push(name); }
                     }
                 }
                 swap_linear(&mut self.scratch.names, &mut *names);
@@ -3060,7 +3060,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             return Err(error);
         }
         let mut names = guarded_column(0, self.alloc.local());
-        {  names.try_extend_from_iter(buffers.iter().flat_map(|buffer| buffer.done.iter().map(|done| done.name)))?; }
+        {  names.extend(buffers.iter().flat_map(|buffer| buffer.done.iter().map(|done| done.name))); }
         names.sort_unstable();
         let Some(first) = names.first().copied() else { return Err(EngineError::OutOfTurn) };
         if let Some(name) = repeated_name(&names) {
@@ -3135,10 +3135,10 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         let mut cell_masks = guarded_column(0, self.alloc.local());
         for buffer in buffers.iter_mut() {
             { 
-                done.try_extend_from_iter(buffer.done.drain(..))?;
-                made.try_extend_from_iter(buffer.made.drain(..))?;
-                owed.try_extend_from_iter(buffer.owed.drain(..))?;
-                cell_masks.try_extend_from_iter(buffer.cell_masks.drain(..))?;
+                done.extend(buffer.done.drain(..));
+                made.extend(buffer.made.drain(..));
+                owed.extend(buffer.owed.drain(..));
+                cell_masks.extend(buffer.cell_masks.drain(..));
             }
         }
         cell_masks.sort_unstable_by_key(|(id, _)| *id);
@@ -3171,8 +3171,8 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         };
         if let Some(entered) = given {
             { 
-                tasks.try_extend_from_iter(entered.iter().map(|&(task, _)| task))?;
-                opened.try_extend_from_iter(entered.iter().map(|&(_, cause)| cause))?;
+                tasks.extend(entered.iter().map(|&(task, _)| task));
+                opened.extend(entered.iter().map(|&(_, cause)| cause));
             }
         }
         self.merged_from = self.entered.len();
@@ -3368,7 +3368,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     fn audit_makers(&self, done: &[Done<'a>], made: &[Made<'a>]) -> Result<(), EngineError> {
         let mut claims = guarded_column(0, self.alloc.local());
         { 
-            claims.try_extend_from_iter(made.iter().map(|one| (one.by, one.planned.name)))?;
+            claims.extend(made.iter().map(|one| (one.by, one.planned.name)));
         }
         claims.sort_unstable();
         let mut owners = guarded_column(0, self.alloc.local());
@@ -3388,7 +3388,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                     return Err(EngineError::ReadsTooMany { name: reader, count: reads.len() });
                 }
                 owners.clear();
-                {  owners.try_extend_from_iter(reads.iter().map(|(id, _)| id.of))?; }
+                {  owners.extend(reads.iter().map(|(id, _)| id.of)); }
                 owners.sort_unstable();
                 previous = Some(reader);
             }
@@ -3644,7 +3644,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 self.planned_of(*reader)?
             };
             if let Some(planned) = plan {
-                {  found.try_push(planned).map_err(|refused| refused.why)?; }
+                {  found.push(planned); }
             }
         }
         if let Some(reader) = after_merge {
@@ -3727,7 +3727,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 }
             }
             for (cell, _) in row.defines.iter() {
-                {  retired_cells.try_push(CellId { of: name, cell: *cell }).map_err(|refused| refused.why)?; }
+                {  retired_cells.push(CellId { of: name, cell: *cell }); }
             }
             if row.facts.file != name && has_grown {
                 let cap = self.alloc.local();
@@ -3737,7 +3737,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                     if self.planned.get(one).is_some_and(|p| p.file == name) {
                         self.planned.remove(one);
                     }
-                    {  stack.try_push(*one).map_err(|refused| refused.why)?; }
+                    {  stack.push(*one); }
                 }
             }
         }
@@ -3775,7 +3775,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     /// it is not its own file (an outline is its file's namesake, never a grower).
     fn remove_row(&mut self, name: Name, phase: Option<Phase>) -> Result<(), EngineError> {
         let mut stack = guarded_column(0, self.alloc.local());
-        {  stack.try_push(name).map_err(|refused| refused.why)?; }
+        {  stack.push(name); }
         while let Some(name) = stack.pop() {
             let Some(row) = self.view.take_row(name)? else { continue };
             self.clear_bloom_skipped_for_reader(name);
@@ -3794,7 +3794,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                     self.view.unowe(*one);
                     self.planned.remove(one);
                     self.report.retired = self.report.retired.saturating_add(u32::from(self.view.row(*one)?.is_some()));
-                    {  stack.try_push(*one).map_err(|refused| refused.why)?; }
+                    {  stack.push(*one); }
                 }
             }
         }
@@ -3908,21 +3908,21 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                             !self.view.has_cell(&id)
                         };
                     if changed {
-                        {  moved.try_push((id, Some(n.1))).map_err(|refused| refused.why)?; }
+                        {  moved.push((id, Some(n.1))); }
                     }
                     let _ = previous.next();
                     let _ = current.next();
                 }
                 (Some(b), Some(n)) if b.0 < n.0 => {
-                    {  moved.try_push((CellId { of: name, cell: b.0 }, None)).map_err(|refused| refused.why)?; }
+                    {  moved.push((CellId { of: name, cell: b.0 }, None)); }
                     let _ = previous.next();
                 }
                 (Some(b), None) => {
-                    {  moved.try_push((CellId { of: name, cell: b.0 }, None)).map_err(|refused| refused.why)?; }
+                    {  moved.push((CellId { of: name, cell: b.0 }, None)); }
                     let _ = previous.next();
                 }
                 (Some(_) | None, Some(n)) => {
-                    {  moved.try_push((CellId { of: name, cell: n.0 }, Some(n.1))).map_err(|refused| refused.why)?; }
+                    {  moved.push((CellId { of: name, cell: n.0 }, Some(n.1))); }
                     let _ = current.next();
                 }
                 (None, None) => break,
@@ -4034,7 +4034,7 @@ impl<'a, S: Scope, L: Fold<'a>, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 match self.view.stale_of(id) {
                     Some(count) if count == skipped => {
                         settled_count = settled_count.saturating_add(1);
-                        {  settled_prior.try_push(*id).map_err(|refused| refused.why)?; }
+                        {  settled_prior.push(*id); }
                     }
                     Some(_) => {}
                     None => return Err(EngineError::StaleCount { cell: *id }),
@@ -4060,7 +4060,7 @@ impl<'a, S: Scope, L: Fold<'a>, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             for id in owed.iter() {
                 let skipped = self.bloom_skipped_count(id);
                 match self.view.stale_of(id) {
-                    Some(count) if count == skipped => {  settled.try_push(*id).map_err(|refused| refused.why)?; },
+                    Some(count) if count == skipped => {  settled.push(*id); },
                     Some(_) => {}
                     None => return Err(EngineError::StaleCount { cell: *id }),
                 }
@@ -4806,7 +4806,7 @@ use super::{
             };
             // Read order deliberately differs from canonical retirement order.
             let mut inputs = guarded_column(0, alloc.local());
-            {  inputs.try_extend_from_iter((0..n).map(|i| (cell(i, 1), old)))?; }
+            {  inputs.extend((0..n).map(|i| (cell(i, 1), old))); }
             inputs.sort_unstable_by_key(|&(id, _)| core::cmp::Reverse(id));
             for &(id, digest) in inputs.iter() {
                 add(id.of, removed, names, &[(id.cell, digest)], &[])?;
@@ -4819,7 +4819,7 @@ use super::{
             // One surviving debt has a non-ABSENT target. Its reader must
             // reuse the retirement projection and still see the correct digest.
             let debt = CellId { of: unrelated, cell: Cell([11; 16]) };
-            {  inputs.try_push((debt, old)).map_err(|refused| refused.why)?; }
+            {  inputs.push((debt, old)); }
             add(shared, kept, heads, &[(output.cell, old), (later.cell, old)], &inputs)?;
             add(already_absent, kept, heads, &[], &[(first, ABSENT)])?;
             add(unrelated, kept, names, &[(debt.cell, old)], &[(CellId { of: first.of, cell: Cell([2; 16]) }, ABSENT)])?;

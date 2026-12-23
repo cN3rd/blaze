@@ -109,7 +109,7 @@ fn unescape_into(body: &str, first: usize, out: &mut CapString) -> Result<(), Pa
             Some(_) | None => None,
         };
         if let Some(c) = simple {
-            out.try_push(c).map_err(ParseIn::Refused)?;
+            out.push(c);
             i += 2;
             continue;
         }
@@ -117,7 +117,7 @@ fn unescape_into(body: &str, first: usize, out: &mut CapString) -> Result<(), Pa
             Some(b'x') => {
                 let hex = body.get(i + 2..i + 4).ok_or_else(|| bad(i))?;
                 let value = u8::from_str_radix_ascii(hex).filter(|&v| v < 0x80).ok_or_else(|| bad(i))?;
-                out.try_push(char::from(value)).map_err(ParseIn::Refused)?;
+                out.push(char::from(value));
                 i += 4;
             }
             Some(b'u') if bytes.get(i + 2) == Some(&b'{') => {
@@ -144,7 +144,7 @@ fn unescape_into(body: &str, first: usize, out: &mut CapString) -> Result<(), Pa
                     digits += 1;
                 }
                 let c = char::from_u32(code).ok_or_else(|| bad(i))?;
-                out.try_push(c).map_err(ParseIn::Refused)?;
+                out.push(c);
                 i = body.len() - tail.len();
             }
             Some(_) | None => return Err(bad(i)),

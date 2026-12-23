@@ -268,11 +268,9 @@ fn verify_branded<'id>(
         let init_cube = abstract_cube(&init_oct, preds.as_slice()).map_err(CegarError::Domain)?;
         seen.try_insert(init_cube, alloc)
             .map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
-        nodes
-            .try_push(
+        nodes.push(
                 BfsNode { cube: init_cube, parent: None, via_transition: 0 },
-            )
-            .map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
+            );
 
         let mut cursor = 0usize;
         // FIFO discovery appends the next depth after the entire current layer.
@@ -344,11 +342,11 @@ fn verify_branded<'id>(
                             .map_err(|_| CegarError::Domain(FormalError::SizeOverflow))?;
                         seen.try_insert(next_cube, alloc)
                             .map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
-                        nodes.try_push(BfsNode {
+                        nodes.push(BfsNode {
                             cube: next_cube,
                             parent: Some(parent_id),
                             via_transition: tr_id,
-                        }).map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
+                        });
                     }
                 }
             }
@@ -384,9 +382,7 @@ fn verify_branded<'id>(
                 .ok_or(CegarError::Domain(FormalError::SizeOverflow))?;
             match node.parent {
                 Some(p) => {
-                    trace
-                        .try_push(node.via_transition)
-                        .map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
+                    trace.push(node.via_transition);
                     walk = usize::try_from(p.get() - 1)
                         .map_err(|_| CegarError::Domain(FormalError::SizeOverflow))?;
                 }
@@ -729,9 +725,7 @@ fn add_unique_pred(
     if preds.len() >= MAX_CEGAR_PREDICATES {
         return Err(CegarError::PredicateLimitExceeded);
     }
-    preds
-        .try_push(cand)
-        .map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
+    preds.push(cand);
     Ok(true)
 }
 

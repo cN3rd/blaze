@@ -137,12 +137,7 @@ impl Enter<'_, '_> {
     /// Enter entry `i` of this folder: it must be a folder ([`EntryKind::Dir`]), or the walk
     /// stops with [`WalkError::NotAFolder`] naming it. Marking one twice enters it once.
     pub fn enter(&mut self, i: usize) {
-        let marked = {  self.chosen.try_push(i) };
-        if let Err(refused) = marked {
-            if self.failure.is_none() {
-                self.failure = Some(refused.why);
-            }
-        }
+        self.chosen.push(i);
     }
 
     /// Enter every sub-folder of this folder (each entry of kind [`EntryKind::Dir`]; links
@@ -274,8 +269,7 @@ impl<P: Rights> Dir<P> {
                 if depth + 1 > limits.depth {
                     return Err(WalkError::Limit { folder: DirName::Named(self.beneath(&sub)), limit: WalkLimit::Depth(limits.depth) });
                 }
-                let pushed = { stack.try_push((sub, depth + 1)) };
-                pushed.map_err(|refused| out_of_room(&folder, refused.why))?;
+                stack.push((sub, depth + 1));
             }
             // Pushed in name order; reversed, the first name is on top and is listed next.
             stack[below..].reverse();

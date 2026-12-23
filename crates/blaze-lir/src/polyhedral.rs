@@ -559,7 +559,7 @@ impl Solver {
         if rows.len() >= self.budget.max_constraints {
             return None;
         }
-        match rows.try_push(*row) {
+        match Ok(rows.push(*row)) {
             Ok(()) => Some(()),
             Err(error) => {
                 self.allocation = Some(error.why);

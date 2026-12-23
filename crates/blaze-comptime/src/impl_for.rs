@@ -576,8 +576,7 @@ fn append_block(
         move |v: CapVec<(bool, &str)>| { drop(v) },
     );
     for item in existing_items {
-        explicit.try_push((item.kind == AssocItemKind::Type, strip_raw_ident(item.name)))
-            .map_err(|r| r.why)?;
+        explicit.push((item.kind == AssocItemKind::Type, strip_raw_ident(item.name)));
     }
     explicit.as_mut_slice().sort_unstable();
     out.items.try_reserve(added).map_err(blaze_own::AllocFailure::from)?;
@@ -598,8 +597,7 @@ fn append_block(
         };
         out.text.try_extend_from_slice(tmpl.body_snippet.as_bytes())?;
         let body_key = blaze_blake3::hash(tmpl.body_snippet.as_bytes());
-        parsed_templates.try_push((segments, len, body, body_key))
-            .map_err(|r| r.why)?;
+        parsed_templates.push((segments, len, body, body_key));
     }
 
     for (field_idx, field) in fields.iter().enumerate() {
@@ -692,7 +690,7 @@ fn push_ascii_lower(s: &str, out: &mut CapVec<u8>) -> Result<(), AllocFailure>
 {
     for &b in s.as_bytes() {
         let lower = if b.is_ascii_uppercase() { b + 32 } else { b };
-        out.try_push(lower).map_err(|r| r.why)?;
+        out.push(lower);
     }
     Ok(())
 }
@@ -716,16 +714,16 @@ fn push_separated_case(
                         || prev >= 0x80
                         || (prev.is_ascii_uppercase() && next.is_ascii_lowercase()));
                 if boundary {
-                    out.try_push(sep).map_err(|r| r.why)?;
+                    out.push(sep);
                 }
             }
             let ch = if upper { b } else { b + 32 };
-            out.try_push(ch).map_err(|r| r.why)?;
+            out.push(ch);
         } else if b == b'_' {
-            out.try_push(sep).map_err(|r| r.why)?;
+            out.push(sep);
         } else {
             let ch = if upper && b.is_ascii_lowercase() { b - 32 } else { b };
-            out.try_push(ch).map_err(|r| r.why)?;
+            out.push(ch);
         }
     }
     Ok(())

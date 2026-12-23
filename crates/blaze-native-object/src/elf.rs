@@ -342,10 +342,7 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
         match h.kind {
             SHT_GROUP => {
                 let group = read_group(bytes, h, symtab, symbols, &section_of, sections, alloc)?;
-                groups.try_push(group).map_err(|refused| {
-                    refused.value.drop_with(alloc);
-                    ReadError::Alloc(refused.why)
-                })?;
+                groups.push(group);
             }
             SHT_RELA => read_relas(platform, bytes, h, symtab, symbols, &section_of, sections, &headers, relocs)?,
             _ => {}

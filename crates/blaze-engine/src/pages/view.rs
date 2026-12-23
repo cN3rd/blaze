@@ -1626,8 +1626,7 @@ impl<'b> VerifiedPage<'b> {
                 };
                 if let Some(name) = reader {
                     let pair = (id, name);
-                    ({  pairs.try_push(pair) })
-                        .map_err(|refused| PagesError::allocation(page, "reader pair", refused.why))?;
+                    pairs.push(pair);
                     if let Some(filter) = bloom {
                         let _old = kept.answer.reader_blooms.try_insert(pair, filter)
                             .map_err(|refused| PagesError::allocation(page, "reader bloom", refused.why))?;
@@ -2547,10 +2546,7 @@ impl<'b> VerifiedPage<'b> {
             let filter = blooms.as_mut().and_then(|column| column.next()).filter(|b| *b != ModBloom::ALL);
             if delta.wakes_bloom(filter) {
                 if let Some(name) = resolve(raw_id) {
-                    if let Err(refused) = out.try_push(name) {
-                        out.truncate(before);
-                        return Err(refused.why);
-                    }
+                    out.push(name);
                 }
             }
         }

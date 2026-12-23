@@ -1416,7 +1416,7 @@ impl Routes {
             }
             Message::SetIdentity { identity, reply } => deliver(&reply, endpoint.set_identity(identity)),
             Message::CloseAll { code, reason, reply } => {
-                let queued = {  self.closing.try_push(reply) };
+                let queued = {  Ok(self.closing.push(reply)) };
                 match queued {
                     Ok(()) => endpoint.close_all(code, &reason),
                     Err(refused) => deliver(&refused.value, Err(AskError::Allocation(refused.why))),

@@ -105,7 +105,7 @@ impl<'a> Scan<'a> {
         alloc: Alloc<'_>,
     ) -> Result<(), LintError> {
         let Self { loops, blocks, headers, labels, breaks } = self;
-        blocks.try_push(Block::default())?;
+        blocks.push(Block::default());
         let mut guard_open = None;
         let mut else_open = None;
         let mut i = body + 1;
@@ -142,13 +142,13 @@ impl<'a> Scan<'a> {
                         || (v.is_ident(before, "return") && matches!(v.kind(close + 1), Some(K::P(b';' | b'}'))));
                     child.own_loop = Some(loops.len());
                     child.target = child.own_loop;
-                    loops.try_push(Loop { open: i, next: None, success: false, returned })?;
+                    loops.push(Loop { open: i, next: None, success: false, returned });
                 }
                 if labeled {
                     let label = v.str_at(keyword - 2);
                     child.label = Some((label, labels.try_insert(label, blocks.len(), alloc)?));
                 }
-                blocks.try_push(child)?;
+                blocks.push(child);
             } else if v.punct(i, b'}') {
                 let Some(mut closed) = blocks.pop() else { break };
                 let Some(parent) = blocks.last_mut() else { break };
@@ -205,12 +205,12 @@ impl<'a> Scan<'a> {
                 if let Some(index) = target.filter(|&k| loops[k].open < guard) {
                     let next = i + 1 + usize::from(labeled);
                     if matches!(v.kind(next), Some(K::P(b';' | b'}' | b',' | b')' | b']'))) {
-                        breaks.try_push((i, index))?;
+                        breaks.push((i, index));
                     } else if loops[index].returned && success_end(v, next).is_some_and(|after| {
                         matches!(v.kind(after), Some(K::P(b';' | b'}' | b',')))
                     }) {
                         loops[index].success = true;
-                        breaks.try_push((i, index))?;
+                        breaks.push((i, index));
                     }
                 }
             } else if v.is_ident(i, "continue") {

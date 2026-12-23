@@ -868,7 +868,7 @@ impl ComputeCluster {
             let index = self.tasks.len().checked_add(pos).ok_or(AllocFailure::CapacityOverflow {
                 what: "compute task index", len: self.tasks.len(), additional: pos,
             })?;
-            ids.try_push((task_id, index)).map_err(|refused| refused.why)?;
+            ids.push((task_id, index));
         }
         ids.sort_unstable();
         let mut previous = None;
@@ -893,7 +893,7 @@ impl ComputeCluster {
                 let indexed = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(blobs.len())?;
                 let mut indexed = LinearGuard::new(indexed, |v| v.drop_with(alloc));
                 for (pos, &digest) in blobs.iter().enumerate() {
-                    indexed.try_push((digest, pos)).map_err(|refused| refused.why)?;
+                    indexed.push((digest, pos));
                 }
                 indexed.sort_unstable();
                 let mut last = None;
@@ -978,7 +978,7 @@ impl ComputeCluster {
                 && task.active_slices.len() < max_attempts
                 && self.all_task_slices_stalled(task, now_ms)
             {
-                stragglers.try_push(task_idx).map_err(|refused| refused.why)?;
+                stragglers.push(task_idx);
             }
         }
 
@@ -1135,7 +1135,7 @@ impl ComputeCluster {
         let mut req_tasks = LinearGuard::new(Vec::<TaskSpec>::new(), |v| v.drop_with(alloc));
         for &task_idx in slice.task_indices.as_slice() {
             if let Some(task) = self.tasks.get(task_idx) {
-                req_tasks.try_push(task.spec).map_err(|refused| refused.why)?;
+                req_tasks.push(task.spec);
             }
         }
         let action_count = offered_digests.len().checked_add(1).ok_or(
@@ -1637,7 +1637,7 @@ impl ComputeCluster {
             if sorted_set_contains(peer.known_blobs.as_slice(), &digest) {
                 saved_count = saved_count.saturating_add(1);
             } else {
-                missing.try_push(digest).map_err(|refused| refused.why)?;
+                missing.push(digest);
                 offered_count = offered_count.saturating_add(1);
             }
         }

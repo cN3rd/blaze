@@ -554,7 +554,7 @@ impl<A: Allocator + Copy, B: Allocator + Copy> CloneIn<B> for Poly<A> {
         { 
             out.terms.try_reserve_exact(self.terms.len())?;
             for (m, c) in self.terms.iter() {
-                out.terms.try_push((m.try_clone_in(out.alloc)?, *c)).map_err(|r| r.why)?;
+                out.terms.push((m.try_clone_in(out.alloc)?, *c));
             }
         }
         Ok(out)
@@ -962,9 +962,7 @@ pub fn expr_to_poly<A: Allocator + Copy>(
             return Err(AlgebraError::SaturationBoundHit { limit });
         };
         for _ in 0..n {
-            let Ok(()) = cache.try_push(None) else {
-                return Err(AlgebraError::SaturationBoundHit { limit });
-            };
+            cache.push(None);
         }
         stack.push((root, false));
         while let Some((id, ready)) = stack.pop() {

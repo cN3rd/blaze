@@ -329,32 +329,32 @@ pub fn encode_row<A: Allocator>(values: &[Value<A>]) -> Result<Vec<u8>, DbError>
     for val in values {
         match val {
             Value::Null => {
-                out.try_push(TAG_NULL)?;
+                out.push(TAG_NULL);
             }
             Value::Bool(b) => {
-                out.try_push(TAG_BOOL)?;
-                out.try_push(u8::from(*b))?;
+                out.push(TAG_BOOL);
+                out.push(u8::from(*b));
             }
             Value::Int(i) => {
-                out.try_push(TAG_INT)?;
+                out.push(TAG_INT);
                 out.try_extend_from_slice(&i.to_le_bytes())?;
             }
             Value::Real(r) => {
                 let nr = normalize_f64(*r);
-                out.try_push(TAG_REAL)?;
+                out.push(TAG_REAL);
                 out.try_extend_from_slice(&nr.to_bits().to_le_bytes())?;
             }
             Value::Text(s) => {
                 let bytes = s.as_str().as_bytes();
                 let len = u32::try_from(bytes.len())?;
-                out.try_push(TAG_TEXT)?;
+                out.push(TAG_TEXT);
                 out.try_extend_from_slice(&len.to_le_bytes())?;
                 out.try_extend_from_slice(bytes)?;
             }
             Value::Blob(b) => {
                 let bytes = b.slice();
                 let len = u32::try_from(bytes.len())?;
-                out.try_push(TAG_BLOB)?;
+                out.push(TAG_BLOB);
                 out.try_extend_from_slice(&len.to_le_bytes())?;
                 out.try_extend_from_slice(bytes)?;
             }
@@ -567,28 +567,28 @@ pub fn append_sort_key(val: ValueRef<'_>, out: &mut Vec<u8>) -> Result<(), DbErr
 
     match val {
         ValueRef::Null => {
-            out.try_push(TAG_NULL)?;
+            out.push(TAG_NULL);
         }
         ValueRef::Boolean(b) => {
-            out.try_push(TAG_BOOL)?;
-            out.try_push(u8::from(b))?;
+            out.push(TAG_BOOL);
+            out.push(u8::from(b));
         }
         ValueRef::Integer(i) => {
-            out.try_push(TAG_INT)?;
+            out.push(TAG_INT);
             let ordered = u64::from_be_bytes(i.to_be_bytes()) ^ (1u64 << 63);
             out.try_extend_from_slice(&ordered.to_be_bytes())?;
         }
         ValueRef::Real(r) => {
-            out.try_push(TAG_REAL)?;
+            out.push(TAG_REAL);
             let ordered = f64_order_bits(r);
             out.try_extend_from_slice(&ordered.to_be_bytes())?;
         }
         ValueRef::Text(s) => {
-            out.try_push(TAG_TEXT)?;
+            out.push(TAG_TEXT);
             append_escaped_bytes(s.as_bytes(), out)?;
         }
         ValueRef::Blob(b) => {
-            out.try_push(TAG_BLOB)?;
+            out.push(TAG_BLOB);
             append_escaped_bytes(b, out)?;
         }
     }
@@ -796,14 +796,14 @@ fn sort_key_encoded_len(bytes: &[u8]) -> Result<usize, DbError> {
 fn append_escaped_bytes(src: &[u8], out: &mut Vec<u8>) -> Result<(), DbError> {
     for &b in src {
         if b == ESC_LEAD {
-            out.try_push(ESC_LEAD)?;
-            out.try_push(ESC_ZERO_TAIL)?;
+            out.push(ESC_LEAD);
+            out.push(ESC_ZERO_TAIL);
         } else {
-            out.try_push(b)?;
+            out.push(b);
         }
     }
-    out.try_push(ESC_LEAD)?;
-    out.try_push(ESC_TERM_TAIL)?;
+    out.push(ESC_LEAD);
+    out.push(ESC_TERM_TAIL);
     Ok(())
 }
 
@@ -826,13 +826,13 @@ fn decode_escaped_bytes(src: &[u8], out: &mut Vec<u8>) -> Result<usize, DbError>
                 return Ok(i + 2);
             }
             if next == ESC_ZERO_TAIL {
-                out.try_push(0x00)?;
+                out.push(0x00);
                 i += 2;
                 continue;
             }
             return Err(DbError::CorruptRecord { reason: "invalid escape sequence" });
         }
-        out.try_push(b)?;
+        out.push(b);
         i += 1;
     }
     Err(DbError::CorruptRecord { reason: "unterminated escaped sort key" })

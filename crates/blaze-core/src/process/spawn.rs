@@ -483,7 +483,7 @@ fn clone_on(
                 Arg::new(unsafe { CStr::from_ptr(p) })
             }
         });
-        ({ args.try_extend_from_iter(strings) }).map_err(io::Error::other)?;
+        args.extend(strings);
         let (argv, envp) = args.as_slice().split_at(plan.argv.len());
         Some((Args::new(argv).map_err(os_error)?, Args::new(envp).map_err(os_error)?))
     } else {

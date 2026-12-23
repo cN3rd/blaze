@@ -391,10 +391,7 @@ impl<'u> Mutations<'u> {
             match tok.k {
                 K::P(b'}' | b')' | b']') => {
                     if let Some(open) = match_delim(matches, i) {
-                        if let Err(Refused { why, .. }) = stack.try_push(stmt) {
-                            refused.get_or_insert(why);
-                            break;
-                        }
+                        stack.push(stmt);
                         let in_macro = open >= 2
                             && is_punct(toks[open - 1], b'!')
                             && matches!(toks[open - 2].k, K::Ident | K::Raw);
@@ -585,9 +582,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         let span = Span::new(tok.start, end);
                         if bare {
                             if !state.local_io {
-                                if let Err(Refused { why, .. }) = state.bare.try_push(span) {
-                                    self.refused.get_or_insert(why);
-                                }
+                                state.bare.push(span);
                             }
                         } else {
                             self.emit_io_ref(span, alloc);
@@ -739,9 +734,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 K::P(b';') if tree.group_depth == 0 => {
                     if let Some(mut done) = state.current.take() {
                         done.semi = i;
-                        if let Err(Refused { why, .. }) = state.completed.try_push(done) {
-                            self.refused.get_or_insert(why);
-                        }
+                        state.completed.push(done);
                     }
                 }
                 K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}

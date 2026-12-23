@@ -76,13 +76,13 @@ fn append_metadata(
                 return Err(ParseError::BadExpansion("invalid expansion literal suffix"));
             }
         }
-        file.token_contexts.try_push(token.ctx.raw()).map_err(ParseError::refused)?;
+        file.token_contexts.push(token.ctx.raw());
     }
     for (index, node) in stream.contexts().iter().enumerate() {
         let row = node.record(index).ok_or(ParseError::BadExpansion("invalid expansion context parent"))?;
-        file.hygiene.try_push(row).map_err(ParseError::refused)?;
+        file.hygiene.push(row);
     }
-    file.origin_map.try_extend_from_iter(expansion.origins.iter().copied().map(Origin::from_token_origin)).map_err(ParseError::allocation)?;
+    file.origin_map.extend(expansion.origins.iter().copied().map(Origin::from_token_origin));
     Ok(())
 }
 
@@ -107,7 +107,7 @@ fn append_expansion_tokens(
         let source = tokens.get(range.clone()).ok_or_else(invalid_range)?;
         let first = source.first().ok_or_else(invalid_range)?;
         if previous.is_some_and(|kind| !blaze_expand::glued_in_text(kind, first.kind)) {
-            file.strings.try_push(b' ').map_err(ParseError::refused)?;
+            file.strings.push(b' ');
         }
         let spelling_start = file.strings.len();
         let lo = u32::try_from(spelling_start).map_err(ParseError::size_limit)?;
@@ -152,14 +152,14 @@ fn append_expansion_tokens(
             // reads the unary minus separately, with the same origin as the number.
             let edition = crate::parser_edition(stream.edition_of(first.ctx));
             let minus = parser::word(K::MINUS, K::EOF, edition) | (word & parser::FRAGMENT);
-            file.raw_tokens.try_push(minus).map_err(ParseError::refused)?;
-            file.token_ranges.try_push(RangeU32 { start: lo, end: start }).map_err(ParseError::refused)?;
-            file.token_inputs.try_push(input).map_err(ParseError::refused)?;
+            file.raw_tokens.push(minus);
+            file.token_ranges.push(RangeU32 { start: lo, end: start });
+            file.token_inputs.push(input);
             word &= !parser::FRAGMENT;
         }
-        file.raw_tokens.try_push(word).map_err(ParseError::refused)?;
-        file.token_ranges.try_push(RangeU32 { start, end: hi }).map_err(ParseError::refused)?;
-        file.token_inputs.try_push(input).map_err(ParseError::refused)?;
+        file.raw_tokens.push(word);
+        file.token_ranges.push(RangeU32 { start, end: hi });
+        file.token_inputs.push(input);
         previous = Some(tokens.get(range.clone()).and_then(|slice| slice.last()).ok_or_else(invalid_range)?.kind);
         end = range.end;
     }
@@ -266,7 +266,7 @@ fn map_rendered_inputs(
         let folded_root = stream.dollar_crate_len(index(last_token)?) == Some(2)
             && places.get(last + 1).map_or(true, |&(_, _, token)| token != next_token);
         let end = next_token.checked_add(u32::from(folded_root)).ok_or(ParseError::TooLarge)?;
-        file.token_inputs.try_push(RangeU32 { start, end }).map_err(ParseError::refused)?;
+        file.token_inputs.push(RangeU32 { start, end });
 
         // Match ZirView::token_context even for a lifetime or folded `$crate`.
         // Both the renderer and the source lexer can have used the call's edition.
@@ -327,7 +327,7 @@ fn finish_input_map(file: &mut ZirFile, expansion: &Expansion<'_>) -> Result<(),
         {
             return Err(invalid());
         }
-        file.holes.try_push(Hole::new(u32::try_from(word).map_err(ParseError::size_limit)?, hole.of)).map_err(ParseError::refused)?;
+        file.holes.push(Hole::new(u32::try_from(word).map_err(ParseError::size_limit)?, hole.of));
     }
     // Both token hashing and deferred body lookup consume this ordered, unique map.
     if file.holes.windows(2).any(|pair| matches!(pair, [a, b] if a.token > b.token)) {

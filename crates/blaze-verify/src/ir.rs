@@ -802,13 +802,13 @@ impl<'id> VerifyIr<'id> {
         let (name_offset, name_len) = self.intern_name(name)?;
         let id = VarId(count);
         { 
-            self.vars.try_push(VarInfo {
+            self.vars.push(VarInfo {
                 name_offset,
                 name_len,
                 sort,
                 synthetic,
                 source_var: id,
-            }).map_err(|_| VerifyError::AllocFailure)?;
+            });
         }
         Ok(id)
     }
@@ -843,18 +843,18 @@ impl<'id> VerifyIr<'id> {
             for i in 0..base_len {
                 let index = base_start.checked_add(i).ok_or(VerifyError::AllocFailure)?;
                 let b = *self.names.as_slice().get(index).ok_or(VerifyError::AllocFailure)?;
-                self.names.try_push(b).map_err(|_| VerifyError::AllocFailure)?;
+                self.names.push(b);
             }
             self.names.try_extend_from_slice(suffix_bytes).map_err(|_| VerifyError::AllocFailure)?;
             self.names.try_extend_from_slice(digits)
                 .map_err(|_| VerifyError::AllocFailure)?;
-            self.vars.try_push(VarInfo {
+            self.vars.push(VarInfo {
                 name_offset: offset,
                 name_len,
                 sort,
                 synthetic: true,
                 source_var: base,
-            }).map_err(|_| VerifyError::AllocFailure)?;
+            });
         }
         Ok(id)
     }
@@ -871,10 +871,7 @@ impl<'id> VerifyIr<'id> {
         }
         let (name_offset, name_len) = self.intern_name(name)?;
         let id = FuncSymId(count);
-        ({ 
-            self.funcs.try_push(FuncSymInfo { name_offset, name_len, arity })
-        })
-            .map_err(|_| VerifyError::AllocFailure)?;
+        self.funcs.push(FuncSymInfo { name_offset, name_len, arity });
         Ok(id)
     }
 
@@ -1042,8 +1039,7 @@ impl<'id> VerifyIr<'id> {
     ) -> Result<ExprId, VerifyError> {
         self.check_node_cap()?;
         let id = ExprId(self.expr_count());
-        ({  self.exprs.try_push(node) })
-            .map_err(|_| VerifyError::AllocFailure)?;
+        self.exprs.push(node);
         Ok(id)
     }
 
@@ -1196,8 +1192,7 @@ impl<'id> VerifyIr<'id> {
     ) -> Result<PredId, VerifyError> {
         self.check_node_cap()?;
         let id = PredId(self.pred_count());
-        ({  self.preds.try_push(node) })
-            .map_err(|_| VerifyError::AllocFailure)?;
+        self.preds.push(node);
         Ok(id)
     }
 
@@ -1342,8 +1337,7 @@ impl<'id> VerifyIr<'id> {
     ) -> Result<StmtId, VerifyError> {
         self.check_node_cap()?;
         let id = StmtId(self.stmt_count());
-        ({  self.stmts.try_push(node) })
-            .map_err(|_| VerifyError::AllocFailure)?;
+        self.stmts.push(node);
         Ok(id)
     }
 

@@ -256,7 +256,7 @@ pub fn analyze_in<A: Allocator + Clone>(
                     }
                     Visit::Fresh(holder) => {
                         current.0.set(Visit::Walking(path.len()));
-                        path.try_push(current).map_err(|err| refused(err.why))?;
+                        path.push(current);
                         match by_thread.get(&holder) {
                             Some(Some(next)) if next.1.holder.is_some() => current = next,
                             Some(_) | None => break Some((current.1, holder)),

@@ -487,7 +487,7 @@ impl<'a> State<'a> {
 
 fn emit(out: &mut Vec<SyntaxFinding>, check: Check, range: Span) -> Result<(), LintError> {
     let id = usize::from(core::intrinsics::discriminant_value(&check));
-    out.try_push(SyntaxFinding { lint: IDS[id], range })?;
+    out.push(SyntaxFinding { lint: IDS[id], range });
     Ok(())
 }
 

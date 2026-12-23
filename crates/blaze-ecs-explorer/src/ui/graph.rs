@@ -214,8 +214,8 @@ pub fn step_and_pack(
         {
             return Err(EcsError::InvalidSnapshot { reason: "invalid graph position or velocity" });
         }
-        index.0.try_push((e.entity, i)).map_err(|r| r.why)?;
-        sim.0.try_push(SimNode {
+        index.0.push((e.entity, i));
+        sim.0.push(SimNode {
             entity: e.entity,
             slot: e.slot,
             x: gb.x,
@@ -231,7 +231,7 @@ pub fn step_and_pack(
             py: gb.y,
             visible: true,
             neighbor: false,
-        }).map_err(|r| r.why)?;
+        });
     }
 
     // Collect relational edges straight from `World` via real `ChildOf` and `IsA` pairs.
@@ -246,7 +246,7 @@ pub fn step_and_pack(
             for source in sources {
                 if let Some((_, i)) = super::lookup_sorted(index.0.as_slice(), *source, |p| p.0) {
                     if i != j {
-                        rel_edges.0.try_push((i, j, isa)).map_err(|r| r.why)?;
+                        rel_edges.0.push((i, j, isa));
                     }
                 }
             }
@@ -656,7 +656,7 @@ mod tests {
             let mut world = World::new(a)?;
             let _node = world.register_copy::<GraphNode>(a)?;
             let _body = world.register_copy::<SpatialBody>(a)?;
-            let entity = world.spawn(a)?;
+            let entity = world.spawn()?;
             world.set_copy(entity, GraphNode {
                 x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, radius: 6.0,
                 pinned: false, is_prefab: false, comp_count: 2,

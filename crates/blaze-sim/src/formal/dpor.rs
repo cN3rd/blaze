@@ -335,9 +335,7 @@ fn alloc_wut_node(
     if idx == NO_NODE {
         return Ok(None);
     }
-    nodes
-        .try_push(WutNode { event, first_child: NO_NODE, next_sibling: NO_NODE })
-        .map_err(|_| DporError::AllocFailure)?;
+    nodes.push(WutNode { event, first_child: NO_NODE, next_sibling: NO_NODE });
     Ok(Some(idx))
 }
 
@@ -419,9 +417,7 @@ fn wut_has_covering_leaf(
     }
 
     cover_stack.clear();
-    cover_stack
-        .try_push(CoverStep { next_child: root_first, matched_idx: None })
-        .map_err(|_| DporError::AllocFailure)?;
+    cover_stack.push(CoverStep { next_child: root_first, matched_idx: None });
 
     let mut covered = false;
     while let Some(top) = cover_stack.as_mut_slice().last_mut() {
@@ -446,14 +442,12 @@ fn wut_has_covering_leaf(
             if let Some(idx) = matched {
                 *used.get_mut(idx).ok_or(DporError::AllocFailure)? = 1;
             }
-            cover_stack
-                .try_push(
+            cover_stack.push(
                     CoverStep {
                         next_child: ch_node.first_child,
                         matched_idx: matched,
                     },
-                )
-                .map_err(|_| DporError::AllocFailure)?;
+                );
         }
     }
 
@@ -630,9 +624,7 @@ fn detect_races_and_schedule<M: ConcurrentModel>(
                     while m < j2 {
                         if !hb_get(ws.hb_bits.as_slice(), words_per_row, m, i)? {
                             let em = *ws.trace.as_slice().get(m).ok_or(DporError::AllocFailure)?;
-                            ws.race_v
-                                .try_push(em)
-                                .map_err(|_| DporError::AllocFailure)?;
+                            ws.race_v.push(em);
                         }
                         m += 1;
                     }
@@ -661,9 +653,7 @@ fn detect_races_and_schedule<M: ConcurrentModel>(
                         continue;
                     };
                     stats.races_detected = stats.races_detected.saturating_add(1);
-                    ws.race_v
-                        .try_push(Event::new(ej.thread, access))
-                        .map_err(|_| DporError::AllocFailure)?;
+                    ws.race_v.push(Event::new(ej.thread, access));
 
                     if !insert_into_wut(model, thread_count, i, max_wut_nodes, ws)? {
                         return Ok(false);
@@ -703,8 +693,7 @@ pub fn explore<M: ConcurrentModel>(
         return Ok(DporOutcome::BoundExceeded { bound: DporBound::MaxWutNodes, stats });
     };
 
-    ws.frames
-        .try_push(
+    ws.frames.push(
             DfsFrame {
                 state: init_state,
                 sleep: ThreadSet::EMPTY,
@@ -712,8 +701,7 @@ pub fn explore<M: ConcurrentModel>(
                 entered: false,
                 active_child: NO_NODE,
             },
-        )
-        .map_err(|_| DporError::AllocFailure)?;
+        );
 
     while !ws.frames.is_empty() {
         let depth = ws.frames.len() - 1;
@@ -888,15 +876,12 @@ pub fn explore<M: ConcurrentModel>(
         }
 
         frame.active_child = next_child;
-        ws.trace
-            .try_push(live_event)
-            .map_err(|_| DporError::AllocFailure)?;
+        ws.trace.push(live_event);
         if ws.trace.len() > stats.max_depth_reached {
             stats.max_depth_reached = ws.trace.len();
         }
 
-        ws.frames
-            .try_push(
+        ws.frames.push(
                 DfsFrame {
                     state: next_state,
                     sleep: child_sleep,
@@ -904,8 +889,7 @@ pub fn explore<M: ConcurrentModel>(
                     entered: false,
                     active_child: NO_NODE,
                 },
-            )
-            .map_err(|_| DporError::AllocFailure)?;
+            );
     }
 
     Ok(DporOutcome::Safe { stats })

@@ -104,7 +104,7 @@ fn hull_push(
         hull.truncate(hull.len() - 1);
     }
     *cursor = (*cursor).min(hull.len().checked_sub(1).ok_or(Error::InvalidLayout)?);
-    hull.try_push(point).map_err(|error| Error::Allocation(error.why))
+    Ok(hull.push(point))
 }
 
 fn tangent(hull: &[Point], cursor: &mut usize, point: Point, improve: Ordering) -> Result<Point, Error> {
@@ -160,8 +160,8 @@ impl Cone {
         self.lower_cursor = 0;
         self.min = (upper, upper);
         self.max = (lower, lower);
-        self.upper.try_push(upper).map_err(|error| Error::Allocation(error.why))?;
-        self.lower.try_push(lower).map_err(|error| Error::Allocation(error.why))
+        self.upper.push(upper);
+        Ok(self.lower.push(lower))
     }
 
     fn extend(&mut self, upper: Point, lower: Point) -> Result<bool, Error> {
@@ -361,10 +361,10 @@ impl<A: Allocator + Clone> RePgm<A> {
             let mut size = fit(&mut cone, len, |i, _| key_at(i), epsilon, &mut bytes)?;
             let mut step = 1;
             loop {
-                directory.try_push((
+                directory.push((
                     u32::try_from(size).map_err(Error::TooLarge)?,
                     u32::try_from(step).map_err(Error::TooLarge)?,
-                )).map_err(|error| Error::Allocation(error.why))?;
+                ));
                 if size <= ROOT {
                     break;
                 }

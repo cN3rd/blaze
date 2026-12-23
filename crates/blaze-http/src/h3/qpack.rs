@@ -394,7 +394,7 @@ pub(crate) fn decode<'b, 'a>(
         field.0.of(decoded).ok_or(QpackError::InvalidRange { line })?;
         field.1.of(decoded).ok_or(QpackError::InvalidRange { line })?;
         { 
-            strings.section.lines.try_push(field).map_err(|e| QpackError::Allocation(e.why))?;
+            strings.section.lines.push(field);
         }
     }
     Ok(strings.section)

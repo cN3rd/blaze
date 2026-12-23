@@ -408,7 +408,7 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
         { 
             for element in first.schema.iter() {
                 let copy = element.try_clone_in(footer.alloc).map_err(|error| failed("copying a schema element", error))?;
-                footer.schema.try_push(copy).map_err(|r| refused(r.why.what()))?;
+                footer.schema.push(copy);
             }
         }
         let start = self.out.len();

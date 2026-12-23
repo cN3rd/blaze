@@ -212,18 +212,18 @@ impl RustTraitGame {
             let f_coh = Fact::new3(COHERENT_IMPL, ty, tr, crate_id);
             let _ = engine.add_base_fact(f_impl, alloc)?;
             let _ = engine.add_base_fact(f_coh, alloc)?;
-            base_facts.try_push(f_impl).map_err(EgglogError::refused)?;
-            base_facts.try_push(f_coh).map_err(EgglogError::refused)?;
+            base_facts.push(f_impl);
+            base_facts.push(f_coh);
         }
         for &(sub, sup) in query.supertraits {
             let f = Fact::new2(SUPERTRAIT, sub, sup);
             let _ = engine.add_base_fact(f, alloc)?;
-            base_facts.try_push(f).map_err(EgglogError::refused)?;
+            base_facts.push(f);
         }
         for &(target, req) in query.blankets {
             let f = Fact::new2(BLANKET_RULE, target, req);
             let _ = engine.add_base_fact(f, alloc)?;
-            base_facts.try_push(f).map_err(EgglogError::refused)?;
+            base_facts.push(f);
         }
 
         let _stats = engine.saturate(FuelBudget::DEFAULT, alloc)?;
@@ -515,8 +515,8 @@ impl BorrowGame {
         for &(u, v) in prog.cfg_edges {
             let f = Fact::new2(CFG_EDGE, u, v);
             if engine.add_base_fact(f, alloc)? {
-                base_facts.try_push(f).map_err(EgglogError::refused)?;
-                targets.try_push(v).map_err(EgglogError::refused)?;
+                base_facts.push(f);
+                targets.push(v);
             }
         }
         targets.as_mut_slice().sort_unstable();
@@ -537,7 +537,7 @@ impl BorrowGame {
                     Fact::new2(USED_AT, place, start),
                 ] {
                     if engine.add_base_fact(f, alloc)? {
-                        base_facts.try_push(f).map_err(EgglogError::refused)?;
+                        base_facts.push(f);
                     }
                 }
                 let pos = points.partition_point(|&pt| pt < start);
@@ -558,7 +558,7 @@ impl BorrowGame {
                     }
                     let f = Fact::new2(NOT_KILLED, loan, pt);
                     let _ = engine.add_base_fact(f, alloc)?;
-                    base_facts.try_push(f).map_err(EgglogError::refused)?;
+                    base_facts.push(f);
                     let run = remaining.partition_point(|&other| other == pt);
                     remaining = remaining.get(run..).ok_or(GameError::SafetyNotDerivable)?;
                 }
@@ -572,7 +572,7 @@ impl BorrowGame {
             }) || !engine.add_base_fact(f, alloc)? {
                 return Err(GameError::BorrowUseAfterMove);
             }
-            base_facts.try_push(f).map_err(EgglogError::refused)?;
+            base_facts.push(f);
         }
         for &(place, pt) in prog.uses {
             if prog.boundary_slots.iter().any(|slot| {
@@ -582,13 +582,13 @@ impl BorrowGame {
             }
             let f = Fact::new2(USED_AT, place, pt);
             if engine.add_base_fact(f, alloc)? {
-                base_facts.try_push(f).map_err(EgglogError::refused)?;
+                base_facts.push(f);
             }
         }
 
         let wf_fact = Fact::new1(BORROW_WELL_FORMED, prog.fn_id);
         let _ = engine.add_base_fact(wf_fact, alloc)?;
-        base_facts.try_push(wf_fact).map_err(EgglogError::refused)?;
+        base_facts.push(wf_fact);
 
         let _stats = engine.saturate(FuelBudget::DEFAULT, alloc)?;
         if engine.has_any_in_relation(ALIAS_CONFLICT) {
@@ -869,7 +869,7 @@ impl RegionGame {
             if !engine.add_base_fact(f, alloc)? {
                 return Err(GameError::RegionEscapeViolation);
             }
-            base_facts.try_push(f).map_err(EgglogError::refused)?;
+            base_facts.push(f);
         }
         for &(outer, inner) in prog.parents {
             if !engine.contains_fact(&Fact::new1(REGION_DECL, outer.0))
@@ -879,7 +879,7 @@ impl RegionGame {
             }
             let f = Fact::new2(REGION_PARENT, outer.0, inner.0);
             let _ = engine.add_base_fact(f, alloc)?;
-            base_facts.try_push(f).map_err(EgglogError::refused)?;
+            base_facts.push(f);
         }
         let mut owners = LinearGuard::new(Map::<u32, ScopeId>::new(), |m| m.drop_with(alloc));
         for &(val, r) in prog.allocs {
@@ -890,12 +890,12 @@ impl RegionGame {
             }
             let f = Fact::new2(ALLOC_IN, val, r.0);
             let _ = engine.add_base_fact(f, alloc)?;
-            base_facts.try_push(f).map_err(EgglogError::refused)?;
+            base_facts.push(f);
         }
         for &(val, u) in prog.uses_in_region {
             let f = Fact::new2(USED_IN, val, u.0);
             let _ = engine.add_base_fact(f, alloc)?;
-            base_facts.try_push(f).map_err(EgglogError::refused)?;
+            base_facts.push(f);
         }
         let mut closed = LinearGuard::new(Set::<ScopeId>::new(), |s| s.drop_with(alloc));
         for &r in prog.closed_scopes {
@@ -914,11 +914,11 @@ impl RegionGame {
             }
             let f = Fact::new2(REGION_ENDED, r.0, end_pt);
             let _ = engine.add_base_fact(f, alloc)?;
-            base_facts.try_push(f).map_err(EgglogError::refused)?;
+            base_facts.push(f);
         }
         let wf = Fact::new1(REGION_WELL_FORMED, prog.fn_id);
         let _ = engine.add_base_fact(wf, alloc)?;
-        base_facts.try_push(wf).map_err(EgglogError::refused)?;
+        base_facts.push(wf);
 
         let _stats = engine.saturate(FuelBudget::DEFAULT, alloc)?;
 
@@ -1208,16 +1208,16 @@ impl SepLogicGame {
         for &(h, addr) in prog.owned_cells {
             let f = Fact::new2(CELL_OWNED, h, addr);
             let _ = engine.add_base_fact(f, alloc)?;
-            base_facts.try_push(f).map_err(EgglogError::refused)?;
+            base_facts.push(f);
         }
         for &(w, l, r) in prog.sep_conjs {
             let f = Fact::new3(SEP_CONJ, w, l, r);
             let _ = engine.add_base_fact(f, alloc)?;
-            base_facts.try_push(f).map_err(EgglogError::refused)?;
+            base_facts.push(f);
         }
         let wf = Fact::new1(SEP_WELL_FORMED, prog.fn_id);
         let _ = engine.add_base_fact(wf, alloc)?;
-        base_facts.try_push(wf).map_err(EgglogError::refused)?;
+        base_facts.push(wf);
 
         let _stats = engine.saturate(FuelBudget::DEFAULT, alloc)?;
         if engine.has_any_in_relation(FRAME_OVERLAP) {

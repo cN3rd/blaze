@@ -991,9 +991,7 @@ fn read_tokens_in<'a>(
                 what: "a context the table already holds",
             });
         }
-        nodes.try_push(ctx).map_err(|failure| RecordError::Allocation {
-            column: RecordColumn::Contexts, at, error: failure.why,
-        })?;
+        nodes.push(ctx);
     }
     for word in words.chunks_exact(4) {
         let entries = r.col(RecordColumn::Tokens);

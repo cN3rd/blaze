@@ -226,10 +226,7 @@ impl<'a> BpTreeBuilder<'a> {
 
     fn push(&mut self, open: bool) -> Result<(), BpTreeError> {
         if self.bits % 8 == 0 {
-            let pushed = {  self.bytes.try_push(0) };
-            if pushed.is_err() {
-                return Err(BpTreeError::TooManyNodes);
-            }
+            self.bytes.push(0);
         }
         if open {
             *self.bytes.last_mut().ok_or(BpTreeError::InvalidEncoding)? |= 1 << (self.bits % 8);

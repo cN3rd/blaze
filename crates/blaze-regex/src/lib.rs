@@ -526,7 +526,7 @@ impl<A: Allocator> Regex<A> {
             let Some(m) = vm.match_zero() else {
                 break;
             };
-            out.try_push(m).map_err(|r| RegexError::alloc(r.why))?;
+            out.push(m);
             if m.end > m.start {
                 search_pos = m.end;
             } else if let Some(next_pos) = next_char_boundary(text, m.end) {
@@ -653,7 +653,7 @@ impl<A: Allocator> Regex<A> {
                 break;
             };
             let piece = text.get(last_end..m.start).unwrap_or("");
-            out.try_push(piece).map_err(|r| RegexError::alloc(r.why))?;
+            out.push(piece);
             last_end = m.end;
             if m.end > m.start {
                 search_pos = m.end;
@@ -664,7 +664,7 @@ impl<A: Allocator> Regex<A> {
             }
         }
         let tail = text.get(last_end..).unwrap_or("");
-        out.try_push(tail).map_err(|r| RegexError::alloc(r.why))?;
+        out.push(tail);
         Ok(LinearGuard::dismiss(out))
     }
 }
@@ -708,7 +708,7 @@ fn expand_replacement(
         // Found `$` at `i`.
         match bytes.get(i.saturating_add(1)).copied() {
             Some(b'$') => {
-                out.try_push('$').map_err(RegexError::alloc)?;
+                out.push('$');
                 i = i.saturating_add(2);
             }
             Some(b'{') => {
@@ -733,7 +733,7 @@ fn expand_replacement(
                     }
                     i = j.saturating_add(1);
                 } else {
-                    out.try_push('$').map_err(RegexError::alloc)?;
+                    out.push('$');
                     i = i.saturating_add(1);
                 }
             }
@@ -758,7 +758,7 @@ fn expand_replacement(
                 i = j;
             }
             Some(_) | None => {
-                out.try_push('$').map_err(RegexError::alloc)?;
+                out.push('$');
                 i = i.saturating_add(1);
             }
         }

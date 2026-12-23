@@ -120,10 +120,7 @@ impl TableIndices {
                         wide.drop_with(alloc);
                         return Err(TableError::Capacity);
                     };
-                    if let Err(error) = wide.try_push(index) {
-                        wide.drop_with(alloc);
-                        return Err(TableError::Alloc(error.why));
-                    }
+                    wide.push(index);
                 }
                 let Some(slot) = wide.get_mut(bucket) else {
                     wide.drop_with(alloc);
@@ -279,7 +276,7 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
                 let alloc = erased.handle();
                 let slot = self.buckets.ctrl.get_mut(bucket).ok_or(TableError::Inconsistent)?;
                 ({ self.buckets.indices.set(bucket, self.entries.len(), alloc) })?;
-                ({ self.entries.try_push((key, value)) }).map_err(|error| TableError::Alloc(error.why))?;
+                self.entries.push((key, value));
                 *slot = tag;
                 Ok(None)
             }

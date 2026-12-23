@@ -516,7 +516,7 @@ impl BloomHaveIndex {
         let left = self.blocks.as_slice();
         let right = other.blocks.as_slice();
         for (&a, &b) in left.iter().zip(right.iter()) {
-            out.try_push(a.union(b)).map_err(RemoteCasError::insertion)?;
+            out.push(a.union(b));
         }
         Ok(BloomHaveIndex { blocks: LinearGuard::dismiss(out) })
     }
@@ -1482,8 +1482,7 @@ impl RemoteCasSync {
             move |v: Vec<[u8; 32]>| v.drop_with(alloc),
         );
         for missing in plan.missing_functions() {
-            keys.try_push(missing.key)
-                .map_err(RemoteCasError::insertion)?;
+            keys.push(missing.key);
         }
         self.delta
             .queue_confirmed_missing_keys(remote_manifest.namespace, keys.as_slice(), now_ms, alloc)?;
@@ -1581,7 +1580,7 @@ impl RemoteCasSync {
                 DeltaSyncAction::PushDeltaBatch { batch_id, namespace, endpoint_url, record_count, total_bytes, requires_oidc } =>
                     RemoteCasAction::PushDeltaBatch { batch_id, namespace, endpoint_url, record_count, total_bytes, requires_oidc },
             };
-            actions.try_push(action).map_err(RemoteCasError::insertion)?;
+            actions.push(action);
         }
         self.delta.drain_actions().drop_with(alloc);
         Ok(LinearGuard::dismiss(actions))
@@ -1852,8 +1851,7 @@ fn decode_items<'a, T: Copy, M>(
         total = add_payload(total, len, max_payload_bytes)?;
         cursor = head_end.checked_add(len).ok_or(RemoteCasError::LengthOverflow)?;
         let payload = body.get(head_end..cursor).ok_or_else(|| truncated(cursor))?;
-        items.try_push(make_item(key, meta, payload))
-            .map_err(RemoteCasError::insertion)?;
+        items.push(make_item(key, meta, payload));
     }
     if cursor != body.len() {
         return Err(RemoteCasError::FrameLengthMismatch {

@@ -675,7 +675,7 @@ fn explorer_inspects_sparse_query_rows_and_preserves_parent_storage() -> Result<
         assert_eq!(score.as_u64(), Some(17));
         let mut batch = blaze_ecs::guarded::guard(blaze_own::cap::Vec::new(), a);
         w.for_each_entity_value(&[parent, child, next], |row| {
-            batch.0.try_push(row).map_err(|r| ReflectError::Alloc(r.why))
+            Ok(batch.0.push(row))
         },
         a)?;
         assert_eq!(batch.0.as_slice().get(1), Some(&w.entity_to_value(child, a)?));
@@ -722,7 +722,7 @@ fn explorer_rejects_ambiguous_component_writes_and_escapes_schema_types() -> Res
         let first = w.register_reflected_named::<Score>("Score", a)?;
         let second = w.register_reflected_named::<u32>("Score", a)?;
         assert_eq!(w.component_ids_by_name("Score"), &[first, second]);
-        let e = w.spawn(a)?;
+        let e = w.spawn()?;
         w.set_reflected(e, Score(9), a)?;
         w.set_reflected(e, 11u32, a)?;
         let row = w.entity_to_value(e, a)?;

@@ -430,8 +430,8 @@ fn insert_graph(
     }
     charge(work, index.checked_sub(lo).ok_or(SctFailure::SizeOverflow)?)?;
     cells.try_extend_from_slice(candidate).map_err(|_| SctFailure::AllocFailure)?;
-    headers.try_push(hdr).map_err(|_| SctFailure::AllocFailure)?;
-    order.try_push(graph_id).map_err(|_| SctFailure::AllocFailure)?;
+    headers.push(hdr);
+    order.push(graph_id);
     order.as_mut_slice().get_mut(lo..).ok_or(SctFailure::SizeOverflow)?.rotate_right(1);
     Ok(())
 }
@@ -471,7 +471,7 @@ fn compose_into(
                 }
                 m += 1;
             }
-            out.try_push(acc).map_err(|_| SctFailure::AllocFailure)?;
+            out.push(acc);
             c += 1;
         }
         r += 1;

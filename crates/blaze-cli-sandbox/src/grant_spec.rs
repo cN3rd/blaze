@@ -518,93 +518,65 @@ impl<'a> GrantSpec<'a> {
 
             // Filesystem tokens
             if self.fs_all_rw {
-                tokens
-                    .try_push(GrantToken::FsAll)
-                    .map_err(|_| GrantSpecError::Alloc)?;
+                tokens.push(GrantToken::FsAll);
             } else {
                 if self.fs_all_ro {
-                    tokens
-                        .try_push(GrantToken::FsReadAll)
-                        .map_err(|_| GrantSpecError::Alloc)?;
+                    tokens.push(GrantToken::FsReadAll);
                 } else {
                     for path in self.fs_ro.iter() {
-                        tokens
-                            .try_push(GrantToken::FsRead(path.as_str()))
-                            .map_err(|_| GrantSpecError::Alloc)?;
+                        tokens.push(GrantToken::FsRead(path.as_str()));
                     }
                 }
                 for path in self.fs_rw.iter() {
-                    tokens
-                        .try_push(GrantToken::Fs(path.as_str()))
-                        .map_err(|_| GrantSpecError::Alloc)?;
+                    tokens.push(GrantToken::Fs(path.as_str()));
                 }
                 if self.fs_all_wo {
-                    tokens
-                        .try_push(GrantToken::FsWriteAll)
-                        .map_err(|_| GrantSpecError::Alloc)?;
+                    tokens.push(GrantToken::FsWriteAll);
                 } else {
                     for path in self.fs_wo.iter() {
-                        tokens
-                            .try_push(GrantToken::FsWrite(path.as_str()))
-                            .map_err(|_| GrantSpecError::Alloc)?;
+                        tokens.push(GrantToken::FsWrite(path.as_str()));
                     }
                 }
             }
 
             // Network tokens
             if self.net_all {
-                tokens
-                    .try_push(GrantToken::NetAll)
-                    .map_err(|_| GrantSpecError::Alloc)?;
+                tokens.push(GrantToken::NetAll);
             } else {
                 for target in self.net.iter() {
                     let (host, port) = parse_net_target_strict(target.as_str())?;
-                    tokens
-                        .try_push(GrantToken::NetHost { host, port })
-                        .map_err(|_| GrantSpecError::Alloc)?;
+                    tokens.push(GrantToken::NetHost { host, port });
                 }
             }
 
             // Environment tokens
             if self.env_all {
-                tokens
-                    .try_push(GrantToken::EnvAll)
-                    .map_err(|_| GrantSpecError::Alloc)?;
+                tokens.push(GrantToken::EnvAll);
             } else {
                 for entry in self.env.iter() {
                     let token = match entry.as_str().strip_suffix('*') {
                         Some(prefix) => GrantToken::EnvPrefix(prefix),
                         None => GrantToken::EnvKey(entry.as_str()),
                     };
-                    tokens
-                        .try_push(token)
-                        .map_err(|_| GrantSpecError::Alloc)?;
+                    tokens.push(token);
                 }
             }
             if self.env_write {
-                tokens
-                    .try_push(GrantToken::EnvWrite)
-                    .map_err(|_| GrantSpecError::Alloc)?;
+                tokens.push(GrantToken::EnvWrite);
             }
 
             // Subprocess tokens
             if self.proc_all {
-                tokens
-                    .try_push(GrantToken::ProcAll)
-                    .map_err(|_| GrantSpecError::Alloc)?;
+                tokens.push(GrantToken::ProcAll);
             } else {
                 for prog in self.proc.iter() {
-                    tokens
-                        .try_push(GrantToken::Proc(prog.as_str()))
-                        .map_err(|_| GrantSpecError::Alloc)?;
+                    tokens.push(GrantToken::Proc(prog.as_str()));
                 }
             }
 
             // Time token
             if let Some(token) = encoded_time {
-                tokens
-                    .try_push(token)
-                    .map_err(|_| GrantSpecError::Alloc)?;
+                tokens.push(token);
             }
             tokens
         };
@@ -1418,7 +1390,7 @@ impl<'src, 'a> JsonParser<'src, 'a> {
                         });
                     }
                     { 
-                        out.0.try_push(ch).map_err(|_| GrantSpecError::Alloc)?;
+                        out.0.push(ch);
                     }
                     chunk_start = self.pos;
                 }

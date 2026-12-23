@@ -63,7 +63,7 @@ fn decode_hybrid<T>(
     let mut result = Ok(());
     let used = levels::decode(bytes, width, count, |value| {
         if result.is_ok() {
-            result = convert(value).and_then(|it| out.try_push(it).map_err(|r| allocation(name, r.why)));
+            result = convert(value).and_then(|it| Ok(out.push(it)));
         }
     });
     result?;
@@ -251,9 +251,8 @@ fn leaves<A: Allocator + Copy>(
         };
         let ty = if leaf.list { Type::List(leaf.scalar) } else { Type::One(leaf.scalar) };
         let owned = String::try_from_str_in(name, storage).map_err(|why| allocation(name, why))?;
-        fields.try_push(Field { name: Name::Owned(owned), ty, nullable: leaf.nullable })
-            .map_err(|r| allocation(name, r.why))?;
-        out.try_push(leaf).map_err(|r| allocation(name, r.why))?;
+        fields.push(Field { name: Name::Owned(owned), ty, nullable: leaf.nullable });
+        out.push(leaf);
     }
     if at != schema.len() {
         return Err(corrupt("", "a schema of more elements than its root's children hold"));
@@ -402,7 +401,7 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
         out.try_reserve_exact(self.row_groups().min(INITIAL_CAPACITY))
             .map_err(|why| allocation("", why.into()))?;
         for group in 0..self.row_groups() {
-            out.try_push(self.read_group(group, columns)?).map_err(|r| allocation("", r.why))?;
+            out.push(self.read_group(group, columns)?);
         }
         Ok(LinearGuard::dismiss(out))
     }
@@ -412,7 +411,7 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
         let storage = Erased::new(self.schema.alloc);
         let mut all = scratch(storage.handle());
         { 
-            all.try_extend_from_iter(0..self.fields().len()).map_err(|why| allocation("", why))?;
+            all.extend(0..self.fields().len());
         }
         let mut out = Vec::try_with_capacity_in(self.row_groups().min(INITIAL_CAPACITY), self.schema.alloc)
             .map_err(|why| allocation("", why))?;
@@ -433,7 +432,7 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
                 return Err(ParquetError::TooLarge { column: column_name(name), what: "cannot index requested columns" });
             };
             if code.widen_to::<usize>() == first.len() {
-                first.try_push(None).map_err(|r| allocation(name, r.why))?;
+                first.push(None);
             }
         }
         for (index, field) in self.fields().iter().enumerate() {
@@ -448,7 +447,7 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
         for (&name, &code) in names.iter().zip(requested.codes()) {
             let index = first.get(code.widen_to::<usize>()).copied().flatten()
                 .ok_or_else(|| ParquetError::Field { column: column_name(name), why: "a column the file does not have" })?;
-            columns.try_push(index).map_err(|r| allocation(name, r.why))?;
+            columns.push(index);
         }
         self.read(&columns, alloc)
     }
@@ -840,7 +839,7 @@ fn decode<A: Allocator + Copy>(
         let mut result = Ok(());
         let decoded = delta::decode_i32(input, present, |it| {
             if result.is_ok() {
-                result = out.try_push(it).map_err(|r| allocation(name, r.why));
+                result = Ok(out.push(it));
             }
         });
         result?;

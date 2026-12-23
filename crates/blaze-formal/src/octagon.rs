@@ -556,11 +556,7 @@ impl<'id> Octagon<'id> {
             let mut c = 0usize;
             while c < dim {
                 let entry = if r == c { 0 } else { INF };
-                let pushed = {  matrix.try_push(entry) };
-                if pushed.is_err() {
-                    matrix.drop_with(handle);
-                    return Err(FormalError::AllocFailure);
-                }
+                matrix.push(entry);
                 c += 1;
             }
             r += 1;
@@ -1234,11 +1230,7 @@ impl<'id> Octagon<'id> {
                 Some(&v) => v,
                 None => INF,
             };
-            let pushed = {  matrix.try_push(a.max(b)) };
-            if pushed.is_err() {
-                matrix.drop_with(handle);
-                return Err(FormalError::AllocFailure);
-            }
+            matrix.push(a.max(b));
             i += 1;
         }
         // Pointwise maxima preserve tight closure.
@@ -1295,11 +1287,7 @@ impl<'id> Octagon<'id> {
                 Some(&v) => v,
                 None => INF,
             };
-            let pushed = {  matrix.try_push(a.min(b)) };
-            if pushed.is_err() {
-                matrix.drop_with(handle);
-                return Err(FormalError::AllocFailure);
-            }
+            matrix.push(a.min(b));
             i += 1;
         }
         let mut out = Octagon {
@@ -1372,11 +1360,7 @@ impl<'id> Octagon<'id> {
                     }
                     chosen
                 };
-                let pushed = {  matrix.try_push(out_b) };
-                if pushed.is_err() {
-                    matrix.drop_with(handle);
-                    return Err(FormalError::AllocFailure);
-                }
+                matrix.push(out_b);
                 c += 1;
             }
             r += 1;
@@ -1427,11 +1411,7 @@ impl<'id> Octagon<'id> {
                 None => INF,
             };
             let chosen = if a == INF { b } else { a.max(b) };
-            let pushed = {  matrix.try_push(chosen) };
-            if pushed.is_err() {
-                matrix.drop_with(handle);
-                return Err(FormalError::AllocFailure);
-            }
+            matrix.push(chosen);
             i += 1;
         }
         let mut out = Octagon {
@@ -1517,11 +1497,7 @@ impl<'id> Octagon<'id> {
                     Some(d) => d,
                     None => INF,
                 };
-                let pushed = {  matrix.try_push(entry) };
-                if pushed.is_err() {
-                    matrix.drop_with(handle);
-                    return Err(FormalError::AllocFailure);
-                }
+                matrix.push(entry);
                 c += 1;
             }
             r += 1;
@@ -1584,8 +1560,7 @@ impl<'id> Octagon<'id> {
                 return Err(FormalError::SizeOverflow);
             }
             let chosen = i64::try_from(0i128.clamp(lo, hi)).map_err(|_| FormalError::SizeOverflow)?;
-            ({  out.try_push(chosen) })
-                .map_err(|_| FormalError::AllocFailure)?;
+            out.push(chosen);
         }
         if !self.contains_point(out.as_slice()) {
             return Err(FormalError::SizeOverflow);

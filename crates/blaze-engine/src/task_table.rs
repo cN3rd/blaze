@@ -625,7 +625,7 @@ impl EditBase<'_> {
                 dirty: chunk.dirty,
             };
             { 
-                self.tails.try_push(tail).map_err(|r| PagesError::allocation(ROOT_PAGE, "task edit tail", r.why))?;
+                self.tails.push(tail);
             }
         }
         Ok(())
@@ -636,8 +636,7 @@ impl EditBase<'_> {
         let slot = id.slot_index();
         if let Some(&name) = chunk.names.get(slot) {
             { 
-                self.slots.try_push((id, name, chunk.is_tombstoned(slot)))
-                    .map_err(|r| PagesError::allocation(ROOT_PAGE, "task edit slot", r.why))?;
+                self.slots.push((id, name, chunk.is_tombstoned(slot)));
             }
         }
         Ok(())
@@ -666,7 +665,7 @@ fn append_task_slot<'a>(
             let mut chunk = TaskChunk::new_in(next_idx, alloc);
             { 
                 chunk.names.try_reserve(1).map_err(|why| PagesError::allocation(ROOT_PAGE, "task slot", why.into()))?;
-                chunks.try_push(chunk).map_err(|r| PagesError::allocation(ROOT_PAGE, "task chunks", r.why))?;
+                chunks.push(chunk);
             }
         }
     }
@@ -681,7 +680,7 @@ fn append_task_slot<'a>(
         base.save_tail(c_idx, chunk)?;
     }
     { 
-        chunk.names.try_push(name).map_err(|r| PagesError::allocation(ROOT_PAGE, "task slot", r.why))?;
+        chunk.names.push(name);
     }
     *task_chunks_len = c_idx.saturating_add(1);
     chunk.live_count = chunk.live_count.saturating_add(1);
@@ -712,7 +711,7 @@ fn append_cell_slot<'a>(
             let mut chunk = TaskChunk::new_in(next_idx, alloc);
             { 
                 chunk.cells.try_reserve(1).map_err(|why| PagesError::allocation(ROOT_PAGE, "cell slot", why.into()))?;
-                chunks.try_push(chunk).map_err(|r| PagesError::allocation(ROOT_PAGE, "cell chunks", r.why))?;
+                chunks.push(chunk);
             }
         }
     }
@@ -727,7 +726,7 @@ fn append_cell_slot<'a>(
         base.save_tail(c_idx, chunk)?;
     }
     { 
-        chunk.cells.try_push((of, cell)).map_err(|r| PagesError::allocation(ROOT_PAGE, "cell slot", r.why))?;
+        chunk.cells.push((of, cell));
     }
     *cell_chunks_len = c_idx.saturating_add(1);
     chunk.dirty = true;
@@ -815,7 +814,7 @@ impl<'a> TaskTable<'a> {
         let mut sorted = guard_column(CapVec::new(), alloc.local());
         { 
             for name in names {
-                sorted.try_push(name).map_err(|r| PagesError::allocation(ROOT_PAGE, "sorted tasks", r.why))?;
+                sorted.push(name);
             }
         }
         sorted.sort_unstable();
@@ -1040,8 +1039,7 @@ impl<'a> TaskTable<'a> {
                 while self.chunks.len() < need_chunks {
                     let next_idx = PagesError::wire_u32(ROOT_PAGE, "task chunk index", self.chunks.len())?;
                     { 
-                        self.chunks.try_push(TaskChunk::new_in(next_idx, self.alloc))
-                            .map_err(|r| PagesError::allocation(ROOT_PAGE, "task chunks", r.why))?;
+                        self.chunks.push(TaskChunk::new_in(next_idx, self.alloc));
                     }
                 }
                 for (c_idx, chunk_slice) in names.chunks(TASK_CHUNK_SIZE).enumerate() {
@@ -1114,8 +1112,7 @@ impl<'a> TaskTable<'a> {
                 while self.chunks.len() < need_chunks {
                     let next_idx = PagesError::wire_u32(ROOT_PAGE, "cell chunk index", self.chunks.len())?;
                     { 
-                        self.chunks.try_push(TaskChunk::new_in(next_idx, self.alloc))
-                            .map_err(|r| PagesError::allocation(ROOT_PAGE, "task chunks", r.why))?;
+                        self.chunks.push(TaskChunk::new_in(next_idx, self.alloc));
                     }
                 }
                 for (c_idx, chunk_slice) in cells.chunks(CELL_CHUNK_SIZE).enumerate() {
@@ -1297,8 +1294,7 @@ impl<'a> TaskTable<'a> {
                 while self.chunks.len() < actual_chunks {
                     let next_idx = PagesError::wire_u32(ROOT_PAGE, "cell chunk index", self.chunks.len())?;
                     { 
-                        self.chunks.try_push(TaskChunk::new_in(next_idx, self.alloc))
-                            .map_err(|r| PagesError::allocation(ROOT_PAGE, "task chunks", r.why))?;
+                        self.chunks.push(TaskChunk::new_in(next_idx, self.alloc));
                     }
                 }
                 for (index, (chunk, cells)) in self.chunks.iter_mut().zip(out_chunks.as_mut_slice()).enumerate() {
@@ -1499,7 +1495,7 @@ impl<'a> TaskTable<'a> {
         base.save_slot(id, chunk)?;
         if base.names.get(&key) == Some(&id) {
             { 
-                base.retired.try_push(key).map_err(|r| PagesError::allocation(ROOT_PAGE, "task retirements", r.why))?;
+                base.retired.push(key);
             }
         }
         Ok(self.tombstone(name))
@@ -1778,7 +1774,7 @@ impl<'a> TaskTable<'a> {
             total_live = total_live.saturating_add(chunk.live_count());
             total_cells = total_cells.saturating_add(chunk.cells.len());
             { 
-                chunks.try_push(chunk).map_err(|r| PagesError::allocation(ROOT_PAGE, "decoded chunks", r.why))?;
+                chunks.push(chunk);
             }
         }
 

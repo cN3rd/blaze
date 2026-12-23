@@ -199,7 +199,7 @@ pub fn into_std_vec<T>(#[blaze::consumes] v: Vec<T>, alloc: Alloc<'_>) -> StdVec
 #[inline]
 pub fn from_std_vec<T>(v: StdVec<T>, alloc: Alloc<'_>) -> Result<Vec<T>, AllocFailure> {
     let mut out = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(v.len())?, move |v| v.drop_with(alloc));
-    out.try_extend_from_iter(v)?;
+    out.extend(v);
     Ok(LinearGuard::dismiss(out))
 }
 

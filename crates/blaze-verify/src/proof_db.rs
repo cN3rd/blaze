@@ -112,8 +112,7 @@ impl BodyDigest {
         let mut work = LinearGuard::new(CompactVec::new(), move |v: CompactVec<StmtId>| {
             v.drop_with(*alloc.alloc());
         });
-        ({  work.try_push(root) })
-            .map_err(|_| VerifyError::AllocFailure)?;
+        work.push(root);
 
         let mut steps = StepBudget::new(limits.max_steps);
         while let Some(stmt_id) = work.pop() {
@@ -130,8 +129,7 @@ impl BodyDigest {
                         return Err(VerifyError::InvalidStmt { stmt: stmt_id, count: ir.stmt_count() });
                     }
                     for &child in children.iter().rev() {
-                        ({  work.try_push(child) })
-                            .map_err(|_| VerifyError::AllocFailure)?;
+                        work.push(child);
                     }
                 }
                 Stmt::Assign { var, expr } => {
@@ -142,17 +140,14 @@ impl BodyDigest {
                 Stmt::If { cond, then_branch, else_branch } => {
                     w.write_u8(4);
                     w.write_pred(ir, cond)?;
-                    ({  work.try_push(else_branch) })
-                        .map_err(|_| VerifyError::AllocFailure)?;
-                    ({  work.try_push(then_branch) })
-                        .map_err(|_| VerifyError::AllocFailure)?;
+                    work.push(else_branch);
+                    work.push(then_branch);
                 }
                 Stmt::While { invariant, cond, body } => {
                     w.write_u8(5);
                     w.write_pred(ir, invariant)?;
                     w.write_pred(ir, cond)?;
-                    ({  work.try_push(body) })
-                        .map_err(|_| VerifyError::AllocFailure)?;
+                    work.push(body);
                 }
                 Stmt::IndexCheck { idx, len, label } => {
                     w.write_u8(6);
@@ -1201,8 +1196,7 @@ impl<'id> ProofDb<'id> {
                         limit: self.limits.max_entries,
                     });
                 }
-                ({  self.entries.try_insert_shift(insert_pos, cert) })
-                    .map_err(|_| ProofDbError::AllocFailure)?;
+                self.entries.insert(insert_pos, cert);
                 Ok(InsertOutcome::Inserted)
             }
         }
@@ -1255,8 +1249,7 @@ impl<'id> ProofDb<'id> {
             let mask_bytes = cert.checked_rules_mask.to_le_bytes();
             out.try_extend_from_slice(&mask_bytes)
                 .map_err(|_| ProofDbError::AllocFailure)?;
-            out.try_push(cert.witness_kind_tag)
-                .map_err(|_| ProofDbError::AllocFailure)?;
+            out.push(cert.witness_kind_tag);
         }
 
         let payload = out
@@ -1386,8 +1379,7 @@ impl<'id> ProofDb<'id> {
                 checked_rules_mask: mask,
                 witness_kind_tag: tag,
             };
-            ({  entries.try_push(cert) })
-                .map_err(|_| ProofDbError::AllocFailure)?;
+            entries.push(cert);
             offset = tag_end;
             idx += 1;
         }

@@ -563,12 +563,12 @@ fn gc_reclaims_dead_gen_preserves_shared_and_planted_bug_controls() {
         //     used by surviving apps MUST be refused by `apply_gc` by construction! ---
         {
             let mut bad_dead_gens = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
-            {  ok(bad_dead_gens.try_push(g1), "push g1"); }
+            {  bad_dead_gens.push(g1); }
             let mut bad_dead_apps = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
-            {  ok(bad_dead_apps.try_push(blaze_v1), "push blaze_v1"); }
+            {  bad_dead_apps.push(blaze_v1); }
             let mut bad_dead_records = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
             // Planted bug: naively marks `bstd` (shared with blaze_v2, rg_v1, arbor_v1!) as dead.
-            {  ok(bad_dead_records.try_push(bstd_hash), "push bstd"); }
+            {  bad_dead_records.push(bstd_hash); }
             let bad_plan = LinearGuard::new(
                 ReclaimPlan {
                     policy: GcPolicy::strict(),
@@ -606,9 +606,9 @@ fn gc_reclaims_dead_gen_preserves_shared_and_planted_bug_controls() {
 
         {
             let mut buggy_gens = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
-            {  ok(buggy_gens.try_push(g1), "push"); }
+            {  buggy_gens.push(g1); }
             let mut buggy_apps = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
-            {  ok(buggy_apps.try_push(blaze_v1), "push"); }
+            {  buggy_apps.push(blaze_v1); }
             let buggy_plan = LinearGuard::new(
                 ReclaimPlan {
                     policy: GcPolicy::strict(),
@@ -959,7 +959,7 @@ fn wire_bzex01_roundtrip_determinism_and_1bit_corruption() {
                 |v| v.drop_with(handle),
             );
             ok(with_trailer.try_extend_from_slice(orig), "copy");
-            ok(with_trailer.try_push(0u8), "push");
+            with_trailer.push(0u8);
             match ProfileStore::decode_wire(store_alloc, with_trailer.as_slice()) {
                 Err(ProfileError::WireTrailingBytes { remaining: 1 }) => {}
                 Ok(d) => {
@@ -1306,7 +1306,7 @@ fn crafted_wire_inner_validation_adversarial() {
                 ok(body.try_extend_from_slice(&1u32.to_le_bytes()), "1 gen");
                 ok(body.try_extend_from_slice(&1u64.to_le_bytes()), "id 1");
                 ok(body.try_extend_from_slice(&parent.to_le_bytes()), "parent");
-                ok(body.try_push(0u8), "unpinned");
+                body.push(0u8);
                 ok(body.try_extend_from_slice(root.as_bytes()), "root");
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "0 changes");
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "0 pins");

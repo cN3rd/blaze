@@ -161,7 +161,7 @@ fn read_schema<A: Allocator + Clone>(schema: Tab<'_>, alloc: &A) -> Result<Schem
             layout.dicts.try_reserve(1)?;
             layout.dicts.entry(id).or_insert((at, None));
         }
-        {  layout.leaves.try_push(leaf).map_err(|r| r.why)?; }
+        {  layout.leaves.push(leaf); }
     }
     let pairs = schema.tables(2)?;
     let mut metadata = Vec::try_with_capacity_in(pairs.len().min(256), alloc.clone())?;
@@ -732,8 +732,8 @@ pub fn read_file<A: Allocator + Clone>(bytes: &[u8], alloc: A) -> Result<Read<A>
                 return Err(bad);
             }
             { 
-                blocks_in_order.try_push((offset, end, body_len, want)).map_err(|r| r.why)?;
-                ranges.try_push((offset, end)).map_err(|r| r.why)?;
+                blocks_in_order.push((offset, end, body_len, want));
+                ranges.push((offset, end));
             }
         }
     }

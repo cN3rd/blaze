@@ -643,7 +643,7 @@ use core::alloc::Allocator;
                 } else {
                     for &b in line.as_bytes() {
                         if !matches!(b, b' ' | b'\t' | b'\r') {
-                            ({ b64_buf.try_push(b) }).map_err(|r| PemError::Alloc(r.why))?;
+                            b64_buf.push(b);
                         }
                     }
                     current = Some((open_label, start_line));

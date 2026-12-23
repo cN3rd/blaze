@@ -246,7 +246,7 @@ impl<'a, 'd, 't, 'id> Fields<'a, 'd, 't, 'id> {
             let text = item.as_str().ok_or_else(|| {
                 self.bad(format!("has `{}.{key}` with an item that is not a string{}", self.part, place(&item)))
             })?;
-            out.try_push(text.to_owned()).map_err(|e| AdvisoryRefused::Allocation(e.why))?;
+            out.push(text.to_owned());
         }
         Ok(())
     }
@@ -266,7 +266,7 @@ fn reqs(file: &str, part: &str, ranges: &[String], mut out: Option<&mut Vec<Vers
             });
         }
         if let Some(ref mut parsed) = out {
-            parsed.try_push(req).map_err(|e| AdvisoryRefused::Allocation(e.why))?;
+            parsed.push(req);
         }
     }
     Ok(())
@@ -559,7 +559,7 @@ impl Database {
         }
         let mut ours = crate::scratch(alloc);
         ours.try_reserve_exact(count).map_err(blaze_own::AllocFailure::from).map_err(AdvisoryRefused::Allocation)?;
-        ours.try_extend_from_iter(matching).map_err(AdvisoryRefused::Allocation)?;
+        ours.extend(matching);
         let bytes = ours
             .iter()
             .try_fold(0usize, |acc, (_, it)| acc.checked_add(it.len()))
@@ -595,7 +595,7 @@ impl Database {
             if advisory.withdrawn.is_some() {
                 let id = core::mem::take(&mut advisory.id);
                 let package = core::mem::take(&mut advisory.package);
-                withdrawn_entries.try_push((id, package)).map_err(|e| AdvisoryRefused::Allocation(e.why))?;
+                withdrawn_entries.push((id, package));
             } else {
                 advisories.push(LinearGuard::dismiss(advisory));
             }

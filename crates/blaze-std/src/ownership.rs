@@ -378,11 +378,7 @@ impl<'a> ArenaStrBuilder<'a> {
         if let Some(err) = self.failed {
             return Err(err);
         }
-        let result = {  self.buf.try_push(ch) };
-        if let Err(err) = result {
-            self.failed = Some(err);
-            return Err(err);
-        }
+        self.buf.push(ch);
         Ok(())
     }
 
@@ -468,7 +464,7 @@ impl<'a, T> ArenaSliceBuilder<'a, T> {
     /// Appends one element into the scratch arena.
     #[inline]
     pub fn try_push(&mut self, value: T) -> Result<(), AllocFailure> {
-        {  self.buf.try_push(value).map_err(|r| r.why) }
+        {  Ok(self.buf.push(value)) }
     }
 
     /// Appends a slice of `Copy` elements into the scratch arena.

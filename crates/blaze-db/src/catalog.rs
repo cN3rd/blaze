@@ -172,23 +172,23 @@ impl<A: Allocator + Copy> Catalog<A> {
                 };
                 table.columns.try_reserve_exact(source.columns.len()).map_err(blaze_own::AllocFailure::from)?;
                 for column in source.columns.as_slice() {
-                    table.columns.try_push(CatalogColumn {
+                    table.columns.push(CatalogColumn {
                         name: column.name.try_clone_in(owner)?,
                         storage: column.storage,
                         nullable: column.nullable,
                         primary_key: column.primary_key,
-                    })?;
+                    });
                 }
-                catalog.tables.try_push(table)?;
+                catalog.tables.push(table);
             }
             for index in self.indexes.as_slice() {
-                catalog.indexes.try_push(CatalogIndex {
+                catalog.indexes.push(CatalogIndex {
                     name: index.name.try_clone_in(owner)?,
                     table_name: index.table_name.try_clone_in(owner)?,
                     column_index: index.column_index,
                     unique: index.unique,
                     root_pba: index.root_pba,
-                })?;
+                });
             }
         }
         Ok(catalog)
@@ -258,14 +258,14 @@ impl<A: Allocator + Copy> Catalog<A> {
                 nullable: col.nullable,
                 primary_key: col.primary_key,
             };
-            {  entry.columns.try_push(column)?; }
+            {  entry.columns.push(column); }
         }
         // Reject ambiguous lookups before create_schema loses its rollback point.
         { 
             let _columns = unique_names(entry.columns.as_slice(), |c| c.name.as_str())?;
         }
         let idx = self.tables.len();
-        {  self.tables.try_push(entry)?; }
+        {  self.tables.push(entry); }
         Ok(idx)
     }
 
@@ -310,7 +310,7 @@ impl<A: Allocator + Copy> Catalog<A> {
             unique,
             root_pba: PageRef::EMPTY,
         };
-        {  self.indexes.try_push(index)?; }
+        {  self.indexes.push(index); }
         Ok(idx)
     }
 
@@ -471,7 +471,7 @@ impl<A: Allocator + Copy> Catalog<A> {
         for root in primary.chain(secondary) {
             if root != PageRef::EMPTY {
                 verify_root(root)?;
-                roots.try_push(root.pba)?;
+                roots.push(root.pba);
             }
         }
         roots.as_mut_slice().sort_unstable();
@@ -543,7 +543,7 @@ fn unique_names<'a, T>(
     let mut sorted = cap::Vec::new();
     sorted.try_reserve_exact(items.len()).map_err(blaze_own::AllocFailure::from)?;
     for item in items {
-        sorted.try_push(item)?;
+        sorted.push(item);
     }
     sorted.as_mut_slice().sort_unstable_by(|a, b| compare_names(name(a), name(b)));
     if sorted.as_slice().windows(2).any(|pair| {
@@ -580,7 +580,7 @@ fn walk_catalog<D: BlockDriver, A: Allocator + Copy>(
         }
         set_bitmap_bit(&mut visited, current.pba);
         let page = verify_catalog_page(current.pba, &block)?;
-        pages.try_push(current.pba)?;
+        pages.push(current.pba);
         visit(page.chunk)?;
         current = page.next;
     }
@@ -604,11 +604,11 @@ fn encode_catalog_stream<A: Allocator + Copy>(
         out.try_extend_from_slice(&t.next_rowid.to_le_bytes())?;
         match t.pk_col_index {
             Some(idx) => {
-                out.try_push(1)?;
+                out.push(1);
                 out.try_extend_from_slice(&idx.to_le_bytes())?;
             }
             None => {
-                out.try_push(0)?;
+                out.push(0);
                 out.try_extend_from_slice(&0u32.to_le_bytes())?;
             }
         }
@@ -616,9 +616,9 @@ fn encode_catalog_stream<A: Allocator + Copy>(
         out.try_extend_from_slice(&col_count.to_le_bytes())?;
         for c in t.columns.as_slice() {
             write_str(&mut out, c.name.as_str())?;
-            out.try_push(storage_to_u8(c.storage))?;
-            out.try_push(u8::from(c.nullable))?;
-            out.try_push(u8::from(c.primary_key))?;
+            out.push(storage_to_u8(c.storage));
+            out.push(u8::from(c.nullable));
+            out.push(u8::from(c.primary_key));
         }
     }
 
@@ -626,7 +626,7 @@ fn encode_catalog_stream<A: Allocator + Copy>(
         write_str(&mut out, ix.name.as_str())?;
         write_str(&mut out, ix.table_name.as_str())?;
         out.try_extend_from_slice(&ix.column_index.to_le_bytes())?;
-        out.try_push(u8::from(ix.unique))?;
+        out.push(u8::from(ix.unique));
         out.try_extend_from_slice(&ix.root_pba.to_le_bytes())?;
     }
     Ok(out)
@@ -715,9 +715,9 @@ fn decode_catalog_stream<A: Allocator + Copy>(
             let nullable = byte_to_bool(nullable_byte)?;
             let primary_key = byte_to_bool(pk_byte)?;
             let column = CatalogColumn { name: col_name, storage, nullable, primary_key };
-            {  table.columns.try_push(column)?; }
+            {  table.columns.push(column); }
         }
-        {  catalog.tables.try_push(table)?; }
+        {  catalog.tables.push(table); }
     }
 
     {  catalog.indexes.try_reserve_exact(i_count).map_err(blaze_own::AllocFailure::from)?; }
@@ -733,7 +733,7 @@ fn decode_catalog_stream<A: Allocator + Copy>(
         let unique = byte_to_bool(unique_byte)?;
         let root_pba = read_tree_root(bytes, &mut cursor, catalog_txg)?;
         let index = CatalogIndex { name, table_name, column_index, unique, root_pba };
-        {  catalog.indexes.try_push(index)?; }
+        {  catalog.indexes.push(index); }
     }
 
     if cursor != bytes.len() {

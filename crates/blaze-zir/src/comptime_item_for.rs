@@ -417,7 +417,7 @@ fn try_extract_item_for_blocks<'a>(
             end: last_range.end,
         };
 
-        out.try_push(ZirItemComptimeForBlock {
+        out.push(ZirItemComptimeForBlock {
             verification: view.verification,
             parent_item,
             for_inst: ZirInst(for_inst_u32),
@@ -427,7 +427,7 @@ fn try_extract_item_for_blocks<'a>(
             outer_attrs,
             full_byte_range,
             token_range: toks,
-        }).map_err(|refused| refused.why)?;
+        });
     }
     Ok(out.into_inner())
 }

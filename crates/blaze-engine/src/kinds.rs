@@ -310,7 +310,7 @@ impl<'a> Needs<'a> {
     /// A need of `first`.
     pub fn new(first: CellId, alloc: SharedAlloc<'a>) -> Result<Needs<'a>, AllocFailure> {
         let mut needs = Needs { first, cells: CapVec::new(), alloc };
-        {  needs.cells.try_push(first).map_err(|refused| refused.why)? };
+        {  needs.cells.push(first) };
         Ok(needs)
     }
 
@@ -321,7 +321,7 @@ impl<'a> Needs<'a> {
             Err(_) if self.cells.len() >= NEEDS_CAP => Err(NeedError::Full),
             Err(at) => {
                 { 
-                    self.cells.try_insert_shift(at, cell).map_err(|refused| NeedError::Allocation(refused.why))?
+                    self.cells.insert(at, cell)
                 };
                 if at == 0 {
                     self.first = cell;
@@ -408,8 +408,7 @@ impl<'a> Out<'a> {
     pub fn make(&mut self, planned: Planned, key: Key, outcome: Outcome<'a>, findings: u32) -> Result<(), Refusal> {
         let name = planned.name;
         { 
-            self.made.try_push(MadeRecord { planned, key, outcome, findings })
-                .map_err(|refused| Refusal::Allocation { name, error: refused.why })
+            Ok(self.made.push(MadeRecord { planned, key, outcome, findings }))
         }
     }
 

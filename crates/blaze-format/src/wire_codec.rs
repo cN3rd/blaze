@@ -893,12 +893,12 @@ fn pack_bits_u64(values: &[u64], bit_width: u8, out: &mut cap::Vec<u8>, alloc: A
         }
     }
     while bits >= 8 {
-        out.try_push(acc.to_le_bytes()[0]).map_err(|r| r.why)?;
+        out.push(acc.to_le_bytes()[0]);
         acc >>= 8;
         bits -= 8;
     }
     if bits > 0 {
-        out.try_push(acc.to_le_bytes()[0]).map_err(|r| r.why)?;
+        out.push(acc.to_le_bytes()[0]);
     }
     Ok(())
 }
@@ -1055,7 +1055,7 @@ fn encode_fastlanes_u32(raw: &[u8], out: &mut cap::Vec<u8>, alloc: Alloc<'_>) ->
             }
             let (min_delta, bit_width) = choose_min_delta_u32(&deltas[..m]);
             out.frame_extend(&min_delta.to_le_bytes(), alloc)?;
-            out.try_push(bit_width).map_err(|r| r.why)?;
+            out.push(bit_width);
             for k in 0..m {
                 adj[k] = u64::from(deltas[k].wrapping_sub(min_delta));
             }
@@ -1176,7 +1176,7 @@ fn encode_fastlanes_u64(raw: &[u8], out: &mut cap::Vec<u8>, alloc: Alloc<'_>) ->
             }
             let (min_delta, bit_width) = choose_min_delta_u64(&deltas[..m]);
             out.frame_extend(&min_delta.to_le_bytes(), alloc)?;
-            out.try_push(bit_width).map_err(|r| r.why)?;
+            out.push(bit_width);
             for k in 0..m {
                 adj[k] = deltas[k].wrapping_sub(min_delta);
             }
@@ -1309,7 +1309,7 @@ fn encode_dict_bitpack(
 
     let mut dict = <cap::Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(elem_count).map_err(blaze_own::AllocFailure::from)?;
     for chunk in raw[..tail_start].chunks_exact(4) {
-        dict.try_push(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]])).map_err(|r| r.why)?;
+        dict.push(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
     }
     dict.as_mut_slice().sort_unstable();
     dict.dedup();
@@ -1333,7 +1333,7 @@ fn encode_dict_bitpack(
     out.frame_extend(&dict_len_u32.to_le_bytes(), alloc)?;
     out.frame_extend(&dict_wire_len_u32.to_le_bytes(), alloc)?;
     out.frame_extend(dict_wire.as_slice(), alloc)?;
-    out.try_push(bit_width).map_err(|r| r.why)?;
+    out.push(bit_width);
 
     if bit_width > 0 {
         let mut indices = <cap::Vec::<u64> as blaze_own::cap::TryAlloc>::try_reserved(elem_count).map_err(blaze_own::AllocFailure::from)?;
@@ -1345,7 +1345,7 @@ fn encode_dict_bitpack(
                     at: usize_to_u64(index * 4),
                 });
             };
-            indices.try_push(usize_to_u64(code)).map_err(|r| r.why)?;
+            indices.push(usize_to_u64(code));
         }
         pack_bits_u64(indices.as_slice(), bit_width, out, alloc)?;
     }
@@ -1710,7 +1710,7 @@ fn encode_rans_stream(input: &[u8], out: &mut cap::Vec<u8>, alloc: Alloc<'_>) ->
         if freq == 0 {
             continue;
         }
-        out.try_push(symbol).map_err(|r| r.why)?;
+        out.push(symbol);
         if present > 1 {
             out.frame_extend(&freq.truncate_to::<u16>().to_le_bytes(), alloc)?;
         }
@@ -1914,7 +1914,7 @@ fn push_varint_u32(mut v: u32, out: &mut cap::Vec<u8>) -> Result<(), WireCodecEr
         if v != 0 {
             byte |= 0x80;
         }
-        out.try_push(byte).map_err(|r| r.why)?;
+        out.push(byte);
         if v == 0 {
             return Ok(());
         }
@@ -2033,7 +2033,7 @@ fn lz_rans4_encode(
                 let lit_len = pos - anchor;
                 let lit_code = lit_len.min(15).to_le_bytes()[0];
                 let mat_code = (matched_len - 3).min(15).to_le_bytes()[0]; // 4..=17 -> 1..=14, >=18 -> 15
-                tokens.try_push((lit_code << 4) | mat_code).map_err(|r| r.why)?;
+                tokens.push((lit_code << 4) | mat_code);
                 if lit_len >= 15 {
                     let extra = wire_len32("LZ77 literal run", lit_len, 15)?;
                     push_varint_u32(extra, &mut extra_lens)?;
@@ -2044,8 +2044,8 @@ fn lz_rans4_encode(
                 }
                 literals.frame_extend(&input[anchor..pos], alloc)?;
                 let [lo, hi, ..] = matched_off.to_le_bytes();
-                offsets_lo.try_push(lo).map_err(|r| r.why)?;
-                offsets_hi.try_push(hi).map_err(|r| r.why)?;
+                offsets_lo.push(lo);
+                offsets_hi.push(hi);
 
                 // Seed hash table at the penultimate byte of the match for better chaining.
                 let next_pos = pos + matched_len;
@@ -2064,7 +2064,7 @@ fn lz_rans4_encode(
     if anchor < input.len() {
         let lit_len = input.len() - anchor;
         let lit_code = lit_len.min(15).to_le_bytes()[0];
-        tokens.try_push(lit_code << 4).map_err(|r| r.why)?; // mat_code = 0 => trailing literals only
+        tokens.push(lit_code << 4); // mat_code = 0 => trailing literals only
         if lit_len >= 15 {
             let extra = wire_len32("LZ77 trailing literal run", lit_len, 15)?;
             push_varint_u32(extra, &mut extra_lens)?;

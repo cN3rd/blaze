@@ -335,7 +335,7 @@ impl SymPool {
         if let Some(&id) = self.ids.get(&node) {
             return Ok(id);
         }
-        self.nodes.try_push(node).map_err(|_| TvRejection::AllocFailure)?;
+        self.nodes.push(node);
         // One-based IDs leave zero for unassigned SSA slots and absent guards.
         let end = u32::try_from(self.nodes.len()).map_err(|_| TvRejection::DepthExceeded)?;
         let id = SymId(NonZeroU32::new(end).ok_or(TvRejection::DepthExceeded)?);
@@ -766,16 +766,14 @@ fn add_linear_term(
             return Ok(());
         }
     }
-    terms
-        .try_push(LinearTerm { base, coeff })
-        .map_err(|_| TvRejection::AllocFailure)
+    Ok(terms.push(LinearTerm { base, coeff }))
 }
 
 fn push_ub(
     ubs: &mut CompactVec<GuardedUb>,
     item: GuardedUb
 ) -> Result<(), TvRejection> {
-    ubs.try_push(item).map_err(|_| TvRejection::AllocFailure)
+    Ok(ubs.push(item))
 }
 
 /// Symbolically evaluates a [`FuncIr`] into its canonical return [`SymId`] and set of

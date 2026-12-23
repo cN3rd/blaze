@@ -499,7 +499,7 @@ impl<'a, A: Allocator> Filing<'a, A> {
     fn remember<E>(&mut self, at: Slot, list: &'a [u8]) -> Result<(), Error<E>> {
         if !self.forgetful {
             { 
-                self.placed.try_push((at, list)).map_err(|error| Error::Placement { at, why: error.why })?;
+                self.placed.push((at, list));
             }
         }
         Ok(())

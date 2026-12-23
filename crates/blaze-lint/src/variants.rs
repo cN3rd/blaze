@@ -294,7 +294,7 @@ impl<'a> Variants<'a> {
                         if count(made.tables.0.sites.len())? >= MAX_SITES {
                             return Err(LintError::Capped { what: "variant-count sites in one file", cap: MAX_SITES });
                         }
-                        made.tables.0.sites.try_push(site)?;
+                        made.tables.0.sites.push(site);
                     }
                 }
                 G::P(b';') => pending = Pending::None,
@@ -349,7 +349,7 @@ impl<'a> Variants<'a> {
                                 },
                                 Pending::Enum(name, generic) => {
                                     let at = count(open.len())?;
-                                    open.try_push(Open {
+                                    open.push(Open {
                                         name,
                                         generic,
                                         count: 0,
@@ -358,7 +358,7 @@ impl<'a> Variants<'a> {
                                         skip: top.quiet,
                                         module: top.module,
                                         in_block: top.in_block,
-                                    })?;
+                                    });
                                     Frame { f: F::Enum(at), module: top.module, in_block: top.in_block, quiet: true }
                                 }
                                 Pending::Macro => Frame { f: F::Macro, module: top.module, in_block: true, quiet: true },
@@ -388,7 +388,7 @@ impl<'a> Variants<'a> {
                             }
                         }
                     };
-                    frames.try_push(frame)?;
+                    frames.push(frame);
                 }
                 G::P(b'}' | b')' | b']') => {
                     // A closer with nothing open is a syntax error the outline reports; this
@@ -404,14 +404,14 @@ impl<'a> Variants<'a> {
                             let from = count(made.tables.0.names.len())?;
                             made.tables.0.names.try_extend_from_slice(e.name.of(text).as_bytes())?;
                             let name = Run { from, to: count(made.tables.0.names.len())? };
-                            made.tables.0.enums.try_push(EnumFact {
+                            made.tables.0.enums.push(EnumFact {
                                 name,
                                 count: total,
                                 match_bytes: 0,
                                 module: e.module,
                                 in_block: e.in_block,
                                 generic: e.generic,
-                            })?;
+                            });
                             if total < 64 {
                                 made.count_mask |= 1u64 << total;
                             } else {
@@ -623,11 +623,11 @@ impl<'a> VariantsView<'a> {
                     FIXED
                 };
                 let args_from = count(out.args.len())?;
-                out.args.try_push(Arg::Int(reason))?;
+                out.args.push(Arg::Int(reason));
                 for e in matching {
                     let from = count(out.text.len())?;
                     out.text.try_extend_from_slice(self.name(e))?;
-                    out.args.try_push(Arg::Text(Run { from, to: count(out.text.len())? }))?;
+                    out.args.push(Arg::Text(Run { from, to: count(out.text.len())? }));
                 }
                 let args = Run { from: args_from, to: count(out.args.len())? };
                 let fixes_from = count(out.fixes.len())?;
@@ -638,12 +638,12 @@ impl<'a> VariantsView<'a> {
                     out.text.try_extend_from_slice(b">()")?;
                     let text = Run { from, to: count(out.text.len())? };
                     let edits_from = count(out.edits.len())?;
-                    out.edits.try_push(Edit { range, text })?;
-                    out.fixes.try_push(Fix { edits: Run { from: edits_from, to: count(out.edits.len())? } })?;
+                    out.edits.push(Edit { range, text });
+                    out.fixes.push(Fix { edits: Run { from: edits_from, to: count(out.edits.len())? } });
                 }
                 let fixes = Run { from: fixes_from, to: count(out.fixes.len())? };
                 let template = if many { Template::VariantCountMany } else { Template::VariantCount };
-                out.list.try_push(Finding { template, range, args, fixes })?;
+                out.list.push(Finding { template, range, args, fixes });
             }
         }
         Ok(())
@@ -670,7 +670,7 @@ fn lex(text: &str, toks: &mut Vec<T>) -> Result<(), LintError> {
             K::P(b'@' | b'~' | b'?' | b'$') | K::Life | K::Float | K::Lit | K::Hole | K::Other => G::Other,
             K::P(byte) => G::P(byte),
         };
-        toks.try_push(T { start, end, g })?;
+        toks.push(T { start, end, g });
     }
     Ok(())
 }

@@ -250,9 +250,7 @@ impl<'a, T, const K: usize> BucketBuilder<'a, T, K> {
                 why: AllocFailure::CapacityOverflow { what: "BucketBuilder bucket index", len: 0, additional: bucket },
             });
         };
-        if let Err(refused) = crate::cap::VecCompat::try_push(&mut self.tagged, (tag, item)) {
-            return Err(Refused { value: refused.value.1, why: refused.why });
-        }
+        self.tagged.push((tag, item));
         self.counts.inc(bucket);
         Ok(())
     }

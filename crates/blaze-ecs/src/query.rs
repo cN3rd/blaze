@@ -48,52 +48,49 @@ impl QuerySpec {
     }
 
     /// Require entities matching `id` (component, tag, exact pair, wildcard pair, or `Any` pair).
-    pub fn with(#[blaze::consumes] self, id: Id, alloc: Alloc<'_>) -> Result<Self, EcsError>
+    pub fn with(#[blaze::consumes] self, id: Id) -> Result<Self, EcsError>
 {
-        self.push_term(QueryTerm::With(id), alloc)
+        self.push_term(QueryTerm::With(id))
     }
 
     /// Exclude entities matching `id`.
-    pub fn without(#[blaze::consumes] self, id: Id, alloc: Alloc<'_>) -> Result<Self, EcsError>
+    pub fn without(#[blaze::consumes] self, id: Id) -> Result<Self, EcsError>
 {
-        self.push_term(QueryTerm::Without(id), alloc)
+        self.push_term(QueryTerm::Without(id))
     }
 
-    fn push_term(#[blaze::consumes] mut self, term: QueryTerm, alloc: Alloc<'_>) -> Result<Self, EcsError>
+    fn push_term(#[blaze::consumes] mut self, term: QueryTerm) -> Result<Self, EcsError>
 {
-        if let Err(r) = self.terms.try_push(term) {
-            self.free(alloc);
-            return Err(EcsError::Alloc(r.why));
-        }
+        self.terms.push(term);
         Ok(self)
     }
 
     /// Require data-bearing component `cid`.
     #[inline]
-    pub fn with_component(#[blaze::consumes] self, cid: ComponentId, alloc: Alloc<'_>) -> Result<Self, EcsError>
+    pub fn with_component(#[blaze::consumes] self, cid: ComponentId) -> Result<Self, EcsError>
 {
-        self.with(Id::Component(cid), alloc)
+        self.with(Id::Component(cid))
     }
 
     /// Exclude data-bearing component `cid`.
     #[inline]
-    pub fn without_component(#[blaze::consumes] self, cid: ComponentId, alloc: Alloc<'_>) -> Result<Self, EcsError>
+    pub fn without_component(#[blaze::consumes] self, cid: ComponentId) -> Result<Self, EcsError>
 {
-        self.without(Id::Component(cid), alloc)
+        self.without(Id::Component(cid))
     }
 
     /// Require tag `tag`.
     #[inline]
-    pub fn with_tag(#[blaze::consumes] self, tag: Entity, alloc: Alloc<'_>) -> Result<Self, EcsError>
+    pub fn with_tag(#[blaze::consumes] self, tag: Entity) -> Result<Self, EcsError>
 {
-        self.with(Id::Tag(tag), alloc)
+        self.with(Id::Tag(tag))
     }
 
     /// Exclude tag `tag`.
     #[inline]
-    pub fn without_tag(#[blaze::consumes] self, tag: Entity, alloc: Alloc<'_>) -> Result<Self, EcsError>
+    pub fn without_tag(#[blaze::consumes] self, tag: Entity) -> Result<Self, EcsError>
 {
-        self.without(Id::Tag(tag), alloc)
+        self.without(Id::Tag(tag))
     }
 
     /// Require pair `(relation, target)` — either side may be `world.wildcard()` or `world.any()`.
@@ -101,11 +98,10 @@ impl QuerySpec {
     pub fn with_pair(
         #[blaze::consumes] self,
         relation: Entity,
-        target: Entity,
-        alloc: Alloc<'_>,
+        target: Entity
     ) -> Result<Self, EcsError>
 {
-        self.with(Id::Pair(relation, target), alloc)
+        self.with(Id::Pair(relation, target))
     }
 
     /// Exclude pair `(relation, target)`.
@@ -113,11 +109,10 @@ impl QuerySpec {
     pub fn without_pair(
         #[blaze::consumes] self,
         relation: Entity,
-        target: Entity,
-        alloc: Alloc<'_>,
+        target: Entity
     ) -> Result<Self, EcsError>
 {
-        self.without(Id::Pair(relation, target), alloc)
+        self.without(Id::Pair(relation, target))
     }
 
     /// Enable topological parent-before-child cascade traversal over pair relation `relation`
@@ -302,7 +297,7 @@ impl CachedQuery {
         let scanned = new_tables.len();
         for table in new_tables {
             if self.spec.matches_table(table, prefab_tag, wildcard, any) {
-                self.matched_tables.try_push(table.id()).map_err(|r| EcsError::Alloc(r.why))?;
+                self.matched_tables.push(table.id());
             }
             // Commit each inspected table so retries cannot append duplicate matches.
             self.last_table_count += 1;

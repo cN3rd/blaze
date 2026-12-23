@@ -141,7 +141,7 @@ impl<A: Allocator> Spans<A> {
     pub fn push(&mut self, start: u32, len: u32) -> Result<SpanRef, SpanError> {
         let index = u32::try_from(self.spans.len()).map_err(SpanError::Index)?;
         { 
-            self.spans.try_push(RelSpan { start, len }).map_err(|r| SpanError::Allocation(r.why))?;
+            self.spans.push(RelSpan { start, len });
         }
         Ok(SpanRef { anchor: self.anchor, index })
     }

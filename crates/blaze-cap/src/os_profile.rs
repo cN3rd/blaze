@@ -436,7 +436,7 @@ fn collect_rules<T: Copy + Ord>(
     for rule in rules {
         let rule = rule?;
         if seen.try_insert(rule, alloc).map_err(|r| CapError::Alloc(r.why))? {
-            out.try_push(rule).map_err(|r| CapError::Alloc(r.why))?;
+            out.push(rule);
         }
     }
     Ok(())

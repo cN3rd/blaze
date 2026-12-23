@@ -277,7 +277,7 @@ impl From<AllocFailure> for LayoutError<'_> {
 }
 
 fn push<T>(v: &mut Vec<T>, value: T) -> Result<(), AllocFailure> {
-    v.try_push(value).map_err(|e| e.why)
+    Ok(v.push(value))
 }
 
 #[blaze::pure]

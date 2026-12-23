@@ -269,7 +269,7 @@ pub struct Cx<'c, 'a, T: Tys, F: Facts> {
 impl<'c, 'a, T: Tys, F: Facts> Cx<'c, 'a, T, F> {
     pub(crate) fn push_candidate(&self, out: &mut CapVec<Cand>, candidate: Cand) -> Result<(), SolveError> {
         { 
-            out.try_push(candidate).map_err(|e| SolveError::Allocation(e.why))
+            Ok(out.push(candidate))
         }
     }
 
@@ -545,7 +545,7 @@ impl<'c, 'a, T: Tys, F: Facts> Cx<'c, 'a, T, F> {
     /// [`Cx::add_from`] under `bound` higher-ranked bound variables (`for<'a, ..>`).
     pub fn add_bound_from(&mut self, source: GoalSource, pred: Pred, bound: u32, reach: Reach) -> Result<(), SolveError> {
         { 
-            self.added.try_push(Added { source, pred, bound, via_only: false, reach }).map_err(|e| SolveError::Allocation(e.why))
+            Ok(self.added.push(Added { source, pred, bound, via_only: false, reach }))
         }
     }
 
@@ -561,7 +561,7 @@ impl<'c, 'a, T: Tys, F: Facts> Cx<'c, 'a, T, F> {
     pub fn add_via(&mut self, pred: Pred) -> Result<(), SolveError> {
         let reach = Reach::Nth(crate::error::row(self.added.len())?);
         { 
-            self.added.try_push(Added { source: GoalSource::Misc, pred, bound: 0, via_only: true, reach }).map_err(|e| SolveError::Allocation(e.why))
+            Ok(self.added.push(Added { source: GoalSource::Misc, pred, bound: 0, via_only: true, reach }))
         }
     }
 

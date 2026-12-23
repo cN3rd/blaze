@@ -207,11 +207,7 @@ impl<'l, 'b, 'a> UnitGraphSession<'l, 'b, 'a> {
         }
         // The two slices give an exact size hint. Reserve once before copying the IDs.
         let mut ids = Vec::new();
-        let copied = { ids.try_extend_from_iter(bindings.map(|(id, _)| *id)) };
-        if let Err(error) = copied {
-            ids.drop_with(alloc);
-            return Err(UnitGraphTaskError::Resolve(UnitError::Allocation(error)));
-        }
+        ids.extend(bindings.map(|(id, _)| *id));
         ids.sort_unstable();
         let duplicate = ids.iter().zip(ids.iter().skip(1)).find_map(|(left, right)| (left == right).then_some(*left));
         ids.drop_with(alloc);

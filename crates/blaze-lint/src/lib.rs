@@ -1547,7 +1547,7 @@ impl FindingColumns {
         let from = count(self.text.len())?;
         self.text.try_extend_from_slice(text.as_bytes())?;
         let to = count(self.text.len())?;
-        self.edits.try_push(Edit { range, text: Run { from, to } })?;
+        self.edits.push(Edit { range, text: Run { from, to } });
         Ok(())
     }
 }
@@ -2785,15 +2785,15 @@ pub fn unused_imports_for_range<'a>(
                 match *arg {
                     Arg::Span(span) => {
                         if let Some(mapped) = map_span(span) {
-                            out.args.try_push(Arg::Span(mapped))?;
+                            out.args.push(Arg::Span(mapped));
                         }
                     }
-                    Arg::Int(v) => out.args.try_push(Arg::Int(v))?,
+                    Arg::Int(v) => out.args.push(Arg::Int(v)),
                     Arg::Text(run) => {
                         let from = count(out.text.len())?;
                         out.text.try_extend_from_slice(temp.text_in(run).as_bytes())?;
                         let to = count(out.text.len())?;
-                        out.args.try_push(Arg::Text(Run { from, to }))?;
+                        out.args.push(Arg::Text(Run { from, to }));
                     }
                 }
             }
@@ -2815,11 +2815,11 @@ pub fn unused_imports_for_range<'a>(
                     }
                 }
                 if ok {
-                    out.fixes.try_push(Fix { edits: Run { from: edits_from, to: count(out.edits.len())? } })?;
+                    out.fixes.push(Fix { edits: Run { from: edits_from, to: count(out.edits.len())? } });
                 }
             }
             let fixes = Run { from: fixes_from, to: count(out.fixes.len())? };
-            out.list.try_push(Finding { template: finding.template, range, args, fixes })?;
+            out.list.push(Finding { template: finding.template, range, args, fixes });
         }
     }
     linted.findings.to = count(out.list.len())?;

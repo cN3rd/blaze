@@ -162,7 +162,7 @@ impl StartupImage {
                 return Err(ImageError::NotZero { at: (at + 4).widen_to::<u64>() });
             }
             let row = Placement { slot: u32_at(at)?, code: id_at(at + 8)? };
-            placed.try_push(row).map_err(|err| ImageError::Alloc { rows: n, why: err.why })?;
+            placed.push(row);
         }
         Ok(StartupImage { manifest: *manifest, placed })
     }
@@ -180,10 +180,7 @@ impl StartupImage {
         let Ok(count) = u32::try_from(self.placed.len()) else { return Ok(()) };
         for (i, it) in (0..count).zip(self.placed.iter()) {
             if let Some(placed) = locate(&Key(it.code)) {
-                if let Err(err) = out.try_push((i, placed)) {
-                    out.clear();
-                    return Err(err.why);
-                }
+                out.push((i, placed));
             }
         }
         // Equal places (a record placed in two slots) keep the image's order: the row's index

@@ -153,11 +153,9 @@ impl ResourceSolver {
                 }
             }
         }
-        self.trace
-            .try_push(
+        self.trace.push(
                 ResourceOp::Alloc { res, mode, qty, scope, disjoint_group, byte_lo, byte_hi },
-            )
-            .map_err(|refused| refused.why)?;
+            );
         self.resources.push(TrackedResource {
             id: res,
             mode,
@@ -204,9 +202,7 @@ impl ResourceSolver {
             return Err(ResourceError::DuplicateLoan(loan));
         }
         let shared = r.active_shared.checked_add(1).ok_or(ResourceError::CapacityExceeded)?;
-        self.trace
-            .try_push(ResourceOp::BorrowShared { src, loan, scope })
-            .map_err(|refused| refused.why)?;
+        self.trace.push(ResourceOp::BorrowShared { src, loan, scope });
         self.loans
             .push(TrackedLoan { loan, src_idx: idx, scope, is_mut: false, active: true })?;
         r.active_shared = shared;
@@ -244,9 +240,7 @@ impl ResourceSolver {
         if duplicate {
             return Err(ResourceError::DuplicateLoan(loan));
         }
-        self.trace
-            .try_push(ResourceOp::BorrowMut { src, loan, scope })
-            .map_err(|refused| refused.why)?;
+        self.trace.push(ResourceOp::BorrowMut { src, loan, scope });
         self.loans
             .push(TrackedLoan { loan, src_idx: idx, scope, is_mut: true, active: true })?;
         r.active_mut = true;
@@ -267,9 +261,7 @@ impl ResourceSolver {
         } else {
             slot.active_shared.checked_sub(1).ok_or(ResourceError::UnknownLoan(loan))?
         };
-        self.trace
-            .try_push(ResourceOp::ReleaseLoan { loan })
-            .map_err(|refused| refused.why)?;
+        self.trace.push(ResourceOp::ReleaseLoan { loan });
         entry.active = false;
         if entry.is_mut {
             slot.active_mut = false;
@@ -320,11 +312,9 @@ impl ResourceSolver {
 
         let source = self.resources.as_mut_slice().get_mut(w_idx)
             .ok_or(ResourceError::UnknownResource(whole))?;
-        self.trace
-            .try_push(ResourceOp::SplitFrame {
+        self.trace.push(ResourceOp::SplitFrame {
                 whole, left, right, left_group, right_group, split_at,
-            })
-            .map_err(|refused| refused.why)?;
+            });
         source.live = false;
         source.consumed = true;
         self.resources.push(TrackedResource {
@@ -405,9 +395,7 @@ impl ResourceSolver {
             .get_mut(..=l_idx.max(r_idx)).ok_or(invalid)?
             .split_last_mut().ok_or(invalid)?;
         let first = before.get_mut(l_idx.min(r_idx)).ok_or(invalid)?;
-        self.trace
-            .try_push(ResourceOp::JoinFrame { left, right, whole, whole_group })
-            .map_err(|refused| refused.why)?;
+        self.trace.push(ResourceOp::JoinFrame { left, right, whole, whole_group });
         first.live = false;
         first.consumed = true;
         second.live = false;
@@ -438,9 +426,7 @@ impl ResourceSolver {
         if r.active_mut || r.active_shared > 0 {
             return Err(ResourceError::AliasConflict { res });
         }
-        self.trace
-            .try_push(ResourceOp::Consume { res })
-            .map_err(|refused| refused.why)?;
+        self.trace.push(ResourceOp::Consume { res });
         r.live = false;
         r.consumed = true;
         Ok(())
@@ -471,9 +457,7 @@ impl ResourceSolver {
         {
             return Err(ResourceError::CapacityExceeded);
         }
-        self.trace
-            .try_push(ResourceOp::EndScope { scope })
-            .map_err(|refused| refused.why)?;
+        self.trace.push(ResourceOp::EndScope { scope });
         for r in self.resources.as_mut_slice() {
             if r.live && r.scope == scope {
                 r.live = false;

@@ -730,7 +730,7 @@ impl<A: Allocator + Copy> RawStructLayout<A> {
         }
         let erased = Erased::new(alloc);
         let mut fields = crate::scratch(erased.handle());
-        ({  fields.try_extend_from_iter(source) })?;
+        fields.extend(source);
         validate_struct_layout(name, size, align, fields.as_slice())?;
         let layout_id = compute_raw_layout_id(name, size, align, flags, fields.as_slice());
         let owned = {  blaze_own::cap::try_to_owned(name) }?;
@@ -1323,7 +1323,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
 
     let mut ops = crate::scratch(storage);
     let mut append = |op| {
-        ({  ops.try_push(op) }).map_err(|r| HotReloadRefused::Alloc(r.why))
+        Ok(ops.push(op))
     };
     let mut next_init_idx = 0u32;
     let mut next_drop_idx = 0u32;

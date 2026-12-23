@@ -38,15 +38,10 @@ fn push_text_file<'a>(
     files: &mut Vec<GeneratedFile>,
     rel_path: &'static str,
     content: RenderBuffer<'a>,
-    is_gen_meta: bool,
-    alloc: Alloc<'a>,
+    is_gen_meta: bool
 ) -> Result<(), SiteGenError> {
     let file = GeneratedFile { rel_path, bytes: content.into_bytes()?, is_gen_meta };
-    let pushed = { files.try_push(file) };
-    if let Err(refused) = pushed {
-        refused.value.drop_with(alloc);
-        return Err(SiteGenError::Alloc(refused.why));
-    }
+    files.push(file);
     Ok(())
 }
 
@@ -100,10 +95,10 @@ pub fn render_all<'a>(
     let assets_digest = assets_hasher.finish();
     let assets_hex = sha256_hex_prefix(&assets_digest, 16, alloc);
 
-    push_text_file(&mut files, "site.css", site_css, false, alloc)?;
-    push_text_file(&mut files, "blaze-home.css", home_css, false, alloc)?;
-    push_text_file(&mut files, "explore/explore.css", explore_css, false, alloc)?;
-    push_text_file(&mut files, "graph/graph.css", graph_css, false, alloc)?;
+    push_text_file(&mut files, "site.css", site_css, false)?;
+    push_text_file(&mut files, "blaze-home.css", home_css, false)?;
+    push_text_file(&mut files, "explore/explore.css", explore_css, false)?;
+    push_text_file(&mut files, "graph/graph.css", graph_css, false)?;
 
     // 2. Render all pages from `blaze-ecs` entities + accumulate search index entries
     let mut search_json = RenderBuffer::new_in(16 * 1024, alloc);
@@ -149,15 +144,15 @@ pub fn render_all<'a>(
             )?;
         }
 
-        push_text_file(&mut files, route.file, html, false, alloc)?;
+        push_text_file(&mut files, route.file, html, false)?;
     }
     search_json.push(']');
-    push_text_file(&mut files, "search.json", search_json, false, alloc)?;
+    push_text_file(&mut files, "search.json", search_json, false)?;
 
     // 3. Render standalone WebGPU pages (replaces hand-written explore.html, graph.html, v0.2/index.html)
-    push_text_file(&mut files, "explore.html", render_explore_html(served, alloc)?, false, alloc)?;
-    push_text_file(&mut files, "graph.html", render_graph_html(served, alloc)?, false, alloc)?;
-    push_text_file(&mut files, "v0.2/index.html", render_v02_html(served, alloc)?, false, alloc)?;
+    push_text_file(&mut files, "explore.html", render_explore_html(served, alloc)?, false)?;
+    push_text_file(&mut files, "graph.html", render_graph_html(served, alloc)?, false)?;
+    push_text_file(&mut files, "v0.2/index.html", render_v02_html(served, alloc)?, false)?;
 
     // 4. Emit sitemap.xml
     if !served.origin.is_empty() {
@@ -176,7 +171,7 @@ pub fn render_all<'a>(
             }
         }
         sm.push_str("</urlset>\n");
-        push_text_file(&mut files, "sitemap.xml", sm, false, alloc)?;
+        push_text_file(&mut files, "sitemap.xml", sm, false)?;
     }
 
     // 5. Emit `.gen/site.json` and `.gen/build.json`
@@ -186,11 +181,11 @@ pub fn render_all<'a>(
     site_json.push_str(",\n\t\"base\": ");
     push_json_str(&mut site_json, served.base);
     site_json.push_str("\n}\n");
-    push_text_file(&mut files, "site.json", site_json, true, alloc)?;
+    push_text_file(&mut files, "site.json", site_json, true)?;
 
     let mut build_json = RenderBuffer::new_in(64, alloc);
     format_into(&mut build_json, format_args!("{{\"assets\":\"{}\"}}\n", assets_hex.as_str()?));
-    push_text_file(&mut files, "build.json", build_json, true, alloc)?;
+    push_text_file(&mut files, "build.json", build_json, true)?;
 
     Ok(LinearGuard::dismiss(files))
 }

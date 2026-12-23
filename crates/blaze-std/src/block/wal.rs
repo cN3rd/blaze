@@ -529,9 +529,7 @@ impl<P: Planted<StoragePlant>> RingWal<P> {
             }
 
             let slab_offset = slab.append(io, scratch.as_slice())?;
-            entries.try_push(CompactedEntry { seq, slab_offset, len }).map_err(|refused| {
-                core_error(BlockOp::Write, None, BlockKind::Stopped(scratch_oom(refused.why, "WAL entries")))
-            })?;
+            entries.push(CompactedEntry { seq, slab_offset, len });
 
             cursor += total_len;
         }

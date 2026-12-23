@@ -264,9 +264,7 @@ impl<T: Eq, A: Allocator + Copy> MyersCtx<'_, T, A> {
         alloc: Alloc<'_>,
     ) -> Result<(), DiffError> {
         let mut stack = LinearGuard::new(cap::Vec::<WorkItem>::new(), move |v| v.drop_with(alloc));
-        stack
-            .try_push(WorkItem::Range { old_start, old_end, new_start, new_end })
-            .map_err(|r| DiffError::Alloc(r.why))?;
+        stack.push(WorkItem::Range { old_start, old_end, new_start, new_end });
 
         while let Some(item) = stack.pop() {
             match item {
@@ -289,13 +287,11 @@ impl<T: Eq, A: Allocator + Copy> MyersCtx<'_, T, A> {
                     new_end = suffix_new_start;
 
                     if suffix > 0 {
-                        stack
-                            .try_push(WorkItem::Emit(Op::Equal {
+                        stack.push(WorkItem::Emit(Op::Equal {
                                 old_start: suffix_old_start,
                                 new_start: suffix_new_start,
                                 len: suffix,
-                            }))
-                            .map_err(|r| DiffError::Alloc(r.why))?;
+                            }));
                     }
 
                     let n = old_end.saturating_sub(old_start);
@@ -316,31 +312,25 @@ impl<T: Eq, A: Allocator + Copy> MyersCtx<'_, T, A> {
                         let mid_new_1 = new_start + snake.y1;
 
                         // LIFO push order: right half, middle snake, left half (so left runs first).
-                        stack
-                            .try_push(WorkItem::Range {
+                        stack.push(WorkItem::Range {
                                 old_start: mid_old_1,
                                 old_end,
                                 new_start: mid_new_1,
                                 new_end,
-                            })
-                            .map_err(|r| DiffError::Alloc(r.why))?;
+                            });
                         if snake.x1 > snake.x0 {
-                            stack
-                                .try_push(WorkItem::Emit(Op::Equal {
+                            stack.push(WorkItem::Emit(Op::Equal {
                                     old_start: mid_old_0,
                                     new_start: mid_new_0,
                                     len: snake.x1 - snake.x0,
-                                }))
-                                .map_err(|r| DiffError::Alloc(r.why))?;
+                                }));
                         }
-                        stack
-                            .try_push(WorkItem::Range {
+                        stack.push(WorkItem::Range {
                                 old_start,
                                 old_end: mid_old_0,
                                 new_start,
                                 new_end: mid_new_0,
-                            })
-                            .map_err(|r| DiffError::Alloc(r.why))?;
+                            });
                     }
                 }
             }

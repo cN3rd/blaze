@@ -122,7 +122,7 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
             }
         };
         let had = self.tail.capacity();
-        ({  self.tail.try_push((key, place, value)) }).map_err(|refused| refused.why)?;
+        self.tail.push((key, place, value));
         self.allocations = self.allocations.saturating_add(u64::from(self.tail.capacity() != had));
         Ok(())
     }

@@ -430,7 +430,7 @@ pub fn header_may_match<T: Tys>(
         return Err(SolveError::Limit(Limit::Walk));
     }
     for i in 0..goal.len {
-        work.try_push((tys.list_get(goal, i), pget(header, i)?)).map_err(|e| SolveError::Allocation(e.why))?;
+        work.push((tys.list_get(goal, i), pget(header, i)?));
     }
     // A shared tuple DAG can have exponentially many paths. The result of
     // comparing a resolved pair is independent of the path to that pair.
@@ -461,15 +461,15 @@ pub fn header_may_match<T: Tys>(
                 if remaining == 0 {
                     return Err(SolveError::Limit(Limit::Walk));
                 }
-                work.try_push((a, b)).map_err(|e| SolveError::Allocation(e.why))?;
+                work.push((a, b));
             }
             Children::Two(b, y) => {
                 let Children::Two(a, x) = children(gk) else { return Ok(false) };
                 if remaining < 2 {
                     return Err(SolveError::Limit(Limit::Walk));
                 }
-                work.try_push((a, b)).map_err(|e| SolveError::Allocation(e.why))?;
-                work.try_push((x, y)).map_err(|e| SolveError::Allocation(e.why))?;
+                work.push((a, b));
+                work.push((x, y));
             }
             Children::List(b) => {
                 let Children::List(a) = children(gk) else { return Ok(false) };
@@ -478,7 +478,7 @@ pub fn header_may_match<T: Tys>(
                     return Err(SolveError::Limit(Limit::Walk));
                 }
                 for i in 0..len {
-                    work.try_push((tys.list_get(a, i), pget(b, i)?)).map_err(|e| SolveError::Allocation(e.why))?;
+                    work.push((tys.list_get(a, i), pget(b, i)?));
                 }
             }
             Children::ListThen(b, y) => {
@@ -488,9 +488,9 @@ pub fn header_may_match<T: Tys>(
                     return Err(SolveError::Limit(Limit::Walk));
                 }
                 for i in 0..len {
-                    work.try_push((tys.list_get(a, i), pget(b, i)?)).map_err(|e| SolveError::Allocation(e.why))?;
+                    work.push((tys.list_get(a, i), pget(b, i)?));
                 }
-                work.try_push((x, y)).map_err(|e| SolveError::Allocation(e.why))?;
+                work.push((x, y));
             }
         }
     }
@@ -774,7 +774,7 @@ use super::{Portable, fingerprint_impl, impl_head_byte};
         let gfp = fingerprint_goal(&arena, goal_list);
 
         let mut keep = guard(cap::Vec::new(), alloc);
-        filter_n::<LANES, _>(&gfp, columns, |i| keep.0.try_push(i).map_err(|e| SolveError::Allocation(e.why)))?;
+        filter_n::<LANES, _>(&gfp, columns, |i| Ok(keep.0.push(i)))?;
         assert_eq!(keep.0.as_slice(), &[512, 650], "deep ground hash must keep only U512 and wildcard UInt<U, B>");
 
         // Causal control (Rule 23): without the deep ground bytes `16..20`, all 324 even UInts >= 2 collide.

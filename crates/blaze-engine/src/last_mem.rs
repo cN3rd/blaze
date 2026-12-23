@@ -610,7 +610,7 @@ impl<'a> LastAnswer for Answer<'a> {
             facts.source = planned.source;
         }
         let mut reads = try_guarded_column(stored.reads_len(), alloc)?;
-        reads.try_extend_from_iter(MemReads::stored(&stored, tasks))?;
+        reads.extend(MemReads::stored(&stored, tasks));
         let has_grown = self.work.as_ref().is_some_and(|w| w.by_file.contains_key(&task))
             || self.by_file.contains_key(&task)
             || page.has_file_with_tasks(task, tasks);
@@ -777,7 +777,7 @@ impl<'a> LastAnswer for Answer<'a> {
         // A page-backed answer can also carry an eager in-memory index from an earlier fold.
         // Both describe the same base, so combine them before applying the request's delta.
         if let Some(readers) = self.readers.get(&cell) {
-            out.try_extend_from_iter(readers.iter().copied())?;
+            out.extend(readers.iter().copied());
         }
         if let Some(stored) = self.stored {
             // On its cell's own page (pages.rs `readers_slot`), not its task's.
@@ -788,13 +788,13 @@ impl<'a> LastAnswer for Answer<'a> {
                         let id = crate::TaskId(raw_id);
                         // Untouched pages may still list retired readers, whose raw names remain.
                         if let Some(name) = tasks.name_of(id) {
-                            out.try_push(name).map_err(|r| r.why)?;
+                            out.push(name);
                         } else if tasks.raw_name_of(id).is_none() {
                             return Err(LastError::NoName { what: "a reader", id: raw_id });
                         }
                     }
                 } else {
-                    out.try_extend_from_iter(page.readers(&cell))?;
+                    out.extend(page.readers(&cell));
                 }
             }
         }
@@ -891,10 +891,10 @@ impl<'a> LastAnswer for Answer<'a> {
             if page.is_compact() {
                 let tasks = self.task_table()?;
                 let _ = page.try_file_members(file, Some(tasks)).map_err(|error| self.page_refusal(error))?;
-                out.try_extend_from_iter(page.file_tasks_with_tasks(file, tasks))?;
+                out.extend(page.file_tasks_with_tasks(file, tasks));
                 crate::readers::canonicalize(&mut out, alloc, |&name| crate::readers::name_order(name))?;
             } else {
-                out.try_extend_from_iter(page.file_tasks(file))?;
+                out.extend(page.file_tasks(file));
             }
         }
         Ok(LinearGuard::dismiss(out))

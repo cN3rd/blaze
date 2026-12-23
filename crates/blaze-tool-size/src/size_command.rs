@@ -242,7 +242,7 @@ fn encode_json<'a>(value: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> Result<Guarded
                 .map_err(|err| CliError::context("blaze size: could not format JSON escape", err))?;
             Ok::<_, blaze_own::AllocFailure>(escaped.0.push_str(code.as_str())).map_err(escape_error)?;
         } else {
-            escaped.0.try_push(ch).map_err(escape_error)?;
+            escaped.0.push(ch);
         }
     }
     json.0.truncate(start);

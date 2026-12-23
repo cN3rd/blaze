@@ -968,8 +968,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 return Err(LintError::BadHole { index, hole: *hole });
             }
             self.read_run(at, start, &mut st, tokens.as_mut())?;
-            self.toks.try_push(Tok::new(hole.start, hole.end, K::Hole, NO_WORD, 0))?;
-            self.match_pos.try_push(NO_MATCH_POS)?;
+            self.toks.push(Tok::new(hole.start, hole.end, K::Hole, NO_WORD, 0));
+            self.match_pos.push(NO_MATCH_POS);
             st.prev_dot = 0;
             st.prev_colon = 0;
             st.prev_decl_intro = false;
@@ -1308,7 +1308,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         st.prefix_matches -= 1;
                     }
                     let resume = !loop_body && !item;
-                    self.lex_blocks.try_push(LexBlock {
+                    self.lex_blocks.push(LexBlock {
                         in_loop_body: st.in_loop_body,
                         in_comptime: st.in_comptime,
                         pending_item: st.pending_item && !item,
@@ -1317,7 +1317,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         header: if resume { st.header } else { LoopHeader::None },
                         prefix_matches: if resume { st.prefix_matches } else { 0 },
                         loop_group_depth: st.loop_group_depth,
-                    })?;
+                    });
                     st.in_loop_body |= st.header == LoopHeader::While;
                     st.header = LoopHeader::None;
                     st.prefix_matches = 0;
@@ -1403,11 +1403,11 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
         // Record O(1) delimiter match positions (`(` `[` `{` <-> `)` `]` `}`).
         let tok_idx = self.toks.len();
-        self.toks.try_push(Tok::new(start, end, k, word, flags))?;
-        self.match_pos.try_push(NO_MATCH_POS)?;
+        self.toks.push(Tok::new(start, end, k, word, flags));
+        self.match_pos.push(NO_MATCH_POS);
         match k {
             K::P(b'(' | b'[' | b'{') => {
-                self.delim_stack.try_push(low_u32(tok_idx))?;
+                self.delim_stack.push(low_u32(tok_idx));
             }
             K::P(close_ch @ (b')' | b']' | b'}')) => {
                 let want_open = match close_ch {
@@ -1463,7 +1463,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     }
 
     fn line_comment(&mut self, start: u32, end: u32) -> Result<(), LintError> {
-        self.line_comments.try_push(Span::new(start, end))?;
+        self.line_comments.push(Span::new(start, end));
         if self.rules.runs(Rule::Allocs) {
             self.cost.add(Rule::Allocs);
             self.alloc_comment(start, end);
@@ -1653,9 +1653,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         if flavor.meets(TestBits::ATTR) {
             region.attr_end = region.attr_end.max(span.end);
         }
-        if let Err(blaze_own::Refused { why, .. }) = self.regions.try_push(region) {
-            self.refused.get_or_insert(why);
-        }
+        self.regions.push(region);
     }
 
     #[inline]
@@ -1804,9 +1802,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             }
             while self.cands.len() > before {
                 if let Some(cand) = self.cands.pop() {
-                    if let Err(error) = deferred.try_push(cand) {
-                        break 'walk Err(error.into());
-                    }
+                    deferred.push(cand);
                 }
             }
             // Snapshot before processing `!`. The bang can start a quoted input
@@ -1883,9 +1879,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     if let Some(body) = end.filter(|&j| view.punct(j, b'{')) {
                         let mask = crate::rules::unchecked_slice_copy_cast::impl_copy_params(&view, i, body, alloc);
                         if mask != 0 {
-                            if let Err(error) = pending_impls.try_push((body, mask)) {
-                                break Err(error.into());
-                            }
+                            pending_impls.push((body, mask));
                         }
                     }
                 }
@@ -2192,10 +2186,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         linear_methods.finish(alloc);
         while self.cands.len() > before {
             if let Some(cand) = self.cands.pop() {
-                if let Err(blaze_own::Refused { why, .. }) = deferred.try_push(cand) {
-                    self.refused.get_or_insert(why);
-                    break;
-                }
+                deferred.push(cand);
             }
         }
         deferred.sort_unstable_by_key(|cand| {
@@ -2288,7 +2279,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     if let Some(s) = &mut self.sig {
                         s.depth += 1;
                     }
-                    if let Err(blaze_own::Refused { why, .. }) = self.frames.try_push(Frame {
+                    self.frames.push(Frame {
                         import_prefix: None,
                         in_module,
                         assoc,
@@ -2303,9 +2294,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         saved_digest_context: self.scope.has_digest_context,
                         saved_impl_copy_params: self.scope.impl_copy_params,
                         in_sig: true,
-                    }) {
-                        self.refused.get_or_insert(why);
-                    }
+                    });
                     return;
                 }
                 in_is_empty = self.tok(sig.fn_at + 1)
@@ -2321,10 +2310,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 in_const = self.is_word(self.back(at, 1), "const");
                 self.sig = None;
                 if sig.item != u32::MAX {
-                    if let Err(blaze_own::Refused { why, .. }) = self.bodies.try_push(sig.item) {
-                        self.refused.get_or_insert(why);
-                        return;
-                    }
+                    self.bodies.push(sig.item);
                 }
                 Block::Fn
             }
@@ -2336,7 +2322,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         self.header = None;
         self.header_query = false;
         let import_prefix = self.import_prefix(open_tok);
-        if let Err(blaze_own::Refused { why, .. }) = self.frames.try_push(Frame {
+        self.frames.push(Frame {
             import_prefix,
             in_module: in_module || block == Block::Module,
             assoc: block.container() || (block != Block::Fn && assoc),
@@ -2351,10 +2337,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             saved_digest_context: self.scope.has_digest_context,
             saved_impl_copy_params: self.scope.impl_copy_params,
             in_sig: false,
-        }) {
-            self.refused.get_or_insert(why);
-            return;
-        }
+        });
         // Split modules have already resolved direct use items in their keyed scope.
         let module = block == Block::Module && !self.has_holes;
         let end = self.closing(open_tok).unwrap_or(self.toks.len());
@@ -2507,9 +2490,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             impl_copy_params: self.scope.impl_copy_params,
             context,
         };
-        if let Err(blaze_own::Refused { why, .. }) = self.children.try_push(scope) {
-            self.refused.get_or_insert(why);
-        }
+        self.children.push(scope);
     }
 
     fn on_word(
@@ -3225,9 +3206,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             return;
         }
         { 
-            if let Err(blaze_own::Refused { why, .. }) = self.cands.try_push(cand) {
-                self.refused.get_or_insert(why);
-            }
+            self.cands.push(cand);
         }
     }
 
@@ -3554,7 +3533,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 let marked = run_rec && self.line_context(t.start).recursion_above != 0;
                 let has_contract = run_unproven && self.fn_has_contract(i);
                 let idx = low_u32(self.fns.len());
-                if let Err(blaze_own::Refused { why, .. }) = self.fns.try_push(FnRec {
+                self.fns.push(FnRec {
                     at: low_u32(i),
                     name: Span::new(n.start, n.end),
                     assoc: self.assoc_now(),
@@ -3562,10 +3541,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     recursive: false,
                     marked,
                     has_contract,
-                }) {
-                    self.refused.get_or_insert(why);
-                    return;
-                }
+                });
                 idx
             } else {
                 u32::MAX
@@ -4147,7 +4123,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         let Some(first) = self.toks.iter().position(|t| t.k == K::P(b'<')) else { return Ok(()) };
         for (i, tok) in self.toks.iter().enumerate().skip(first) {
             match tok.k {
-                K::P(b'<') => self.delim_stack.try_push(low_u32(i))?,
+                K::P(b'<') => self.delim_stack.push(low_u32(i)),
                 K::P(b'>') if !self.after_pipe(i + 1) && !self.arrow(i)
                     && !self.token_view().pair(i - 1, b'=', b'>') =>
                 {
@@ -4158,7 +4134,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         }
                     }
                 }
-                K::P(b'(' | b'[' | b'{') => self.delim_stack.try_push(NO_MATCH_POS)?,
+                K::P(b'(' | b'[' | b'{') => self.delim_stack.push(NO_MATCH_POS),
                 // A generic default uses a single '='. The first '=' of
                 // '==' or '=>' invalidates pending angles at this depth.
                 K::P(b'=') if !self.token_view().pair(i, b'=', b'=') && !self.token_view().pair(i, b'=', b'>') => {}
@@ -6092,7 +6068,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     if let Some(mut binding) = state.pending.pop() {
                         binding.depth = state.brace_depth;
                         binding.previous = state.names.try_insert(self.str_of(binding.name), state.active.len(), alloc)?;
-                        state.active.try_push(binding)?;
+                        state.active.push(binding);
                     }
                 }
             }
@@ -6105,7 +6081,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 if (is_mut || state.names.contains_key(spelling)) && !spelling.starts_with('_')
                     && self.tok(i + 2 + usize::from(is_mut)).is_some_and(|t| matches!(t.k, K::P(b'=' | b':')))
                 {
-                    state.pending.try_push(MutBinding {
+                    state.pending.push(MutBinding {
                         range: Span::new(tok.start, name.end),
                         name,
                         mut_start: next.start,
@@ -6114,7 +6090,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         rebound: false,
                         shadowed: !is_mut,
                         previous: None,
-                    })?;
+                    });
                 }
             }
             K::Ident if !state.active.is_empty() => {
@@ -7051,7 +7027,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             }
             let args_from = count(out.args.len())?;
             if let Some(arg) = c.arg {
-                out.args.try_push(arg)?;
+                out.args.push(arg);
             }
             let args = Run { from: args_from, to: count(out.args.len())? };
             let fixes_from = count(out.fixes.len())?;
@@ -7092,10 +7068,10 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             }
             if !matches!(c.plan, Plan::None) {
                 let edits = Run { from: edits_from, to: count(out.edits.len())? };
-                out.fixes.try_push(Fix { edits })?;
+                out.fixes.push(Fix { edits });
             }
             let fixes = Run { from: fixes_from, to: count(out.fixes.len())? };
-            out.list.try_push(Finding { template: c.template, range: c.range, args, fixes })?;
+            out.list.push(Finding { template: c.template, range: c.range, args, fixes });
         }
         Ok(())
     }

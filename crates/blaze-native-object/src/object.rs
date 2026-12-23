@@ -317,7 +317,7 @@ impl From<crate::ar::NameError> for ReadError {
 }
 
 pub(crate) fn push<T>(into: &mut Vec<T>, value: T) -> Result<(), ReadError> {
-    into.try_push(value).map_err(|e| ReadError::Alloc(e.why))
+    Ok(into.push(value))
 }
 
 /// Bytes occupied by the field, or the instruction for a TLS call marker.

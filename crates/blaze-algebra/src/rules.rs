@@ -303,7 +303,7 @@ pub fn standard_rewrite_rules(
     let mut out = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(STANDARD_REWRITE_RULES.len())?;
     for rule in STANDARD_REWRITE_RULES {
         if mode == RewriteMode::FastMath || rule.mode == RewriteMode::IeeeExact {
-            out.try_push(rule.as_rewrite()).map_err(|refused| refused.why)?;
+            out.push(rule.as_rewrite());
         }
     }
     Ok(out)

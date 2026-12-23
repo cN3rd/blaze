@@ -518,7 +518,7 @@ impl<const BITS: u32> SmallTagCol<BITS> {
         let i = self.len();
         let lane = i % Self::TAGS_PER_WORD;
         if lane == 0 {
-            self.words.try_push(u64::from(tag)).map_err(|refused| refused.why)?;
+            self.words.push(u64::from(tag));
         } else {
             self.set_in_bounds(i, tag);
         }
@@ -4226,7 +4226,7 @@ impl<T: Ord> Heap4<T> {
 
     #[inline]
     pub fn try_push(&mut self, value: T) -> Result<(), Refused<T>> {
-        self.data.try_push(value)?;
+        self.data.push(value);
         let last = self.data.len() - 1;
         // SAFETY: `last < self.data.len()`.
         unsafe { self.sift_up(last) };
@@ -4753,7 +4753,7 @@ impl<K: Ord, V> FlatMap<K, V> {
                     .unwrap_or_else(|| out_of_bounds("FlatMap::try_insert", at, len));
                 Ok(Some(mem::replace(&mut entry.1, value)))
             }
-            Err(at) => self.entries.try_insert_shift(at, (key, value)).map(|()| None),
+            Err(at) => Ok(self.entries.insert(at, (key, value))).map(|()| None),
         }
     }
 
@@ -4913,7 +4913,7 @@ impl<K: Ord> FlatSet<K> {
     pub fn try_insert(&mut self, value: K) -> Result<bool, Refused<K>> {
         match self.find(&value) {
             Ok(_) => Ok(false),
-            Err(at) => self.values.try_insert_shift(at, value).map(|()| true),
+            Err(at) => Ok(self.values.insert(at, value)).map(|()| true),
         }
     }
 
@@ -5435,7 +5435,7 @@ impl<T> Lists<T> {
     ) -> Result<usize, AllocFailure> {
         self.ends.try_reserve(1)?;
         let row = self.open_row();
-        row.lists.items.try_extend_from_iter(items)?;
+        row.lists.items.extend(items);
         row.try_finish()
     }
 
@@ -5555,7 +5555,7 @@ impl<T> OpenRow<'_, T> {
         #[blaze::consumes] &mut self,
         #[blaze::consumes] item: T
     ) -> Result<(), Refused<T>> {
-        self.lists.items.try_push(item)
+        Ok(self.lists.items.push(item))
     }
 
     #[inline]
@@ -5589,7 +5589,7 @@ impl<T> OpenRow<'_, T> {
         let row = self.lists.len();
         let len = self.lists.items.len();
         let end = u32::try_from(len).map_err(|_| AllocFailure::CapacityOverflow { what: "Lists items", len, additional: 0 })?;
-        self.lists.ends.try_push(end).map_err(|refused| refused.why)?;
+        self.lists.ends.push(end);
         Ok(row)
     }
 
@@ -5681,7 +5681,8 @@ impl<'a> ByteCursor<'a> {
     /// Appends a single byte, reserving from `using alloc: Alloc<'_>` if needed.
     #[inline(always)]
     pub fn try_push(&mut self, byte: u8) -> Result<(), AllocFailure> {
-        self.vec.try_push(byte).map_err(|r| r.why)
+        self.vec.push(byte);
+        Ok(())
     }
 
     #[inline(always)]
@@ -6089,10 +6090,7 @@ pub(crate) mod tests {
             return Err(why.into());
         }
         for i in 0..32u32 {
-            if let Err(r) = v.try_push(i) {
-                drop(v);
-                return Err(r.why);
-            }
+            v.push(i);
         }
         let n = v.len();
         drop(v);
@@ -6271,17 +6269,9 @@ pub(crate) mod tests {
         for row in 0..3u32 {
             let mut inner: Vec<u32> = Vec::new();
             for col in 0..4u32 {
-                if let Err(r) = inner.try_push(row * 10 + col) {
-                    drop(inner);
-                    outer.drop_with_alloc_elems(alloc);
-                    return Err(r.why);
-                }
+                inner.push(row * 10 + col);
             }
-            if let Err(r) = outer.try_push(inner) {
-                drop(r.value);
-                outer.drop_with_alloc_elems(alloc);
-                return Err(r.why);
-            }
+            outer.push(inner);
         }
         let total = outer.len();
         outer.drop_with_alloc_elems(alloc);
@@ -6327,9 +6317,7 @@ pub(crate) mod tests {
 
         let mut zsts: Vec<LinearZst> = Vec::new();
         for _ in 0..3 {
-            if let Err(r) = zsts.try_push(LinearZst) {
-                r.value.drop_with(zst_drops);
-            }
+            zsts.push(LinearZst);
         }
         zsts.into_iter().rev().for_each(|elem| elem.drop_with(&mut *zst_drops));
     }

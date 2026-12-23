@@ -543,8 +543,7 @@ impl<'b, 'a> CommitGraph<'b, 'a> {
         let mut result = Ok(());
         layer.visit_parents(commit, |pos| {
             if result.is_ok() {
-                result = { out.try_push(pos) }
-                    .map_err(|failure| GitError::allocation(GitFile::CommitGraph, out.len(), failure.why));
+                result = Ok(out.push(pos));
             }
         });
         if result.is_err() {

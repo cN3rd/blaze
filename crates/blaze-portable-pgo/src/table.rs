@@ -1396,17 +1396,17 @@ impl ProjectedPortableWeights<'_> {
         table.bodies.try_reserve_exact(self.bodies.len())?;
         for b in self.bodies() {
             if let Some(body) = resolve_body(b.key) {
-                table.bodies.try_push(BodyWeight { body, weight: b.weight }).map_err(|e| e.why)?;
+                table.bodies.push(BodyWeight { body, weight: b.weight });
             }
         }
         table.sites.try_reserve_exact(self.calls.len())?;
         for c in self.calls() {
             if let Some(caller) = resolve_body(c.key.caller) {
-                table.sites.try_push(SiteEntry {
+                table.sites.push(SiteEntry {
                     caller,
                     site_inst: c.key.site_ordinal,
                     weight: c.weight,
-                }).map_err(|e| e.why)?;
+                });
             }
         }
         table.indirect_sites.try_reserve_exact(self.indirects.len())?;
@@ -1415,7 +1415,7 @@ impl ProjectedPortableWeights<'_> {
                 let entry = IndirectSiteEntry::projected(
                     caller, ind.key.site_ordinal, resolve_body(ind.key.target), ind.weight,
                 );
-                table.indirect_sites.try_push(entry).map_err(|e| e.why)?;
+                table.indirect_sites.push(entry);
             }
         }
         table.try_finish(cx)
@@ -1445,7 +1445,7 @@ impl ProjectedPortableWeights<'_> {
                 cfg_shape_digest: query.key.cfg_shape_digest,
             };
             if id.is_valid() {
-                table.identities.try_push(id).map_err(|e| e.why)?;
+                table.identities.push(id);
             }
             // Body observations are optional. Give exact site evidence
             // precedence over stale rows instead of adding both profiles.
@@ -1454,20 +1454,17 @@ impl ProjectedPortableWeights<'_> {
             if exact_sites {
                 stats.record_hit(MatchConfidence::Exact);
                 let weight = self.body_weight(query.key);
-                old_to_new.try_push((query.key, MatchConfidence::Exact, Some(body), weight))
-                    .map_err(|e| e.why)?;
+                old_to_new.push((query.key, MatchConfidence::Exact, Some(body), weight));
                 continue;
             }
             let hit = self.match_body_with_symbol_map(query, &symbol_of_key, policy, &mut stats);
             if let Some(m) = hit {
-                old_to_new.try_push((m.matched_key, m.confidence, Some(body), m.decayed_weight))
-                    .map_err(|e| e.why)?;
+                old_to_new.push((m.matched_key, m.confidence, Some(body), m.decayed_weight));
             }
             // The wire sections are independent. An exact caller or target
             // can appear in site observations without any body observation.
             if !hit.is_some_and(|m| m.confidence == MatchConfidence::Exact) {
-                old_to_new.try_push((query.key, MatchConfidence::Exact, Some(body), 0))
-                    .map_err(|e| e.why)?;
+                old_to_new.push((query.key, MatchConfidence::Exact, Some(body), 0));
             }
         }
         unique_remaps(&mut old_to_new);
@@ -1477,7 +1474,7 @@ impl ProjectedPortableWeights<'_> {
                 None => continue,
             };
             if weight > 0 {
-                table.bodies.try_push(BodyWeight { body, weight }).map_err(|e| e.why)?;
+                table.bodies.push(BodyWeight { body, weight });
             }
             // Symbol-only matches may have shifted site ordinals.
             if confidence == MatchConfidence::StaleSymbol {
@@ -1487,11 +1484,11 @@ impl ProjectedPortableWeights<'_> {
             for c in self.calls.iter().skip(start).take_while(|c| c.key.caller == old) {
                 let weight = policy.decay_weight(c.weight, confidence);
                 if weight > 0 {
-                    table.sites.try_push(SiteEntry {
+                    table.sites.push(SiteEntry {
                         caller: body,
                         site_inst: c.key.site_ordinal,
                         weight,
-                    }).map_err(|e| e.why)?;
+                    });
                 }
             }
             let start = self.indirects.partition_point(|ind| ind.key.caller < old);
@@ -1503,7 +1500,7 @@ impl ProjectedPortableWeights<'_> {
                 let w = policy.decay_weight(ind.weight, confidence);
                 if w > 0 {
                     let entry = IndirectSiteEntry::projected(body, ind.key.site_ordinal, target, w);
-                    table.indirect_sites.try_push(entry).map_err(|e| e.why)?;
+                    table.indirect_sites.push(entry);
                 }
             }
         }

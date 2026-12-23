@@ -802,7 +802,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
     /// Opens the next tick (R4: growth first), or ends quiet.
     fn open(mut self, out: &mut CapVec<Action>) -> Result<Stepped<'a, S, L, R, P>, Error<'a>> {
         if let Some(&by) = self.to_grow.first() {
-            out.try_push(Action::Grow { by }).map_err(|refused| refused.why)?;
+            out.push(Action::Grow { by });
             self.state = State::Growing { by };
             return Ok(Stepped::Going(self));
         }
@@ -835,7 +835,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
                 cut = true;
                 break;
             }
-            {  self.tick.queue.try_push(*name).map_err(|refused| refused.why)? };
+            {  self.tick.queue.push(*name) };
         }
         if self.tick.queue.is_empty() {
             if let Some(&name) = self.waiting_set.first() {
@@ -881,7 +881,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
         self.ready_set.remove(&name);
         let _ = self.running_set.try_insert(name).map_err(|refused| refused.why)?;
         entry.state = TaskState::Running(worker);
-        out.try_push(Action::Run { worker, task: entry.task }).map_err(|refused| refused.why)?;
+        out.push(Action::Run { worker, task: entry.task });
         Ok(())
     }
 
@@ -912,7 +912,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
                 }
                 buffer.push(done, stands);
                 if self.plant.has(ReadyPlant::MergeInCompletionOrder) {
-                    {  self.tick.completed.try_push(name).map_err(|refused| refused.why)? };
+                    {  self.tick.completed.push(name) };
                 }
                 TaskState::Answered(buffer)
             }
@@ -1415,7 +1415,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
                 waited_on,
                 largest: acc.largest.map(|(name, time)| (name, Time(time))),
             };
-            {  kinds.try_push(report).map_err(|refused| refused.why)? };
+            {  kinds.push(report) };
         }
         Ok(Report {
             wall: Time(self.now.0.saturating_sub(self.started.0)),
@@ -1438,7 +1438,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
         let mut memo = BTreeMap::new_in(self.alloc);
         for need in needs.cells() {
             if self.waiting_set.contains(&need.of) {
-                {  edges.try_push(need.of).map_err(|refused| refused.why)? };
+                {  edges.push(need.of) };
             } else {
                 let _ = facts.settled(need.of, &mut memo, Some(Gather::Waits(edges)))?;
             }
@@ -1459,7 +1459,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
             }
             let _ = visited.try_insert(*start, Some(0)).map_err(|refused| refused.why)?;
             self.blockers(*start, &mut edges)?;
-            {  path.try_push((*start, 0usize, 0usize)).map_err(|refused| refused.why)? };
+            {  path.push((*start, 0usize, 0usize)) };
             while let Some((at, base, next)) = path.last_mut() {
                 let Some(&of) = edges.get(*next) else {
                     let _ = visited.try_insert(*at, None).map_err(|refused| refused.why)?;
@@ -1482,7 +1482,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
                         let _ = visited.try_insert(of, Some(path.len())).map_err(|refused| refused.why)?;
                         let base = edges.len();
                         self.blockers(of, &mut edges)?;
-                        {  path.try_push((of, base, base)).map_err(|refused| refused.why)? };
+                        {  path.push((of, base, base)) };
                     }
                 }
             }
@@ -1561,7 +1561,7 @@ impl<'r, 'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Facts<'r, 'a, S, L, R>
         let mut stack = guard_column(CapVec::new(), self.alloc.local());
         let mut reads = guard_column(CapVec::new(), self.alloc.local());
         let _ = seen.try_insert(of).map_err(|refused| refused.why)?;
-        {  stack.try_push(of).map_err(|refused| refused.why)? };
+        {  stack.push(of) };
         let mut all = true;
         while let Some(at) = stack.pop() {
             match self.local(of, at, memo)? {
@@ -1573,14 +1573,14 @@ impl<'r, 'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Facts<'r, 'a, S, L, R>
                     }
                     if let Some(Gather::Waits(edges)) = &mut found {
                         if matches!(self.tasks.get(&at).map(|e| &e.state), Some(TaskState::Waiting(..))) {
-                            {  edges.try_push(at).map_err(|refused| refused.why)? };
+                            {  edges.push(at) };
                         }
                     }
                 }
                 Local::Moves => {
                     all = false;
                     match &mut found {
-                        Some(Gather::Moves(names)) => {  names.try_push(at).map_err(|refused| refused.why)? },
+                        Some(Gather::Moves(names)) => {  names.push(at) },
                         Some(Gather::Waits(_)) => {}
                         None => break,
                     }
@@ -1591,7 +1591,7 @@ impl<'r, 'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Facts<'r, 'a, S, L, R>
                         if *producer != at && kinds.of(producer.kind).is_some_and(|facts| facts.stage == stage)
                             && seen.try_insert(*producer).map_err(|refused| refused.why)?
                         {
-                            {  stack.try_push(*producer).map_err(|refused| refused.why)? };
+                            {  stack.push(*producer) };
                         }
                     }
                 }
@@ -1661,11 +1661,7 @@ impl<'f, 'r, 'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Host<'f, 'r, 'a, S
         }
         for (name, known) in self.memo.into_inner().iter() {
             if matches!(known, Memo::Final) {
-                let pushed = {  learned.finals.try_push(*name) };
-                if let Err(refused) = pushed {
-                    learned.fault = Some(EngineError::from(refused.why));
-                    break;
-                }
+                learned.finals.push(*name);
             }
         }
         learned

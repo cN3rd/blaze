@@ -46,7 +46,7 @@ fn scratch<'a, T>(alloc: Alloc<'a>) -> LinearGuard<cap::Vec<T>, impl FnOnce(cap:
 }
 
 fn push_scratch<T>(items: &mut cap::Vec<T>, item: T) -> Result<(), StateError> {
-    ({  items.try_push(item) }).map_err(|refused| StateError::Alloc(refused.why))
+    Ok(items.push(item))
 }
 
 pub use diff::{

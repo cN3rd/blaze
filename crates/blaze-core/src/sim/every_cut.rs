@@ -286,10 +286,10 @@ impl AfterCrash {
             disk.files.try_reserve_exact(sim.files.len())?;
             for (name, file) in sim.files.iter() {
                 let left = Left::prefix(name, file, file.ops.len())?;
-                disk.files.try_push(left).map_err(|e| e.why)?;
+                disk.files.push(left);
             }
             disk.files.sort_unstable_by(|a, b| a.name.cmp(&b.name));
-            disk.dirs.try_extend_from_iter(sim.host.made.iter().cloned())?;
+            disk.dirs.extend(sim.host.made.iter().cloned());
         }
         Ok(disk)
     }
@@ -695,7 +695,7 @@ pub fn every_cut<E>(
             let mut fresh = rebuilt(&disk, sweep.recovery_seed);
             if let Err(error) = recover(&mut fresh, &point) {
                 { 
-                    report.failures.try_push((point, error)).map_err(|e| e.why)?;
+                    report.failures.push((point, error));
                 }
             }
             seen.insert(at, disk);
@@ -899,7 +899,7 @@ impl TearMask {
         let mut tear = Tear { upto: self.upto, len: self.len, landed: cap::Vec::new() };
         { 
             let bits = (0..sectors(self.len)).map(|sector| (self.mask >> sector) & 1 == 1);
-            tear.landed.try_extend_from_iter(bits)?;
+            tear.landed.extend(bits);
         }
         Ok(tear)
     }
@@ -938,7 +938,7 @@ fn put(files: &mut cap::Vec<Left>, left: Left) -> Result<(), AllocFailure> {
             }
         }
         Err(at) => { 
-            files.try_insert_shift(at, left).map_err(|e| e.why)?;
+            files.insert(at, left);
         },
     }
     Ok(())
@@ -966,7 +966,7 @@ fn left_by(disk: &DiskCopy, files: &[FileCut], undone: &[bool]) -> Result<AfterC
                 Left::new(name, file.link, &bytes)?
             }
         };
-        {  left.try_push(entry).map_err(|e| e.why)?; }
+        {  left.push(entry); }
     }
     for (change, undo) in disk.names.iter().zip(undone).rev() {
         if !*undo {
@@ -1001,7 +1001,7 @@ fn left_by(disk: &DiskCopy, files: &[FileCut], undone: &[bool]) -> Result<AfterC
                 if let Err(at) = dirs.binary_search(dir) {
                     // clone: a refcount.
                     { 
-                        dirs.try_insert_shift(at, dir.share()).map_err(|e| e.why)?;
+                        dirs.insert(at, dir.share());
                     }
                 }
             }
@@ -1042,7 +1042,7 @@ fn enumerate(moment: &Moment) -> Result<Vec<(CrashPoint, AfterCrash)>, Refused> 
                             })?;
                             let tear = mask.as_ref().map(TearMask::expand).transpose()?;
                             let entry = FileCut { name: name.share(), changes: file.ops.len(), whole: *kept, tear };
-                            point.files.try_push(entry).map_err(|e| e.why)?;
+                            point.files.push(entry);
                         }
                     }
                     let left = left_by(disk, point.files(), point.undone())?;

@@ -58,7 +58,7 @@ pub fn synthesize_struct_slab(
 ) -> Result<ZirSlab, ParseError> {
     let empty = ZirFile::empty(edition, extensions, parser::VerificationEnabled::Disabled);
     let file = crate::lower::fill_file(empty, |file| {
-        file.line_starts.try_push(0).map_err(ParseError::refused)?;
+        file.line_starts.push(0);
 
         let fields = arena.synthesized_fields(entry);
         let field_count = u32::try_from(fields.len()).map_err(ParseError::size_limit)?;
@@ -172,7 +172,7 @@ pub fn expand_impl_for_to_slab_with_verification(
     alloc: Alloc<'_>,
 ) -> Result<ZirSlab, ParseError> {
     let file = crate::lower::fill_file(ZirFile::empty(edition, extensions, verification), |file| {
-        file.line_starts.try_push(0).map_err(ParseError::refused)?;
+        file.line_starts.push(0);
 
         let items = expanded.items();
         let count = u32::try_from(items.len()).map_err(ParseError::size_limit)?;
@@ -226,7 +226,7 @@ pub fn expand_impl_for_to_slab_with_verification(
                             let flags = template_fn_modifiers(
                                 body_snippet, file.edition, file.extensions, file.verification, alloc,
                             ).ok_or(ParseError::BadExpansion("invalid function template header"))?;
-                            modifiers.try_push((span, flags)).map_err(ParseError::refused)?;
+                            modifiers.push((span, flags));
                             flags
                         }
                         Err(_) => return Err(ParseError::BadExpansion("out-of-order function template span")),
@@ -497,15 +497,13 @@ pub fn extract_comptime_for_blocks<'a>(
         else {
             continue;
         };
-        if out.try_push(ZirComptimeForBlock {
+        out.push(ZirComptimeForBlock {
             impl_item,
             for_inst: ZirInst(inst),
             loop_var,
             iter_target: iter_target.trim(),
             token_range: toks,
-        }).is_err() {
-            return CapVec::new();
-        }
+        });
     }
     out.into_inner()
 }
@@ -640,15 +638,13 @@ pub fn extract_comptime_for_template_items<'a>(
         };
         let name_template = view.item_name_text(i);
         let Some(body_snippet) = view.item_source_text(i) else { return CapVec::new() };
-        if out.try_push(ZirComptimeForTemplateItem {
+        out.push(ZirComptimeForTemplateItem {
             item,
             kind,
             vis,
             name_template,
             body_snippet,
-        }).is_err() {
-            return CapVec::new();
-        }
+        });
     }
     out.into_inner()
 }
@@ -735,9 +731,7 @@ pub fn extract_explicit_impl_items<'a>(
     };
     let mut ranges = crate::scratch::guard(storage, alloc);
     for block in for_blocks {
-        if ranges.try_push(block.token_range).is_err() {
-            return CapVec::new();
-        }
+        ranges.push(block.token_range);
     }
     if ranges.as_slice().windows(2).any(|pair| matches!(pair, [a, b] if a.start > b.start)) {
         ranges.sort_unstable_by_key(|range| range.start);
@@ -772,7 +766,7 @@ pub fn extract_explicit_impl_items<'a>(
         }
         let Some(kind) = view.item_kind.get(i).copied().and_then(assoc_kind) else { continue };
         let name = view.item_name_text(i);
-        if !name.is_empty() && out.try_push(ExistingAssocItem { kind, name }).is_err() {
+        if !name.is_empty() && ({ out.push(ExistingAssocItem { kind, name }); false }) {
             return CapVec::new();
         }
     }
@@ -801,13 +795,13 @@ fn push_zir_name_with_detail(
 
 fn push_synth_inst(file: &mut ZirFile, tag: ZirTag, flag: u8, data: u64, item: u32) -> Result<(), ParseError>
 {
-    file.tags.try_push(tag.byte()).map_err(ParseError::refused)?;
-    file.flags.try_push(flag).map_err(ParseError::refused)?;
-    file.data.try_push(data).map_err(ParseError::refused)?;
-    file.inst_tokens.try_push(RangeU32 { start: 0, end: 0 }).map_err(ParseError::refused)?;
-    file.inst_item.try_push(item).map_err(ParseError::refused)?;
-    file.inst_span_delta.try_push(0).map_err(ParseError::refused)?;
-    file.inst_span_delta.try_push(0).map_err(ParseError::refused)?;
+    file.tags.push(tag.byte());
+    file.flags.push(flag);
+    file.data.push(data);
+    file.inst_tokens.push(RangeU32 { start: 0, end: 0 });
+    file.inst_item.push(item);
+    file.inst_span_delta.push(0);
+    file.inst_span_delta.push(0);
     Ok(())
 }
 
@@ -822,20 +816,20 @@ fn push_synth_item(
     insts: RangeU32,
     hash: [u8; 32]
 ) -> Result<(), ParseError> {
-    file.item_kind.try_push(kind.byte()).map_err(ParseError::refused)?;
-    file.item_flags.try_push(0).map_err(ParseError::refused)?;
-    file.item_metadata.try_push(metadata).map_err(ParseError::refused)?;
-    file.item_parent.try_push(parent).map_err(ParseError::refused)?;
-    file.item_name.try_push(name_ptr).map_err(ParseError::refused)?;
-    file.item_disambig.try_push(0).map_err(ParseError::refused)?;
+    file.item_kind.push(kind.byte());
+    file.item_flags.push(0);
+    file.item_metadata.push(metadata);
+    file.item_parent.push(parent);
+    file.item_name.push(name_ptr);
+    file.item_disambig.push(0);
     let body = insts.start.checked_add(1).ok_or(ParseError::TooLarge)?;
-    file.item_sig_range.try_push(RangeU32 { start: insts.start, end: body }).map_err(ParseError::refused)?;
-    file.item_body_range.try_push(RangeU32 { start: body, end: insts.end }).map_err(ParseError::refused)?;
-    file.item_sig_hash.try_push(hash).map_err(ParseError::refused)?;
-    file.item_body_hash.try_push(hash).map_err(ParseError::refused)?;
-    file.item_file_starts.try_push(file.source_len).map_err(ParseError::refused)?;
-    file.item_tokens.try_push(RangeU32 { start: 0, end: 0 }).map_err(ParseError::refused)?;
-    file.item_sig_tokens.try_push(RangeU32 { start: 0, end: 0 }).map_err(ParseError::refused)?;
+    file.item_sig_range.push(RangeU32 { start: insts.start, end: body });
+    file.item_body_range.push(RangeU32 { start: body, end: insts.end });
+    file.item_sig_hash.push(hash);
+    file.item_body_hash.push(hash);
+    file.item_file_starts.push(file.source_len);
+    file.item_tokens.push(RangeU32 { start: 0, end: 0 });
+    file.item_sig_tokens.push(RangeU32 { start: 0, end: 0 });
     Ok(())
 }
 

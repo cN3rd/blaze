@@ -239,7 +239,7 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn try_push(&mut self, value: T) -> Result<(), blaze_own::Refused<T>> {
-        {  self.0.0.try_push(value) }
+        {  Ok(self.0.0.push(value)) }
     }
 
     pub fn remove_swap(&mut self, index: usize) -> Option<T> {

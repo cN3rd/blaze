@@ -447,7 +447,7 @@ fn fold_walk<const RESOLVE: bool, T: Tys>(
 ) -> Result<Ty, SolveError> {
     let mut fuel = WalkFuel(MAX_WALK);
     fuel.charge(1)?;
-    {  s.stacks.work.try_push((root, 0, u32::MAX)).map_err(|e| SolveError::Allocation(e.why))?; }
+    {  s.stacks.work.push((root, 0, u32::MAX)); }
     while s.stacks.work.len() > base_work {
         let (t, depth, state) = *s.stacks.work.last().ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         if state == u32::MAX {
@@ -455,7 +455,7 @@ fn fold_walk<const RESOLVE: bool, T: Tys>(
                 let resolved = tys.shallow_resolve(t);
                 if let Some(result) = s.resolved.get(resolved, 0) {
                     s.stacks.work.pop();
-                    {  s.stacks.out.try_push(result).map_err(|e| SolveError::Allocation(e.why))?; }
+                    {  s.stacks.out.push(result); }
                     continue;
                 }
                 resolved
@@ -464,7 +464,7 @@ fn fold_walk<const RESOLVE: bool, T: Tys>(
             };
             if let Some(r) = replace(tys, s, t, depth)? {
                 s.stacks.work.pop();
-                {  s.stacks.out.try_push(r).map_err(|e| SolveError::Allocation(e.why))?; }
+                {  s.stacks.out.push(r); }
                 continue;
             }
             let k = tys.kind(t);
@@ -473,7 +473,7 @@ fn fold_walk<const RESOLVE: bool, T: Tys>(
             fuel.charge(crate::index(n))?;
             if n == 0 {
                 s.stacks.work.pop();
-                {  s.stacks.out.try_push(t).map_err(|e| SolveError::Allocation(e.why))?; }
+                {  s.stacks.out.push(t); }
                 continue;
             }
             let start = crate::error::row(s.stacks.out.len())?;
@@ -482,7 +482,7 @@ fn fold_walk<const RESOLVE: bool, T: Tys>(
             let next_depth = child_depth(k, depth)?;
             for i in (0..n).rev() {
                 let ch = child(c, i, |l, j| tys.list_get(l, j));
-                {  s.stacks.work.try_push((ch, next_depth, u32::MAX)).map_err(|e| SolveError::Allocation(e.why))?; }
+                {  s.stacks.work.push((ch, next_depth, u32::MAX)); }
             }
         } else {
             s.stacks.work.pop();
@@ -508,7 +508,7 @@ fn fold_walk<const RESOLVE: bool, T: Tys>(
             if RESOLVE {
                 s.resolved.insert(t, 0, r)?;
             }
-            {  s.stacks.out.try_push(r).map_err(|e| SolveError::Allocation(e.why))?; }
+            {  s.stacks.out.push(r); }
         }
     }
     s.stacks.out.get(base_out).copied().ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))
@@ -796,7 +796,7 @@ fn import_walk<T: Tys>(
     let base = s.stacks.work.len();
     let mut fuel = WalkFuel(MAX_WALK);
     fuel.charge(1)?;
-    {  s.stacks.work.try_push((root, 0, 0)).map_err(|e| SolveError::Allocation(e.why))?; }
+    {  s.stacks.work.push((root, 0, 0)); }
     while s.stacks.work.len() > base {
         let (t, depth, exit) = s.stacks.work.pop().ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         if exit == 0 && s.memo.get(t, depth).is_some() {
@@ -826,7 +826,7 @@ fn import_walk<T: Tys>(
             // The exit also costs a step. Memo hits still require reading each edge.
             fuel.charge(1)?;
             fuel.charge(crate::index(n))?;
-            {  s.stacks.work.try_push((t, depth, 1)).map_err(|e| SolveError::Allocation(e.why))?; }
+            {  s.stacks.work.push((t, depth, 1)); }
             for j in (0..n).rev() {
                 let ch = child(c, j, get);
                 if ch.0 >= t.0 {
@@ -834,7 +834,7 @@ fn import_walk<T: Tys>(
                     return Err(SolveError::Malformed(Malformed::PortableIndex { node: ch.0, len: t.0 }));
                 }
                 if s.memo.get(ch, next_depth).is_none() {
-                    {  s.stacks.work.try_push((ch, next_depth, 0)).map_err(|e| SolveError::Allocation(e.why))?; }
+                    {  s.stacks.work.push((ch, next_depth, 0)); }
                 }
             }
             continue;
@@ -856,7 +856,7 @@ fn import_walk<T: Tys>(
         } else {
             s.stacks.kids.clear();
             for j in 0..n {
-                {  s.stacks.kids.try_push(memo_child(j)?).map_err(|e| SolveError::Allocation(e.why))?; }
+                {  s.stacks.kids.push(memo_child(j)?); }
             }
             rebuild(tys, k, &s.stacks.kids)?
         };

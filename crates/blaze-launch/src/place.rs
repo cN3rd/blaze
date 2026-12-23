@@ -163,8 +163,7 @@ fn intern(
             return Ok(i);
         }
         if next < TINY {
-            ({ entries.try_push(entry) })
-                .map_err(|failure| pool_allocation(failure.why))?;
+            entries.push(entry);
             return Ok(next);
         }
     }
@@ -185,8 +184,7 @@ fn intern(
     let slot = bucket(entries, slots, entry.through, entry.to);
     let index = slots.get_mut(slot).ok_or(invalid_slot)?;
     if *index == NO_ENTRY {
-        ({ entries.try_push(entry) })
-            .map_err(|failure| pool_allocation(failure.why))?;
+        entries.push(entry);
         *index = next;
     }
     Ok(*index)

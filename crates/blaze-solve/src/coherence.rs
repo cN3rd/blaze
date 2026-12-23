@@ -329,7 +329,7 @@ fn orphan_walk_inner<T: Tys, F: Facts, L: Log + ?Sized>(
             // Fundamental types: look inside.
             TyKind::Ref(_, pointee, _) | TyKind::OutRef(_, pointee) => {
                 fuel.charge(1)?;
-                stack.try_push(pointee).map_err(|e| SolveError::Allocation(e.why))?;
+                stack.push(pointee);
             }
             TyKind::Adt(d, l) => {
                 if local(reads, d)? {
@@ -341,7 +341,7 @@ fn orphan_walk_inner<T: Tys, F: Facts, L: Log + ?Sized>(
                         // `Box<T, A>`: only `T` (the `OwnedBox` lang item's special case).
                         if l.len > 0 {
                             fuel.charge(1)?;
-                            stack.try_push(tys.list_get(l, 0)).map_err(|e| SolveError::Allocation(e.why))?;
+                            stack.push(tys.list_get(l, 0));
                         }
                     } else {
                         fuel.charge(crate::index(l.len))?;
@@ -464,7 +464,7 @@ pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, rule: 
             let mut queue = guard(cap::Vec::new(), cx.alloc);
             { let alloc = cx.alloc;
                 seen.0.try_insert(root, alloc).map_err(|e| SolveError::Allocation(e.why))?;
-                queue.0.try_push(root).map_err(|e| SolveError::Allocation(e.why))?;
+                queue.0.push(root);
             }
             let mut i = 0;
             while let Some(&p) = queue.0.get(i) {
@@ -482,7 +482,7 @@ pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, rule: 
                     if queue.0.len() >= MAX_ELABORATED {
                         return Err(Stop::Error(SolveError::Limit(Limit::Table)));
                     }
-                    {  queue.0.try_push(q).map_err(|e| SolveError::Allocation(e.why))?; }
+                    {  queue.0.push(q); }
                 }
             }
             for &q in queue.0.iter().skip(1) {
@@ -615,7 +615,7 @@ fn impl_params<'a>(s: &mut Scratch<'_>, h: &ImplHeader<'_>, alloc: Alloc<'a>) ->
             Pred::Trait { args, .. } | Pred::HostEffect { args, .. } | Pred::ConstHolds { args, .. } => list(args, roots)?,
             Pred::ForFields { container, args_after_self, .. } => {
                 room(roots.len(), 1)?;
-                {  roots.try_push(container).map_err(|e| SolveError::Allocation(e.why))?; }
+                {  roots.push(container); }
                 list(args_after_self, roots)?;
             }
             Pred::Projection { alias: a, term: b }
@@ -630,7 +630,7 @@ fn impl_params<'a>(s: &mut Scratch<'_>, h: &ImplHeader<'_>, alloc: Alloc<'a>) ->
             }
             Pred::WellFormed(a) | Pred::ConstEvaluatable(a) => {
                 room(roots.len(), 1)?;
-                {  roots.try_push(a).map_err(|e| SolveError::Allocation(e.why))?; }
+                {  roots.push(a); }
             }
             Pred::DynCompatible(_) => {}
             Pred::Eq { .. } => return Err(SolveError::Malformed(crate::error::bad_pred())),
@@ -639,7 +639,7 @@ fn impl_params<'a>(s: &mut Scratch<'_>, h: &ImplHeader<'_>, alloc: Alloc<'a>) ->
     room(roots.len(), h.assoc.len())?;
     { 
         for item in h.assoc.iter().filter(|a| a.own_generics == 0) {
-            roots.try_push(item.value).map_err(|e| SolveError::Allocation(e.why))?;
+            roots.push(item.value);
         }
     }
     let mut is_const = {
@@ -871,8 +871,7 @@ fn overlap_inner<'a, T: Tys, F: Facts>(
                 VarKind::Ty
             };
             let fresh = tys.fresh(kind)?;
-            goals.0.try_push((Pred::Projection { alias, term: fresh }, 0))
-                .map_err(|e| SolveError::Allocation(e.why))?;
+            goals.0.push((Pred::Projection { alias, term: fresh }, 0));
             if !tys.unify(fresh, other, Relate::Lazy, &mut deferred)? {
                 return Ok(Overlap::Disjoint);
             }
@@ -881,12 +880,12 @@ fn overlap_inner<'a, T: Tys, F: Facts>(
     for (i, &wc) in ha.where_clauses.iter().enumerate() {
         let bound = ha.where_clause_bounds.get(i).copied().unwrap_or(0);
         let pred = crate::assembly::import_pred(tys, &mut s, ha.portable, wc, va.as_slice())?;
-        goals.0.try_push((pred, bound)).map_err(|e| SolveError::Allocation(e.why))?;
+        goals.0.push((pred, bound));
     }
     for (i, &wc) in hb.where_clauses.iter().enumerate() {
         let bound = hb.where_clause_bounds.get(i).copied().unwrap_or(0);
         let pred = crate::assembly::import_pred(tys, &mut s, hb.portable, wc, vb.as_slice())?;
-        goals.0.try_push((pred, bound)).map_err(|e| SolveError::Allocation(e.why))?;
+        goals.0.push((pred, bound));
     }
     let env = solver.env(tys, facts, &[], reads)?;
     let mut pending = goals;
@@ -899,7 +898,7 @@ fn overlap_inner<'a, T: Tys, F: Facts>(
                 Answer::No => return Ok(Overlap::Disjoint),
                 Answer::Yes => {}
                 Answer::Maybe(_) => {
-                    next.0.try_push((pred, bound)).map_err(|e| SolveError::Allocation(e.why))?;
+                    next.0.push((pred, bound));
                 },
             }
         }

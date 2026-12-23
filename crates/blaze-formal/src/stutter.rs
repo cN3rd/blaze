@@ -215,8 +215,7 @@ pub fn verify_stuttering_simulation(
     );
     for &left in impl_lts.labels {
         for &right in spec_lts.labels {
-            rel.try_push(left == right)
-                .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
+            rel.push(left == right);
         }
     }
     let mut edges = LinearGuard::new(
@@ -272,8 +271,7 @@ pub fn verify_stuttering_simulation(
                     )?
                 {
                     let dst_node = nodes.as_mut_slice().get_mut(d).ok_or(overflow)?;
-                    dependencies.try_push((src, dst_node.head))
-                        .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
+                    dependencies.push((src, dst_node.head));
                     let end = u32::try_from(dependencies.len()).map_err(|_| overflow)?;
                     dst_node.head = Some(NonZeroU32::new(end).ok_or(overflow)?);
                     let src_node = nodes.as_mut_slice().get_mut(s).ok_or(overflow)?;
@@ -283,7 +281,7 @@ pub fn verify_stuttering_simulation(
             for (s, node) in nodes.as_slice().iter().enumerate() {
                 if node.pending == 0 && *rel.as_slice().get(s * n_spec + t).ok_or(overflow)? {
                     let state = StateId(u16::try_from(s).map_err(|_| overflow)?);
-                    ready.try_push(state).map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
+                    ready.push(state);
                 }
             }
             let mut cursor = 0;
@@ -301,8 +299,7 @@ pub fn verify_stuttering_simulation(
                     // Every ranked dependency chain is simple and has at most u16::MAX nodes.
                     parent.rank = parent.rank.max(node.rank + 1);
                     if parent.pending == 0 {
-                        ready.try_push(src)
-                            .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
+                        ready.push(src);
                     }
                 }
             }
@@ -416,7 +413,7 @@ fn matches_path(
     *seen.get_mut(start).ok_or(overflow)? = true;
     queue.clear();
     let first = u16::try_from(start).map_err(|_| StutterError::Domain(FormalError::SizeOverflow))?;
-    queue.try_push(StateId(first)).map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
+    queue.push(StateId(first));
     let mut head = 0;
     while let Some(&cur) = queue.as_slice().get(head) {
         head += 1;
@@ -433,7 +430,7 @@ fn matches_path(
             let marked = seen.get_mut(i).ok_or(overflow)?;
             if *source.get(i).ok_or(overflow)? && !*marked {
                 *marked = true;
-                queue.try_push(next).map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
+                queue.push(next);
             }
         }
     }

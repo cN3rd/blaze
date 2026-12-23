@@ -193,11 +193,11 @@ impl<'src> ModuleInfo<'src> {
             let kind = cst.kind(item);
             if kind == SyntaxKind::STRUCT {
                 if let Some(name_node) = cst.child_of_kind(item, SyntaxKind::NAME) {
-                    info.structs.try_push(StructInfo {
+                    info.structs.push(StructInfo {
                         node: item,
                         name: cst.trimmed_text(name_node),
                         is_pub: cst.has_child_kind(item, SyntaxKind::VISIBILITY),
-                    }).map_err(|r| r.why)?;
+                    });
                 }
             } else if kind == SyntaxKind::ENUM {
                 if let Some(name_node) = cst.child_of_kind(item, SyntaxKind::NAME) {
@@ -211,46 +211,46 @@ impl<'src> ModuleInfo<'src> {
                             }
                             if let Some(vname) = cst.child_of_kind(v, SyntaxKind::NAME) {
                                 let payload = classify_variant_payload(cst, v);
-                                info.variants.try_push(VariantInfo {
+                                info.variants.push(VariantInfo {
                                     enum_name,
                                     variant_name: cst.trimmed_text(vname),
                                     payload,
                                     node: v,
-                                }).map_err(|r| r.why)?;
+                                });
                             }
                         }
                     }
-                    info.enums.try_push(EnumInfo {
+                    info.enums.push(EnumInfo {
                         name: enum_name,
                         variants_start,
                         variants_end: info.variants.len(),
                         is_pub: cst.has_child_kind(item, SyntaxKind::VISIBILITY),
-                    }).map_err(|r| r.why)?;
+                    });
                 }
             } else if kind == SyntaxKind::TYPE_ALIAS {
                 if let Some(name_node) = cst.child_of_kind(item, SyntaxKind::NAME) {
-                    info.type_aliases.try_push(TypeAliasInfo {
+                    info.type_aliases.push(TypeAliasInfo {
                         node: item,
                         name: cst.trimmed_text(name_node),
                         is_pub: cst.has_child_kind(item, SyntaxKind::VISIBILITY),
                         target_type: first_type_child(cst, item),
-                    }).map_err(|r| r.why)?;
+                    });
                 }
             } else if kind == SyntaxKind::CONST {
                 if let Some(name_node) = cst.child_of_kind(item, SyntaxKind::NAME) {
                     let type_node = first_type_child(cst, item);
                     let value_expr = find_const_value_expr(cst, item);
-                    info.consts.try_push(ConstInfo {
+                    info.consts.push(ConstInfo {
                         node: item,
                         name: cst.trimmed_text(name_node),
                         is_pub: cst.has_child_kind(item, SyntaxKind::VISIBILITY),
                         type_node,
                         value_expr,
-                    }).map_err(|r| r.why)?;
+                    });
                 }
             } else if kind == SyntaxKind::FN {
                 if let Some(fn_info) = analyze_fn(cst, item, alloc)? {
-                    push_owned(&mut info.functions, fn_info, alloc)?;
+                    push_owned(&mut info.functions, fn_info)?;
                 }
             }
         }
@@ -298,8 +298,7 @@ impl<'src> ModuleInfo<'src> {
                         rust_type,
                         ts_type: LinearGuard::dismiss(ts_s),
                         kind: u.kind,
-                    },
-                    alloc)?;
+                    })?;
                 }
             }
         }
@@ -329,7 +328,7 @@ impl<'src> ModuleInfo<'src> {
         let mut pending = scoped(Vec::new(), alloc);
         for f in self.functions.as_slice() {
             if f.is_async {
-                pending.try_push(f.name).map_err(|r| r.why)?;
+                pending.push(f.name);
             }
         }
         if pending.is_empty() {
@@ -345,7 +344,7 @@ impl<'src> ModuleInfo<'src> {
                 continue;
             }
             let Some(root) = f.body else { continue };
-            stack.try_push(root).map_err(|r| r.why)?;
+            stack.push(root);
             while let Some(id) = stack.pop() {
                 let kind = cst.kind(id);
                 if id != root && matches!(kind, SyntaxKind::CLOSURE_EXPR | SyntaxKind::FN) {
@@ -357,13 +356,13 @@ impl<'src> ModuleInfo<'src> {
                             if let Some(&callee) = self.fn_index.get(cst.trimmed_text(path)) {
                                 if let Some(head) = heads.as_mut_slice().get_mut(callee) {
                                     let next = head.replace(edges.len());
-                                    edges.try_push((caller, next)).map_err(|r| r.why)?;
+                                    edges.push((caller, next));
                                 }
                             }
                         }
                     }
                 }
-                stack.try_extend_from_iter(cst.children(id))?;
+                stack.extend(cst.children(id));
             }
         }
 
@@ -375,7 +374,7 @@ impl<'src> ModuleInfo<'src> {
                 if let Some(f) = self.functions.as_mut_slice().get_mut(caller) {
                     if !f.is_async {
                         f.is_async = true;
-                        pending.try_push(f.name).map_err(|r| r.why)?;
+                        pending.push(f.name);
                     }
                 }
                 edge = next;
@@ -442,11 +441,11 @@ fn analyze_fn<'src>(
             if ty == "Request" || ty.ends_with("::Request") {
                 requests.try_insert(pname, alloc).map_err(|r| r.why)?;
             }
-            params.try_push(FnParamInfo {
+            params.push(FnParamInfo {
                 name: pname,
                 rust_type,
                 type_node,
-            }).map_err(|r| r.why)?;
+            });
         }
     }
 
@@ -470,12 +469,12 @@ fn analyze_fn<'src>(
             if !bindings.contains_key(uname) {
                 let _ = bindings.try_insert(uname, kind, alloc).map_err(|r| r.why)?;
             }
-            using_params.try_push(UsingParamInfo {
+            using_params.push(UsingParamInfo {
                 name: uname,
                 rust_type,
                 type_node,
                 kind,
-            }).map_err(|r| r.why)?;
+            });
         }
     }
 
@@ -556,7 +555,7 @@ pub(crate) fn subtree_contains_suspension(
     alloc: Alloc<'_>,
 ) -> Result<bool, JsEmitError> {
     let mut stack = scoped(Vec::new(), alloc);
-    stack.try_push(root).map_err(|r| r.why)?;
+    stack.push(root);
     while let Some(id) = stack.pop() {
         let kind = cst.kind(id);
         if matches!(kind, SyntaxKind::DO_EXPR | SyntaxKind::AWAIT_EXPR) {
@@ -567,7 +566,7 @@ pub(crate) fn subtree_contains_suspension(
             continue;
         }
         for child in cst.children(id) {
-            stack.try_push(child).map_err(|r| r.why)?;
+            stack.push(child);
         }
     }
     Ok(false)

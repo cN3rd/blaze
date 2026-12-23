@@ -75,22 +75,16 @@ impl SystemDesc {
     }
 
     /// Declare that this system reads `id`.
-    pub fn read(#[blaze::consumes] mut self, id: Id, alloc: Alloc<'_>) -> Result<Self, EcsError>
+    pub fn read(#[blaze::consumes] mut self, id: Id) -> Result<Self, EcsError>
 {
-        if let Err(r) = self.reads.try_push(id) {
-            self.free(alloc);
-            return Err(EcsError::Alloc(r.why));
-        }
+        self.reads.push(id);
         Ok(self)
     }
 
     /// Declare that this system writes `id`.
-    pub fn write(#[blaze::consumes] mut self, id: Id, alloc: Alloc<'_>) -> Result<Self, EcsError>
+    pub fn write(#[blaze::consumes] mut self, id: Id) -> Result<Self, EcsError>
 {
-        if let Err(r) = self.writes.try_push(id) {
-            self.free(alloc);
-            return Err(EcsError::Alloc(r.why));
-        }
+        self.writes.push(id);
         Ok(self)
     }
 
@@ -261,7 +255,7 @@ impl Pipeline {
         let desc = guard(desc, alloc);
         desc.0.validate()?;
         let idx = self.systems.len();
-        push_linear(&mut self.systems, dismiss(desc), alloc)?;
+        push_linear(&mut self.systems, dismiss(desc))?;
         Ok(idx)
     }
 
@@ -341,7 +335,7 @@ impl Pipeline {
                 for &id in sys.writes.as_slice() {
                     barriers.0.try_insert(id, (next, next), alloc).map_err(|r| EcsError::Alloc(r.why))?;
                 }
-                assigned.try_push((batch, sys_idx)).map_err(|r| EcsError::Alloc(r.why))?;
+                assigned.push((batch, sys_idx));
             }
             if !assigned.is_empty() {
                 assigned.as_mut_slice().sort_unstable();
@@ -350,18 +344,14 @@ impl Pipeline {
                 let mut start = systems.len();
                 for &(batch, sys_idx) in assigned.as_slice() {
                     if batch != current {
-                        batches.try_push(Batch { start, end: systems.len() })
-                            .map_err(|r| EcsError::Alloc(r.why))?;
+                        batches.push(Batch { start, end: systems.len() });
                         current = batch;
                         start = systems.len();
                     }
-                    systems.try_push(sys_idx).map_err(|r| EcsError::Alloc(r.why))?;
+                    systems.push(sys_idx);
                 }
-                batches.try_push(Batch { start, end: systems.len() })
-                    .map_err(|r| EcsError::Alloc(r.why))?;
-                phases
-                    .try_push(PhaseSchedule { phase, batch_start, batch_end: batches.len() })
-                    .map_err(|r| EcsError::Alloc(r.why))?;
+                batches.push(Batch { start, end: systems.len() });
+                phases.push(PhaseSchedule { phase, batch_start, batch_end: batches.len() });
             }
         }
         Ok(())

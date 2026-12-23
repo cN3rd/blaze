@@ -49,13 +49,9 @@ fn scoped<'a, T: DropWith<Alloc<'a>>>(
 /// A refused insertion returns ownership of the nested buffers to the caller.
 fn push_owned<'a, T: DropWith<Alloc<'a>>>(
     dst: &mut Vec<T>,
-    #[blaze::consumes] value: T,
-    alloc: Alloc<'a>,
+    #[blaze::consumes] value: T
 ) -> Result<(), JsEmitError> {
-    if let Err(refused) = dst.try_push(value) {
-        refused.value.drop_with(alloc);
-        return Err(JsEmitError::Allocation(refused.why));
-    }
+    dst.push(value);
     Ok(())
 }
 

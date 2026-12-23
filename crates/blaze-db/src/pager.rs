@@ -1272,7 +1272,7 @@ impl<D: BlockDriver, A: Allocator + Copy> Pager<D, A> {
                 return Err(DbError::CorruptPage { page: pba, reason: "page already retired" });
             }
             TX_UNUSED => {
-                {  self.buffers.tx_retired.try_push(pba)?; }
+                {  self.buffers.tx_retired.push(pba); }
                 *current = TX_RETIRED;
                 return Ok(());
             }
@@ -1330,7 +1330,7 @@ impl<D: BlockDriver, A: Allocator + Copy> Pager<D, A> {
             return Err(DbError::CorruptPage { page: pba, reason: "page already staged" });
         }
         let slot = u16::try_from(self.buffers.dirty_pages.len())?;
-        {  self.buffers.dirty_pages.try_push((pba, block))?; }
+        {  self.buffers.dirty_pages.push((pba, block)); }
         *current = slot;
         Ok(())
     }
@@ -1462,7 +1462,7 @@ impl<D: BlockDriver, A: Allocator + Copy> Pager<D, A> {
             // retire_page excludes the current bitmap from tx_retired.
             retired.try_reserve_exact(self.buffers.tx_retired.len() + 1).map_err(blaze_own::AllocFailure::from)?;
             retired.try_extend_from_slice(self.buffers.tx_retired.as_slice())?;
-            retired.try_push(old_bm_pba)?;
+            retired.push(old_bm_pba);
             for &pba in retired.as_slice() {
                 clear_bitmap_bit(next_bitmap, pba);
             }
@@ -1491,7 +1491,7 @@ impl<D: BlockDriver, A: Allocator + Copy> Pager<D, A> {
             let pages_to_write = &mut plan.pages_to_write;
             pages_to_write.try_reserve_exact(self.buffers.dirty_pages.len() + 1).map_err(blaze_own::AllocFailure::from)?;
             pages_to_write.try_extend_from_slice(self.buffers.dirty_pages.as_slice())?;
-            pages_to_write.try_push((new_bm_pba, bm_block))?;
+            pages_to_write.push((new_bm_pba, bm_block));
 
             let next_page = self.tx_next_page.max(new_bm_pba + 1);
             plan.next_sb = Superblock {

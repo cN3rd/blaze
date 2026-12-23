@@ -803,7 +803,7 @@ fn disk_manifest(log: &[u8], mut slot: Slot) -> Option<format::Manifest> {
                 return None;
             }
             slot = delta.prev;
-            must_ok(pending.try_push(delta).map_err(|err| err.why), "queue manifest delta");
+            pending.push(delta);
         }
     }
 }
@@ -1818,11 +1818,11 @@ fn delta_commits_keep_retired_snapshot_files_until_a_fresh_scan() {
         for row in &writer[0].store.manifest_for_test().retired {
             if !row.log {
                 let file = must_some(FileName::new(&format!("plain/seg-{:016x}", row.id)), "valid store path");
-                must_ok(files.try_push(file), "track retired segment");
+                files.push(file);
             }
         }
         assert!(!files.is_empty());
-        must_ok(files.try_push(manifest_log(old)), "track retired log");
+        files.push(manifest_log(old));
         // Cross the small test log's byte limit while the earlier reader is still live.
         for n in 100..200 {
             if newest_slot(&sim).log != old.log {
@@ -2346,13 +2346,13 @@ fn check_segment_accepts_exactly_what_seal_segment_sealed_case(tape: &Tape) {
             let n = tape.int_in(0..=40u32, "key");
             let tag = tape.int::<u16>("tag");
             let payload = tape.int_in(0..=5_000u32, "payload");
-            must_ok(given.try_push((n, tag, payload)), "record seal input");
+            given.push((n, tag, payload));
         }
         let mut payloads = cap::SmallVec::new();
-        must_ok(payloads.try_extend_from_iter(given.iter().map(|it| value(it.2))), "allocate record payloads");
+        payloads.extend(given.iter().map(|it| value(it.2)));
         let mut records = cap::SmallVec::new();
         let rows = given.iter().zip(&payloads).map(|(it, bytes)| (RecordRef { tag: Tag(it.1), key: key(it.0).0 }, &bytes[..]));
-        must_ok(records.try_extend_from_iter(rows), "allocate record views");
+        records.extend(rows);
         let mut out = Vec::new_in(Global);
         let sealed = must_ok(seal_segment(namespace, &records, &mut out), "seal segment");
         let checked = check_segment(&out).unwrap_or_else(|why| panic!("{count} records: {why}"));
@@ -2696,7 +2696,7 @@ impl TierWorld {
         { 
             let mut view = cap::Vec::new();
             let rows = self.rows.iter().map(|it| TierRow { len: it.len, mergeable: true });
-            must_ok(view.try_extend_from_iter(rows), "allocate tier rows");
+            view.extend(rows);
             tiers.merge(&view, Global)
         }
     }
@@ -4204,7 +4204,7 @@ fn lanes(seed: u64, workers: u32, rounds: u32, cut_at: Option<Cut>, plant: Plant
     let mut promised: BTreeSet<u32> = BTreeSet::new();
     { 
         let mut ids = cap::Vec::<LaneId>::new();
-        must_ok(ids.try_extend_from_iter((0..workers).map(|_| must_ok(store.lane(), "under the cap"))), "allocate worker lanes");
+        ids.extend((0..workers).map(|_| must_ok(store.lane(), "under the cap")));
         let mut put = cap::Vec::<u32>::new();
         let mut reader = must_ok(store.lane(), "under the cap");
         let mut cut = false;
@@ -4228,7 +4228,7 @@ fn lanes(seed: u64, workers: u32, rounds: u32, cut_at: Option<Cut>, plant: Plant
                     if !store.get(Some(lane), &key(n), &root).is_some_and(|it| it.1 == value(n)) {
                         return Err(format!("worker {w} does not see its own put of record {n}"));
                     }
-                    must_ok(put.try_push(n), "record worker put");
+                    put.push(n);
                 }
             }
             for &n in put.iter().filter(|n| !promised.contains(n)) {
@@ -4362,7 +4362,7 @@ fn run_of(n: u32) -> Vec<u8> {
     { 
         let mut entries = cap::CompactVec::new();
         let rows = (0..n).map(|k| Entry { key: key(k).0, tag: TAG, at: HEADER_BYTES, len: 0, crc: 0 });
-        must_ok(entries.try_extend_from_iter(rows), "allocate index entries");
+        entries.extend(rows);
         must_ok(format::sorted_run(&mut entries), "sort index entries")
     }
 }
@@ -4453,9 +4453,9 @@ fn find_many_equals_find_by_for_every_key() {
             let mut keys = cap::SmallVec::new();
             for _ in 0..take {
                 let k = tape.int_in(0..=n + 50, "key");
-                must_ok(keys.try_push(key(k).0), "record lookup key");
+                keys.push(key(k).0);
                 if tape.int_in(0..=7u32, "twice") == 0 {
-                    must_ok(keys.try_push(key(k).0), "record lookup key");
+                    keys.push(key(k).0);
                 }
             }
             let at = |i: usize| &run[i * ENTRY..i * ENTRY + 32];
@@ -4525,7 +4525,7 @@ fn a_batch_touches_the_index_pages_its_keys_live_on() {
         for batch in [1u32, 64, 4096] {
             keys.clear();
             let batch_keys = (0..batch).map(|i| key(i.wrapping_mul(2_654_435_761) % (n + n / 3)).0);
-            must_ok(keys.try_extend_from_iter(batch_keys), "allocate page probe keys");
+            keys.extend(batch_keys);
             let [(one_pages, one_probes), (many_pages, many_probes), (held, all)] = batch_pages(&run, &keys);
             let line = format!("{batch}: one at a time {one_pages} pages {one_probes} probes; find_many {many_pages} pages {many_probes} probes; floor {all} (held keys only {held})");
             assert!(many_pages <= one_pages && many_probes <= one_probes, "{line}");
@@ -4566,7 +4566,7 @@ fn a_lookup_finds_every_key_of_an_uneven_run() {
         let run = { 
             let mut entries = cap::SmallVec::new();
             let rows = keys.iter().map(|k| Entry { key: ContentId(*k), tag: TAG, at: HEADER_BYTES, len: 0, crc: 0 });
-            must_ok(entries.try_extend_from_iter(rows), "allocate uneven index entries");
+            entries.extend(rows);
             must_ok(format::sorted_run(&mut entries), "sort index entries")
         };
         for (i, k) in keys.iter().enumerate() {
@@ -4639,8 +4639,8 @@ fn a_startup_image_round_trips_and_reads_in_place_order() {
     { 
         let mut placed = cap::CompactVec::new();
         let rows = (0u32..).zip(order).map(|(slot, n)| Placement { slot, code: key(n).0 });
-        must_ok(placed.try_extend_from_iter(rows), "allocate startup placements");
-        must_ok(placed.try_push(Placement { slot: 5, code: key(400_000).0 }), "append missing placement");
+        placed.extend(rows);
+        placed.push(Placement { slot: 5, code: key(400_000).0 });
         let image = StartupImage { manifest, placed };
         let mut bytes = cap::Vec::new();
         image.encode_into(&mut bytes);

@@ -318,7 +318,7 @@ pub fn impl_header<'t, 'a>(
         let start = offset;
         offset = offset.checked_add(lexed.text_len(i)).ok_or(HeaderError::Lex)?;
         let kind = lexed.kind(i);
-        if !kind.is_trivia() && toks.try_push(Tok { kind, start, end: offset }).is_err() {
+        if !kind.is_trivia() && ({ toks.push(Tok { kind, start, end: offset }); false }) {
             return Err(HeaderError::Lex);
         }
     }
@@ -361,9 +361,7 @@ pub fn impl_header<'t, 'a>(
                         (tok.kind == IDENT).then(|| word(&tok))
                     };
                     if let Some(name) = name {
-                        if params.try_push(name).is_err() {
-                            return Err(HeaderError::Lex);
-                        }
+                        params.push(name);
                     }
                 }
                 ParamTok::Unclosed => return Err(HeaderError::Unclosed),

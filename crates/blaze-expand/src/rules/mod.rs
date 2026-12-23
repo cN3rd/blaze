@@ -1540,7 +1540,7 @@ pub(crate) enum Bound {
 #[inline]
 fn push_match<T: Copy>(rows: &mut CapVec<T>, row: T) -> Result<(), Bound> {
     crate::limit::check_table::<T>(rows.len(), 1, Table::Tokens).map_err(Bound::Stream)?;
-    rows.try_push(row).map_err(|_| Bound::Stream(StreamError::TooLarge { table: Table::Tokens }))
+    Ok(rows.push(row))
 }
 
 /// Counts the steps of one call.

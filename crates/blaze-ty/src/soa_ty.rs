@@ -570,7 +570,7 @@ impl<A: Allocator + Copy> SoaLayoutPlan<A> {
                 });
             }
             {
-                plan.by_id.try_push((fi.field_id, i)).map_err(|err| SoaLayoutError::allocation(err.why))?;
+                plan.by_id.push((fi.field_id, i));
             }
         }
         plan.by_id.as_mut_slice().sort_unstable();
@@ -667,14 +667,13 @@ impl<A: Allocator + Copy> SoaLayoutPlan<A> {
                 return Err(SoaLayoutError::TooManyColumns { count: pending.len() });
             };
             plan.slab_align = plan.slab_align.max(col.elem_align);
-            plan.physical_cols.try_push(PhysicalCol {
+            plan.physical_cols.push(PhysicalCol {
                 col_idx,
                 elem_size: col.elem_size,
                 elem_align: col.elem_align,
                 row_prefix: plan.row_stride,
                 kind: col.kind,
-            })
-            .map_err(|err| SoaLayoutError::allocation(err.why))?;
+            });
             plan.row_stride = plan.row_stride
                 .checked_add(u64::from(col.elem_size))
                 .ok_or(SoaLayoutError::LayoutOverflow)?;
@@ -716,8 +715,7 @@ impl<A: Allocator + Copy> SoaLayoutPlan<A> {
                 let col_idx = column(f.align, PhysicalColKind::Direct { field_id })?;
                 SoaColStorage::Direct { col_idx, size: f.size, align: f.align }
             };
-            plan.places.try_push(ColumnPlace { field_id, storage })
-                .map_err(|err| SoaLayoutError::allocation(err.why))?;
+            plan.places.push(ColumnPlace { field_id, storage });
         }
 
         drop(pending);

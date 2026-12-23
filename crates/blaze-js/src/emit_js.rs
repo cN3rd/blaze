@@ -365,7 +365,7 @@ fn emit_block_contents<'src>(
         if matches!(kind, SyntaxKind::L_CURLY | SyntaxKind::R_CURLY) {
             continue;
         }
-        items.try_push(child).map_err(|r| r.why)?;
+        items.push(child);
     }
 
     let mut statements = items.as_slice().iter().peekable();
@@ -849,7 +849,7 @@ fn emit_match_stmt<'src>(
     let mut arms = scoped(Vec::new(), alloc);
     for child in ctx.cst.children(arms_node) {
         if ctx.cst.kind(child) == SyntaxKind::MATCH_ARM {
-            arms.try_push(child).map_err(|r| r.why)?;
+            arms.push(child);
         }
     }
 
@@ -940,7 +940,7 @@ fn emit_match_stmt<'src>(
                 let mut sub_pats = scoped(Vec::new(), alloc);
                 for c in ctx.cst.children(pat) {
                     if is_pat_node(ctx.cst.kind(c)) {
-                        sub_pats.try_push(c).map_err(|r| r.why)?;
+                        sub_pats.push(c);
                     }
                 }
                 let last_idx = sub_pats.len().saturating_sub(1);
@@ -1177,7 +1177,7 @@ fn emit_variant_bindings<'src>(
         for child in ctx.cst.children(pat) {
             let k = ctx.cst.kind(child);
             if k != SyntaxKind::PATH && is_pat_node(k) {
-                sub_pats.try_push(child).map_err(|r| r.why)?;
+                sub_pats.push(child);
             }
         }
         if let &[p] = sub_pats.as_slice() {
@@ -1213,7 +1213,7 @@ fn emit_variant_bindings<'src>(
             let mut fields = scoped(Vec::new(), alloc);
             for f in ctx.cst.children(flist) {
                 if ctx.cst.kind(f) == SyntaxKind::RECORD_PAT_FIELD {
-                    fields.try_push(f).map_err(|r| r.why)?;
+                    fields.push(f);
                 }
             }
             if !fields.is_empty() {
@@ -1551,7 +1551,7 @@ fn emit_expr<'src>(
             let mut elems = scoped(Vec::new(), alloc);
             for child in ctx.cst.children(expr) {
                 if is_expr_node(ctx.cst.kind(child)) {
-                    elems.try_push(child).map_err(|r| r.why)?;
+                    elems.push(child);
                 }
             }
             if elems.is_empty() {
@@ -1658,7 +1658,7 @@ fn emit_expr<'src>(
             let mut exprs = scoped(Vec::new(), alloc);
             for c in ctx.cst.children(expr) {
                 if is_expr_node(ctx.cst.kind(c)) {
-                    exprs.try_push(c).map_err(|r| r.why)?;
+                    exprs.push(c);
                 }
             }
             if let &[base, index, ..] = exprs.as_slice() {
@@ -1944,7 +1944,7 @@ fn emit_array_expr<'src>(
         if k == SyntaxKind::SEMICOLON {
             is_repeat = true;
         } else if is_expr_node(k) {
-            elems.try_push(c).map_err(|r| r.why)?;
+            elems.push(c);
         }
     }
     if let (true, &[value, count]) = (is_repeat, elems.as_slice()) {
@@ -2159,7 +2159,7 @@ fn emit_call_expr<'src>(
             if is_expr_node(ctx.cst.kind(c)) {
                 let mut abuf = scoped(String::new(), alloc);
                 emit_expr(ctx, c, &mut abuf, prelude, indent, depth + 1, alloc)?;
-                push_owned(&mut lowered_args, LinearGuard::dismiss(abuf), alloc)?;
+                push_owned(&mut lowered_args, LinearGuard::dismiss(abuf))?;
             }
         }
     }
@@ -2459,7 +2459,7 @@ fn emit_method_call_expr<'src>(
             if is_expr_node(ctx.cst.kind(c)) {
                 let mut abuf = scoped(String::new(), alloc);
                 emit_expr(ctx, c, &mut abuf, prelude, indent, depth + 1, alloc)?;
-                push_owned(&mut lowered_args, LinearGuard::dismiss(abuf), alloc)?;
+                push_owned(&mut lowered_args, LinearGuard::dismiss(abuf))?;
             }
         }
     }
@@ -2912,7 +2912,7 @@ fn emit_format_template_literal<'src>(
         let arg_src = argument.trim();
         if !arg_src.is_empty() {
             let lowered = lower_inline_expr_fragment(ctx, arg_src, prelude, indent, depth + 1, alloc)?;
-            push_owned(&mut lowered_args, lowered, alloc)?;
+            push_owned(&mut lowered_args, lowered)?;
         }
     }
 
@@ -3067,7 +3067,7 @@ fn split_top_level_commas<'a>(
         }
         if kind == SyntaxKind::COMMA && depth == 0 {
             let first = start.take().ok_or(JsEmitError::ParseError { byte_offset })?;
-            out.try_push(raw.get(first..end).ok_or(JsEmitError::ParseError { byte_offset })?).map_err(|r| r.why)?;
+            out.push(raw.get(first..end).ok_or(JsEmitError::ParseError { byte_offset })?);
             continue;
         }
         let range = lexed.text_range(i);
@@ -3082,7 +3082,7 @@ fn split_top_level_commas<'a>(
         }
     }
     if let Some(first) = start {
-        out.try_push(raw.get(first..end).ok_or(JsEmitError::ParseError { byte_offset })?).map_err(|r| r.why)?;
+        out.push(raw.get(first..end).ok_or(JsEmitError::ParseError { byte_offset })?);
     }
     Ok(())
 }
@@ -3119,7 +3119,7 @@ fn decode_string(raw: &str, byte_offset: u32, alloc: Alloc<'_>) -> Result<String
     parser::unescape::unescape_str(inner, |_, value| match value {
         Ok(ch) => {
             if status.is_ok() {
-                status = decoded.try_push(ch);
+                status = Ok(decoded.push(ch));
             }
         }
         Err(err) => invalid |= err.is_fatal(),
@@ -3213,10 +3213,10 @@ fn emit_number(
     };
     let start = out.len();
     if radix == 10 && matches!(digits.chars().next(), None | Some('.' | 'e' | 'E')) {
-        out.try_push('0')?;
+        out.push('0');
     }
     for ch in digits.chars().filter(|&c| c != '_') {
-        out.try_push(ch)?;
+        out.push(ch);
     }
     let normalized = out.as_str().get(start..).ok_or(unsupported)?;
     if float {
@@ -3239,7 +3239,7 @@ fn emit_number(
         return Err(unsupported);
     }
     if bigint {
-        out.try_push('n')?;
+        out.push('n');
     }
     Ok(())
 }

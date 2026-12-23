@@ -234,7 +234,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     scope: self.scope,
                 };
                 if let Some((_, _, _, close)) = find_fn_parts(&view, i) {
-                    state.functions.try_push(close)?;
+                    state.functions.push(close);
                 }
             }
             K::P(b'}') if state.functions.last() == Some(&i) => {
@@ -285,12 +285,12 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     return Ok(());
                 }
                 self.cost.add(Rule::LinearInLoop);
-                self.cands.try_push(Cand {
+                self.cands.push(Cand {
                     template: Template::LinearShiftInLoop,
                     range: Span::new(dot.start, tok.end),
                     arg: None,
                     plan: Plan::None,
-                })?;
+                });
             }
             // `.insert(0, ..)` on non-Map/Set receivers.
             "insert" if next_open => {
@@ -304,12 +304,12 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         return Ok(());
                     }
                     self.cost.add(Rule::LinearInLoop);
-                    self.cands.try_push(Cand {
+                    self.cands.push(Cand {
                         template: Template::LinearShiftInLoop,
                         range: Span::new(dot.start, comma.end),
                         arg: None,
                         plan: Plan::None,
-                    })?;
+                    });
                 }
             }
             // `.remove(0)` (literal `0`, never `&0`) on non-Map/Set receivers.
@@ -321,12 +321,12 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         return Ok(());
                     }
                     self.cost.add(Rule::LinearInLoop);
-                    self.cands.try_push(Cand {
+                    self.cands.push(Cand {
                         template: Template::LinearShiftInLoop,
                         range: Span::new(dot.start, close.end),
                         arg: None,
                         plan: Plan::None,
-                    })?;
+                    });
                 }
             }
             // find_map and all occur in existing core loops (expand/extent and launch/record).
@@ -343,12 +343,12 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     && !self.linear_in_loop_allowed(root + 1)
                 {
                     self.cost.add(Rule::LinearInLoop);
-                    self.cands.try_push(Cand {
+                    self.cands.push(Cand {
                         template: Template::LinearScanInLoop,
                         range: Span::new(self.toks[root].start, tok.end),
                         arg: None,
                         plan: Plan::None,
-                    })?;
+                    });
                 }
             }
             // Blaze-own's explicit linear scan `.scan_for(..)`.
@@ -357,23 +357,23 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     return Ok(());
                 }
                 self.cost.add(Rule::LinearInLoop);
-                self.cands.try_push(Cand {
+                self.cands.push(Cand {
                     template: Template::LinearScanInLoop,
                     range: Span::new(dot.start, tok.end),
                     arg: None,
                     plan: Plan::None,
-                })?;
+                });
             }
             // `.contains(..)` ONLY when the receiver is provably a local Vec/slice (never Map/Set/unknown).
             "contains" if next_open => {
                 if self.receiver_is_proven_linear_seq(dot_idx, state) && !self.linear_in_loop_allowed(i) {
                     self.cost.add(Rule::LinearInLoop);
-                    self.cands.try_push(Cand {
+                    self.cands.push(Cand {
                         template: Template::LinearScanInLoop,
                         range: Span::new(dot.start, tok.end),
                         arg: None,
                         plan: Plan::None,
-                    })?;
+                    });
                 }
             }
             _ => {}

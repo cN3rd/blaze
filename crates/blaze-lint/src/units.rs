@@ -219,14 +219,14 @@ impl<'a> Units<'a> {
                         return Err(LintError::BadHole { index: entry, hole });
                     }
                     previous_end = hole.end;
-                    units.holes.columns_mut().try_push(hole)?;
-                    units.children.columns_mut().try_push(count(entry + 1)?)?;
+                    units.holes.columns_mut().push(hole);
+                    units.children.columns_mut().push(count(entry + 1)?);
                 }
                 if let Some(bad) = children.bad {
                     return Err(bad);
                 }
                 let to = count(units.holes.len())?;
-                units.list.columns_mut().try_push(UnitPlan { base, end, children: Run { from, to } })?;
+                units.list.columns_mut().push(UnitPlan { base, end, children: Run { from, to } });
             }
             Ok(units)
         }
@@ -253,13 +253,13 @@ impl<'a> Units<'a> {
                     if hole.start < previous_end || hole.end > range.end {
                         return Err(LintError::BadHole { index: child_unit, hole });
                     }
-                    units.holes.columns_mut().try_push(Span::new(hole.start - range.start, hole.end - range.start))?;
-                    units.children.columns_mut().try_push(count(child_unit)?)?;
+                    units.holes.columns_mut().push(Span::new(hole.start - range.start, hole.end - range.start));
+                    units.children.columns_mut().push(count(child_unit)?);
                     previous_end = hole.end;
                     child = tree.next_sibling(item);
                 }
                 let to = count(units.holes.len())?;
-                units.list.columns_mut().try_push(UnitPlan { base: range.start, end: range.end, children: Run { from, to } })?;
+                units.list.columns_mut().push(UnitPlan { base: range.start, end: range.end, children: Run { from, to } });
             }
             Ok(units)
         }
@@ -361,7 +361,7 @@ pub fn own_text<'b>(plan: UnitPlan, holes: &[Span], text: &str, alloc: Alloc<'b>
             Ok::<_, blaze_own::AllocFailure>(own.push_str(piece))?;
             let start = count(own.len())?;
             Ok::<_, blaze_own::AllocFailure>(own.push_str(HOLE_MARK))?;
-            marks.try_push(Span::new(start, count(own.len())?))?;
+            marks.push(Span::new(start, count(own.len())?));
             from = crate::index(hole.end);
         }
         let rest = whole.get(from..).ok_or(LintError::BadHole { index: holes.len(), hole: Span::new(count(from)?, count(whole.len())?) })?;

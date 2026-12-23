@@ -73,7 +73,7 @@ fn deliver(
     event: Event
 ) -> Result<(), EcsError> {
     if records.len() < max_events {
-        records.try_push(event).map_err(|r| EcsError::Alloc(r.why))?;
+        records.push(event);
     } else {
         *dropped = dropped.saturating_add(1);
     }

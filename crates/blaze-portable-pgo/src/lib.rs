@@ -1499,9 +1499,7 @@ fn alloc_vec<T>(
 
 #[inline]
 fn push_row<T: Copy>(rows: &mut Vec<T>, row: T) -> Result<(), PortablePgoError> {
-    let Ok(()) = rows.try_push(row) else {
-        return Err(PortablePgoError::AllocFailure);
-    };
+    rows.push(row);
     Ok(())
 }
 

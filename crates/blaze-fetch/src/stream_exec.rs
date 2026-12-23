@@ -360,9 +360,7 @@ impl PgoSpinePlanner {
             move |v: CapVec<u32>| v.drop_with(alloc),
         );
         for sp in slots {
-            seen_ids
-                .try_push(sp.slot_id)
-                .map_err(StreamExecError::push_refused)?;
+            seen_ids.push(sp.slot_id);
         }
         seen_ids.as_mut_slice().sort_unstable();
         let seen_slice = seen_ids.as_slice();
@@ -428,15 +426,11 @@ impl PgoSpinePlanner {
                 startup_total_bytes = startup_total_bytes
                     .checked_add(slot_bytes)
                     .ok_or(StreamExecError::AllocFailure)?;
-                startup_entries
-                    .try_push(
+                startup_entries.push(
                         StartupEntry { slot_id: sp.slot_id, rank, hot_entry_count: best_hot },
-                    )
-                    .map_err(StreamExecError::push_refused)?;
+                    );
             } else if best_hot > 0 {
-                hot_weights
-                    .try_push(PgoSlotWeight { slot_id: sp.slot_id, weight: best_hot })
-                    .map_err(StreamExecError::push_refused)?;
+                hot_weights.push(PgoSlotWeight { slot_id: sp.slot_id, weight: best_hot });
             }
         }
 
@@ -458,9 +452,7 @@ impl PgoSpinePlanner {
             move |v: CapVec<u32>| v.drop_with(alloc),
         );
         for entry in startup_entries.as_slice() {
-            startup_order
-                .try_push(entry.slot_id)
-                .map_err(StreamExecError::push_refused)?;
+            startup_order.push(entry.slot_id);
         }
 
         Ok(PgoSpinePlan {
@@ -1174,8 +1166,7 @@ fn with_merkle_tree<T>(
     #[cfg(test)]
     let mut hashes = 0;
     for chunk in chunks {
-        nodes.try_push(chunk_leaf_hash(chunk.chunk_id, &chunk.digest))
-            .map_err(StreamExecError::push_refused)?;
+        nodes.push(chunk_leaf_hash(chunk.chunk_id, &chunk.digest));
         #[cfg(test)]
         {
             hashes += 1;
@@ -1196,7 +1187,7 @@ fn with_merkle_tree<T>(
             } else {
                 *left
             };
-            nodes.try_push(parent).map_err(StreamExecError::push_refused)?;
+            nodes.push(parent);
         }
         start = end;
     }
@@ -1703,9 +1694,7 @@ fn pack_stream_bundle_ordered<'id>(
         move |v: CapVec<(u32, u32)>| v.drop_with(alloc),
     );
     for (pos, &sid) in startup_list.iter().enumerate() {
-        startup_lookup
-            .try_push((sid, u32::try_from(pos).unwrap_or(u32::MAX)))
-            .map_err(StreamExecError::push_refused)?;
+        startup_lookup.push((sid, u32::try_from(pos).unwrap_or(u32::MAX)));
     }
     startup_lookup
         .as_mut_slice()
@@ -1756,8 +1745,7 @@ fn pack_stream_bundle_ordered<'id>(
         } else {
             ChunkPriority::ColdTail
         };
-        ranked
-            .try_push(
+        ranked.push(
                 RankedSlot {
                     input_index,
                     slot_id: sp.slot_id,
@@ -1766,8 +1754,7 @@ fn pack_stream_bundle_ordered<'id>(
                     startup_order,
                     pgo_weight,
                 },
-            )
-            .map_err(StreamExecError::push_refused)?;
+            );
     }
 
     // Check duplicate slot IDs by sorting a lightweight slot_id copy first.
@@ -1777,9 +1764,7 @@ fn pack_stream_bundle_ordered<'id>(
         move |v: CapVec<u32>| v.drop_with(alloc),
     );
     for sp in slots {
-        seen_ids
-            .try_push(sp.slot_id)
-            .map_err(StreamExecError::push_refused)?;
+        seen_ids.push(sp.slot_id);
     }
     seen_ids.as_mut_slice().sort_unstable();
     let seen_slice = seen_ids.as_slice();
@@ -1853,8 +1838,7 @@ fn pack_stream_bundle_ordered<'id>(
                     .checked_add(u64::from(byte_len))
                     .ok_or(StreamExecError::AllocFailure)?;
             }
-            chunks
-                .try_push(
+            chunks.push(
                     ChunkDesc {
                         chunk_id,
                         digest,
@@ -1863,8 +1847,7 @@ fn pack_stream_bundle_ordered<'id>(
                         priority: prio,
                         shared_dep: cur_shared_dep,
                     },
-                )
-                .map_err(StreamExecError::push_refused)?;
+                );
             cur_chunk_start = chunk_end;
             cur_chunk_len = 0;
         }
@@ -1883,9 +1866,7 @@ fn pack_stream_bundle_ordered<'id>(
         cur_chunk_len += sp.bytes.len();
         cur_priority = Some(item.priority);
         cur_shared_dep = item.shared_dep;
-        slot_map
-            .try_push(SlotChunkMap { slot_id: item.slot_id, chunk_id: target_chunk_id })
-            .map_err(StreamExecError::push_refused)?;
+        slot_map.push(SlotChunkMap { slot_id: item.slot_id, chunk_id: target_chunk_id });
     }
 
     if cur_chunk_len > 0 {
@@ -1914,8 +1895,7 @@ fn pack_stream_bundle_ordered<'id>(
                 .checked_add(u64::from(byte_len))
                 .ok_or(StreamExecError::AllocFailure)?;
         }
-        chunks
-            .try_push(
+        chunks.push(
                 ChunkDesc {
                     chunk_id,
                     digest,
@@ -1924,8 +1904,7 @@ fn pack_stream_bundle_ordered<'id>(
                     priority: prio,
                     shared_dep: cur_shared_dep,
                 },
-            )
-            .map_err(StreamExecError::push_refused)?;
+            );
     }
 
     // Sort slot_map ascending by slot_id for canonical encoding and O(log N) lookup.
@@ -1941,7 +1920,7 @@ fn pack_stream_bundle_ordered<'id>(
     let merkle_root = with_merkle_tree(chunks.as_slice(), |tree| {
         for c in chunks.as_slice() {
             let proof = tree.proof_for(c.chunk_id)?;
-            proofs.try_push(proof).map_err(StreamExecError::push_refused)?;
+            proofs.push(proof);
         }
         tree.root()
     },
@@ -2077,9 +2056,7 @@ impl<'id> MonorepoIndex<'id> {
             return Err(StreamExecError::DuplicateMonorepoBinary);
         };
         { 
-            self.entries
-                .try_push(PlannedBinaryFetch { key, binary })
-                .map_err(StreamExecError::push_refused)?;
+            self.entries.push(PlannedBinaryFetch { key, binary });
         }
         self.entries.as_mut_slice().get_mut(at..)
             .filter(|tail| !tail.is_empty())
@@ -2148,15 +2125,11 @@ impl<'id> MonorepoIndex<'id> {
                 .map_err(StreamExecError::allocation)?,
             move |v: CapVec<PlannedBinaryFetch>| v.drop_with(alloc),
         );
-        targets
-            .try_push(*self.entries().get(at).ok_or(StreamExecError::MonorepoBinaryNotFound)?)
-            .map_err(StreamExecError::push_refused)?;
+        targets.push(*self.entries().get(at).ok_or(StreamExecError::MonorepoBinaryNotFound)?);
         if plant == StreamExecPlant::DownloadSiblingMonorepoPackages {
             for (index, entry) in self.entries().iter().enumerate() {
                 if index != at {
-                    targets
-                        .try_push(*entry)
-                        .map_err(StreamExecError::push_refused)?;
+                    targets.push(*entry);
                 }
             }
         }
@@ -2549,11 +2522,9 @@ fn verify_stream_header_inner<'id>(
         }
         prev_end = next_end;
         prev_priority = priority;
-        chunks
-            .try_push(
+        chunks.push(
                 ChunkDesc { chunk_id, digest, byte_offset, byte_len, priority, shared_dep },
-            )
-            .map_err(StreamExecError::push_refused)?;
+            );
     }
 
     if prev_end != total_bytes {
@@ -2603,9 +2574,7 @@ fn verify_stream_header_inner<'id>(
             .checked_add(1)
             .ok_or(StreamExecError::TooManySlots { count: slot_count_usize, max: MAX_SLOTS })?;
         prev_slot_id = Some(slot_id);
-        slots
-            .try_push(SlotChunkMap { slot_id, chunk_id })
-            .map_err(StreamExecError::push_refused)?;
+        slots.push(SlotChunkMap { slot_id, chunk_id });
     }
 
     // Recompute canonical BLAKE3 Merkle root and verify in constant time.
@@ -2623,16 +2592,12 @@ fn verify_stream_header_inner<'id>(
         move |v: CapVec<u32>| v.drop_with(alloc),
     );
     let mut cursor_sum = 0u32;
-    chunk_slot_offsets
-        .try_push(0)
-        .map_err(StreamExecError::push_refused)?;
+    chunk_slot_offsets.push(0);
     for &cnt in per_chunk_counts.as_slice() {
         cursor_sum = cursor_sum
             .checked_add(cnt)
             .ok_or(StreamExecError::TooManySlots { count: slot_count_usize, max: MAX_SLOTS })?;
-        chunk_slot_offsets
-            .try_push(cursor_sum)
-            .map_err(StreamExecError::push_refused)?;
+        chunk_slot_offsets.push(cursor_sum);
     }
 
     let mut write_cursors = LinearGuard::new(
@@ -2693,7 +2658,7 @@ impl<'id, A: Allocator> ActionSink<'id, A> for CapVec<StreamAction> {
         action: StreamAction,
     ) -> Result<(), StreamExecError> {
         { 
-            self.try_push(action).map_err(StreamExecError::push_refused)
+            Ok(self.push(action))
         }
     }
 }
@@ -3250,8 +3215,7 @@ pub fn encode_merkle_proof(
         .map_err(StreamExecError::allocation)?;
     out.try_extend_from_slice(&proof.leaf_count.to_le_bytes())
         .map_err(StreamExecError::allocation)?;
-    out.try_push(proof.depth)
-        .map_err(StreamExecError::push_refused)?;
+    out.push(proof.depth);
     for sib in proof.siblings() {
         out.try_extend_from_slice(sib)
             .map_err(StreamExecError::allocation)?;

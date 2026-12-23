@@ -131,7 +131,7 @@ impl<T> GuardedVec<'_, T> {
     }
 
     fn try_push(&mut self, #[blaze::consumes] value: T) -> Result<(), blaze_own::Refused<T>> {
-        {  self.0.try_push(value) }
+        {  Ok(self.0.push(value)) }
     }
 
     fn push(&mut self, #[blaze::consumes] value: T) {

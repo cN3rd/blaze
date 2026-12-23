@@ -301,7 +301,7 @@ impl<A: Allocator + Clone, S: Allocator> Build<A, S> {
 
     fn start(&mut self, frame: Result<Open<A>, blaze_own::AllocFailure>) {
         let pushed = frame.and_then(|frame| {
-            {  self.open.try_push(frame).map_err(|r| r.why) }
+            {  Ok(self.open.push(frame)) }
         });
         if pushed.is_err() {
             self.root = Root::AllocFailed;

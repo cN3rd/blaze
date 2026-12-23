@@ -36,10 +36,10 @@ impl OpaqueEvent {
             }) {
                 *last += 1;
             } else {
-                events.try_push(RAW_RUN | 1).map_err(|r| r.why)?;
+                events.push(RAW_RUN | 1);
             }
         } else {
-            events.try_push(Self::encode(step)).map_err(|r| r.why)?;
+            events.push(Self::encode(step));
         }
         Ok(())
     }

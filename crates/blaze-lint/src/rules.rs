@@ -632,7 +632,7 @@ impl Sink<'_, '_> {
         if self.refused.is_none() {
             let cand = Cand { template: self.template, range, arg: Some(Arg::Int(arg)), plan: Plan::None };
             { 
-                let result = self.cands.try_push(cand);
+                let result = Ok(self.cands.push(cand));
                 let _ = self.record(result);
             }
         }
@@ -1026,7 +1026,7 @@ fn collect_macro_bindings(
                     }
                 }
                 let visible = if module_open(view, i) { 0 } else { inherited | local.at(start) };
-                blocks.try_push((i, visible, args_until))?;
+                blocks.push((i, visible, args_until));
                 args_until = 0;
             } else if view.punct(i, b'}') {
                 if let Some((_, _, outer_args_until)) = blocks.pop() {
@@ -2058,7 +2058,7 @@ impl ClosureBounds {
             let _ = self.groups.pop();
         }
         if self.groups.is_empty() {
-            self.groups.try_push((v.len(), None))?;
+            self.groups.push((v.len(), None));
         }
         while self.next < i {
             if let Some(close) = v.closing(self.next) {
@@ -2066,7 +2066,7 @@ impl ClosureBounds {
                     self.next = close + 1;
                     continue;
                 }
-                self.groups.try_push((close, None))?;
+                self.groups.push((close, None));
             }
             self.next += 1;
         }

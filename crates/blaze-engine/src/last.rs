@@ -71,7 +71,7 @@ pub(crate) fn collect_column<T: Copy>(
     alloc: Alloc<'_>,
 ) -> Result<Vec<T>, blaze_own::AllocFailure> {
     let mut out = guard_column(Vec::new(), alloc);
-    out.try_extend_from_iter(values)?;
+    out.extend(values);
     Ok(LinearGuard::dismiss(out))
 }
 

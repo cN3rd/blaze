@@ -219,7 +219,7 @@ impl<'a> Citations<'a> {
             return Ok(Some((pos + 1, entry)));
         }
         { 
-            self.order.try_push(entry).map_err(|r| r.why)?;
+            self.order.push(entry);
         }
         Ok(Some((self.order.len(), entry)))
     }

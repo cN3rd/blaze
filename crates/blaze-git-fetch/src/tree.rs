@@ -269,8 +269,7 @@ fn walk<S, B: Allocator + Clone>(
                 files_left = files_left.checked_sub(1)
                     .ok_or_else(|| refuse(TreeWhy::FilesOver { most: limits.most_files }))?;
             }
-            ({  names.try_push(name) })
-                .map_err(|r| refuse(TreeWhy::Alloc(r.why)))?;
+            names.push(name);
         }
         // Check every sibling before delivering any, including symlink/directory
         // conflicts. Keep the original bytes in Git order for the actual walk.
@@ -284,8 +283,7 @@ fn walk<S, B: Allocator + Clone>(
         Ok(Open { tree, pos: 0, path_len: path.len() })
     };
     let first = open(source, root, b"", 0)?;
-    ({  stack.try_push(first) })
-        .map_err(|r| at_root(TreeWhy::Alloc(r.why)))?;
+    stack.push(first);
     while let Some(top) = stack.as_mut_slice().last_mut() {
         if top.pos == top.tree.len() {
             drop(stack.pop());
@@ -297,8 +295,7 @@ fn walk<S, B: Allocator + Clone>(
             .ok_or_else(|| TreeError::new(path.as_slice(), TreeWhy::Entry))?;
         top.pos += next;
         if base > 0 {
-            ({  path.try_push(b'/') })
-                .map_err(|r| TreeError::new(&[], TreeWhy::Alloc(r.why)))?;
+            path.push(b'/');
         }
         ({  path.try_extend_from_slice(name) })
             .map_err(|e| TreeError::new(&[], TreeWhy::Alloc(e)))?;
@@ -306,8 +303,7 @@ fn walk<S, B: Allocator + Clone>(
         let mode = match mode {
             0o040000 => {
                 let child = open(source, oid, path.as_slice(), stack.len())?;
-                ({  stack.try_push(child) })
-                    .map_err(|r| refuse(TreeWhy::Alloc(r.why)))?;
+                stack.push(child);
                 continue;
             }
             0o100644 | 0o100664 => Mode::File,

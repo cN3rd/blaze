@@ -211,7 +211,7 @@ fn schema<A: Allocator + Copy>(fields: &[Field<A>], alloc: A) -> Result<cap::Vec
     let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(storage.handle()));
     let mut root = element("schema")?;
     root.num_children = Some(checked_size(fields.len(), "too many schema fields")?);
-    {  out.try_push(root).map_err(|r| refused_alloc(r.why))?; }
+    {  out.push(root); }
     for field in fields {
         let leaf = Leaf::of(field.ty, field.nullable);
         let rep = if field.nullable { repetition::OPTIONAL } else { repetition::REQUIRED };
@@ -226,16 +226,16 @@ fn schema<A: Allocator + Copy>(fields: &[Field<A>], alloc: A) -> Result<cap::Vec
             list.num_children = Some(1);
             list.converted = Some(converted::LIST);
             list.logical = Some(Logical::List);
-            {  out.try_push(list).map_err(|r| refused_alloc(r.why))?; }
+            {  out.push(list); }
             let mut repeated = element("list")?;
             repeated.repetition = Some(repetition::REPEATED);
             repeated.num_children = Some(1);
-            {  out.try_push(repeated).map_err(|r| refused_alloc(r.why))?; }
+            {  out.push(repeated); }
             value.repetition = Some(repetition::REQUIRED);
         } else {
             value.repetition = Some(rep);
         }
-        {  out.try_push(value).map_err(|r| refused_alloc(r.why))?; }
+        {  out.push(value); }
     }
     Ok(LinearGuard::dismiss(out))
 }
@@ -494,7 +494,7 @@ impl<A: Allocator + Copy> Chunk<A> {
         match values {
             Values::Bool(it) => {
                 let value = it.get(at).copied().ok_or_else(missing)?;
-                self.bools.try_push(u8::from(value)).map_err(|r| refused_alloc(r.why))?;
+                self.bools.push(u8::from(value));
                 if stats {
                     self.stats.boolean(value);
                 }
@@ -504,7 +504,7 @@ impl<A: Allocator + Copy> Chunk<A> {
             Values::U32(it) => {
                 let value = it.get(at).copied().ok_or_else(missing)?;
                 // DELTA_BINARY_PACKED uses signed INT32 even for a UINT_32 annotation.
-                self.ints.try_push(i64::from(i32::from_ne_bytes(value.to_ne_bytes()))).map_err(|r| refused_alloc(r.why))?;
+                self.ints.push(i64::from(i32::from_ne_bytes(value.to_ne_bytes())));
                 if stats {
                     self.stats.int(value.into());
                 }
@@ -512,14 +512,14 @@ impl<A: Allocator + Copy> Chunk<A> {
             Values::I64(it) => self.int(it.get(at).copied().ok_or_else(missing)?.into(), stats)?,
             Values::U64(it) => {
                 let value = it.get(at).copied().ok_or_else(missing)?;
-                self.ints.try_push(i64::from_ne_bytes(value.to_ne_bytes())).map_err(|r| refused_alloc(r.why))?;
+                self.ints.push(i64::from_ne_bytes(value.to_ne_bytes()));
                 if stats {
                     self.stats.int(value.into());
                 }
             }
             Values::F64(it) => {
                 let value = it.get(at).copied().ok_or_else(missing)?;
-                self.ints.try_push(i64::from_ne_bytes(value.to_bits().to_ne_bytes())).map_err(|r| refused_alloc(r.why))?;
+                self.ints.push(i64::from_ne_bytes(value.to_bits().to_ne_bytes()));
                 if stats {
                     self.stats.float(value);
                 }
@@ -542,7 +542,7 @@ impl<A: Allocator + Copy> Chunk<A> {
     }
 
     fn int(&mut self, value: i64, stats: bool) -> Result<(), ParquetError> {
-        self.ints.try_push(value).map_err(|r| refused_alloc(r.why))?;
+        self.ints.push(value);
         if stats {
             self.stats.int(value.into());
         }
@@ -556,7 +556,7 @@ impl<A: Allocator + Copy> Chunk<A> {
         }
         let end: i32 = checked_size(end, "page text past 2 GiB")?;
         self.text.try_extend_from_slice(text.as_bytes()).map_err(refused_alloc)?;
-        self.ends.try_push(u32::from_ne_bytes(end.to_ne_bytes())).map_err(|r| refused_alloc(r.why))?;
+        self.ends.push(u32::from_ne_bytes(end.to_ne_bytes()));
         if stats {
             self.stats.text(text.as_bytes(), alloc)?;
         }
@@ -579,7 +579,7 @@ impl<A: Allocator + Copy> Chunk<A> {
                 for row in rows {
                     let present = present_at(row)?;
                     if self.leaf.nullable {
-                        self.defs.try_push(u8::from(present)).map_err(|r| refused_alloc(r.why))?;
+                        self.defs.push(u8::from(present));
                     }
                     if present {
                         self.put(values, row, alloc)?;
@@ -593,8 +593,8 @@ impl<A: Allocator + Copy> Chunk<A> {
             Some(offsets) => {
                 for row in rows {
                     if !present_at(row)? {
-                        self.defs.try_push(0).map_err(|r| refused_alloc(r.why))?;
-                        self.reps.try_push(0).map_err(|r| refused_alloc(r.why))?;
+                        self.defs.push(0);
+                        self.reps.push(0);
                         self.page_values += 1;
                         self.stats.nulls = self.stats.nulls.checked_add(1).ok_or_else(|| too_large("null count overflow"))?;
                     } else {
@@ -611,13 +611,13 @@ impl<A: Allocator + Copy> Chunk<A> {
                             self.end_page(options)?;
                         }
                         if elements.is_empty() {
-                            self.defs.try_push(max_def - 1).map_err(|r| refused_alloc(r.why))?;
-                            self.reps.try_push(0).map_err(|r| refused_alloc(r.why))?;
+                            self.defs.push(max_def - 1);
+                            self.reps.push(0);
                             self.page_values += 1;
                         }
                         for at in elements.start..elements.end {
-                            self.defs.try_push(max_def).map_err(|r| refused_alloc(r.why))?;
-                            self.reps.try_push(u8::from(at != elements.start)).map_err(|r| refused_alloc(r.why))?;
+                            self.defs.push(max_def);
+                            self.reps.push(u8::from(at != elements.start));
                             self.put(values, at, alloc)?;
                             self.page_values += 1;
                         }
@@ -886,7 +886,7 @@ impl<A: Allocator + Copy> Chunk<A> {
         }
         let code = plan.code(self.leaf.kind());
         if !self.encodings.contains(&code) {
-            {  self.encodings.try_push(code).map_err(|r| refused_alloc(r.why))?; }
+            {  self.encodings.push(code); }
         }
         let header = PageHeader {
             ty: page::DATA_PAGE,
@@ -1072,10 +1072,8 @@ impl<A: Allocator + Copy> WriteState<A> {
             writer.chunks.try_reserve(fields.len().min(1024)).map_err(blaze_own::AllocFailure::from).map_err(refused_alloc)?;
             writer.fields.try_reserve(fields.len().min(1024)).map_err(blaze_own::AllocFailure::from).map_err(refused_alloc)?;
             for field in fields {
-                writer.fields.try_push(crate::read::copy_field(field, writer.alloc)?)
-                    .map_err(|r| refused_alloc(r.why))?;
-                writer.chunks.try_push(Chunk::new(Leaf::of(field.ty, field.nullable), writer.alloc))
-                    .map_err(|r| refused_alloc(r.why))?;
+                writer.fields.push(crate::read::copy_field(field, writer.alloc)?);
+                writer.chunks.push(Chunk::new(Leaf::of(field.ty, field.nullable), writer.alloc));
             }
         }
         Ok(writer)

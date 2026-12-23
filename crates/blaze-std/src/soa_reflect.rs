@@ -275,15 +275,12 @@ pub fn plan_soa_columns(
         if align > max_align {
             max_align = align;
         }
-        if let Err(refused) = columns.try_push(SoaColumnDesc {
+        columns.push(SoaColumnDesc {
             field_name: f.name,
             field_index: f.index,
             storage,
             align,
-        }) {
-            drop(columns);
-            return Err(refused.why);
-        }
+        });
     }
 
     layout_valid &= Layout::from_size_align(max_end, 1).is_ok();

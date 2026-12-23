@@ -133,11 +133,11 @@ use core::fmt;
         }
 
         pub(crate) fn try_push(&mut self, value: T) -> Result<(), AllocFailure> {
-            {  self.values.try_push(value).map_err(|refused| refused.why) }
+            {  Ok(self.values.push(value)) }
         }
 
         pub(super) fn try_extend_from_iter(&mut self, iter: impl IntoIterator<Item = T>) -> Result<(), AllocFailure> {
-            {  self.values.try_extend_from_iter(iter) }
+            {  Ok(self.values.extend(iter)) }
         }
 
         /// Removes the last value, retaining the allocation.

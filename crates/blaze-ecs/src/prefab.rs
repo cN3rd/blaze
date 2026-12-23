@@ -227,5 +227,5 @@ pub(crate) fn push_template_rule<'a, Prop: 'static, Out: 'static, F: Fn(&Prop) -
         slot_name: dismiss(name),
         applier: Some(applier),
     };
-    push_linear_in(rules, rule, alloc)
+    push_linear_in(rules, rule)
 }

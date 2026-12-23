@@ -1899,6 +1899,10 @@ def own_edits(diagnostics):
             for child in msg.get("children", []):
                 if child.get("message") != "remove the extra argument":
                     continue
+                # Only a pure removal: rustc may also rewrite other arguments into
+                # `/* Type */` placeholders in the same suggestion.
+                if any((span.get("suggested_replacement") or "").strip(" ,\n") for span in child.get("spans", [])):
+                    continue
                 for span in child.get("spans", []):
                     if span.get("expansion") or span.get("suggested_replacement") is None:
                         continue
@@ -2275,9 +2279,15 @@ def own_infallible_edits(diagnostics):
     return edits
 
 
-def infallible_site(call, source, plain):
-    """The (start, end, text) replacing `call` (and the consumer of its result) by `plain`."""
+def infallible_site(call, source, plain, fallback=True):
+    """The (start, end, text) replacing `call`, a Result-valued expression that can no longer
+    fail, and the consumer of its result by `plain`; with `fallback`, any other use keeps its
+    type as `Ok(plain)` (else None)."""
     node = call
+    # ( .. ) and { .. } around it alone
+    while node.parent is not None and (node.parent.type == "parenthesized_expression" or (node.parent.type == "block" and len(node.parent.named_children) == 1 and node.parent.parent is not None and node.parent.parent.type not in ("function_item", "closure_expression"))):
+        node = node.parent
+    base = node
     # x.try_push(v).map_err(..) / .expect(..) / .unwrap() / .ok()
     up = node.parent
     if up is not None and up.type == "field_expression" and up.parent is not None and up.parent.type == "call_expression":
@@ -2287,28 +2297,134 @@ def infallible_site(call, source, plain):
     tried = node.parent is not None and node.parent.type == "try_expression"
     outer = node.parent if tried else node
     holder = outer.parent
-    if holder is not None and holder.type == "expression_statement" and (tried or node is not call):
+    if holder is not None and holder.type == "expression_statement" and (tried or node is not base):
         return outer.start_byte, outer.end_byte, plain
     if holder is not None and holder.type == "match_arm" and tried:
         return outer.start_byte, outer.end_byte, plain
-    if node is call and holder is not None and holder.type == "let_declaration":
+    if node is base and holder is not None and holder.type == "let_declaration":
         pattern = holder.child_by_field_name("pattern")
-        if pattern is not None and source[pattern.start_byte:pattern.end_byte] == b"_" and holder.child_by_field_name("type") is None:
+        text = source[pattern.start_byte:pattern.end_byte] if pattern is not None else b""
+        if text == b"_" and holder.child_by_field_name("type") is None:
+            return holder.start_byte, holder.end_byte, plain + ";"
+        if text in (b"Ok(())", b"Ok(_)") and holder.child_by_field_name("alternative") is not None:
             return holder.start_byte, holder.end_byte, plain + ";"
     guard = None
-    if node is call and holder is not None and holder.type == "let_condition":
+    if node is base and holder is not None and holder.type == "let_condition":
         pattern = holder.child_by_field_name("pattern")
         if pattern is not None and source[pattern.start_byte:pattern.end_byte].startswith(b"Err("):
             guard = holder.parent
-    up = call.parent
-    if node is call and up is not None and up.type == "field_expression" and up.parent is not None and up.parent.type == "call_expression":
+    up = base.parent
+    if node is base and up is not None and up.type == "field_expression" and up.parent is not None and up.parent.type == "call_expression":
         if source[up.child_by_field_name("field").start_byte:up.child_by_field_name("field").end_byte] == b"is_err":
             test = up.parent
             if test.parent is not None and test.parent.type == "if_expression" and test.parent.child_by_field_name("condition") == test:
                 guard = test.parent
     if guard is not None and guard.type == "if_expression" and guard.child_by_field_name("alternative") is None:
+        if guard.parent is not None and guard.parent.type == "else_clause":
+            return guard.start_byte, guard.end_byte, f"{{ {plain}; }}"
         return guard.start_byte, guard.end_byte, plain + ";"
+    if not fallback:
+        return None
     return call.start_byte, call.end_byte, f"Ok({plain})"
+
+
+UNIT_GROWTH = {b"push", b"push_str", b"insert", b"extend"}
+
+
+def held_result(node, source, inner):
+    """`let pushed = Ok(x.push(v));` and the one statement after it that only inspects
+    `pushed` (`if pushed.is_err() {..}`, `if let Err(..) = pushed {..}`, `pushed.map_err(..)?;`):
+    edits making them `x.push(v);`, else None."""
+    let = node
+    while let.parent is not None and (let.parent.type == "parenthesized_expression" or (let.parent.type == "block" and len(let.parent.named_children) == 1)):
+        let = let.parent
+    let = let.parent
+    if let is None or let.type != "let_declaration" or let.child_by_field_name("alternative") is not None:
+        return None
+    pattern = let.child_by_field_name("pattern")
+    if pattern is None or pattern.type != "identifier":
+        return None
+    name = source[pattern.start_byte:pattern.end_byte].decode()
+    after = let.next_named_sibling
+    if after is not None and after.type == "expression_statement" and after.named_child_count == 1:
+        after_expr = after.named_children[0]
+    else:
+        after_expr = after
+    if after_expr is None:
+        return None
+    text = source[after_expr.start_byte:after_expr.end_byte].decode()
+    word = re.compile(rf"\b{re.escape(name)}\b")
+    rest = source[after.end_byte:let.parent.end_byte].decode() if let.parent is not None else ""
+    if word.search(rest):
+        return None
+    ok = False
+    if after_expr.type == "if_expression" and after_expr.child_by_field_name("alternative") is None:
+        cond = after_expr.child_by_field_name("condition")
+        cond_text = source[cond.start_byte:cond.end_byte].decode()
+        ok = cond_text == f"{name}.is_err()" or (cond.type == "let_condition" and cond_text.startswith("let Err(") and cond_text.endswith(f"= {name}"))
+    elif after_expr.type == "try_expression":
+        ok = re.fullmatch(rf"{re.escape(name)}\s*\.\s*map_err\(.*\)\?", text, re.S) is not None
+    if not ok:
+        return None
+    start, end = after.start_byte, after.end_byte
+    head = source.rfind(b"\n", 0, start)
+    if source[head + 1:start].strip() == b"" and head < let.end_byte + len(source[let.end_byte:start]) and source[end:end + 1] in (b"\n", b"\r"):
+        start, end = head, end
+    return [(let.start_byte, let.end_byte, inner + ";"), (start, end, "")]
+
+
+def own_okunit(source):
+    """`Ok(x.push(v))` (left by own-infallible) whose consumer discards the result: the same
+    shapes as `infallible_site`, so `Ok(x.push(v)).map_err(..)?;` → `x.push(v);`."""
+    edits = []
+    for node in walk(PARSER.parse(source).root_node):
+        if node.type != "call_expression" or source[node.child_by_field_name("function").start_byte:node.child_by_field_name("function").end_byte] != b"Ok":
+            continue
+        args = [a for a in node.child_by_field_name("arguments").named_children if "comment" not in a.type]
+        if len(args) != 1 or args[0].type != "call_expression":
+            continue
+        fn = args[0].child_by_field_name("function")
+        if fn.type != "field_expression" or source[fn.child_by_field_name("field").start_byte:fn.child_by_field_name("field").end_byte] not in UNIT_GROWTH:
+            continue
+        site = infallible_site(node, source, source[args[0].start_byte:args[0].end_byte].decode(), fallback=False)
+        if site is not None:
+            edits.append(site)
+            continue
+        inner = source[args[0].start_byte:args[0].end_byte].decode()
+        if node.parent is not None and node.parent.type == "try_expression":
+            edits.append((node.parent.start_byte, node.parent.end_byte, inner))
+            continue
+        if node.parent is not None and node.parent.type == "arguments":
+            call = node.parent.parent
+            callee = source[call.child_by_field_name("function").start_byte:call.child_by_field_name("function").end_byte].decode()
+            stmt = call.parent
+            if callee.split("::")[-1] in ("ok", "must_ok") and stmt is not None and stmt.type == "expression_statement":
+                edits.append((stmt.start_byte, stmt.end_byte, inner + ";"))
+            else:
+                edits.append((node.start_byte, node.end_byte, f"Ok::<(), core::convert::Infallible>({inner})"))
+            continue
+        held = held_result(node, source, inner)
+        if held is not None:
+            edits.extend(held)
+            continue
+        wrapped = node
+        while wrapped.parent is not None and (wrapped.parent.type == "parenthesized_expression" or (wrapped.parent.type == "block" and len(wrapped.parent.named_children) == 1 and wrapped.parent.parent is not None and wrapped.parent.parent.type not in ("function_item", "closure_expression"))):
+            wrapped = wrapped.parent
+        up = wrapped.parent
+        if up is None or up.type != "field_expression" or up.parent is None or up.parent.type != "call_expression":
+            continue
+        method = source[up.child_by_field_name("field").start_byte:up.child_by_field_name("field").end_byte]
+        if method == b"map_err":
+            # `Ok(..).map_err(f)` maps nothing: the error type comes from the context instead.
+            edits.append((up.parent.start_byte, up.parent.end_byte, f"Ok({inner})"))
+        elif method == b"is_err":
+            edits.append((up.parent.start_byte, up.parent.end_byte, f"({{ {inner}; false }})"))
+    kept, cursor = [], -1
+    for edit in sorted(edits):
+        if edit[0] >= cursor:
+            kept.append(edit)
+            cursor = edit[1]
+    return apply_edits(source, kept), []
 
 
 def own_refallible(source):
@@ -2351,7 +2467,7 @@ def own_refallible(source):
     return apply_edits(source, edits), []
 
 
-RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None, "own-diags": None, "own-refallible": own_refallible, "own-unparam": None, "own-std": None, "own-infallible": None}
+RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None, "own-diags": None, "own-refallible": own_refallible, "own-unparam": None, "own-std": None, "own-infallible": None, "own-okunit": own_okunit}
 
 
 def rust_files(paths):

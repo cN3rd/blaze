@@ -851,7 +851,7 @@ fn diff_pointer<'a, A: Allocator + Copy>(
         let written = match step {
             Step::Root => continue,
             Step::Key(key) => {
-                sink.path.try_push('/')?;
+                sink.path.push('/');
                 pointer::escape_token_into(key, &mut sink)
             }
             Step::Index(index) => fmt::write(&mut sink, format_args!("/{index}")),
@@ -898,10 +898,7 @@ pub fn diff_state_values<A: Allocator + Copy>(
                 after: new.map(|value| value.copy_in(data_alloc)),
                 path: { let alloc = storage; diff_pointer(stack.as_slice(), frame.step, suffix, alloc) }?,
             };
-            ({  out.try_push(entry) }).map_err(|refused| {
-                refused.value.drop_with(storage);
-                StateError::Alloc(refused.why)
-            })
+            Ok(out.push(entry))
         };
 
         // Emit removals and additions once, then descend into common children in order.

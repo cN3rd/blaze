@@ -370,8 +370,8 @@ impl Confined {
     ) -> Result<Self, ConfineError> {
         let mut launch = Self { program, args: cap::Vec::new(), env: cap::Vec::new(), dir };
         { 
-            launch.args.try_extend_from_iter(args).map_err(ConfineError::Allocation)?;
-            launch.env.try_extend_from_iter(env).map_err(ConfineError::Allocation)?;
+            launch.args.extend(args);
+            launch.env.extend(env);
         }
         Ok(launch)
     }
@@ -1850,10 +1850,10 @@ impl Traced {
     ) -> Result<Self, ConfineError> {
         let mut data = TraceData::default();
         { 
-            data.files.try_extend_from_iter(files).map_err(ConfineError::Allocation)?;
-            data.dirs.try_extend_from_iter(dirs).map_err(ConfineError::Allocation)?;
-            data.env.try_extend_from_iter(env).map_err(ConfineError::Allocation)?;
-            data.untraceable.try_extend_from_iter(untraceable).map_err(ConfineError::Allocation)?;
+            data.files.extend(files);
+            data.dirs.extend(dirs);
+            data.env.extend(env);
+            data.untraceable.extend(untraceable);
         }
         Ok(Self(std::sync::Arc::new(data)))
     }

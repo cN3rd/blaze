@@ -268,7 +268,7 @@ where
         for &action in actions.iter() {
             match action {
                 Action::Run { worker, task } => { 
-                    jobs.try_push(Job::new(worker, task)).map_err(|refused| refused.why)?
+                    jobs.push(Job::new(worker, task))
                 },
                 Action::Grow { by } => grow = Some(by),
             }

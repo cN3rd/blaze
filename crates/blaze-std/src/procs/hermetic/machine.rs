@@ -252,7 +252,7 @@ impl<'a, P: Planted<HermeticPlant>> HermeticMachine<'a, P> {
         self.env_text.try_extend_from_slice(key.as_bytes()).map_err(|_| Fault::OutOfMemory)?;
         let v = self.env_text.len();
         self.env_text.try_extend_from_slice(value.as_bytes()).map_err(|_| Fault::OutOfMemory)?;
-        self.env_rows.try_push((k, v, self.env_text.len())).map_err(|_| Fault::OutOfMemory)?;
+        self.env_rows.push((k, v, self.env_text.len()));
         Ok(())
     }
 

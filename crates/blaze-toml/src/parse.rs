@@ -551,8 +551,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
         let count = nodes.child_counts_mut().get_mut(parent).ok_or(bound)?;
         *count = count.checked_add(1).ok_or(bound)?;
         if keyed {
-            self.doc.index.try_push(id)
-                .map_err(|refused| Error { at: widen(span.start), what: What::Memory(refused.why) })?;
+            self.doc.index.push(id);
             self.doc.sort_new_run().ok_or(bound)?;
         }
         Ok(id)
@@ -707,7 +706,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
     /// `ch` appended to the arena, as [`Parser::arena_str`].
     fn arena_char(&mut self, ch: char) -> Result<(), Error> {
         let at = self.at;
-        self.doc.arena.try_push(ch).map_err(|why| Error { at, what: What::Memory(why) })
+        Ok(self.doc.arena.push(ch))
     }
 
     /// A basic string (`"..."`, or `"""..."""` when `multi`) decoded into the arena.
@@ -991,7 +990,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
         let Ok(index) = u64::try_from(self.doc.datetimes.len()) else {
             return Err(self.err(at, What::TooManyNodes { most: self.most_nodes }));
         };
-        self.doc.datetimes.try_push(dt).map_err(|refused| Error { at, what: What::Memory(refused.why) })?;
+        self.doc.datetimes.push(dt);
         Ok(index)
     }
 

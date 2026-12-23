@@ -980,7 +980,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                 }
                 Ok(())
             })?;
-            {  all.try_push(c).map_err(|e| SolveError::Allocation(e.why))?; }
+            {  all.push(c); }
             Ok(())
         };
         for &c in clauses {
@@ -1002,7 +1002,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let mut universe = 0u32;
         { let alloc = storage;
             for c in all.iter() {
-                self.words.try_push(c.bound).map_err(|e| SolveError::Allocation(e.why))?;
+                self.words.push(c.bound);
                 self.canon.clear();
                 self.canon.pred_into(&*tys, &mut self.words, c.pred, alloc)?;
                 universe = universe.max(self.canon.max_universe);
@@ -2836,7 +2836,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                 let g = *self.goals.get(crate::index(i)).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
                 if !g.done {
                     { 
-                        self.goals.try_push(g).map_err(|e| SolveError::Allocation(e.why))?;
+                        self.goals.push(g);
                     }
                 }
             }
@@ -2979,7 +2979,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         self.goals.truncate(crate::index(fr.fgoals_hi));
         if let Some(r) = resp {
             { 
-                self.dones.try_push(Done { cand: fr.cand, resp: r }).map_err(|e| SolveError::Allocation(e.why))?;
+                self.dones.push(Done { cand: fr.cand, resp: r });
             }
             // In non-coherence modes, `trait_goals::merge` unconditionally selects a winning
             // `BuiltinSource::Trivial` candidate (`Sized`/`MetaSized`), or (when
@@ -3160,8 +3160,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             for g in self.goals.get(crate::index(f.probe_lo)..).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?.iter() {
                 if !g.done && !g.via_only {
                     { 
-                        self.resp_goals.try_push(RespGoal { source: g.source, bound: g.bound, pred: g.pred })
-                            .map_err(|e| SolveError::Allocation(e.why))?;
+                        self.resp_goals.push(RespGoal { source: g.source, bound: g.bound, pred: g.pred });
                     }
                 }
             }

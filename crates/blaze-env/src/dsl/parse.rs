@@ -453,7 +453,7 @@ fn unescape_str_literal<'a>(
         } else {
             ch
         };
-        ({  out.try_push(decoded) })?;
+        out.push(decoded);
     }
     arena.try_put_str(out.as_str()).map_err(EnvError::from)
 }

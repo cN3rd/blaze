@@ -389,7 +389,7 @@ fn lock_repo_env<'a>(
     let mut verified_pkgs = { Scratch::new(alloc) };
     for spec in manifest.packages.as_slice() {
         let art = local_artifact(cx, home, &pins, *spec, arena)?;
-        verified_pkgs.try_push(art).map_err(|refused| alloc_err(refused.why))?;
+        verified_pkgs.push(art);
     }
 
     let plan = plan_env_update(
@@ -1163,7 +1163,7 @@ fn run_os(
             let packages = { let alloc = arena.alloc();
                 let mut rows = Scratch::new(alloc);
                 for &pkg in spec.packages.as_slice().iter().chain(home_packages) {
-                    rows.try_push(pkg).map_err(|refused| alloc_err(refused.why))?;
+                    rows.push(pkg);
                 }
                 rows.as_mut_slice().sort_unstable_by_key(|pkg| (pkg.name, pkg.target));
                 rows

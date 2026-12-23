@@ -89,7 +89,7 @@ impl<'a> SegLog<'a> {
         }
         let at = crate::error::row(columns.log.len())?;
         columns.prev.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-        columns.log.try_push(id).map_err(|e| SolveError::Allocation(e.why))?;
+        columns.log.push(id);
         columns.prev.push(p);
         *last = at;
         Ok(())
@@ -171,7 +171,7 @@ impl<'a> ReadLog<'a> {
         let id = crate::error::row(self.rows.0.len())?;
         self.ids.try_reserve(1).map_err(SolveError::Allocation)?;
         { 
-            self.rows.0.try_push(r).map_err(|e| SolveError::Allocation(e.why))?;
+            self.rows.0.push(r);
         }
         self.ids.insert(r, id);
         Ok(id)

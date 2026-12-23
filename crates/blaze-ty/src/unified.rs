@@ -635,8 +635,7 @@ impl<A: Allocator + Copy> InternPool<A> {
         }
         let id = narrow(self.items.len());
         assert!(id < u32::MAX);
-        let pushed = {  self.items.try_push(item) };
-        pushed.map_err(|e| e.why)?;
+        self.items.push(item);
         self.item_index[p] = id + 1;
         Ok(id)
     }

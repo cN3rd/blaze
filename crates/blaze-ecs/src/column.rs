@@ -92,7 +92,7 @@ impl Storage {
     ) -> Result<bool, EcsError>
 {
         if let Some(codec) = codec {
-            out.try_push(1u8).map_err(|r| EcsError::Alloc(r.why))?;
+            out.push(1u8);
             (codec.encode)(val, out, alloc)?;
         } else if let Some(vtable) = reflect {
             let Ok(rv) = (vtable.to_value)(val, alloc) else {
@@ -101,7 +101,7 @@ impl Storage {
             let Ok(json) = blaze_json::to_string_in(&rv, JsonWriteOptions::COMPACT, alloc) else {
                 return Err(self.invalid("failed to encode reflected json", "failed to encode sparse reflected json"));
             };
-            out.try_push(2u8).map_err(|r| EcsError::Alloc(r.why))?;
+            out.push(2u8);
             out.try_extend_from_slice(json.as_str().as_bytes())?;
         } else {
             return Ok(false);
@@ -213,7 +213,7 @@ impl SnapshotCodec for f32 {
 
 impl SnapshotCodec for bool {
     fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        out.try_push(u8::from(*self)).map_err(|r| EcsError::Alloc(r.why))
+        Ok(out.push(u8::from(*self)))
     }
     fn decode_snapshot(bytes: &[u8]) -> Result<Self, EcsError> {
         match bytes {
@@ -508,20 +508,14 @@ impl<T: 'static> TypedColumn<T> {
     /// Push a new value stamped with `tick` and explicit `enabled` state.
     pub fn push_full(&mut self, value: T, tick: u64, enabled: bool) -> Result<(), EcsError>
 {
-        self.changed_ticks.try_push(tick).map_err(|refused| EcsError::Alloc(refused.why))?;
+        self.changed_ticks.push(tick);
         if let Some(bits) = self.enabled.as_mut() {
             if let Err(err) = bits.try_push(enabled) {
                 let _ = self.changed_ticks.pop();
                 return Err(EcsError::Alloc(err));
             }
         }
-        if let Err(refused) = self.data.try_push(value) {
-            let _ = self.changed_ticks.pop();
-            if let Some(bits) = self.enabled.as_mut() {
-                let _ = bits.pop();
-            }
-            return Err(EcsError::Alloc(refused.why));
-        }
+        self.data.push(value);
         if tick > self.max_tick {
             self.max_tick = tick;
         }
@@ -1021,11 +1015,8 @@ impl<T: 'static> SparseColumn<T> {
             return Ok(false);
         }
         let idx = self.data.len();
-        self.entities.try_push(entity).map_err(|r| EcsError::Alloc(r.why))?;
-        if let Err(r) = self.changed_ticks.try_push(tick) {
-            let _ = self.entities.pop();
-            return Err(EcsError::Alloc(r.why));
-        }
+        self.entities.push(entity);
+        self.changed_ticks.push(tick);
         if let Some(bits) = self.enabled.as_mut() {
             if let Err(err) = bits.try_push(enabled) {
                 let _ = self.entities.pop();
@@ -1041,15 +1032,7 @@ impl<T: 'static> SparseColumn<T> {
             }
             return Err(EcsError::Alloc(r.why));
         }
-        if let Err(r) = self.data.try_push(value) {
-            let _: Option<usize> = self.index.remove(&entity);
-            let _ = self.entities.pop();
-            let _ = self.changed_ticks.pop();
-            if let Some(bits) = self.enabled.as_mut() {
-                let _ = bits.pop();
-            }
-            return Err(EcsError::Alloc(r.why));
-        }
+        self.data.push(value);
         if tick > self.max_tick {
             self.max_tick = tick;
         }

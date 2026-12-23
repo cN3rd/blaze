@@ -235,8 +235,7 @@ impl<A: Allocator> ClaimWatch<A> {
         for w in self.live.iter_mut() {
             if w.report == Report::Due {
                 let held = Nanos(now.0 - w.since.0);
-                out.try_push(Hung { at: w.at, by: w.by, kind: w.kind, held })
-                    .map_err(|_| WatchError::Memory { wanted: count })?;
+                out.push(Hung { at: w.at, by: w.by, kind: w.kind, held });
                 w.report = Report::Named;
             }
         }

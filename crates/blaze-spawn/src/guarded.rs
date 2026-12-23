@@ -128,7 +128,7 @@ impl<'a, T> GuardedVec<'a, T> {
     // Leave element parameters unmarked so Blaze rejects raw linear values.
     // Teardown runs ordinary element drops and only frees the outer buffer.
     pub fn try_push(&mut self, value: T) -> Result<(), blaze_own::Refused<T>> {
-        {  self.0.0.try_push(value) }
+        {  Ok(self.0.0.push(value)) }
     }
 
     pub(crate) fn push(&mut self, value: T) {
@@ -147,7 +147,7 @@ impl<'a, T> GuardedVec<'a, T> {
         if index > self.len() {
             return Err(InsertError::OutOfBounds { index, len: self.len() });
         }
-        let result = {  self.0.0.try_insert_shift(index, value) };
+        let result = {  Ok(self.0.0.insert(index, value)) };
         result.map_err(|refused| InsertError::Allocation(refused.why))
     }
 
@@ -321,7 +321,7 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn try_push(&mut self, ch: char) -> Result<(), AllocFailure> {
-        {  self.0.0.try_push(ch) }
+        {  Ok(self.0.0.push(ch)) }
     }
 
     pub(crate) fn push_str(&mut self, text: &str) {

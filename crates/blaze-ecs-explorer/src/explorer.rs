@@ -425,7 +425,7 @@ fn handle_post_entity<'a>(
                     return json_error(400, "every entry in `tags` must be a string", alloc);
                 };
                 if !tag_s.is_empty() {
-                    tag_names.0.try_push(tag_s).map_err(|r| r.why)?;
+                    tag_names.0.push(tag_s);
                 }
             }
         }
@@ -459,7 +459,7 @@ fn handle_post_entity<'a>(
     // Spawn or instantiate from prefab.
     let spawned = match prefab_opt {
         Some(prefab_ent) => world.instantiate(prefab_ent, alloc),
-        None => world.spawn(alloc),
+        None => world.spawn(),
     };
     let entity = match spawned {
         Ok(e) => e,
@@ -568,7 +568,7 @@ fn handle_query<'a>(
                 continue;
             }
             let current = dismiss(spec);
-            let updated = if required { current.with(id, alloc) } else { current.without(id, alloc) };
+            let updated = if required { current.with(id) } else { current.without(id) };
             spec = match updated {
                 Ok(updated) => guard(updated, alloc),
                 Err(err) => return ecs_error_response(err, alloc),
@@ -696,14 +696,14 @@ fn percent_decode(input: &str, alloc: Alloc<'_>) -> Result<Option<CapString>, Al
                 (bytes.get(i.saturating_add(1)), bytes.get(i.saturating_add(2)))
             {
                 if let (Some(hi), Some(lo)) = (blaze_hex::nibble(h), blaze_hex::nibble(l)) {
-                    raw.0.try_push((hi << 4) | lo).map_err(|r| r.why)?;
+                    raw.0.push((hi << 4) | lo);
                     i = i.saturating_add(3);
                     continue;
                 }
             }
             return Ok(None);
         }
-        raw.0.try_push(b).map_err(|r| r.why)?;
+        raw.0.push(b);
         i = i.saturating_add(1);
     }
     match core::str::from_utf8(raw.0.as_slice()) {

@@ -217,9 +217,7 @@ impl<'a> ExplorerApp<'a> {
         for (i, value) in entities.iter().enumerate() {
             let Some(row) = value.as_map() else { return false };
             let Some((slot, generation)) = snapshot_identity(row) else { return false };
-            if index.0.try_push((slot, i, generation)).is_err() {
-                return false;
-            }
+            index.0.push((slot, i, generation));
         }
         index.0.as_mut_slice().sort_unstable();
         for pair in index.0.as_slice().windows(2) {
@@ -323,8 +321,8 @@ impl<'a> ExplorerApp<'a> {
                 if let Some(slot) = map_u32(map, "slot") {
                     if let Some(pos) = self.collapsed_tree.as_slice().iter().position(|&s| s == slot) {
                         let _: u32 = self.collapsed_tree.swap_remove(pos);
-                    } else if self.collapsed_tree.try_push(slot).is_err() {
-                        return false;
+                    } else {
+                        self.collapsed_tree.push(slot);
                     }
                     true
                 } else {
@@ -341,10 +339,7 @@ impl<'a> ExplorerApp<'a> {
                         }
                         (Some(false), None) | (None, None) => {
                             let Ok(s) = blaze_own::cap::try_to_owned(name) else { return false };
-                            if let Err(r) = self.collapsed_comps.try_push(s) {
-                                drop(r.value);
-                                return false;
-                            }
+                            self.collapsed_comps.push(s);
                         }
                         (Some(true), None) | (Some(false), Some(_)) => {}
                     }
@@ -518,7 +513,7 @@ impl<'a> ExplorerApp<'a> {
         for e in self.entries.as_slice() {
             if let Some(gb) = self.world.get::<GraphNode>(e.entity)? {
                 if let Some((_, _, generation)) = lookup_sorted(self.snapshot_index.as_slice(), e.slot, |p| p.0) {
-                    prev_pos.0.try_push(((e.slot, generation), *gb)).map_err(|r| r.why)?;
+                    prev_pos.0.push(((e.slot, generation), *gb));
                 }
             }
         }
@@ -555,7 +550,7 @@ impl<'a> ExplorerApp<'a> {
                     .and_then(|l| l.first())
                     .and_then(val_u32);
 
-                let ent = new_world.0.spawn(alloc)?;
+                let ent = new_world.0.spawn()?;
                 let identity = (slot, map_u32(em, "gen"));
                 let (x, y, vx, vy, pinned) = lookup_sorted(prev_pos.0.as_slice(), identity, |p| p.0)
                     .map(|(_, g)| (g.x, g.y, g.vx, g.vy, g.pinned))
@@ -600,19 +595,19 @@ impl<'a> ExplorerApp<'a> {
                     Ok::<_, blaze_own::AllocFailure>(new_entry_names.0.push_str(name_str))?;
                 }
                 let name_end = new_entry_names.0.len();
-                new_entries.0.try_push(NodeEntry {
+                new_entries.0.push(NodeEntry {
                     entity: ent,
                     slot,
                     name_start,
                     name_end,
                     parent_slot,
                     prefab_slot,
-                }).map_err(|r| r.why)?;
+                });
             }
 
             let mut visible = guard(CapVec::<(u32, Entity)>::new(), alloc);
             for entry in new_entries.0.as_slice() {
-                visible.0.try_push((entry.slot, entry.entity)).map_err(|r| r.why)?;
+                visible.0.push((entry.slot, entry.entity));
             }
             visible.0.as_mut_slice().sort_unstable_by_key(|p| p.0);
             let child_of = new_world.0.builtins().child_of;
@@ -651,10 +646,7 @@ impl<'a> ExplorerApp<'a> {
         if self.find_open {
             for m in self.find_matches.as_slice() {
                 // Keep the last complete frame if the hit list cannot be built.
-                if let Err(refused) = hit_slots.0.try_push(m.slot) {
-                    self.graph_error = Some(EcsError::Alloc(refused.why));
-                    return;
-                }
+                hit_slots.0.push(m.slot);
             }
             cur_slot =
                 self.find_cur.and_then(|i| self.find_matches.as_slice().get(i)).map(|m| m.slot);
@@ -878,7 +870,7 @@ impl<'a> ExplorerApp<'a> {
         };
         let mut vis_slots = guard(CapVec::<u32>::new(), alloc);
         for e in self.entries.as_slice() {
-            vis_slots.0.try_push(e.slot).map_err(|r| r.why)?;
+            vis_slots.0.push(e.slot);
         }
         if vis_slots.0.is_empty() {
             out.write_str(r#"<div class="empty-sm">No entities</div>"#)?;
@@ -924,11 +916,11 @@ impl<'a> ExplorerApp<'a> {
                         .any(|p| vis_slots.0.as_slice().binary_search(&p).is_ok())
                 });
             if !has_vis_parent {
-                roots.0.try_push(slot).map_err(|r| r.why)?;
+                roots.0.push(slot);
             }
         }
         for &rslot in roots.0.as_slice().iter().rev() {
-            stack.0.try_push((rslot, false)).map_err(|r| r.why)?;
+            stack.0.push((rslot, false));
         }
 
         let cur_match_slot = if self.find_open {
@@ -960,7 +952,7 @@ impl<'a> ExplorerApp<'a> {
                 for cv in cl {
                     if let Some(cs) = val_u32(cv) {
                         if vis_slots.0.as_slice().binary_search(&cs).is_ok() {
-                            kids.0.try_push(cs).map_err(|r| r.why)?;
+                            kids.0.push(cs);
                         }
                     }
                 }
@@ -1018,9 +1010,9 @@ impl<'a> ExplorerApp<'a> {
 
             if has_kids && !is_shut {
                 out.write_str(r#"<div class="kids">"#)?;
-                stack.0.try_push((slot, true)).map_err(|r| r.why)?;
+                stack.0.push((slot, true));
                 for &kslot in kids.0.as_slice().iter().rev() {
-                    stack.0.try_push((kslot, false)).map_err(|r| r.why)?;
+                    stack.0.push((kslot, false));
                 }
             }
         }
@@ -1074,7 +1066,7 @@ impl<'a> ExplorerApp<'a> {
                 break;
             }
             depth_guard += 1;
-            chain.0.try_push(ws).map_err(|r| r.why)?;
+            chain.0.push(ws);
             walk = self
                 .entity_map_by_slot(ws)
                 .and_then(|m| m.get("parents"))
@@ -1356,7 +1348,7 @@ impl<'a> ExplorerApp<'a> {
                             let fname = map_str(fm, "name").unwrap_or("");
                             let ftype = map_str(fm, "type").unwrap_or("str");
                             let v = val_map.and_then(|vm| vm.get(fname));
-                            fields.0.try_push((fname, ftype, v)).map_err(|r| r.why)?;
+                            fields.0.push((fname, ftype, v));
                         }
                     }
                 }
@@ -1372,7 +1364,7 @@ impl<'a> ExplorerApp<'a> {
                         Value::Float(_) => "f64",
                         Value::Null | Value::Text(_) | Value::Bytes(_) | Value::List(_) | Value::Map(_) => "str",
                     };
-                    fields.0.try_push((fk, ftype, Some(fv))).map_err(|r| r.why)?;
+                    fields.0.push((fk, ftype, Some(fv)));
                 }
             } else {
                 let ftype = schema
@@ -1795,27 +1787,27 @@ impl<'a> ExplorerApp<'a> {
                         continue;
                     }
                     if contains_icase(name, q) {
-                        new_matches.0.try_push(FindMatch {
+                        new_matches.0.push(FindMatch {
                             slot,
                             kind: MatchKind::Entity,
                             comp_start: 0,
                             comp_end: 0,
                             field_start: 0,
                             field_end: 0,
-                        }).map_err(|r| r.why)?;
+                        });
                     }
                     if let Some(tags) = em.get("tags").and_then(Value::as_list) {
                         for tv in tags {
                             if let Some(t) = tv.as_str() {
                                 if contains_icase(t, q) {
-                                    new_matches.0.try_push(FindMatch {
+                                    new_matches.0.push(FindMatch {
                                         slot,
                                         kind: MatchKind::Tag,
                                         comp_start: 0,
                                         comp_end: 0,
                                         field_start: 0,
                                         field_end: 0,
-                                    }).map_err(|r| r.why)?;
+                                    });
                                 }
                             }
                         }
@@ -1826,14 +1818,14 @@ impl<'a> ExplorerApp<'a> {
                                 let comp_start = new_match_text.0.len();
                                 Ok::<_, blaze_own::AllocFailure>(new_match_text.0.push_str(cn))?;
                                 let comp_end = new_match_text.0.len();
-                                new_matches.0.try_push(FindMatch {
+                                new_matches.0.push(FindMatch {
                                     slot,
                                     kind: MatchKind::Comp,
                                     comp_start,
                                     comp_end,
                                     field_start: 0,
                                     field_end: 0,
-                                }).map_err(|r| r.why)?;
+                                });
                             }
                             if let Some(vm) = cv.as_map() {
                                 for (fk, fv) in vm.iter() {
@@ -1853,14 +1845,14 @@ impl<'a> ExplorerApp<'a> {
                                         let field_start = new_match_text.0.len();
                                         Ok::<_, blaze_own::AllocFailure>(new_match_text.0.push_str(fk))?;
                                         let field_end = new_match_text.0.len();
-                                        new_matches.0.try_push(FindMatch {
+                                        new_matches.0.push(FindMatch {
                                             slot,
                                             kind: MatchKind::Field,
                                             comp_start,
                                             comp_end,
                                             field_start,
                                             field_end,
-                                        }).map_err(|r| r.why)?;
+                                        });
                                     }
                                 }
                             }
@@ -1958,10 +1950,7 @@ impl<'a> ExplorerApp<'a> {
         {
             for (cn, _) in cm.iter() {
                 let s = blaze_own::cap::try_to_owned(cn)?;
-                if let Err(r) = names.0.try_push(s) {
-                    drop(r.value);
-                    return Err(r.why);
-                }
+                names.0.push(s);
             }
         }
         if names.0.is_empty() {
@@ -1985,10 +1974,7 @@ impl<'a> ExplorerApp<'a> {
             while let Some(s) = names.0.pop() {
                 if self.collapsed_comps.as_slice().iter().any(|c| c.as_str() == s.as_str()) {
                     drop(s);
-                } else if let Err(r) = self.collapsed_comps.try_push(s) {
-                    drop(r.value);
-                    return Err(r.why);
-                }
+                } else self.collapsed_comps.push(s);
             }
         }
         Ok(())

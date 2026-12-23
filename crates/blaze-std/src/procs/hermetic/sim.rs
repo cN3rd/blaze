@@ -310,7 +310,7 @@ impl<'s, 'o, 'a> SimPort<'s, 'o, 'a> {
                     Act::Read { path } => {
                         if self.read(path)? {
                             ({  self.reported.try_extend_from_slice(path.as_bytes()) }).map_err(|_| Fault::OutOfMemory)?;
-                            ({  self.reported.try_push(b'\n') }).map_err(|_| Fault::OutOfMemory)?;
+                            self.reported.push(b'\n');
                         }
                         Ok(false)
                     }
@@ -368,7 +368,7 @@ impl Port for SimPort<'_, '_, '_> {
                 for rule in plan.rules() {
                     let at = self.rule_text.len();
                     ({  self.rule_text.try_extend_from_slice(rule.path.as_bytes()) }).map_err(|_| Fault::OutOfMemory)?;
-                    ({  self.rules.try_push((at, self.rule_text.len(), rule.subtree, rule.access)) }).map_err(|_| Fault::OutOfMemory)?;
+                    self.rules.push((at, self.rule_text.len(), rule.subtree, rule.access));
                 }
                 self.confined = Some(u32::try_from(plan.len()).map_err(|_| Fault::PlanOver { most: super::plan::MOST_RULES })?);
             }

@@ -324,11 +324,10 @@ impl<A: Allocator> RenameConflict<A> {
 
     fn push_name(
         names: &mut cap::Vec<cap::String>,
-        name: &str,
-        storage: Alloc<'_>,
+        name: &str
     ) -> Result<(), StateError> {
         let name = {  blaze_own::cap::try_to_owned(name) }?;
-        push_item(storage, names, name)
+        push_item(names, name)
     }
 
     pub fn path(&self) -> &str {
@@ -958,15 +957,10 @@ fn plan_items<'a, T: DropWith<Alloc<'a>>>(
 }
 
 fn push_item<'a, T: DropWith<Alloc<'a>>>(
-    storage: Alloc<'a>,
     items: &mut cap::Vec<T>,
     #[blaze::consumes] item: T,
 ) -> Result<(), StateError> {
-    let pushed = {  items.try_push(item) };
-    if let Err(refused) = pushed {
-        refused.value.drop_with(storage);
-        return Err(StateError::Alloc(refused.why));
-    }
+    items.push(item);
     Ok(())
 }
 
@@ -985,7 +979,7 @@ fn join_dotted<'a>(
 ) -> Result<LinearGuard<cap::String, impl FnOnce(cap::String) + 'a>, StateError> {
     let mut out = plan_text(parent, storage)?;
     if !parent.is_empty() {
-        ({  out.try_push('.') })?;
+        out.push('.');
     }
     ({  Ok::<_, blaze_own::AllocFailure>(out.push_str(child)) })?;
     Ok(out)
@@ -1030,7 +1024,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
     let mut stack = plan_items(storage);
     let mut steps = 0usize;
 
-    push_item(storage, &mut stack, DiffTask::StructFields {
+    push_item(&mut stack, DiffTask::StructFields {
         parent_path: cap::String::new(),
         v1_fields: v1.fields.as_slice(),
         v2_fields: v2.fields.as_slice(),
@@ -1060,17 +1054,17 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
                 match check_direct_type(v1_ty, v2_ty, plant)? {
                     DirectTypeCheck::Identical => {}
                     DirectTypeCheck::Widen(cast) => {
-                        push_item(storage, &mut auto_ops, AutoOp::WidenValue { path: LinearGuard::dismiss(path), cast })?;
+                        push_item(&mut auto_ops, AutoOp::WidenValue { path: LinearGuard::dismiss(path), cast })?;
                     }
                     DirectTypeCheck::Narrow(old_prim, new_prim) => {
-                        push_item(storage, &mut breaking, BreakingDelta::NarrowingConversion {
+                        push_item(&mut breaking, BreakingDelta::NarrowingConversion {
                             path: LinearGuard::dismiss(path),
                             old_prim,
                             new_prim,
                         })?;
                     }
                     DirectTypeCheck::Incompatible => {
-                        push_item(storage, &mut breaking, BreakingDelta::IncompatibleTypeChange {
+                        push_item(&mut breaking, BreakingDelta::IncompatibleTypeChange {
                             old_ty: v1_ty.clone(),
                             new_ty: v2_ty.clone(),
                             path: LinearGuard::dismiss(path),
@@ -1079,7 +1073,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
                     DirectTypeCheck::NeedsWalk => match (v1_ty, v2_ty) {
                         (TypeDesc::Option(a), TypeDesc::Option(b)) => {
                             ({  Ok::<_, blaze_own::AllocFailure>(path.push_str(".?")) })?;
-                            push_item(storage, &mut stack, DiffTask::CompareTypes {
+                            push_item(&mut stack, DiffTask::CompareTypes {
                                 v1_ty: a.get()?,
                                 v2_ty: b.get()?,
                                 path: LinearGuard::dismiss(path),
@@ -1087,7 +1081,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
                         }
                         (TypeDesc::List(a), TypeDesc::List(b)) => {
                             ({  Ok::<_, blaze_own::AllocFailure>(path.push_str("[*]")) })?;
-                            push_item(storage, &mut stack, DiffTask::CompareTypes {
+                            push_item(&mut stack, DiffTask::CompareTypes {
                                 v1_ty: a.get()?,
                                 v2_ty: b.get()?,
                                 path: LinearGuard::dismiss(path),
@@ -1098,14 +1092,14 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
                             TypeDesc::Map { key: kb, value: vb },
                         ) => {
                             if ka != kb {
-                                push_item(storage, &mut breaking, BreakingDelta::IncompatibleTypeChange {
+                                push_item(&mut breaking, BreakingDelta::IncompatibleTypeChange {
                                     old_ty: v1_ty.clone(),
                                     new_ty: v2_ty.clone(),
                                     path: LinearGuard::dismiss(path),
                                 })?;
                             } else {
                                 ({  Ok::<_, blaze_own::AllocFailure>(path.push_str(".*")) })?;
-                                push_item(storage, &mut stack, DiffTask::CompareTypes {
+                                push_item(&mut stack, DiffTask::CompareTypes {
                                     v1_ty: va.get()?,
                                     v2_ty: vb.get()?,
                                     path: LinearGuard::dismiss(path),
@@ -1120,7 +1114,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
                                 s == "*" || s == "?" || s.ends_with("[*]")
                             }) =>
                         {
-                            push_item(storage, &mut breaking, BreakingDelta::IncompatibleTypeChange {
+                            push_item(&mut breaking, BreakingDelta::IncompatibleTypeChange {
                                 old_ty: v1_ty.clone(),
                                 new_ty: v2_ty.clone(),
                                 path: LinearGuard::dismiss(path),
@@ -1128,7 +1122,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
                         }
                         (TypeDesc::Struct(s1), TypeDesc::Struct(s2)) => {
                             if s1.hash != s2.hash {
-                                push_item(storage, &mut stack, DiffTask::StructFields {
+                                push_item(&mut stack, DiffTask::StructFields {
                                     parent_path: LinearGuard::dismiss(path),
                                     v1_fields: s1.fields.as_slice(),
                                     v2_fields: s2.fields.as_slice(),
@@ -1153,7 +1147,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
                                         removed = true;
                                         let location = plan_text(path.as_str(), storage)?;
                                         let variant = plan_text(old.name.as_str(), storage)?;
-                                        push_item(storage, &mut breaking, BreakingDelta::RemovedEnumVariant {
+                                        push_item(&mut breaking, BreakingDelta::RemovedEnumVariant {
                                             path: LinearGuard::dismiss(location),
                                             variant: LinearGuard::dismiss(variant),
                                         })?;
@@ -1162,13 +1156,13 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
                                 }
                             }
                             if changed {
-                                push_item(storage, &mut breaking, BreakingDelta::IncompatibleTypeChange {
+                                push_item(&mut breaking, BreakingDelta::IncompatibleTypeChange {
                                     old_ty: v1_ty.clone(),
                                     new_ty: v2_ty.clone(),
                                     path: LinearGuard::dismiss(path),
                                 })?;
                             } else if !removed {
-                                push_item(storage, &mut auto_ops, AutoOp::EnumPreserve { path: LinearGuard::dismiss(path) })?;
+                                push_item(&mut auto_ops, AutoOp::EnumPreserve { path: LinearGuard::dismiss(path) })?;
                             }
                         }
                         (
@@ -1185,7 +1179,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
                             if c1.len() != c2.len()
                                 || c1.iter().any(|old| !components.contains_key(old.name.as_str()))
                             {
-                                push_item(storage, &mut breaking, BreakingDelta::IncompatibleTypeChange {
+                                push_item(&mut breaking, BreakingDelta::IncompatibleTypeChange {
                                     old_ty: v1_ty.clone(),
                                     new_ty: v2_ty.clone(),
                                     path: LinearGuard::dismiss(path),
@@ -1201,7 +1195,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
                                             comp1.name.as_str(),
                                             storage,
                                         )?;
-                                        push_item(storage, &mut stack, DiffTask::StructFields {
+                                        push_item(&mut stack, DiffTask::StructFields {
                                             parent_path: LinearGuard::dismiss(cpath),
                                             v1_fields: comp1.fields.as_slice(),
                                             v2_fields: comp2.fields.as_slice(),
@@ -1217,7 +1211,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
                         | (TypeDesc::Struct(_), _)
                         | (TypeDesc::Enum(_), _)
                         | (TypeDesc::EcsWorld { .. }, _) => {
-                            push_item(storage, &mut breaking, BreakingDelta::IncompatibleTypeChange {
+                            push_item(&mut breaking, BreakingDelta::IncompatibleTypeChange {
                                 old_ty: v1_ty.clone(),
                                 new_ty: v2_ty.clone(),
                                 path: LinearGuard::dismiss(path),
@@ -1245,7 +1239,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
         ({  prompt_deltas.try_reserve_exact(breaking.len()) }).map_err(blaze_own::AllocFailure::from)?;
         for delta in breaking.as_slice() {
             let copy = { let alloc = storage; delta.clone_in(alloc) };
-            push_item(storage, &mut prompt_deltas, copy)?;
+            push_item(&mut prompt_deltas, copy)?;
         }
         let prompt_spec = MigrationPromptSpec {
             from_schema: v1.clone(),
@@ -1315,8 +1309,8 @@ fn diff_field_list<'a, A: Allocator + Copy>(
             if previous.name.as_str() != source {
                 ({ let alloc = storage; reported.try_insert(previous.name.as_str(), alloc) })
                     .map_err(|r| StateError::Alloc(r.why))?;
-                RenameConflict::<A>::push_name(&mut conflict.removed, previous.name.as_str(), storage)?;
-                RenameConflict::<A>::push_name(&mut conflict.added, f2.name.as_str(), storage)?;
+                RenameConflict::<A>::push_name(&mut conflict.removed, previous.name.as_str())?;
+                RenameConflict::<A>::push_name(&mut conflict.added, f2.name.as_str())?;
                 continue;
             }
         }
@@ -1329,16 +1323,16 @@ fn diff_field_list<'a, A: Allocator + Copy>(
                 let first_report = { let alloc = storage; reported.try_insert(old_name.as_str(), alloc) }
                     .map_err(|r| StateError::Alloc(r.why))?;
                 if first_report {
-                    RenameConflict::<A>::push_name(&mut conflict.removed, old_name.as_str(), storage)?;
+                    RenameConflict::<A>::push_name(&mut conflict.removed, old_name.as_str())?;
                 }
-                RenameConflict::<A>::push_name(&mut conflict.added, f2.name.as_str(), storage)?;
+                RenameConflict::<A>::push_name(&mut conflict.added, f2.name.as_str())?;
             }
         }
     }
 
     if !conflict.added.is_empty() {
         ({  Ok::<_, blaze_own::AllocFailure>(conflict.path.push_str(parent_path)) })?;
-        push_item(storage, breaking, BreakingDelta::AmbiguousRenameOrSplit { conflict })?;
+        push_item(breaking, BreakingDelta::AmbiguousRenameOrSplit { conflict })?;
         return Ok(());
     }
 
@@ -1368,14 +1362,14 @@ fn diff_field_list<'a, A: Allocator + Copy>(
                 let dst = plan_text(f2.name.as_str(), storage)?;
                 if is_rename {
                     let widen = if let DirectTypeCheck::Widen(cast) = check { Some(cast) } else { None };
-                    push_item(storage, auto_ops, AutoOp::RenameField {
+                    push_item(auto_ops, AutoOp::RenameField {
                         path: LinearGuard::dismiss(parent),
                         from: LinearGuard::dismiss(src),
                         to: LinearGuard::dismiss(dst),
                         widen,
                     })?;
                 } else {
-                    push_item(storage, auto_ops, AutoOp::CopyField {
+                    push_item(auto_ops, AutoOp::CopyField {
                         path: LinearGuard::dismiss(parent),
                         src_name: LinearGuard::dismiss(src),
                         dst_name: LinearGuard::dismiss(dst),
@@ -1386,28 +1380,28 @@ fn diff_field_list<'a, A: Allocator + Copy>(
                 DirectTypeCheck::Identical => {}
                 DirectTypeCheck::Widen(cast) => {
                     if !is_rename {
-                        push_item(storage, auto_ops, AutoOp::WidenValue {
+                        push_item(auto_ops, AutoOp::WidenValue {
                             path: LinearGuard::dismiss(fpath),
                             cast,
                         })?;
                     }
                 }
                 DirectTypeCheck::Narrow(old_prim, new_prim) => {
-                    push_item(storage, breaking, BreakingDelta::NarrowingConversion {
+                    push_item(breaking, BreakingDelta::NarrowingConversion {
                         path: LinearGuard::dismiss(fpath),
                         old_prim,
                         new_prim,
                     })?;
                 }
                 DirectTypeCheck::Incompatible => {
-                    push_item(storage, breaking, BreakingDelta::IncompatibleTypeChange {
+                    push_item(breaking, BreakingDelta::IncompatibleTypeChange {
                         old_ty: f1.ty.clone(),
                         new_ty: f2.ty.clone(),
                         path: LinearGuard::dismiss(fpath),
                     })?;
                 }
                 DirectTypeCheck::NeedsWalk => {
-                    push_item(storage, stack, DiffTask::CompareTypes {
+                    push_item(stack, DiffTask::CompareTypes {
                         path: LinearGuard::dismiss(fpath),
                         v1_ty: &f1.ty,
                         v2_ty: &f2.ty,
@@ -1421,7 +1415,7 @@ fn diff_field_list<'a, A: Allocator + Copy>(
                 Some(def) => def.copy_in(alloc),
                 None => Value::Null,
             };
-            push_item(storage, auto_ops, AutoOp::InsertDefault {
+            push_item(auto_ops, AutoOp::InsertDefault {
                 path: LinearGuard::dismiss(parent),
                 name: LinearGuard::dismiss(name),
                 value,
@@ -1441,16 +1435,16 @@ fn diff_field_list<'a, A: Allocator + Copy>(
     if !added_required.is_empty() && !unmatched_removed.is_empty() {
         ({  Ok::<_, blaze_own::AllocFailure>(conflict.path.push_str(parent_path)) })?;
         for f1 in unmatched_removed.as_slice() {
-            RenameConflict::<A>::push_name(&mut conflict.removed, f1.name.as_str(), storage)?;
+            RenameConflict::<A>::push_name(&mut conflict.removed, f1.name.as_str())?;
         }
         for f2 in added_required.as_slice() {
-            RenameConflict::<A>::push_name(&mut conflict.added, f2.name.as_str(), storage)?;
+            RenameConflict::<A>::push_name(&mut conflict.added, f2.name.as_str())?;
         }
-        push_item(storage, breaking, BreakingDelta::AmbiguousRenameOrSplit { conflict })?;
+        push_item(breaking, BreakingDelta::AmbiguousRenameOrSplit { conflict })?;
     } else {
         for f2 in added_required.as_slice() {
             let fpath = join_dotted(parent_path, f2.name.as_str(), storage)?;
-            push_item(storage, breaking, BreakingDelta::AddedRequiredFieldNoDefault {
+            push_item(breaking, BreakingDelta::AddedRequiredFieldNoDefault {
                 ty: f2.ty.clone(),
                 path: LinearGuard::dismiss(fpath),
             })?;
@@ -1458,7 +1452,7 @@ fn diff_field_list<'a, A: Allocator + Copy>(
         for f1 in unmatched_removed.as_slice() {
             let parent = plan_text(parent_path, storage)?;
             let name = plan_text(f1.name.as_str(), storage)?;
-            push_item(storage, auto_ops, AutoOp::DropField {
+            push_item(auto_ops, AutoOp::DropField {
                 path: LinearGuard::dismiss(parent),
                 name: LinearGuard::dismiss(name),
                 preserve_in_unknown: true,

@@ -325,16 +325,14 @@ pub fn encode_frame_into(
         .saturating_add(payload.len());
     out.try_reserve(needed).map_err(blaze_own::AllocFailure::from).map_err(WsError::Alloc)?;
 
-    out.try_push(b0).map_err(|r| WsError::Alloc(r.why))?;
+    out.push(b0);
 
     if payload.len() <= 125 {
         let len7 = u8::try_from(payload.len()).map_err(|_| WsError::InvalidPayloadLength)?;
-        out.try_push(mask_bit | len7)
-            .map_err(|r| WsError::Alloc(r.why))?;
+        out.push(mask_bit | len7);
     } else if payload.len() <= usize::from(u16::MAX) {
         let len16 = u16::try_from(payload.len()).map_err(|_| WsError::InvalidPayloadLength)?;
-        out.try_push(mask_bit | 126)
-            .map_err(|r| WsError::Alloc(r.why))?;
+        out.push(mask_bit | 126);
         out.try_extend_from_slice(&len16.to_be_bytes())
             .map_err(WsError::Alloc)?;
     } else {
@@ -342,8 +340,7 @@ pub fn encode_frame_into(
         if (len64 & (1u64 << 63)) != 0 {
             return Err(WsError::InvalidPayloadLength);
         }
-        out.try_push(mask_bit | 127)
-            .map_err(|r| WsError::Alloc(r.why))?;
+        out.push(mask_bit | 127);
         out.try_extend_from_slice(&len64.to_be_bytes())
             .map_err(WsError::Alloc)?;
     }
@@ -359,8 +356,7 @@ pub fn encode_frame_into(
                     2 => k2,
                     _ => k3,
                 };
-                out.try_push(byte ^ k)
-                    .map_err(|r| WsError::Alloc(r.why))?;
+                out.push(byte ^ k);
             }
         }
         None => {

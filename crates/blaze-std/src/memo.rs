@@ -95,7 +95,7 @@ impl ReadRecorder {
     pub fn record(&mut self, key: QueryKey, grain: GrainHint) -> Result<(), AllocFailure>
     {
         match grain {
-            GrainHint::Item => self.keys.try_push(key).map_err(|refused| refused.why),
+            GrainHint::Item => Ok(self.keys.push(key)),
         }
     }
 
@@ -613,10 +613,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                     recomputations: 0,
                     state: EvalState::Idle,
                 };
-                if let Err(refused) = self.nodes.try_push(node) {
-                    refused.value.drop_with(alloc);
-                    return Err(refused.why.into());
-                }
+                self.nodes.push(node);
                 let _ = entry.insert(index);
             }
         }
@@ -667,7 +664,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
         }
         // A replacement compute function must run even with no dependencies.
         let dirty = node.verified_at == Revision(0) || node.value.is_none();
-        stack.try_push(Frame { index, next_dep: 0, dirty }).map_err(|e| e.why)?;
+        stack.push(Frame { index, next_dep: 0, dirty });
         node.state = EvalState::Active;
         Ok(())
     }
@@ -680,10 +677,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                 args.drop_with(alloc);
                 return Err(MemoError::MissingNode);
             };
-            if let Err(refused) = args.try_push(value) {
-                args.drop_with(alloc);
-                return Err(refused.why.into());
-            }
+            args.push(value);
         }
         let next = compute(args.as_slice());
         args.drop_with(alloc);

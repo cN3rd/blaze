@@ -205,7 +205,7 @@ impl fmt::Display for Unreaped {
 /// whether it already exited: a zombie whose waiter is an effect says its driver's loop
 /// stopped polling. Reads each child's state without reaping it.
 /// Release the report with the same allocator that created it.
-pub fn unreaped(alloc: Alloc<'_>) -> Result<cap::Vec<Unreaped>, AllocFailure> {
+pub fn unreaped() -> Result<cap::Vec<Unreaped>, AllocFailure> {
     let now = Instant::now();
     let listed: Vec<(pid_t, PathBuf, Waiter, Duration)> = (CHILDREN.lock().iter())
         .map(|it| {
@@ -221,10 +221,7 @@ pub fn unreaped(alloc: Alloc<'_>) -> Result<cap::Vec<Unreaped>, AllocFailure> {
             Err(error) if error.raw_os_error() == Some(i32::from(Errno::Child.raw())) => State::Gone,
             Err(error) => State::Unknown(error.raw_os_error().unwrap_or(0)),
         };
-        if let Err(refused) = report.try_push(Unreaped { pid, program, waiter, age, state }) {
-            report.drop_with(alloc);
-            return Err(refused.why);
-        }
+        report.push(Unreaped { pid, program, waiter, age, state });
     }
     Ok(report)
 }

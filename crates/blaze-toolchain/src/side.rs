@@ -156,7 +156,7 @@ pub fn cut_triples<'t>(
         if recorded.binary_search(&triple).is_err() {
             return Err(CutRefused::NotRecorded { side, triple });
         }
-        ({ out.try_push(triple) }).map_err(|refused| CutRefused::Alloc(refused.why))?;
+        out.push(triple);
     }
     out.sort_unstable();
     out.dedup();

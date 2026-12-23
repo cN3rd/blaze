@@ -224,7 +224,7 @@ fn rewrite<'id, 'a>(
     let limit = ir.limits().max_depth;
     let mut work = crate::scratch_vec(scratch);
     steps.step()?;
-    ({  work.try_push(Task::Visit(root, 0)) }).map_err(|_| VerifyError::AllocFailure)?;
+    work.push(Task::Visit(root, 0));
     while let Some(task) = work.pop() {
         match task {
             Task::Visit(node, depth) => {
@@ -235,13 +235,12 @@ fn rewrite<'id, 'a>(
                     return Err(VerifyError::DepthExceeded { depth: deepest, limit });
                 }
                 if cached.is_none() {
-                    ({  work.try_push(Task::Finish(node)) }).map_err(|_| VerifyError::AllocFailure)?;
+                    work.push(Task::Finish(node));
                     children(ir, node, |child| {
                         steps.step()?;
                         let next = depth.checked_add(1)
                             .ok_or(VerifyError::DepthExceeded { depth, limit })?;
-                        ({  work.try_push(Task::Visit(child, next)) })
-                            .map_err(|_| VerifyError::AllocFailure)
+                        Ok(work.push(Task::Visit(child, next)))
                     })?;
                 }
             }
@@ -350,7 +349,7 @@ fn rebuild_expr<'id>(
             let args = ir.app_args(args_start, args_len);
             let mut actual = crate::scratch_vec(*alloc.alloc());
             for &arg in args {
-                ({  actual.try_push(done.expr(arg, ir)?) }).map_err(|_| VerifyError::AllocFailure)?;
+                actual.push(done.expr(arg, ir)?);
             }
             if actual.as_slice() == args { Ok(id) } else { ir.app_n(func, actual.as_slice()) }
         }
@@ -399,6 +398,6 @@ fn define_choice<'id>(
     let positive_case = ir.and(cond, then_eq)?;
     let negative_case = ir.and(negative, else_eq)?;
     let definition = ir.or(positive_case, negative_case)?;
-    ({  done.definitions.try_push(definition) }).map_err(|_| VerifyError::AllocFailure)?;
+    done.definitions.push(definition);
     Ok(value)
 }

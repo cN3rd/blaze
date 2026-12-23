@@ -76,22 +76,21 @@ impl FetchIds {
 
 fn push_unique_id(vec: &mut cap::Vec<Id>, id: Id) -> Result<(), EcsError> {
     if !vec.as_slice().contains(&id) {
-        vec.try_push(id).map_err(|r| EcsError::Alloc(r.why))?;
+        vec.push(id);
     }
     Ok(())
 }
 
 fn add_spec_unique<const N: usize>(
     #[blaze::consumes] spec: QuerySpec,
-    cids: &[ComponentId; N],
-    alloc: Alloc<'_>,
+    cids: &[ComponentId; N]
 ) -> Result<QuerySpec, EcsError> {
     const { assert!(N <= 4); }
     let mut out = spec;
     for (i, &cid) in cids.iter().enumerate() {
         let seen_before = cids.get(..i).is_some_and(|prefix| prefix.contains(&cid));
         if !seen_before {
-            out = out.with_component(cid, alloc)?;
+            out = out.with_component(cid)?;
         }
     }
     Ok(out)
@@ -366,7 +365,7 @@ where
     fn build_spec<'a>(world: &mut World<'a>, alloc: Alloc<'a>) -> Result<QuerySpec, EcsError> {
         let access = [(world.component::<A::Component>(alloc)?, A::WRITE)];
         check_ids(&access)?;
-        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id), alloc)
+        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id))
     }
 
     fn check_conflicts(world: &World<'_>) -> Result<(), EcsError> {
@@ -443,7 +442,7 @@ where
             (world.component::<B::Component>(alloc)?, B::WRITE),
         ];
         check_ids(&access)?;
-        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id), alloc)
+        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id))
     }
 
     fn check_conflicts(world: &World<'_>) -> Result<(), EcsError> {
@@ -541,7 +540,7 @@ where
             (world.component::<C::Component>(alloc)?, C::WRITE),
         ];
         check_ids(&access)?;
-        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id), alloc)
+        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id))
     }
 
     fn check_conflicts(world: &World<'_>) -> Result<(), EcsError> {
@@ -638,7 +637,7 @@ where
             (world.component::<D::Component>(alloc)?, D::WRITE),
         ];
         check_ids(&access)?;
-        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id), alloc)
+        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id))
     }
 
     fn check_conflicts(world: &World<'_>) -> Result<(), EcsError> {
@@ -993,27 +992,27 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
     }
 
     /// Exclude entities carrying component or typed tag `T`.
-    pub fn without<T: 'static>(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<Self, EcsError>
+    pub fn without<T: 'static>(#[blaze::consumes] self) -> Result<Self, EcsError>
 {
-        self.without_component::<T>(alloc)?.without_tag::<T>(alloc)
+        self.without_component::<T>()?.without_tag::<T>()
     }
 
     /// Exclude entities carrying component `T`.
-    pub fn without_component<T: 'static>(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<Self, EcsError>
+    pub fn without_component<T: 'static>(#[blaze::consumes] self) -> Result<Self, EcsError>
 {
         let Self { world, mut spec, _marker } = self;
         if let Some(cid) = world.component_id::<T>() {
-            spec = spec.without_component(cid, alloc)?;
+            spec = spec.without_component(cid)?;
         }
         Ok(Self { world, spec, _marker })
     }
 
     /// Exclude entities carrying typed tag `T`.
-    pub fn without_tag<T: 'static>(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<Self, EcsError>
+    pub fn without_tag<T: 'static>(#[blaze::consumes] self) -> Result<Self, EcsError>
 {
         let Self { world, mut spec, _marker } = self;
         if let Some(tag) = world.tag_entity_id::<T>() {
-            spec = spec.without_tag(tag, alloc)?;
+            spec = spec.without_tag(tag)?;
         }
         Ok(Self { world, spec, _marker })
     }
@@ -1024,7 +1023,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
         let cid = world.component::<T>(alloc)?;
-        let spec = dismiss(spec).with_component(cid, alloc)?;
+        let spec = dismiss(spec).with_component(cid)?;
         Ok(Self { world, spec, _marker })
     }
 
@@ -1034,7 +1033,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
         let tag = world.tag_entity::<T>(alloc)?;
-        let spec = dismiss(spec).with_tag(tag, alloc)?;
+        let spec = dismiss(spec).with_tag(tag)?;
         Ok(Self { world, spec, _marker })
     }
 
@@ -1048,20 +1047,19 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
         let rel = world.relation_entity::<R>(alloc)?;
-        let spec = dismiss(spec).with_pair(rel, target, alloc)?;
+        let spec = dismiss(spec).with_pair(rel, target)?;
         Ok(Self { world, spec, _marker })
     }
 
     /// Exclude entities carrying typed relation pair `(R, target)`.
     pub fn without_relation<R: Relation>(
         #[blaze::consumes] self,
-        target: Entity,
-        alloc: Alloc<'a>,
+        target: Entity
     ) -> Result<Self, EcsError>
 {
         let Self { world, mut spec, _marker } = self;
         if let Some(rel) = world.relation_entity_id::<R>() {
-            spec = spec.without_pair(rel, target, alloc)?;
+            spec = spec.without_pair(rel, target)?;
         }
         Ok(Self { world, spec, _marker })
     }
@@ -1073,17 +1071,17 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
         let spec = guard(spec, alloc);
         let rel = world.relation_entity::<R>(alloc)?;
         let wc = world.wildcard();
-        let spec = dismiss(spec).with_pair(rel, wc, alloc)?;
+        let spec = dismiss(spec).with_pair(rel, wc)?;
         Ok(Self { world, spec, _marker })
     }
 
     /// Exclude entities carrying any target for typed relation `(R, *)`.
-    pub fn without_any_relation<R: Relation>(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<Self, EcsError>
+    pub fn without_any_relation<R: Relation>(#[blaze::consumes] self) -> Result<Self, EcsError>
 {
         let Self { world, mut spec, _marker } = self;
         if let Some(rel) = world.relation_entity_id::<R>() {
             let wc = world.wildcard();
-            spec = spec.without_pair(rel, wc, alloc)?;
+            spec = spec.without_pair(rel, wc)?;
         }
         Ok(Self { world, spec, _marker })
     }
@@ -1145,8 +1143,8 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
         for &term in spec.0.terms() {
             let cur = super::guarded::dismiss(full);
             let next = match term {
-                QueryTerm::With(id) => cur.with(id, alloc)?,
-                QueryTerm::Without(id) => cur.without(id, alloc)?,
+                QueryTerm::With(id) => cur.with(id)?,
+                QueryTerm::Without(id) => cur.without(id)?,
             };
             full = guard(next, alloc);
         }

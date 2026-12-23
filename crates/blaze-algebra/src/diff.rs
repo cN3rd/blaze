@@ -570,7 +570,7 @@ pub fn grad<A: Allocator + Copy>(
     let mut out = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(vars.len().min(crate::INITIAL_CAPACITY))
         .map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
     for &v in vars {
-        out.try_push(diff(g, root, v)?).map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
+        out.push(diff(g, root, v)?);
     }
     Ok(out)
 }
@@ -769,7 +769,7 @@ fn reverse_into<A: Allocator + Copy>(
     for &v in vars {
         let var_node = g.intern(Op::Var(v));
         let deriv = adj.get(u32_to_usize(var_node.0)).copied().flatten().map_or(zero, |(d, _)| d);
-        out.try_push(deriv).map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
+        out.push(deriv);
     }
     Ok(())
 }

@@ -1130,13 +1130,13 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         let mut out = guard_column(CapVec::new(), alloc);
         if let Some(slot) = self.work.rows.get(&name) {
             if let Some(row) = slot {
-                out.try_extend_from_iter(row.defines.iter().map(|(cell, _)| *cell))?;
+                out.extend(row.defines.iter().map(|(cell, _)| *cell));
             }
         } else if let Some(task) = self.last.task(&name) {
             if self.last_facts(task)?.is_some() {
                 if let Some(defines) = self.last.defines(task) {
                     for (cell, _) in defines {
-                        out.try_push(self.id_of(cell, name)?.cell).map_err(|refused| refused.why)?;
+                        out.push(self.id_of(cell, name)?.cell);
                     }
                 }
             }
@@ -1150,13 +1150,13 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         out.clear();
         if let Some(slot) = self.work.rows.get(&name) {
             if let Some(row) = slot {
-                out.try_extend_from_iter(row.reads.iter().map(|(id, _)| id.of))?;
+                out.extend(row.reads.iter().map(|(id, _)| id.of));
             }
         } else if let Some(task) = self.last.task(&name) {
             if self.last_facts(task)?.is_some() {
                 if let Some(cells) = self.last.reads(task) {
                     for cell in cells {
-                        out.try_push(self.id_of(cell, name)?.of).map_err(|refused| refused.why)?;
+                        out.push(self.id_of(cell, name)?.of);
                     }
                 }
             }
@@ -1202,13 +1202,13 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
                 alloc, facts: RowFacts::of(row), reads: CapVec::new(), defines: CapVec::new(), from_last: false,
             };
             { 
-                taken.reads.try_extend_from_iter(row.reads.iter().map(|(id, _)| *id))?;
-                taken.defines.try_extend_from_iter(row.defines.iter().map(|(cell, digest)| (*cell, CellDigest::of(digest))))?;
+                taken.reads.extend(row.reads.iter().map(|(id, _)| *id));
+                taken.defines.extend(row.defines.iter().map(|(cell, digest)| (*cell, CellDigest::of(digest))));
             }
             for (id, seen) in row.reads.iter() {
                 // Its stale reads of counted cells leave the counts (the module's "Stale counts").
                 if self.stale.contains_key(id) && *seen != self.digest(id) {
-                    ({  pending.try_push(*id) }).map_err(|r| r.why)?;
+                    pending.push(*id);
                 }
             }
             self.check_last()?;
@@ -1251,10 +1251,10 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
                     if self.stale.contains_key(&id) {
                         calls = calls.saturating_add(1);
                         if seen != self.digest(&id) {
-                            ({  pending.try_push(id) }).map_err(|r| r.why)?;
+                            pending.push(id);
                         }
                     }
-                    ({  taken.reads.try_push(id) }).map_err(|refused| refused.why)?;
+                    taken.reads.push(id);
                 }
                 true
             } else {
@@ -1266,13 +1266,13 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         if !has_seen {
             if let Some(cells) = self.last.reads(task) {
                 for cell in cells {
-                    ({  taken.reads.try_push(self.id_of(cell, name)?) }).map_err(|refused| refused.why)?;
+                    taken.reads.push(self.id_of(cell, name)?);
                 }
             }
         }
         if let Some(cells) = self.last.defines(task) {
             for (cell, digest) in cells {
-                ({  taken.defines.try_push((self.id_of(cell, name)?.cell, digest)) }).map_err(|refused| refused.why)?;
+                taken.defines.push((self.id_of(cell, name)?.cell, digest));
             }
         }
         // By selector, as the engine's merge compares them (engine.rs `apply`): the last
@@ -1291,7 +1291,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
                     calls = calls.saturating_add(1);
                     probes = probes.saturating_add(u64::from(compared));
                     if saw == Some(false) {
-                        ({  pending.try_push(*id) }).map_err(|r| r.why)?;
+                        pending.push(*id);
                     }
                 }
             } else if !has_seen {
@@ -1309,7 +1309,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
                         Some(cell) => !self.moved_now(id, cell) && self.last.moved(cell) <= row_serial,
                     };
                     if !saw {
-                        ({  pending.try_push(*id) }).map_err(|r| r.why)?;
+                        pending.push(*id);
                     }
                 }
             }
@@ -1428,7 +1428,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         if reverse {
             let cap = self.work.alloc.local();
             let mut all = guard_column(CapVec::new(), cap);
-            {  all.try_extend_from_iter(reads)? };
+            {  all.extend(reads) };
             for (cell, saw) in all.iter().rev() {
                 compared = compared.saturating_add(1);
                 if let Some(cause) = self.moved_read(name, serial, *cell, *saw)? {
@@ -1729,7 +1729,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
             for &reader in candidates.iter() {
                 let bloom = self.reader_bloom(&effective.id, reader);
                 if effective.wakes_bloom(bloom) {
-                    out.try_push(reader).map_err(|refused| refused.why)?;
+                    out.push(reader);
                 }
             }
             return Ok(());
@@ -1768,7 +1768,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         }
         for (&reader, &bloom) in candidates.iter().zip(blooms.iter()) {
             if effective.wakes_bloom(bloom) {
-                out.try_push(reader).map_err(|refused| refused.why)?;
+                out.push(reader);
             }
         }
         Ok(())

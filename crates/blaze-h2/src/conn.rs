@@ -732,8 +732,7 @@ impl<'a> Connection<'a> {
         { 
             self.pings_out.vec_mut().try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             frame::write_ping(self.out.vec_mut(), data, false)?;
-            self.pings_out.vec_mut().try_push((data, self.out.as_slice().len()))
-                .map_err(|refused| H2Error::Alloc(refused.why))?;
+            self.pings_out.vec_mut().push((data, self.out.as_slice().len()));
         }
         Ok(())
     }
@@ -861,8 +860,7 @@ impl<'a> Connection<'a> {
 
     /// Every admission is a new client identifier above the last one.
     fn insert(&mut self, stream: Stream<'a>) -> Result<(), H2Error> {
-        let pushed = {  self.streams.vec_mut().try_push(stream) };
-        pushed.map_err(|refused| H2Error::Alloc(refused.why))?;
+        self.streams.vec_mut().push(stream);
         self.active = self.active.saturating_add(1);
         Ok(())
     }

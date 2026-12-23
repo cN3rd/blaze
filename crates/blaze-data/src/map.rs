@@ -100,7 +100,7 @@ impl<A: Allocator + Clone> MapBuilder<A> {
         }
         let _previous = self.keys.try_insert(key, self.map.len()).map_err(|r| r.why)?;
         { 
-            self.map.entries.try_push((String::new_in(storage), value)).map_err(|r| r.why)?;
+            self.map.entries.push((String::new_in(storage), value));
         }
         Ok(())
     }

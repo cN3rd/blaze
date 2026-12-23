@@ -599,7 +599,7 @@ impl<A: Allocator + Copy> SuperoptCache<A> {
         }
         let mut items = crate::guard_vec(Vec::new(), scratch);
         { 
-            items.try_extend_from_iter(self.entries.iter().map(|(&key, &value)| (key, value)))?;
+            items.extend(self.entries.iter().map(|(&key, &value)| (key, value)));
         }
         items.sort_unstable_by(|a, b| a.0.cmp(&b.0));
 

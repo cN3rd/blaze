@@ -381,7 +381,7 @@ fn lower_columns<C: Compress, F: Feed>(
         match offset(newline.saturating_add(1)) {
             Ok(start) => {
                 if lines.is_ok() {
-                    lines = line_starts.try_push(start).map_err(ParseError::refused);
+                    lines = Ok(line_starts.push(start));
                 }
             }
             Err(err) => lines = Err(err),
@@ -511,13 +511,10 @@ fn lower_columns<C: Compress, F: Feed>(
                     if kind == K::MACRO_CALL && !suppressed && current_item != NONE {
                         *file.item_flags.get_mut(wide(current_item)).ok_or(INVALID_ROW)? |= item_flags::HAS_MACRO_CALL;
                     }
-                    let pushed = { 
-                        stack.try_push(Frame {
+                    stack.push(Frame {
                             kind, inst, token: at, item: current_item, previous_item, own_item, opaque,
                             in_fn_header: kind == K::FN, macro_input: None,
-                        })
-                    };
-                    pushed.map_err(ParseError::refused)?;
+                        });
                 }
                 OutlineStep::Step(Step::Exit) => {
                     let Some(frame) = stack.pop() else {
@@ -711,15 +708,14 @@ fn push_inst(file: &mut ZirFile, spans: &mut Guarded<'_, Vec<ItemSpan>>, tag: Zi
     data: u64, tokens: RangeU32, item: u32) -> Result<u32, ParseError> {
     let inst = offset(file.tags.len())?;
     if inst == NONE { return Err(ParseError::TooLarge); }
-    file.tags.try_push(tag.byte()).map_err(ParseError::refused)?;
-    file.flags.try_push(flag).map_err(ParseError::refused)?;
-    file.data.try_push(data).map_err(ParseError::refused)?;
-    file.inst_tokens.try_push(tokens).map_err(ParseError::refused)?;
-    file.inst_item.try_push(item).map_err(ParseError::refused)?;
+    file.tags.push(tag.byte());
+    file.flags.push(flag);
+    file.data.push(data);
+    file.inst_tokens.push(tokens);
+    file.inst_item.push(item);
     { 
-        spans.try_push(ItemSpan { lo: token_start(file, tokens.start),
-            hi: if tokens.is_empty() { token_start(file, tokens.start) } else { token_end(file, tokens.end) } })
-            .map_err(ParseError::refused)?;
+        spans.push(ItemSpan { lo: token_start(file, tokens.start),
+            hi: if tokens.is_empty() { token_start(file, tokens.start) } else { token_end(file, tokens.end) } });
     }
     Ok(inst)
 }
@@ -908,9 +904,8 @@ fn finish_spans(file: &mut ZirFile, spans: &[ItemSpan]) -> Result<(), ParseError
             ]);
         } else {
             file.inst_span_delta.extend_from_slice(&[u16::MAX, u16::MAX]);
-            file.span_overflow_inst.try_push(offset(i)?).map_err(ParseError::refused)?;
-            file.span_overflow.try_push(ItemSpan { lo, hi: lo.checked_add(len).ok_or(ParseError::TooLarge)? })
-                .map_err(ParseError::refused)?;
+            file.span_overflow_inst.push(offset(i)?);
+            file.span_overflow.push(ItemSpan { lo, hi: lo.checked_add(len).ok_or(ParseError::TooLarge)? });
         }
     }
     Ok(())

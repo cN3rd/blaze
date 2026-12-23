@@ -110,9 +110,7 @@ impl<'a> Table<'a> {
                     .ok_or(EcsError::UnknownComponent(cid))?;
                 let col = meta.create_column(alloc)?;
                 columns
-                    .0
-                    .try_push(TableColumn { id: cid, col })
-                    .map_err(|r| EcsError::Alloc(r.why))?;
+                    .0.push(TableColumn { id: cid, col });
             }
         }
         Ok(Self {
@@ -677,7 +675,7 @@ pub(crate) fn move_row_between_tables<'a>(
     let _: Entity = src.entities.swap_remove(src_row);
     let moved_in_src = src.entities.as_slice().get(src_row).copied();
     let dst_row = dst.entities.len();
-    dst.entities.try_push(entity).map_err(|r| EcsError::Alloc(r.why))?;
+    dst.entities.push(entity);
     Ok((dst_row, moved_in_src))
 }
 

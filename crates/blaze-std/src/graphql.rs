@@ -1409,7 +1409,7 @@ fn push_type_node<'a>(
     node: GqlTypeNode<'a>
 ) -> Result<GqlTypeRefId, GqlError> {
     let id = pool.len().try_u32().ok_or(GqlError::PoolOverflow)?;
-    pool.try_push(node)?;
+    pool.push(node);
     Ok(GqlTypeRefId(id))
 }
 
@@ -1515,7 +1515,7 @@ fn push_type_def<'a>(
     schema: &mut GqlSchema<'a>,
     def: GqlTypeDef<'a>
 ) -> Result<(), GqlError> {
-    schema.types.try_push(def)?;
+    schema.types.push(def);
     Ok(())
 }
 
@@ -1576,15 +1576,14 @@ fn parse_object_type<'a>(
             lex.skip_sdl_directives()?;
 
             schema
-                .fields
-                .try_push(GqlFieldDef {
+                .fields.push(GqlFieldDef {
                     name: field_name,
                     args,
                     ty,
                     has_non_null_default: false,
                     default_src: "",
                     line: field_line,
-                })?;
+                });
             fields_len = fields_len.checked_add(1).ok_or(GqlError::PoolOverflow)?;
         }
         let _ = lex.next()?;
@@ -1641,14 +1640,13 @@ fn parse_field_args<'a>(
         };
         lex.skip_sdl_directives()?;
         schema
-            .args
-            .try_push(GqlArgDef {
+            .args.push(GqlArgDef {
                 name: arg_name,
                 ty,
                 has_non_null_default,
                 default_src,
                 line: arg_line,
-            })?;
+            });
         len = len.checked_add(1).ok_or(GqlError::PoolOverflow)?;
     }
     let _ = lex.next()?;
@@ -1706,15 +1704,14 @@ fn parse_input_type<'a>(
             };
             lex.skip_sdl_directives()?;
             schema
-                .fields
-                .try_push(GqlFieldDef {
+                .fields.push(GqlFieldDef {
                     name: field_name,
                     args: SpanU32::EMPTY,
                     ty,
                     has_non_null_default,
                     default_src,
                     line: field_line,
-                })?;
+                });
             fields_len = fields_len.checked_add(1).ok_or(GqlError::PoolOverflow)?;
         }
         let _ = lex.next()?;
@@ -1764,7 +1761,7 @@ fn parse_enum_type<'a>(
                 });
             }
             lex.skip_sdl_directives()?;
-            schema.enum_values.try_push(val)?;
+            schema.enum_values.push(val);
             len = len.checked_add(1).ok_or(GqlError::PoolOverflow)?;
         }
         let _ = lex.next()?;
@@ -1970,14 +1967,13 @@ fn parse_variable_defs<'a>(
             return Err(GqlError::UnknownDirective { name: TextHead::of(dname), line: dline });
         }
         query
-            .variables
-            .try_push(GqlVarDef {
+            .variables.push(GqlVarDef {
                 name: var_name,
                 ty,
                 default_value_idx,
                 has_non_null_default,
                 line: var_line,
-            })?;
+            });
     }
     let _ = lex.next()?;
     Ok(())
@@ -2037,8 +2033,7 @@ fn parse_selection_set<'a>(
             (false, SpanU32::EMPTY)
         };
 
-        local
-            .try_push(GqlSelection {
+        local.push(GqlSelection {
                 alias,
                 field_name,
                 args,
@@ -2046,7 +2041,7 @@ fn parse_selection_set<'a>(
                 has_selection_set,
                 selections,
                 line: field_line,
-            })?;
+            });
     }
     let _ = lex.next()?;
 
@@ -2110,8 +2105,7 @@ fn parse_selection_directives<'a>(
                 line: dline,
             });
         };
-        local
-            .try_push(GqlSelectionDirective { is_skip, if_value_idx: idx, line: dline })?;
+        local.push(GqlSelectionDirective { is_skip, if_value_idx: idx, line: dline });
     }
 
     let start = query.directives.len().try_u32().ok_or(GqlError::PoolOverflow)?;
@@ -2143,8 +2137,7 @@ fn parse_call_args<'a>(
         }
         lex.expect_punct(TokKind::Colon, "`:`")?;
         let value_idx = parse_value(lex, query, 0, false, alloc)?;
-        local
-            .try_push(GqlCallArg { name: arg_name, value_idx, line: arg_line })?;
+        local.push(GqlCallArg { name: arg_name, value_idx, line: arg_line });
     }
     let _ = lex.next()?;
 
@@ -2163,7 +2156,7 @@ fn parse_value<'a>(
 ) -> Result<u32, GqlError> {
     let val = parse_value_inner(lex, query, depth, const_only, alloc)?;
     let idx = query.values.len().try_u32().ok_or(GqlError::PoolOverflow)?;
-    query.values.try_push(val)?;
+    query.values.push(val);
     Ok(idx)
 }
 
@@ -2217,7 +2210,7 @@ fn parse_value_inner<'a>(
             );
             while lex.peek()?.kind != TokKind::RBracket {
                 let elem = parse_value_inner(lex, query, depth + 1, const_only, alloc)?;
-                elems.try_push(elem)?;
+                elems.push(elem);
             }
             let _ = lex.next()?;
             let start = query.values.len().try_u32().ok_or(GqlError::PoolOverflow)?;
@@ -2241,8 +2234,7 @@ fn parse_value_inner<'a>(
                 }
                 lex.expect_punct(TokKind::Colon, "`:`")?;
                 let value_idx = parse_value(lex, query, depth + 1, const_only, alloc)?;
-                fields
-                    .try_push(GqlObjectField { name: fname, value_idx, line: fline })?;
+                fields.push(GqlObjectField { name: fname, value_idx, line: fline });
             }
             let _ = lex.next()?;
             let start = query.object_fields.len().try_u32().ok_or(GqlError::PoolOverflow)?;
@@ -2387,7 +2379,7 @@ fn check_input_type_acyclic<'s>(
     if active.as_slice().contains(&def.name) {
         return Err(GqlError::CyclicInputType { type_name: TextHead::of(def.name) });
     }
-    active.try_push(def.name)?;
+    active.push(def.name);
     for f in schema.fields_of(def) {
         if let Some(base) = schema.base_type_name(f.ty) {
             if let Err(err) = check_input_type_acyclic(schema, base, active, depth + 1, alloc) {
@@ -2434,7 +2426,7 @@ fn validate_selection_set<'s, 'q>(
                 line: sel.line,
             });
         }
-        seen_keys.try_push(response_key)?;
+        seen_keys.push(response_key);
 
         validate_selection_directives(schema, query, sel)?;
 
@@ -2585,8 +2577,8 @@ fn synthesize_vars_struct<'s, 'q>(
             0,
             alloc,
         )?;
-        field_tys.try_push(lowered)?;
-        field_names.try_push(var.name)?;
+        field_tys.push(lowered);
+        field_names.push(var.name);
     }
 
     build_struct_from_fields(
@@ -2692,8 +2684,8 @@ fn synthesize_selection_struct<'s, 'q>(
             }
         };
 
-        field_names.try_push(response_key)?;
-        field_tys.try_push(field_ty)?;
+        field_names.push(response_key);
+        field_tys.push(field_ty);
     }
 
     let parent_arg_ty = arena.named(object_type_key(parent_obj.name), parent_obj.name, alloc)?;
@@ -3157,7 +3149,7 @@ fn lower_input_non_null<'s, 'p>(
                     if active_inputs.as_slice().contains(&def.name) {
                         return Err(GqlError::CyclicInputType { type_name: TextHead::of(def.name) });
                     }
-                    active_inputs.try_push(def.name)?;
+                    active_inputs.push(def.name);
                     let res = synthesize_input_object(arena, schema, def, active_inputs, depth + 1, alloc);
                     let _ = active_inputs.pop();
                     res
@@ -3200,8 +3192,8 @@ fn synthesize_input_object<'s>(
             depth + 1,
             alloc,
         )?;
-        field_names.try_push(f.name)?;
-        field_tys.try_push(fty)?;
+        field_names.push(f.name);
+        field_tys.push(fty);
     }
 
     let input_arg_ty = arena.named(object_type_key(def.name), def.name, alloc)?;
@@ -3238,9 +3230,9 @@ fn build_struct_from_fields(
             escaped_buf.try_extend_from_slice(b"r#")?;
             escaped_buf.try_extend_from_slice(name.as_bytes())?;
             let hi = escaped_buf.len();
-            escaped_ranges.try_push(Some((lo, hi)))?;
+            escaped_ranges.push(Some((lo, hi)));
         } else {
-            escaped_ranges.try_push(None)?;
+            escaped_ranges.push(None);
         }
     }
 
@@ -3258,8 +3250,7 @@ fn build_struct_from_fields(
                 .unwrap_or(orig_name),
             None => orig_name,
         };
-        descs
-            .try_push(StructFieldDesc::new(final_name, ty, FieldVis::Pub))?;
+        descs.push(StructFieldDesc::new(final_name, ty, FieldVis::Pub));
     }
 
     Ok(Type::struct_from(

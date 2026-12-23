@@ -475,7 +475,7 @@ impl<A: Allocator + Clone> Dict<A> {
         for (row, key) in keys.iter().enumerate() {
             if let Some(bits) = valid {
                 if !*bits.get(row).ok_or(IpcError::FieldsDiffer)? {
-                    {  out.try_push(0).map_err(|r| r.why)?; }
+                    {  out.push(0); }
                     continue;
                 }
             }
@@ -484,7 +484,7 @@ impl<A: Allocator + Clone> Dict<A> {
             if *mapped == EMPTY {
                 *mapped = self.key(values.get(key), field)?;
             }
-            {  out.try_push(*mapped).map_err(|r| r.why)?; }
+            {  out.push(*mapped); }
         }
         Ok(())
     }

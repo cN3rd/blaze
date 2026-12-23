@@ -319,9 +319,7 @@ impl EvalMem {
         let range = self.range(id.0, offset, len, 0, true)?;
         let token = self.aliases.slices.len();
         {
-            let Ok(_) = self.aliases.slices.try_push(ExclusiveSlice { alloc: id, range, active: true }) else {
-                return Err(EvalOutcome::EvalFailed("slice registration allocation failed"));
-            };
+            self.aliases.slices.push(ExclusiveSlice { alloc: id, range, active: true });
         }
         Ok(token)
     }
@@ -723,9 +721,7 @@ impl EvalMem {
             let Ok(_) = data_bufs.try_insert(key, id, alloc) else {
                 return Err(EvalOutcome::EvalFailed("data table allocation failed"));
             };
-            let Ok(_) = pending.try_push((data, id)) else {
-                return Err(EvalOutcome::EvalFailed("relocation queue allocation failed"));
-            };
+            pending.push((data, id));
         }
         Ok(id)
     }

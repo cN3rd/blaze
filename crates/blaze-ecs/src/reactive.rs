@@ -213,9 +213,7 @@ impl<'r, 'a> ReadCx<'r, 'a> {
 
     fn record_dep(&mut self, id: NodeId, epoch: u64) {
         {
-            if let Err(r) = self.recorded.try_push((id, epoch)) {
-                self.error = Some(EcsError::Alloc(r.why));
-            }
+            self.recorded.push((id, epoch));
         }
     }
 }
@@ -276,7 +274,7 @@ impl<'a> ReactiveGraph<'a> {
             memo_fn: None,
             effect_fn: None,
         };
-        push_linear_in(&mut self.nodes, node, alloc)?;
+        push_linear_in(&mut self.nodes, node)?;
         Ok(NodeHandle { id, _marker: PhantomData })
     }
 
@@ -368,7 +366,7 @@ impl<'a> ReactiveGraph<'a> {
             memo_fn: Some(memo_fn),
             effect_fn: None,
         };
-        push_linear_in(&mut self.nodes, node, alloc)?;
+        push_linear_in(&mut self.nodes, node)?;
         if let Err(err) = self.ensure_fresh(id, alloc) {
             self.dispose(id, alloc);
             return Err(err);
@@ -416,7 +414,7 @@ impl<'a> ReactiveGraph<'a> {
             memo_fn: None,
             effect_fn: Some(effect_fn),
         };
-        push_linear_in(&mut self.nodes, node, alloc)?;
+        push_linear_in(&mut self.nodes, node)?;
         if let Err(err) = self.run_effect_node(id, alloc) {
             self.dispose(id, alloc);
             return Err(err);
@@ -525,7 +523,7 @@ impl<'a> ReactiveGraph<'a> {
 
     fn ensure_fresh(&mut self, target: NodeId, alloc: Alloc<'a>) -> Result<(), EcsError> {
         self.eval_stack.clear();
-        self.eval_stack.try_push((target, 0)).map_err(|r| EcsError::Alloc(r.why))?;
+        self.eval_stack.push((target, 0));
 
         let mut steps: usize = 0;
         let max_steps = self.nodes.len().saturating_mul(8).saturating_add(64);
@@ -557,8 +555,8 @@ impl<'a> ReactiveGraph<'a> {
                 }
             }
             if let Some((resume, dep)) = next {
-                self.eval_stack.try_push((nid, resume)).map_err(|r| EcsError::Alloc(r.why))?;
-                self.eval_stack.try_push((dep, 0)).map_err(|r| EcsError::Alloc(r.why))?;
+                self.eval_stack.push((nid, resume));
+                self.eval_stack.push((dep, 0));
                 continue;
             }
 
@@ -605,10 +603,8 @@ impl<'a> ReactiveGraph<'a> {
                 return Err(err);
             }
             if let Some(missing_dep) = deferred {
-                self.eval_stack.try_push((nid, usize::MAX)).map_err(|r| EcsError::Alloc(r.why))?;
-                self.eval_stack
-                    .try_push((missing_dep, 0))
-                    .map_err(|r| EcsError::Alloc(r.why))?;
+                self.eval_stack.push((nid, usize::MAX));
+                self.eval_stack.push((missing_dep, 0));
                 continue;
             }
 

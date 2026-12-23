@@ -223,15 +223,12 @@ fn scan_mega_file<'a>(
     let outcome = scan(text, 0, options, |cut| {
         let size = cut.saturating_sub(chunk_start);
         if cut <= end && usize::try_from(size).is_ok_and(|n| n >= target_chunk_bytes) {
-            let pushed = { chunks.try_push(Range::new(chunk_start, cut)) };
-            if pushed.is_err() {
-                return false;
-            }
+            chunks.push(Range::new(chunk_start, cut));
             chunk_start = cut;
         }
         true
     });
-    if outcome == End::Stopped || chunks.try_push(Range::new(chunk_start, end)).is_err() {
+    if outcome == End::Stopped || ({ chunks.push(Range::new(chunk_start, end)); false }) {
         return Err(ChunkSplitError::AllocFailed);
     }
 

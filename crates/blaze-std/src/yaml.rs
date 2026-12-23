@@ -578,8 +578,7 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
             return Err(self.cur.err(YamlWhy::TooDeep { limit: self.limits.most_depth }));
         }
         self.count_node()?;
-        self.stack.try_push(frame)
-            .map_err(|r| self.cur.err(YamlWhy::Alloc(r.why)))?;
+        self.stack.push(frame);
         Ok(())
     }
 
@@ -1771,18 +1770,14 @@ fn write_into_planted<A: Allocator + Copy, W: fmt::Write>(
 
     match value {
         Value::List(items) if !items.is_empty() => {
-            stack
-                .try_push(WriteTask::ListItems {
+            stack.push(WriteTask::ListItems {
                     items: items.as_slice(),
                     idx: 0,
                     indent: 0,
-                })
-                .map_err(|r| YamlWriteError::Alloc(r.why))?;
+                });
         }
         Value::Map(map) if !map.is_empty() => {
-            stack
-                .try_push(WriteTask::MapEntries { map, idx: 0, indent: 0 })
-                .map_err(|r| YamlWriteError::Alloc(r.why))?;
+            stack.push(WriteTask::MapEntries { map, idx: 0, indent: 0 });
         }
         Value::Null
         | Value::Bool(_)
@@ -1811,23 +1806,19 @@ fn write_into_planted<A: Allocator + Copy, W: fmt::Write>(
                 match item {
                     Value::List(sub) if !sub.is_empty() => {
                         out.write_char('\n')?;
-                        stack
-                            .try_push(WriteTask::ListItems {
+                        stack.push(WriteTask::ListItems {
                                 items: sub.as_slice(),
                                 idx: 0,
                                 indent: cur_indent + 2,
-                            })
-                            .map_err(|r| YamlWriteError::Alloc(r.why))?;
+                            });
                     }
                     Value::Map(sub) if !sub.is_empty() => {
                         out.write_char('\n')?;
-                        stack
-                            .try_push(WriteTask::MapEntries {
+                        stack.push(WriteTask::MapEntries {
                                 map: sub,
                                 idx: 0,
                                 indent: cur_indent + 2,
-                            })
-                            .map_err(|r| YamlWriteError::Alloc(r.why))?;
+                            });
                     }
                     Value::Null
                     | Value::Bool(_)
@@ -1856,23 +1847,19 @@ fn write_into_planted<A: Allocator + Copy, W: fmt::Write>(
                 match val {
                     Value::List(sub) if !sub.is_empty() => {
                         out.write_char('\n')?;
-                        stack
-                            .try_push(WriteTask::ListItems {
+                        stack.push(WriteTask::ListItems {
                                 items: sub.as_slice(),
                                 idx: 0,
                                 indent: cur_indent + 2,
-                            })
-                            .map_err(|r| YamlWriteError::Alloc(r.why))?;
+                            });
                     }
                     Value::Map(sub) if !sub.is_empty() => {
                         out.write_char('\n')?;
-                        stack
-                            .try_push(WriteTask::MapEntries {
+                        stack.push(WriteTask::MapEntries {
                                 map: sub,
                                 idx: 0,
                                 indent: cur_indent + 2,
-                            })
-                            .map_err(|r| YamlWriteError::Alloc(r.why))?;
+                            });
                     }
                     Value::Null
                     | Value::Bool(_)

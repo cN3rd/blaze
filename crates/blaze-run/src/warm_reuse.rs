@@ -465,12 +465,12 @@ pub(crate) fn plan_warm_launch_planted<'id, A: Allocator>(
             },
             Some(_) | None => (&mut recompile, cur.desired_tier, SlotDisposition::CompileAndPlace),
         };
-        bucket.try_push(PlannedSlot {
+        bucket.push(PlannedSlot {
             symbol_digest: cur.symbol_digest,
             code_key: cur.code_key,
             tier,
             disposition,
-        }).map_err(|_| WarmReuseError::AllocFailure)?;
+        });
     }
 
     Ok(WarmLaunchPlan {

@@ -716,11 +716,7 @@ impl<'a, S: Sink> Builder<'a, S> {
                 self.out.truncate(at);
                 return Err(PackRefused::Alloc(error));
             }
-            if let Err(error) = self.index.rows.try_push(row) {
-                self.index.paths.truncate(paths_before);
-                self.out.truncate(at);
-                return Err(PackRefused::Alloc(error.why));
-            }
+            self.index.rows.push(row);
         }
         self.raw_total += stored_len;
         self.tail = Tail::Open;
@@ -794,8 +790,7 @@ impl<'a, S: Sink> Builder<'a, S> {
                 .map_err(PackRefused::Alloc)?;
             for row in self.index.rows.iter() {
                 let path = path_at_len(&self.index.paths, row.path_at, row.path_len)?;
-                entries.try_push(tree::TreeEntry { path, kind: row.mode, blake3: Blake3(row.blake3), len: row.raw_len })
-                    .map_err(|e| PackRefused::Alloc(e.why))?;
+                entries.push(tree::TreeEntry { path, kind: row.mode, blake3: Blake3(row.blake3), len: row.raw_len });
             }
             tree::verify_in(&entries, alloc).map_err(PackRefused::Tree)?.digest()
         };

@@ -615,8 +615,7 @@ fn merge_frame<A: Allocator + Copy>(
     pending.try_reserve(patch.len().min(INITIAL_ITEMS)).map_err(blaze_own::AllocFailure::from)?;
     for (_, value) in patch.values_mut() {
         let patch_val = core::mem::replace(value, Value::Null);
-        pending.try_push((String::new_in(storage), patch_val, Value::Null))
-            .map_err(|r| PointerError::Alloc(r.why))?;
+        pending.push((String::new_in(storage), patch_val, Value::Null));
     }
     let pending = pending.as_mut_slice().get_mut(pending_start..).ok_or(PointerError::InvalidArrayIndex)?;
     for (key, value) in target.into_entries() {
@@ -686,9 +685,7 @@ fn merge_maps<A: Allocator + Copy>(
 ) -> Result<Value<A>, PointerError> {
     let mut stack = LinearGuard::new(CapVec::<MergeFrame<A>>::new(), move |v| v.drop_with(alloc));
     let mut pending = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
-    stack
-        .try_push(merge_frame(None, root_target_map, root_patch_map, &mut pending, storage)?)
-        .map_err(|r| PointerError::Alloc(r.why))?;
+    stack.push(merge_frame(None, root_target_map, root_patch_map, &mut pending, storage)?);
 
     loop {
         let depth = stack.len();
@@ -711,9 +708,7 @@ fn merge_maps<A: Allocator + Copy>(
                         Some(m) => m,
                         None => Map::new_in(storage),
                     };
-                    stack
-                        .try_push(merge_frame(Some(key), child_target_map, child_patch_map, &mut pending, storage)?)
-                        .map_err(|r| PointerError::Alloc(r.why))?;
+                    stack.push(merge_frame(Some(key), child_target_map, child_patch_map, &mut pending, storage)?);
                 }
                 Value::Bool(_)
                 | Value::Int(_)
@@ -823,7 +818,7 @@ fn eval_parsed_path<'a, A: Allocator + Copy>(
     if in_result {
         result.try_push(root).map_err(|r| PointerError::Alloc(r.why))?;
     } else {
-        scratch.try_push(root).map_err(|r| PointerError::Alloc(r.why))?;
+        scratch.push(root);
     }
     let mut steps_used = 0usize;
 
@@ -848,9 +843,7 @@ fn eval_parsed_path<'a, A: Allocator + Copy>(
                 )?;
             } else {
                 worklist.clear();
-                worklist
-                    .try_push(node)
-                    .map_err(|r| PointerError::Alloc(r.why))?;
+                worklist.push(node);
                 while let Some(v) = worklist.pop() {
                     tick_step(&mut steps_used, limits.most_steps)?;
                     apply_selector(
@@ -873,9 +866,7 @@ fn eval_parsed_path<'a, A: Allocator + Copy>(
                             while idx > 0 {
                                 idx -= 1;
                                 if let Some(child) = items.get(idx) {
-                                    worklist
-                                        .try_push(child)
-                                        .map_err(|r| PointerError::Alloc(r.why))?;
+                                    worklist.push(child);
                                 }
                             }
                         }
@@ -887,9 +878,7 @@ fn eval_parsed_path<'a, A: Allocator + Copy>(
                             while idx > 0 {
                                 idx -= 1;
                                 if let Some((_, child)) = map.entry_at(idx) {
-                                    worklist
-                                        .try_push(child)
-                                        .map_err(|r| PointerError::Alloc(r.why))?;
+                                    worklist.push(child);
                                 }
                             }
                         }
@@ -938,7 +927,7 @@ fn push_match<'a, A: Allocator>(
     }
     match out {
         Matches::Result(v) => v.try_push(val),
-        Matches::Scratch(v) => v.try_push(val),
+        Matches::Scratch(v) => Ok(v.push(val)),
     }
     .map_err(|r| PointerError::Alloc(r.why))
 }
@@ -1131,15 +1120,11 @@ fn parse_jsonpath_into(
                     parse_bare_field(expr, &mut pos)?
                 };
 
-                steps
-                    .try_push(PathStep { descendant, selector })
-                    .map_err(|r| PointerError::Alloc(r.why))?;
+                steps.push(PathStep { descendant, selector });
             }
             b'[' => {
                 let selector = parse_bracket_selector(expr, &mut pos)?;
-                steps
-                    .try_push(PathStep { descendant: false, selector })
-                    .map_err(|r| PointerError::Alloc(r.why))?;
+                steps.push(PathStep { descendant: false, selector });
             }
             _ => return Err(PointerError::InvalidPathSyntax { offset: pos }),
         }

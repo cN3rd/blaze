@@ -151,7 +151,7 @@ impl<'a> DeferQueue<'a> {
     #[inline]
     pub(crate) fn push(&mut self, op: DeferredOp<'a>) -> Result<(), EcsError>
 {
-        self.ops.try_push(op).map_err(|r| EcsError::Alloc(r.why))
+        Ok(self.ops.push(op))
     }
 }
 

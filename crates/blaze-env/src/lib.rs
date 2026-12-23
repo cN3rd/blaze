@@ -178,7 +178,7 @@ impl<'a, T: Copy> ArenaGuard<'a, T> {
     }
 
     fn append(&mut self, value: T) -> Result<(), EnvError> {
-        self.rows.try_push(value).map_err(|refused| EnvError::from(refused.why))
+        Ok(self.rows.push(value))
     }
 }
 

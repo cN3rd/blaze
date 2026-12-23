@@ -511,7 +511,7 @@ impl<'a> LayoutByteMap<'a> {
         map.bytes.try_resize(n, BitValidity::AllBitsValid)?;
         if size > 0 {
             map.spans.try_reserve_exact(1).map_err(blaze_own::AllocFailure::from)?;
-            map.spans.try_push(FieldSpan { offset: 0, len: size, field: 0, ty })?;
+            map.spans.push(FieldSpan { offset: 0, len: size, field: 0, ty });
         }
         Ok(map)
     }
@@ -533,15 +533,15 @@ impl<'a> LayoutByteMap<'a> {
             BitValidity::ZeroValidOnly,
         ])?;
         map.constraints.try_reserve_exact(1).map_err(blaze_own::AllocFailure::from)?;
-        map.constraints.try_push(ScalarConstraint {
+        map.constraints.push(ScalarConstraint {
             offset: 0,
             len: 4,
             field: 0,
             ty: Ty::CHAR,
             kind: ScalarConstraintKind::UnicodeScalar,
-        })?;
+        });
         map.spans.try_reserve_exact(1).map_err(blaze_own::AllocFailure::from)?;
-        map.spans.try_push(FieldSpan { offset: 0, len: 4, field: 0, ty: Ty::CHAR })?;
+        map.spans.push(FieldSpan { offset: 0, len: 4, field: 0, ty: Ty::CHAR });
         Ok(map)
     }
 
@@ -568,9 +568,9 @@ impl<'a> LayoutByteMap<'a> {
             BitValidity::Restricted { valid_ranges }
         };
         map.bytes.try_reserve_exact(1).map_err(blaze_own::AllocFailure::from)?;
-        map.bytes.try_push(validity)?;
+        map.bytes.push(validity);
         map.spans.try_reserve_exact(1).map_err(blaze_own::AllocFailure::from)?;
-        map.spans.try_push(FieldSpan { offset: 0, len: 1, field: 0, ty })?;
+        map.spans.push(FieldSpan { offset: 0, len: 1, field: 0, ty });
         Ok(map)
     }
 
@@ -665,11 +665,11 @@ impl<'a> LayoutByteMap<'a> {
         self.bytes.try_extend_from_slice(child.bytes())?;
         for &c in child.constraints() {
             let offset = base.checked_add(c.offset).ok_or(PodViolation::LayoutOverflow)?;
-            self.constraints.try_push(ScalarConstraint { offset, field: field.unwrap_or(c.field), ..c })?;
+            self.constraints.push(ScalarConstraint { offset, field: field.unwrap_or(c.field), ..c });
         }
         for &s in child.spans.as_slice() {
             let offset = base.checked_add(s.offset).ok_or(PodViolation::LayoutOverflow)?;
-            self.spans.try_push(FieldSpan { offset, field: field.unwrap_or(s.field), ..s })?;
+            self.spans.push(FieldSpan { offset, field: field.unwrap_or(s.field), ..s });
         }
         Ok(())
     }
@@ -795,13 +795,13 @@ impl<'a> LayoutByteMap<'a> {
             return Ok(());
         }
         {
-            self.constraints.try_push(ScalarConstraint {
+            self.constraints.push(ScalarConstraint {
                 offset: 0,
                 len,
                 field,
                 ty,
                 kind: ScalarConstraintKind::NonZero,
-            })?;
+            });
         }
         if let [first] = self.bytes.as_mut_slice() {
             if *first == BitValidity::AllBitsValid {
@@ -820,13 +820,13 @@ impl<'a> LayoutByteMap<'a> {
             return Ok(());
         }
         {
-            self.constraints.try_push(ScalarConstraint {
+            self.constraints.push(ScalarConstraint {
                 offset: 0,
                 len,
                 field,
                 ty,
                 kind: ScalarConstraintKind::RestrictedMultiByte { zero_valid },
-            })?;
+            });
         }
         Ok(())
     }

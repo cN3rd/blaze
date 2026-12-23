@@ -156,7 +156,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
             self.stamp.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             self.queued.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             self.ready.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-            self.goal.try_push(g).map_err(|e| SolveError::Allocation(e.why))?;
+            self.goal.push(g);
             self.state.push(State::Pending);
             self.stamp.push(0);
             self.queued.push(true);
@@ -180,7 +180,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
                     return Ok(false);
                 }
                 if let TyKind::Infer(v) = kind {
-                    vars.try_push(v.index).map_err(|e| SolveError::Allocation(e.why))?;
+                    vars.push(v.index);
                     return Ok(false);
                 }
                 Ok(true)
@@ -242,7 +242,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
             // changed.
             for (i, (&state, queued)) in self.state.iter().zip(self.queued.iter_mut()).enumerate() {
                 if state == State::Pending && !*queued {
-                    {  self.ready.try_push(crate::error::row(i)?).map_err(|e| SolveError::Allocation(e.why))?; }
+                    {  self.ready.push(crate::error::row(i)?); }
                     *queued = true;
                 }
             }
@@ -262,7 +262,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
                     && !*queued
                 {
                     { 
-                        self.ready.try_push(ob).map_err(|e| SolveError::Allocation(e.why))?;
+                        self.ready.push(ob);
                     }
                     *queued = true;
                 }
@@ -315,7 +315,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
                 self.next_ready = 0;
                 for (i, &state) in self.state.iter().enumerate() {
                     if state == State::Pending {
-                        {  self.ready.try_push(crate::error::row(i)?).map_err(|e| SolveError::Allocation(e.why))?; }
+                        {  self.ready.push(crate::error::row(i)?); }
                     }
                 }
             }

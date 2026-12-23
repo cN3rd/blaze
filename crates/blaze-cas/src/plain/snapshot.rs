@@ -550,8 +550,7 @@ impl<A: Allocator> Snapshot<A> {
                         }
                         return Err(SnapshotError::NotWhole { generation });
                     };
-                    listed.try_push(Listed::mapped(plain, manifest_row, at, branded)?)
-                        .map_err(|err| SnapshotError::allocation(segments, err.why))?;
+                    listed.push(Listed::mapped(plain, manifest_row, at, branded)?);
                 }
             }
             let extents = snapshot_extents(plain, &listed)?;
@@ -616,8 +615,7 @@ impl<A: Allocator> Snapshot<A> {
             listed.try_reserve_exact(segments).map_err(|why| SnapshotError::allocation(segments, why))?;
             for &space in reads {
                 for (manifest_row, at) in plain.staged_rows_in(space) {
-                    listed.try_push(Listed::mapped(plain, manifest_row, at, branded)?)
-                        .map_err(|err| SnapshotError::allocation(segments, err.why))?;
+                    listed.push(Listed::mapped(plain, manifest_row, at, branded)?);
                 }
                 for (row, seg) in local_rows(space) {
                     let entry = if let Some(at) = plain.mapped_row(row) {
@@ -640,7 +638,7 @@ impl<A: Allocator> Snapshot<A> {
                             sidecar,
                         }
                     };
-                    listed.try_push(entry).map_err(|err| SnapshotError::allocation(segments, err.why))?;
+                    listed.push(entry);
                 }
             }
             let extents = snapshot_extents(plain, &listed)?;

@@ -440,7 +440,7 @@ fn unsigned_bv_result(
     scratch: Alloc<'_>,
 ) -> Result<Option<bool>, SmtEmitError> {
     let mut work = crate::scratch_vec(scratch);
-    ({  work.try_push((expr, depth)) }).map_err(|_| SmtEmitError::AllocFailure)?;
+    work.push((expr, depth));
     let mut unsigned: Option<bool> = None;
     let mut record = |value: bool| {
         if unsigned.is_some_and(|old| old != value) {
@@ -497,11 +497,11 @@ fn unsigned_bv_result(
                     record(true)?;
                 }
             }
-            Expr::Neg(a) => {  work.try_push((a, next)) }.map_err(|_| SmtEmitError::AllocFailure)?,
+            Expr::Neg(a) => work.push((a, next)),
             Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b)
             | Expr::Ite { then_expr: a, else_expr: b, .. } => {
-                ({  work.try_push((a, next)) }).map_err(|_| SmtEmitError::AllocFailure)?;
-                ({  work.try_push((b, next)) }).map_err(|_| SmtEmitError::AllocFailure)?;
+                work.push((a, next));
+                work.push((b, next));
             }
             Expr::App { func, args_start, args_len } => {
                 let name = ir.func_name(func);
@@ -514,7 +514,7 @@ fn unsigned_bv_result(
                 } else {
                     let count = if name == "bvshl" { 1 } else { usize::from(args_len) };
                     for &arg in ir.app_args(args_start, args_len).iter().take(count) {
-                        ({  work.try_push((arg, next)) }).map_err(|_| SmtEmitError::AllocFailure)?;
+                        work.push((arg, next));
                     }
                 }
             }
@@ -538,7 +538,7 @@ fn walk_pred<'a>(
     let bv = logic == SmtLogic::QfBv64;
     let mut stack = crate::scratch_vec(scratch);
     { 
-        stack.try_push(Predicate(pred, 0)).map_err(|_| SmtEmitError::AllocFailure)?;
+        stack.push(Predicate(pred, 0));
         // Every frame emits at least one byte. Bound the declaration pass too,
         // before a shared subexpression can expand into an oversized query.
         let mut remaining = ir.limits().max_smtlib_bytes;
@@ -844,7 +844,7 @@ fn push_unique<T: Copy + PartialEq>(
     val: T
 ) -> Result<(), SmtEmitError> {
     if !vec.as_slice().contains(&val) {
-        ({  vec.try_push(val) }).map_err(|_| SmtEmitError::AllocFailure)?;
+        vec.push(val);
     }
     Ok(())
 }

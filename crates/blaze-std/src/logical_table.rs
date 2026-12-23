@@ -450,9 +450,7 @@ impl<T> Table<T> {
             Ok(index) if index < u32::MAX => index,
             Ok(_) | Err(_) => return Err(TablePushError::IndexOverflow { value: row }),
         };
-        if let Err(refused) = self.rows.try_push(row) {
-            return Err(TablePushError::Alloc { value: refused.value, why: refused.why });
-        }
+        self.rows.push(row);
         Ok(RowId::from_raw(raw))
     }
 
@@ -628,10 +626,7 @@ impl<T> Table<T> {
     ) -> Result<CapVec<V>, AllocFailure> {
         let mut out = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.rows.len())?;
         for row in self.rows.as_slice() {
-            if let Err(refused) = out.try_push(*lens.get(row)) {
-                drop(out);
-                return Err(refused.why);
-            }
+            out.push(*lens.get(row));
         }
         Ok(out)
     }

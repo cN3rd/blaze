@@ -364,7 +364,7 @@ pub(crate) fn verified_record_in<'a, S: Sink>(
         move |s: CapString| s.drop_with(alloc),
     );
     Ok::<_, blaze_own::AllocFailure>(top.push_str(name)).map_err(UnpackError::Alloc)?;
-    top.try_push('-').map_err(UnpackError::Alloc)?;
+    top.push('-');
     Ok::<_, blaze_own::AllocFailure>(top.push_str(version)).map_err(UnpackError::Alloc)?;
     let mut into = TarInto::new(reader, builder, Some(top.as_str()));
     gzip_member(archive, inflate, alloc, |piece| into.take(piece), |why| why)?;
@@ -953,14 +953,7 @@ pub fn git_db_record_in<'a, D: ObjectSource<Alloc<'a>>, S: Sink>(
                     blaze_git_fetch::TreeWhy::Alloc(why),
                 ));
             }
-            let pushed = { listed.try_push(row) };
-            if let Err(refused) = pushed {
-                alloc_err = Some(refused.why);
-                return Err(blaze_git_fetch::TreeError::new_for_store(
-                    path.as_bytes(),
-                    blaze_git_fetch::TreeWhy::Alloc(refused.why),
-                ));
-            }
+            listed.push(row);
             Ok(())
         },
     );
@@ -1090,9 +1083,7 @@ pub fn git_pack_record_in<'a, S: Sink>(
         {
             if let Err(why) = names.try_extend_from_slice(file.path.as_bytes()) {
                 failed = Some(UnpackError::Alloc(why));
-            } else if let Err(refused) = listed.try_push(row) {
-                failed = Some(UnpackError::Alloc(refused.why));
-            }
+            } else { listed.push(row); }
         }
     })
     .map_err(UnpackError::GitTree)?;

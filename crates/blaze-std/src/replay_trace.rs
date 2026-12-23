@@ -531,9 +531,7 @@ impl<'a> CapabilityReplayer<'a> {
                 return Err(ReplayError::TruncatedEvent { seq: expected_seq });
             }
 
-            index
-                .try_push(IndexedEvent { kind, input_hash, payload_start, payload_end })
-                .map_err(|r| ReplayError::Alloc(r.why))?;
+            index.push(IndexedEvent { kind, input_hash, payload_start, payload_end });
             offset = payload_end;
         }
 

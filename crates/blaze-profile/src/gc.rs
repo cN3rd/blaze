@@ -189,7 +189,7 @@ pub fn compute_reclaim_plan<'id, A: Allocator>(
         if live_gens.contains_key(&g.id) {
             live_generations_count = live_generations_count.saturating_add(1);
         } else {
-            {  dead_generations.try_push(g.id)?; }
+            {  dead_generations.push(g.id); }
         }
     }
 
@@ -200,7 +200,7 @@ pub fn compute_reclaim_plan<'id, A: Allocator>(
         if live_apps.contains_key(&app_hash) {
             live_apps_count = live_apps_count.saturating_add(1);
         } else {
-            {  dead_apps.try_push(app_hash)?; }
+            {  dead_apps.push(app_hash); }
         }
     }
     dead_apps.as_mut_slice().sort_unstable();
@@ -212,7 +212,7 @@ pub fn compute_reclaim_plan<'id, A: Allocator>(
         if live_records.contains_key(&rec_hash) {
             live_records_count = live_records_count.saturating_add(1);
         } else {
-            {  dead_records.try_push(rec_hash)?; }
+            {  dead_records.push(rec_hash); }
             reclaimable_bytes = reclaimable_bytes.saturating_add(u64::from(byte_len));
         }
     }
