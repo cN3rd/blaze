@@ -51,8 +51,6 @@ impl Drop for TestBytes {
 }
 
 impl WriteBuffer for TestBytes {
-    type In = TestHeap;
-
     fn len(&self) -> usize {
         self.0.len()
     }

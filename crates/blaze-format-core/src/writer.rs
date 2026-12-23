@@ -33,7 +33,7 @@ use crate::{ALIGN, HEADER_LEN, LEN_AT, MAGIC, ROOT_AT, Record, SchemaHash, raw};
 /// `blaze_own::Vec<u8, A>`, or (with the `alloc` feature) an allocator `A` for `alloc`'s
 /// `Vec<u8, A>`.
 pub trait WriterIn: Sized {
-    type Buffer: WriteBuffer<In = Self>;
+    type Buffer: WriteBuffer;
     /// An empty buffer in this place. The initial capacity is a hint.
     fn buffer(self, capacity: usize) -> Self::Buffer;
 }
@@ -41,7 +41,6 @@ pub trait WriterIn: Sized {
 /// A growable buffer of bytes a [`Writer`] appends to, and where it is allocated: the
 /// operations a writer needs, each the collection's own.
 pub trait WriteBuffer: Sized {
-    type In: WriterIn<Buffer = Self>;
     fn len(&self) -> usize;
     fn clear(&mut self);
     /// Preserve the logical bytes, including on failure. On return, appending
@@ -65,7 +64,6 @@ impl<A: Allocator> WriterIn for Own<A> {
 }
 
 impl<A: Allocator> WriteBuffer for blaze_own::Vec<u8, A> {
-    type In = Own<A>;
     fn len(&self) -> usize {
         blaze_own::Vec::len(self)
     }
@@ -100,6 +98,17 @@ pub struct Writer<P: WriterIn> {
 #[cfg(feature = "alloc")]
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
 const _: () = assert!(size_of::<Writer<Own<Global>>>() == 24);
+
+/// An allocator `A` itself names a buffer `Vec<u8, A>` in it, the same buffer [`Own`]`<A>`
+/// names (both are std's `Vec<u8, A>`): which one a writer was made with is its type, not its
+/// buffer's.
+#[cfg(feature = "alloc")]
+impl<A: Allocator> WriterIn for A {
+    type Buffer = blaze_own::Vec<u8, A>;
+    fn buffer(self, capacity: usize) -> blaze_own::Vec<u8, A> {
+        blaze_own::Vec::with_capacity_in(capacity.min(MAX_INITIAL_CAPACITY), self)
+    }
+}
 
 /// The room a writer's buffer is made with when its opts say `capacity: None`: what every writer
 /// was made with before the opts existed. It changes no byte written, only when the buffer grows.
@@ -168,7 +177,7 @@ impl<P: WriterIn> Writer<P> {
     /// a writer from nothing.
     pub fn with_buffer<B>(schema: SchemaHash, mut bytes: B) -> Writer<P>
     where
-        B: WriteBuffer<In = P>,
+        B: WriteBuffer,
         P: WriterIn<Buffer = B>,
     {
         bytes.clear();
