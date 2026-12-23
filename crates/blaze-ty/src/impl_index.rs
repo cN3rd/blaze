@@ -372,7 +372,7 @@ impl TraitImplIndex<'_> {
             size = index_end(size, count)?.1;
         }
         let mut out = blaze_own::Vec::new_in(alloc);
-        out.try_reserve_exact(size).map_err(|cause| match cause {
+        out.try_reserve_exact(size).map_err(AllocFailure::from).map_err(|cause| match cause {
             AllocFailure::CapacityOverflow { .. } => ImplIndexError::Overflow,
             AllocFailure::Refused { .. } => ImplIndexError::Allocation,
         })?;

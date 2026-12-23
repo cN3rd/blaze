@@ -271,7 +271,7 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
                 failed("reading an input", ParquetError::Corrupt { column: crate::column_name(""), what: "input shortened after open" })
             })?;
             let mut columns = Vec::try_with_capacity_in(group.columns.len().min(1024), self.alloc)
-                .map_err(|why| too_large(why.what()))?;
+                .map_err(blaze_own::AllocFailure::from).map_err(|why| too_large(why.what()))?;
             let group_start = offset(self.out.len())?;
             let mut compressed = 0i64;
             let mut uncompressed = 0i64;
@@ -374,7 +374,7 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
         let alloc = self.alloc;
         let refused = |what| failed("copying the footer", ParquetError::TooLarge { column: crate::column_name(""), what });
         let mut key_value = Vec::try_with_capacity_in(first.key_value.len().min(1024) + 1, alloc)
-            .map_err(|why| refused(why.what()))?;
+            .map_err(blaze_own::AllocFailure::from).map_err(|why| refused(why.what()))?;
         for kv in first.key_value.iter().filter(|it| it.key.as_str() != self.rows_key) {
             let copy = kv.try_clone_in(alloc).map_err(|error| failed("copying footer metadata", error))?;
             key_value.try_push(copy).map_err(|r| refused(r.why.what()))?;

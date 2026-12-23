@@ -98,28 +98,6 @@ impl<A: Allocator> WriterIn for A {
 }
 
 #[cfg(feature = "alloc")]
-impl<A: Allocator> WriteBuffer for AllocVec<u8, A> {
-    type In = A;
-    fn len(&self) -> usize {
-        AllocVec::len(self)
-    }
-    fn clear(&mut self) {
-        AllocVec::clear(self);
-    }
-    fn reserve(&mut self, additional: usize) {
-        AllocVec::reserve(self, additional);
-    }
-    fn extend_from_slice(&mut self, bytes: &[u8]) {
-        AllocVec::extend_from_slice(self, bytes);
-    }
-    fn resize(&mut self, len: usize, fill: u8) {
-        AllocVec::resize(self, len, fill);
-    }
-    fn as_mut_slice(&mut self) -> &mut [u8] {
-        AllocVec::as_mut_slice(self)
-    }
-}
-
 /// Appends records to one buffer, aligned, and gives each a place for the [`Rel`]s of others.
 /// Padding between records is zeros, so equal values written in the same order are equal bytes,
 /// whatever allocator the buffer is in. The buffer is in `P` ([`WriterIn`]), which every writer

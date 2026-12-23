@@ -220,7 +220,7 @@ impl<'a> Tickets<'a> {
         let size = b"H3T1".len().checked_add(context.len()).and_then(|n| n.checked_add(encoded.len()))
             .ok_or_else(|| config_error(alloc, format_args!("HTTP/3 ticket size overflow")))?;
         let allocation = |why| config_error(alloc, format_args!("cannot serialize HTTP/3 ticket: {why:?}"));
-        let mut bytes = Vec::try_with_capacity_in(size, alloc).map_err(allocation)?;
+        let mut bytes = Vec::try_with_capacity_in(size, alloc).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
         bytes.try_extend_from_slice(b"H3T1").map_err(allocation)?;
         bytes.try_extend_from_slice(&context).map_err(allocation)?;
         bytes.try_extend_from_slice(encoded).map_err(allocation)?;
