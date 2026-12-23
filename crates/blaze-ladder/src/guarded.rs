@@ -144,7 +144,7 @@ impl<'a, T> Covariant<'a, Vec<T>> {
     }
 
     pub fn extend_in(&mut self, items: impl IntoIterator<Item = T>) {
-        {  self.extend(items); }
+        { Vec::extend(&mut **self, items); }
     }
 
     pub fn reserve_in(&mut self, additional: usize) {
