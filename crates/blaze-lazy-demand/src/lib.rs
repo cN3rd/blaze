@@ -1095,11 +1095,8 @@ where
             }
             declared_children.extend(local_mod_map.iter().map(|&(name, child)| (idx, name, child)));
             // Keep source order among duplicate bindings, including ambiguous aliases.
-            if Ok(local_mod_map.sort_by(|a, b| a.0.cmp(b.0))).is_err()
-                || Ok(local_crate_aliases.sort_by(|a, b| a.0.cmp(b.0))).is_err()
-            {
-                return None;
-            }
+            local_mod_map.sort_by(|a, b| a.0.cmp(b.0));
+            local_crate_aliases.sort_by(|a, b| a.0.cmp(b.0));
 
             // Pass B: inspect `use` statements, macro calls, and item bodies/signatures.
             for entry in f.view.items() {

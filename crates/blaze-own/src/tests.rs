@@ -1583,19 +1583,13 @@ fn vec_sort_stable_by_matches_std() {
     blaze_sim::check(cases(200), vec_stable_sort_matches_std);
 }
 
-/// A refused scratch block is an error and the vector is as it was; a panic in `cmp` loses and
-/// doubles no value.
+/// A panic in `cmp` loses and doubles no value (std's stable sort takes its scratch from the
+/// global heap, so there is no refused-scratch half).
 #[test]
-fn vec_sort_stable_by_refused_and_panicking() -> Result<(), Broke> {
+fn vec_sort_stable_by_panicking() -> Result<(), Broke> {
     let alloc = Counting::new();
-    let scratch = Counting::new();
     let mut v: Vec<u32, &Counting> = Vec::new_in(&alloc);
     v.extend((0..40u32).rev());
-    scratch.refuse_after(0);
-    if Ok(v.sort_by(|a, b| a.cmp(b))).is_ok() {
-        return Err(Broke::Oracle(String::from("a refused scratch block sorted")));
-    }
-    same("the vector after a refused sort", v.iter().copied(), (0..40u32).rev())?;
     let mut calls = 0;
     panics(|| {
         v.sort_by(
@@ -1611,7 +1605,6 @@ fn vec_sort_stable_by_refused_and_panicking() -> Result<(), Broke> {
     let mut seen: StdVec<u32> = v.iter().copied().collect();
     seen.sort_unstable();
     same("the values after a panicking sort", seen.into_iter(), 0..40u32)?;
-    scratch.check()?;
     drop(v);
     alloc.check()
 }
