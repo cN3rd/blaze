@@ -2112,6 +2112,7 @@ fn vec_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
         for n in 0..9 {
             let value = crate::try_box_in(n, alloc)?;
             step(&mut v, boxed_values, |v| {
+                v.try_reserve(1).map_err(crate::AllocFailure::from)?;
                 v.push(value);
                 Ok::<(), crate::AllocFailure>(())
             })?;
@@ -2143,11 +2144,13 @@ fn deque_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
             // Pushes at both ends and pops at the front, so growth meets every wrap.
             if n % 3 == 0 {
                 step(&mut d, deque_values, |d| {
+                    d.try_reserve(1).map_err(crate::AllocFailure::from)?;
                     d.push_front(value);
                     Ok::<(), crate::AllocFailure>(())
                 })?;
             } else {
                 step(&mut d, deque_values, |d| {
+                    d.try_reserve(1).map_err(crate::AllocFailure::from)?;
                     d.push_back(value);
                     Ok::<(), crate::AllocFailure>(())
                 })?;
@@ -2598,6 +2601,7 @@ fn make_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
         }
         let names_copy = names.try_clone_in(alloc)?;
         let mut deque = VecDeque::new_in(alloc);
+        deque.try_reserve(9).map_err(crate::AllocFailure::from)?;
         for n in 0..9u64 {
             deque.push_back(n);
         }
