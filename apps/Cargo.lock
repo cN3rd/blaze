@@ -633,6 +633,7 @@ dependencies = [
  "blaze-own",
  "blaze-reclaim",
  "blaze-swiss",
+ "hashbrown",
 ]
 
 [[package]]
