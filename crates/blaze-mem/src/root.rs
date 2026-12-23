@@ -2701,6 +2701,8 @@ unsafe impl Allocator for Root {
     }
 }
 
+impl core::alloc::AllocatorNightly for Root {}
+
 // SAFETY: `#[repr(C)]` with the header its first field, made by `Header::of::<Root>()` in
 // `Root::new_as`, the only constructor, and never written after (the field is private).
 unsafe impl Headed for Root {}
@@ -2865,6 +2867,8 @@ unsafe impl Allocator for SharedBump {
         unsafe { self.root.shrink(ptr, old, new) }
     }
 }
+
+impl core::alloc::AllocatorNightly for SharedBump {}
 
 // SAFETY: `#[repr(C)]` with `header: Header::of::<SharedBump>()` as its first field, immutable
 // after construction.

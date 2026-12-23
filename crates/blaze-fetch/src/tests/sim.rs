@@ -91,6 +91,8 @@ unsafe impl Allocator for &Bounded {
     }
 }
 
+impl core::alloc::AllocatorNightly for &Bounded {}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Hostile {
     No,

@@ -236,6 +236,8 @@ unsafe impl Allocator for WasmAlloc {
     }
 }
 
+impl core::alloc::AllocatorNightly for WasmAlloc {}
+
 // =============================================================================
 // C-ABI Exports (Zero Imports, Zero wasm-bindgen)
 // =============================================================================

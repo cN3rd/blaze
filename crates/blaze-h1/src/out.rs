@@ -20,18 +20,6 @@ pub trait Out {
     fn try_put(&mut self, bytes: &[u8]) -> Result<(), Why>;
 }
 
-impl Out for Vec<u8> {
-    fn try_reserve_more(&mut self, more: usize) -> Result<(), Why> {
-        self.try_reserve(more).map_err(|_| Why::Reserve { bytes: more })
-    }
-
-    fn try_put(&mut self, bytes: &[u8]) -> Result<(), Why> {
-        self.try_reserve(bytes.len()).map_err(|_| Why::Reserve { bytes: bytes.len() })?;
-        self.extend_from_slice(bytes);
-        Ok(())
-    }
-}
-
 impl<B: Allocator> Out for blaze_own::Vec<u8, B> {
     fn try_reserve_more(&mut self, more: usize) -> Result<(), Why> {
         self.try_reserve(more).map_err(blaze_own::AllocFailure::from).map_err(Why::Alloc)

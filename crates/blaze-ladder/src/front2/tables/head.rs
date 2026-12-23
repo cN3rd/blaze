@@ -3570,6 +3570,8 @@ mod freeze_scratch {
         }
     }
 
+    impl core::alloc::AllocatorNightly for ScratchSlot {}
+
     /// Reusable bump frame for head freezes. Escaping allocations keep their
     /// original frame until the last deallocation. Later batches start fresh.
     pub struct FreezeScratch {

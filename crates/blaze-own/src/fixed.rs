@@ -435,6 +435,8 @@ unsafe impl<const BYTES: usize> Allocator for &Inline<BYTES> {
     }
 }
 
+impl<const BYTES: usize> core::alloc::AllocatorNightly for &Inline<BYTES> {}
+
 // Sound under `min_specialization`: a concrete type, its lifetime and length standing once.
 // The answer is decided on addresses alone, so a block of any other allocator (whose address
 // may lie anywhere, or before this buffer: hence the checked offset) is safe to ask about.

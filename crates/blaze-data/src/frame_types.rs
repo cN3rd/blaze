@@ -60,19 +60,3 @@ impl<A: Allocator + Clone> FromValue<A> for cap::String {
     }
 }
 
-impl<A: Allocator + Clone, T: ToValue<A>> ToValue<A> for cap::Vec<T> {
-    fn to_value(&self, alloc: A) -> Value<A> {
-        self.as_slice().to_value(alloc)
-    }
-}
-
-impl<A: Allocator + Clone, T: FromValue<A>> FromValue<A> for cap::Vec<T> {
-    fn from_value(c: &Cursor<'_, '_, A>) -> Result<cap::Vec<T>, ShapeError<A>> {
-        let mut out = cap::Vec::with_capacity(c.list()?.len().min(crate::map::INITIAL_ITEMS));
-        c.each(|item| {
-            out.push(item.get()?);
-            Ok::<(), ShapeError<A>>(())
-        })?;
-        Ok(out)
-    }
-}

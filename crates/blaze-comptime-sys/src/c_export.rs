@@ -116,6 +116,8 @@ unsafe impl Allocator for LibcAlloc {
     }
 }
 
+impl core::alloc::AllocatorNightly for LibcAlloc {}
+
 static LAYER_ALLOC: Erased<LibcAlloc> = Erased::new(LibcAlloc);
 
 fn layer_alloc() -> Alloc<'static> {

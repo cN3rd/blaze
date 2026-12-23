@@ -327,12 +327,6 @@ impl<T: ToValue + ?Sized> ToValue for &mut T {
     }
 }
 
-impl<T: ToValue + ?Sized> ToValue for Box<T> {
-    fn to_value(&self) -> Option<Value<'_>> {
-        (**self).to_value()
-    }
-}
-
 impl<T: ToValue + ?Sized> ToValue for Arc<T> {
     fn to_value(&self) -> Option<Value<'_>> {
         (**self).to_value()

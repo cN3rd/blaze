@@ -1455,6 +1455,8 @@ mod slot_escape_tests {
             }
         }
 
+        impl core::alloc::AllocatorNightly for BudgetAlloc {}
+
         const COUNT: usize = 65_536;
         let alloc = blaze_own::testing::heap().alloc();
         let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);

@@ -2994,6 +2994,8 @@ unsafe impl Allocator for NoopDealloc {
     unsafe fn deallocate(&self, _ptr: NonNull<u8>, _layout: Layout) {}
 }
 
+impl core::alloc::AllocatorNightly for NoopDealloc {}
+
 /// Zero-stored-allocator B-tree core (`24 B` on 64-bit, `3 * usize`) with no `Drop` impl so
 /// [`crate::cap::BTreeMap`] stays purely `#[blaze::linear]`.
 pub(crate) struct RawBTree<K, V> {

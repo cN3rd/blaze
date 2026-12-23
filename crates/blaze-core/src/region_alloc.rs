@@ -151,3 +151,5 @@ unsafe impl Allocator for RegionAlloc {
         // Region unmaps the reservation when the owner drops.
     }
 }
+
+impl core::alloc::AllocatorNightly for RegionAlloc {}

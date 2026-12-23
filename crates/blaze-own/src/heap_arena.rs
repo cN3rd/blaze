@@ -216,6 +216,8 @@ unsafe impl Allocator for HeapArena {
     unsafe fn deallocate(&self, _ptr: NonNull<u8>, _layout: Layout) {}
 }
 
+impl core::alloc::AllocatorNightly for HeapArena {}
+
 // SAFETY: this repr(C) type starts with its own header, initialized in with_opts
 // and left unchanged for the life of the arena.
 unsafe impl crate::Headed for HeapArena {}

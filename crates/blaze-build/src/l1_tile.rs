@@ -156,6 +156,8 @@ unsafe impl Allocator for L1TileArena {
     unsafe fn deallocate(&self, _ptr: NonNull<u8>, _layout: Layout) {}
 }
 
+impl core::alloc::AllocatorNightly for L1TileArena {}
+
 #[cfg(test)]
 mod tests {
     use super::{Allocator, L1TileArena, L1_TILE_ALIGN, L1_TILE_BYTES, Layout};

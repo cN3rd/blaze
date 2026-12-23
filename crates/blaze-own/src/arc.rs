@@ -690,6 +690,8 @@ mod tests {
         }
     }
 
+    impl core::alloc::AllocatorNightly for PanicOnAllocation {}
+
     #[test]
     fn make_mut_restores_the_owner_when_allocation_panics() {
         #[derive(Clone)]

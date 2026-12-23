@@ -664,6 +664,8 @@ fn an_in_place_record_opens_and_answers_with_no_allocation() {
             unsafe { self.0.deallocate(ptr, layout) }
         }
     }
+
+    impl core::alloc::AllocatorNightly for CountingBump<'_> {}
     // SAFETY: Counting tracks the blocks without recycling them on its own.
     // Its shared Frame borrow excludes reset and drop for the entire bump
     // lifetime. Only an owner's explicit allocator calls retire live blocks.

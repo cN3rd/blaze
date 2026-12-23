@@ -662,3 +662,5 @@ unsafe impl Allocator for ArenaLocal<'_> {
         Ok(NonNull::slice_from_raw_parts(ptr, new.size()))
     }
 }
+
+impl core::alloc::AllocatorNightly for ArenaLocal<'_> {}

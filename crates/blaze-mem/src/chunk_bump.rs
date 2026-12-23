@@ -743,6 +743,8 @@ unsafe impl Allocator for ChunkBump {
     }
 }
 
+impl core::alloc::AllocatorNightly for ChunkBump {}
+
 // SAFETY: `ChunkBump` is `#[repr(C)]` with private first field `header: Header::of::<Self>()`,
 // never mutated after construction; every `Alloc` borrows `&self`, keeping it pinned.
 unsafe impl Headed for ChunkBump {}

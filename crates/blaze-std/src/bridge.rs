@@ -165,6 +165,8 @@ unsafe impl Allocator for StdHeap {
     }
 }
 
+impl core::alloc::AllocatorNightly for StdHeap {}
+
 // SAFETY: `StdHeap` is a zero-sized handle to `std::alloc::Global`; every copy names the same
 // allocator, so cloning/copying/dropping never invalidates any live allocation and blocks may be
 // freed through any copy.

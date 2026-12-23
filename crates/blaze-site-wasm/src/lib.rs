@@ -324,6 +324,8 @@ unsafe impl Allocator for WasmAlloc {
     }
 }
 
+impl core::alloc::AllocatorNightly for WasmAlloc {}
+
 // =============================================================================
 // Per-Instance Handle & C-ABI Exports
 // =============================================================================

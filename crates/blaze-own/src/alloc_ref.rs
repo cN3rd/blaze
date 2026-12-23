@@ -635,6 +635,8 @@ unsafe impl Allocator for Alloc<'_> {
     }
 }
 
+impl core::alloc::AllocatorNightly for Alloc<'_> {}
+
 // Sound under `min_specialization`: a concrete type, its one lifetime standing once (spec.rs's
 // notes). The handle's allocator answers through its table.
 impl Describe for Alloc<'_> {
@@ -796,6 +798,8 @@ unsafe impl Allocator for SharedAlloc<'_> {
     }
 }
 
+impl core::alloc::AllocatorNightly for SharedAlloc<'_> {}
+
 // SAFETY: as `Alloc`'s: a copy is the same allocator.
 unsafe impl AllocatorClone for SharedAlloc<'_> {}
 
@@ -933,6 +937,8 @@ unsafe impl Allocator for Bump<'_> {
         unsafe { self.alloc.shrink(ptr, old, new) }
     }
 }
+
+impl core::alloc::AllocatorNightly for Bump<'_> {}
 
 // SAFETY: as `Alloc`'s: a copy is the same allocator.
 unsafe impl AllocatorClone for Bump<'_> {}
@@ -1087,6 +1093,8 @@ unsafe impl<A: Allocator> Allocator for Erased<A> {
         unsafe { self.inner.shrink(ptr, old, new) }
     }
 }
+
+impl<A: Allocator> core::alloc::AllocatorNightly for Erased<A> {}
 
 // Sound under `min_specialization`: the one bound, `A: Allocator`, is implied by `Erased<A>`
 // being well-formed (its definition's bound). The wrapper says what its allocator says.

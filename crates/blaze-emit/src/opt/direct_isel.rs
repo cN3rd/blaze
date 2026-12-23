@@ -5081,6 +5081,8 @@ mod tests {
         }
     }
 
+    impl core::alloc::AllocatorNightly for CountingAlloc<'_> {}
+
     // ---- Shared representative function builders (generic over `S: Sink`!) ----
 
     /// 1. Arithmetic & bitwise mix: `((a * 7 + b) ^ (a >> 3)) - (b / (c | 1))`

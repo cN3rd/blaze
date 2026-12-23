@@ -113,6 +113,8 @@ mod threads {
         }
     }
 
+    impl core::alloc::AllocatorNightly for Pool {}
+
     impl Drop for Pool {
         fn drop(&mut self) {
             if self.live.load(Ordering::Relaxed) != 0 {

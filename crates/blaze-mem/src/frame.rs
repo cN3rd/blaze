@@ -1577,6 +1577,8 @@ unsafe impl Allocator for Frame {
     }
 }
 
+impl core::alloc::AllocatorNightly for Frame {}
+
 impl core::fmt::Debug for Frame {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Frame")

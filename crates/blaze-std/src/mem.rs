@@ -206,6 +206,8 @@ unsafe impl Allocator for Heap {
     }
 }
 
+impl core::alloc::AllocatorNightly for Heap {}
+
 // SAFETY: a copy is the same global allocator (the one `blaze_own::Heap`), so a block made
 // through either may be freed through the other; copying is cloning, and neither a copy nor a
 // drop (it has none) touches a block.

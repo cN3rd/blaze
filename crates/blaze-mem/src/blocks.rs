@@ -1115,6 +1115,8 @@ unsafe impl core::alloc::Allocator for Kept {
     }
 }
 
+impl core::alloc::AllocatorNightly for Kept {}
+
 // SAFETY: a copy is the same tag's byte, and any `Kept` gives back to the class a layout picks
 // whatever its tag (the `Allocator` impl's comment): a block taken through one copy may be
 // given back through another, moving or dropping one invalidates nothing, and cloning cannot

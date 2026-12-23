@@ -103,6 +103,8 @@ unsafe impl Allocator for TestHeap {
     }
 }
 
+impl core::alloc::AllocatorNightly for TestHeap {}
+
 // SAFETY: every `TestHeap` is the one process heap (above), so a copy frees what another made.
 unsafe impl core::alloc::AllocatorClone for TestHeap {}
 
@@ -131,6 +133,8 @@ unsafe impl Allocator for TestBump {
     #[inline]
     unsafe fn deallocate(&self, _ptr: NonNull<u8>, _layout: Layout) {}
 }
+
+impl core::alloc::AllocatorNightly for TestBump {}
 
 // SAFETY: `deallocate` is a no-op and `TEST_BUMP` lives for `'static`, so dropping a
 // container allocated from `TestBump` without running `deallocate` leaves its bytes valid for
@@ -209,6 +213,8 @@ unsafe impl Allocator for TestArena {
         unsafe { self.inner.deallocate(ptr, layout) }
     }
 }
+
+impl core::alloc::AllocatorNightly for TestArena {}
 
 // SAFETY: the first field of this repr(C) type is its own header, initialized in new.
 unsafe impl crate::Headed for TestArena {}
@@ -350,6 +356,8 @@ unsafe impl<A: Allocator> Allocator for CountingBump<A> {
         unsafe { self.moved(ptr, new.size(), new) }
     }
 }
+
+impl<A: Allocator> core::alloc::AllocatorNightly for CountingBump<A> {}
 
 // SAFETY: nothing is given back to the inner arena (above), so a block lives as long as the
 // inner one keeps it: for a borrow of `self`, since `A: BumpAlloc` keeps it for the borrow of
@@ -755,6 +763,8 @@ unsafe impl<A: Allocator> Allocator for Counting<A> {
     }
 }
 
+impl<A: Allocator> core::alloc::AllocatorNightly for Counting<A> {}
+
 /// An allocator over `A` that refuses its `n`-th allocation or growth, counted from 0 (one
 /// refusal; then it grants again). Shrinks and frees are passed on uncounted.
 pub struct FailAt<A: Allocator> {
@@ -845,6 +855,8 @@ unsafe impl<A: Allocator> Allocator for FailAt<A> {
         unsafe { self.inner.shrink(ptr, old, new) }
     }
 }
+
+impl<A: Allocator> core::alloc::AllocatorNightly for FailAt<A> {}
 
 /// What [`every_failure`] refused.
 #[derive(Debug)]

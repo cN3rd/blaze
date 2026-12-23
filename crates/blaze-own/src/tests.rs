@@ -197,6 +197,8 @@ unsafe impl Allocator for Counting {
     }
 }
 
+impl core::alloc::AllocatorNightly for Counting {}
+
 // SAFETY: a block is invalidated only by `deallocate` (which passes it to `System`): dropping the
 // ledger frees nothing it handed out, no method invalidates a block, and every `Counting` is its
 // own `System` blocks, so a pinned box over one keeps its block until it frees it.
