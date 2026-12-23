@@ -500,13 +500,9 @@ impl<'a> Bucket<'a> for HttpBucket<'a, '_> {
                     };
                     self.next_key = next;
                     let range = if let Op::Get { range, .. } = op { range } else { None };
-                    match Ok(self.asked.insert(key, (ticket, object, want, deadline_ms, range))) {
-                        Ok(_) => {
-                            let allowed = Duration::from_millis(deadline_ms.saturating_sub(now));
-                            self.http.fetch(req, allowed, key, &self.to_us);
-                        }
-                        Err(why) => self.ready.refuse(why.why),
-                    }
+                    self.asked.insert(key, (ticket, object, want, deadline_ms, range));
+                    let allowed = Duration::from_millis(deadline_ms.saturating_sub(now));
+                    self.http.fetch(req, allowed, key, &self.to_us);
                 }
             }
         }
