@@ -786,7 +786,7 @@ impl<C: Columns> crate::cap::Soa<C> {
         if len == 0 {
             return;
         }
-        let mut kept = LinearGuard::new(CompactVec::with_capacity(len), |v| v.drop_with(alloc));
+        let mut kept = LinearGuard::new(CompactVec::with_capacity(len), |v| drop(v));
         for row in 0..len {
             kept.push(keep(self, row));
         }
@@ -805,12 +805,12 @@ impl<C: Columns> crate::cap::Soa<C> {
             return;
         }
         let raw_alloc = &alloc;
-        let mut keyed = LinearGuard::new(CompactVec::with_capacity(len), |v| v.drop_with(alloc));
+        let mut keyed = LinearGuard::new(CompactVec::with_capacity(len), |v| drop(v));
         for row in 0..len {
             keyed.push((key(self, row), row));
         }
         keyed.as_mut_slice().sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
-        let mut order = LinearGuard::new(CompactVec::with_capacity(len), |v| v.drop_with(alloc));
+        let mut order = LinearGuard::new(CompactVec::with_capacity(len), |v| drop(v));
         for &(_, row) in keyed.as_slice() {
             order.push(row);
         }

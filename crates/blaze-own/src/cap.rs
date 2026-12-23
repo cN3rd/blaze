@@ -3961,7 +3961,7 @@ impl<K: Ord, V> FlatMap<K, V> {
     /// the capability that allocated it.
     pub fn from_sorted(#[blaze::consumes] entries: CompactVec<(K, V)>, alloc: Alloc<'_>) -> Result<Self, NotSorted>
 {
-        let guard = crate::LinearGuard::new(entries, |entries| entries.drop_with(alloc));
+        let guard = crate::LinearGuard::new(entries, |entries| drop(entries));
         if let Some(error) = sorted::first_unsorted(guard.as_slice()) {
             drop(guard);
             return Err(error);
@@ -4135,7 +4135,7 @@ impl<K: Ord> FlatSet<K> {
     /// the capability that allocated it.
     pub fn from_sorted(#[blaze::consumes] values: CompactVec<K>, alloc: Alloc<'_>) -> Result<Self, NotSorted>
 {
-        let guard = crate::LinearGuard::new(values, |values| values.drop_with(alloc));
+        let guard = crate::LinearGuard::new(values, |values| drop(values));
         let values = guard.as_slice();
         if let Some(at) = values.iter().zip(values.iter().skip(1)).position(|(a, b)| a >= b) {
             drop(guard);
@@ -4611,7 +4611,7 @@ impl<T> Lists<T> {
     pub fn try_with_capacity(rows: usize, items: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
     {
         let items = <CompactVec<_> as crate::cap::TryAlloc>::try_reserved(items)?;
-        let guard = crate::LinearGuard::new(items, |items| items.drop_with(alloc));
+        let guard = crate::LinearGuard::new(items, |items| drop(items));
         let ends = <CompactVec<_> as crate::cap::TryAlloc>::try_reserved(rows)?;
         Ok(Self { items: crate::LinearGuard::dismiss(guard), ends })
     }
@@ -4759,8 +4759,8 @@ impl<'a, T> DropWith<Alloc<'a>> for Lists<T> {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
         let Self { items, ends } = self;
-        let _guard = crate::LinearGuard::new(ends, |ends| ends.drop_with(cx));
-        items.drop_with(cx);
+        let _guard = crate::LinearGuard::new(ends, |ends| drop(ends));
+        drop(items);
     }
 }
 
@@ -4769,8 +4769,8 @@ impl<'a, T> DropWith<Bump<'a>> for Lists<T> {
     #[blaze::consumes]
     fn drop_with(self, cx: Bump<'a>) {
         let Self { items, ends } = self;
-        ends.drop_with(cx);
-        items.drop_with(cx);
+        drop(ends);
+        drop(items);
     }
 }
 
@@ -4779,8 +4779,8 @@ impl<'a, T> DropWith<Arena<'a>> for Lists<T> {
     #[blaze::consumes]
     fn drop_with(self, cx: Arena<'a>) {
         let Self { items, ends } = self;
-        ends.drop_with(cx);
-        items.drop_with(cx);
+        drop(ends);
+        drop(items);
     }
 }
 
