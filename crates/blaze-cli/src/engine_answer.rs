@@ -1210,7 +1210,7 @@ impl<'a> Stored<'a> {
         let mut asked = shard.entries.lock();
         // A refused growth leaves the name untold, counted by `shard.asks` (rule 3: the count
         // says so, `AskedByKind::untold`).
-        let _ = asked.try_push((name, ask));
+        asked.push((name, ask));
     }
 
     /// The rows asked so far by kind (repeats and distinct names apart) and by purpose (asks
@@ -1246,7 +1246,7 @@ impl<'a> Stored<'a> {
                         *slot += 1;
                     }
                 }
-                let _ = sorted.try_push((name, ask));
+                sorted.push((name, ask));
             }
         }
         by.untold = u32::try_from(total_asks.saturating_sub(kept)).unwrap_or(u32::MAX);

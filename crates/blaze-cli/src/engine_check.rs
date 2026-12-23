@@ -331,7 +331,7 @@ impl EngineCheckError {
     /// `value` pushed onto `list` (`what`), or the refusal naming the list and its length.
     pub(crate) fn push<T, A: core::alloc::Allocator>(list: &mut Vec<T, A>, value: T, what: &'static str) -> Result<(), Grew> {
         let had = list.len();
-        list.try_push(value).map_err(|_| Grew { what, had })
+        Ok(list.push(value))
     }
 }
 
