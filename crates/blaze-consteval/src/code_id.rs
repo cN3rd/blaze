@@ -357,7 +357,7 @@ impl<'a> DeferredReads<'a> {
         self.opaque.try_reserve(1).ok()?;
         let key = Self::symbol(name);
         if self.opaque.insert(key) {
-            ({  Ok(self.pending.push(key)).ok() })?;
+            self.pending.push(key);
         }
         Some(())
     }
@@ -379,7 +379,7 @@ impl<'a> DeferredReads<'a> {
     fn edge(&mut self, original: ContentId, alias: ContentId) -> Option<()> {
         self.callers.try_reserve(1).ok()?;
         let aliases = self.callers.entry(original).or_insert_with(Vec::new);
-        Ok(aliases.push(alias)).ok()
+        Some(aliases.push(alias))
     }
 
     /// Merge only units in the requested closure. Imported templates can
@@ -392,7 +392,7 @@ impl<'a> DeferredReads<'a> {
         self.opaque.try_reserve(other.opaque.len()).ok()?;
         for &name in other.opaque.iter() {
             if self.opaque.insert(name) {
-                ({  Ok(self.pending.push(name)).ok() })?;
+                self.pending.push(name);
             }
         }
         for (&original, aliases) in other.callers.iter() {
@@ -523,7 +523,7 @@ impl<'a> DeferredReads<'a> {
                 for &caller in callers.iter() {
                     self.opaque.try_reserve(1).ok()?;
                     if self.opaque.insert(caller) {
-                        ({  Ok(self.pending.push(caller)).ok() })?;
+                        self.pending.push(caller);
                     }
                 }
             }

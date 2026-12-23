@@ -199,13 +199,7 @@ fn reflected_arguments<'a>(
     args: List, ground: PTys<'_>, alloc: Alloc<'a>,
 ) -> R<'a, LinearGuard<cap::Vec<ItemKey>, impl FnOnce(cap::Vec<ItemKey>) + 'a>> {
     let mut owners = scratch_vec(alloc);
-    let mut result = Ok(());
-    code_hash::visit_arguments(args, ground, alloc, |item| {
-        if result.is_ok() {
-            result = Ok(owners.push(item));
-        }
-    }).map_err(|error| unsupported(error.what()))?;
-    result?;
+    code_hash::visit_arguments(args, ground, alloc, |item| owners.push(item)).map_err(|error| unsupported(error.what()))?;
     Ok(owners)
 }
 
