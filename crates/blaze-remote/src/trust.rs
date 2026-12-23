@@ -30,7 +30,6 @@
 #![deny(blaze::sans_io_core)]
 
 use blaze_own::cap::BTreeSetCompat;
-use blaze_own::cap::VacantEntryCompat;
 use core::{
     cell::{Cell, RefCell},
     fmt,

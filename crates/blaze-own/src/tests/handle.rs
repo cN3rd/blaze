@@ -116,7 +116,8 @@ fn vec_try_forms_fail_cleanly_through_a_handle() -> Result<(), Broke> {
         for n in 0..9 {
             let value = crate::try_box_in(n, alloc)?;
             step(&mut v, boxed_values, |v| {
-                Ok(v.push(value))
+                v.push(value);
+                Ok::<(), crate::AllocFailure>(())
             })?;
         }
         step(&mut v, boxed_values, |v| v.try_reserve(40).map_err(crate::AllocFailure::from))?;

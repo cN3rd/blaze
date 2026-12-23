@@ -16,7 +16,6 @@
 #![forbid(unsafe_code)]
 
 use blaze_own::cap::BTreeMapCompat;
-use blaze_own::cap::VacantEntryCompat;
 use blaze_own::cap::VecCompat;
 use blaze_flow::ScratchVec;
 use blaze_own::{BTreeMap, Vec};

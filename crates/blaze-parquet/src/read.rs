@@ -862,16 +862,9 @@ fn decode<A: Allocator + Copy>(
                 return Err(corrupt(name, "booleans in a column of another type"));
             };
             let before = out.len();
-            let Ok(used) = levels::decode(bytes, 1, present, |it| {
-                if failed.is_none() {
-                    failed = Ok(out.push(it == 1)).err().map(|r| allocation(name, r.why));
-                }
-            }) else {
+            let Ok(used) = levels::decode(bytes, 1, present, |it| out.push(it == 1)) else {
                 return Err(corrupt(name, "invalid boolean runs"));
             };
-            if let Some(error) = failed {
-                return Err(error);
-            }
             if used != bytes.len() {
                 return Err(corrupt(name, "trailing bytes in boolean runs"));
             }

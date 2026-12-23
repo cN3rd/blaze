@@ -646,11 +646,8 @@ impl<'a> Loop<'a> {
                 }
             }
             Io::Resolve { conn, host } => {
-                if !self.conns.contains_key(&conn)
-                    && let Err(refused) = Ok(self.conns.insert(conn, Slot::Opening))
-                {
-                    self.failure = Some(IoError(std::format!("HTTP driver tracking resolution: {}", refused.why)));
-                    return;
+                if !self.conns.contains_key(&conn) {
+                    self.conns.insert(conn, Slot::Opening);
                 }
                 let Some(tag) = self.tag(Op::Resolve { conn, connect: false }) else { return };
                 // The copy into `std`, as for a connect's name above.

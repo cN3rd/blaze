@@ -925,10 +925,10 @@ fn push_match<'a, A: Allocator>(
         return Err(PointerError::TooManyMatches { limit: most_matches });
     }
     match out {
-        Matches::Result(v) => Ok(v.push(val)),
-        Matches::Scratch(v) => Ok(v.push(val)),
+        Matches::Result(v) => v.push(val),
+        Matches::Scratch(v) => v.push(val),
     }
-    .map_err(|r| PointerError::Alloc(r.why))
+    Ok(())
 }
 
 fn apply_selector<'a, A: Allocator>(

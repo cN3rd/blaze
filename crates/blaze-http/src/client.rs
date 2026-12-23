@@ -1205,7 +1205,8 @@ impl<'a> Client<'a> {
                 };
                 // Do not publish a connect or advance the ID until insertion succeeds.
                 let started = first.and_then(|io| {
-                    Ok(self.conns.insert(conn, made)).map(|_| io).map_err(|refused| refused.why)
+                    self.conns.insert(conn, made);
+                    Ok(io)
                 });
                 match started {
                     Ok(io) => { let alloc = self.config.alloc.local(); self.io.push_back(io, alloc) },
