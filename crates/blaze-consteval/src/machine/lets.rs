@@ -48,9 +48,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let dst = self.reg(cc, Kind::V)?;
         let fail = self.list(cc);
         { 
-            cc.tasks.try_push(C::IfLetEnd { e, dst, fail })?;
-            cc.tasks.try_push(C::Eval(then, Mode::Value))?;
-            cc.tasks.try_push(C::CondLink { e: cond, fail })?;
+            cc.tasks.push(C::IfLetEnd { e, dst, fail });
+            cc.tasks.push(C::Eval(then, Mode::Value));
+            cc.tasks.push(C::CondLink { e: cond, fail });
         }
         Ok(())
     }
@@ -63,8 +63,8 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 // Left before right: the right is pushed first, so it is taken after.
                 Expr::Binary { op: BinOp::And, lhs, rhs } => {
                     { 
-                        cc.tasks.try_push(C::CondLink { e: rhs, fail })?;
-                        cc.tasks.try_push(C::CondLink { e: lhs, fail })?;
+                        cc.tasks.push(C::CondLink { e: rhs, fail });
+                        cc.tasks.push(C::CondLink { e: lhs, fail });
                     }
                 }
                 Expr::Let { pat, init } => {
@@ -72,8 +72,8 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     // the pattern binds by reference.
                     let mode = if !self.binds_by_ref(cc, pat) && self.reg_local(cc, init).is_some() { Mode::Value } else { Mode::Place };
                     { 
-                        cc.tasks.try_push(C::CondLet { e, fail })?;
-                        cc.tasks.try_push(C::Eval(init, mode))?;
+                        cc.tasks.push(C::CondLet { e, fail });
+                        cc.tasks.push(C::Eval(init, mode));
                     }
                 }
                 Expr::Binary {
@@ -93,8 +93,8 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 | Expr::AsyncBlock { .. } | Expr::Underscore | Expr::OffsetOf { .. } | Expr::RawRef { .. }
                 | Expr::OutRef { .. } | Expr::ConstBlock { .. } | Expr::Asm { .. } => {
                     { 
-                        cc.tasks.try_push(C::CondBool { e, fail })?;
-                        cc.tasks.try_push(C::Eval(e, Mode::Value))?;
+                        cc.tasks.push(C::CondBool { e, fail });
+                        cc.tasks.push(C::Eval(e, Mode::Value));
                     }
                 }
             },
@@ -119,15 +119,15 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 match else_ {
                     Some(x) => {
                         { 
-                            cc.tasks.try_push(C::IfElse { e, dst, jump: end })?;
-                            cc.tasks.try_push(C::Eval(x, Mode::Value))?;
+                            cc.tasks.push(C::IfElse { e, dst, jump: end });
+                            cc.tasks.push(C::Eval(x, Mode::Value));
                         }
                     }
                     None => {
                         self.emit_unit(code, cc, dst)?;
                         self.patch_one(code, end)?;
                         { 
-                            cc.rs.try_push(dst)?;
+                            cc.rs.push(dst);
                         }
                     }
                 }

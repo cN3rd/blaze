@@ -1324,9 +1324,7 @@ impl World {
             let mut values = scratch_vec(alloc);
             for &n in usizes {
                 let arg = ground.usize_value(n).map_err(ground_error)?;
-                values.try_push(arg).map_err(|err| ConstError {
-                    constant: item, at: None, refusal: crate::machine::scratch_failure(err.why),
-                })?;
+                values.push(arg);
             }
             let args = ground.intern_list(&values).map_err(ground_error)?;
             let mut settle = Settle::new(Need { kind: NeedKind::Value, item, args }, 64, alloc);
@@ -1342,9 +1340,7 @@ impl World {
                         let key = rec.key;
                         if !self.tables.store.iter().any(|r| r.key == key) {
                             { 
-                                self.tables.store.try_push(rec).map_err(|err| ConstError {
-                                    constant: item, at: None, refusal: crate::machine::scratch_failure(err.why),
-                                })?;
+                                self.tables.store.push(rec);
                             }
                         }
                         last = Some(key);

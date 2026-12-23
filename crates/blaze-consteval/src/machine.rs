@@ -202,7 +202,7 @@ fn reflected_arguments<'a>(
     let mut result = Ok(());
     code_hash::visit_arguments(args, ground, alloc, |item| {
         if result.is_ok() {
-            result = owners.try_push(item);
+            result = Ok(owners.push(item));
         }
     }).map_err(|error| unsupported(error.what()))?;
     result?;
@@ -588,7 +588,7 @@ fn explicit_discriminant<'a, W: ConstWorld>(
         if rec.key != key {
             return Err(malformed("a discriminant record for another instance"));
         }
-        { reads.try_push(key.0)?; }
+        { reads.push(key.0); }
     }
     // LayoutFacts supplies an evaluated value. Truncating it here would
     // silently turn an out-of-range discriminant into another variant's tag.
@@ -742,9 +742,7 @@ impl<'a> Settle<'a> {
         }
         if let Some(parent) = self.current {
             { 
-                self.ancestors.try_push(parent).map_err(|error| ConstError {
-                    constant: need.item, at: None, refusal: scratch_failure(error.why),
-                })?;
+                self.ancestors.push(parent);
             }
         }
         self.current = Some(need);
@@ -1428,7 +1426,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 shape.update(&args.len.to_le_bytes());
                 {  types.try_extend_from_slice(type_list(view, args).ok_or(malformed("a predicate's arguments past the ground table"))?)?; }
                 if let Some(term) = term {
-                    {  types.try_push(term)?; }
+                    {  types.push(term); }
                 }
             }
             let types = self.ground.intern_list(&types).map_err(ground_failure)?;
@@ -1470,7 +1468,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 self.work.regs.try_resize(need, Out::Zst)?;
             }
             self.work.locals.try_resize(host_index(slots), None)?;
-            self.work.frames.try_push(Frame { code: ci, pc: 0, base, locals, temps, allocs, dst })?;
+            self.work.frames.push(Frame { code: ci, pc: 0, base, locals, temps, allocs, dst });
         }
         self.work.mem.set_frame_floor((self.work.frames.len() > 1).then_some(allocs));
         if !self.work.active.is_empty() {
@@ -2061,7 +2059,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 } else {
                     let mut vals = scratch_vec::<(Val, PTy)>(self.alloc);
                     for &(r, t) in arg_slice {
-                        {  vals.try_push((self.val(b, r)?, t))?; }
+                        {  vals.push((self.val(b, r)?, t)); }
                     }
                     self.intrinsic(codes, i, call.args, call.ret, &vals)?
                 };
@@ -2206,7 +2204,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             let arg_regs = code_rows(&caller.regs_of, regs)?;
             let mut param_tys = scratch_vec::<PTy>(self.alloc);
             for &(_, t) in arg_regs {
-                {  param_tys.try_push(t)?; }
+                {  param_tys.push(t); }
             }
             let before = self.steps;
             let ci = self.code(codes, item, args, &param_tys)?;
@@ -2473,7 +2471,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             }
         }
         if let Some(id) = aggregate {
-            { let alloc = work.mem.storage(); work.temps.try_push(id)?; }
+            { let alloc = work.mem.storage(); work.temps.push(id); }
         }
         Ok(())
     }
@@ -2485,7 +2483,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     fn temp_region(&mut self, size: u64, align: u8) -> R<'a, Pointer> {
         {  self.work.temps.try_reserve(1).map_err(blaze_own::AllocFailure::from)?; }
         let id = self.grow_memory(|mem| mem.allocate(size, align, true, Origin::Data))?;
-        { let alloc = self.work.mem.storage(); self.work.temps.try_push(id)?; }
+        { let alloc = self.work.mem.storage(); self.work.temps.push(id); }
         Ok(Pointer { alloc: id, offset: 0 })
     }
 
@@ -2991,7 +2989,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 }
                 (true, None) | (false, None | Some(_)) => self.grow_memory(|mem| mem.allocate(size, a.align, false, Origin::Data))?,
             };
-            {  ids.try_push(id)?; }
+            {  ids.push(id); }
         }
         let mut relocs = scratch_vec::<(u64, AllocId)>(self.alloc);
         for ((a, &id), mask) in rec.allocs.iter().zip(ids.iter()).zip(record.init_masks.iter()) {
@@ -3015,7 +3013,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         self.vtable_ptr(named)?.alloc
                     }
                 };
-                {  relocs.try_push((u64::from(r.offset), target))?; }
+                {  relocs.push((u64::from(r.offset), target)); }
             }
             self.work.mem.fill_masked(id, &a.bytes, &relocs, mask)?;
         }
@@ -3974,7 +3972,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     if let PNode::ExProj { trait_, name, args, term } = node {
                         self.charge_steps(u64::from(args.len) + 1)?;
                         let mut full = scratch_vec(self.alloc);
-                        {  full.try_push(concrete)?; }
+                        {  full.push(concrete); }
                         {  full.try_extend_from_slice(type_list(self.ground.view(), args).ok_or(malformed("a projection's arguments past the ground table"))?)?; }
                         // Ground the alias through the same fixed-point normalizer
                         // as a field type. One solver step may leave nested aliases.
@@ -3982,10 +3980,10 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         let mut nodes = scratch_vec(self.alloc);
                         let mut params = scratch_vec(self.alloc);
                         for i in 0..len {
-                            {  nodes.try_push(PNode::Param(i))?; }
-                            {  params.try_push(PTy(i))?; }
+                            {  nodes.push(PNode::Param(i)); }
+                            {  params.push(PTy(i)); }
                         }
-                        {  nodes.try_push(PNode::Alias { trait_, name, args: List { start: 0, len } })?; }
+                        {  nodes.push(PNode::Alias { trait_, name, args: List { start: 0, len } }); }
                         let alias = PTys::flat(&nodes, &params);
                         let ty = blaze_build::ground(alias, PTy(len), &full, self.ground, self.alloc, self.world).map_err(failed)?;
                         if ty != term {
@@ -4452,7 +4450,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         }
                         unsupported("blaze_fn_code_hash could not ground a parameter, capture or result")
                     })?;
-                signature.try_push(ground)?;
+                signature.push(ground);
             }
             let Some((&output, inputs)) = signature.as_slice().split_last() else {
                 return Err(malformed("function code hash missing output"));
@@ -4492,9 +4490,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             reserve(signature.captures.len())?;
             {  work.try_extend_from_slice(signature.params)?; }
             {  work.try_extend_from_slice(signature.captures)?; }
-            {  work.try_push(signature.output)?; }
+            {  work.push(signature.output); }
         } else {
-            {  work.try_push(root)?; }
+            {  work.push(root); }
         }
         reserve(1)?;
         while let Some(ty) = work.pop() {
@@ -4508,7 +4506,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             match node {
                 PNode::Ref(_, elem) if code.is_some() => {
                     reserve(1)?;
-                    {  work.try_push(elem)?; }
+                    {  work.push(elem); }
                 }
                 PNode::Tuple(l) | PNode::Record(_, l) | PNode::Union(l) => {
                     reserve(host_index(l.len))?;
@@ -4516,7 +4514,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 }
                 PNode::Array(elem, _) | PNode::Slice(elem) | PNode::Pat(elem, _) | PNode::ConstValue { ty: elem, .. } => {
                     reserve(1)?;
-                    {  work.try_push(elem)?; }
+                    {  work.push(elem); }
                 }
                 PNode::Adt(adt_key, args_list) => {
                     self.read_add(self.world.code_id(adt_key))?;
@@ -4537,7 +4535,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     if kind == AdtKind::Enum && variant_count > 0 {
                         let mut discr_reads = scratch_vec(self.alloc);
                         discriminants_planted(self.world, self.target, adt_key, variant_count, |d| {
-                            {  discrs.try_push(d)?; }
+                            {  discrs.push(d); }
                             Ok(())
                         }, &mut discr_reads, self.alloc, self.plant)?;
                         for id in discr_reads.iter().copied() {
@@ -4561,23 +4559,23 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                             } else {
                                 Some(location?)
                             };
-                            {  fields.try_push(FieldSchemaInfo { name: f_name, offset, ty: f_ty })?; }
-                            {  work.try_push(f_ty)?; }
+                            {  fields.push(FieldSchemaInfo { name: f_name, offset, ty: f_ty }); }
+                            {  work.push(f_ty); }
                         }
                         let discriminant = if kind == AdtKind::Enum { discrs.get(host_index(v)).copied() } else { None };
-                        {  variants.try_push(ResolvedSchemaVariant {
+                        {  variants.push(ResolvedSchemaVariant {
                             info: VariantSchemaInfo { name: header.name, ctor: header.ctor, discriminant, field_count: f_len },
                             fields_start,
                             fields_len: fields.len() - fields_start,
-                        })?; }
+                        }); }
                     }
-                    {  adts.try_push(ResolvedSchemaAdt {
+                    {  adts.push(ResolvedSchemaAdt {
                         adt: adt_key,
                         args: args_list,
                         info: AdtSchemaInfo { kind, repr, variant_count },
                         variants_start,
                         variants_len: variants.len() - variants_start,
-                    })?; }
+                    }); }
                 }
                 PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..) | PNode::Str
                 | PNode::Never | PNode::Ref(..) | PNode::OutRef(..) | PNode::Ptr(..)
@@ -5201,7 +5199,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         *written.first_mut().ok_or(malformed("missing root write flag"))? = root_mut;
         *typed.first_mut().ok_or(malformed("missing root type flag"))? = true;
         let mut todo = scratch_vec::<(u32, u64, PTy)>(self.alloc);
-        {  todo.try_push((0, 0, t))?; }
+        {  todo.push((0, 0, t)); }
         let mut remaining = MOST_PARTS - 1;
         let too_many = || unsupported("a static whose value has more than 2^20 parts holding pointers to walk");
         // Charge before queueing, including empty variants which enqueue no fields.
@@ -5258,7 +5256,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                                     reserve(1)?;
                                     // addend + k * es <= slot.offset by construction.
                                     let start = addend + k * es;
-                                    {  todo.try_push((j, start, e))?; }
+                                    {  todo.push((j, start, e)); }
                                     let next = slots.partition_point(|r| u64::from(r.offset) - start < es);
                                     slots = slots.get(next..).ok_or(malformed("invalid slice relocation step"))?;
                                 }
@@ -5283,7 +5281,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                             }
                             *writable |= self.interior_mut(p)?;
                             reserve(1)?;
-                            {  todo.try_push((j, addend, p))?; }
+                            {  todo.push((j, addend, p)); }
                         }
                     }
                 }
@@ -5292,7 +5290,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     reserve(host_index(l.len))?;
                     for f in 0..l.len {
                         let (off, ft) = (self.field_offset(ty, 0, f)?, self.field_ty(ty, 0, f)?);
-                        {  todo.try_push((i, project(off)?, ft))?; }
+                        {  todo.push((i, project(off)?, ft)); }
                     }
                 }
                 PNode::Union(l) => {
@@ -5310,7 +5308,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     reserve(live.len())?;
                     for v in live {
                         let (off, ft) = (self.field_offset(ty, v, 0)?, self.field_ty(ty, v, 0)?);
-                        {  todo.try_push((i, project(off)?, ft))?; }
+                        {  todo.push((i, project(off)?, ft)); }
                     }
                 }
                 PNode::Array(e, _) => {
@@ -5320,7 +5318,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         reserve(usize::try_from(count).map_err(|_| too_many())?)?;
                         // k * es < end - base by the quotient above.
                         for k in 0..count {
-                            {  todo.try_push((i, base + k * es, e))?; }
+                            {  todo.push((i, base + k * es, e)); }
                         }
                     }
                 }
@@ -5344,13 +5342,13 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         reserve(host_index(field_count))?;
                         for f in 0..field_count {
                             let (off, ft) = (self.field_offset(ty, v, f)?, self.field_ty(ty, v, f)?);
-                            {  todo.try_push((i, project(off)?, ft))?; }
+                            {  todo.push((i, project(off)?, ft)); }
                         }
                     }
                 }
                 PNode::Pat(e, _) => {
                     reserve(1)?;
-                    {  todo.try_push((i, base, e))?; }
+                    {  todo.push((i, base, e)); }
                 }
                 // A closure's environment, a coroutine: the pointers they hold are typed by
                 // nothing here, so what they point to is written in place (below).
@@ -5412,7 +5410,7 @@ fn push_decimal_u32(out: &mut cap::Vec<u8>, mut n: u32) -> Result<(), AllocFailu
         }
     }
     for &digit in digits.iter().take(len).rev() {
-        out.try_push(digit).map_err(|e| e.why)?;
+        out.push(digit);
     }
     Ok(())
 }
@@ -5775,7 +5773,7 @@ use super::{
                         if pending.len() >= remaining {
                             return Err(unsupported("more than 2^20 parts in a writable range check"));
                         }
-                        {  pending.try_push((ft, relative, false))?; }
+                        {  pending.push((ft, relative, false)); }
                     } else {
                         next = Some((ft, relative, known));
                         break;
@@ -5807,7 +5805,7 @@ use super::{
                     if let Some(key) = key {
                         reads.clear();
                         discriminants_planted(m.world, m.target, key, count, |d| {
-                            discrs.try_push(d)?;
+                            discrs.push(d);
                             Ok(())
                         }, &mut reads, m.alloc, m.plant)?;
                         for &id in reads.iter() {
@@ -5815,7 +5813,7 @@ use super::{
                         }
                     } else {
                         // A structural union's direct discriminants are its variant indices.
-                        discrs.try_extend_from_iter((0..count).map(i128::from))?;
+                        discrs.extend((0..count).map(i128::from));
                     }
                     previous = Some(ty);
                 }
@@ -6014,7 +6012,7 @@ use super::{
                     let visit = (pl, target, shared);
                     seen.try_reserve(1)?;
                     seen.insert(visit);
-                    {  todo.try_push(visit)?; }
+                    {  todo.push(visit); }
                     next += 1;
                 }
             }
@@ -6110,7 +6108,7 @@ use super::{
                             seen.try_reserve(1)?;
                             if seen.insert(visit) {
                                 charge(self, 1)?;
-                                {  todo.try_push(visit)?; }
+                                {  todo.push(visit); }
                             }
                         }
                         continue;
@@ -6131,7 +6129,7 @@ use super::{
                         charge(self, 1)?;
                         let mut data = pl;
                         data.drop_meta();
-                        {  todo.try_push((data, concrete, shared))?; }
+                        {  todo.push((data, concrete, shared)); }
                         continue;
                     }
                     PNode::Array(elem, _) | PNode::Slice(elem) => {
@@ -6152,7 +6150,7 @@ use super::{
                         let count = if stride == 0 { 1 } else { len };
                         charge(self, count)?;
                         for k in (0..count).rev() {
-                            {  todo.try_push((self.place_offset(pl, k * stride, None)?, elem, shared))?; }
+                            {  todo.push((self.place_offset(pl, k * stride, None)?, elem, shared)); }
                         }
                         continue;
                     }
@@ -6229,7 +6227,7 @@ use super::{
                         };
                         self.validate_range(pl, base, layout::ValidRange { start: Some(start), end: Some(end) })?;
                         charge(self, 1)?;
-                        {  todo.try_push((pl, base, shared))?; }
+                        {  todo.push((pl, base, shared)); }
                         continue;
                     }
                     PNode::Closure { .. } => {
@@ -6251,7 +6249,7 @@ use super::{
                 for f in (0..fields).rev() {
                     let ft = self.field_ty(ty, variant, f)?;
                     let off = self.field_offset(ty, variant, f)?;
-                    {  todo.try_push((self.field_place(pl, off, f + 1 == fields)?, ft, shared))?; }
+                    {  todo.push((self.field_place(pl, off, f + 1 == fields)?, ft, shared)); }
                 }
             }
             Ok(())

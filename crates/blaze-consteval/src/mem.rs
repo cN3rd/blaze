@@ -797,8 +797,7 @@ impl<A: Allocator + Clone> Memory<A> {
                 }
                 if at >= src.offset && at + width <= src_end {
                     { 
-                        self.scratch.try_push((at - src.offset, t))
-                            .map_err(|error| memory_failure(error.why, self.limit))?;
+                        self.scratch.push((at - src.offset, t));
                     }
                 } else {
                     return Err(Refusal::PartialPointer { offset: at });

@@ -163,7 +163,7 @@ pub(crate) fn bytes<'a>(
                 }
                 if current != b'\\' || single {
                     let b = u8::try_from(value).map_err(|_| LitError::NotThatKind)?;
-                    out.try_push(b).map_err(|error| scratch_failure(error.why))?;
+                    out.push(b);
                 } else {
                     let ch = core::char::from_u32(value).ok_or(LitError::NotThatKind)?;
                     let mut b = [0u8; 4];
@@ -173,7 +173,7 @@ pub(crate) fn bytes<'a>(
             }
         }
         if c {
-            out.try_push(0).map_err(|error| scratch_failure(error.why))?;
+            out.push(0);
         }
     }
     Ok(out)

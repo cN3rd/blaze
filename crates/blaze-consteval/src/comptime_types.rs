@@ -310,7 +310,7 @@ impl<'a> ComptimeStructBuilder<'a> {
     pub fn push_field(&mut self, field: FieldDesc<'a>) -> Result<(), TypeSynthesisError>
     {
         check_fields(self.fields.len() + 1)?;
-        self.fields.try_push(field).map_err(|r| TypeSynthesisError::from(r.why))
+        Ok(self.fields.push(field))
     }
 
     pub fn desc(&self) -> StructDesc<'_> {
@@ -339,7 +339,7 @@ impl<'a> ComptimeEnumBuilder<'a> {
     pub fn push_variant(&mut self, variant: EnumVariantDesc<'a>) -> Result<(), TypeSynthesisError>
     {
         check_variants(self.repr, self.variants.len() + 1)?;
-        self.variants.try_push(variant).map_err(|r| TypeSynthesisError::from(r.why))
+        Ok(self.variants.push(variant))
     }
 
     pub fn desc(&self) -> EnumDesc<'_> {
@@ -702,7 +702,7 @@ impl ComptimeTypeEvaluator {
                 UnifiedComptimeArg::Bytes { .. } | UnifiedComptimeArg::Value(_)
                 | UnifiedComptimeArg::TypeKey(_) | UnifiedComptimeArg::Linear(_) => return Err(unsupported),
             };
-            values.try_push(value).map_err(|err| UnifiedEvalError::Alloc(err.why))?;
+            values.push(value);
         }
         self.eval_type_fn(function, values.as_slice(), body, limits, alloc).map_err(UnifiedEvalError::Evaluation)
     }

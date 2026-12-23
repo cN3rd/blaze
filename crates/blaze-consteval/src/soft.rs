@@ -582,7 +582,7 @@ impl Big {
 
     fn push_carry(&mut self, carry: u32) -> Result<(), Refusal<'static>> {
         if carry != 0 {
-            self.limbs.try_push(carry).map_err(|error| scratch_failure(error.why))?;
+            self.limbs.push(carry);
         }
         Ok(())
     }
