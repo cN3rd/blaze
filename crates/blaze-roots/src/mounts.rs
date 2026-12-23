@@ -94,7 +94,7 @@ impl<'g> Mounts<'g> {
     /// The root `path` is under, its relative path left in `out` (cleared first, canonical, at
     /// most `most` bytes). A relative `path` is read from the working directory; `.` and `..`
     /// are taken lexically (lib.rs); the longest mount covering the result wins.
-    pub fn resolve<A: Allocator>(&self, path: &[u8], most: u32, out: &mut Vec<u8, A>) -> Result<RootId, Unmounted> {
+    pub fn resolve<A: Allocator + core::alloc::AllocatorNightly>(&self, path: &[u8], most: u32, out: &mut Vec<u8, A>) -> Result<RootId, Unmounted> {
         out.clear();
         core::str::from_utf8(path).map_err(PathError::NotUtf8).map_err(Unmounted::Path)?;
         if path.first() != Some(&b'/') {

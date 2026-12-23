@@ -19,6 +19,7 @@
 //! interner keyed by an index (`blaze_ids::Sharded`, the hash-conser, base-db's tables) uses.
 
 #![no_std]
+#![feature(allocator_ext)]
 // `core::hint::prefetch_read`: a batch's lookups start every home group's load before the
 // first probe, so their misses overlap ([`Index::find_many`], `blaze_hash`'s `get_many`).
 #![feature(hint_prefetch)]

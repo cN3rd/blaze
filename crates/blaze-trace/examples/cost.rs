@@ -13,6 +13,7 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 
+use blaze_own::BoxCompat;
 use std::{
     hint::black_box,
     sync::{Arc, Barrier, atomic::AtomicU64},

@@ -1958,6 +1958,24 @@ def own_edits(diagnostics):
                         continue
                     break
                 add(root, (at, at, attr + "\n"))
+        elif code == "E0609" and re.match(r"no field `why` on type `(?:\w+::)*AllocError`", msg.get("message", "")):
+            # std's `Box::try_new_in` gives `AllocError`, blaze's gave `Refused`: `try_box_in`.
+            span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
+            if span is None or span.get("expansion"):
+                continue
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            node = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+            while node is not None and node.type not in ("expression_statement", "let_declaration", "block", "function_item"):
+                for sub in walk(node):
+                    if sub.type == "call_expression" and sub.child_by_field_name("function").text.endswith(b"::try_new_in"):
+                        fn = sub.child_by_field_name("function")
+                        root = "crate" if str(path).startswith("crates/blaze-own/") else "blaze_own"
+                        add(path, (fn.start_byte, fn.end_byte, f"{root}::try_box_in"))
+                        node = None
+                        break
+                else:
+                    node = node.parent
         elif code == "E0277" and "AllocatorNightly" in msg.get("message", ""):
             for child in msg.get("children", []):
                 for span in child.get("spans", []):

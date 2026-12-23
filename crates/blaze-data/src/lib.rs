@@ -48,6 +48,7 @@
 #![no_std]
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
+#![feature(allocator_ext)]
 // Each core module is marked `#![blaze::sans_io]`, not the crate: a tool attribute is an
 // expansion, and one on the crate root makes the `#[macro_export]` macros macro-expanded, which
 // the crate itself then cannot name by `$crate::` path (the macros module stays unmarked; it

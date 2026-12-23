@@ -1,6 +1,7 @@
 //! [`Value`] in and out, by the table in the crate's docs: written by a [`Walk`] and read into a
 //! [`Build`], each with its open containers on a stack in an allocator, so no depth recurses.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_data::{Build, Order, Value, Visit, Walk};

@@ -5631,7 +5631,7 @@ impl<'a> World<'a> {
         }
 
         let child_entities = guard(self.children_of(entity, alloc)?, alloc);
-        let mut children = OwnVec::try_with_capacity_in(child_entities.0.len(), alloc)?;
+        let mut children = OwnVec::try_with_capacity_in(child_entities.0.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
         for &c in child_entities.0.as_slice() {
             children
                 .try_push(Value::Int(Int::from_u64(u64::from(c.slot()))))
@@ -5663,7 +5663,7 @@ impl<'a> World<'a> {
             let ent = Entity::from_parts(raw_slot, slot.generation);
             live.0.push(ent);
         }
-        let mut entities = OwnVec::try_with_capacity_in(live.0.len(), alloc)?;
+        let mut entities = OwnVec::try_with_capacity_in(live.0.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
         self.for_each_entity_value(live.0.as_slice(), |ent_val| {
             if ent_val.get("is_prefab").and_then(|v| v.as_bool()) == Some(true) {
                 prefabs
@@ -5696,7 +5696,7 @@ impl<'a> World<'a> {
             Value::Int(Int::from_u64(u64::try_from(self.observers.len()).unwrap_or(u64::MAX))),
         );
 
-        let mut comps = OwnVec::try_with_capacity_in(self.components.len(), alloc)?;
+        let mut comps = OwnVec::try_with_capacity_in(self.components.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
         for meta in self.components.as_slice() {
             let mut cobj = Map::new_in(alloc);
             let _: Option<_> = cobj.insert(
@@ -5735,7 +5735,7 @@ impl<'a> World<'a> {
             comps.try_push(Value::Map(cobj)).map_err(|r| ReflectError::Alloc(r.why))?;
         }
 
-        let mut archetypes = OwnVec::try_with_capacity_in(self.tables.len(), alloc)?;
+        let mut archetypes = OwnVec::try_with_capacity_in(self.tables.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
         let mut label = guard(CapString::new(), alloc);
         for table in self.tables.as_slice() {
             let mut aobj = Map::new_in(alloc);
@@ -5743,7 +5743,7 @@ impl<'a> World<'a> {
                 OwnString::try_from_str_in("id", alloc)?,
                 Value::Int(Int::from_u64(u64::from(table.id().0))),
             );
-            let mut id_labels = OwnVec::try_with_capacity_in(table.archetype().len(), alloc)?;
+            let mut id_labels = OwnVec::try_with_capacity_in(table.archetype().len(), alloc).map_err(blaze_own::AllocFailure::from)?;
             for &id in table.archetype() {
                 label.0.clear();
                 let mut writer = CapStringWriter::new(&mut label.0, alloc);

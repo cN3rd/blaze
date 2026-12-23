@@ -35,6 +35,7 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 mod crc;
 mod decode;
 mod error;

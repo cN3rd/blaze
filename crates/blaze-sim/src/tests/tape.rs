@@ -3,6 +3,7 @@
     reason = "a test's failure message shows the values it compared as they are"
 )]
 
+use blaze_own::cap::VecInCompat;
 use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
