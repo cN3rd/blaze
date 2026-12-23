@@ -108,6 +108,9 @@ pub trait VecCompat<T> {
     fn dedup_range<R: RangeBounds<usize>>(&mut self, range: R)
     where
         T: PartialEq;
+    /// Drops the values in `range`, the rest shifting down: `drain(range)` without std's
+    /// `AllocatorNightly` bound on the allocator.
+    fn remove_range<R: RangeBounds<usize>>(&mut self, range: R);
     fn drop_with_each<C: Copy>(self, elem_cx: C)
     where
         T: DropWith<C>;
@@ -307,6 +310,14 @@ impl<T, A: Allocator> VecCompat<T> for Vec<T, A> {
         T: PartialEq,
     {
         self.dedup_range_by(range, |value, kept| *value == *kept);
+    }
+
+    #[track_caller]
+    fn remove_range<R: RangeBounds<usize>>(&mut self, range: R) {
+        let Range { start, end } = range_of(&range, self.len(), "Vec::remove_range");
+        let dropped = end - start;
+        self[start..].rotate_left(dropped);
+        self.truncate(self.len() - dropped);
     }
 
     fn drop_with_each<C: Copy>(self, elem_cx: C)

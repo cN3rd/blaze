@@ -1655,7 +1655,7 @@ struct PayloadCoverage<A: Allocator> {
     intervals: Vec<(u128, u128), A>,
 }
 
-impl<A: Allocator + core::alloc::AllocatorNightly> PayloadCoverage<A> {
+impl<A: Allocator> PayloadCoverage<A> {
     fn record(
         &mut self, evidence: PayloadEvidence, limit: usize, range: Range,
         failed: impl FnOnce(blaze_own::AllocFailure) -> Refusal,
@@ -1694,7 +1694,7 @@ impl<A: Allocator + core::alloc::AllocatorNightly> PayloadCoverage<A> {
                     let first = touching.first_mut().ok_or_else(bound)?;
                     *first = (lo.min(first.0), hi.max(upper));
                     if start + 1 < end {
-                        drop(runs.drain(start + 1..end));
+                        runs.remove_range(start + 1..end);
                     }
                 }
                 runs.as_slice() == [(0, last)]
