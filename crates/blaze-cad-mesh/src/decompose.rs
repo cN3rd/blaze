@@ -78,11 +78,8 @@ pub struct Decomposition {
 }
 
 impl Decomposition {
-    fn keep(&mut self, #[blaze::consumes] piece: ConvexPiece, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-        ({ self.pieces.try_push(piece) }).map_err(|refused| {
-            refused.value.drop_with(alloc);
-            refused.why
-        })
+    fn keep(&mut self, #[blaze::consumes] piece: ConvexPiece) -> Result<(), AllocFailure> {
+        Ok(self.pieces.push(piece))
     }
 }
 
@@ -542,7 +539,7 @@ pub fn decompose<'a>(mesh: &Verified<'_>, opts: DecomposeOpts<'a, '_>) -> Result
         let room = done.pieces.len().checked_add(stack.len()).and_then(|n| n.checked_add(2))
             .is_some_and(|n| n <= at(opts.limits.most_pieces));
         if current.concavity <= allowed || depth >= opts.limits.most_split_depth || !room {
-            done.keep(LinearGuard::dismiss(current), opts.alloc)?;
+            done.keep(LinearGuard::dismiss(current))?;
             continue;
         }
         let mut best: Option<(f64, usize, f64)> = None;
@@ -570,7 +567,7 @@ pub fn decompose<'a>(mesh: &Verified<'_>, opts: DecomposeOpts<'a, '_>) -> Result
             }
         }
         let Some((_, axis, fraction)) = best else {
-            done.keep(LinearGuard::dismiss(current), opts.alloc)?;
+            done.keep(LinearGuard::dismiss(current))?;
             continue;
         };
         let (a, b) = halves(current.cell, axis, fraction)?;

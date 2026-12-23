@@ -882,24 +882,18 @@ pub fn build_local_portable_pgo<'id>(
         if w == 0 {
             continue;
         }
-        ({ 
-            raw.0.try_push(BodyObservation {
+        raw.0.push(BodyObservation {
                 key: portable_body_key(sym, cfg_shape_digest),
                 source,
                 count: w,
-            })
-        })
-        .map_err(|_| PortablePgoError::AllocFailure)?;
+            });
     }
     for &sym in hot_symbols {
-        ({ 
-            raw.0.try_push(BodyObservation {
+        raw.0.push(BodyObservation {
                 key: portable_body_key(sym, cfg_shape_digest),
                 source,
                 count: JIT_HOT_BODY_WEIGHT,
-            })
-        })
-        .map_err(|_| PortablePgoError::AllocFailure)?;
+            });
     }
     PortablePgo::from_observations(raw.0.as_slice(), &[], &[], &[])
 }

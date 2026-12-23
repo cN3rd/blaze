@@ -109,11 +109,11 @@ impl<A: Allocator + Copy + 'static> VirtualList<A> {
             let rows = &mut list.rows;
             rows.heights.try_reserve_exact(n).map_err(blaze_own::AllocFailure::from)?;
             rows.fenwick.try_reserve_exact(n.saturating_add(1)).map_err(blaze_own::AllocFailure::from)?;
-            rows.fenwick.try_push(0.0).map_err(|r| UiError::Alloc(r.why))?;
+            rows.fenwick.push(0.0);
             for &h in row_heights {
                 let clamped = h.max(8.0).min(f32::MAX);
-                rows.heights.try_push(clamped).map_err(|r| UiError::Alloc(r.why))?;
-                rows.fenwick.try_push(0.0).map_err(|r| UiError::Alloc(r.why))?;
+                rows.heights.push(clamped);
+                rows.fenwick.push(0.0);
             }
         }
         for i in 0..n {
@@ -282,9 +282,8 @@ impl<A: Allocator + Copy + 'static> VirtualList<A> {
                 act,
                 alloc,
             )?;
-            ({  self.pool.try_push(row) }).map_err(|r| UiError::Alloc(r.why))?;
-            ({  self.rows.bound_item.try_push(UNBOUND) })
-                .map_err(|r| UiError::Alloc(r.why))?;
+            self.pool.push(row);
+            self.rows.bound_item.push(UNBOUND);
         }
         Ok(())
     }

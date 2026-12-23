@@ -3092,7 +3092,7 @@ fn nurbs_partition_of_unity_endpoints_quarter_circle_and_sweep() {
         [Length::mm(40.0), Length::mm(10.0), Length::mm(60.0)],
     ];
     let w3 = [1.0, 1.5, 0.8, 1.2, 1.0];
-    let k3 = LinearGuard::new(ok(crate::clamped_uniform_knots(ctrl3.len(), 3, alloc())), |v: Vec<_>| v.drop_with(alloc()));
+    let k3 = LinearGuard::new(ok(crate::clamped_uniform_knots(ctrl3.len(), 3)), |v: Vec<_>| v.drop_with(alloc()));
     let curve = crate::NurbsCurve3 {
         degree: 3,
         control_points: &ctrl3,

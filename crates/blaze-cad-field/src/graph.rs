@@ -1435,7 +1435,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                 self.buffers.names.try_reserve(1, alloc)?;
             }
         }
-        {  self.buffers.nodes.try_push(Rec { node, full, coarse, level, aabb }).map_err(|err| err.why)? };
+        {  self.buffers.nodes.push(Rec { node, full, coarse, level, aabb }) };
         let _previous = { let alloc = self.buffers.alloc; self.buffers.by_digest.try_insert(full, id, alloc).map_err(|err| err.why)? };
         if let Some(n) = name {
             let _previous = { let alloc = self.buffers.alloc; self.buffers.names.try_insert(id, Name::new(n), alloc).map_err(|err| err.why)? };
@@ -1640,7 +1640,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                 segs.try_extend_from_slice(&s.to_row())?;
                 Ok(())
             },
-            |k| { key_extra.try_push(k).map_err(|err| CadError::Alloc(err.why)) },
+            |k| { Ok(key_extra.push(k)) },
         );
         let (red, closed) = match reduced {
             Ok(v) => v,
@@ -1699,7 +1699,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                 len: table_start(len, 0, "profile segment")?,
             },
         };
-        {  self.buffers.profiles.try_push(ProfileRec { digest, level: red.level, bounds: red.bounds, closed }).map_err(|err| err.why)? };
+        {  self.buffers.profiles.push(ProfileRec { digest, level: red.level, bounds: red.bounds, closed }) };
         let _previous = { let alloc = self.buffers.alloc; self.buffers.profile_by_digest.try_insert(digest, id, alloc).map_err(|err| err.why)? };
         Ok((id, red.level))
     }
@@ -1862,7 +1862,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                 let h = self.wrap(h, frame, None)?;
                 seg = self.boolean(Boolean::Intersect, Edge::Sharp, seg, h, None)?;
             }
-            {  layer.try_push(seg).map_err(|err| err.why)? };
+            {  layer.push(seg) };
         }
         let id = self.balanced_boolean(Boolean::Union, Edge::Sharp, &mut layer, o.name)?;
         Ok(Solid::new(id))
@@ -1905,7 +1905,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
         let start = table_start(self.buffers.stations.len(), st.len(), "loft station")?;
         {  self.buffers.stations.try_reserve(st.len()).map_err(blaze_own::AllocFailure::from)? };
         for s in st {
-            {  self.buffers.stations.try_push((s.z.as_nm(), s.profile.id)).map_err(|err| err.why)? };
+            {  self.buffers.stations.push((s.z.as_nm(), s.profile.id)) };
         }
         let aabb = Aabb3::new(Vec3::new(lx, ly, first.z.as_m()), Vec3::new(hx, hy, last.z.as_m()));
         let node = Node::Loft { start, len: table_start(st.len(), 0, "loft station")?, lipschitz_ppm: ppm_up(l) };
@@ -2119,7 +2119,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             };
             let p = Placement::rotation(Axis::Z, Angle::microarcsec(angle));
             let copy = self.wrap(s.id, p, None)?;
-            {  layer.try_push(copy).map_err(|err| err.why)? };
+            {  layer.push(copy) };
         }
         // A balanced tree of unions: depth log2(count).
         let id = self.balanced_boolean(Boolean::Union, Edge::Sharp, &mut layer, o.name)?;
@@ -2142,7 +2142,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                 } else {
                     *pair.first().ok_or(CadError::Foreign { id: u32::MAX })?
                 };
-                {  next.try_push(id).map_err(|err| err.why)? };
+                {  next.push(id) };
             }
             blaze_own::swap_linear(layer, &mut next);
         }
@@ -2164,7 +2164,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
         let mut layer = { crate::work_vec::<NodeId>(solids.len(), self.buffers.alloc)? };
         for s in solids {
             self.check(s.id)?;
-            {  layer.try_push(s.id).map_err(|err| err.why)? };
+            {  layer.push(s.id) };
         }
         self.balanced_boolean(op, edge, &mut layer, name)
     }
@@ -2635,9 +2635,9 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                         return Err(bad(arg, Value::Ratio(tg), "finite rail tangents"));
                     }
                 }
-                { zs.try_push(zn).map_err(|err| err.why)? };
-                ys.try_push(pt.value.as_m() * inv_scale).map_err(|err| err.why)?;
-                ts.try_push(pt.tangent.map(|tg| tg * inv_scale)).map_err(|err| err.why)?;
+                { zs.push(zn) };
+                ys.push(pt.value.as_m() * inv_scale);
+                ts.push(pt.tangent.map(|tg| tg * inv_scale));
             }
             { solve_cubic_spline(&zs, &ys, &ts, default_val, out, kind, o.name, arg, alloc) }
         };
@@ -2651,9 +2651,9 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             let mut ys = { crate::work_vec::<f64>(st.len(), alloc)? };
             let mut ts = { crate::work_vec::<Option<f64>>(st.len(), alloc)? };
             for s in st {
-                zs.try_push(s.z.as_nm()).map_err(|err| err.why)?;
-                ys.try_push(extract(s)).map_err(|err| err.why)?;
-                ts.try_push(None).map_err(|err| err.why)?;
+                zs.push(s.z.as_nm());
+                ys.push(extract(s));
+                ts.push(None);
             }
             { solve_cubic_spline(&zs, &ys, &ts, default_val, out, kind, o.name, arg, alloc) }
         };
@@ -2791,7 +2791,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
         ];
 
         for s in st {
-            {  self.buffers.stations.try_push((s.z.as_nm(), s.profile.id)).map_err(|err| err.why)? };
+            {  self.buffers.stations.push((s.z.as_nm(), s.profile.id)) };
         }
         let record = GuidedLoftRec {
             stations_start,
@@ -2803,7 +2803,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             lipschitz_ppm: ppm_up(lip),
             guarded,
         };
-        {  self.buffers.guided_lofts.try_push(record).map_err(|err| err.why)? };
+        {  self.buffers.guided_lofts.push(record) };
         let before = self.buffers.nodes.len();
         let id = self.intern(Node::GuidedLoft { idx }, Level::Bound, aabb, o.name);
         if self.buffers.nodes.len() == before {
@@ -2892,7 +2892,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                         l_p = l_p.max(1.5 * (m(r_nm) - m(prev.radius.as_nm())).abs() / gap);
                     }
                     r_max_nm = r_max_nm.max(r_nm);
-                    {  self.buffers.radius_stops.try_push((at_nm, r_nm)).map_err(|err| err.why)? };
+                    {  self.buffers.radius_stops.push((at_nm, r_nm)) };
                 }
                 (
                     CanonProfile::Curve { origin_nm, axis_pp12, start, len },
@@ -2974,7 +2974,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             r_max_nm,
             l_r_ppm: ppm_up(l_r),
         };
-        {  self.buffers.var_fields.try_push(record).map_err(|err| err.why)? };
+        {  self.buffers.var_fields.push(record) };
         Ok((idx, r_max_nm, stops_start))
     }
 
@@ -3240,7 +3240,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                 let frame = Placement::from_axes(x_axis, y_axis, z_axis, a);
                 self.wrap(piece.id, frame, None)?
             };
-            {  layer.try_push(seg).map_err(|err| err.why)? };
+            {  layer.push(seg) };
         }
 
         let edge = if join_nm > 0 { Edge::Round { r: join_nm } } else { Edge::Sharp };
@@ -3300,7 +3300,7 @@ fn solve_cubic_spline(
         if y0_q == def_q {
             return Ok((start, 0));
         }
-        out.try_push(SplineSpan { z0_nm: *first, z1_nm: *last, c_pp12: [y0_q, 0, 0, 0] }).map_err(|err| err.why)?;
+        out.push(SplineSpan { z0_nm: *first, z1_nm: *last, c_pp12: [y0_q, 0, 0, 0] });
         return Ok((start, 1));
     }
 
@@ -3333,7 +3333,7 @@ fn solve_cubic_spline(
             b -= w * prev_c;
             rhs -= w * prev_rhs;
         }
-        rows.try_push((b, c, rhs)).map_err(|err| err.why)?;
+        rows.push((b, c, rhs));
     }
 
     let mut next = None;
@@ -3360,7 +3360,7 @@ fn solve_cubic_spline(
         let (Ok(c2), Ok(c3)) = (i64::try_from(c2_128), i64::try_from(c3_128)) else {
             return Err(overflow());
         };
-        out.try_push(SplineSpan { z0_nm, z1_nm, c_pp12: [y0, m0, c2, c3] }).map_err(|err| err.why)?;
+        out.push(SplineSpan { z0_nm, z1_nm, c_pp12: [y0, m0, c2, c3] });
     }
     Ok((start, table_start(n - 1, 0, "spline span")?))
 }

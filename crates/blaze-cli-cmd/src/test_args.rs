@@ -134,13 +134,7 @@ pub fn parse_pre_dash_selection(
     let erased = blaze_own::Erased::new(frame);
     let mut argv = { let alloc = erased.handle(); Scratch::new(alloc) };
     { 
-        argv.try_extend_from_iter(args.each().skip(1).take_while(|word| *word != "--"))
-            .map_err(|why| TestArgsError::Text {
-                what: match why {
-                    blaze_own::AllocFailure::CapacityOverflow { .. } => "the test selection argument count exceeds the address space",
-                    blaze_own::AllocFailure::Refused { .. } => "the test selection arguments exceeded the command frame",
-                },
-            })?;
+        argv.extend(args.each().skip(1).take_while(|word| *word != "--"));
     }
     let parsed = bstd::cli::parse_in(
         &blaze_cli_spec::blaze_app::BLAZE_APP,

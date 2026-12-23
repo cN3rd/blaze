@@ -549,15 +549,15 @@ pub fn encode_osc_7770_json(json: &str, alloc: Alloc<'_>) -> Result<String, Allo
     // UTF-8 continuation byte as an 8-bit ST. JSON escapes use UTF-16 units.
     for unit in json.encode_utf16() {
         match unit {
-            9 | 10 | 13 => out.try_push(' ')?, // JSON whitespace outside strings
+            9 | 10 | 13 => out.push(' '), // JSON whitespace outside strings
             32..=126 => {
                 let [ascii, _] = unit.to_le_bytes();
-                out.try_push(char::from(ascii))?;
+                out.push(char::from(ascii));
             }
             _ => {
                 Ok::<_, blaze_own::AllocFailure>(out.push_str("\\u"))?;
                 for digit in blaze_hex::encode_u16(unit) {
-                    out.try_push(char::from(digit))?;
+                    out.push(char::from(digit));
                 }
             }
         }

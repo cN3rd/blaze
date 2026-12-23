@@ -569,8 +569,7 @@ impl Document {
             last_child: None,
             next_sibling: None,
             kind,
-        },
-        alloc)?;
+        })?;
         let prev_last = self.nodes.get(parent.index()).and_then(|p| p.last_child);
         if let Some(prev_id) = prev_last {
             if let Some(prev) = self.nodes.get_mut(prev_id.index()) {
@@ -611,8 +610,7 @@ fn parse_html_scoped(
         last_child: None,
         next_sibling: None,
         kind: NodeKind::Document,
-    },
-    alloc)?;
+    })?;
     let mut open = LinearGuard::new(BrandedVec::<(NodeId, Tag)>::new(), |v| v.free(cx));
     open.try_push(cx, (NodeId::ROOT, Tag::Html)).map_err(|e| e.why)?;
 
@@ -673,7 +671,7 @@ fn parse_html_scoped(
                     let mut lname = LinearGuard::new(blaze_own::cap::try_to_owned(raw_attr.name)?, |s| s.drop_with(alloc));
                     lname.as_mut_str().make_ascii_lowercase();
                     let val = decode_entities(raw_attr.value, alloc)?;
-                    crate::push_owned(&mut doc.attrs, Attr { name: LinearGuard::dismiss(lname), value: val }, alloc)?;
+                    crate::push_owned(&mut doc.attrs, Attr { name: LinearGuard::dismiss(lname), value: val })?;
                 }
                 drop(attrs);
                 let mut tag_name = blaze_own::cap::try_to_owned(name)?;

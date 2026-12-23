@@ -581,7 +581,7 @@ pub(crate) fn eval_box_each<'s>(
                 } else {
                     Choice::Both
                 };
-                ch.try_push(choice).map_err(|err| err.why)?;
+                ch.push(choice);
                 a.min(bb)
             }
             Op::Max => {
@@ -592,7 +592,7 @@ pub(crate) fn eval_box_each<'s>(
                 } else {
                     Choice::Both
                 };
-                ch.try_push(choice).map_err(|err| err.why)?;
+                ch.push(choice);
                 a.max(bb)
             }
             Op::Select => {
@@ -603,7 +603,7 @@ pub(crate) fn eval_box_each<'s>(
                 } else {
                     Choice::Both
                 };
-                ch.try_push(choice).map_err(|err| err.why)?;
+                ch.push(choice);
                 Interval::select_lt(a, bb, c, d)
             }
             Op::Atan2 => a.atan2(bb),
@@ -785,7 +785,7 @@ pub fn simplify_with<'a>(t: &Tape<'_>, choices: Choices<'_>, alloc: Alloc<'a>, p
         } else {
             Choice::Both
         };
-        site.try_push(value).map_err(|err| CompileError::Alloc(err.why))?;
+        site.push(value);
     }
     let wrong = plant.has(CadPlant::SimplifyWrongSide);
     let keep = plant.has(CadPlant::SimplifyKeepsBothSides);

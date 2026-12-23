@@ -667,10 +667,7 @@ impl<'f> CapTexts<'f> {
         { 
             self.ends.try_reserve(1)?;
             self.bytes.try_extend_from_slice(text.as_bytes())?;
-            if let Err(refused) = self.ends.try_push(end) {
-                self.bytes.truncate(len);
-                return Err(refused.why);
-            }
+            self.ends.push(end);
         }
         Ok(index)
     }

@@ -476,7 +476,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                     let shift = Placement::shift(Length::m(mx), Length::m(my), Length::ZERO);
                     self.place(bar, shift.then_after(&rot))?
                 };
-                {  pieces.try_push(piece).map_err(|err| err.why)? };
+                {  pieces.push(piece) };
             }
             cursor_x += advance_m;
         }

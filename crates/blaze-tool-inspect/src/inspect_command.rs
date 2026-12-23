@@ -278,11 +278,11 @@ fn load_workspace_context<'f>(
             return Err(CliError::Text { what: "inspect context file changed during read" });
         }
         total_bytes += len;
-        loaded.try_push(ContextFile {
+        loaded.push(ContextFile {
             path: relative,
             crate_name: keep(crate_name)?,
             text: keep(text_str)?,
-        }).map_err(|err| CliError::UsageText(format_usage_text(&err.why)))?;
+        });
         Ok(())
     };
 

@@ -7941,8 +7941,7 @@ fn emit_native_from_records<'a, 'p>(
                     outside: d.outside.as_slice(),
                     place: d.place,
                 };
-                ({ data.try_push(datum) })
-                    .map_err(|err| SelfCompileError::StoreError(std::format!("allocating native data: {:?}", err.why)))?;
+                data.push(datum);
             }
         }
     }

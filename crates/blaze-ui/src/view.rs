@@ -59,7 +59,7 @@ impl<'w, 'a, A: Allocator + Copy + 'static> ViewScope<'w, 'a, A> {
 
     fn spawn_entity(&mut self, layout: LayoutStyle, kind: WidgetKind, alloc: Alloc<'a>) -> Result<Entity, UiError>
 {
-        let ent = self.world.spawn(alloc)?;
+        let ent = self.world.spawn()?;
         let ord = self.next_order;
         self.next_order = self.next_order.saturating_add(1);
         self.world.set_copy(ent, layout, alloc)?;
@@ -444,27 +444,27 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
             let rad = paint.radius.min(r.w * 0.5).min(r.h * 0.5);
             if !paint.bg.is_transparent() {
                 ({ 
-                    insts.try_push(SiteInst {
+                    Ok(insts.push(SiteInst {
                         rect: vec4(r.x, r.y, r.w, r.h),
                         a: vec4(rad, rad, rad, rad),
                         color: gpu_vec4(paint.bg.0),
                         fx: vec4(site_kind::PLATE, 0.0, 0.0, 0.0),
                         band_tf: ZERO_V4,
                         gdata: ZERO_U4,
-                    })
-                }).map_err(|e| UiError::Alloc(e.why))?;
+                    }))
+                }).push(|e| UiError::Alloc(e.why));
             }
             if paint.border_width > 0.0 && !paint.border.is_transparent() {
                 ({ 
-                    insts.try_push(SiteInst {
+                    Ok(insts.push(SiteInst {
                         rect: vec4(r.x, r.y, r.w, r.h),
                         a: vec4(rad, rad, rad, rad),
                         color: gpu_vec4(paint.border.0),
                         fx: vec4(site_kind::RING, 0.0, paint.border_width, 0.0),
                         band_tf: ZERO_V4,
                         gdata: ZERO_U4,
-                    })
-                }).map_err(|e| UiError::Alloc(e.why))?;
+                    }))
+                }).push(|e| UiError::Alloc(e.why));
             }
         }
 
@@ -486,8 +486,7 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
                 if !gx.is_finite() || g.color.0.iter().any(|v| !v.is_finite()) {
                     return Err(UiError::InvalidEntity(ent));
                 }
-                ({  insts.try_push(slug_quad(meta, gx, baseline_y, size, g.color)?) })
-                    .map_err(|e| UiError::Alloc(e.why))?;
+                ({  Ok(insts.push(slug_quad(meta, gx, baseline_y, size, g.color)?)) }).push(|e| UiError::Alloc(e.why));
                 glyph_count = glyph_count.saturating_add(1);
             }
             continue;
@@ -511,8 +510,7 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
                 if let Some(glyph) = meta {
                     if glyph.drawable {
                         let x = cr.content_rect.x + offset;
-                        ({  insts.try_push(slug_quad(glyph, x, baseline_y, size, ts.color)?) })
-                            .map_err(|e| UiError::Alloc(e.why))?;
+                        ({  Ok(insts.push(slug_quad(glyph, x, baseline_y, size, ts.color)?)) }).push(|e| UiError::Alloc(e.why));
                         glyph_count = glyph_count.saturating_add(1);
                     }
                 }

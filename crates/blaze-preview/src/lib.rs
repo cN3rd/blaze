@@ -145,25 +145,17 @@ impl<'a> DropWith<Alloc<'a>> for PreviewDoc {
 
 fn append_owned<T: for<'a> DropWith<Alloc<'a>>>(
     out: &mut Vec<T>,
-    #[blaze::consumes] value: T,
-    alloc: Alloc<'_>,
+    #[blaze::consumes] value: T
 ) -> Result<(), AllocFailure> {
-    if let Err(refused) = out.try_push(value) {
-        refused.value.drop_with(alloc);
-        return Err(refused.why);
-    }
+    out.push(value);
     Ok(())
 }
 
 fn append_row(
     rows: &mut Vec<Vec<String>>,
-    #[blaze::consumes] row: Vec<String>,
-    alloc: Alloc<'_>,
+    #[blaze::consumes] row: Vec<String>
 ) -> Result<(), AllocFailure> {
-    if let Err(refused) = rows.try_push(row) {
-        refused.value.drop_with_alloc_elems(alloc);
-        return Err(refused.why);
-    }
+    rows.push(row);
     Ok(())
 }
 
@@ -175,7 +167,7 @@ fn append_pair(
 ) -> Result<(), AllocFailure> {
     let value = LinearGuard::new(value, |s| s.drop_with(alloc));
     let key = blaze_own::cap::try_to_owned(key)?;
-    append_owned(pairs, (key, LinearGuard::dismiss(value)), alloc)
+    append_owned(pairs, (key, LinearGuard::dismiss(value)))
 }
 
 /// Keep the allocator's refusal across fmt::Write's opaque error boundary.
@@ -407,9 +399,9 @@ fn preview_lockfile_packages(
                 let mut row = LinearGuard::new(<Vec::<String> as blaze_own::cap::TryAlloc>::try_reserved(3)?, |v| v.drop_with_alloc_elems(alloc));
                 let src_short = short_source(src.unwrap_or("workspace"));
                 for cell in [n, ver.unwrap_or("—"), src_short].iter().take(limits.max_cols) {
-                    append_owned(&mut row, display_cell(cell, limits.max_cell_chars, alloc)?, alloc)?;
+                    append_owned(&mut row, display_cell(cell, limits.max_cell_chars, alloc)?)?;
                 }
-                append_row(rows, LinearGuard::dismiss(row), alloc)?;
+                append_row(rows, LinearGuard::dismiss(row))?;
             }
         }
         *ver = None;
@@ -464,7 +456,7 @@ fn preview_lockfile_packages(
 
     let mut headers = LinearGuard::new(<Vec::<String> as blaze_own::cap::TryAlloc>::try_reserved(3)?, |v| v.drop_with_alloc_elems(alloc));
     for name in ["package", "version", "source"].iter().take(limits.max_cols) {
-        append_owned(&mut headers, blaze_own::cap::try_to_owned(name)?, alloc)?;
+        append_owned(&mut headers, blaze_own::cap::try_to_owned(name)?)?;
     }
     let suffix = if truncated { " (partial)" } else { "" };
     let title = LinearGuard::new(blaze_own::cap::try_to_owned(label)?, |s| s.drop_with(alloc));
@@ -557,13 +549,13 @@ fn preview_delimited(
                 let mut chars = cell.chars();
                 for _ in 0..=limits.max_cell_chars {
                     let Some(ch) = chars.next() else { break };
-                    value.try_push(ch)?;
+                    value.push(ch);
                     if quoted && ch == '"' {
                         let _ = chars.next();
                     }
                 }
                 clip_cell(&mut value, limits.max_cell_chars)?;
-                append_owned(&mut row, LinearGuard::dismiss(value), alloc)?;
+                append_owned(&mut row, LinearGuard::dismiss(value))?;
             }
             columns = columns.saturating_add(1);
             text = next;
@@ -582,7 +574,7 @@ fn preview_delimited(
                 return Ok(None);
             }
             if total < limits.max_rows {
-                append_row(&mut rows, LinearGuard::dismiss(row), alloc)?;
+                append_row(&mut rows, LinearGuard::dismiss(row))?;
             }
             total = total.saturating_add(1);
         }
@@ -711,7 +703,7 @@ fn preview_jsonl(
         total = total.saturating_add(1);
         if headers.is_empty() {
             for (k, _) in map.iter().take(limits.max_cols) {
-                append_owned(&mut headers, blaze_own::cap::try_to_owned(k)?, alloc)?;
+                append_owned(&mut headers, blaze_own::cap::try_to_owned(k)?)?;
             }
         }
         if headers.is_empty() || map.len() < headers.len() {
@@ -722,11 +714,11 @@ fn preview_jsonl(
         for h in headers.iter() {
             let Some(value) = map.get(h.as_str()) else { return Ok(None) };
             if visible {
-                append_owned(&mut row, format_compact_value(value, limits.max_cell_chars, alloc)?, alloc)?;
+                append_owned(&mut row, format_compact_value(value, limits.max_cell_chars, alloc)?)?;
             }
         }
         if visible {
-            append_row(&mut rows, LinearGuard::dismiss(row), alloc)?;
+            append_row(&mut rows, LinearGuard::dismiss(row))?;
         }
     }
     if headers.is_empty() || rows.is_empty() {
@@ -758,7 +750,7 @@ fn preview_data_value(
             }
             let mut headers = LinearGuard::new(Vec::<String>::new(), |v| v.drop_with_alloc_elems(alloc));
             for (k, _) in first_map.iter().take(limits.max_cols) {
-                append_owned(&mut headers, blaze_own::cap::try_to_owned(k)?, alloc)?;
+                append_owned(&mut headers, blaze_own::cap::try_to_owned(k)?)?;
             }
             if headers.is_empty() {
                 return Ok(None);
@@ -773,9 +765,9 @@ fn preview_data_value(
                 });
                 for h in headers.iter() {
                     let Some(value) = m.get(h.as_str()) else { return Ok(None) };
-                    append_owned(&mut row, format_compact_value(value, limits.max_cell_chars, alloc)?, alloc)?;
+                    append_owned(&mut row, format_compact_value(value, limits.max_cell_chars, alloc)?)?;
                 }
-                append_row(&mut rows, LinearGuard::dismiss(row), alloc)?;
+                append_row(&mut rows, LinearGuard::dismiss(row))?;
             }
             let title = LinearGuard::new(blaze_own::cap::try_to_owned(label)?, |s| s.drop_with(alloc));
             let subtitle = formatted(|out| write!(out, "{} rows", items.len()), alloc)?;
@@ -836,15 +828,15 @@ fn preview_map<'k, V: Copy, I: Iterator<Item = (&'k str, V)>>(
                     total_rows,
                 }, |t| t.drop_with(alloc));
                 let first = if key == "nodes" { "input" } else { "dependency" };
-                append_owned(&mut next.headers, blaze_own::cap::try_to_owned(first)?, alloc)?;
-                append_owned(&mut next.headers, blaze_own::cap::try_to_owned("spec")?, alloc)?;
+                append_owned(&mut next.headers, blaze_own::cap::try_to_owned(first)?)?;
+                append_owned(&mut next.headers, blaze_own::cap::try_to_owned("spec")?)?;
                 for (name, spec) in deps.take(limits.max_rows) {
                     let mut row = LinearGuard::new(<Vec::<String> as blaze_own::cap::TryAlloc>::try_reserved(2)?, |v| {
                         v.drop_with_alloc_elems(alloc);
                     });
-                    append_owned(&mut row, display_cell(name, limits.max_cell_chars, alloc)?, alloc)?;
-                    append_owned(&mut row, compact(spec, limits.max_cell_chars)?, alloc)?;
-                    append_row(&mut next.rows, LinearGuard::dismiss(row), alloc)?;
+                    append_owned(&mut row, display_cell(name, limits.max_cell_chars, alloc)?)?;
+                    append_owned(&mut row, compact(spec, limits.max_cell_chars)?)?;
+                    append_row(&mut next.rows, LinearGuard::dismiss(row))?;
                 }
                 replace_linear(&mut *table, Some(LinearGuard::dismiss(next))).drop_with(alloc);
             }
@@ -901,7 +893,7 @@ const PATH_PREFIX: &str = "path: ";
 fn display_path(path: &str, max_chars: usize, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
     let mut out = LinearGuard::new(String::new(), |s| s.drop_with(alloc));
     for ch in PATH_PREFIX.chars().chain(path.chars()).take(max_chars.saturating_add(1)) {
-        out.try_push(ch)?;
+        out.push(ch);
     }
     Ok(LinearGuard::dismiss(out))
 }
@@ -915,7 +907,7 @@ fn display_cell(text: &str, max_chars: usize, alloc: Alloc<'_>) -> Result<String
         if chars.next().is_some() {
             if let Some(prefix) = text.get(..end) {
                 let mut s = LinearGuard::new(blaze_own::cap::try_to_owned(prefix)?, |s| s.drop_with(alloc));
-                s.try_push('…')?;
+                s.push('…');
                 return Ok(LinearGuard::dismiss(s));
             }
         }
@@ -929,7 +921,7 @@ fn clip_cell(s: &mut String, max_chars: usize) -> Result<(), AllocFailure> {
     } else if s.char_indices().nth(max_chars).is_some() {
         let end = s.char_indices().nth(max_chars.saturating_sub(1)).map_or(0, |(i, _)| i);
         s.truncate(end);
-        s.try_push('…')?;
+        s.push('…');
     }
     Ok(())
 }

@@ -48,7 +48,7 @@ pub(crate) fn item<T: Copy>(slice: &[T], index: usize) -> Result<T, PolyError> {
 #[inline]
 pub(crate) fn push_cap<T: Copy>(v: &mut CompactVec<T>, x: T) -> Result<(), AllocFailure>
 {
-    match v.try_push(x) {
+    match Ok(v.push(x)) {
         Ok(()) => Ok(()),
         Err(refused) => Err(refused.why),
     }

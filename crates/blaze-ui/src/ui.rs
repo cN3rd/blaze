@@ -414,12 +414,7 @@ impl<'a, A: Allocator + Copy + 'static> UiContext<'a, A> {
             return Err(err);
         }
         let binding = ReactiveBinding { entity, memo, last_epoch: self.reactive.epoch() };
-        let pushed = {  self.bindings.try_push(binding) };
-        if let Err(r) = pushed {
-            self.reactive.dispose(r.value.memo.node_id(), alloc);
-            self.mark_full_dirty();
-            return Err(UiError::Alloc(r.why));
-        }
+        self.bindings.push(binding);
         Ok(())
     }
 

@@ -835,7 +835,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
         if let Some(st) = self.ui.world.get::<TextInputState<A>>(self.search_input)? {
             for ch in st.text.as_str().chars() {
                 for lc in ch.to_lowercase() {
-                    filter_lower.try_push(lc)?;
+                    filter_lower.push(lc);
                 }
             }
         }
@@ -846,9 +846,9 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
         let mut guarded_stack = guard(Vec::<(Entity, u16)>::new(), alloc);
         let stack = &mut guarded_stack.0;
         if let Some(dock_root) = self.ui.dock.root {
-            stack.try_push((dock_root, 0)).map_err(|r| UiError::Alloc(r.why))?;
+            stack.push((dock_root, 0));
         }
-        stack.try_push((self.ui.root, 0)).map_err(|r| UiError::Alloc(r.why))?;
+        stack.push((self.ui.root, 0));
         if self.show_prefabs_in_tree {
             let pf = self.ui.prefabs;
             let prefabs = [
@@ -863,7 +863,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
                 pf.root,
             ];
             for e in prefabs {
-                stack.try_push((e, 0)).map_err(|r| UiError::Alloc(r.why))?;
+                stack.push((e, 0));
             }
         }
 
@@ -897,7 +897,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
                 lower_scratch.clear();
                 for ch in name.chars() {
                     for lc in ch.to_lowercase() {
-                        lower_scratch.try_push(lc)?;
+                        lower_scratch.push(lc);
                     }
                 }
                 lower_scratch.as_str().contains(filter_lower.as_str())
@@ -906,7 +906,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
             if matches_filter {
                 let row_idx = self.tree_entities.len();
                 { 
-                    self.tree_entities.try_push(ent).map_err(|r| UiError::Alloc(r.why))?;
+                    self.tree_entities.push(ent);
                 }
                 let action = ACT_TREE_ROW_BASE.saturating_add(u32::try_from(row_idx).unwrap_or(0));
 
@@ -936,7 +936,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
                 while rev > 0 {
                     rev -= 1;
                     if let Some(&ch) = children.get(rev) {
-                        stack.try_push((ch, depth.saturating_add(1))).map_err(|r| UiError::Alloc(r.why))?;
+                        stack.push((ch, depth.saturating_add(1)));
                     }
                 }
             }
@@ -983,7 +983,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
             let pn = self.ui.world.entity_name(parent).unwrap_or("Entity");
             write_text(buf, format_args!("{pn} (#{})", parent.slot()), alloc)?;
         } else {
-            buf.try_push_str("none (root)")?;
+            Ok::<_, blaze_own::AllocFailure>(buf.push_str("none (root)"))?;
         }
         let _ = self.ui.spawn_property_row(self.inspector_props, "InspChildOf", "ChildOf", buf.as_str(), alloc)?;
 
@@ -995,9 +995,9 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
             let pn = self.ui.world.entity_name(pf).unwrap_or("Prefab");
             write_text(buf, format_args!("{pn} (live cascade)"), alloc)?;
         } else if self.ui.world.has_tag(target, self.ui.world.prefab())? {
-            buf.try_push_str("Prefab (source)")?;
+            Ok::<_, blaze_own::AllocFailure>(buf.push_str("Prefab (source)"))?;
         } else {
-            buf.try_push_str("local / none")?;
+            Ok::<_, blaze_own::AllocFailure>(buf.push_str("local / none"))?;
         }
         let _ = self.ui.spawn_property_row(self.inspector_props, "InspIsA", "IsA", buf.as_str(), alloc)?;
 
@@ -1024,13 +1024,13 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
         for (tname, present) in tags {
             if present {
                 if !buf.is_empty() {
-                    buf.try_push_str(", ")?;
+                    Ok::<_, blaze_own::AllocFailure>(buf.push_str(", "))?;
                 }
-                buf.try_push_str(tname)?;
+                Ok::<_, blaze_own::AllocFailure>(buf.push_str(tname))?;
             }
         }
         if buf.is_empty() {
-            buf.try_push_str("—")?;
+            Ok::<_, blaze_own::AllocFailure>(buf.push_str("—"))?;
         }
         let _ = self.ui.spawn_property_row(self.inspector_props, "InspTags", "Tags", buf.as_str(), alloc)?;
 
@@ -1184,7 +1184,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
             let nx = g_rect.x + 48.0 + frac * (g_rect.w - 96.0).max(20.0);
             let ny = g_rect.y + 52.0;
             { 
-                self.graph_nodes.try_push((ent, nx, ny, 9.0)).map_err(|r| UiError::Alloc(r.why))?;
+                self.graph_nodes.push((ent, nx, ny, 9.0));
             }
         }
 
@@ -1209,7 +1209,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
                 (cx + gpu::math::cos(angle) * rx * 0.72, cy + 18.0 + gpu::math::sin(angle) * ry * 0.78, 10.0)
             };
             { 
-                self.graph_nodes.try_push((ent, nx, ny, nr)).map_err(|r| UiError::Alloc(r.why))?;
+                self.graph_nodes.push((ent, nx, ny, nr));
             }
         }
 

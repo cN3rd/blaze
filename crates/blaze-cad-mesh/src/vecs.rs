@@ -101,7 +101,7 @@ impl<T: Copy> V<'_, T> {
 /// A single fallible append to a capability column.
 #[inline]
 pub(crate) fn append<T>(v: &mut cap::Vec<T>, x: T) -> Result<(), AllocFailure> {
-    v.try_push(x).map_err(|refused| refused.why)
+    Ok(v.push(x))
 }
 
 #[inline]

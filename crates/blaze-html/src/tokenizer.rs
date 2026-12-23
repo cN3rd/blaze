@@ -68,7 +68,7 @@ impl<'src> Tokenizer<'src> {
     }
 
     pub(crate) fn try_next_token(&mut self, max_attrs: usize, alloc: Alloc<'_>) -> Result<Option<Token<'src>>, AllocFailure> {
-        self.next_with(max_attrs, |attrs, attr| attrs.try_push(attr).map_err(|e| e.why), alloc)
+        self.next_with(max_attrs, |attrs, attr| Ok(attrs.push(attr)), alloc)
     }
 
     fn next_with<E>(

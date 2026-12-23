@@ -3374,8 +3374,7 @@ fn scan_member_files_and_probe_row<'f, 'h, 'snap, S: SetupInputs>(
                 let outline_at = u32::try_from(at)
                     .map_err(|_| CliError::Text { what: "member outline index exceeds u32" })?;
                 { 
-                    files.try_push((file, outline_at))
-                        .map_err(|_| EngineCheckError::Grow { what: "member file outlines", had: files.len() })?;
+                    files.push((file, outline_at));
                 }
                 if slot.again.is_none() {
                     if let Some(one) = ctx.handles.outlined.get(at) {

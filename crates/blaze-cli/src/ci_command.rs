@@ -413,12 +413,7 @@ fn collect_check_items<'f>(
             let mut newlines = Scratch::new(alloc);
             if let Some(text) = text_opt {
                 let offsets = text.match_indices('\n').map(|(offset, _)| offset);
-                newlines.try_extend_from_iter(offsets).map_err(|why| CliError::Text {
-                    what: match why {
-                        blaze_own::AllocFailure::CapacityOverflow { .. } => "blaze ci: line index exceeds address space",
-                        blaze_own::AllocFailure::Refused { .. } => "blaze ci: file frame exhausted indexing lines",
-                    },
-                })?;
+                newlines.extend(offsets);
             }
             newlines
         };

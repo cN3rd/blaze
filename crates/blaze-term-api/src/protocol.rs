@@ -39,8 +39,7 @@ fn read_message<'a>(raw: &[u8], alloc: Alloc<'a>) -> Result<Value<Alloc<'a>>, Ap
         let mut maps = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
         while let Some(item) = reader.next().map_err(invalid)? {
             match item.event {
-                Event::StartMap => maps.try_push((0usize, JsonText::new_in(alloc), true))
-                    .map_err(|e| ApiError::Allocation(e.why))?,
+                Event::StartMap => maps.push((0usize, JsonText::new_in(alloc), true)),
                 Event::EndMap => {
                     maps.pop().ok_or_else(|| ApiError::InvalidJson(core::convert::identity::<&str>("unmatched object end").into()))?;
                 }
@@ -882,7 +881,7 @@ fn parse_compact_osc_kv<'a>(
         if key == "op" {
             op_value = Some(v);
         }
-        pairs.try_push((key, v)).map_err(|e| ApiError::Allocation(e.why))?;
+        pairs.push((key, v));
     }
 
     // Normalize aliases before sorting. Map keeps a sorted index, so inserting

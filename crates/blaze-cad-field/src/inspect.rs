@@ -78,7 +78,7 @@ pub fn bounds(t: &Tape<'_>, o: BoundsOpts, s: &mut Scratch<'_>) -> Result<Bounds
     let alloc = s.alloc();
     let mut layer = { crate::work_vec::<Aabb3>(0, alloc).map_err(InspectError::Alloc)? };
     let mut next = { crate::work_vec::<Aabb3>(0, alloc).map_err(InspectError::Alloc)? };
-    layer.try_push(root).map_err(|err| InspectError::Alloc(err.why))?;
+    layer.push(root);
     let mut found = Aabb3::EMPTY;
     let mut spent: u64 = 0;
     let mut cell = root.hi - root.lo;
@@ -101,7 +101,7 @@ pub fn bounds(t: &Tape<'_>, o: BoundsOpts, s: &mut Scratch<'_>) -> Result<Bounds
                 if iv.hi() < 0.0 {
                     found = found.union(&c);
                 } else if iv.lo() <= 0.0 {
-                    next.try_push(c).map_err(|err| InspectError::Alloc(err.why))?;
+                    next.push(c);
                 }
             }
         }
@@ -155,7 +155,7 @@ pub fn classify(t: &Tape<'_>, p: Vec3, within: f64, most_boxes: u32, s: &mut Scr
     let root = Aabb3::around(p, Vec3::splat(within));
     check_point(root.lo * 2.0)?;
     check_point(root.hi * 2.0)?;
-    work.try_push(root).map_err(|err| InspectError::Alloc(err.why))?;
+    work.push(root);
     let mut spent: u64 = 0;
     while let Some(b) = work.pop() {
         spent += 1;
@@ -180,7 +180,7 @@ pub fn classify(t: &Tape<'_>, p: Vec3, within: f64, most_boxes: u32, s: &mut Scr
             }
         }
         for o in octants(&b) {
-            work.try_push(o).map_err(|err| InspectError::Alloc(err.why))?;
+            work.push(o);
         }
     }
     Ok(side)
@@ -230,7 +230,7 @@ struct Cand {
 }
 
 fn heap_push(h: &mut Vec<Cand>, c: Cand) -> Result<(), InspectError> {
-    h.try_push(c).map_err(|err| InspectError::Alloc(err.why))?;
+    h.push(c);
     let mut i = h.len().saturating_sub(1);
     while i > 0 {
         let p = (i - 1) / 2;

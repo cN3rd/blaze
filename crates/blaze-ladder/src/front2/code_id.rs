@@ -74,7 +74,7 @@ pub(super) fn linked_code_id<'n, S: super::source::NamesSource<'n>>(
         let home = names.crate_of(owner).ok_or(At("code_id_of missing defining crate", owner))?;
         let mut roots = guard(Vec::new(), alloc);
         let roots_alloc = Allocation("code_id_of cannot allocate roots", Some(owner));
-        roots.0.try_push(home).map_err(|_| roots_alloc)?;
+        roots.0.push(home);
         for &dependency in dependencies {
             if dependency.0 == 0 {
                 return Err(InvalidDependency(dependency));
@@ -85,7 +85,7 @@ pub(super) fn linked_code_id<'n, S: super::source::NamesSource<'n>>(
             };
             let lib = keys.library_in(names, defining).ok_or(InvalidDependency(dependency))?;
             let krate = names.crate_of(lib).ok_or(At("code_id_of missing argument crate", lib))?;
-            roots.0.try_push(krate).map_err(|_| roots_alloc)?;
+            roots.0.push(krate);
         }
         // Include the entire nameable dependency set, including proc macros and
         // sysroot units accessible via an anonymous or macro-written extern crate.
@@ -115,7 +115,7 @@ pub(super) fn linked_code_id<'n, S: super::source::NamesSource<'n>>(
             let unit = inputs.get(&krate).ok_or(Unit("code_id_of missing linked unit"))?;
             deferred.merge(&unit.reads).ok_or(Allocation("code_id_of cannot merge deferred reads", None))?;
             let key = names.crate_key(krate).ok_or(Unit("code_id_of missing linked crate key"))?;
-            crates.0.try_push((key.0, unit.digest)).map_err(|_| Allocation("code_id_of cannot allocate linked crates", None))?;
+            crates.0.push((key.0, unit.digest));
         }
         deferred.complete().ok_or(At("code_id_of could not close the linked macros' deferred reads", owner))?;
         let key = names.crate_key(home).ok_or(At("code_id_of missing defining crate key", owner))?;
@@ -193,7 +193,7 @@ fn source_digest<'a, 'n: 'a, S: super::source::NamesSource<'n>>(
         if names.crate_key(index) != Some(dep) {
             return Err(At("code_id_of dependency crate key mismatch", target));
         }
-        ({  deps.try_push(index) }).map_err(|_| Allocation("code_id_of cannot allocate dependency edge", Some(target)))?;
+        deps.push(index);
         inputs.external(name, dep.0);
     }
     for file in files.iter() {
@@ -266,7 +266,7 @@ fn source_digest<'a, 'n: 'a, S: super::source::NamesSource<'n>>(
             }
         }
         {
-            rows.0.try_push((key.0, digest.finish())).map_err(|_| Allocation("code_id_of cannot allocate host read", Some(key)))?;
+            rows.0.push((key.0, digest.finish()));
         }
     }
     inputs.expansions(rows.0.as_mut_slice(), alloc)
@@ -573,7 +573,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
         for &callee in node.direct_callees {
             enqueue_symbol(callee, max_nodes, &mut visited.0, &mut worklist.0, alloc)?;
         }
-        reached.0.try_push(node).map_err(|_| CodeIdError::Alloc)?;
+        reached.0.push(node);
     }
 
     reached.0.sort_unstable_by_key(|node| node.canonical_symbol);
@@ -596,11 +596,11 @@ fn compute_closure_id<P: CodeGraphProvider>(
 
         edges.clear();
         for &target in node.direct_callees {
-            edges.try_push(CodeEdge::Direct { target }).map_err(|_| CodeIdError::Alloc)?;
+            edges.push(CodeEdge::Direct { target });
         }
         dyn_traits.clear();
         for dyn_site in node.dyn_calls {
-            dyn_traits.try_push(dyn_site.trait_id).map_err(|_| CodeIdError::Alloc)?;
+            dyn_traits.push(dyn_site.trait_id);
             let Some(targets) = dyn_site.vtable_targets else {
                 return Err(CodeIdError::UnidentifiedDyn {
                     caller: node.canonical_symbol,
@@ -608,9 +608,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
                 });
             };
             for &target in targets {
-                edges
-                    .try_push(CodeEdge::DynVtable { trait_id: dyn_site.trait_id, target })
-                    .map_err(|_| CodeIdError::Alloc)?;
+                edges.push(CodeEdge::DynVtable { trait_id: dyn_site.trait_id, target });
             }
         }
         edges.sort_unstable();
@@ -639,7 +637,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
 
         ffis.clear();
         for &ffi in node.ffi_calls {
-            ffis.try_push(ffi).map_err(|_| CodeIdError::Alloc)?;
+            ffis.push(ffi);
         }
         ffis.sort_unstable();
         dedup_sorted(ffis);
@@ -678,7 +676,7 @@ fn enqueue_symbol(
         return Err(CodeIdError::NodeLimitExceeded { limit: max_nodes });
     }
     visited.try_reserve(1, alloc).map_err(|_| CodeIdError::Alloc)?;
-    worklist.try_push(symbol).map_err(|_| CodeIdError::Alloc)?;
+    worklist.push(symbol);
     visited.try_insert(symbol, alloc).map_err(|_| CodeIdError::Alloc)?;
     Ok(())
 }

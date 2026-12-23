@@ -141,7 +141,7 @@ struct ClipStack<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> ClipStack<A> {
     fn push(&mut self, id: u32) -> Result<(), UiError> {
-        ({  self.ids.try_push(id) }).map_err(|r| UiError::Alloc(r.why))
+        Ok(self.ids.push(id))
     }
 }
 
@@ -270,10 +270,7 @@ impl<A: Allocator + Copy> DrawList<A> {
         self.full_upload = true;
         self.clip_stack.ids.clear();
         self.overlay_mode = false;
-        ({ 
-            self.clips.try_push(ClipRectGpu { rect: [0.0, 0.0, w, h], params: [0.0, 0.0, 0.0, 0.0] })
-        })
-            .map_err(|r| UiError::Alloc(r.why))?;
+        self.clips.push(ClipRectGpu { rect: [0.0, 0.0, w, h], params: [0.0, 0.0, 0.0, 0.0] });
         self.clip_stack.push(0)?;
         Ok(())
     }
@@ -311,10 +308,10 @@ impl<A: Allocator + Copy> DrawList<A> {
             rects.try_reserve(blaze_int::idx(rect_slack)).map_err(blaze_own::AllocFailure::from)?;
             glyphs.try_reserve(blaze_int::idx(glyph_slack)).map_err(blaze_own::AllocFailure::from)?;
             for _ in 0..rect_slack {
-                rects.try_push(culled_rect_inst()).map_err(|r| UiError::Alloc(r.why))?;
+                rects.push(culled_rect_inst());
             }
             for _ in 0..glyph_slack {
-                glyphs.try_push(culled_glyph_inst()).map_err(|r| UiError::Alloc(r.why))?;
+                glyphs.push(culled_glyph_inst());
             }
         }
         Ok(())
@@ -372,10 +369,10 @@ impl<A: Allocator + Copy> DrawList<A> {
             ({  g_patches.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
         }
         if let Some(patch) = patch_instances(r_dst, slot.rect_start, slot.rect_len, new_rects, culled_rect_inst()) {
-            ({  r_patches.try_push(patch) }).map_err(|r| UiError::Alloc(r.why))?;
+            r_patches.push(patch);
         }
         if let Some(patch) = patch_instances(g_dst, slot.glyph_start, slot.glyph_len, new_glyphs, culled_glyph_inst()) {
-            ({  g_patches.try_push(patch) }).map_err(|r| UiError::Alloc(r.why))?;
+            g_patches.push(patch);
         }
 
         slot.rect_len = new_r_len;
@@ -450,7 +447,7 @@ impl<A: Allocator + Copy> DrawList<A> {
             }
         }
         let id = u32::try_from(self.clips.len())?;
-        ({  self.clips.try_push(clip) }).map_err(|r| UiError::Alloc(r.why))?;
+        self.clips.push(clip);
         Ok(id)
     }
 
@@ -509,7 +506,7 @@ impl<A: Allocator + Copy> DrawList<A> {
     pub fn push_rect_inst(&mut self, inst: RectInst) -> Result<(), UiError> {
         self.check_rect_inst(&inst)?;
         let target = if self.overlay_mode { &mut self.overlay_rects } else { &mut self.rects };
-        ({  target.try_push(inst) }).map_err(|r| UiError::Alloc(r.why))
+        Ok(target.push(inst))
     }
 
     /// Push a raw `GlyphInst` into the active layer (`base` or `overlay`).
@@ -517,7 +514,7 @@ impl<A: Allocator + Copy> DrawList<A> {
     pub fn push_glyph_inst(&mut self, inst: GlyphInst) -> Result<(), UiError> {
         self.check_glyph_inst(&inst)?;
         let target = if self.overlay_mode { &mut self.overlay_glyphs } else { &mut self.glyphs };
-        ({  target.try_push(inst) }).map_err(|r| UiError::Alloc(r.why))
+        Ok(target.push(inst))
     }
 
     /// Draw a filled SDF rounded rectangle with optional integrated anti-aliased border.

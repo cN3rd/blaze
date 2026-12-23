@@ -132,7 +132,7 @@ fn push_polar(pts: &mut Vec<Point2>, r_m: f64, theta: f64, kind: NodeKind, name:
     if !crate::placement::fits_grid(x * 1e9) || !crate::placement::fits_grid(y * 1e9) {
         return Err(CadError::argument(kind, name, "radius", Value::Ratio(r_m), "profile points within the nanometre grid"));
     }
-    pts.try_push([Length::m(x), Length::m(y)]).map_err(|err| err.why)?;
+    pts.push([Length::m(x), Length::m(y)]);
     Ok(())
 }
 
@@ -497,7 +497,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
         for hole_profile in p.holes {
             let hp = self.profile(ProfileOpts { profile: *hole_profile, name: None })?;
             let hs = self.extrude(hp, ExtrudeOpts { height: cut_h, name: None })?;
-            {  hole_solids.try_push(hs).map_err(|err| err.why)? };
+            {  hole_solids.push(hs) };
         }
         let holes_union = self.union_all(&hole_solids)?;
         self.difference(outer_solid, holes_union)

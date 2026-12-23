@@ -842,9 +842,7 @@ fn load_git_folder_odb(
                 folder_packs = folder_packs.saturating_add(1);
                 folder_idx_bytes = actual_total;
                 { 
-                    packs
-                        .try_push(GitPackEntry { pack_path, idx_bytes, pack_len })
-                        .map_err(|_| CliError::Text { what: "a cargo git pack entry could not be allocated" })?;
+                    packs.push(GitPackEntry { pack_path, idx_bytes, pack_len });
                 }
             }
             if failed {
@@ -1200,9 +1198,7 @@ fn adopt_local_git<'c>(
         let tables = {
             let mut tables = crate::guarded::Scratch::new(alloc);
             for entry in packs.iter() {
-                tables
-                    .try_push((entry.idx_bytes.as_slice(), entry.pack_len))
-                    .map_err(|_| CliError::Text { what: "a cargo git pack table could not be allocated" })?;
+                tables.push((entry.idx_bytes.as_slice(), entry.pack_len));
             }
             tables
         };

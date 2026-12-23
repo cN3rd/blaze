@@ -4787,10 +4787,7 @@ pub(super) fn call_arguments<'a>(
             }
         }
         let binding = tc::CallArgBinding { call, plan: LinearGuard::dismiss(plan) };
-        ({ calls.report.bindings.try_push(binding) }).map_err(|r| {
-            r.value.drop_with(alloc);
-            allocation(r.why)
-        })?;
+        calls.report.bindings.push(binding);
     }
     calls.report.bindings.sort_unstable_by_key(|binding| binding.call);
     calls.specs.sort_unstable_by_key(|spec| spec.expr);

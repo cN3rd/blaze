@@ -309,7 +309,7 @@ struct LinkLine<'a> {
 }
 
 fn push<'e, T>(v: &mut Vec<T>, value: T) -> Result<(), NativeError<'e>> {
-    v.try_push(value).map_err(|_| NativeError::Alloc)
+    Ok(v.push(value))
 }
 
 fn narrow<'a>(what: &'static str, len: usize) -> Result<u32, NativeError<'a>> {
@@ -521,7 +521,7 @@ fn add_input<'a>(line: &mut LinkLine<'a>, input: LineInput<'a>) -> Result<(), Na
         first.whole |= input.whole;
         return Ok(());
     }
-    line.inputs.try_push(input).map_err(|_| NativeError::Alloc)
+    Ok(line.inputs.push(input))
 }
 
 /// A library `package` asks for, once per name and kind (the first asker kept); refused when
@@ -532,7 +532,7 @@ fn add_library<'a>(line: &mut LinkLine<'a>, platform: Platform, package: &'a str
         return Ok(());
     }
     let source = libraries::source(platform, library).map_err(|why| NativeError::Library { package, why })?;
-    line.libraries.try_push(Asked { source, package }).map_err(|_| NativeError::Alloc)
+    Ok(line.libraries.push(Asked { source, package }))
 }
 
 /// Every crate's names `pick` gives, sorted and unique.

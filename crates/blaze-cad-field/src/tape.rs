@@ -596,7 +596,7 @@ impl<'a> Tape<'a> {
             if !ok_extra {
                 return Err(if op.table() { DecodeError::Table { at: u64::from(at) } } else { DecodeError::Pool { at: u64::from(at) } });
             }
-            { instrs.try_push(Instr { op, args, extra }).map_err(|err| DecodeError::Alloc(err.why))? };
+            { instrs.push(Instr { op, args, extra }) };
         }
         let pool_start = wide(r.at);
         let mut pool = { crate::work_vec::<f64>(idx(np), alloc).map_err(DecodeError::Alloc)? };
@@ -605,7 +605,7 @@ impl<'a> Tape<'a> {
             if value.is_nan() {
                 return Err(DecodeError::NonFinite { at: wide(r.at) - 8 });
             }
-            { pool.try_push(value).map_err(|err| DecodeError::Alloc(err.why))? };
+            { pool.push(value) };
         }
         let mut tables = { crate::work_vec::<Table>(idx(nt), alloc).map_err(DecodeError::Alloc)? };
         // Each table owns its rows. Aliasing could amplify one small input into
@@ -648,7 +648,7 @@ impl<'a> Tape<'a> {
             if [p, q, s] != [0, 0, 0] || !shaped {
                 return Err(DecodeError::Table { at: u64::from(at) });
             }
-            { tables.try_push(Table { kind, head, start, len }).map_err(|err| DecodeError::Alloc(err.why))? };
+            { tables.push(Table { kind, head, start, len }) };
         }
         if next_row != nd {
             return Err(DecodeError::Table { at: u64::from(nt) });
@@ -691,7 +691,7 @@ impl<'a> Tape<'a> {
             if !value.is_finite() {
                 return Err(DecodeError::NonFinite { at: wide(r.at) - 8 });
             }
-            { data.try_push(value).map_err(|err| DecodeError::Alloc(err.why))? };
+            { data.push(value) };
         }
         for (at, table) in tables.iter().enumerate() {
             if table.kind == TableKind::Path2 {
@@ -795,7 +795,7 @@ fn finish<'a>(
         return Err(FinishError::Operand { at: wide(n), operand: root });
     };
     for j in 0..end {
-        last.try_push(j).map_err(|err| FinishError::Alloc(err.why))?;
+        last.push(j);
     }
     for (j, i) in (0..end).zip(instrs.iter()) {
         for &a in i.args.iter().take(i.op.arity()) {
@@ -815,7 +815,7 @@ fn finish<'a>(
             let bad = FinishError::Operand { at: u64::from(j), operand: a };
             *slot = *reg.get(idx(a)).ok_or(bad)?;
             if *last.get(idx(a)).ok_or(bad)? == j && !i.args.iter().take(x).any(|&prev| prev == a) {
-                free.try_push(*slot).map_err(|err| FinishError::Alloc(err.why))?;
+                free.push(*slot);
             }
         }
         let out = match free.pop() {
@@ -831,8 +831,8 @@ fn finish<'a>(
                 r
             }
         };
-        reg.try_push(out).map_err(|err| FinishError::Alloc(err.why))?;
-        prog.try_push(RInstr { op: i.op, out, args, extra: i.extra }).map_err(|err| FinishError::Alloc(err.why))?;
+        reg.push(out);
+        prog.push(RInstr { op: i.op, out, args, extra: i.extra });
         if i.op.choice() {
             sites += 1;
         }
@@ -843,7 +843,7 @@ fn finish<'a>(
     let mut grid_summaries = crate::work_vec::<GridSummary>(tables.len(), alloc).map_err(FinishError::Alloc)?;
     for (at, tb) in tables.iter().enumerate() {
         if tb.kind != TableKind::Grid3 {
-            grid_summaries.try_push(GridSummary { start: 0 }).map_err(|err| FinishError::Alloc(err.why))?;
+            grid_summaries.push(GridSummary { start: 0 });
             continue;
         }
         let bad = FinishError::Grid(wide(at));
@@ -858,7 +858,7 @@ fn finish<'a>(
         let b1_len = bx * by * bz;
         grid_blocks.try_reserve(b1_len).map_err(blaze_own::AllocFailure::from).map_err(FinishError::Alloc)?;
         for _ in 0..b1_len {
-            grid_blocks.try_push([f64::INFINITY, f64::NEG_INFINITY]).map_err(|err| FinishError::Alloc(err.why))?;
+            grid_blocks.push([f64::INFINITY, f64::NEG_INFINITY]);
         }
         for k in 0..nz {
             let bk = k / GRID_BLOCK;
@@ -879,7 +879,7 @@ fn finish<'a>(
         let b2_len = sx * sy * sz;
         grid_blocks.try_reserve(b2_len).map_err(blaze_own::AllocFailure::from).map_err(FinishError::Alloc)?;
         for _ in 0..b2_len {
-            grid_blocks.try_push([f64::INFINITY, f64::NEG_INFINITY]).map_err(|err| FinishError::Alloc(err.why))?;
+            grid_blocks.push([f64::INFINITY, f64::NEG_INFINITY]);
         }
         for bk in 0..bz {
             let sk = bk / GRID_BLOCK;
@@ -896,7 +896,7 @@ fn finish<'a>(
             }
         }
         let start = u32::try_from(b1_start).map_err(|_| bad)?;
-        grid_summaries.try_push(GridSummary { start }).map_err(|err| FinishError::Alloc(err.why))?;
+        grid_summaries.push(GridSummary { start });
     }
     let Parts { instrs, pool, tables, data, root } = LinearGuard::dismiss(parts);
     let release: for<'b> fn(TapeBuffers<'b>) = |buffers| {
@@ -1038,7 +1038,7 @@ impl<'a> Emit<'a> {
             return Err(CompileError::NonFinite);
         }
         {  self.buffers.data.try_extend_from_slice(rows).map_err(CompileError::Alloc)? };
-        {  self.buffers.tables.try_push(Table { kind, head, start, len }).map_err(|err| CompileError::Alloc(err.why))? };
+        {  self.buffers.tables.push(Table { kind, head, start, len }) };
         let _previous = { let alloc = self.buffers.alloc; self.buffers.by_table.try_insert((kind.byte(), key), i, alloc).map_err(|err| CompileError::Alloc(err.why))? };
         Ok(i)
     }
@@ -1148,7 +1148,7 @@ impl<'a> Emit<'a> {
         if v >= self.most {
             return Err(CompileError::TooLong { most: u64::from(self.most) });
         }
-        {  self.buffers.instrs.try_push(i).map_err(|err| CompileError::Alloc(err.why))? };
+        {  self.buffers.instrs.push(i) };
         let _previous = { let alloc = self.buffers.alloc; self.buffers.by_instr.try_insert(i, v, alloc).map_err(|err| CompileError::Alloc(err.why))? };
         Ok(v)
     }
@@ -1206,10 +1206,10 @@ pub(crate) fn emit_from(src: Source<'_>, root: u32, out: &mut Emit<'_>, rewrite:
     let n = src.instrs.len();
     let mut map = { crate::work_vec::<u32>(n, alloc).map_err(CompileError::Alloc)? };
     for _ in 0..n {
-        map.try_push(NONE).map_err(|err| CompileError::Alloc(err.why))?;
+        map.push(NONE);
     }
     let mut stack = { crate::work_vec::<(u32, bool)>(0, alloc).map_err(CompileError::Alloc)? };
-    stack.try_push((root, false)).map_err(|err| CompileError::Alloc(err.why))?;
+    stack.push((root, false));
     // Each expansion pushes one return and at most four earlier operands.
     let mut expansions = n;
     while let Some((i, ready)) = stack.pop() {
@@ -1225,14 +1225,14 @@ pub(crate) fn emit_from(src: Source<'_>, root: u32, out: &mut Emit<'_>, rewrite:
         };
         if !ready {
             expansions = expansions.checked_sub(1).ok_or(CompileError::StorageOverflow)?;
-            { stack.try_push((i, true)).map_err(|err| CompileError::Alloc(err.why))? };
+            { stack.push((i, true)) };
             for &dep in deps.iter().take(nd).rev() {
                 // Both retained operands and aliases must precede this instruction.
                 if dep >= i {
                     return Err(CompileError::StorageOverflow);
                 }
                 if *map.get(idx(dep)).ok_or(CompileError::StorageOverflow)? == NONE {
-                    { stack.try_push((dep, false)).map_err(|err| CompileError::Alloc(err.why))? };
+                    { stack.push((dep, false)) };
                 }
             }
             continue;

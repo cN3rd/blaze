@@ -244,10 +244,7 @@ impl<'id> ToolchainImageBuilder<'id> {
         let staged = StagedEntry { kind, key, content_id, payload_start, payload_len };
         { 
             self.payloads.try_extend_from_slice(payload).map_err(ToolchainImageError::Alloc)?;
-            if let Err(refused) = self.entries.try_push(staged) {
-                self.payloads.truncate(prev_payload_len);
-                return Err(ToolchainImageError::Alloc(refused.why));
-            }
+            self.entries.push(staged);
         }
         Ok(())
     }
@@ -268,7 +265,7 @@ impl<'id> ToolchainImageBuilder<'id> {
         // Build deterministic sorted permutation of staged entries without mutating `self`.
         let mut order = guard(<CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(count_usize).map_err(blaze_own::AllocFailure::from).map_err(ToolchainImageError::Alloc)?, alloc);
         for idx in 0..entry_count {
-            order.0.try_push(idx).map_err(|r| ToolchainImageError::Alloc(r.why))?;
+            order.0.push(idx);
         }
         let staged = self.entries.as_slice();
         order.0.as_mut_slice().sort_unstable_by(|&a, &b| {
@@ -342,8 +339,7 @@ impl<'id> ToolchainImageBuilder<'id> {
             let entry = staged
                 .get(idx_usize)
                 .ok_or(ToolchainImageError::InvalidLayout { what: "staged entry index" })?;
-            out.try_push(entry.kind.to_byte())
-                .map_err(|r| ToolchainImageError::Alloc(r.why))?;
+            out.push(entry.kind.to_byte());
             out.try_extend_from_slice(&zero_pad_7)
                 .map_err(ToolchainImageError::Alloc)?;
             out.try_extend_from_slice(&entry.key.0.to_le_bytes())

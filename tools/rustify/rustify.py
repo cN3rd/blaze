@@ -1777,7 +1777,12 @@ def span_fresh(span):
     head = source.rfind(b"\n", 0, start) + 1
     tail = source.find(b"\n", start)
     tail = len(source) if tail < 0 else tail
-    return source[head:tail].decode(errors="replace") == lines[0]["text"]
+    if source[head:tail].decode(errors="replace") != lines[0]["text"]:
+        return False
+    # Same line text is not enough: an earlier edit on that line, or a shift that stays
+    # within it, moves the offset. The highlight must start at the same column.
+    column = lines[0].get("highlight_start")
+    return column is None or len(lines[0]["text"][:column - 1].encode()) == start - head
 
 
 def innermost_call(source, start, end, args=False):
@@ -2285,9 +2290,11 @@ def own_infallible_edits(diagnostics):
             continue
         seen.add((path, span["byte_start"]))
         source = path.read_bytes()
+        if source[span["byte_start"]:span["byte_end"]] != named[1].encode():
+            continue
         call = innermost_call(source, span["byte_start"], span["byte_end"])
         fn = call and call.child_by_field_name("function")
-        if fn is None or fn.type != "field_expression":
+        if fn is None or fn.type != "field_expression" or fn.child_by_field_name("field").text != named[1].encode():
             continue
         recv, args = fn.child_by_field_name("value"), call.child_by_field_name("arguments")
         plain = f"{source[recv.start_byte:recv.end_byte].decode()}.{INFALLIBLE[named[1]]}{source[args.start_byte:args.end_byte].decode()}"

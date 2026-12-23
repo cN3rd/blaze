@@ -492,8 +492,7 @@ use super::{
         let mut register_name = |key, name: &str| -> Result<(), MakeError> {
             { 
                 let name = blaze_own::cap::try_to_owned(name).map_err(|why| MakeError::Allocation("crate name", why))?;
-                crate_names.0.try_push((key, heap_owner(name, side.heap)))
-                    .map_err(|err| MakeError::Allocation("crate names", err.why))
+                Ok(crate_names.0.push((key, heap_owner(name, side.heap))))
             }
         };
         let callers = LazyCallers::new(list, names, side.place.checkout, side.heap)?;
@@ -525,8 +524,7 @@ use super::{
                     }
                     register_name(key, name)?;
                 }
-                ({ keys.0.try_push((at, key)) })
-                    .map_err(|err| MakeError::Allocation("keys", err.why))?;
+                keys.0.push((at, key));
                 continue;
             }
             let identity = identify(side.lock.lock, &locked, &folders, graph, unit, compiler_id.as_str(), |id| Ok(side.place.member_files(id)), side.heap.alloc()).map_err(|e| MakeError::Store(e.to_string()))?;
@@ -558,8 +556,7 @@ use super::{
             if check_elision {
                 registered.0.insert(key, alloc);
             }
-            ({ keys.0.try_push((at, key)) })
-                .map_err(|err| MakeError::Allocation("keys", err.why))?;
+            keys.0.push((at, key));
             register_name(key, identity.package.as_str())?;
         }
         sort_crate_names(&mut crate_names.0);

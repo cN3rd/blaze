@@ -160,11 +160,11 @@ pub fn open_table<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Table<'a>, Ta
                 }
                 let modifiers = Modifiers { whole_archive: mods & 1 != 0, verbatim: mods & 2 != 0 };
                 let block = ItemIndex(r.u32()?);
-                ({ links.decls.try_push(LinkDecl { name, kind, modifiers, block }) }).map_err(|_| TableError::Alloc)?;
+                links.decls.push(LinkDecl { name, kind, modifiers, block });
             }
             for _ in 0..nf {
                 let name = r.str()?;
-                ({ links.foreign.try_push(name) }).map_err(|_| TableError::Alloc)?;
+                links.foreign.push(name);
             }
             for _ in 0..ne {
                 let name = r.str()?;
@@ -172,7 +172,7 @@ pub fn open_table<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Table<'a>, Ta
                 key.copy_from_slice(r.take(32)?);
                 let ident = r.str()?;
                 let item = blaze_id::ItemKey(ContentId(key));
-                ({ links.exports.try_push(CrateExport { name, item, ident }) }).map_err(|_| TableError::Alloc)?;
+                links.exports.push(CrateExport { name, item, ident });
             }
             for _ in 0..ni {
                 let section = r.str()?;
@@ -186,7 +186,7 @@ pub fn open_table<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Table<'a>, Ta
                     _ => return Err(TableError::Form { at: prio_at, why: "an initializer priority past 65535" }),
                 };
                 let item = blaze_id::ItemKey(ContentId(key));
-                ({ links.inits.try_push(CrateInit { section, item, priority }) }).map_err(|_| TableError::Alloc)?;
+                links.inits.push(CrateInit { section, item, priority });
             }
             Table::Links(links)
         }
@@ -262,7 +262,7 @@ fn as_natives<'a>(crates: &'a [ProgramCrate<'a>], alloc: Alloc<'a>) -> Result<Co
     let mut natives = Covariant::new(Vec::new(), alloc);
     natives.try_reserve_exact(crates.len()).map_err(|_| NativeError::Alloc)?;
     for c in crates.iter() {
-        natives.try_push(CrateNative { package: c.package, outputs: c.outputs, links: c.links }).map_err(|_| NativeError::Alloc)?;
+        natives.push(CrateNative { package: c.package, outputs: c.outputs, links: c.links });
     }
     Ok(natives)
 }

@@ -231,7 +231,7 @@ fn taken_inputs<'a>(c: &CrateNames<'a>, alloc: Alloc<'a>) -> Result<Covariant<'a
         let Some(place) = src.place.as_ref() else { continue };
         let Some(at) = place.text else { continue };
         if matches!(src.kind, CallShape::Attr) {
-            ({ out.try_push(spot(at, place.item)) }).map_err(|_| LinksError::Alloc)?;
+            out.push(spot(at, place.item));
         }
     }
     out.sort_unstable();
@@ -350,12 +350,12 @@ where
         if entry.is_some_and(|(at, item)| by_place(at, item) == Some(*call)) {
             continue;
         }
-        ({ rest.try_push((*call, m)) }).map_err(|_| LinksError::Alloc)?;
+        rest.push((*call, m));
     }
     rest.sort_unstable_by_key(|it| it.0);
     for &(call, m) in rest.iter() {
         let Err(slot) = walked.binary_search(&call) else { continue };
-        ({ walked.try_insert_shift(slot, call) }).map_err(|_| LinksError::Alloc)?;
+        walked.insert(slot, call);
         let at = At::Expansion(call);
         gather.top_foreign = blaze_scope::items_record::call_foreign_abi(c, call)
             .ok()
@@ -387,7 +387,7 @@ where
         }
         let Some(m) = expansion.made else { continue };
         let Err(slot) = walked.binary_search(&call) else { continue };
-        walked.try_insert_shift(slot, call).map_err(|_| LinksError::Alloc)?;
+        walked.insert(slot, call);
         let base = gather.met.len();
         let at = At::Expansion(call);
         gather.top_foreign = foreign;
@@ -740,7 +740,7 @@ impl<'a, 'c> Gather<'a, 'c> {
             let block = self.body_of.is_none() && matches!(item.detail, ItemDetail::Mod { .. })
                 && matches!(self.place, TextOf::Expansion(call) if self.blocks.contains(&(call, i)));
             if let Some(name) = name.filter(|_| !block) {
-                ({ names.try_push(name) }).map_err(|_| LinksError::Alloc)?;
+                names.push(name);
             }
             next = item.parent.filter(|p| p.0 < i.0);
         }
@@ -915,7 +915,7 @@ impl<'a, 'c> Gather<'a, 'c> {
             let body_erased = Erased::new(body_frame);
             let alloc = body_erased.handle();
             let mut work = Covariant::new(Vec::new(), alloc);
-            ({ work.try_push((item_text, true)) }).map_err(|_| LinksError::Alloc)?;
+            work.push((item_text, true));
             while let Some((body, top)) = work.pop() {
                 let nested = { blaze_zir::nested::scan(body, alloc) };
                 if nested.end != NestedEnd::Whole {
@@ -955,7 +955,7 @@ impl<'a, 'c> Gather<'a, 'c> {
                     if walk_in {
                         // Its own `cfg` removes it with its body.
                         if !(t.contains("cfg") && self.is_cfg_out(t, at)?) {
-                            ({ work.try_push((t, false)) }).map_err(|_| LinksError::Alloc)?;
+                            work.push((t, false));
                         }
                         continue;
                     }
@@ -1029,7 +1029,7 @@ impl<'a, 'c> Gather<'a, 'c> {
             let a = v.attr(n).map_err(|_| bad)?;
             let path = v.item_relative(a.path).and_then(|r| cut(item_text, r)).ok_or(bad)?;
             let args = v.item_relative(a.args).and_then(|r| cut(item_text, r)).ok_or(bad)?;
-            ({ out.try_push(Written { path: path.trim(), args: args.trim(), meta: a.meta }) }).map_err(|_| LinksError::Alloc)?;
+            out.push(Written { path: path.trim(), args: args.trim(), meta: a.meta });
         }
         Ok(out)
     }
@@ -1049,13 +1049,13 @@ impl<'a, 'c> Gather<'a, 'c> {
                     continue;
                 }
                 if let Some(decl) = self.link_attr(*w, at, alloc)? {
-                    ({  decls.try_push(decl) }).map_err(|_| LinksError::Alloc)?;
+                    decls.push(decl);
                 }
             }
             Ok(false)
         })?;
         for decl in decls.iter() {
-            ({  self.out.decls.try_push(*decl) }).map_err(|_| LinksError::Alloc)?;
+            self.out.decls.push(*decl);
         }
         Ok(off)
     }
@@ -1176,7 +1176,7 @@ impl<'a, 'c> Gather<'a, 'c> {
                     }
                     let entry = inner.get(start..i).ok_or(self.attr_err(at, "invalid byte range in `#[link(..)]`"))?.trim();
                     if !entry.is_empty() {
-                        ({ out.try_push(entry) }).map_err(|_| LinksError::Alloc)?;
+                        out.push(entry);
                     }
                     start = i + 1;
                 }
@@ -1243,7 +1243,7 @@ impl<'a, 'c> Gather<'a, 'c> {
     /// has no expansion to walk.
     fn call(&mut self, text: &'a str, outline: &Outline<'_>, item: &Item, at: ItemIndex, foreign: bool, entry: Entry) -> Result<bool, LinksError<'a>> {
         match entry {
-            Entry::Keyed(key) => {  self.met.try_push((key, foreign)) }.map_err(|_| LinksError::Alloc)?,
+            Entry::Keyed(key) => self.met.push((key, foreign)),
             Entry::Unkeyed if foreign => {
                 let ItemDetail::MacroCall { path: Some(path), .. } = item.detail else {
                     return Err(self.attr_err(at, "a macro call with no path in its outline"));
@@ -1306,7 +1306,7 @@ impl<'a, 'c> Gather<'a, 'c> {
         let Some(symbol) = symbol else {
             return Ok(true);
         };
-        ({  self.out.foreign.try_push(symbol) }).map_err(|_| LinksError::Alloc)?;
+        self.out.foreign.push(symbol);
         Ok(false)
     }
 
@@ -1374,11 +1374,11 @@ impl<'a, 'c> Gather<'a, 'c> {
         if let Some(symbol) = outcome.1 {
             let Some(key) = key else { return Err(self.unkeyed(text, outline, at, KeyFor::Export)) };
             let ident = self.identifier(item, item_text, at)?;
-            ({  self.out.exports.try_push(CrateExport { name: symbol, item: key, ident }) }).map_err(|_| LinksError::Alloc)?;
+            self.out.exports.push(CrateExport { name: symbol, item: key, ident });
         }
         if let Some((section, priority)) = outcome.2 {
             let Some(key) = key else { return Err(self.unkeyed(text, outline, at, KeyFor::Init)) };
-            ({  self.out.inits.try_push(CrateInit { section, item: key, priority }) }).map_err(|_| LinksError::Alloc)?;
+            self.out.inits.push(CrateInit { section, item: key, priority });
         }
         Ok(false)
     }

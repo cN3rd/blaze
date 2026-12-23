@@ -135,8 +135,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
         // A local pass may start below the overlay owner, outside this subtree.
         let inherited_overlay = !draw.full_upload
             && world.get::<ComputedRect>(root)?.map_or(false, |cr| cr.layer == 1);
-        ({ 
-            self.nodes.try_push(LayoutNode {
+        self.nodes.push(LayoutNode {
                 entity: root,
                 parent_idx: None,
                 first_child: 0,
@@ -148,8 +147,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                 clip_id: root_clip_id,
                 child_clip_id: root_clip_id,
                 layer: if root_style.overlay || inherited_overlay { 1 } else { 0 },
-            })
-        }).map_err(|r| UiError::Alloc(r.why))?;
+            });
 
         let live = world.live_count();
         let mut cursor: usize = 0;
@@ -173,8 +171,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                 }
                 prev_ord = ord;
                 let index = u32::try_from(index)?;
-                ({  self.order.try_push((ord, index)) })
-                    .map_err(|r| UiError::Alloc(r.why))?;
+                self.order.push((ord, index));
             }
             if needs_sort {
                 self.order.as_mut_slice().sort_unstable();
@@ -190,8 +187,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                 let &ch = children.get(blaze_int::idx(index)).ok_or(UiError::InvalidEntity(parent_entity))?;
                 let st = get_layout_style(world, ch, alloc)?;
                 let layer = if st.overlay || parent_layer > 0 { 1 } else { 0 };
-                ({ 
-                    self.nodes.try_push(LayoutNode {
+                self.nodes.push(LayoutNode {
                         entity: ch,
                         parent_idx: Some(cursor),
                         first_child: 0,
@@ -203,8 +199,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                         clip_id: 0,
                         child_clip_id: 0,
                         layer,
-                    })
-                }).map_err(|r| UiError::Alloc(r.why))?;
+                    });
             }
             if let Some(p) = self.nodes.get_mut(cursor) {
                 p.first_child = first_child;
@@ -339,8 +334,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                 let node = self.nodes.get(ni).ok_or(UiError::InvalidEntity(root))?;
                 if node.layer == pass_layer {
                     let paint_seq = u32::try_from(self.paint_order.len())?;
-                    ({  self.paint_order.try_push(node.entity) })
-                        .map_err(|r| UiError::Alloc(r.why))?;
+                    self.paint_order.push(node.entity);
                     let paint_order = if draw.full_upload {
                         paint_seq
                     } else {

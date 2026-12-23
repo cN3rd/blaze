@@ -680,7 +680,7 @@ fn sync_peer_seed_pack<'id, A: Allocator>(
         { let alloc = erased.handle();
             let _ = payloads.0.try_insert(item.key, item.payload, alloc)
                 .map_err(|_| RemoteCasClientError::AllocFailure)?;
-            peer_keys.0.try_push(item.key).map_err(|_| RemoteCasClientError::AllocFailure)?;
+            peer_keys.0.push(item.key);
         }
         if sink.contains(&item.key)? {
             shared_keys.try_push(item.key).map_err(|_| RemoteCasClientError::AllocFailure)?;
@@ -1498,7 +1498,7 @@ impl RemoteCasClient {
                 }
                 let end = flat_payloads.len();
                 { 
-                    spans.0.try_push((rec.key, start, end)).map_err(|_| RemoteCasClientError::AllocFailure)?;
+                    spans.0.push((rec.key, start, end));
                 }
             }
 
@@ -1512,7 +1512,7 @@ impl RemoteCasClient {
                         .get(start..end)
                         .ok_or(RemoteCasClientError::MissingBatchRecord)?;
                     { 
-                        items.0.try_push(BatchPushItem { key, payload }).map_err(|_| RemoteCasClientError::AllocFailure)?;
+                        items.0.push(BatchPushItem { key, payload });
                     }
                 }
                 LinearGuard::new(
@@ -1608,7 +1608,7 @@ fn encode_branch_seed_pack<'id, S: LocalCasRecordSink, A: Allocator, R>(
             continue;
         }
         { 
-            spans.0.try_push((key, start, end)).map_err(|_| RemoteCasClientError::AllocFailure)?;
+            spans.0.push((key, start, end));
         }
     }
 
@@ -1621,14 +1621,14 @@ fn encode_branch_seed_pack<'id, S: LocalCasRecordSink, A: Allocator, R>(
             .get(start..end)
             .ok_or(RemoteCasClientError::MissingBatchRecord)?;
         { 
-            items.0.try_push(
+            items.0.push(
                 BatchRespItem {
                     key,
                     status: BatchItemStatus::Found,
                     signature_verified,
                     payload,
                 },
-            ).map_err(|_| RemoteCasClientError::AllocFailure)?;
+            );
         }
     }
     // Keep the fetch codec's output local and lend its bytes without a second copy.

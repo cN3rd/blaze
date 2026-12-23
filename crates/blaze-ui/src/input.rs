@@ -141,12 +141,12 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
     }
 
     fn emit(&mut self, event: UiEvent) -> Result<(), UiError> {
-        ({  self.events.try_push(event) }).map_err(|r| UiError::Alloc(r.why))
+        Ok(self.events.push(event))
     }
 
     fn mark_paint(&mut self, entity: Entity) -> Result<(), UiError> {
         if !self.dirty_paint.iter().any(|&e| e == entity) {
-            ({  self.dirty_paint.try_push(entity) }).map_err(|r| UiError::Alloc(r.why))?;
+            self.dirty_paint.push(entity);
         }
         Ok(())
     }

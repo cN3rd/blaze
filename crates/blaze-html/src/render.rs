@@ -308,7 +308,7 @@ fn render_document_scoped(
                                 alloc,
                             )?;
                             if blocks.len() < max_blocks {
-                                crate::push_owned(&mut blocks, RenderBlock::Rule, alloc)?;
+                                crate::push_owned(&mut blocks, RenderBlock::Rule)?;
                             }
                             continue;
                         }
@@ -340,8 +340,7 @@ fn render_document_scoped(
                                         width: choice.width,
                                         height: choice.height,
                                         align,
-                                    },
-                                    alloc)?;
+                                    })?;
                                 }
                             }
                             continue;
@@ -360,7 +359,7 @@ fn render_document_scoped(
                             )?;
                             if blocks.len() < max_blocks {
                                 let (lang, code) = collect_pre_code(doc, id, cx, alloc)?;
-                                crate::push_owned(&mut blocks, RenderBlock::CodeFence { lang, code }, alloc)?;
+                                crate::push_owned(&mut blocks, RenderBlock::CodeFence { lang, code })?;
                             }
                             continue;
                         }
@@ -378,7 +377,7 @@ fn render_document_scoped(
                             )?;
                             if blocks.len() < max_blocks {
                                 if let Some(tbl) = collect_table(doc, id, cx, alloc)? {
-                                    crate::push_owned(&mut blocks, RenderBlock::Table(tbl), alloc)?;
+                                    crate::push_owned(&mut blocks, RenderBlock::Table(tbl))?;
                                 }
                             }
                             continue;
@@ -390,7 +389,7 @@ fn render_document_scoped(
                                 let open_flag = node
                                     .parent
                                     .map_or(false, |pid| doc.attr(pid, "open").is_some());
-                                crate::push_owned(&mut blocks, RenderBlock::Details { summary, open: open_flag }, alloc)?;
+                                crate::push_owned(&mut blocks, RenderBlock::Details { summary, open: open_flag })?;
                             } else {
                                 summary.drop_with_alloc_elems(alloc);
                             }
@@ -659,7 +658,7 @@ fn flush_spans(
         }
         FlushTarget::Quote => RenderBlock::Quote { spans: LinearGuard::dismiss(taken) },
     };
-    crate::push_owned(blocks, blk, alloc)
+    crate::push_owned(blocks, blk)
 }
 
 fn trim_span_edges(spans: &mut Vec<RenderSpan>, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
@@ -733,15 +732,15 @@ fn append_collapsed_text(
 
     for ch in raw.chars() {
         if ch == '\u{00A0}' {
-            buf.try_push(' ')?;
+            buf.push(' ');
             prev_ws = false;
         } else if ch.is_ascii_whitespace() {
             if !prev_ws && !(at_start && buf.is_empty()) {
-                buf.try_push(' ')?;
+                buf.push(' ');
                 prev_ws = true;
             }
         } else {
-            buf.try_push(ch)?;
+            buf.push(ch);
             prev_ws = false;
         }
     }
@@ -751,7 +750,7 @@ fn append_collapsed_text(
     }
     if let Some(last) = spans.last_mut() {
         if last.style == style && last.href.as_deref() == href {
-            last.text.try_push_str(buf.as_str())?;
+            Ok::<_, blaze_own::AllocFailure>(last.text.push_str(buf.as_str()))?;
             return Ok(());
         }
     }
@@ -759,7 +758,7 @@ fn append_collapsed_text(
         Some(url) => Some(blaze_own::cap::try_to_owned(url)?),
         None => None,
     };
-    crate::push_owned(spans, RenderSpan { text: LinearGuard::dismiss(buf), style, href }, alloc)
+    crate::push_owned(spans, RenderSpan { text: LinearGuard::dismiss(buf), style, href })
 }
 
 fn collect_pre_code(
@@ -941,11 +940,8 @@ fn collect_table(
                     saw_th = true;
                 }
                 let cell = collect_inline_spans(doc, cid, cx, alloc)?;
-                if let Err(e) = cells.try_push(cell) {
-                    e.value.drop_with_alloc_elems(alloc);
-                    return Err(e.why);
-                }
-                cell_aligns.try_push(doc.element_align(cid).unwrap_or(TextAlign::Left)).map_err(|e| e.why)?;
+                cells.push(cell);
+                cell_aligns.push(doc.element_align(cid).unwrap_or(TextAlign::Left));
             }
         }
         if cells.is_empty() {
@@ -959,12 +955,9 @@ fn collect_table(
             core::mem::swap(&mut table.alignments, &mut *cell_aligns);
         } else {
             for &al in cell_aligns.iter().skip(table.alignments.len()) {
-                table.alignments.try_push(al).map_err(|e| e.why)?;
+                table.alignments.push(al);
             }
-            if let Err(e) = table.rows.try_push(LinearGuard::dismiss(cells)) {
-                e.value.into_iter().rev().for_each(|cell| cell.drop_with_alloc_elems(alloc));
-                return Err(e.why);
-            }
+            table.rows.push(LinearGuard::dismiss(cells));
         }
     }
 
@@ -998,6 +991,6 @@ fn format_ordered_marker(n: u32, alloc: Alloc<'_>) -> Result<String, AllocFailur
     if let Some(slice) = digits.get(idx..).and_then(|s| core::str::from_utf8(s).ok()) {
         Ok::<_, blaze_own::AllocFailure>(out.push_str(slice))?;
     }
-    out.try_push('.')?;
+    out.push('.');
     Ok(LinearGuard::dismiss(out))
 }
