@@ -703,7 +703,7 @@ fn parse_block_items<'src>(
         } else if p.eat_kw("with") {
             let new_policy = parse_with_numeric(p)?;
             if p.eat_byte(b'{') {
-                scopes.try_push(policy).map_err(|err| FrontendError::Allocation(err.why))?;
+                scopes.push(policy);
             }
             policy = new_policy;
         } else if p.eat_kw("input") {
@@ -1421,7 +1421,7 @@ fn parse_map_body_expr<'src>(
             *p = save;
             break;
         }
-        calls.try_push(name).map_err(|err| FrontendError::Allocation(err.why))?;
+        calls.push(name);
     }
     let mut inner = parse_map_operands(p, ctx, policy, expected_dims, line)?;
     while let Some(name) = calls.pop() {

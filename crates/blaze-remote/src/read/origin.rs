@@ -65,7 +65,7 @@ pub fn fetch<O: Origin + ?Sized>(reader: &mut Reader<'_>, origin: &mut O, clock:
     // `asks_most` asks: the loop is bounded (rule 18).
     loop {
         asks.clear();
-        match reader.poll(clock(), |ask| { asks.try_push(ask).map_err(|error| error.why) }) {
+        match reader.poll(clock(), |ask| { Ok(asks.push(ask)) }) {
             Poll::Done => return Ok(()),
             Poll::Waiting { .. } => {}
         }

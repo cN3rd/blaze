@@ -702,11 +702,11 @@ impl<'a> Reader<'a> {
                 let head = *head;
                 let mut rows = LinearGuard::new(cap::Vec::<Row>::new(), |v| v.drop_with(alloc));
                 self.manifest = match outcome.and_then(|()| form::decode_manifest(&bytes, &head, |row| {
-                    rows.try_push(row).map_err(|error| error.why)
+                    Ok(rows.push(row))
                 }).map_err(Unfetched::Refused)) {
                     Ok(()) => {
                         self.summaries.clear();
-                        self.summaries.try_extend_from_iter((0..rows.len()).map(|_| Held::No))?;
+                        self.summaries.extend((0..rows.len()).map(|_| Held::No));
                         replace_linear(&mut self.rows, LinearGuard::dismiss(rows)).drop_with(alloc);
                         Held::Yes(())
                     }
@@ -807,7 +807,7 @@ impl<'a> Reader<'a> {
             return Err(Unfetched::Limit { what: "the batch's requests", len: u64::from(self.batch_asks) + 1, most: u64::from(self.limits.asks_most) });
         }
         self.batch_asks += 1;
-        {  self.queue.try_push((want, object, at, len)).map_err(|error| error.why)?; }
+        {  self.queue.push((want, object, at, len)); }
         Ok(())
     }
 
@@ -942,7 +942,7 @@ impl<'a> Reader<'a> {
                                     what: "key and page pairs", len: crate::wide(PROBES_MOST) + 1, most: crate::wide(PROBES_MOST),
                                 });
                             }
-                            {  self.probes.try_push(Probe { key, row, page }).map_err(|error| error.why)?; }
+                            {  self.probes.push(Probe { key, row, page }); }
                         }
                     }
                     Held::Failed(why) => {
@@ -1028,7 +1028,7 @@ impl<'a> Reader<'a> {
             match form::lookup(&page.bytes, row, probe.page, id) {
                 Ok(Some((entry, digest))) => {
                     *found = true;
-                    {  self.parts.try_push(Part { key: probe.key, row: probe.row, entry, digest }).map_err(|error| error.why)?; }
+                    {  self.parts.push(Part { key: probe.key, row: probe.row, entry, digest }); }
                 }
                 Ok(None) => {}
                 Err(refused) => {

@@ -2402,7 +2402,7 @@ impl AbstractExprPool {
             |v: CompactVec<bool>| v.drop_with(alloc),
         );
         for &root in roots {
-            stack.try_push(root).map_err(|r| ExprWalkError::Allocation(r.why))?;
+            stack.push(root);
             while let Some(id) = stack.pop() {
                 let seen = visited.get_mut(id.index()).ok_or(ExprWalkError::InvalidId(id.0))?;
                 if *seen {
@@ -2451,7 +2451,7 @@ impl AbstractExprPool {
             CompactVec::new(),
             |v: CompactVec<AbstractExprId>| v.drop_with(alloc),
         );
-        self.summarize(&[root], u32::MAX, |id| out.try_push(id).map_err(|r| r.why), alloc)?;
+        self.summarize(&[root], u32::MAX, |id| Ok(out.push(id)), alloc)?;
         Ok(LinearGuard::dismiss(out))
     }
 }
@@ -2613,7 +2613,7 @@ impl PrefixPruner {
             |v: CompactVec<AbstractExprId>| v.drop_with(alloc),
         );
         let (required_vars, mut allowed_op_mask, _) = pool.summarize(&[target], u32::MAX, |id| {
-            required_subexprs.try_push(id).map_err(|r| r.why)
+            Ok(required_subexprs.push(id))
         },
         alloc)?;
         let pattern = discover_fusion_pattern(pool, target);

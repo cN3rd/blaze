@@ -582,7 +582,7 @@ fn resolve_direct(
                 what: "missing native export row", at: u64_of_usize(i, "a native export row")?,
             })?;
             let at = checked_offset(export.1, shift, "a shifted native export")?;
-            direct.try_push((u32_of_usize(k, "a program import row")?, at)).map_err(|e| MergeError::Alloc(e.why))?;
+            direct.push((u32_of_usize(k, "a program import row")?, at));
         }
     }
     Ok(LinearGuard::dismiss(direct))
@@ -617,7 +617,7 @@ pub fn merge<'i>(
     let mut rows = LinearGuard::new(Vec::new(), |v| drop(v));
     for f in image.fixups.iter() {
         if let NativeFix::Import { index, addend } = f.to {
-            rows.try_push((index, addend)).map_err(|e| MergeError::Alloc(e.why))?;
+            rows.push((index, addend));
         }
     }
     rows.sort_unstable();
@@ -847,7 +847,7 @@ pub fn merge_elf<'i>(
                 if idx >= image.imports.len() {
                     return Err(MergeError::TooLarge { what: "an import index of the native image", len: u64::from(index) });
                 }
-                other.try_push(ElfRela { at: target_at, kind: ElfRelaKind::Import { import: index, addend, got: f.at < got_end } }).map_err(|e| MergeError::Alloc(e.why))?;
+                other.push(ElfRela { at: target_at, kind: ElfRelaKind::Import { import: index, addend, got: f.at < got_end } });
             }
             NativeFix::Word { index } => {
                 let idx = usize_of_u32(index, "a Rust word index of the native image")?;
@@ -879,7 +879,7 @@ pub fn merge_elf<'i>(
         if offset > tls_len {
             return Err(MergeError::Shape { what: "a TLS relocation's offset past the TLS template", at });
         }
-        other.try_push(ElfRela { at: checked_offset(at, shift, "a shifted native TLS relocation")?, kind }).map_err(|e| MergeError::Alloc(e.why))?;
+        other.push(ElfRela { at: checked_offset(at, shift, "a shifted native TLS relocation")?, kind });
     }
     relative.sort_unstable_by_key(|&(at, _)| at);
     for (first, second) in relative.iter().zip(relative.iter().skip(1)) {

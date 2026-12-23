@@ -34,7 +34,7 @@ impl Sort {
 }
 
 pub(super) fn push<T: Copy>(dst: &mut CompactVec<T>, item: T) -> Result<(), Error> {
-    ({ dst.try_push(item) }).map_err(|_| VerifyError::AllocFailure)?;
+    dst.push(item);
     Ok(())
 }
 

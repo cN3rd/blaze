@@ -869,8 +869,7 @@ fn plan_overlay<'a>(
                         symbol: entry.symbol, at: pc, what: "invalid veneer destination", cause: None,
                     });
                 }
-                veneer_targets.try_push((target_abs, target.symbol))
-                    .map_err(|e| OverlayApplyError::Allocation { what: "veneer targets", cause: e.why })?;
+                veneer_targets.push((target_abs, target.symbol));
             }
         }
     }

@@ -402,7 +402,7 @@ impl<A: Allocator + Copy> WireSegmentEncoder<A> {
             self.keys_raw.try_extend_from_slice(&entry.key.0)?;
             self.tags_raw.try_extend_from_slice(&entry.tag.0.to_le_bytes())?;
             self.lens_raw.try_extend_from_slice(&entry.len.to_le_bytes())?;
-            self.record_ranges.try_push((start, end)).map_err(|r| r.why)?;
+            self.record_ranges.push((start, end));
             total_payload_bytes = total_payload_bytes.checked_add(len).ok_or(WireSegmentError::TooLarge {
                 what: "total payload bytes",
                 len: u64::MAX,
@@ -426,14 +426,14 @@ impl<A: Allocator + Copy> WireSegmentEncoder<A> {
                     return Err(WireSegmentError::Malformed { what: "tag slot exceeds u16 domain", at: entry.at });
                 };
                 slot_u16 = new_slot;
-                self.tag_table.try_push(TagMeta { tag: tag_val, record_count: 0, raw_bytes: 0, group_start: 0, cursor: 0 }).map_err(|r| r.why)?;
+                self.tag_table.push(TagMeta { tag: tag_val, record_count: 0, raw_bytes: 0, group_start: 0, cursor: 0 });
                 *slot = slot_u16;
             }
             let meta = self.tag_table.as_mut_slice().get_mut(usize::from(slot_u16))
                 .ok_or(WireSegmentError::Malformed { what: "missing tag metadata", at: entry.at })?;
             meta.record_count += 1;
             meta.raw_bytes += u64::from(entry.len);
-            self.record_stream.try_push(slot_u16).map_err(|r| r.why)?;
+            self.record_stream.push(slot_u16);
             expected_at = next_at;
         }
 
@@ -446,7 +446,7 @@ impl<A: Allocator + Copy> WireSegmentEncoder<A> {
         self.perm.clear();
         self.perm.try_reserve(stream_count).map_err(blaze_own::AllocFailure::from)?;
         for i in 0..stream_count {
-            self.perm.try_push(i).map_err(|r| r.why)?;
+            self.perm.push(i);
         }
         let tag_table_slice = self.tag_table.as_slice();
         self.perm.as_mut_slice().sort_unstable_by_key(|&old_idx| tag_table_slice.get(old_idx).map(|meta| meta.tag));
@@ -468,13 +468,13 @@ impl<A: Allocator + Copy> WireSegmentEncoder<A> {
             };
             *self.old_to_new.as_mut_slice().get_mut(old_idx)
                 .ok_or(WireSegmentError::Malformed { what: "tag remapping index", at: 0 })? = new_u16;
-            self.sorted_tags.try_push(TagMeta {
+            self.sorted_tags.push(TagMeta {
                 tag: meta.tag,
                 record_count: meta.record_count,
                 raw_bytes: meta.raw_bytes,
                 group_start: group_offset,
                 cursor: group_offset,
-            }).map_err(|r| r.why)?;
+            });
             group_offset = group_offset.checked_add(raw_len).ok_or(WireSegmentError::Malformed {
                 what: "group offset overflow", at: 0,
             })?;
@@ -550,8 +550,8 @@ impl<A: Allocator + Copy> WireSegmentEncoder<A> {
             let wire_bytes = crate::wide(blob.len());
 
             self.dir_bytes.try_extend_from_slice(&meta.tag.to_le_bytes())?;
-            self.dir_bytes.try_push(codec.to_byte()).map_err(|r| r.why)?;
-            self.dir_bytes.try_push(0u8).map_err(|r| r.why)?;
+            self.dir_bytes.push(codec.to_byte());
+            self.dir_bytes.push(0u8);
             self.dir_bytes.try_extend_from_slice(&meta.record_count.to_le_bytes())?;
             self.dir_bytes.try_extend_from_slice(&meta.raw_bytes.to_le_bytes())?;
             self.dir_bytes.try_extend_from_slice(&wire_bytes.to_le_bytes())?;
@@ -721,7 +721,7 @@ fn decode_columns<'w, A: Allocator + Copy>(
         if wire_end > wire.len() {
             return Err(WireSegmentError::Malformed { what: "wire truncated inside tag payload stream", at: crate::wide(stream_wire_cursor) });
         }
-        streams.try_push(StreamDir { tag, codec, record_count, raw_bytes, wire_bytes, wire_start: stream_wire_cursor }).map_err(|r| r.why)?;
+        streams.push(StreamDir { tag, codec, record_count, raw_bytes, wire_bytes, wire_start: stream_wire_cursor });
         stream_wire_cursor = wire_end;
     }
 
@@ -766,7 +766,7 @@ fn decode_columns<'w, A: Allocator + Copy>(
         let Ok(s_u16) = u16::try_from(stream_idx) else {
             return Err(WireSegmentError::Malformed { what: "stream index", at: 0 });
         };
-        record_stream.try_push(s_u16).map_err(|r| r.why)?;
+        record_stream.push(s_u16);
         at = align_up(at.saturating_add(u64::from(len))).ok_or(WireSegmentError::Malformed { what: "reconstructed payload offset overflow", at: 24 })?;
     }
 
@@ -793,7 +793,7 @@ fn decode_columns<'w, A: Allocator + Copy>(
         let wire_usize = address(dir.wire_bytes, "tag stream wire bytes")?;
         match dir.codec {
             Codec::Raw => {
-                stream_slices.try_push(StreamSlice::Raw { wire_start: dir.wire_start, len: raw_usize }).map_err(|r| r.why)?;
+                stream_slices.push(StreamSlice::Raw { wire_start: dir.wire_start, len: raw_usize });
             }
             Codec::Bzwc01 => {
                 let buf_start = decoded_streams.len();
@@ -809,7 +809,7 @@ fn decode_columns<'w, A: Allocator + Copy>(
                     return Err(WireSegmentError::Malformed { what: "decompressed tag stream length disagrees with directory", at: crate::wide(dir.wire_start) });
                 }
                 decoded_streams.try_extend_from_slice(stream_scratch.as_slice())?;
-                stream_slices.try_push(StreamSlice::Decoded { buf_start, len: raw_usize }).map_err(|r| r.why)?;
+                stream_slices.push(StreamSlice::Decoded { buf_start, len: raw_usize });
             }
         }
     }
@@ -1082,7 +1082,7 @@ pub fn decode_wire_segment_verified<'w, A: Allocator + Copy>(
 
         let entry = Entry { key, tag, at: entry_at, len: len_u32, crc: record_crc(&key, tag, payload) };
         ({  index_buf.try_extend_from_slice(&entry.encode_array()) })?;
-        ({  records.try_push(VerifiedRecord { key, tag, loc }) }).map_err(|r| r.why)?;
+        records.push(VerifiedRecord { key, tag, loc });
     }
 
     if payload_at != index_at {

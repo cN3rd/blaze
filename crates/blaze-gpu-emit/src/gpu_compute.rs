@@ -442,7 +442,7 @@ impl ComputeGraph {
 
     /// Marks `id` as a graph output.
     pub fn add_output(&mut self, id: ComputeNodeId) {
-        if self.outputs.len() >= u32_to_usize(u32::MAX) || self.outputs.try_push(id).is_err() {
+        if self.outputs.len() >= u32_to_usize(u32::MAX) || ({ self.outputs.push(id); false }) {
             self.mutation_error = Some(ComputeGraphError::InvalidBound { node: id });
         }
     }
@@ -1481,7 +1481,7 @@ impl LoopletProgram {
         node: LoopletNode
     ) -> LoopletId {
         let id = LoopletId(usize_to_u32_sat(self.nodes.len()));
-        if id.0 == u32::MAX || self.nodes.try_push(node).is_err() {
+        if id.0 == u32::MAX || ({ self.nodes.push(node); false }) {
             return LoopletId(u32::MAX);
         }
         id

@@ -57,10 +57,7 @@ fn columns_bytes(values: &Values<Global>, alloc: Alloc<'_>) -> Result<usize, Enc
 
 fn integer_bytes(values: impl Iterator<Item = u64>, alloc: Alloc<'_>) -> Result<usize, EncError> {
     let mut all = cap::Vec::new();
-    if let Err(error) = all.try_extend_from_iter(values) {
-        drop(all);
-        return Err(EncError::Alloc(error));
-    }
+    all.extend(values);
     let size = ints_size(all.as_slice(), IntPolicy::RECORD, alloc);
     drop(all);
     size
@@ -68,10 +65,7 @@ fn integer_bytes(values: impl Iterator<Item = u64>, alloc: Alloc<'_>) -> Result<
 
 fn string_bytes<'a>(strings: impl Iterator<Item = &'a [u8]>, alloc: Alloc<'_>) -> Result<usize, EncError> {
     let mut strs = cap::Vec::new();
-    if let Err(error) = strs.try_extend_from_iter(strings) {
-        drop(strs);
-        return Err(EncError::Alloc(error));
-    }
+    strs.extend(strings);
     let mut out = cap::Vec::new();
     let encoded = encode_strs(strs.as_slice(), StrPolicy::RECORD, &mut out, alloc);
     let size = out.len();

@@ -479,8 +479,7 @@ fn append_span<'b>(
     let end = usize::try_from(end)
         .map_err(|error| Refusal::Integer { what: "patch data end", error })?;
     bytes.try_resize(end, 0).map_err(|cause| ExportError::Allocation { what: "patch data", cause })?;
-    spans.try_push(PatchSpan { file_offset: at, data_offset, data_len })
-        .map_err(|err| ExportError::Allocation { what: "patch spans", cause: err.why })?;
+    spans.push(PatchSpan { file_offset: at, data_offset, data_len });
     bytes.as_mut_slice().get_mut(start..end).ok_or(PlanError::from(Refusal::ImageMismatch))
 }
 
@@ -770,8 +769,7 @@ fn plan<'a, R: ExportRunner>(
                 {
                     move_count += 1;
                     if old.at != old.home_at {
-                        holes.try_push((old.at, FreeHole { at: old.at, cap: 0 }))
-                            .map_err(|err| ExportError::Allocation { what: "retired slots", cause: err.why })?;
+                        holes.push((old.at, FreeHole { at: old.at, cap: 0 }));
                     }
                 }
             }
@@ -1045,8 +1043,7 @@ fn plan<'a, R: ExportRunner>(
             let last = range.end.checked_sub(1).ok_or(Refusal::ImageMismatch)? / sign::PAGE;
             for page in range.start / sign::PAGE..=last {
                 if pages.last() != Some(&page) {
-                    pages.try_push(page)
-                        .map_err(|err| ExportError::Allocation { what: "patch pages", cause: err.why })?;
+                    pages.push(page);
                 }
             }
         }

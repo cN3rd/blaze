@@ -3272,17 +3272,15 @@ use super::*;
             for i in 0..FN_COUNT {
                 let fn_id = u32::try_from(i).expect("fn index fits u32");
                 let v1_key = numbered_key(fn_id);
-                must(local_keys.try_push(v1_key).map_err(DeltaSyncError::insertion));
+                must(Ok(local_keys.push(v1_key)));
                 if fn_id != CHANGED_FN_ID {
                     must(
-                        remote_manifest_fns
-                            .try_push(FunctionCodeRecordRef {
+                        Ok(remote_manifest_fns.push(FunctionCodeRecordRef {
                                 fn_id,
                                 key: v1_key,
                                 wire_bytes: UNCHANGED_FN_BYTES,
                                 namespace: PUBLIC,
-                            })
-                            .map_err(DeltaSyncError::insertion),
+                            })),
                     );
                 }
             }
@@ -3290,14 +3288,12 @@ use super::*;
             let changed_bzwc01 = make_bzwc01_code_record(CHANGED_FN_ID, 2, CHANGED_FN_BYTES, alloc);
             let changed_key = blaze_ids::b3::hash(changed_bzwc01.as_slice());
             must(
-                remote_manifest_fns
-                    .try_push(FunctionCodeRecordRef {
+                Ok(remote_manifest_fns.push(FunctionCodeRecordRef {
                         fn_id: CHANGED_FN_ID,
                         key: changed_key,
                         wire_bytes: u64::try_from(CHANGED_FN_BYTES).expect("changed bytes fits u64"),
                         namespace: PUBLIC,
-                    })
-                    .map_err(DeltaSyncError::insertion),
+                    })),
             );
 
             // 1. Causal delta proof: 1-function edit in a 500-function (~5 MB) app transfers ONLY

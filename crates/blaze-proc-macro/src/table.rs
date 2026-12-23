@@ -552,7 +552,7 @@ fn loose_part<'r>(bytes: &[u8], builder: &mut AtomsBuilder<'_>, ids: &mut CapVec
         let kind: [u8; 8] = c.take(8, "a token")?.try_into().map_err(|_| Corrupt::Shape("a token"))?;
         let kind = token_of(kind).ok_or(Corrupt::Shape("a token's kind"))?;
         let text = c.str("a token's text")?;
-        ids.try_push(builder.intern(kind, text).map_err(Corrupt::Atoms)?).map_err(|refused| Corrupt::Allocation(refused.why))?;
+        ids.push(builder.intern(kind, text).map_err(Corrupt::Atoms)?);
     }
     let start = made.len();
     let mut runs = 0u32;
@@ -596,7 +596,7 @@ fn kept_part<'r>(bytes: &'r [u8], old: Option<&Atoms<'_>>, remap: &mut [u32], bu
             let (kind, text) = old.and_then(|old| old.atom(id)).ok_or(past.clone())?;
             *slot = builder.intern(kind, text).map_err(Corrupt::Atoms)?;
         }
-        ids.try_push(*slot).map_err(|refused| Corrupt::Allocation(refused.why))?;
+        ids.push(*slot);
     }
     let tail = c.bytes;
     read_runs(&mut c, count, runs, |_, _, _, _| Ok(()))?;
@@ -1061,8 +1061,7 @@ impl CrateResults {
         }
         let at = pending.rows.0.len();
         { 
-            pending.rows.0.try_push(New { key: base, list, answer })
-                .map_err(|refused| RecordError::NoRoom { base, cause: refused.why })?;
+            pending.rows.0.push(New { key: base, list, answer });
         }
         pending.index.insert(key, at);
         self.pending_rows.store(crate::wire_len(pending.rows.0.len()), Ordering::Release);

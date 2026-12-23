@@ -1410,7 +1410,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
             // Release the temporary table of borrows before mutating recorder state.
             let class = {
                 let mut refs = keep(Vec::new());
-                refs.try_extend_from_iter(self.bins.iter().map(|(stub, name)| (stub.as_str(), name.as_str())))?;
+                refs.extend(self.bins.iter().map(|(stub, name)| (stub.as_str(), name.as_str())));
                 classify_checkout_op(&op, refs.as_slice())
             };
             Ok(match class {
@@ -1423,10 +1423,10 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
                         if self.reads.len() >= MAX_READS_PER_TEST {
                             self.mark_not_kept(NotKept::Untraced);
                         } else {
-                            self.reads.try_push(RecordedRead {
+                            self.reads.push(RecordedRead {
                                 kind: spec.kind,
                                 name: keep(blaze_own::cap::try_to_owned(spec.name)?),
-                            }).map_err(|failure| failure.why)?;
+                            });
                         }
                     }
                     Allowed::Go
@@ -1500,7 +1500,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
             let mut owned_bins = keep(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(bins.len())?);
             for &(stub, name) in bins {
                 let pair = (keep(blaze_own::cap::try_to_owned(stub)?), keep(blaze_own::cap::try_to_owned(name)?));
-                owned_bins.try_push(pair).map_err(|failure| failure.why)?;
+                owned_bins.push(pair);
             }
             TestRecorder {
                 checkout_root: keep(blaze_own::cap::try_to_owned(checkout_root)?),

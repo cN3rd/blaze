@@ -162,13 +162,13 @@ pub fn chain(code: &Code<'_>, offset: u32, out: &mut cap::Vec<Located>) -> Resul
         return Err(JitError::NoPosition { at: code.at, offset });
     };
     let mut frame = position.frame;
-    out.try_push(Located { instance: instance_of(code, frame)?, span_lo: position.span_lo, span_hi: position.span_hi, inlined: frame != OUTERMOST }).map_err(|err| JitError::Allocation(err.why))?;
+    out.push(Located { instance: instance_of(code, frame)?, span_lo: position.span_lo, span_hi: position.span_hi, inlined: frame != OUTERMOST });
     while frame != OUTERMOST {
         let this = *code.frames.get(blaze_own::blaze_int::idx(frame)).ok_or(JitError::FrameIndex { at: code.at, frame })?;
         if this.parent != OUTERMOST && this.parent >= frame {
             return Err(JitError::ParentAfterChild { at: code.at, frame, parent: this.parent });
         }
-        out.try_push(Located { instance: instance_of(code, this.parent)?, span_lo: this.call_lo, span_hi: this.call_hi, inlined: this.parent != OUTERMOST }).map_err(|err| JitError::Allocation(err.why))?;
+        out.push(Located { instance: instance_of(code, this.parent)?, span_lo: this.call_lo, span_hi: this.call_hi, inlined: this.parent != OUTERMOST });
         frame = this.parent;
     }
     Ok(())
@@ -278,7 +278,7 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'
     let lo = batch.first().map_or(0, |first| first.at);
     let mut strtab_owner = guard(cap::Vec::new(), alloc);
     let strtab = &mut strtab_owner.get_mut().0;
-    strtab.try_push(0).map_err(|err| JitError::Allocation(err.why))?;
+    strtab.push(0);
     let mut symtab_owner = guard(cap::Vec::new(), alloc);
     let symtab = &mut symtab_owner.get_mut().0;
     symtab.try_extend_from_slice(&[0; c::SYM]).map_err(JitError::Allocation)?;
@@ -294,10 +294,10 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'
         // The symbol.
         let name_at = size32(strtab.len(), "string table")?;
         strtab.try_extend_from_slice(code.name).map_err(JitError::Allocation)?;
-        strtab.try_push(0).map_err(|err| JitError::Allocation(err.why))?;
+        strtab.push(0);
         symtab.try_extend_from_slice(&name_at.to_le_bytes()).map_err(JitError::Allocation)?;
-        symtab.try_push(c::SYM_FUNC).map_err(|err| JitError::Allocation(err.why))?;
-        symtab.try_push(0).map_err(|err| JitError::Allocation(err.why))?;
+        symtab.push(c::SYM_FUNC);
+        symtab.push(0);
         symtab.try_extend_from_slice(&1u16.to_le_bytes()).map_err(JitError::Allocation)?;
         symtab.try_extend_from_slice(&code.at.to_le_bytes()).map_err(JitError::Allocation)?;
         symtab.try_extend_from_slice(&u64::from(code.len).to_le_bytes()).map_err(JitError::Allocation)?;
@@ -308,8 +308,8 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'
         for position in code.positions {
             let instance = instance_of(code, position.frame)?;
             let at = lines.locate(instance, position.span_lo).ok_or(JitError::NoLine { instance, offset: position.span_lo })?;
-            located.try_push((position.at, at)).map_err(|err| JitError::Allocation(err.why))?;
-            files.try_push(at.file).map_err(|err| JitError::Allocation(err.why))?;
+            located.push((position.at, at));
+            files.push(at.file);
         }
         files.sort_unstable();
         files.dedup();
@@ -323,47 +323,47 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'
         line.try_extend_from_slice(&0u32.to_le_bytes()).map_err(JitError::Allocation)?;
         line.try_extend_from_slice(&[1, 1, 1]).map_err(JitError::Allocation)?;
         line.try_extend_from_slice(&(-5i8).to_le_bytes()).map_err(JitError::Allocation)?;
-        line.try_push(14).map_err(|err| JitError::Allocation(err.why))?;
-        line.try_push(13).map_err(|err| JitError::Allocation(err.why))?;
+        line.push(14);
+        line.push(13);
         line.try_extend_from_slice(&c::STANDARD_LENGTHS).map_err(JitError::Allocation)?;
-        line.try_push(0).map_err(|err| JitError::Allocation(err.why))?;
+        line.push(0);
         for &file in files.iter() {
             let path = lines.file(file).ok_or(JitError::NoFile { file })?;
             line.try_extend_from_slice(path).map_err(JitError::Allocation)?;
             line.try_extend_from_slice(&[0, 0, 0, 0]).map_err(JitError::Allocation)?;
         }
-        line.try_push(0).map_err(|err| JitError::Allocation(err.why))?;
+        line.push(0);
         patch_len(line, header_len_at, ".debug_line header")?;
         line.try_extend_from_slice(&[0, 9, c::DW_LNE_SET_ADDRESS]).map_err(JitError::Allocation)?;
         line.try_extend_from_slice(&code.at.to_le_bytes()).map_err(JitError::Allocation)?;
         let (mut pc, mut file, mut row, mut column) = (0u32, 1u64, 1i64, 0u32);
         for &(at, place) in located.iter() {
             if at > pc {
-                line.try_push(c::DW_LNS_ADVANCE_PC).map_err(|err| JitError::Allocation(err.why))?;
+                line.push(c::DW_LNS_ADVANCE_PC);
                 uleb(line, u64::from(at - pc))?;
                 pc = at;
             }
             let file_index = files.binary_search(&place.file).map_err(|_| JitError::NoFile { file: place.file })?;
             let index = crate::wide(file_index) + 1;
             if index != file {
-                line.try_push(c::DW_LNS_SET_FILE).map_err(|err| JitError::Allocation(err.why))?;
+                line.push(c::DW_LNS_SET_FILE);
                 uleb(line, index)?;
                 file = index;
             }
             if i64::from(place.line) != row {
-                line.try_push(c::DW_LNS_ADVANCE_LINE).map_err(|err| JitError::Allocation(err.why))?;
+                line.push(c::DW_LNS_ADVANCE_LINE);
                 ileb(line, i64::from(place.line) - row)?;
                 row = i64::from(place.line);
             }
             if place.column != column {
-                line.try_push(c::DW_LNS_SET_COLUMN).map_err(|err| JitError::Allocation(err.why))?;
+                line.push(c::DW_LNS_SET_COLUMN);
                 uleb(line, u64::from(place.column))?;
                 column = place.column;
             }
-            line.try_push(c::DW_LNS_COPY).map_err(|err| JitError::Allocation(err.why))?;
+            line.push(c::DW_LNS_COPY);
         }
         if code.len > pc {
-            line.try_push(c::DW_LNS_ADVANCE_PC).map_err(|err| JitError::Allocation(err.why))?;
+            line.push(c::DW_LNS_ADVANCE_PC);
             uleb(line, u64::from(code.len - pc))?;
         }
         line.try_extend_from_slice(&[0, 1, c::DW_LNE_END_SEQUENCE]).map_err(JitError::Allocation)?;
@@ -374,10 +374,10 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'
         info.try_extend_from_slice(&0u32.to_le_bytes()).map_err(JitError::Allocation)?;
         info.try_extend_from_slice(&4u16.to_le_bytes()).map_err(JitError::Allocation)?;
         info.try_extend_from_slice(&0u32.to_le_bytes()).map_err(JitError::Allocation)?;
-        info.try_push(8).map_err(|err| JitError::Allocation(err.why))?;
+        info.push(8);
         uleb(info, 1)?;
         info.try_extend_from_slice(code.name).map_err(JitError::Allocation)?;
-        info.try_push(0).map_err(|err| JitError::Allocation(err.why))?;
+        info.push(0);
         info.try_extend_from_slice(&stmt_list.to_le_bytes()).map_err(JitError::Allocation)?;
         info.try_extend_from_slice(&code.at.to_le_bytes()).map_err(JitError::Allocation)?;
         info.try_extend_from_slice(&u64::from(code.len).to_le_bytes()).map_err(JitError::Allocation)?;

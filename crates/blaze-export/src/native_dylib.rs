@@ -276,7 +276,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
                     return Err(shape("a fixup's import index past the image's imports", f.at));
                 }
                 if addend != 0 {
-                    extra.try_push((index, addend)).map_err(|e| DylibError::Alloc(e.why))?;
+                    extra.push((index, addend));
                 }
             }
             // The launcher's cell (the descriptor's pointer rows): no dynamic fixup.
@@ -373,7 +373,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
         }
         let install = library.install();
         if install != macho::LIB_SYSTEM && seen.try_insert(install, (), alloc).map_err(|e| DylibError::Alloc(e.why))?.is_none() {
-            paths.try_push(install).map_err(|e| DylibError::Alloc(e.why))?;
+            paths.push(install);
         }
     }
 
@@ -388,7 +388,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     bytes::pad(&mut link, 8, shape("cannot pad __LINKEDIT", file_end),
         DylibError::Alloc)?;
     let starts_at = link_at(link.len())?;
-    link.try_push(0).map_err(|e| DylibError::Alloc(e.why))?; // function starts: none (the terminating zero)
+    link.push(0); // function starts: none (the terminating zero)
     bytes::pad(&mut link, 8, shape("cannot pad __LINKEDIT", file_end),
         DylibError::Alloc)?;
     let symtab_at = link_at(link.len())?;
@@ -421,7 +421,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     link.extend_from_slice(b" \0");
     for &(name, _) in image.exports.iter() {
         link.extend_from_slice(name);
-        link.try_push(0).map_err(|e| DylibError::Alloc(e.why))?;
+        link.push(0);
     }
     bytes::pad(&mut link, 8, shape("cannot pad __LINKEDIT", file_end),
         DylibError::Alloc)?;

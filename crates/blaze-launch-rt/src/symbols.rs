@@ -81,7 +81,7 @@ pub fn add(base: usize, mapping: usize, offset: u64, len: u64, name: &str) -> Re
         return Ok(());
     }
     { 
-        table.bodies.get_mut().try_push((offset, len, name.into())).map_err(|err| SymbolsError::Allocation(err.why))?;
+        table.bodies.get_mut().push((offset, len, name.into()));
     }
     table.len = table.len.max(end);
     Ok(())

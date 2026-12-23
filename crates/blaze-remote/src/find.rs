@@ -461,7 +461,7 @@ impl<'a> Find<'a> {
                             let (at, _) = head.block_range(first);
                             let (last_at, last_len) = head.block_range(last);
                             let len = last_at + last_len - at;
-                            asks.try_push((shard, first, last - first + 1, at, len)).map_err(|err| err.why)?;
+                            asks.push((shard, first, last - first + 1, at, len));
                         }
                     }
                     for &(shard, first, n, at, len) in asks.as_slice() {
@@ -486,7 +486,7 @@ impl<'a> Find<'a> {
         let alloc = self.alloc;
         // Detach from the negative cache before updating block recency.
         let mut open = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        open.try_extend_from_iter(self.open_keys(seen, cache))?;
+        open.extend(self.open_keys(seen, cache));
         let mut found = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         let mut absent = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         for &key in open.as_slice() {
@@ -521,10 +521,10 @@ impl<'a> Find<'a> {
             }
             match hit {
                 Some(entry) => {
-                    found.try_push(entry).map_err(|err| err.why)?;
+                    found.push(entry);
                 }
                 None => {
-                    absent.try_push(key).map_err(|err| err.why)?;
+                    absent.push(key);
                 }
             }
         }

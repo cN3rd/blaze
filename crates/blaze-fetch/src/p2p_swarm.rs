@@ -3363,8 +3363,7 @@ use blaze_own::testing::{Counting, TestHeap};
                                 ChunkSource::WanPeer(_) => 15_000,
                                 ChunkSource::OriginCdn => origin_rtt,
                             });
-                            ({  pending.try_push((source, chunk_id, arrival)) })
-                                .map_err(|cause| Broke::Oracle(format!("push pending failed because {}", cause.why)))?;
+                            pending.push((source, chunk_id, arrival));
                         }
                         StreamAction::CancelTransfer { source, chunk_id } => {
                             // Remove cancelled transfer from in-flight network queue!
@@ -3432,8 +3431,7 @@ use blaze_own::testing::{Counting, TestHeap};
                                     ChunkSource::WanPeer(_) => 15_000,
                                     ChunkSource::OriginCdn => origin_rtt,
                                 });
-                                ({  pending.try_push((source, chunk_id, arrival)) })
-                                    .map_err(|cause| Broke::Oracle(format!("push stolen failed because {}", cause.why)))?;
+                                pending.push((source, chunk_id, arrival));
                             }
                             StreamAction::StartSequentialStream { .. }
                             | StreamAction::MapChunkAndPatchSlots { .. }
@@ -3529,8 +3527,7 @@ use blaze_own::testing::{Counting, TestHeap};
                                 ChunkSource::WanPeer(_) => 15_000,
                                 ChunkSource::OriginCdn => origin_rtt,
                             });
-                            ({  pending.try_push((source, chunk_id, arrival)) })
-                                .map_err(|cause| Broke::Oracle(format!("push redispatch failed because {}", cause.why)))?;
+                            pending.push((source, chunk_id, arrival));
                         }
                         StreamAction::StartSequentialStream { .. }
                         | StreamAction::MapChunkAndPatchSlots { .. }

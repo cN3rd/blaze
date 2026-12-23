@@ -366,7 +366,7 @@ pub fn verify_module(
                         return Err(GpuAirVerifyError::OutOfScopeValue { region: rid, val: p });
                     };
                     *slot = slot.saturating_add(1);
-                    scope_stack.try_push(p).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
+                    scope_stack.push(p);
                 }
             }
 
@@ -380,7 +380,7 @@ pub fn verify_module(
                         return Err(GpuAirVerifyError::OutOfScopeValue { region: rid, val: out_v });
                     };
                     *slot = slot.saturating_add(1);
-                    scope_stack.try_push(out_v).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
+                    scope_stack.push(out_v);
                 }
             }
 
@@ -756,7 +756,7 @@ fn verify_tables(module: &AirGpuModule, alloc: Alloc<'_>) -> Result<(), GpuAirVe
             continue;
         }
         *mark = 1;
-        stack.try_push((root, 0)).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
+        stack.push((root, 0));
         while let Some((index, next)) = stack.as_mut_slice().last_mut() {
             let ty = *module.type_pool.as_slice().get(*index).ok_or(bad_index)?;
             let AirGpuTy::Tuple { fields } = ty else {
@@ -786,7 +786,7 @@ fn verify_tables(module: &AirGpuModule, alloc: Alloc<'_>) -> Result<(), GpuAirVe
                 return Err(GpuAirVerifyError::NestingTooDeep { limit: MAX_REGION_DEPTH });
             }
             *mark = 1;
-            stack.try_push((child, 0)).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
+            stack.push((child, 0));
         }
     }
     Ok(())
@@ -813,7 +813,7 @@ fn push_region_frame(
         return Err(GpuAirVerifyError::NestingTooDeep { limit: MAX_REGION_DEPTH });
     }
     *seen_slot = true;
-    stack.try_push(
+    stack.push(
         VerifyFrame {
             region,
             next_node: 0,
@@ -823,7 +823,7 @@ fn push_region_frame(
             entered: false,
             pending_outputs: None,
         },
-    ).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
+    );
     Ok(())
 }
 
@@ -2276,9 +2276,9 @@ fn verify_events(
             if p_idx >= n_count || p_reg == u32::MAX {
                 return Err(GpuAirVerifyError::InvalidEventNode { event, node: producer_node });
             }
-            signals.try_push(
+            signals.push(
                 SignalEntry { event, producer_node, region: RegionId(p_reg), awaited: false },
-            ).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
+            );
         }
     }
 
@@ -2321,8 +2321,7 @@ fn verify_events(
                 });
             }
             sig.awaited = true;
-            event_edges.try_push((sig.producer_node.0, consumer_node.0))
-                .map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
+            event_edges.push((sig.producer_node.0, consumer_node.0));
         }
     }
 
@@ -2377,8 +2376,7 @@ fn verify_events(
     for (v, (&v_reg, &deg)) in node_region.iter().zip(in_deg.as_slice().iter()).enumerate() {
         if v_reg != u32::MAX && deg == 0 {
             let Ok(node) = u32::try_from(v) else { return Err(invalid) };
-            queue.try_push(node)
-                .map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
+            queue.push(node);
         }
     }
 
@@ -2392,7 +2390,7 @@ fn verify_events(
             let slot = in_deg.as_mut_slice().get_mut(u32_to_usize(v_raw)).ok_or(invalid)?;
             *slot = slot.checked_sub(1).ok_or(invalid)?;
             if *slot == 0 {
-                queue.try_push(v_raw).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
+                queue.push(v_raw);
             }
         }
     }
@@ -3125,9 +3123,7 @@ fn push_safe_frame(
             check_val_pod(module, region, p, alloc)?;
         }
     }
-    stack
-        .try_push(SafeGpuFrame { region, next_node: 0, ctrl_uniformity })
-        .map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
+    stack.push(SafeGpuFrame { region, next_node: 0, ctrl_uniformity });
     Ok(())
 }
 

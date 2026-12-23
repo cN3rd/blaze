@@ -928,8 +928,7 @@ impl<'a> PackFetchMachine<'a> {
                 if self.record_slots.len().saturating_add(additions.len()) >= crate::index(PACK_RECORDS_MOST) {
                     return Err(PackFetchError::Misuse { what: "combined pack record limit exceeded" });
                 }
-                ({ additions.try_push((rec.seg_idx, row)) })
-                    .map_err(|error| PackFetchError::Allocation(error.why))?;
+                additions.push((rec.seg_idx, row));
             }
             Ok(())
         };
@@ -1100,12 +1099,12 @@ impl<'a> PackFetchMachine<'a> {
                         let span = cur_end.saturating_sub(cur_start);
                         coalesced_bytes = coalesced_bytes.saturating_add(span);
                         { 
-                            seg_ranges.try_push((
+                            seg_ranges.push((
                                 cur_start,
                                 u32::try_from(span).unwrap_or(u32::MAX),
                                 cur_rec_lo,
                                 i - cur_rec_lo,
-                            )).map_err(|error| PackFetchError::Allocation(error.why))?;
+                            ));
                         }
                         cur_start = rec.offset;
                         cur_end = rec_end;
@@ -1117,12 +1116,12 @@ impl<'a> PackFetchMachine<'a> {
                 let span = cur_end.saturating_sub(cur_start);
                 coalesced_bytes = coalesced_bytes.saturating_add(span);
                 { 
-                    seg_ranges.try_push((
+                    seg_ranges.push((
                         cur_start,
                         u32::try_from(span).unwrap_or(u32::MAX),
                         cur_rec_lo,
                         by_off.len() - cur_rec_lo,
-                    )).map_err(|error| PackFetchError::Allocation(error.why))?;
+                    ));
                 }
             }
 

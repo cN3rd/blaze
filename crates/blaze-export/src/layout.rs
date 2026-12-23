@@ -3696,8 +3696,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
         // Data::outside need not be sorted. Preserve first-name wins for duplicate keys.
         let mut names = LinearGuard::new(CapVec::<(usize, (Symbol, &str))>::new(), move |v| v.drop_with(alloc));
         if !datum.words.is_empty() && datum.outside.iter().zip(datum.outside.iter().skip(1)).any(|(a, b)| a.0 > b.0) {
-            names.try_extend_from_iter(datum.outside.iter().copied().enumerate())
-                .map_err(|cause| ExportError::Allocation { what: "outside names", cause })?;
+            names.extend(datum.outside.iter().copied().enumerate());
             names.sort_unstable_by_key(|&(i, (sym, _))| (sym, i));
         }
         for w in datum.words {

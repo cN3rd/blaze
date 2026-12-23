@@ -2322,24 +2322,21 @@ use blaze_own::testing::{Counting, TestHeap};
             for fn_id in 0..FN_COUNT {
                 let key = blaze_ids::b3::hash(&fn_id.to_le_bytes());
                 bloom.insert(&key);
-                must_ok(local_keys.try_push(key), "push local key");
+                local_keys.push(key);
                 if fn_id != CHANGED_FN {
-                    must_ok(
-                        manifest_fns.try_push(FunctionCodeRecordRef {
+                    manifest_fns.push(FunctionCodeRecordRef {
                             fn_id,
                             key,
                             wire_bytes: 10_000,
                             namespace: ns,
-                        }),
-                        "push unchanged fn",
-                    );
+                        });
                 }
             }
 
             // Construct the single canonical 4 KB BZWC01 CodeRecord for edited function #42.
             let mut bzwc01_payload = must_ok(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(CHANGED_LEN), "payload");
             for _ in 0..CHANGED_LEN {
-                must_ok(bzwc01_payload.try_push(0u8), "push zero");
+                bzwc01_payload.push(0u8);
             }
             {
                 let slice = bzwc01_payload.as_mut_slice();
@@ -2360,15 +2357,12 @@ use blaze_own::testing::{Counting, TestHeap};
                 slice[24..56].copy_from_slice(&inner);
             }
             let changed_key = blaze_ids::b3::hash(bzwc01_payload.as_slice());
-            must_ok(
-                manifest_fns.try_push(FunctionCodeRecordRef {
+            manifest_fns.push(FunctionCodeRecordRef {
                     fn_id: CHANGED_FN,
                     key: changed_key,
                     wire_bytes: u64::try_from(CHANGED_LEN).unwrap_or(0),
                     namespace: ns,
-                }),
-                "push changed fn",
-            );
+                });
 
             // Plan upgrade via Bloom + rateless IBLT wired through RemoteCasSync!
             let plan = must_ok(

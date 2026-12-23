@@ -184,7 +184,7 @@ pub fn publish_bound<'a>(
             summary_len: crate::wide(summary.bytes.len()),
             wire_len: crate::wide(wire.len()),
         };
-        rows.try_push(item).map_err(|error| error.why)?;
+        rows.push(item);
         let mut whole = Vec::try_with_capacity_in(bytes.len(), alloc)?;
         whole.extend_from_slice(bytes);
         emit(Sealed { object: Object::Segment(described.digest), bytes: whole })?;
@@ -297,7 +297,7 @@ pub fn seal_pack_index<'a>(
             index_at: described.index_at,
             count: described.count,
         };
-        pack_segs.try_push(item).map_err(|error| error.why)?;
+        pack_segs.push(item);
         let run = records(bytes, described.index_at, described.count)?;
         for (i, raw) in (0..described.count).zip(run) {
             let entry = Entry::decode(raw).map_err(|what| PublishError::Entry {
@@ -314,7 +314,7 @@ pub fn seal_pack_index<'a>(
                 seg_idx,
                 tag: entry.tag,
             };
-            pack_recs.try_push(item).map_err(|error| error.why)?;
+            pack_recs.push(item);
         }
     }
     let size = crate::pack::pack_index_len(pack_segs.len(), pack_recs.len()).map_err(PublishError::Pack)?;

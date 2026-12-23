@@ -2419,6 +2419,8 @@ def own_okunit(source):
             edits.append((up.parent.start_byte, up.parent.end_byte, f"Ok({inner})"))
         elif method == b"is_err":
             edits.append((up.parent.start_byte, up.parent.end_byte, f"({{ {inner}; false }})"))
+        elif method == b"is_ok":
+            edits.append((up.parent.start_byte, up.parent.end_byte, f"({{ {inner}; true }})"))
     kept, cursor = [], -1
     for edit in sorted(edits):
         if edit[0] >= cursor:

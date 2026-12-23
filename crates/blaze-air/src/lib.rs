@@ -634,7 +634,7 @@ impl PortableTys {
         let id = u32::try_from(self.nodes.len());
         if !self.failed && self.nodes.len() < MAX_TYPE_ROWS {
             if let Ok(index) = id {
-                if self.nodes.try_push(encode_ty(ty)).is_ok() {
+                if Ok(self.nodes.push(encode_ty(ty))).is_ok() {
                     return AirTy(index);
                 }
             }
@@ -647,7 +647,7 @@ impl PortableTys {
         let start = self.lists.len();
         if !self.failed && tys.len() <= MAX_LIST_ROWS.saturating_sub(start) {
             if let (Ok(start), Ok(end)) = (u32::try_from(start), u32::try_from(start + tys.len())) {
-                if self.lists.try_extend_from_iter(tys.iter().map(|ty| ty.0)).is_ok() {
+                if Ok(self.lists.extend(tys.iter().map(|ty| ty.0))).is_ok() {
                     return Range { start, end };
                 }
             }
@@ -660,7 +660,7 @@ impl PortableTys {
     pub fn push_const(&mut self, ty: AirTy, bits: u128) -> AirTy {
         if !self.failed && self.nodes.len() < MAX_TYPE_ROWS {
             if let Ok(index) = u32::try_from(self.const_bits.len()) {
-                if self.const_bits.try_push(split_wide(bits)).is_ok() {
+                if Ok(self.const_bits.push(split_wide(bits))).is_ok() {
                     return self.push(PortableTy::ConstValue { ty, bits: ConstBitsId(index) });
                 }
             }
@@ -3096,10 +3096,7 @@ fn verify_order(order: &[u32], len: usize, scratch: Option<Alloc<'_>>) -> Result
     let words = len / 64 + usize::from(len % 64 != 0);
     let valid = if let Some(alloc) = scratch.filter(|_| words > WORDS) {
         let mut seen = blaze_own::LinearGuard::new(Vec::new(), |v: Vec<u64>| v.drop_with(alloc));
-        let filled = {
-            seen.try_extend_from_iter(core::iter::repeat(0u64).take(words))
-        };
-        filled.map_err(BodyError::Scratch)?;
+        seen.extend(core::iter::repeat(0u64).take(words));
         valid_order_prefix(order, len, 0, &mut seen)
     } else {
         // An earlier logical duplicate can belong to a later physical window.

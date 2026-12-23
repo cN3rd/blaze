@@ -571,9 +571,7 @@ impl<'w> ModuleFiles<'w> {
         if path != entry && path.ends_with(".rs") {
             { let alloc = self.bump.alloc();
                 let name: &'w str = self.bump.alloc_str(&join("src", path, alloc));
-                self.files.try_push(name).map_err(|_| Unread {
-                    path: name, why: &"module inventory allocation refused",
-                })?;
+                self.files.push(name);
             }
         }
         Ok(())

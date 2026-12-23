@@ -136,7 +136,7 @@ fn run<'a>(tape: &Tape, reader: &mut Reader<'_>, world: &World<'_>, keys: &[Cont
             return Err(Broke::Oracle("a hang: the batch did not end in 100,000 steps".into()));
         }
         asks.clear();
-        let until = match reader.poll(now, |ask| { asks.try_push(ask).map_err(|error| error.why) }) {
+        let until = match reader.poll(now, |ask| { Ok(asks.push(ask)) }) {
             Poll::Done => break,
             Poll::Waiting { until } => until,
         };

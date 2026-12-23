@@ -614,9 +614,9 @@ fn complete(
     let words = {
         let mut words = Scratch::new(alloc);
         if let Some(ref owned) = split_owned {
-            words.try_extend_from_iter(owned.as_slice().iter().map(|tok| tok.as_str()))
+            Ok(words.extend(owned.as_slice().iter().map(|tok| tok.as_str())))
         } else {
-            words.try_extend_from_iter(parsed.passthrough().iter().copied())
+            Ok(words.extend(parsed.passthrough().iter().copied()))
         }
         .map_err(|err| CliError::context("cannot allocate completion words", err))?;
         words

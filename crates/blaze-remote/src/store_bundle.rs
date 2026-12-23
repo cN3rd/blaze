@@ -250,7 +250,7 @@ fn pack_store_bundle_impl<A: Allocator + Copy>(
                 wanted: meta.namespace,
             });
         }
-        ({  unique.try_push((described, idx)) }).map_err(|r| r.why)?;
+        unique.push((described, idx));
     }
     unique.as_mut_slice().sort_unstable_by_key(|(desc, _)| desc.digest);
     let mut previous = None;
@@ -1400,7 +1400,7 @@ where
         let wire = bundle.get(start..end).ok_or_else(outside)?;
         let verified = verify_stream_segment(wire, *entry, alloc)?;
         account_pages(&mut remaining, &verified, index + 1 == prefix.entries.len())?;
-        ({  verified_all.try_push(verified) }).map_err(|r| r.why)?;
+        verified_all.push(verified);
     }
 
     for verified in verified_all.as_slice() {

@@ -577,8 +577,7 @@ impl<'r> ProcMacros<'r> {
         let no_room = |base, cause| RecordError::NoRoom { base, cause };
         let mut slots = { Scratch::new(alloc) };
         for slot in self.slots.iter() {
-            ({ slots.try_push(slot) })
-                .map_err(|failure| no_room(slot.results.krate(), failure.why))?;
+            slots.push(slot);
         }
         // Visit tables by crate identity so the first write failure is independent
         // of allocation addresses and which worker registered its package first.
@@ -588,11 +587,9 @@ impl<'r> ProcMacros<'r> {
         while let Some(first) = remaining.next() {
             let results = &first.results;
             verdicts.clear();
-            ({ verdicts.try_push(&first.verdicts) })
-                .map_err(|failure| no_room(results.krate(), failure.why))?;
+            verdicts.push(&first.verdicts);
             while let Some(slot) = remaining.next_if(|slot| Arc::ptr_eq(&slot.results, results)) {
-                ({ verdicts.try_push(&slot.verdicts) })
-                    .map_err(|failure| no_room(results.krate(), failure.why))?;
+                verdicts.push(&slot.verdicts);
             }
             if let Kept::Written { rows, bytes } = results.keep(self.store, verdicts.as_slice())? {
                 kept.tables += 1;

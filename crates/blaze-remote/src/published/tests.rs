@@ -218,7 +218,7 @@ fn batch(tape: &Tape, reader: &mut Reader<'_>, origin: &Origin<'_>, keys: &[Cont
     let mut replies: Vec<(u32, Result<usize, OriginError>), Alloc<'_>> = Vec::new_in(alloc);
     for _ in 0..10_000 {
         asks.clear();
-        if let Poll::Done = reader.poll(*now, |ask| { asks.try_push(ask).map_err(|error| error.why) }) {
+        if let Poll::Done = reader.poll(*now, |ask| { Ok(asks.push(ask)) }) {
             return Ok(reader.report().waves - before);
         }
         replies.clear();

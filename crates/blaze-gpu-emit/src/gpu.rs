@@ -218,7 +218,7 @@ impl EventArray {
 
     /// Appends a raw event without changing the number of allocated IDs.
     pub fn push_op(&mut self, op: EventOp) -> Result<(), AllocFailure> {
-        self.ops.try_push(op).map_err(|refused| refused.why)
+        Ok(self.ops.push(op))
     }
 
     /// Frees the underlying event buffer in `alloc`.

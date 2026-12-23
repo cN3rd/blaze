@@ -99,8 +99,7 @@ pub(crate) fn encode_export_trie<'n>(
                 nodes.push(Node { terminal, edges: Vec::new() });
                 let parent = nodes.get_mut(node)
                     .ok_or(TrieError::Shape { what: "export trie parent missing", at })?;
-                parent.edges.try_push(Edge { label: rest, child: leaf })
-                    .map_err(|failure| TrieError::Alloc(failure.why))?;
+                parent.edges.push(Edge { label: rest, child: leaf });
                 break;
             };
             let common = edge.label.iter().zip(rest.iter()).take_while(|(a, b)| a == b).count();

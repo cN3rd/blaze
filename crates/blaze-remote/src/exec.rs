@@ -196,7 +196,7 @@ impl<'a> Batch<'a> {
                 return Err(ExecRefused::BatchTooLarge);
             }
             {
-                batch.actions.try_push(action).map_err(|err| ExecRefused::Allocate(err.why))?;
+                batch.actions.push(action);
             }
         }
         Ok(batch)
@@ -263,7 +263,7 @@ impl<'a> Batch<'a> {
                 at += 36;
             }
             let inputs = Bounded::within_limit(inputs).ok_or(ExecRefused::TooManyInputs)?;
-            actions.try_push(Sent { made, inputs }).map_err(|err| ExecRefused::Allocate(err.why))?;
+            actions.push(Sent { made, inputs });
         }
         if at != bytes.len() {
             return Err(ExecRefused::BatchTrailing);
@@ -464,18 +464,14 @@ pub fn run<'a>(
                 remaining = remaining.checked_sub(crate::wide(bytes.len()))
                     .ok_or(RunError::Store(StoreError::Other { what: "action outputs exceed one store segment" }))?;
                 {
-                    if let Err(err) = made.try_push((sent.made, LinearGuard::dismiss(bytes))) {
-                        err.value.1.drop_with(alloc);
-                        return Err(RunError::Allocate(err.why));
-                    }
+                    made.push((sent.made, LinearGuard::dismiss(bytes)));
                 }
                 Status::Made(Bounded::empty(alloc))
             }
             Err(TaskError::Denied(not)) => Status::NotAnInput(not),
             Err(TaskError::Allocate(cause)) => return Err(RunError::Allocate(cause)),
         };
-        outcomes.try_push(Outcome { action: sent.made.key, status, logs: Bounded::empty(alloc), usage: Usage::default() })
-            .map_err(|err| RunError::Allocate(err.why))?;
+        outcomes.push(Outcome { action: sent.made.key, status, logs: Bounded::empty(alloc), usage: Usage::default() });
     }
     // The store's writer still owns its std vector. Copy only the sealed payload.
     let sealed = crate::segment::make(batch.namespace, made.as_slice(), alloc).map_err(RunError::Store)?;

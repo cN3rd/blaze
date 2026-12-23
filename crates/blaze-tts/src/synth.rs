@@ -1006,8 +1006,7 @@ pub fn synthesize_frames(
                 // Dividing by tanh(drive) restores unity gain at |raw| = 1
                 // but permits overshoot above that point.
                 let limited = f32_sanitize(0.98 * tanh_f32(raw * drive) * inv_tanh_drive);
-                samples.try_push(f32_clamp(limited, -0.98, 0.98))
-                    .map_err(|e| TtsError::Allocation(e.why))?;
+                samples.push(f32_clamp(limited, -0.98, 0.98));
             }
         }
 
@@ -1043,7 +1042,7 @@ pub fn synthesize_sustained_phoneme(
     let denom = usize_to_f32(n);
     for i in 0..n {
         let progress = (usize_to_f32(i) + 0.5) / denom;
-        frames.try_push(ProsodyFrame {
+        frames.push(ProsodyFrame {
             phoneme,
             next_phoneme: phoneme,
             progress,
@@ -1052,7 +1051,7 @@ pub fn synthesize_sustained_phoneme(
             energy: 1.0,
             stress: crate::frontend::Stress::Primary,
             tone: crate::frontend::BoundaryTone::Continuation,
-        }).map_err(|e| TtsError::Allocation(e.why))?;
+        });
     }
     synthesize_frames(frames.as_slice(), opts, alloc)
 }

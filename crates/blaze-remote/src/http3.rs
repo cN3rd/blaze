@@ -492,9 +492,7 @@ impl<'a, 's, W: Wire> H3Bucket<'a, 's, W> {
                 {
                     if let Err(error) = came.try_extend_from_slice(bytes) {
                         refused = Some(error);
-                    } else if let Err(error) = came_ends.try_push((from, came.len())) {
-                        refused = Some(error.why);
-                    }
+                    } else { came_ends.push((from, came.len())); }
                 };
             });
             if let Some(why) = refused {

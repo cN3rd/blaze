@@ -673,7 +673,7 @@ impl CheckedArithTable {
             *slot = entry;
             return Ok(());
         }
-        self.entries.try_insert_shift(index, entry).map_err(|e| CheckedArithInsertError::Alloc(e.why))
+        Ok(self.entries.insert(index, entry))
     }
 }
 

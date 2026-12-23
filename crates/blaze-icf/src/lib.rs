@@ -119,8 +119,7 @@ pub fn dedup_readonly_data<D: Datum>(
             }
             previous = Some(symbol);
             if !*at(is_init, idx(i))? && !*at(is_custom, idx(i))? && pinned_symbols.binary_search(&symbol).is_err() {
-                entries.try_push((datum.digest(), rank, i))
-                    .map_err(|failure| FoldError::Allocation { what: "ICF datum hashes", cause: failure.why })?;
+                entries.push((datum.digest(), rank, i));
             }
         }
     }
@@ -867,9 +866,9 @@ fn discover_param_groups(
             let savings = code_len.checked_sub(thunk_bytes).ok_or(FoldError::Incomplete("ICF group code size"))?;
             let saved_bytes = u64::from(merged).checked_mul(usize_to_u64(savings))
                 .ok_or(FoldError::Limit("ICF group bytes", u64::MAX))?;
-            groups.try_push(ParamMergeGroup {
+            groups.push(ParamMergeGroup {
                 canonical_pos: pos, member_count, diff_reloc_idx, saved_bytes,
-            }).map_err(|error| FoldError::allocation(error.why))?;
+            });
             stats.icf_param_merged_fns += merged;
             stats.icf_param_bytes_saved = stats.icf_param_bytes_saved.checked_add(saved_bytes)
                 .ok_or(FoldError::Limit("ICF saved bytes", u64::MAX))?;
@@ -915,7 +914,7 @@ fn discover_param_groups(
                         records.resolve_target_norm(member, target, class_of).mix(&mut hash);
                     }
                 }
-                signatures.try_push((slot, hash, entry.pos)).map_err(|error| FoldError::allocation(error.why))?;
+                signatures.push((slot, hash, entry.pos));
             }
         }
         signatures.as_mut_slice().sort_unstable();
@@ -1071,7 +1070,7 @@ fn group_signatures(
             let h = (h ^ site.2).wrapping_mul(0x9e37_79b9);
             (h ^ site.3).wrapping_mul(0x9e37_79b9)
         });
-        signatures.try_push(Signature { hash, start, len: sites.len() }).map_err(|error| FoldError::allocation(error.why))?;
+        signatures.push(Signature { hash, start, len: sites.len() });
         start += sites.len();
     }
     let sigs = signatures.as_mut_slice();
@@ -1302,7 +1301,7 @@ fn refine_splits(
                     }
                     let cid = *at(part.class_of, idx(edge.caller))?;
                     if at(part.classes.as_slice(), idx(cid))?.len > 1 {
-                        touches.try_push((cid, edge.caller, edge.use_idx, splitter)).map_err(|error| FoldError::allocation(error.why))?;
+                        touches.push((cid, edge.caller, edge.use_idx, splitter));
                     }
                 }
             }

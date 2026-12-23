@@ -529,7 +529,7 @@ pub fn encode_summary<'a>(
         None
     } else {
         let mut words = LinearGuard::new(cap::Vec::<u64>::new(), |v| v.drop_with(alloc));
-        words.try_extend_from_iter(keys.iter().map(filter_word))?;
+        words.extend(keys.iter().map(filter_word));
         Some(Fuse8::of_in(words.as_slice(), alloc))
     };
     let Ok(filter_len) = u32::try_from(filter.as_ref().map_or(0, |filter| filter.encoded_len())) else {

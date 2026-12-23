@@ -115,7 +115,7 @@ fn plan(cx: &Cx, parts: Vec<String>, text: String, alloc: Alloc<'_>) -> Result<F
     for (at, &unit) in planned.list.iter().enumerate() {
         let module = at == 0 || view.item_kind.get(at - 1) == Some(&ItemKind::Mod.byte());
         let bindings = module.then(|| module_bindings_zir(view, at));
-        units.try_push((unit, bindings)).map_err(|refused| refused.why)?;
+        units.push((unit, bindings));
     }
     let mut leaves = view.item_kind.iter().enumerate().filter(|&(item, &kind)| {
         kind == ItemKind::Fn.byte()
@@ -552,8 +552,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
         let Some(u) = u else { return Ok(()) };
         let unit = largest.units[u].0;
         let reads = old_variants.unit_key(unit.base, unit.end - unit.base, input.holes);
-        kept.try_push(((File::lint_bytes_key(input), input.scope.key(), reads), findings.len()))
-            .map_err(|refused| refused.why)?;
+        kept.push(((File::lint_bytes_key(input), input.scope.key(), reads), findings.len()));
         Ok(())
     },
     alloc)?;

@@ -641,7 +641,7 @@ fn append_node<const N: usize>(
         (ty, Uniformity::Uniform, value_effects)
     });
     let node = module.push_node(kind, effects, Uniformity::Uniform, policy, &outputs, alloc);
-    nodes.try_push(node).map_err(|refused| air_allocation(refused.why))?;
+    nodes.push(node);
     let Ok(outputs) = module.node_outputs(node).try_into() else { return Err(AIR_PORT) };
     Ok(outputs)
 }
@@ -1641,7 +1641,7 @@ fn annotate_cypress_events(
     let mut worklist =
         LinearGuard::new(CompactVec::new(), |v: CompactVec<RegionId>| v.drop_with(alloc));
     for &func in module.funcs.as_slice() {
-        worklist.try_push(func.root_region).map_err(|r| r.why)?;
+        worklist.push(func.root_region);
     }
 
     let mut edges = LinearGuard::new(
@@ -1673,21 +1673,21 @@ fn annotate_cypress_events(
 
             match kind {
                 NodeKind::If { then_region, else_region, .. } => {
-                    worklist.try_push(then_region).map_err(|r| r.why)?;
-                    worklist.try_push(else_region).map_err(|r| r.why)?;
+                    worklist.push(then_region);
+                    worklist.push(else_region);
                 }
                 NodeKind::Switch { arms, default_region, .. } => {
-                    worklist.try_push(default_region).map_err(|r| r.why)?;
+                    worklist.push(default_region);
                     for &arm in module.switch_arm_slice(arms) {
-                        worklist.try_push(arm.region).map_err(|r| r.why)?;
+                        worklist.push(arm.region);
                     }
                 }
                 NodeKind::For { body_region, .. } | NodeKind::Tile { body_region, .. } => {
-                    worklist.try_push(body_region).map_err(|r| r.why)?;
+                    worklist.push(body_region);
                 }
                 NodeKind::While { cond_region, body_region, .. } => {
-                    worklist.try_push(cond_region).map_err(|r| r.why)?;
-                    worklist.try_push(body_region).map_err(|r| r.why)?;
+                    worklist.push(cond_region);
+                    worklist.push(body_region);
                 }
                 NodeKind::Binary { op: BinaryOp::Mul, lhs, rhs } => {
                     let lhs_load = same_region_producer(module, &before, lhs)
@@ -1695,10 +1695,10 @@ fn annotate_cypress_events(
                     let rhs_load = same_region_producer(module, &before, rhs)
                         .filter(|&p| matches!(module.node_kind(p), Some(NodeKind::Load { .. })));
                     if let Some(lp) = lhs_load {
-                        edges.try_push((lp, cons_nid, ProcKind::TmaCopy, ProcKind::Mma)).map_err(|r| r.why)?;
+                        edges.push((lp, cons_nid, ProcKind::TmaCopy, ProcKind::Mma));
                     }
                     if let Some(rp) = rhs_load.filter(|&p| Some(p) != lhs_load) {
-                        edges.try_push((rp, cons_nid, ProcKind::TmaCopy, ProcKind::Mma)).map_err(|r| r.why)?;
+                        edges.push((rp, cons_nid, ProcKind::TmaCopy, ProcKind::Mma));
                     }
                 }
                 NodeKind::Binary { op: BinaryOp::Add, lhs, rhs } => {
@@ -1723,30 +1723,30 @@ fn annotate_cypress_events(
                     let rhs_mma =
                         same_region_producer(module, &before, rhs).filter(|&p| is_mma_mul(p));
                     if let Some(lp) = lhs_mma {
-                        edges.try_push((lp, cons_nid, ProcKind::Mma, ProcKind::Compute)).map_err(|r| r.why)?;
+                        edges.push((lp, cons_nid, ProcKind::Mma, ProcKind::Compute));
                     }
                     if let Some(rp) = rhs_mma.filter(|&p| Some(p) != lhs_mma) {
-                        edges.try_push((rp, cons_nid, ProcKind::Mma, ProcKind::Compute)).map_err(|r| r.why)?;
+                        edges.push((rp, cons_nid, ProcKind::Mma, ProcKind::Compute));
                     }
                 }
                 NodeKind::Store { val, state, .. } => {
                     let producer = same_region_producer(module, &before, val)
                         .and_then(|p| module.node_kind(p).map(|kind| (p, kind)));
                     if let Some((p, NodeKind::For { .. })) = producer {
-                        edges.try_push((p, cons_nid, ProcKind::Mma, ProcKind::CommPut)).map_err(|r| r.why)?;
+                        edges.push((p, cons_nid, ProcKind::Mma, ProcKind::CommPut));
                     } else if let Some((p, NodeKind::Reduce { .. }
                         | NodeKind::FusedPipeline { .. } | NodeKind::Scan { .. })) = producer
                     {
-                        edges.try_push((p, cons_nid, ProcKind::Compute, ProcKind::CommPut)).map_err(|r| r.why)?;
+                        edges.push((p, cons_nid, ProcKind::Compute, ProcKind::CommPut));
                     } else if let (
                         Some(RegionKind::TileBody),
                         Some((p, NodeKind::Binary { .. } | NodeKind::Unary { .. })),
                     ) = (region_kind, producer)
                     {
-                        edges.try_push((p, cons_nid, ProcKind::Compute, ProcKind::CommPut)).map_err(|r| r.why)?;
+                        edges.push((p, cons_nid, ProcKind::Compute, ProcKind::CommPut));
                     } else if let Some(sp) = same_region_producer(module, &before, state) {
                         if matches!(module.node_kind(sp), Some(NodeKind::For { .. })) {
-                            edges.try_push((sp, cons_nid, ProcKind::Mma, ProcKind::CommPut)).map_err(|r| r.why)?;
+                            edges.push((sp, cons_nid, ProcKind::Mma, ProcKind::CommPut));
                         }
                     }
                 }

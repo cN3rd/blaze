@@ -158,12 +158,7 @@ impl MemBlobStore {
         if let Err(err) = self.data.try_extend_from_slice(bytes) {
             return Err(TransportError::Alloc(err));
         }
-        if let Err(refused) =
-            self.index.try_insert_shift(insert_at, (digest, offset_u32, len_u32))
-        {
-            self.data.truncate(old_len);
-            return Err(TransportError::Alloc(refused.why));
-        }
+        self.index.insert(insert_at, (digest, offset_u32, len_u32));
         Ok(())
     }
 }
@@ -1128,14 +1123,7 @@ where
         if let Err(err) = try_push_linear(&mut self.peers, SimPeer::new(config), alloc) {
             return Err(TransportError::Alloc(err));
         }
-        if let Err(refused) =
-            self.peer_index.try_insert_shift(insert_at, (peer_id, slot_idx))
-        {
-            if let Some(popped) = self.peers.pop() {
-                popped.drop_with(alloc);
-            }
-            return Err(TransportError::Alloc(refused.why));
-        }
+        self.peer_index.insert(insert_at, (peer_id, slot_idx));
         Ok(())
     }
 
@@ -1319,9 +1307,7 @@ where
                         if peer.cas.contains_blob(&digest) {
                             continue;
                         }
-                        if let Err(refused) = missing.try_push(digest) {
-                            return Err(TransportError::Alloc(refused.why));
-                        }
+                        missing.push(digest);
                     }
                 }
 
@@ -1441,9 +1427,7 @@ where
                         SimByzantineMode::CorruptOutputBytes => {
                             if let Some(first) = output_bytes.get_mut(0) {
                                 *first ^= 0xFF;
-                            } else if let Err(refused) = output_bytes.try_push(0xFF) {
-                                return Err(TransportError::Alloc(refused.why));
-                            }
+                            } else { output_bytes.push(0xFF); }
                         }
                         SimByzantineMode::UnexpectedTaskId => {
                             if let Some(first) = reported_task_id.get_mut(0) {

@@ -424,7 +424,7 @@ fn append_readers<'n, G: CrateGraph<'n>>(
     alloc: Alloc<'_>,
 ) -> Result<Result<(Side, ReaderSpan), ScopeError<'n>>, AllocFailure> {
     let start = readers.len();
-    readers.try_push((owner, Seen::Owner)).map_err(|refused| refused.why)?;
+    readers.push((owner, Seen::Owner));
     reached.touched.sort_unstable();
     for &word in reached.touched.as_slice().iter() {
         let Some(mut bits) = reached.bits.as_slice().get(word).copied() else {
@@ -454,7 +454,7 @@ fn append_readers<'n, G: CrateGraph<'n>>(
                     }
                 };
             };
-            readers.try_push((at, seen)).map_err(|refused| refused.why)?;
+            readers.push((at, seen));
         }
     }
     Ok(Ok((side, start..readers.len())))
@@ -553,9 +553,9 @@ impl<'a> DependencyClosure<'a> {
                 if to >= count {
                     return Ok(Err(to));
                 }
-                edges.try_push(to).map_err(|refused| refused.why)?;
+                edges.push(to);
                 if !terminal {
-                    incoming.try_push((to, from)).map_err(|refused| refused.why)?;
+                    incoming.push((to, from));
                 }
             }
             ends.push(edges.as_slice().len());
@@ -665,7 +665,7 @@ impl<'a> DependencyClosure<'a> {
             }
             for &word in row.touched.as_slice().iter() {
                 let Some(&value) = row.bits.as_slice().get(word) else { return Ok(Err(component)) };
-                bits.try_push((word, value)).map_err(|refused| refused.why)?;
+                bits.push((word, value));
             }
         }
         let Some(end) = row_bounds.get_mut(0) else { return Ok(Err(0)) };

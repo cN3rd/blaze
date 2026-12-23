@@ -306,7 +306,7 @@ impl<A: Allocator + Copy> CausalGraph<A> {
         let mut roots = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         for (i, row) in self.rows.iter().enumerate() {
             if row.is_root_at(i) {
-                roots.try_push(RootAttribution {
+                roots.push(RootAttribution {
                     root_idx: row.task_idx,
                     task_id: row.task_id,
                     label: String::try_from_str_in(row.label.as_str(), strings)?,
@@ -319,7 +319,7 @@ impl<A: Allocator + Copy> CausalGraph<A> {
                     fanout_total: row.fanout_total,
                     wasted_descendants: row.wasted_descendants,
                     failed: row.failed,
-                }).map_err(|refused| refused.why)?;
+                });
             }
         }
 
@@ -387,7 +387,7 @@ impl<A: Allocator + Copy> CausalGraph<A> {
         let mut ranked = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
         for (&(definer, cell), acc) in by_cell.iter() {
             if acc.identical_triggers > 0 {
-                ranked.try_push((definer, cell, *acc)).map_err(|refused| refused.why)?;
+                ranked.push((definer, cell, *acc));
             }
         }
 
@@ -407,7 +407,7 @@ impl<A: Allocator + Copy> CausalGraph<A> {
             } else {
                 (f64::from(acc.identical_triggers) * 100.0) / f64::from(acc.triggered_total)
             };
-            out.try_push(OverbroadCell {
+            out.push(OverbroadCell {
                 definer_label: String::try_from_str_in(definer, self.alloc)?,
                 cell_kind: String::try_from_str_in(cell, self.alloc)?,
                 triggered_total: acc.triggered_total,
@@ -415,7 +415,7 @@ impl<A: Allocator + Copy> CausalGraph<A> {
                 wasted_dur_ns: acc.wasted_dur_ns,
                 total_dur_ns: acc.total_dur_ns,
                 waste_pct,
-            }).map_err(|refused| refused.why)?;
+            });
         }
         Ok(LinearGuard::dismiss(out))
     }
@@ -496,7 +496,7 @@ impl<A: Allocator + Copy> CausalGraph<A> {
                         let Some(slot) = next.get_mut(node) else { return Ok(cap::Vec::new()) };
                         let Some(row) = self.rows.get(node) else { return Ok(cap::Vec::new()) };
                         *slot = node;
-                        cone.try_push(row.task_idx).map_err(|refused| refused.why)?;
+                        cone.push(row.task_idx);
                     }
                 }
                 node = link;

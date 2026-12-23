@@ -975,7 +975,7 @@ pub fn diff_shader_and_const_blobs(
                 (ob, Some(ob.content_hash), None, ShaderChangeKind::Removed)
             }
         };
-        if let Err(refused) = shader_changes.try_push(ShaderDeltaEntry {
+        shader_changes.push(ShaderDeltaEntry {
             shader_id: shader.shader_id,
             stage: shader.stage,
             target: shader.target,
@@ -983,10 +983,7 @@ pub fn diff_shader_and_const_blobs(
             new_content_hash: new_index.map(|_| shader.content_hash),
             new_index,
             kind,
-        }) {
-            refused.value.drop_with(alloc);
-            return Err(refused.why);
-        }
+        });
     }
     drop(plan);
 
@@ -1014,13 +1011,13 @@ pub fn diff_shader_and_const_blobs(
                 (oc, Some(oc.content_hash), None, false)
             }
         };
-        const_changes.try_push(ConstTableDeltaEntry {
+        const_changes.push(ConstTableDeltaEntry {
             const_id: table.const_id,
             old_content_hash,
             new_content_hash: new_index.map(|_| table.content_hash),
             new_index,
             schema_compatible,
-        }).map_err(|refused| refused.why)?;
+        });
     }
 
     Ok(ShaderDelta {

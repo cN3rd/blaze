@@ -898,7 +898,7 @@ pub fn word_to_phonemes(
                     limit: MAX_PLANNED_PHONEMES,
                 });
             }
-            out.try_push((ph, st)).map_err(|err| TtsError::Allocation(err.why))?;
+            out.push((ph, st));
         }
         return Ok(());
     }
@@ -917,7 +917,7 @@ pub fn word_to_phonemes(
                 limit: MAX_PLANNED_PHONEMES,
             });
         }
-        vec.try_push((ph, Stress::None)).map_err(|err| TtsError::Allocation(err.why))
+        Ok(vec.push((ph, Stress::None)))
     };
 
     // Detect silent final 'e' on CVCe patterns (e.g., "make", "time", "code", "tune").
@@ -1160,7 +1160,7 @@ fn push_planned(
             limit: MAX_PLANNED_PHONEMES,
         });
     }
-    planned.try_push(item).map_err(|err| TtsError::Allocation(err.why))
+    Ok(planned.push(item))
 }
 
 /// Normalizes `text`, converts to phonemes, and plans `10 ms` prosody frames with natural `F0`
@@ -1343,7 +1343,7 @@ pub fn plan_utterance(
                 0.0
             };
 
-            frames.try_push(ProsodyFrame {
+            frames.push(ProsodyFrame {
                 phoneme: cur.phoneme,
                 next_phoneme: next.phoneme,
                 progress,
@@ -1352,7 +1352,7 @@ pub fn plan_utterance(
                 energy: cur.energy,
                 stress: cur.stress,
                 tone: cur.tone,
-            }).map_err(|err| TtsError::Allocation(err.why))?;
+            });
         }
     }
 

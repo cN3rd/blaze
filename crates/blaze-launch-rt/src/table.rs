@@ -279,13 +279,7 @@ impl Shared {
     #[cfg(unix)]
     pub(crate) fn add_bundle_cold(&mut self, slot: Slot, symbol: [u8; 32]) -> Result<(), RunModeError> {
         let cold = self.bundle_cold.as_mut().ok_or(RunModeError::BootImage { why: "missing bundle resolver context" })?;
-        ({  cold.get_mut().try_push((slot, symbol)) })
-            .map_err(|failure| RunModeError::BootImage {
-                why: match failure.why {
-                    blaze_own::AllocFailure::CapacityOverflow { .. } => "bundle cold symbol table capacity overflow",
-                    blaze_own::AllocFailure::Refused { .. } => "allocator refused the bundle cold symbol table",
-                },
-            })
+        Ok(cold.get_mut().push((slot, symbol)))
     }
 
     #[cfg(unix)]
@@ -1011,9 +1005,7 @@ pub(crate) fn walk(area: &Range<usize>, frames: &mut blaze_own::cap::Vec<Frame>)
                     return false;
                 };
                 // Losing even one frame must keep the batch pinned.
-                if frames.try_push(Frame { at, kind: FrameKind::Return }).is_err() {
-                    return false;
-                }
+                frames.push(Frame { at, kind: FrameKind::Return });
             }
             // A caller's record is above its callee's: anything else is not a chain of records.
             if next != 0 && next <= record {

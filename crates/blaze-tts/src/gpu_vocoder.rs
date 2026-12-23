@@ -862,12 +862,12 @@ impl QuantizedWeightTable {
                         return Err(TtsError::InvalidVocoderConfig);
                     };
                     let [byte] = q_i8.to_le_bytes();
-                    payload.try_push(byte).map_err(|e| TtsError::Allocation(e.why))?;
+                    payload.push(byte);
                     idx_seq += 1;
                 }
             }
         }
-        tensors.try_push(TensorDesc {
+        tensors.push(TensorDesc {
             name: "conv1d.weight",
             offset_bytes: conv_w_off,
             byte_len: usize_to_u32(conv_w_elems).ok_or(TtsError::InvalidVocoderConfig)?,
@@ -876,7 +876,7 @@ impl QuantizedWeightTable {
             quant: QuantFormat::Int8PerChannel,
             scale: 1.0 / 64.0,
             zero_point: 0,
-        }).map_err(|e| TtsError::Allocation(e.why))?;
+        });
 
         // 2. Conv1D bias: [hidden_channels] (Fp32).
         let conv_b_off = usize_to_u32(payload.len()).ok_or(TtsError::InvalidVocoderConfig)?;
@@ -884,7 +884,7 @@ impl QuantizedWeightTable {
             let b = 0.02 * cosf(usize_to_f32(oc) * 0.9);
             payload.try_extend_from_slice(&b.to_le_bytes()).map_err(TtsError::Allocation)?;
         }
-        tensors.try_push(TensorDesc {
+        tensors.push(TensorDesc {
             name: "conv1d.bias",
             offset_bytes: conv_b_off,
             byte_len: config.hidden_channels.saturating_mul(4),
@@ -893,7 +893,7 @@ impl QuantizedWeightTable {
             quant: QuantFormat::Fp32,
             scale: 1.0,
             zero_point: 0,
-        }).map_err(|e| TtsError::Allocation(e.why))?;
+        });
 
         // 3. LayerNorm gamma: [hidden_channels] (Fp32).
         let ln_g_off = usize_to_u32(payload.len()).ok_or(TtsError::InvalidVocoderConfig)?;
@@ -901,7 +901,7 @@ impl QuantizedWeightTable {
             let g = 1.0 + 0.05 * sinf(usize_to_f32(oc));
             payload.try_extend_from_slice(&g.to_le_bytes()).map_err(TtsError::Allocation)?;
         }
-        tensors.try_push(TensorDesc {
+        tensors.push(TensorDesc {
             name: "layernorm.gamma",
             offset_bytes: ln_g_off,
             byte_len: config.hidden_channels.saturating_mul(4),
@@ -910,7 +910,7 @@ impl QuantizedWeightTable {
             quant: QuantFormat::Fp32,
             scale: 1.0,
             zero_point: 0,
-        }).map_err(|e| TtsError::Allocation(e.why))?;
+        });
 
         // 4. LayerNorm beta: [hidden_channels] (Fp32).
         let ln_b_off = usize_to_u32(payload.len()).ok_or(TtsError::InvalidVocoderConfig)?;
@@ -918,7 +918,7 @@ impl QuantizedWeightTable {
             let beta = 0.01 * cosf(usize_to_f32(oc));
             payload.try_extend_from_slice(&beta.to_le_bytes()).map_err(TtsError::Allocation)?;
         }
-        tensors.try_push(TensorDesc {
+        tensors.push(TensorDesc {
             name: "layernorm.beta",
             offset_bytes: ln_b_off,
             byte_len: config.hidden_channels.saturating_mul(4),
@@ -927,7 +927,7 @@ impl QuantizedWeightTable {
             quant: QuantFormat::Fp32,
             scale: 1.0,
             zero_point: 0,
-        }).map_err(|e| TtsError::Allocation(e.why))?;
+        });
 
         // Compute deterministic BLAKE3 digest covering config + metadata + payload bytes.
         let mut h = Blake3::new();
@@ -1037,7 +1037,7 @@ impl QuantizedWeightTable {
                     if !val.is_finite() {
                         return Err(TtsError::InvalidVocoderConfig);
                     }
-                    out.try_push(f32_sanitize(val)).map_err(|e| TtsError::Allocation(e.why))?;
+                    out.push(f32_sanitize(val));
                 }
             }
             QuantFormat::Int4Group32 => {
@@ -1051,7 +1051,7 @@ impl QuantizedWeightTable {
                     if !val.is_finite() {
                         return Err(TtsError::InvalidVocoderConfig);
                     }
-                    out.try_push(f32_sanitize(val)).map_err(|e| TtsError::Allocation(e.why))?;
+                    out.push(f32_sanitize(val));
                 }
             }
             QuantFormat::Fp32 => {
@@ -1061,7 +1061,7 @@ impl QuantizedWeightTable {
                     if !val.is_finite() {
                         return Err(TtsError::InvalidVocoderConfig);
                     }
-                    out.try_push(f32_sanitize(val)).map_err(|e| TtsError::Allocation(e.why))?;
+                    out.push(f32_sanitize(val));
                 }
             }
         }
@@ -1864,7 +1864,7 @@ pub fn extract_acoustic_features(
             f32_sanitize(frame.f0_hz / 300.0), frame.energy, t.voicing, t.aspiration, t.frication,
         ];
         feats.try_extend_from_slice(&features).map_err(TtsError::Allocation)?;
-        f0s.try_push(frame.f0_hz).map_err(|e| TtsError::Allocation(e.why))?;
+        f0s.push(frame.f0_hz);
     }
     Ok((LinearGuard::dismiss(feats), LinearGuard::dismiss(f0s)))
 }
@@ -1894,15 +1894,15 @@ fn project_vocoder_heads(
     for row in hidden.chunks_exact(hid_c) {
         for &v in row.iter().cycle().take(nh) {
             let amp = f32_clamp(0.5 + 0.45 * tanh_f32(v), 0.0, 1.0);
-            harm_amps.try_push(amp).map_err(|e| TtsError::Allocation(e.why))?;
+            harm_amps.push(amp);
         }
         let pairs = row.iter().cycle().zip(row.iter().cycle().skip(3));
         for (k, (&v0, &v1)) in pairs.take(n_bins).enumerate() {
             let rolloff = -0.14 * usize_to_f32(k);
             let lm = f32_clamp(-1.8 + 0.85 * tanh_f32(v0) + rolloff, -6.0, 0.5);
             let ph = PI_F32 * tanh_f32(v1 * 0.75);
-            log_mag.try_push(lm).map_err(|e| TtsError::Allocation(e.why))?;
-            phase.try_push(ph).map_err(|e| TtsError::Allocation(e.why))?;
+            log_mag.push(lm);
+            phase.push(ph);
         }
     }
     Ok((LinearGuard::dismiss(harm_amps), LinearGuard::dismiss(log_mag), LinearGuard::dismiss(phase)))

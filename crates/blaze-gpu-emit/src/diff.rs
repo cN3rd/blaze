@@ -511,8 +511,7 @@ impl SymBuilder {
         let slot = self.alloc_slot()?;
         let shape = kind.shape();
         let id = self.graph.input(slot, shape, ty, policy);
-        self.aux_inputs.try_push(AuxInput { slot, shape, kind })
-            .map_err(|err| map_diff_allocation(err.why))?;
+        self.aux_inputs.push(AuxInput { slot, shape, kind });
         let previous = self.aux_nodes.try_insert((kind, ty), id, alloc)
             .map_err(|err| map_diff_allocation(err.why))?;
         if previous.is_some() {
@@ -936,8 +935,7 @@ pub fn differentiate_reverse(
         *primal_map.get_mut(idx).ok_or(DiffError::InvalidNode)? = Some(cloned_id);
         *flash_map.get_mut(idx).ok_or(DiffError::InvalidNode)? = flash_info;
         if let ComputeOp::Input { slot, .. } = node.op {
-            primal_inputs.try_push((orig_id, cloned_id, slot))
-                .map_err(|err| map_diff_allocation(err.why))?;
+            primal_inputs.push((orig_id, cloned_id, slot));
         }
     }
 
@@ -1418,13 +1416,13 @@ pub fn differentiate_forward(
                 if ty.is_float() {
                     let t_slot = builder.alloc_slot()?;
                     let t_node = builder.graph.input(t_slot, shape, ty, policy);
-                    tangent_inputs.try_push(TangentInputEntry {
+                    tangent_inputs.push(TangentInputEntry {
                         primal_input: orig_id,
                         cloned_input: primal_id,
                         primal_slot: slot,
                         tangent_node: t_node,
                         tangent_slot: t_slot,
-                    }).map_err(|err| map_diff_allocation(err.why))?;
+                    });
                     SymVal::Node(t_node)
                 } else {
                     SymVal::zero(shape, ty, policy)

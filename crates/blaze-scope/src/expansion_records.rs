@@ -83,7 +83,7 @@ fn zigzag_dec(v: u32) -> u32 {
 #[inline]
 fn append_delta(out: &mut Vec<u8>, value: u32) -> Result<(), blaze_own::AllocFailure> {
     if value < 128 {
-        return out.try_push(value.to_le_bytes()[0]).map_err(|err| err.why);
+        return Ok(out.push(value.to_le_bytes()[0]));
     }
     let (bytes, len) = blaze_leb128::encode_u64(u64::from(value));
     let start = out.len();
@@ -151,7 +151,7 @@ fn try_encode_col_delta(column: &[u8], out: &mut Vec<u8>) -> Result<bool, blaze_
     }
     // Stream 3: tag (1 byte per token).
     for chunk in rows.chunks_exact(COL_ROW) {
-        out.try_push(u32_at(chunk, 8).to_le_bytes()[0]).map_err(|err| err.why)?;
+        out.push(u32_at(chunk, 8).to_le_bytes()[0]);
     }
     // Stream 4: d_value = value - prev_value (zigzag varint).
     let mut prev_val = 0u32;

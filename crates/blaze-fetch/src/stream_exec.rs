@@ -4385,7 +4385,7 @@ use blaze_own::testing::{Counting, TestHeap};
                     ),
                     "run 1 chunk",
                 );
-                must_ok({  local_store.try_push(c.digest) }, "store digest");
+                must_ok({  Ok(local_store.push(c.digest)) }, "store digest");
             }
             assert!(run1.machine.bytes_downloaded() == bundle.total_bytes());
 
@@ -4555,7 +4555,7 @@ use blaze_own::testing::{Counting, TestHeap};
                     ),
                     "bin_3 recv",
                 );
-                must_ok({  local_store.try_push(c.digest) }, "store bin_3 chunk");
+                must_ok({  Ok(local_store.push(c.digest)) }, "store bin_3 chunk");
             }
             assert!(run3.machine.bytes_downloaded() == bundle3.total_bytes());
 
@@ -4888,8 +4888,7 @@ use blaze_own::testing::{Counting, TestHeap};
             );
             for (ci, desc) in verified_hdr.chunks().iter().enumerate() {
                 if pre_cached.as_slice()[ci] {
-                    ({  pre_digests.try_push(desc.digest) })
-                        .map_err(|cause| Broke::Oracle(format!("push pre_digest because {}", cause.why)))?;
+                    pre_digests.push(desc.digest);
                 }
             }
 
@@ -4961,7 +4960,7 @@ use blaze_own::testing::{Counting, TestHeap};
                 |v: CapVec<u32>| v.drop_with(erased.handle()),
             );
             for cid in 0..start.machine.header().chunk_count() {
-                ({  order.try_push(cid) }).map_err(|cause| Broke::Oracle(format!("push cid because {}", cause.why)))?;
+                order.push(cid);
             }
             let mut fi = order.len();
             while fi > 1 {
@@ -5005,8 +5004,7 @@ use blaze_own::testing::{Counting, TestHeap};
                         .machine
                         .on_lazy_slot_fault(sid)
                         .map_err(|cause| Broke::Oracle(format!("on_lazy_slot_fault failed on valid slot because {}", blaze_text::Shown(cause))))?;
-                    ({  faulted_slots.try_push(sid) })
-                        .map_err(|cause| Broke::Oracle(format!("push faulted_slot because {}", cause.why)))?;
+                    faulted_slots.push(sid);
                     match res {
                         FaultResolution::PreemptAndPark {
                             action: StreamAction::PriorityRangeFetch { chunk_id, .. },
@@ -5014,8 +5012,7 @@ use blaze_own::testing::{Counting, TestHeap};
                             if preempted_chunks.as_slice().contains(&chunk_id) {
                                 return Err(oracle("duplicate PriorityRangeFetch emitted for same chunk"));
                             }
-                            ({  preempted_chunks.try_push(chunk_id) })
-                                .map_err(|cause| Broke::Oracle(format!("push preempted because {}", cause.why)))?;
+                            preempted_chunks.push(chunk_id);
                             tape.reached("cold_preemption");
                         }
                         FaultResolution::AlreadyMapped { chunk_id } => {

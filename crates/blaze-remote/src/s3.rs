@@ -204,7 +204,7 @@ pub fn sign<'a>(
     encode_into(&mut uri, name, true)?;
     let mut pairs = LinearGuard::new({ <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(query.len()).map_err(blaze_own::AllocFailure::from)? }, |v| v.drop_with(alloc));
     for (k, v) in query {
-        pairs.try_push((encode(k, false, alloc)?, encode(v, false, alloc)?)).map_err(|err| err.why)?;
+        pairs.push((encode(k, false, alloc)?, encode(v, false, alloc)?));
     }
     // A total order over (key, value): equal pairs are indistinguishable, so unstable is exact.
     pairs.as_mut_slice().sort_unstable();
@@ -223,7 +223,7 @@ pub fn sign<'a>(
         let mut key = String::try_from_str_in(k, alloc)?;
         key.make_ascii_lowercase();
         let value = String::try_from_str_in(v.trim(), alloc)?;
-        headers.try_push((key, value)).map_err(|err| err.why)?;
+        headers.push((key, value));
     }
     headers.as_mut_slice().sort_unstable();
     let mut canonical_headers = String::new_in(alloc);
@@ -251,7 +251,7 @@ pub fn sign<'a>(
         "AWS4-HMAC-SHA256 Credential=", &credentials.access_key_id, "/", &scope,
         ", SignedHeaders=", &signed_headers, ", Signature=", signature,
     ], alloc)?;
-    headers.try_push((String::try_from_str_in("authorization", alloc)?, auth)).map_err(|err| err.why)?;
+    headers.push((String::try_from_str_in("authorization", alloc)?, auth));
     let separator = if canonical_query.is_empty() { "" } else { "?" };
     let url = join(&["https://", host, &uri, separator, &canonical_query], alloc)?;
     Ok(Signed { url, headers: LinearGuard::dismiss(headers) })

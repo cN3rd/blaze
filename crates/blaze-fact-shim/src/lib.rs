@@ -276,7 +276,7 @@ fn collect_probe_env<'s>(
                     return Err(format!("probe exceeds {MAX_RPC_ENV} environment variables"));
                 }
                 {
-                    env_pairs.try_push((name, value)).map_err(|error| error.why.to_string())?;
+                    env_pairs.push((name, value));
                 }
             }
             Err(std::env::VarError::NotPresent) => {}
@@ -326,9 +326,7 @@ pub fn rpc_ask_rustc_probe<'a>(
             Err(e) => return fail(&format!("inspecting stdout: {e}")),
         };
         let mut env_refs = LinearGuard::new(CapVec::new(), |pairs| pairs.drop_with(alloc));
-        if let Err(e) = env_refs.try_extend_from_iter(env_owned.iter().map(|(k, v)| (*k, v.as_str()))) {
-            return fail(&format!("collecting environment references: {e}"));
-        }
+        env_refs.extend(env_owned.iter().map(|(k, v)| (*k, v.as_str())));
         if let Err(e) = fact_shim::encode_probe_rpc_request(
             &ready.token,
             stdout_read,
@@ -526,17 +524,13 @@ pub fn shim_main(heap: &Heap) -> i32 {
     for arg in std::env::args_os() {
         let Ok(arg) = arg.into_string() else { return say_refused("an argument is not UTF-8") };
         {
-            if let Err(error) = argv.try_push(arg) {
-                return say_refused(format_args!("collecting arguments: {}", error.why));
-            }
+            argv.push(arg);
         }
     }
     let Some((argv0, rest)) = argv.as_slice().split_first() else { return say_refused("no argv[0]") };
     let mut args = LinearGuard::new(CapVec::new(), |args| args.drop_with(alloc));
     {
-        if let Err(error) = args.try_extend_from_iter(rest.iter().map(|arg| arg.as_str())) {
-            return say_refused(format_args!("collecting argument references: {error}"));
-        }
+        args.extend(rest.iter().map(|arg| arg.as_str()));
     }
     let Some(folder) = std::env::var_os(FOLDER_VAR) else {
         return say_refused(format_args!("`{argv0}`: no {FOLDER_VAR}: started outside blaze's native runner"));
