@@ -12,6 +12,8 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use blaze_cas::plain::Namespace;
 use blaze_ids::ContentId;

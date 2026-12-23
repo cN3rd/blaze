@@ -7,6 +7,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeMap, BTreeSet, String, Vec};
 use blaze_own::{Alloc, DropWith, LinearGuard};
@@ -203,7 +205,7 @@ impl<'src> ModuleInfo<'src> {
                 if let Some(name_node) = cst.child_of_kind(item, SyntaxKind::NAME) {
                     let enum_name = cst.trimmed_text(name_node);
                     let variants_start = info.variants.len();
-                    info.enum_names.try_insert(enum_name, alloc).map_err(|r| r.why)?;
+                    info.enum_names.try_insert(enum_name).map_err(|r| r.why)?;
                     if let Some(vlist) = cst.child_of_kind(item, SyntaxKind::VARIANT_LIST) {
                         for v in cst.children(vlist) {
                             if cst.kind(v) != SyntaxKind::VARIANT {
@@ -257,11 +259,11 @@ impl<'src> ModuleInfo<'src> {
 
         // Reverse insertion preserves first-declaration lookup for ambiguous names.
         for (idx, f) in info.functions.iter().enumerate().rev() {
-            let _ = info.fn_index.try_insert(f.name, idx, alloc).map_err(|r| r.why)?;
+            let _ = info.fn_index.try_insert(f.name, idx).map_err(|r| r.why)?;
         }
         for (idx, v) in info.variants.iter().enumerate().rev() {
-            let _ = info.variant_index.try_insert((None, v.variant_name), idx, alloc).map_err(|r| r.why)?;
-            let _ = info.variant_index.try_insert((Some(v.enum_name), v.variant_name), idx, alloc).map_err(|r| r.why)?;
+            let _ = info.variant_index.try_insert((None, v.variant_name), idx).map_err(|r| r.why)?;
+            let _ = info.variant_index.try_insert((Some(v.enum_name), v.variant_name), idx).map_err(|r| r.why)?;
         }
         info.propagate_async(cst, alloc)?;
 
@@ -275,7 +277,7 @@ impl<'src> ModuleInfo<'src> {
                 }
             }
             for u in f.using_params.as_slice() {
-                if seen.try_insert(u.name, alloc).map_err(|r| r.why)? {
+                if seen.try_insert(u.name).map_err(|r| r.why)? {
                     let mut ts_s = scoped(String::new(), alloc);
                     if let Some(known) = edge_binding_ts_type(u.kind) {
                         Ok::<_, blaze_own::AllocFailure>(ts_s.push_str(known))?;
@@ -439,7 +441,7 @@ fn analyze_fn<'src>(
             };
             let ty = rust_type.trim_start_matches('&').trim();
             if ty == "Request" || ty.ends_with("::Request") {
-                requests.try_insert(pname, alloc).map_err(|r| r.why)?;
+                requests.try_insert(pname).map_err(|r| r.why)?;
             }
             params.push(FnParamInfo {
                 name: pname,
@@ -467,7 +469,7 @@ fn analyze_fn<'src>(
             };
             let kind = classify_edge_binding(rust_type);
             if !bindings.contains_key(uname) {
-                let _ = bindings.try_insert(uname, kind, alloc).map_err(|r| r.why)?;
+                let _ = bindings.try_insert(uname, kind).map_err(|r| r.why)?;
             }
             using_params.push(UsingParamInfo {
                 name: uname,

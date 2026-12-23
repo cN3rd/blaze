@@ -1024,7 +1024,7 @@ pub fn instantiate_into<'c, A: Allocator + Copy>(
     instantiate_into_buf(callee, generics, fresh, envs, inputs_out, clauses_out)
 }
 
-pub(crate) fn instantiate_into_buf<'c, A: Allocator + Copy>(
+pub(crate) fn instantiate_into_buf<'c, A: Allocator + Copy + core::alloc::AllocatorClone>(
     callee: Callee<'c>,
     generics: GenericArgs<'_>,
     fresh: &mut impl FnMut(Late) -> Origin,

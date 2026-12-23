@@ -1,6 +1,7 @@
 //! Reactive Flecs 4.2 observers (`OnAdd`, `OnSet`, `OnRemove`) and multi-term `Monitor`
 //! observers (`OnEnter`, `OnLeave`) supporting exact IDs, wildcard `*`, and `Any` (`_`) pairs.
 
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
@@ -191,10 +192,10 @@ impl<'a> Monitor<'a> {
             self.records.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         }
         let kind = if now_matches {
-            let _ = self.matched.try_insert(entity, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            let _ = self.matched.try_insert(entity).map_err(|r| EcsError::Alloc(r.why))?;
             EventKind::OnEnter
         } else {
-            let _: bool = self.matched.remove(&entity, alloc);
+            let _: bool = self.matched.remove(&entity);
             EventKind::OnLeave
         };
         deliver(

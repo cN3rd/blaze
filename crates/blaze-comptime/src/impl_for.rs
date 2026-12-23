@@ -9,6 +9,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
@@ -534,7 +535,7 @@ pub fn expand_impl_for_into(
         for i in (start..out.len()).rev() {
             let item = &out.items()[i];
             let (slot, _) = out.name_slot(item.kind, strip_raw_ident(out.item_name(item)));
-            let removed = out.names.remove(&slot, alloc);
+            let removed = out.names.remove(&slot);
             debug_assert_eq!(removed, Some(i));
         }
         out.items.truncate(start);
@@ -647,7 +648,7 @@ fn append_block(
                 body_snippet: *body,
             };
             let index = out.len();
-            let old = out.names.try_insert(slot, index, alloc).map_err(|r| r.why)?;
+            let old = out.names.try_insert(slot, index).map_err(|r| r.why)?;
             debug_assert_eq!(old, None);
             // All slots were reserved before the first insertion.
             out.items.push(item);

@@ -31,7 +31,7 @@ impl Document<'_, '_> {
     }
 }
 
-enum Container<B: Allocator + Clone> {
+enum Container<B: Allocator + Clone + core::alloc::AllocatorClone> {
     Table(Map<B>),
     Array(ArrayBuilder<B>),
 }
@@ -48,7 +48,7 @@ impl Item<'_, '_, '_> {
     // Build wide indexes once, avoiding quadratic shifts for descending keys. Only keys
     // are staged, so if scratch allocation fails ordinary insertion can still fill every
     // entry in order, with the same infallible allocation policy as the other containers.
-    fn table_in<B: Allocator + Clone>(&self, alloc: B) -> Map<B> {
+    fn table_in<B: Allocator + Clone + core::alloc::AllocatorClone>(&self, alloc: B) -> Map<B> {
         let len = self.len();
         if len <= INITIAL_CAPACITY {
             return Map::with_capacity_in(len, alloc);
@@ -67,7 +67,7 @@ impl Item<'_, '_, '_> {
     }
 
     /// This node and all under it as a value in `alloc`; the walk's stack is in `alloc` too.
-    pub fn to_value_in<B: Allocator + Clone>(&self, alloc: B) -> Value<B> {
+    pub fn to_value_in<B: Allocator + Clone + core::alloc::AllocatorClone>(&self, alloc: B) -> Value<B> {
         let owner = alloc;
         { 
             let mut stack = cap::Vec::new();

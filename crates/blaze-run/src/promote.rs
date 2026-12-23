@@ -229,7 +229,7 @@ impl<'a> Promote<'a> {
             if let Some(sum) = self.edges.0.get_mut(&key) {
                 *sum = sum.saturating_add(samples);
             } else {
-                { let alloc = self.edges.1; self.edges.0.insert(key, samples, alloc); }
+                { let alloc = self.edges.1; self.edges.0.insert(key, samples); }
             }
         }
         Ok(())
@@ -435,7 +435,7 @@ fn saturated_profile_weights_cannot_wrap_the_density_comparison() {
     let callee = SlotId(1);
     promote.samples[0] = u64::MAX;
     promote.samples[1] = u64::MAX;
-    { let alloc = heap; promote.edges.0.insert((callee, caller), u64::MAX, alloc); }
+    { let alloc = heap; promote.edges.0.insert((callee, caller), u64::MAX); }
     must_ok(promote.ready(caller, CodeRef([1; 32]), u64::MAX - 1), "caller");
     must_ok(promote.ready(callee, CodeRef([2; 32]), 1), "callee");
     let mut out = GuardedVec::new_in(heap);

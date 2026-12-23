@@ -55,7 +55,7 @@ use crate::lower::{Facts, Form, Lower, LowerFacts, Lowered, Refusal, Region, Tas
 /// no argument, its return place the block's type with each position `'static` (module doc).
 /// The owner's flow takes the block's value as a constant only under facts that say every such
 /// body is checked ([`Facts::const_block_bodies_checked`]); this is the check.
-pub fn lower_const_block<A: Allocator + Copy, F: LowerFacts>(
+pub fn lower_const_block<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     block: ExprId,
@@ -74,7 +74,7 @@ pub fn lower_const_block<A: Allocator + Copy, F: LowerFacts>(
 /// Const block `block`'s body lowered as [`lower_const_block`] lowers it, with the linearity
 /// check's tables kept (linear.rs `check_linear`, as closure.rs `lower_closure_linear` keeps a
 /// closure's): the lowering and its flow.
-pub(crate) fn lower_const_block_linear<'b, 'c, A: Allocator + Copy, F: Facts>(
+pub(crate) fn lower_const_block_linear<'b, 'c, A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>(
     body: &'b BodyView<'b>,
     ck: &'c Checked<'c>,
     block: ExprId,
@@ -89,7 +89,7 @@ pub(crate) fn lower_const_block_linear<'b, 'c, A: Allocator + Copy, F: Facts>(
 
 /// The walk of const block `block`'s body (`Lower::run_const_block`), the lowering kept with its
 /// flow still in its builder. `lin`: the linearity check's tables on (`Lower::lin`).
-fn const_block_walk<'b, 'c, A: Allocator + Copy, F: Facts, R: crate::lower::one_call::CallRule>(
+fn const_block_walk<'b, 'c, A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts, R: crate::lower::one_call::CallRule>(
     body: &'b BodyView<'b>,
     ck: &'c Checked<'c>,
     block: ExprId,
@@ -111,7 +111,7 @@ fn const_block_walk<'b, 'c, A: Allocator + Copy, F: Facts, R: crate::lower::one_
     Ok(l)
 }
 
-impl<F: Facts, A: Allocator + Copy, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, A, R> {
+impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, A, R> {
     /// The flow of const block `block` (`stmts`, then `tail`): entry, the return place of the
     /// block's own (unadjusted) type with every position `'static`, the constant-initializer
     /// temporary rules on, the block lowered as a block, its value assigned to the return place

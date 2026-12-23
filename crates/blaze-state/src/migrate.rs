@@ -56,7 +56,7 @@ impl<A: Allocator> fmt::Debug for MigratedSnapshot<A> {
 /// Verifies `v1_cbor`'s schema hash matches `plan.from_hash`, executes every [`AutoOp`]
 /// iteratively, preserves dropped fields in `preserved_unknown` when requested, and emits a
 /// canonical CBOR [`StateSnapshot`] stamped with `plan.to_hash`.
-pub fn migrate_auto<A: Allocator + Copy>(
+pub fn migrate_auto<A: Allocator + Copy + core::alloc::AllocatorClone>(
     v1_cbor: &[u8],
     plan: &AutoPlan<A>,
     limits: CborLimits,
@@ -66,7 +66,7 @@ pub fn migrate_auto<A: Allocator + Copy>(
 }
 
 /// [`migrate_auto`] with a planted-bug control seam (rule 43 `dst-not-review`).
-pub fn migrate_auto_planted<A: Allocator + Copy>(
+pub fn migrate_auto_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
     v1_cbor: &[u8],
     plan: &AutoPlan<A>,
     limits: CborLimits,
@@ -110,7 +110,7 @@ pub fn migrate_auto_planted<A: Allocator + Copy>(
     Ok(MigratedSnapshot { snapshot, applied_ops, preserved_unknown_count })
 }
 
-fn apply_auto_op<A: Allocator + Copy>(
+fn apply_auto_op<A: Allocator + Copy + core::alloc::AllocatorClone>(
     root: &mut Value<A>,
     preserved_unknown: &mut Map<A>,
     op: &AutoOp<A>,
@@ -262,7 +262,7 @@ fn ensure_unknown_map_mut<'a, A: Allocator + Copy>(
     Ok(cur)
 }
 
-fn widen_at_path<A: Allocator + Copy>(
+fn widen_at_path<A: Allocator + Copy + core::alloc::AllocatorClone>(
     root: &mut Value<A>,
     path: &str,
     cast: WideningCast,
@@ -347,7 +347,7 @@ fn widen_at_path<A: Allocator + Copy>(
     Ok(())
 }
 
-fn apply_widening_cast<A: Allocator + Copy>(
+fn apply_widening_cast<A: Allocator + Copy + core::alloc::AllocatorClone>(
     val: &mut Value<A>,
     cast: WideningCast,
     path: &str,

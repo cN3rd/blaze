@@ -10,25 +10,25 @@ use blaze_own::format_in;
 
 use crate::{Limits, Version, VersionReq};
 
-impl<A: Allocator + Clone, B: Allocator> ToValue<A> for Version<B> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone, B: Allocator> ToValue<A> for Version<B> {
     fn to_value(&self, alloc: A) -> Value<A> {
         Value::Text(format_in!(alloc, "{self}"))
     }
 }
 
-impl<A: Allocator + Clone, B: Allocator> ToValue<A> for VersionReq<B> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone, B: Allocator> ToValue<A> for VersionReq<B> {
     fn to_value(&self, alloc: A) -> Value<A> {
         Value::Text(format_in!(alloc, "{self}"))
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for Version<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Version<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Version<A>, ShapeError<A>> {
         Version::parse_in(c.text()?, Limits::CARGO, c.alloc().clone()).map_err(|why| c.invalid("version", &why))
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for VersionReq<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for VersionReq<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<VersionReq<A>, ShapeError<A>> {
         VersionReq::parse_in(c.text()?, Limits::CARGO, c.alloc().clone())
             .map_err(|why| c.invalid("version requirement", &why))

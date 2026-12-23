@@ -34,6 +34,8 @@
 //!      iteration executes purely over `ComponentId` / `Entity` / archetype tables with zero
 //!      string parsing.
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
@@ -1366,7 +1368,7 @@ impl EcsSchema {
         self.names.push(name_span);
         self.kinds.push(kind);
         let index = self.names.len() - 1;
-        if self.by_name.try_insert(TypeKey::of_named(name), index, alloc).is_err() {
+        if self.by_name.try_insert(TypeKey::of_named(name), index).is_err() {
             let _ = self.kinds.pop();
             let _ = self.names.pop();
             self.text.truncate(saved_text);
@@ -4558,7 +4560,7 @@ fn find_component_up(
 {
     let mut queue = query_guard(cap::Vec::<Entity>::new(), alloc);
     let mut visited = query_guard(blaze_own::cap::BTreeSet::new(), alloc);
-    visited.try_insert(start, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+    visited.try_insert(start).map_err(|r| EcsError::Alloc(r.why))?;
     queue.push(start);
     let step_cap = world.live_count().saturating_add(1).min(MAX_TRAVERSAL_DEPTH);
     let mut head = 0usize;
@@ -4583,7 +4585,7 @@ fn find_component_up(
             }
         }
         for next in world.relation_targets(cur, rel)? {
-            if visited.try_insert(next, alloc).map_err(|r| EcsError::Alloc(r.why))? {
+            if visited.try_insert(next).map_err(|r| EcsError::Alloc(r.why))? {
                 queue.push(next);
             }
         }

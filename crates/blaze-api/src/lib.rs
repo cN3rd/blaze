@@ -862,7 +862,7 @@ fn validate_option_value(text: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn wire_text<A: Allocator + Clone>(
+fn wire_text<A: Allocator + Clone + core::alloc::AllocatorClone>(
     c: &Cursor<'_, '_, A>,
 ) -> Result<String<A>, ShapeError<A>> {
     let text = c.get::<String<A>>()?;
@@ -870,7 +870,7 @@ fn wire_text<A: Allocator + Clone>(
     Ok(text)
 }
 
-fn take_optional_text<A: Allocator + Clone>(
+fn take_optional_text<A: Allocator + Clone + core::alloc::AllocatorClone>(
     f: &Fields<'_, '_, '_, A>,
     key: &'static str,
 ) -> Result<Option<String<A>>, ShapeError<A>> {
@@ -880,7 +880,7 @@ fn take_optional_text<A: Allocator + Clone>(
     }
 }
 
-fn take_text_list<A: Allocator + Clone>(
+fn take_text_list<A: Allocator + Clone + core::alloc::AllocatorClone>(
     f: &Fields<'_, '_, '_, A>,
     key: &'static str,
     alloc: A,
@@ -898,7 +898,7 @@ fn take_text_list<A: Allocator + Clone>(
 
 // Program arguments can legitimately include tabs and newlines, but argv
 // cannot represent an embedded NUL.
-fn take_args<A: Allocator + Clone>(
+fn take_args<A: Allocator + Clone + core::alloc::AllocatorClone>(
     f: &Fields<'_, '_, '_, A>,
     alloc: A,
 ) -> Result<Vec<String<A>, A>, ShapeError<A>> {
@@ -917,7 +917,7 @@ pub fn validate_test_filter(filter: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn take_test_filter<A: Allocator + Clone>(
+fn take_test_filter<A: Allocator + Clone + core::alloc::AllocatorClone>(
     f: &Fields<'_, '_, '_, A>,
 ) -> Result<Option<String<A>>, ShapeError<A>> {
     let filter: Option<String<A>> = f.take_opt("filter")?;
@@ -956,7 +956,7 @@ fn validate_distinct_packages<A: Allocator>(names: &Vec<String<A>, A>) -> Result
     })
 }
 
-impl<A: Allocator + Clone> FromValue<A> for Target<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Target<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| match f.cursor("kind")?.one_of(&["workspace", "package", "packages", "bin", "test"])? {
             0 => Ok(Target::Workspace),
@@ -987,7 +987,7 @@ impl<A: Allocator + Clone> FromValue<A> for Target<A> {
     }
 }
 
-impl<A: Allocator, B: Allocator + Clone> ToValue<B> for Target<A> {
+impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for Target<A> {
     fn to_value(&self, alloc: B) -> Value<B> {
         let mut map = Map::new_in(alloc.clone());
         match self {
@@ -1023,7 +1023,7 @@ impl<A: Allocator, B: Allocator + Clone> ToValue<B> for Target<A> {
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for CompileMode {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for CompileMode {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| match f.cursor("kind")?.one_of(&["jit", "experimental_aot"])? {
             0 => Ok(CompileMode::Jit { eager: take_bool_or_false(f, "eager")? }),
@@ -1033,7 +1033,7 @@ impl<A: Allocator + Clone> FromValue<A> for CompileMode {
     }
 }
 
-impl<B: Allocator + Clone> ToValue<B> for CompileMode {
+impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for CompileMode {
     fn to_value(&self, alloc: B) -> Value<B> {
         let mut map = Map::new_in(alloc.clone());
         match *self {
@@ -1050,7 +1050,7 @@ impl<B: Allocator + Clone> ToValue<B> for CompileMode {
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for SafetyPolicy<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for SafetyPolicy<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| {
             let allow_all_unsafe = take_bool_or_false(f, "allow_all_unsafe")?;
@@ -1059,7 +1059,7 @@ impl<A: Allocator + Clone> FromValue<A> for SafetyPolicy<A> {
     }
 }
 
-impl<A: Allocator, B: Allocator + Clone> ToValue<B> for SafetyPolicy<A> {
+impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for SafetyPolicy<A> {
     fn to_value(&self, alloc: B) -> Value<B> {
         let mut map = Map::new_in(alloc.clone());
         put(&mut map, "allow_all_unsafe", &self.allow_all_unsafe, &alloc);
@@ -1067,7 +1067,7 @@ impl<A: Allocator, B: Allocator + Clone> ToValue<B> for SafetyPolicy<A> {
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for DebugOpts {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for DebugOpts {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| {
             Ok(DebugOpts {
@@ -1079,7 +1079,7 @@ impl<A: Allocator + Clone> FromValue<A> for DebugOpts {
     }
 }
 
-impl<B: Allocator + Clone> ToValue<B> for DebugOpts {
+impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for DebugOpts {
     fn to_value(&self, alloc: B) -> Value<B> {
         let mut map = Map::new_in(alloc.clone());
         put(&mut map, "stats", &self.stats, &alloc);
@@ -1089,7 +1089,7 @@ impl<B: Allocator + Clone> ToValue<B> for DebugOpts {
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for WhyQuery<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for WhyQuery<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| match f.cursor("kind")?.one_of(&["summary", "top", "wasted", "target"])? {
             0 => Ok(WhyQuery::Summary {
@@ -1107,7 +1107,7 @@ impl<A: Allocator + Clone> FromValue<A> for WhyQuery<A> {
     }
 }
 
-impl<A: Allocator, B: Allocator + Clone> ToValue<B> for WhyQuery<A> {
+impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for WhyQuery<A> {
     fn to_value(&self, alloc: B) -> Value<B> {
         let mut map = Map::new_in(alloc.clone());
         match self {
@@ -1132,7 +1132,7 @@ impl<A: Allocator, B: Allocator + Clone> ToValue<B> for WhyQuery<A> {
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for Request<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Request<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| match f.cursor("cmd")?.one_of(&["check", "build", "run", "test", "why"])? {
             0 => Ok(Request::Check {
@@ -1168,7 +1168,7 @@ impl<A: Allocator + Clone> FromValue<A> for Request<A> {
     }
 }
 
-impl<A: Allocator, B: Allocator + Clone> ToValue<B> for Request<A> {
+impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for Request<A> {
     fn to_value(&self, alloc: B) -> Value<B> {
         let mut map = Map::new_in(alloc.clone());
         put(&mut map, "cmd", self.cmd_str(), &alloc);
@@ -1201,7 +1201,7 @@ impl<A: Allocator, B: Allocator + Clone> ToValue<B> for Request<A> {
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for DiagnosticSeverity {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for DiagnosticSeverity {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         match c.one_of(&["error", "warning", "note", "help"])? {
             0 => Ok(Self::Error),
@@ -1213,13 +1213,13 @@ impl<A: Allocator + Clone> FromValue<A> for DiagnosticSeverity {
     }
 }
 
-impl<B: Allocator + Clone> ToValue<B> for DiagnosticSeverity {
+impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for DiagnosticSeverity {
     fn to_value(&self, alloc: B) -> Value<B> {
         self.as_str().to_value(alloc)
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for Diagnostic<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Diagnostic<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| {
             Ok(Diagnostic {
@@ -1234,7 +1234,7 @@ impl<A: Allocator + Clone> FromValue<A> for Diagnostic<A> {
     }
 }
 
-impl<A: Allocator, B: Allocator + Clone> ToValue<B> for Diagnostic<A> {
+impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for Diagnostic<A> {
     fn to_value(&self, alloc: B) -> Value<B> {
         let mut map = Map::new_in(alloc.clone());
         put(&mut map, "severity", &self.severity, &alloc);
@@ -1255,7 +1255,7 @@ impl<A: Allocator, B: Allocator + Clone> ToValue<B> for Diagnostic<A> {
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for CommandStats {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for CommandStats {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| {
             Ok(CommandStats {
@@ -1269,7 +1269,7 @@ impl<A: Allocator + Clone> FromValue<A> for CommandStats {
     }
 }
 
-impl<B: Allocator + Clone> ToValue<B> for CommandStats {
+impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for CommandStats {
     fn to_value(&self, alloc: B) -> Value<B> {
         let mut map = Map::new_in(alloc.clone());
         put(&mut map, "wall_ms", &self.wall_ms, &alloc);
@@ -1283,7 +1283,7 @@ impl<B: Allocator + Clone> ToValue<B> for CommandStats {
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for ResponseError<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for ResponseError<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| {
             Ok(ResponseError {
@@ -1295,7 +1295,7 @@ impl<A: Allocator + Clone> FromValue<A> for ResponseError<A> {
     }
 }
 
-impl<A: Allocator, B: Allocator + Clone> ToValue<B> for ResponseError<A> {
+impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for ResponseError<A> {
     fn to_value(&self, alloc: B) -> Value<B> {
         let mut map = Map::new_in(alloc.clone());
         put(&mut map, "code", &self.code, &alloc);
@@ -1307,7 +1307,7 @@ impl<A: Allocator, B: Allocator + Clone> ToValue<B> for ResponseError<A> {
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for Response<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Response<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| match f.cursor("status")?.one_of(&["ok", "error"])? {
             0 => Ok(Response::Ok {
@@ -1328,7 +1328,7 @@ impl<A: Allocator + Clone> FromValue<A> for Response<A> {
     }
 }
 
-impl<A: Allocator, B: Allocator + Clone> ToValue<B> for Response<A> {
+impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for Response<A> {
     fn to_value(&self, alloc: B) -> Value<B> {
         let mut map = Map::new_in(alloc.clone());
         match self {
@@ -1369,7 +1369,7 @@ impl<A: Allocator, B: Allocator + Clone> ToValue<B> for Response<A> {
 // Match the blaze-cli RPC stdin budget even when a caller supplies text directly.
 const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 
-fn decode_input_json<A: Allocator + Clone, T: FromValue<A>>(
+fn decode_input_json<A: Allocator + Clone + core::alloc::AllocatorClone, T: FromValue<A>>(
     json: &str,
     alloc: A,
 ) -> Result<T, ApiDecodeError<A>> {
@@ -1381,7 +1381,7 @@ fn decode_input_json<A: Allocator + Clone, T: FromValue<A>>(
 ///
 /// Refuses syntax errors, duplicate keys, unknown keys, missing required fields (such as `mode` on
 /// `build`), invalid variant tags, and type mismatches with exact dotted-path error messages.
-pub fn decode_request_json<A: Allocator + Clone>(
+pub fn decode_request_json<A: Allocator + Clone + core::alloc::AllocatorClone>(
     json: &str,
     alloc: A,
 ) -> Result<Request<A>, ApiDecodeError<A>> {
@@ -1390,7 +1390,7 @@ pub fn decode_request_json<A: Allocator + Clone>(
 
 // API values contain neither bytes nor non-finite floats. If that changes, return
 // a diagnostic that cannot be mistaken for a valid request or response.
-fn encode_rpc_json<B: Allocator + Clone, T: ToValue<B>>(value: &T, alloc: B) -> String<B> {
+fn encode_rpc_json<B: Allocator + Clone + core::alloc::AllocatorClone, T: ToValue<B>>(value: &T, alloc: B) -> String<B> {
     match to_string_of_in(value, JsonWriteOptions::COMPACT, alloc.clone()) {
         Ok(text) => text,
         Err(error) => {
@@ -1404,7 +1404,7 @@ fn encode_rpc_json<B: Allocator + Clone, T: ToValue<B>>(value: &T, alloc: B) -> 
 }
 
 /// Encode `request` as deterministic compact JSON (sorted keys) in `alloc`.
-pub fn encode_request_json<A: Allocator, B: Allocator + Clone>(
+pub fn encode_request_json<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone>(
     request: &Request<A>,
     alloc: B,
 ) -> String<B> {
@@ -1415,7 +1415,7 @@ pub fn encode_request_json<A: Allocator, B: Allocator + Clone>(
 ///
 /// Refuses unknown keys (e.g. `"opt_all"` on `"jit"`, `"eager"` on `"experimental_aot"`), invalid
 /// `"kind"` variants, and wrong field types with exact dotted-path errors.
-pub fn decode_compile_mode_json<A: Allocator + Clone>(
+pub fn decode_compile_mode_json<A: Allocator + Clone + core::alloc::AllocatorClone>(
     json: &str,
     alloc: A,
 ) -> Result<CompileMode, ApiDecodeError<A>> {
@@ -1428,7 +1428,7 @@ pub fn encode_compile_mode_json<'a>(mode: CompileMode, alloc: Alloc<'a>) -> Json
 }
 
 /// Strictly decode a canonical JSON [`Response`] in `alloc`.
-pub fn decode_response_json<A: Allocator + Clone>(
+pub fn decode_response_json<A: Allocator + Clone + core::alloc::AllocatorClone>(
     json: &str,
     alloc: A,
 ) -> Result<Response<A>, ApiDecodeError<A>> {
@@ -1436,7 +1436,7 @@ pub fn decode_response_json<A: Allocator + Clone>(
 }
 
 /// Encode `response` as deterministic compact JSON (sorted keys) in `alloc`.
-pub fn encode_response_json<A: Allocator, B: Allocator + Clone>(
+pub fn encode_response_json<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone>(
     response: &Response<A>,
     alloc: B,
 ) -> String<B> {
@@ -1524,7 +1524,7 @@ pub(crate) fn opt_str_eq<A: Allocator, B: Allocator>(a: &Option<String<A>>, b: &
     }
 }
 
-pub(crate) fn put<B: Allocator + Clone, T: ToValue<B> + ?Sized>(
+pub(crate) fn put<B: Allocator + Clone + core::alloc::AllocatorClone, T: ToValue<B> + ?Sized>(
     map: &mut Map<B>,
     key: &str,
     value: &T,
@@ -1533,7 +1533,7 @@ pub(crate) fn put<B: Allocator + Clone, T: ToValue<B> + ?Sized>(
     map.insert(String::from_str_in(key, alloc.clone()), value.to_value(alloc.clone()));
 }
 
-pub(crate) fn take_bool_or_false<A: Allocator + Clone>(
+pub(crate) fn take_bool_or_false<A: Allocator + Clone + core::alloc::AllocatorClone>(
     f: &Fields<'_, '_, '_, A>,
     key: &'static str,
 ) -> Result<bool, ShapeError<A>> {
@@ -1543,7 +1543,7 @@ pub(crate) fn take_bool_or_false<A: Allocator + Clone>(
     }
 }
 
-fn take_u32_or_default<A: Allocator + Clone>(
+fn take_u32_or_default<A: Allocator + Clone + core::alloc::AllocatorClone>(
     f: &Fields<'_, '_, '_, A>,
     key: &'static str,
     default: u32,
@@ -1554,7 +1554,7 @@ fn take_u32_or_default<A: Allocator + Clone>(
     }
 }
 
-pub(crate) fn take_vec_or_empty<T: FromValue<A>, A: Allocator + Clone>(
+pub(crate) fn take_vec_or_empty<T: FromValue<A>, A: Allocator + Clone + core::alloc::AllocatorClone>(
     f: &Fields<'_, '_, '_, A>,
     key: &'static str,
     alloc: A,
@@ -1565,7 +1565,7 @@ pub(crate) fn take_vec_or_empty<T: FromValue<A>, A: Allocator + Clone>(
     }
 }
 
-fn take_target_or_workspace<A: Allocator + Clone>(
+fn take_target_or_workspace<A: Allocator + Clone + core::alloc::AllocatorClone>(
     f: &Fields<'_, '_, '_, A>,
 ) -> Result<Target<A>, ShapeError<A>> {
     match f.cursor_opt("target")? {
@@ -1574,7 +1574,7 @@ fn take_target_or_workspace<A: Allocator + Clone>(
     }
 }
 
-fn take_safety_or_strict<A: Allocator + Clone>(
+fn take_safety_or_strict<A: Allocator + Clone + core::alloc::AllocatorClone>(
     f: &Fields<'_, '_, '_, A>,
     alloc: A,
 ) -> Result<SafetyPolicy<A>, ShapeError<A>> {
@@ -1584,7 +1584,7 @@ fn take_safety_or_strict<A: Allocator + Clone>(
     }
 }
 
-pub(crate) fn take_debug_or_none<A: Allocator + Clone>(
+pub(crate) fn take_debug_or_none<A: Allocator + Clone + core::alloc::AllocatorClone>(
     f: &Fields<'_, '_, '_, A>,
 ) -> Result<DebugOpts, ShapeError<A>> {
     match f.cursor_opt("debug")? {

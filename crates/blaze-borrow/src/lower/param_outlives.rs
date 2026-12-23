@@ -75,7 +75,7 @@ impl ArgumentSlots<'_> {
 
 /// Read bounds in discovery order per parameter. Precomputed facts retain their
 /// multiplicity, while additional walks only contribute previously unseen pairs.
-pub(super) struct ParamBounds<A: Allocator> {
+pub(super) struct ParamBounds<A: Allocator + core::alloc::AllocatorClone> {
     by_param: BTreeMap<u32, ScratchVec<Origin, A>, A>,
     seen: BTreeSet<(u32, Origin), A>,
     declared: Option<BTreeMap<u32, ScratchVec<Region, A>, A>>,
@@ -84,7 +84,7 @@ pub(super) struct ParamBounds<A: Allocator> {
 
 /// Rigid inputs use the complete region key. A clause that binds an input
 /// lifetime must still be unified against the actual slots in grain.rs.
-pub(super) struct ProjectionGroup<A: Allocator> {
+pub(super) struct ProjectionGroup<A: Allocator + core::alloc::AllocatorClone> {
     // Each erased argument class is identified by its first clause row.
     shapes: BTreeMap<u64, ScratchVec<(List, usize), A>, A>,
     rows: BTreeMap<(usize, Option<u64>), ScratchVec<usize, A>, A>,
@@ -103,7 +103,7 @@ fn region_key(regions: impl Iterator<Item = Option<Region>>) -> u64 {
     h.finish()
 }
 
-impl<A: Allocator + Copy> ProjectionGroup<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> ProjectionGroup<A> {
     fn class(&self, hash: u64, heads: PTys<'_>, tys: PTys<'_>, args: &[PTy]) -> Option<usize> {
         for &(list, first) in self.shapes.get(&hash)?.iter() {
             // Only readable lists enter the index.
@@ -183,7 +183,7 @@ impl Iterator for ProjectionRows<'_> {
     }
 }
 
-impl<A: Allocator + Copy> ParamBounds<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> ParamBounds<A> {
     pub(super) fn new_in(alloc: A) -> Self {
         Self {
             by_param: BTreeMap::new_in(alloc),
@@ -227,7 +227,7 @@ impl<A: Allocator + Copy> ParamBounds<A> {
     }
 }
 
-impl<'b, 'c, F: Facts, A: Allocator + Copy, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, A, R> {
+impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, A, R> {
     /// The body's type parameters `t` holds (pushed to `params`; unsorted, may repeat), and
     /// whether it holds another type whose lifetimes the lowering does not count as positions:
     /// an alias, an unresolved closure or coroutine, a trait object, an inference variable,
@@ -963,7 +963,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy, R: crate::lower::one_call::CallRule>
 }
 
 /// Index sparse clause numbers, retaining the first column for each number.
-fn clause_index<'a, A: Allocator>(views: &[ClauseView<'a>], alloc: A) -> BTreeMap<u32, ClauseView<'a>, A> {
+fn clause_index<'a, A: Allocator + core::alloc::AllocatorClone>(views: &[ClauseView<'a>], alloc: A) -> BTreeMap<u32, ClauseView<'a>, A> {
     let mut index = BTreeMap::new_in(alloc);
     for &cv in views {
         index.entry(cv.nth).or_insert(cv);
@@ -973,7 +973,7 @@ fn clause_index<'a, A: Allocator>(views: &[ClauseView<'a>], alloc: A) -> BTreeMa
 
 /// Supplemental bounds are additive. Read the explicit rows first and then
 /// the inline right-hand regions, even when the former are unavailable.
-fn supplemental_bounds<'a, A: Allocator>(
+fn supplemental_bounds<'a, A: Allocator + core::alloc::AllocatorClone>(
     regions: &dyn RegionFacts,
     owner: ItemKey,
     views: &[ClauseView<'a>],
@@ -1012,7 +1012,7 @@ fn map_free_region(r: Region, own: &[Region]) -> Option<Region> {
 ///    nested structs whose own extracted bounds imply `P: 'r` (bounded iterative worklist +
 ///    fixed-point propagation; zero recursion).
 /// Commit to `extracted` only after every structural walk succeeds.
-pub(crate) fn extract_adt_param_outlives<F: Facts, A: Allocator + Copy>(
+pub(crate) fn extract_adt_param_outlives<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone>(
     facts: &F,
     fallback_tys: blaze_typeck::PTys<'_>,
     adt: ItemKey,
@@ -1291,7 +1291,7 @@ const MAX_SUPERTRAITS: usize = 64;
 /// Walks `trait_` and its transitive supertraits (`Self: SuperTr<...>`) in `regions`, collecting
 /// every free region (`Region::Static` or `Region::Param(_)`) that `Self` (`PNode::Param(0)`) is
 /// declared to outlive, instantiated into the caller's region numbering via `own_lts`.
-pub(crate) fn collect_supertrait_self_outlives<A: Allocator + Copy>(
+pub(crate) fn collect_supertrait_self_outlives<A: Allocator + Copy + core::alloc::AllocatorClone>(
     regions: &dyn blaze_typeck::region_facts::RegionFacts,
     tys: blaze_typeck::PTys<'_>,
     trait_: ItemKey,
@@ -1372,7 +1372,7 @@ pub(crate) fn collect_supertrait_self_outlives<A: Allocator + Copy>(
 /// Collects declared `(param_index, mapped_region)` outlives bounds on non-`Self` (`Param(p)`
 /// with `p >= 1`) type parameters of `trait_` (e.g. `trait Tr<'x, X: 'x>` -> `(1, own_lts[0])`),
 /// reading both `regions.outlives(trait_)` and `ClauseView::outlives`.
-fn collect_trait_non_self_param_outlives<A: Allocator + Copy>(
+fn collect_trait_non_self_param_outlives<A: Allocator + Copy + core::alloc::AllocatorClone>(
     regions: &dyn RegionFacts,
     tys: PTys<'_>,
     trait_: ItemKey,

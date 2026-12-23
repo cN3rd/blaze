@@ -5,6 +5,8 @@
 //! workers, write a shared origin). Every object but the head is named by a digest, so an
 //! origin is filled by adding objects and then replacing the head.
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use blaze_cas::plain::{Entry, Namespace, check_segment};
 use blaze_hex::Hex;

@@ -243,7 +243,7 @@ impl<'a> Datum<'a> {
             let len = u32::try_from(name.len()).unwrap_or(u32::MAX);
             { let alloc = self.names.alloc;
                 self.names.text.extend_from_slice(name.as_bytes());
-                let _ = self.names.index.insert(symbol, (start, len), alloc);
+                let _ = self.names.index.insert(symbol, (start, len));
             }
         }
         self.target(Target { space, symbol })

@@ -278,7 +278,7 @@ pub struct HeadIdentity {
 
 /// The plain store driven on the calling thread, what it keeps in the caller's `A`. The
 /// effect queues stay blaze-core's process-heap vectors (`Driver::submit`, `Driver::poll`).
-pub struct Driven<D: Driver, A: Allocator + Clone> {
+pub struct Driven<D: Driver, A: Allocator + Clone + std::alloc::AllocatorClone> {
     driver: D,
     root: PathBuf,
     core: Plain<A>,
@@ -327,7 +327,7 @@ fn open_for_pread(root: &Path, files: &mut BTreeMap<FileName, std::fs::File>, id
     Ok(())
 }
 
-impl<A: Allocator + Clone> Driven<Native, A> {
+impl<A: Allocator + Clone + std::alloc::AllocatorClone> Driven<Native, A> {
     /// The plain store in `root/plain`, made if missing, on the native driver over `root`. It
     /// reads and writes the namespaces `settings` name ([`Settings::reads`],
     /// [`Settings::writes`]): everything [`Namespace::LOCAL`] by default. What it keeps is in
@@ -449,7 +449,7 @@ fn fetch_segments(found: &[Option<Located>]) -> Result<BTreeMap<SegmentId, Segme
     Ok(segments)
 }
 
-impl<D: Driver, A: Allocator + Clone> Driven<D, A> {
+impl<D: Driver, A: Allocator + Clone + std::alloc::AllocatorClone> Driven<D, A> {
     // All seven requests must route to `own`, even when a caller relocates
     // Plain's TAGS-wide range over part of the default driver range.
     fn driver_tags(&self) -> u64 {

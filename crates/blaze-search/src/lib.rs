@@ -31,6 +31,7 @@
 #![deny(blaze::implicit_allocator)]
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
+#![feature(allocator_ext)]
 
 pub mod engine;
 pub mod graph;

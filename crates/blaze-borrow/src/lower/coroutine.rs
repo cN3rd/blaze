@@ -180,7 +180,7 @@ impl<A: Allocator + Copy> LoweredAsync<A> {
 }
 
 /// The body of async block `block` (an `Expr::AsyncBlock` of `body`) as its own flow.
-pub fn lower_async<A: Allocator + Copy, F: LowerFacts>(
+pub fn lower_async<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     block: ExprId,
@@ -191,7 +191,7 @@ pub fn lower_async<A: Allocator + Copy, F: LowerFacts>(
 }
 
 /// [`lower_async`] under the call rule `R`.
-fn lower_async_with<A: Allocator + Copy, F: Facts, R: crate::lower::one_call::CallRule>(
+fn lower_async_with<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts, R: crate::lower::one_call::CallRule>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     block: ExprId,
@@ -255,7 +255,7 @@ fn lower_async_with<A: Allocator + Copy, F: Facts, R: crate::lower::one_call::Ca
 
 /// An `async fn`'s root block (`body.root`) lowered as [`lower_async`] lowers it, with the
 /// linearity check's tables kept (linear.rs `check_linear`): the lowering and its flow.
-pub(crate) fn lower_async_linear<'b, 'c, A: Allocator + Copy, F: Facts>(
+pub(crate) fn lower_async_linear<'b, 'c, A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>(
     body: &'b BodyView<'b>,
     ck: &'c Checked<'c>,
     block: ExprId,
@@ -347,7 +347,7 @@ impl<A: Allocator + Copy> AsyncWitness<A> {
 /// not know (`InlineAsm`, `UnknownAdt`, `TypeNode`, `Bound`, `Malformed`), each by name; never a
 /// region reason (`CallHiddenInput`, `CallOutlivesUnread`, `RegionsUnread`, a `OneRule` count,
 /// `ClosureSigUnaligned`). The borrow check keeps [`lower_async`].
-pub fn lower_async_witness<A: Allocator + Copy, F: Facts>(
+pub fn lower_async_witness<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     block: ExprId,
@@ -377,7 +377,7 @@ pub(crate) enum InteriorPlant {
 /// `out` does not hold as the record does is refused by name ([`Form::InteriorTable`]). The
 /// Reference's rule (typeck's rules/coroutine.rs doc lines 11-12): "Its auto traits (`Send`,
 /// `Sync`) are its interior's: its captures and every value live across an `.await`."
-pub fn interior<A: Allocator + Copy>(
+pub fn interior<A: Allocator + Copy + core::alloc::AllocatorClone>(
     lowered: &LoweredAsync<A>,
     ck: &Checked<'_>,
     block: ExprId,
@@ -388,7 +388,7 @@ pub fn interior<A: Allocator + Copy>(
 }
 
 #[cfg(test)]
-pub(crate) fn interior_planted<A: Allocator + Copy>(
+pub(crate) fn interior_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
     lowered: &LoweredAsync<A>,
     ck: &Checked<'_>,
     block: ExprId,
@@ -460,7 +460,7 @@ fn parts_with<A: Allocator + Copy>(
     Ok(parts)
 }
 
-fn interior_with<A: Allocator + Copy>(
+fn interior_with<A: Allocator + Copy + core::alloc::AllocatorClone>(
     lowered: &LoweredAsync<A>,
     ck: &Checked<'_>,
     block: ExprId,
@@ -525,7 +525,7 @@ fn interior_with<A: Allocator + Copy>(
     })
 }
 
-impl<F: Facts, A: Allocator + Copy, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, A, R> {
+impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, A, R> {
     /// Expose enclosing lifetimes and type parameters mentioned by a nested flow.
     pub(super) fn export_universals(&self, externals: &mut Vec<(Origin, External), A>) {
         for &(r, o) in self.uni.iter() {
@@ -919,7 +919,7 @@ impl<F: Facts, A: Allocator + Copy, R: crate::lower::one_call::CallRule> Lower<'
     }
 }
 
-impl<'b, F: Facts, A: Allocator + Copy, R: crate::lower::one_call::CallRule> Lower<'b, '_, F, A, R> {
+impl<'b, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lower::one_call::CallRule> Lower<'b, '_, F, A, R> {
     /// The root block of an `async fn`, its captures (arguments `1..`) and return place
     /// (its value) laid: the Reference, "Async functions": `async fn f(x: &u8) -> T` is "roughly
     /// equivalent to" `fn f<'a>(x: &'a u8) -> impl Future<Output = T> + 'a`, its body an `async

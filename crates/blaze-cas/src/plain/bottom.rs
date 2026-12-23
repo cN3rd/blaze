@@ -438,7 +438,7 @@ pub struct HighWater {
 
 /// One allocator owns the table and its in-flight edits. Keeping this owner separate
 /// lets a close or power cut move out the driver and still release queued waiters.
-struct BlockRows<A: Allocator> {
+struct BlockRows<A: Allocator + std::alloc::AllocatorClone> {
     alloc: A,
     /// The table, sorted by name.
     files: cap::Vec<Placed>,
@@ -455,7 +455,7 @@ struct BlockRows<A: Allocator> {
     flips: cap::Vec<Flip>,
 }
 
-impl<A: Allocator + Copy> BlockRows<A> {
+impl<A: Allocator + Copy + std::alloc::AllocatorClone> BlockRows<A> {
     fn new(alloc: A, #[blaze::consumes] trusted_free: Option<cap::Vec<Run>>) -> Self {
         Self {
             alloc,
@@ -491,7 +491,7 @@ impl<A: Allocator + Copy> BlockRows<A> {
     }
 }
 
-impl<A: Allocator> Drop for BlockRows<A> {
+impl<A: Allocator + std::alloc::AllocatorClone> Drop for BlockRows<A> {
     fn drop(&mut self) {
         let owner = Erased::new(&self.alloc);
         let alloc = owner.handle();
@@ -507,7 +507,7 @@ impl<A: Allocator> Drop for BlockRows<A> {
 }
 
 /// The store's files as extents of one device file (the module's docs).
-pub struct OverBlock<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> {
+pub struct OverBlock<D: Driver, A: Allocator + Copy + std::alloc::AllocatorClone, P: Planted<BottomPlant>> {
     inner: D,
     rows: BlockRows<A>,
     plant: P,
@@ -534,7 +534,7 @@ pub struct OverBlock<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> {
     high: HighWater,
 }
 
-impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P> {
+impl<D: Driver, A: Allocator + Copy + std::alloc::AllocatorClone, P: Planted<BottomPlant>> OverBlock<D, A, P> {
     /// The bottom over `device` (a file of `inner`'s, made at `limits.device_bytes` if it is
     /// not there), its lock taken, its head read; what it keeps in `alloc`.
     pub fn open(inner: D, device: FileName, limits: Limits, alloc: A, plant: P) -> Result<OverBlock<D, A, P>, BottomError> {
@@ -1536,7 +1536,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
     }
 }
 
-impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> Driver for OverBlock<D, A, P> {
+impl<D: Driver, A: Allocator + Copy + std::alloc::AllocatorClone, P: Planted<BottomPlant>> Driver for OverBlock<D, A, P> {
     fn submit(&mut self, effects: &mut Vec<Effect>) {
         for effect in effects.drain(..) {
             self.pending += 1;
@@ -1596,7 +1596,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> Driver for OverBlo
     }
 }
 
-impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> Bottom for OverBlock<D, A, P> {
+impl<D: Driver, A: Allocator + Copy + std::alloc::AllocatorClone, P: Planted<BottomPlant>> Bottom for OverBlock<D, A, P> {
     type Inner = D;
 
     fn into_inner(self) -> D {
@@ -1604,7 +1604,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> Bottom for OverBlo
     }
 }
 
-struct Head<A: Allocator + Copy> {
+struct Head<A: Allocator + Copy + std::alloc::AllocatorClone> {
     generation: Generation,
     rows: BlockRows<A>,
 }

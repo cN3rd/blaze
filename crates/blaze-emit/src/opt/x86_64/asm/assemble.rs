@@ -344,7 +344,7 @@ impl<S: ByteSink> State<'_, S> {
     fn define_label(&mut self, num: u32, alloc: Alloc<'_>) -> Result<(), &'static str> {
         let here = self.code.bytes_mut().len();
         let last = here.checked_add(1).and_then(NonZeroUsize::new).ok_or("x86-64 label offset overflow")?;
-        let old = self.labels.insert(num, LocalLabel { last: Some(last), pending: None }, alloc);
+        let old = self.labels.insert(num, LocalLabel { last: Some(last), pending: None });
         let mut pending = old.and_then(|label| label.pending);
         while let Some(i) = pending {
             let &(disp_at, previous) = self.forward.get(i.get() - 1).ok_or("invalid x86-64 forward label index")?;
@@ -361,7 +361,7 @@ impl<S: ByteSink> State<'_, S> {
             let previous = if let Some(label) = self.labels.get_mut(&num) {
                 label.pending.replace(index)
             } else {
-                self.labels.insert(num, LocalLabel { last: None, pending: Some(index) }, alloc);
+                self.labels.insert(num, LocalLabel { last: None, pending: Some(index) });
                 None
             };
             self.forward.push((disp_at, previous));

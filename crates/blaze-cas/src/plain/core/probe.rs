@@ -123,7 +123,7 @@ pub struct Probes {
     pub most: u32,
 }
 
-impl<A: Allocator + Clone> Plain<A> {
+impl<A: Allocator + Clone + std::alloc::AllocatorClone> Plain<A> {
     pub(crate) fn session_pinned(&self) -> bool {
         self.session_pinned
     }

@@ -23,6 +23,7 @@
 #![deny(blaze::implicit_allocator)]
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
+#![feature(allocator_ext)]
 
 use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
@@ -118,7 +119,7 @@ impl fmt::Display for ReplEdition {
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for ReplEdition {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for ReplEdition {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         match c.one_of(&["2024"])? {
             0 => Ok(Self::Rust2024),
@@ -127,7 +128,7 @@ impl<A: Allocator + Clone> FromValue<A> for ReplEdition {
     }
 }
 
-impl<B: Allocator + Clone> ToValue<B> for ReplEdition {
+impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for ReplEdition {
     fn to_value(&self, alloc: B) -> Value<B> {
         Value::Text(WireString::from_str_in(self.as_str(), alloc))
     }
@@ -242,7 +243,7 @@ impl fmt::Debug for EvalDiagnostic {
     }
 }
 
-impl<B: Allocator + Clone> ToValue<B> for EvalDiagnostic {
+impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for EvalDiagnostic {
     fn to_value(&self, alloc: B) -> Value<B> {
         let mut map = Map::new_in(alloc.clone());
         put(&mut map, "severity", &self.severity, &alloc);
@@ -322,7 +323,7 @@ impl fmt::Debug for EvalResponse {
     }
 }
 
-impl<B: Allocator + Clone> ToValue<B> for EvalResponse {
+impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for EvalResponse {
     fn to_value(&self, alloc: B) -> Value<B> {
         let mut map = Map::new_in(alloc.clone());
         put(&mut map, "ok", &self.ok, &alloc);
@@ -418,7 +419,7 @@ pub fn encode_eval_response_json(response: &EvalResponse, alloc: Alloc<'_>) -> C
     }
 }
 
-fn put<B: Allocator + Clone, T: ToValue<B> + ?Sized>(
+fn put<B: Allocator + Clone + core::alloc::AllocatorClone, T: ToValue<B> + ?Sized>(
     map: &mut Map<B>,
     key: &str,
     value: &T,

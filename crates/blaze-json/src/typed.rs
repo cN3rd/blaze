@@ -51,7 +51,7 @@ impl<A: Allocator> From<ShapeError<A>> for FromJsonError<A> {
 }
 
 /// `bytes` as JSON under `limits`, read as a `T`; the value and `T` in `alloc`.
-pub fn from_slice_in<T: FromValue<A>, A: Allocator + Clone>(
+pub fn from_slice_in<T: FromValue<A>, A: Allocator + Clone + core::alloc::AllocatorClone>(
     bytes: &[u8],
     limits: Limits,
     alloc: A,
@@ -62,12 +62,12 @@ pub fn from_slice_in<T: FromValue<A>, A: Allocator + Clone>(
 
 /// `bytes` as JSON under [`Limits::SHIPPED`], read as a `T` in `A`'s default allocator
 /// (`from_slice::<Settings, Global>(bytes)`).
-pub fn from_slice<T: FromValue<A>, A: Allocator + Clone + Default>(bytes: &[u8]) -> Result<T, FromJsonError<A>> {
+pub fn from_slice<T: FromValue<A>, A: Allocator + Clone + Default + core::alloc::AllocatorClone>(bytes: &[u8]) -> Result<T, FromJsonError<A>> {
     from_slice_in(bytes, Limits::SHIPPED, A::default())
 }
 
 /// `value` as JSON text written as `options` says, in `alloc`.
-pub fn to_string_of_in<T: ToValue<B> + ?Sized, B: Allocator + Clone>(
+pub fn to_string_of_in<T: ToValue<B> + ?Sized, B: Allocator + Clone + core::alloc::AllocatorClone>(
     value: &T,
     options: WriteOptions,
     alloc: B,

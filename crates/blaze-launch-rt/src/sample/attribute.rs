@@ -34,6 +34,7 @@
 //! sorted by symbol and edges by (caller, callee), each unique: a function of the multiset of
 //! entries, whatever order the rings gave them in.
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
@@ -250,7 +251,7 @@ impl<'a> FirstCalls<'a> {
         { let alloc = *alloc;
             // Reserve before inserting. Either failure must leave the symbol retryable.
             self.startup.order.try_reserve(1)?;
-            if seen.try_insert(symbol, (), alloc).map_err(|err| err.why)?.is_none() {
+            if seen.try_insert(symbol, ()).map_err(|err| err.why)?.is_none() {
                 self.startup.order.push(symbol);
             }
         }

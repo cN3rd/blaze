@@ -1,6 +1,7 @@
 //! Nominal types produced by comptime functions. Descriptors borrow evaluator
 //! storage. The table retains only stable identities, never evaluator handles.
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::blaze_int::{idx, len32};
@@ -271,7 +272,7 @@ impl ComptimeTypeTable {
         };
         let id = SynthTypeId(row);
         self.digests.push(incoming);
-        if let Err(e) = self.index.try_insert(key, id, alloc) {
+        if let Err(e) = self.index.try_insert(key, id) {
             self.digests.truncate(count);
             return Err(e.why.into());
         }

@@ -372,7 +372,7 @@ struct Diagnostic<A: Allocator> {
     suggestion: Option<String<A>>,
 }
 
-impl<A: Allocator + Clone> FromValue<A> for Diagnostic<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Diagnostic<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| {
             Ok(Self {
@@ -388,7 +388,7 @@ impl<A: Allocator + Clone> FromValue<A> for Diagnostic<A> {
     }
 }
 
-impl<A: Allocator + Clone> ToValue<A> for Diagnostic<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for Diagnostic<A> {
     fn to_value(&self, alloc: A) -> Value<A> {
         Value::record(alloc)
             .field("kind", &self.kind)

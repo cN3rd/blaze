@@ -29,6 +29,7 @@
 //! [`crate::answers_file`]). A digest still `PENDING` reads here (the file is whole); it is the
 //! set ([`crate::BaseSet::from_row`]) that refuses it by name.
 
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
@@ -560,7 +561,7 @@ impl<'t, 'a> Parse<'t, 'a> {
             if !group_ok(name) {
                 return Err(self.error(name, PinsWhy::BadName));
             }
-            if !group_names.try_insert(name, alloc).map_err(|e| self.error(name, PinsWhy::Memory(e.why)))? {
+            if !group_names.try_insert(name).map_err(|e| self.error(name, PinsWhy::Memory(e.why)))? {
                 return Err(self.error(name, PinsWhy::TwoKeys));
             }
             let Event::StartList = self.next()? else { return Err(self.shape("a list of program names")) };
@@ -575,7 +576,7 @@ impl<'t, 'a> Parse<'t, 'a> {
                 if !name_ok(program) {
                     return Err(self.error(program, PinsWhy::BadName));
                 }
-                if !program_names.try_insert(program, alloc).map_err(|e| self.error(program, PinsWhy::Memory(e.why)))? {
+                if !program_names.try_insert(program).map_err(|e| self.error(program, PinsWhy::Memory(e.why)))? {
                     return Err(self.error(program, PinsWhy::TwoPrograms));
                 }
                 if program_names.len() > MOST_PROGRAMS {

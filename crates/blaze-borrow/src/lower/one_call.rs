@@ -53,7 +53,7 @@ pub(crate) trait CallRule: Sized {
     const RELATES: bool;
     /// Place origins use region slots for checking and positions for witnesses.
     type Grain: Grain;
-    fn call<F: Facts, A: Allocator + Copy>(l: &mut Lower<'_, '_, F, A, Self>, site: &CallSite<'_>) -> Result<(), Refusal>;
+    fn call<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone>(l: &mut Lower<'_, '_, F, A, Self>, site: &CallSite<'_>) -> Result<(), Refusal>;
 }
 
 /// The WITNESS lowering's rule (typeck.md "Witness records", W1): a call's statements (operands
@@ -70,7 +70,7 @@ impl CallRule for Erased {
     const ONE: bool = false;
     const RELATES: bool = false;
     type Grain = Positions;
-    fn call<F: Facts, A: Allocator + Copy>(_: &mut Lower<'_, '_, F, A, Self>, _: &CallSite<'_>) -> Result<(), Refusal> {
+    fn call<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone>(_: &mut Lower<'_, '_, F, A, Self>, _: &CallSite<'_>) -> Result<(), Refusal> {
         Ok(())
     }
 }
@@ -82,7 +82,7 @@ impl CallRule for OneRule {
     const ONE: bool = true;
     const RELATES: bool = true;
     type Grain = RegionSlots;
-    fn call<F: Facts, A: Allocator + Copy>(l: &mut Lower<'_, '_, F, A, Self>, site: &CallSite<'_>) -> Result<(), Refusal> {
+    fn call<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone>(l: &mut Lower<'_, '_, F, A, Self>, site: &CallSite<'_>) -> Result<(), Refusal> {
         l.call_one(site, None, false, true)?;
         l.stats.calls_by_signature = l.stats.calls_by_signature.saturating_add(1);
         Ok(())
@@ -99,13 +99,13 @@ use super::TypeWalk;
 
 /// Parameter origins are allocated in first-visit order, including for
 /// sparse parameter IDs. The index only controls admission to the column.
-pub(super) struct Params<A: Allocator> {
+pub(super) struct Params<A: Allocator + core::alloc::AllocatorClone> {
     pub(super) order: ScratchVec<u32, A>,
     bits: u64,
     sparse: BTreeSet<u32, A>,
 }
 
-impl<A: Allocator + Copy> Params<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> Params<A> {
     pub(super) fn new_in(alloc: A) -> Self {
         Self { order: ScratchVec::new_in(alloc), bits: 0, sparse: BTreeSet::new_in(alloc) }
     }
@@ -133,7 +133,7 @@ impl<A: Allocator + Copy> Params<A> {
 /// Reusable scratch buffers for `Lower::call_one` and `Lower::call_value_one`, retaining
 /// capacities across calls in one body so repeated calls do not leak ~15 temporary `Vec`s per call
 /// into the bump frame.
-pub(crate) struct CallOneScratch<'b, A: Allocator> {
+pub(crate) struct CallOneScratch<'b, A: Allocator + core::alloc::AllocatorClone> {
     // The owning Lower has one immutable Checked record. Retain this
     // trait index across calls, preserving row order within a trait.
     by_trait: OnceCell<RowIndex<A>>,
@@ -160,7 +160,7 @@ pub(crate) struct CallOneScratch<'b, A: Allocator> {
     borrow: crate::CallScratch<A>,
 }
 
-impl<'b, A: Allocator + Copy> CallOneScratch<'b, A> {
+impl<'b, A: Allocator + Copy + core::alloc::AllocatorClone> CallOneScratch<'b, A> {
     pub(crate) fn new_in(alloc: A) -> Self {
         Self {
             by_trait: OnceCell::new(),
@@ -579,7 +579,7 @@ struct CallSel<'s, F: Facts, A: Allocator> {
 /// (preserving equality between slots sharing `(binder, var)`), and inner higher-ranked binders
 /// (`SigSlot::InnerBound`) are mapped to `1..u32::MAX` so no slot ever collides with `blaze-borrow`'s
 /// `Region::Late { binder: u32::MAX, .. }` GAT-lifetime sentinel.
-fn push_closure_sig_regs<A: Allocator + Copy>(
+fn push_closure_sig_regs<A: Allocator + Copy + core::alloc::AllocatorClone>(
     sslots: &[crate::lower::closure::SigSlot],
     out: &mut ScratchVec<Region, A>,
     alloc: A,
@@ -721,7 +721,7 @@ impl<'a> LastMatch<'a> {
     }
 }
 
-impl<'s, F: Facts, A: Allocator + Copy> CallSel<'s, F, A> {
+impl<'s, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone> CallSel<'s, F, A> {
     fn row_index(&self, rows: &[Projected], body: bool) -> RowIndex<A> {
         let mut index = ScratchVec::new_in(self.alloc);
         let arity = FactsArity { facts: self.facts };
@@ -1213,7 +1213,7 @@ impl<'s> ClosureSigs<'s> {
 
 /// The caller: its universal origins, its type parameters' `ρ_P`, its own `P: Tr<..>` bounds
 /// (subject-first clause columns, `ExTrait(Tr, [P, ..])`).
-struct CallOwner<'s, A: Allocator> {
+struct CallOwner<'s, A: Allocator + core::alloc::AllocatorClone> {
     item: ItemKey,
     uni: &'s BTreeMap<Region, Origin, A>,
     params: &'s BTreeMap<u32, Origin, A>,
@@ -1224,7 +1224,7 @@ struct CallOwner<'s, A: Allocator> {
     closures: ClosureSigs<'s>,
 }
 
-impl<A: Allocator + Copy> Owner for CallOwner<'_, A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> Owner for CallOwner<'_, A> {
     fn item(&self) -> ItemKey {
         self.item
     }
@@ -1345,7 +1345,7 @@ impl RegionTypes for ExtendedTypes<'_> {
 
 /// Calls emit immediately. Predicate and field probes buffer edges until
 /// the entire proof succeeds, but allocate origins in the same builder.
-struct Sink<'s, A: Allocator + Copy> {
+struct Sink<'s, A: Allocator + Copy + core::alloc::AllocatorClone> {
     b: &'s mut FlowBuilder<A>,
     static_: Origin,
     dyn_ph: &'s mut BTreeMap<u32, Origin, A>,
@@ -1355,7 +1355,7 @@ struct Sink<'s, A: Allocator + Copy> {
     drop_next: bool,
 }
 
-impl<A: Allocator + Copy> Constraints for Sink<'_, A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> Constraints for Sink<'_, A> {
     fn subset(&mut self, a: Origin, b: Origin) {
         if self.drop_next {
             self.drop_next = false;
@@ -1384,7 +1384,7 @@ impl<A: Allocator + Copy> Constraints for Sink<'_, A> {
     }
 }
 
-impl<'b, 'c, F: Facts, A: Allocator + Copy, R: CallRule> Lower<'b, 'c, F, A, R> {
+impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule> Lower<'b, 'c, F, A, R> {
     fn nested_body_slots(&self, bodies: &mut ScratchVec<(PTy, SlotCount), A>, seen: &mut BTreeSet<PTy, A>, e: ExprId) -> Result<(), Refusal> {
         let mut next = 0;
         while let Some(&(ty, _)) = bodies.get(next) {

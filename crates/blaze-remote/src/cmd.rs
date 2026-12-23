@@ -28,6 +28,7 @@
 //! `std` vector), and, in [`main`] alone (the binary's edge), the monotonic clock
 //! `std::time::Instant` the HTTP driver's deadlines read.
 
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 use std::path::Path;
@@ -923,7 +924,7 @@ impl core::error::Error for StoreBundleInstallError {}
 /// 3. Stages all verified records into an isolated local [`blaze_cas::plain::Batch`] — on any
 ///    staging error, the batch is dropped and the store is untouched.
 /// 4. Opens `root` and commits the verified batch in ONE atomic generation flip.
-pub fn install_store_bundle<SA: core::alloc::Allocator + Clone>(
+pub fn install_store_bundle<SA: core::alloc::Allocator + Clone + core::alloc::AllocatorClone>(
     root: &Path,
     store_settings: &StoreSettings,
     bundle: &[u8],

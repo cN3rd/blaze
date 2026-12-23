@@ -2620,7 +2620,7 @@ impl<'a> RunMode<'a> {
                     reason: HotPatchRefuse::SlotNotDeclared,
                 });
             };
-            let previous = { let alloc = self.alloc; seen.get_mut().0.insert(local.0, (), alloc) };
+            let previous = { let alloc = self.alloc; seen.get_mut().0.insert(local.0, ()) };
             if previous.is_some() {
                 return self.emit_hot_patch_up(HotPatchUp::HotPatchRefused {
                     txn,

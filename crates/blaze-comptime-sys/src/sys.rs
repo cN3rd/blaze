@@ -584,7 +584,7 @@ struct Buffers {
 impl Buffers {
     // Stable indices back Ret::Env. A digest selects the chain, full bytes decide equality.
     fn insert_var(&mut self, #[blaze::consumes] mut var: Var, alloc: Alloc<'_>) {
-        var.previous = self.var_heads.insert(ino_of(&var.text[..var.name_len]), self.vars.len(), alloc);
+        var.previous = self.var_heads.insert(ino_of(&var.text[..var.name_len]), self.vars.len());
         self.vars.push(var);
     }
     fn release((buffers, alloc): (Self, Alloc<'_>)) {

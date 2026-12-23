@@ -547,7 +547,7 @@ fn parse_all_spans(
                     let cpu_ms = parse_meter_cpu_ms(metrics);
                     let phase = pname.trim();
                     if cpu_ms > 0.0 && !phase_cpu.contains_key(phase) {
-                        let _ = phase_cpu.insert(phase, cpu_ms, alloc);
+                        let _ = phase_cpu.insert(phase, cpu_ms);
                     }
                 }
             } else if let Some(rest) = line.strip_prefix("beside") {
@@ -1281,7 +1281,7 @@ pub fn detect_changepoints_table(
             let mut group = Split::default();
             suffixes.push((group.right_sum, overall.right_sum));
             group.add_right(value);
-            let _ = strata.insert(key, group, alloc);
+            let _ = strata.insert(key, group);
         }
         overall.add_right(value);
     }

@@ -25,12 +25,12 @@ pub(crate) enum ImplAssocSlot {
 type Spans<A> = BTreeMap<u32, (u32, u32), A>;
 type Positions<A> = BTreeMap<u32, Option<u32>, A>;
 
-enum Bindings<'a, A: Allocator> {
+enum Bindings<'a, A: Allocator + core::alloc::AllocatorClone> {
     Deref(&'a mut BTreeMap<u32, (u32, u32, PTy), A>, &'a mut Positions<A>),
     Index(&'a mut Spans<A>, Option<&'a mut Positions<A>>),
 }
 
-impl<A: Allocator + Copy> Bindings<'_, A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> Bindings<'_, A> {
     fn bind(&mut self, p: u32, start: u32, len: u32, ty: PTy) -> bool {
         // Repeated zero-slot parameters can straddle a lifetime-bearing
         // argument. Every empty span denotes the same set of positions.
@@ -103,7 +103,7 @@ fn schedule_output<A: Allocator + Copy>(
     Some(())
 }
 
-impl<'b, 'c, F: Facts, A: Allocator + Copy, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, A, R> {
+impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, A, R> {
     /// Maps each position of `<Self as Trait>::assoc_name` to an exact position of `self_arg_ty`
     /// (or `'static`) by reading `imp`'s filed `impl_header` and `impl_assoc` columns.
     /// Also resolves forwarding `Deref::Target` projections (such as `impl<P: Deref> Deref for
@@ -120,7 +120,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy, R: crate::lower::one_call::CallRule>
         e: ExprId,
     ) -> Result<Option<ScratchVec<ImplAssocSlot, A>>, Refusal> {
         const MAX_ASSOC_DEPTH: usize = 8;
-        struct AssocFrame<'r, A: Allocator + Copy> {
+        struct AssocFrame<'r, A: Allocator + Copy + core::alloc::AllocatorClone> {
             param_span: BTreeMap<u32, (u32, u32, PTy), A>,
             reg_pos: Positions<A>,
             ostack: ScratchVec<PTy, A>,

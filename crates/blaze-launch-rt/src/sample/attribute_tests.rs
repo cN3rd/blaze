@@ -112,7 +112,7 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         let rows = &mut expected.rows.get_mut().0;
         match rows.get_mut(&leaf.symbol) {
             Some(count) => *count += 1,
-            None => { rows.insert(leaf.symbol, 1, alloc); }
+            None => { rows.insert(leaf.symbol, 1); }
         }
         let at_lr = pc - leaf.low < 8 || word == RET;
         let ret = if at_lr { lr } else { frame_ret };
@@ -124,7 +124,7 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
             let pair = (caller.symbol, leaf.symbol);
             match edges.get_mut(&pair) {
                 Some(count) => *count += 1,
-                None => { edges.insert(pair, 1, alloc); }
+                None => { edges.insert(pair, 1); }
             }
         }
     }
@@ -132,7 +132,7 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         attribute_with(entries.as_slice(), &placed, alloc, plant).map_err(|error| Broke::Harness(format!("{error}")))?;
     let mut rows = guard(cap::BTreeMap::new(), alloc);
     for row in profile.rows.iter() {
-        rows.get_mut().0.insert(row.symbol, row.samples, alloc);
+        rows.get_mut().0.insert(row.symbol, row.samples);
     }
     if rows.get().0 != expected.rows.get().0 {
         let wanted = &expected.rows.get().0;
@@ -142,7 +142,7 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     }
     let mut edges = guard(cap::BTreeMap::new(), alloc);
     for edge in profile.edges.iter() {
-        edges.get_mut().0.insert((edge.caller, edge.callee), edge.samples, alloc);
+        edges.get_mut().0.insert((edge.caller, edge.callee), edge.samples);
     }
     if edges.get().0 != expected.edges.get().0 {
         let wanted = &expected.edges.get().0;

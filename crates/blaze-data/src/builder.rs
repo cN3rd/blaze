@@ -86,7 +86,7 @@ pub struct Field<'a, A: Allocator> {
     pub value: Value<A>,
 }
 
-impl<'a, A: Allocator> Field<'a, A> {
+impl<'a, A: Allocator + core::alloc::AllocatorClone> Field<'a, A> {
     /// Pair a name with an existing value.
     pub fn new(name: &'a str, value: Value<A>) -> Self {
         Self { name, value }

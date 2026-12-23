@@ -831,7 +831,7 @@ impl ReplSession {
         let mut moves = BTreeMap::new();
         for u in var_uses {
             if u.access == VarAccess::Move {
-                let _ = moves.insert(u.name.as_str(), u.layout_hash, alloc);
+                let _ = moves.insert(u.name.as_str(), u.layout_hash);
                 moved_vars.push(CompactString::from(u.name.as_str()));
             }
         }
@@ -982,7 +982,7 @@ fn type_definitions<'a>(items: &'a [ItemEntry], alloc: Alloc<'_>) -> BTreeMap<&'
     let mut definitions = BTreeMap::new();
     for item in items.iter().rev() {
         if defines_type(item.key.kind, item.src.as_str()) {
-            let _ = definitions.insert(item.key.name.as_str(), item, alloc);
+            let _ = definitions.insert(item.key.name.as_str(), item);
         }
     }
     definitions
@@ -1005,7 +1005,7 @@ fn indexed_layout_hash(
         for tok in TokenIter::new(source) {
             if tok.kind == TokKind::Ident {
                 if let Some(&item) = definitions.get(tok.text) {
-                    if visited.insert(item.key.name.as_str(), alloc) {
+                    if visited.insert(item.key.name.as_str()) {
                         queue.push(item);
                     }
                 }
@@ -1396,7 +1396,7 @@ pub fn render_session_main_rs(
     out.push_str(CELL_MODULES_START);
     let mut declared = BTreeSet::new();
     for &t in replay_turns.iter().chain(active_turns.iter()) {
-        if declared.insert(t, alloc) {
+        if declared.insert(t) {
             out.push_str("        #[path = \"cell_");
             push_u64(&mut out, t);
             out.push_str(".rs\"] mod cell_");

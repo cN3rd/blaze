@@ -44,12 +44,12 @@ pub(crate) const MOST_BODY_NEST: usize = 64;
 /// Sharing a completed capture count across siblings avoids re-expanding
 /// zero-width diamonds. Depth is part of the key because the remaining
 /// nesting budget is observable, and an active ancestor is never a hit.
-struct CaptureWalk<A: Allocator> {
+struct CaptureWalk<A: Allocator + core::alloc::AllocatorClone> {
     active: BTreeSet<ExprId, A>,
     widths: BTreeMap<(PTy, usize), u32, A>,
 }
 
-impl<A: Allocator + Copy> CaptureWalk<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> CaptureWalk<A> {
     fn new_in(alloc: A) -> Self {
         Self { active: BTreeSet::new_in(alloc), widths: BTreeMap::new_in(alloc) }
     }
@@ -90,13 +90,13 @@ pub(crate) trait Grain {
     /// `true` for [`RegionSlots`].
     const SLOTS: bool;
     /// How many origins a value of type `t` has.
-    fn count<F: Facts, A: Allocator + Copy, R: CallRule>(l: &Lower<'_, '_, F, A, R>, t: PTy, e: ExprId) -> Result<u32, Refusal>;
+    fn count<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule>(l: &Lower<'_, '_, F, A, R>, t: PTy, e: ExprId) -> Result<u32, Refusal>;
     /// The variance of each origin of `t`, in its order, relative to the whole at covariant.
-    fn variances<F: Facts, A: Allocator + Copy, R: CallRule>(l: &Lower<'_, '_, F, A, R>, t: TyD, out: &mut ScratchVec<Variance, A>, e: ExprId) -> Result<(), Refusal>;
+    fn variances<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule>(l: &Lower<'_, '_, F, A, R>, t: TyD, out: &mut ScratchVec<Variance, A>, e: ExprId) -> Result<(), Refusal>;
     /// The column `slots` of the body's own declared type `declared` laid over the body's type
     /// `body_t` of the same value: one entry per origin of `body_t`, its region, or `None` for a
     /// placeholder. `false` where the two do not walk in step (the caller refuses by name).
-    fn lay<F: Facts, A: Allocator + Copy, R: CallRule>(
+    fn lay<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule>(
         l: &Lower<'_, '_, F, A, R>,
         declared: PTy,
         body_t: PTy,
@@ -112,13 +112,13 @@ pub(crate) struct Positions;
 
 impl Grain for Positions {
     const SLOTS: bool = false;
-    fn count<F: Facts, A: Allocator + Copy, R: CallRule>(l: &Lower<'_, '_, F, A, R>, t: PTy, e: ExprId) -> Result<u32, Refusal> {
+    fn count<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule>(l: &Lower<'_, '_, F, A, R>, t: PTy, e: ExprId) -> Result<u32, Refusal> {
         l.npos_positions(t, e)
     }
-    fn variances<F: Facts, A: Allocator + Copy, R: CallRule>(l: &Lower<'_, '_, F, A, R>, t: TyD, out: &mut ScratchVec<Variance, A>, e: ExprId) -> Result<(), Refusal> {
+    fn variances<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule>(l: &Lower<'_, '_, F, A, R>, t: TyD, out: &mut ScratchVec<Variance, A>, e: ExprId) -> Result<(), Refusal> {
         l.variances_by_positions(t, out, e)
     }
-    fn lay<F: Facts, A: Allocator + Copy, R: CallRule>(
+    fn lay<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule>(
         l: &Lower<'_, '_, F, A, R>,
         declared: PTy,
         body_t: PTy,
@@ -136,13 +136,13 @@ pub(crate) struct RegionSlots;
 
 impl Grain for RegionSlots {
     const SLOTS: bool = true;
-    fn count<F: Facts, A: Allocator + Copy, R: CallRule>(l: &Lower<'_, '_, F, A, R>, t: PTy, e: ExprId) -> Result<u32, Refusal> {
+    fn count<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule>(l: &Lower<'_, '_, F, A, R>, t: PTy, e: ExprId) -> Result<u32, Refusal> {
         l.region_slots(t, e)
     }
-    fn variances<F: Facts, A: Allocator + Copy, R: CallRule>(l: &Lower<'_, '_, F, A, R>, t: TyD, out: &mut ScratchVec<Variance, A>, e: ExprId) -> Result<(), Refusal> {
+    fn variances<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule>(l: &Lower<'_, '_, F, A, R>, t: TyD, out: &mut ScratchVec<Variance, A>, e: ExprId) -> Result<(), Refusal> {
         l.variances_by_slots(t, out, e)
     }
-    fn lay<F: Facts, A: Allocator + Copy, R: CallRule>(
+    fn lay<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule>(
         l: &Lower<'_, '_, F, A, R>,
         declared: PTy,
         body_t: PTy,
@@ -288,7 +288,7 @@ const MAX_IMPL_PROJ_DEPTH: usize = 8;
 /// the impl's value, its column, and its lifetime + type bindings.
 type ThroughImpl<'b, A> = Option<(PTy, FrameSlots<'b, A>, Option<ImplBinds<A>>)>;
 
-impl<'b, 'c, F: Facts, A: Allocator + Copy, R: CallRule> Lower<'b, 'c, F, A, R> {
+impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule> Lower<'b, 'c, F, A, R> {
     /// The region slots of `t` (the module doc), bounded.
     pub(crate) fn region_slots(&self, t: PTy, e: ExprId) -> Result<u32, Refusal> {
         if let Some(cached) = self.npos_cached(t) {

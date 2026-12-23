@@ -14,6 +14,8 @@
 #![feature(min_specialization, portable_simd, register_tool)]
 #![register_tool(blaze)]
 #![deny(unsafe_code)]
+#![feature(btreemap_alloc)]
+#![feature(allocator_ext)]
 
 use core::{alloc::Allocator, fmt, hash, marker::PhantomData, num::NonZeroUsize};
 

@@ -61,7 +61,7 @@ impl<'a> FromValue<Alloc<'a>> for Run<'a> {
     }
 }
 
-impl<A: Allocator + Clone> ToValue<A> for Run<'_> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for Run<'_> {
     fn to_value(&self, alloc: A) -> Value<A> {
         Value::record(alloc)
             .field("suite", &self.suite)

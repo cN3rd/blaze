@@ -11,6 +11,8 @@
 //!   and relationship traits (`OneOf`, `Union`, `With`, `OnDeleteTarget::{Remove, Delete, Panic}`, `Any`)
 //! - `group_by` / `order_by` queries & full deterministic binary `save_snapshot` / `restore_snapshot`
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::any::TypeId;
@@ -1007,7 +1009,7 @@ impl<'a> World<'a> {
             validate_value_fn: opts.validate_value_fn,
         };
         push_linear(&mut self.components, meta)?;
-        if let Err(refused) = self.component_by_type.try_insert(tid, cid, alloc) {
+        if let Err(refused) = self.component_by_type.try_insert(tid, cid) {
             if let Some(meta) = self.components.pop() {
                 meta.drop_with(alloc);
             }
@@ -1654,7 +1656,7 @@ impl<'a> World<'a> {
         let mut visited_nodes = guard(blaze_own::cap::BTreeSet::<Entity>::new(), alloc);
 
         queue.0.push((root_prefab, None, true));
-        let _ = visited_nodes.0.try_insert(root_prefab, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = visited_nodes.0.try_insert(root_prefab).map_err(|r| EcsError::Alloc(r.why))?;
 
         let mut head = 0usize;
         while let Some(&(cur_ent, _p_idx, _use_p)) = queue.0.as_slice().get(head) {
@@ -1663,7 +1665,7 @@ impl<'a> World<'a> {
             if head > step_cap {
                 return Err(EcsError::TraversalBoundExceeded { limit: step_cap });
             }
-            let _ = node_by_ent.0.try_insert(cur_ent, cur_idx, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            let _ = node_by_ent.0.try_insert(cur_ent, cur_idx).map_err(|r| EcsError::Alloc(r.why))?;
 
             // Collect children from `cur_ent` AND from any `IsA` ancestors (Prefab Variants!).
             let mut ancestors = guard(cap::Vec::<Entity>::new(), alloc);
@@ -1671,13 +1673,13 @@ impl<'a> World<'a> {
             for &anc in ancestors.0.as_slice() {
                 for &ch in self.parent_children_slice(anc) {
                     if self.is_alive(ch) && !visited_nodes.0.contains(&ch) {
-                        let _ = visited_nodes.0.try_insert(ch, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                        let _ = visited_nodes.0.try_insert(ch).map_err(|r| EcsError::Alloc(r.why))?;
                         queue.0.push((ch, Some(cur_idx), true));
                     }
                 }
                 for &ch in self.children_slice(anc) {
                     if self.is_alive(ch) && !visited_nodes.0.contains(&ch) {
-                        let _ = visited_nodes.0.try_insert(ch, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                        let _ = visited_nodes.0.try_insert(ch).map_err(|r| EcsError::Alloc(r.why))?;
                         queue.0.push((ch, Some(cur_idx), false));
                     }
                 }
@@ -1719,7 +1721,7 @@ impl<'a> World<'a> {
                             }
                         }
                         Id::Tag(tag) => {
-                            if tag != self.builtins.prefab && attached.0.try_insert(id, alloc).map_err(|r| EcsError::Alloc(r.why))? {
+                            if tag != self.builtins.prefab && attached.0.try_insert(id).map_err(|r| EcsError::Alloc(r.why))? {
                                 tags.0.push(tag);
                             }
                         }
@@ -1731,7 +1733,7 @@ impl<'a> World<'a> {
                                 continue;
                             }
                             let internal_idx = node_by_ent.0.get(&tgt).copied();
-                            if attached.0.try_insert(id, alloc).map_err(|r| EcsError::Alloc(r.why))? {
+                            if attached.0.try_insert(id).map_err(|r| EcsError::Alloc(r.why))? {
                                 pairs
                                     .0.push((rel, tgt, internal_idx));
                             }
@@ -2157,7 +2159,7 @@ impl<'a> World<'a> {
         let mut scheduled = guard(blaze_own::cap::BTreeSet::<Entity>::new(), alloc);
         for &entity in roots {
             self.live_slot(entity)?;
-            if scheduled.0.try_insert(entity, alloc).map_err(|r| EcsError::Alloc(r.why))? {
+            if scheduled.0.try_insert(entity).map_err(|r| EcsError::Alloc(r.why))? {
                 to_despawn.0.push(entity);
             }
         }
@@ -2193,7 +2195,7 @@ impl<'a> World<'a> {
             // Cascade Flecs 4.2 `Parent` children.
             for &ch in self.parent_children_slice(target) {
                 if self.is_alive(ch) && !scheduled.0.contains(&ch) {
-                    let _ = scheduled.0.try_insert(ch, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                    let _ = scheduled.0.try_insert(ch).map_err(|r| EcsError::Alloc(r.why))?;
                     to_despawn.0.push(ch);
                 }
             }
@@ -2203,9 +2205,9 @@ impl<'a> World<'a> {
                 if key != target {
                     break;
                 }
-                if expanded.0.try_insert(tid, alloc).map_err(|r| EcsError::Alloc(r.why))? {
+                if expanded.0.try_insert(tid).map_err(|r| EcsError::Alloc(r.why))? {
                     for &child in self.table(tid)?.entities() {
-                        if scheduled.0.try_insert(child, alloc).map_err(|r| EcsError::Alloc(r.why))? {
+                        if scheduled.0.try_insert(child).map_err(|r| EcsError::Alloc(r.why))? {
                             to_despawn.0.push(child);
                         }
                     }
@@ -2217,7 +2219,7 @@ impl<'a> World<'a> {
                 if key != target {
                     break;
                 }
-                if scheduled.0.try_insert(holder, alloc).map_err(|r| EcsError::Alloc(r.why))? {
+                if scheduled.0.try_insert(holder).map_err(|r| EcsError::Alloc(r.why))? {
                     to_despawn.0.push(holder);
                 }
             }
@@ -3274,10 +3276,10 @@ impl<'a> World<'a> {
         };
         let mut queue = guard(cap::Vec::<Id>::new(), alloc);
         let mut visited = guard(blaze_own::cap::BTreeSet::<Id>::new(), alloc);
-        let _ = visited.0.try_insert(trigger, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = visited.0.try_insert(trigger).map_err(|r| EcsError::Alloc(r.why))?;
         for &req in initial.as_slice() {
             if !visited.0.contains(&req) {
-                let _ = visited.0.try_insert(req, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                let _ = visited.0.try_insert(req).map_err(|r| EcsError::Alloc(r.why))?;
                 queue.0.push(req);
             }
         }
@@ -3301,7 +3303,7 @@ impl<'a> World<'a> {
             if let Some(more) = self.with_rules.get(&req) {
                 for &next in more.as_slice() {
                     if !visited.0.contains(&next) {
-                        let _ = visited.0.try_insert(next, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                        let _ = visited.0.try_insert(next).map_err(|r| EcsError::Alloc(r.why))?;
                         queue.0.push(next);
                     }
                 }
@@ -3698,7 +3700,7 @@ impl<'a> World<'a> {
         let mut queue = guard(cap::Vec::<Entity>::new(), alloc);
         let mut visited = guard(blaze_own::cap::BTreeSet::<Entity>::new(), alloc);
         queue.0.push(start);
-        let _ = visited.0.try_insert(start, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = visited.0.try_insert(start).map_err(|r| EcsError::Alloc(r.why))?;
 
         let mut head = 0usize;
         let mut steps = 0usize;
@@ -3717,7 +3719,7 @@ impl<'a> World<'a> {
                 if next == goal {
                     return Ok(true);
                 }
-                if visited.0.try_insert(next, alloc).map_err(|r| EcsError::Alloc(r.why))? {
+                if visited.0.try_insert(next).map_err(|r| EcsError::Alloc(r.why))? {
                     queue.0.push(next);
                 }
             }
@@ -3760,14 +3762,14 @@ impl<'a> World<'a> {
         for &ch in ordered {
             if self.is_alive(ch)
                 && self.has_pair(ch, self.builtins.child_of, parent)?
-                && seen.0.try_insert(ch, alloc).map_err(|r| EcsError::Alloc(r.why))?
+                && seen.0.try_insert(ch).map_err(|r| EcsError::Alloc(r.why))?
             {
                 next.0.push(ch);
             }
         }
         if let Some(existing) = self.children_index.get(&parent) {
             for &ch in existing.as_slice() {
-                if seen.0.try_insert(ch, alloc).map_err(|r| EcsError::Alloc(r.why))? {
+                if seen.0.try_insert(ch).map_err(|r| EcsError::Alloc(r.why))? {
                     next.0.push(ch);
                 }
             }
@@ -4646,7 +4648,7 @@ impl<'a> World<'a> {
                     return Err(exhausted);
                 }
                 pending += 1;
-                let _ = depths.try_insert(cur, None, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                let _ = depths.try_insert(cur, None).map_err(|r| EcsError::Alloc(r.why))?;
                 work.0.push((cur, true));
                 for parent in self.relation_targets(cur, rel)? {
                     work.0.push((parent, false));
@@ -4707,7 +4709,7 @@ impl<'a> World<'a> {
             Id::Component(_) | Id::Tag(_) => filter,
         };
         self.observers.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-        let _ = self.observer_by_filter.try_insert((kind, key, id), (), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = self.observer_by_filter.try_insert((kind, key, id), ()).map_err(|r| EcsError::Alloc(r.why))?;
         let obs = Observer::new(kind, filter, max_events, callback);
         push_linear_in(&mut self.observers, obs)?;
         Ok(id)
@@ -4772,7 +4774,7 @@ impl<'a> World<'a> {
             }
             for &ent in table.entities() {
                 if self.entity_matches_terms(ent, mon.0.terms.as_slice(), include_prefabs) {
-                    let _ = mon.0.matched.try_insert(ent, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                    let _ = mon.0.matched.try_insert(ent).map_err(|r| EcsError::Alloc(r.why))?;
                 }
             }
         }
@@ -4971,8 +4973,8 @@ impl<'a> World<'a> {
             dismiss(next)
         };
         let dst_tid = self.find_or_create_table(new_arch, alloc)?;
-        let _ = self.table_mut(src_tid)?.add_edges.try_insert(id, dst_tid, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-        let _ = self.table_mut(dst_tid)?.remove_edges.try_insert(id, src_tid, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = self.table_mut(src_tid)?.add_edges.try_insert(id, dst_tid).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = self.table_mut(dst_tid)?.remove_edges.try_insert(id, src_tid).map_err(|r| EcsError::Alloc(r.why))?;
         Ok(dst_tid)
     }
 
@@ -4992,8 +4994,8 @@ impl<'a> World<'a> {
             dismiss(next)
         };
         let dst_tid = self.find_or_create_table(new_arch, alloc)?;
-        let _ = self.table_mut(src_tid)?.remove_edges.try_insert(id, dst_tid, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-        let _ = self.table_mut(dst_tid)?.add_edges.try_insert(id, src_tid, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = self.table_mut(src_tid)?.remove_edges.try_insert(id, dst_tid).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = self.table_mut(dst_tid)?.add_edges.try_insert(id, src_tid).map_err(|r| EcsError::Alloc(r.why))?;
         Ok(dst_tid)
     }
 
@@ -5090,7 +5092,7 @@ impl<'a> World<'a> {
         for meta in self.components.as_slice() {
             let name = blaze_own::cap::try_to_owned(meta.name())?;
             push_linear(&mut dst.components, ComponentMeta { name, ..*meta })?;
-            let _ = dst.component_by_type.try_insert(meta.type_id, meta.id, alloc)
+            let _ = dst.component_by_type.try_insert(meta.type_id, meta.id)
                 .map_err(|r| EcsError::Alloc(r.why))?;
         }
         dst.components_by_name.try_extend_from_slice(self.components_by_name.as_slice())?;

@@ -1303,7 +1303,8 @@ pub unsafe extern "C-unwind" fn unwind_raise_exception(exception: *mut core::ffi
 /// `CLOCK_MONOTONIC` / CPU clocks are `Rule::Own`; `CLOCK_REALTIME` marks `NotKept::Clock`.
 #[cfg(unix)]
 pub mod test_reads {
-    use blaze_own::cap::VecCompat;
+    use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VecCompat;
 use core::ffi::{CStr, c_char, c_int, c_uint};
 
     use blaze_core::lock::Lock;
@@ -1856,7 +1857,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
                         rec.mark_not_kept(NotKept::Descriptor);
                     } else {
                         { let alloc = PROCESS_ALLOC.handle();
-                            if let Err(failure) = rec.open_dirs.try_insert(ptr_id, alloc) {
+                            if let Err(failure) = rec.open_dirs.try_insert(ptr_id) {
                                 rec.record_failure(failure.why);
                             }
                         }
@@ -1898,7 +1899,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
             let mut guard = RECORDER.lock();
             if let Some(rec) = guard.as_mut() {
                 { let alloc = PROCESS_ALLOC.handle();
-                    rec.open_dirs.remove(&dirp.addr(), alloc);
+                    rec.open_dirs.remove(&dirp.addr());
                 }
             }
         }

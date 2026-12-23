@@ -1,6 +1,7 @@
 //! Borrowed comptime bodies, canonical invocation identities and bounded evaluation.
 //! Cache records bind the invocation, transitive bodies, reflected schemas, arena result and measured costs.
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use blaze_comptime::{
     ComptimeType, ComptimeTypeArena, EnumDesc, EnumRepr, EnumVariantDesc, FieldDesc, FieldVis,
@@ -310,7 +311,8 @@ impl Value<'_> {
 }
 
 mod body_digest {
-    use blaze_comptime::{ComptimeType, TypeExprKind as Kind};
+    use blaze_own::cap::BTreeSetCompat;
+use blaze_comptime::{ComptimeType, TypeExprKind as Kind};
     use blaze_own::cap::BTreeSet;
     use super::{
         Alloc, Cast, ComptimeTypeArena, ConstEvalHost, DropWith, Error, Expr, Hasher,
@@ -334,7 +336,7 @@ mod body_digest {
         let mut types = LinearGuard::new(BTreeSet::new(), move |s: BTreeSet<ComptimeType>| s.drop_with(alloc));
         let hash = match &root {
             Root::Body(function, ..) => {
-                let _first = seen.try_insert(*function, alloc).map_err(|_| Error::Alloc)?;
+                let _first = seen.try_insert(*function).map_err(|_| Error::Alloc)?;
                 let mut hash = Hasher::new("blaze-air transitive comptime type body and schemas 2");
                 hash.update(&function.0);
                 hash
@@ -407,7 +409,7 @@ mod body_digest {
             self.charge(1)?;
             let arena = self.arena;
             let key = arena.key_of(ty).ok_or(Stop::Incomplete)?;
-            let first = self.types.try_insert(ty, alloc).map_err(|_| Stop::Alloc)?;
+            let first = self.types.try_insert(ty).map_err(|_| Stop::Alloc)?;
             self.hash.update(&key.0).update(&[u8::from(first)]);
             if !first {
                 return Ok(());
@@ -570,7 +572,7 @@ mod body_digest {
                     for &arg in args {
                         self.expr(arg, next, alloc)?;
                     }
-                    let first = self.seen.try_insert(function, alloc).map_err(|_| Stop::Alloc)?;
+                    let first = self.seen.try_insert(function).map_err(|_| Stop::Alloc)?;
                     self.hash.update(&[u8::from(first)]);
                     if first {
                         let host = self.host;
@@ -692,7 +694,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                     invocation: key, ty, result_key, result_schema_digest, synth_deps, body_digest,
                     fuel_cost: initial_fuel - self.limits.fuel, depth_cost,
                 };
-                let _previous = self.completed.try_insert(key, entry, alloc).map_err(|_| Error::Alloc)?;
+                let _previous = self.completed.try_insert(key, entry).map_err(|_| Error::Alloc)?;
             }
         }
         Ok((value, body.arg_index()))

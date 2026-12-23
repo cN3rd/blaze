@@ -4,6 +4,7 @@
 //! progress). Invalid, out-of-range, self-referential, or cyclic parent edges are deterministically
 //! broken into diagnostic roots and mark the graph invalid for export.
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
@@ -284,7 +285,7 @@ impl<A: Allocator> CausalGraph<A> {
     }
 }
 
-impl<A: Allocator + Copy> CausalGraph<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> CausalGraph<A> {
     /// Returns up to `limit` causal roots ranked deterministically by
     /// `(subtree_dur_ns DESC, fanout_total DESC, root_idx ASC)`.
     pub fn top_roots(&self, limit: usize, alloc: Alloc<'_>) -> Result<cap::Vec<RootAttribution<A>>, AllocFailure> {

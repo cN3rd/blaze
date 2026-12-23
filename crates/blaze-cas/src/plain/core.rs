@@ -2603,7 +2603,7 @@ impl Merge {
 
     /// The next record the copy keeps, in key order: its input's mapping and its entry there;
     /// `None` once every input is walked. O(log k) a record, nothing allocated.
-    fn next<A: Allocator + Clone>(&mut self, store: &Plain<A>) -> Result<Option<(Location, Entry)>, StoreError> {
+    fn next<A: Allocator + Clone + std::alloc::AllocatorClone>(&mut self, store: &Plain<A>) -> Result<Option<(Location, Entry)>, StoreError> {
         let maps = &store.maps;
         while let Some(&top) = self.heap.first() {
             let slot = self.cursors.get_mut(top.widen_to::<usize>()).ok_or(StoreError::Other { what: "invalid merge heap cursor" })?;
@@ -2876,7 +2876,7 @@ struct Stream<A: Allocator + Clone> {
     sealed: Option<format::Described>,
 }
 
-impl<A: Allocator + Clone> Stream<A> {
+impl<A: Allocator + Clone + std::alloc::AllocatorClone> Stream<A> {
     /// The next payload chunk: its offset and its bytes (the process heap: the effect owns
     /// them), copied in place from the proved mappings of `store` as the merge meets each
     /// record, each padded to [`ALIGN`], and hashed across `par`; `None` once every payload byte
@@ -3469,7 +3469,7 @@ enum Then {
 
 /// Stable FIFO slots. Fenwick node i counts live slots in [i & (i + 1), i].
 /// The next slot is live.len(). Replacements keep their slot and its weight.
-struct RootPositions<A: Allocator> {
+struct RootPositions<A: Allocator + std::alloc::AllocatorClone> {
     live: Vec<usize, A>,
     retired_total: usize,
     names: Map<blaze_own::String<A>, usize, FixedState, A>,
@@ -3479,7 +3479,7 @@ struct RootPositions<A: Allocator> {
     earliest: u64,
 }
 
-impl<A: Allocator + Clone> RootPositions<A> {
+impl<A: Allocator + Clone + std::alloc::AllocatorClone> RootPositions<A> {
     fn new(alloc: A) -> Self {
         Self {
             live: Vec::new_in(alloc.clone()),
@@ -3533,7 +3533,7 @@ impl<A: Allocator + Clone> RootPositions<A> {
 
 /// The plain store's state machine: one per process (or per test actor). What it keeps is in
 /// `alloc`, its caller's, handed to [`Plain::new`] (rule 75).
-pub struct Plain<A: Allocator + Clone> {
+pub struct Plain<A: Allocator + Clone + std::alloc::AllocatorClone> {
     temperature: Option<format::Temperature>,
     alloc: A,
     cfg: PlainConfig<A>,
@@ -4093,7 +4093,7 @@ fn leaf_hex<T>(decoded: Result<T, blaze_hex::DecodeError>) -> Option<T> {
     }
 }
 
-impl<A: Allocator + Clone> Drop for Plain<A> {
+impl<A: Allocator + Clone + std::alloc::AllocatorClone> Drop for Plain<A> {
     fn drop(&mut self) {
         let owner = Erased::new(&self.alloc);
         let alloc = owner.handle();
@@ -4124,7 +4124,7 @@ impl<A: Allocator + Clone> Drop for Plain<A> {
     }
 }
 
-impl<A: Allocator + Clone> Plain<A> {
+impl<A: Allocator + Clone + std::alloc::AllocatorClone> Plain<A> {
     #[cfg(test)]
     pub(crate) fn planted(cfg: PlainConfig<A>, alloc: A, plant: Plant) -> Plain<A> {
         let mut it = Plain::new(cfg, alloc);
@@ -16538,7 +16538,7 @@ fn replay_chain(bytes: &[u8], mut slot: Slot, chain: Chain, most: u64) -> Result
 
 /// The ordinary flip edits just the rows it can change. Keep original
 /// positions for FIFO updates and distinguish a reinsert from a renewal.
-struct Projection<A: Allocator> {
+struct Projection<A: Allocator + std::alloc::AllocatorClone> {
     segment_rows: Option<Vec<usize, A>>,
     retired: bool,
     commit: bool,
@@ -16548,7 +16548,7 @@ struct Projection<A: Allocator> {
     ghosts: bool,
 }
 
-impl<A: Allocator + Clone> Projection<A> {
+impl<A: Allocator + Clone + std::alloc::AllocatorClone> Projection<A> {
     fn prepare(
         store: &Plain<A>, draft: &mut Manifest, change: &Change<A>, now_ns: u64, payloads_only: bool,
     ) -> Result<Self, StoreError> {
@@ -16838,7 +16838,7 @@ impl<'a, A: Allocator + Clone> RootRows<'a, A> {
         manifest.roots.get(at)
     }
 
-    fn publish_root<B: Allocator + Clone>(
+    fn publish_root<B: Allocator + Clone + std::alloc::AllocatorClone>(
         &mut self,
         manifest: &mut Manifest,
         delta: &mut SidecarDelta,

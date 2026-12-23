@@ -9,6 +9,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
@@ -1349,7 +1350,7 @@ impl ComptimeTypeArena {
         let id = u32::try_from(self.ty_kinds.len()).map_err(|_| TypeSynthesisError::AllocFailed)?;
         self.ty_kinds.push(kind);
         self.ty_keys.push(key);
-        if self.index.try_insert(key, (ComptimeType(id), None), alloc).is_err() {
+        if self.index.try_insert(key, (ComptimeType(id), None)).is_err() {
             let _ = self.ty_keys.pop();
             let _ = self.ty_kinds.pop();
             return Err(TypeSynthesisError::AllocFailed);
@@ -1360,7 +1361,7 @@ impl ComptimeTypeArena {
     fn rollback_types(&mut self, len: usize, alloc: Alloc<'_>) {
         while self.ty_keys.len() > len {
             let key = self.ty_keys.pop().expect("nonempty type column");
-            self.index.remove(&key, alloc).expect("interned type in rollback range");
+            self.index.remove(&key).expect("interned type in rollback range");
         }
         self.ty_kinds.truncate(len);
     }

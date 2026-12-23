@@ -637,7 +637,7 @@ impl<'t, 'a> Parser<'t, 'a> {
                     let col = self.parse_key(Expected::ColumnName)?;
                     let offset = self.names.len();
                     self.names.push_str(col.as_str());
-                    let inserted = seen.insert(col, alloc);
+                    let inserted = seen.insert(col);
                     if !inserted {
                         let name = self.names.as_str().get(offset..).ok_or_else(|| self.err(col_at, What::Utf8))?;
                         return Err(self.err_with_key(col_at, name, What::DuplicateColumn));

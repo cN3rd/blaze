@@ -1,6 +1,7 @@
 //! Phased Flecs 4.2 system pipeline and deterministic conflict-free parallel batch scheduler
 //! (zero `<A: Allocator>`, 100% `using alloc: Alloc<'_>` + `#[blaze::linear]`).
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{self, BTreeMap};
 use blaze_own::{Alloc, DropWith};
@@ -329,11 +330,11 @@ impl Pipeline {
                     if let Some((_, after_access)) = barriers.0.get_mut(&id) {
                         *after_access = (*after_access).max(next);
                     } else {
-                        barriers.0.try_insert(id, (0, next), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                        barriers.0.try_insert(id, (0, next)).map_err(|r| EcsError::Alloc(r.why))?;
                     }
                 }
                 for &id in sys.writes.as_slice() {
-                    barriers.0.try_insert(id, (next, next), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                    barriers.0.try_insert(id, (next, next)).map_err(|r| EcsError::Alloc(r.why))?;
                 }
                 assigned.push((batch, sys_idx));
             }

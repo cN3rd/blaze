@@ -32,6 +32,7 @@
 //! (effect-check.md, "Not seen").
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 mod air;
 mod iterator;
@@ -459,7 +460,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
 
     fn insert(&mut self, id: usize, fact: Fact, alloc: Alloc<'_>) -> Step<(), F> {
         let id = self.root(id)?;
-        let Ok(fresh) = self.known.try_insert((id, fact), alloc) else { return Err(Exit::LIMIT) };
+        let Ok(fresh) = self.known.try_insert((id, fact)) else { return Err(Exit::LIMIT) };
         if fresh {
             let exposure = self.slots.get(id).ok_or(Exit::LIMIT)?.exposure;
             if exposure != Exposure::Private {
@@ -485,7 +486,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
 
     fn link(&mut self, id: usize, edge: Flow, alloc: Alloc<'_>) -> Step<(), F> {
         let id = self.root(id)?;
-        let Ok(fresh) = self.edges.try_insert((id, edge), alloc) else { return Err(Exit::LIMIT) };
+        let Ok(fresh) = self.edges.try_insert((id, edge)) else { return Err(Exit::LIMIT) };
         if fresh {
             let count = self.slots.get(id).ok_or(Exit::LIMIT)?.values.len();
             self.charge(count)?;

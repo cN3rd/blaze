@@ -9,6 +9,8 @@
 //! `FnOnce`): what it captures by shared reference and mutates is `state` the same way.
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 #[cfg(feature = "cap")]
 use blaze_cap::CapSet;
@@ -499,7 +501,7 @@ fn collect_chain<'s, I: Copy + Ord + 's, T: Copy>(
 ) -> Result<Vec<T>, WitnessAllocError> {
     let mut steps = guard(Vec::<T>::new(), alloc);
     let mut seen = guard(BTreeSet::new(), alloc);
-    while seen.try_insert(step.body, alloc)? {
+    while seen.try_insert(step.body)? {
         steps.push(project(step));
         let Some(next) = step.next(word, &summary) else { break };
         step = next;
@@ -766,7 +768,7 @@ pub fn try_check_bound_args<'s, I: Copy + Ord + 's>(
                     None => {
                         let s = summary(i).ok_or(BoundArgError::Unsolved(i))?;
                         let j = judge(s);
-                        let _previous = judged.try_insert(i, j, alloc)
+                        let _previous = judged.try_insert(i, j)
                             .map_err(|refused| BoundArgError::Allocation(refused.why))?;
                         j
                     }

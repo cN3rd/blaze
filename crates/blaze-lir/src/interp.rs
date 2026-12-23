@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use core::num::NonZeroU8;
 use core::ops::Range;
@@ -718,7 +719,7 @@ impl EvalMem {
         buf.bytes.as_mut_slice().copy_from_slice(bytes);
         buf.is_static_data = true;
         {
-            let Ok(_) = data_bufs.try_insert(key, id, alloc) else {
+            let Ok(_) = data_bufs.try_insert(key, id) else {
                 return Err(EvalOutcome::EvalFailed("data table allocation failed"));
             };
             pending.push((data, id));
@@ -1245,7 +1246,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
             BTreeMap::<BodyKey, crate::Verified<'v>>::new(), |map| map.drop_with(alloc),
         );
         {
-            let Ok(_) = proofs.try_insert(body_key(view), entry, alloc) else {
+            let Ok(_) = proofs.try_insert(body_key(view), entry) else {
                 return Err(EvalOutcome::EvalFailed("proof cache allocation failed"));
             };
         }
@@ -1691,7 +1692,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                                 let proof = crate::verify_in(callee, alloc)
                                     .map_err(|e| EvalOutcome::EvalFailed(e.rule))?;
                                 {
-                                    let Ok(_) = proofs.try_insert(key, proof, alloc) else {
+                                    let Ok(_) = proofs.try_insert(key, proof) else {
                                         return Err(EvalOutcome::EvalFailed("proof cache allocation failed"));
                                     };
                                 }

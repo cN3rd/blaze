@@ -19,6 +19,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
@@ -546,7 +547,7 @@ impl PackTable<'_> {
 /// never scans or inflates unreachable history. Resolves both `OFS_DELTA` (within one pack) and
 /// `REF_DELTA` (across any pack or loose object) iteratively within [`crate::PackLimits`], and
 /// verifies every resolved object's SHA-1 against its requested [`Oid`].
-pub struct ObjectDb<'i, A: Allocator> {
+pub struct ObjectDb<'i, A: Allocator + core::alloc::AllocatorClone> {
     packs: cap::Vec<PackTable<'i>>,
     /// Sorted coordinates into borrowed id tables, omitted for a single pack.
     locations: cap::Vec<(usize, u32)>,
@@ -560,7 +561,7 @@ pub struct ObjectDb<'i, A: Allocator> {
     alloc: A,
 }
 
-impl<A: Allocator> Drop for ObjectDb<'_, A> {
+impl<A: Allocator + core::alloc::AllocatorClone> Drop for ObjectDb<'_, A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
         let handle = storage.handle();
@@ -569,7 +570,7 @@ impl<A: Allocator> Drop for ObjectDb<'_, A> {
     }
 }
 
-impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
+impl<'i, A: Allocator + Copy + core::alloc::AllocatorClone> ObjectDb<'i, A> {
     /// Creates an object DB over `packs` (each `(raw .idx bytes, .pack byte length)`).
     /// `most_objects` bounds the total index rows, including duplicate IDs across packs.
     /// Reads independently charge each distinct resolved ID once.

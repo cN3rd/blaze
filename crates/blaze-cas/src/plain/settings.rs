@@ -27,7 +27,7 @@ pub struct Settings {
     pub trusted_writer: bool,
 }
 
-impl<A: core::alloc::Allocator + Clone> FromValue<A> for Settings {
+impl<A: core::alloc::Allocator + Clone + std::alloc::AllocatorClone> FromValue<A> for Settings {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Settings, ShapeError<A>> {
         c.fields(|f| {
             let cap_mib = f.take_opt("cap_mib")?;
@@ -67,7 +67,7 @@ impl<A: Allocator> fmt::Display for SettingsError<A> {
 impl Settings {
     /// The settings `bytes` (the text of [`FILE`]) hold, sans-IO: the JSON tree is read in
     /// `alloc`, the caller's, and dropped before this returns.
-    pub fn parse<A: Allocator + Clone>(bytes: &[u8], alloc: A) -> Result<Settings, SettingsError<A>> {
+    pub fn parse<A: Allocator + Clone + std::alloc::AllocatorClone>(bytes: &[u8], alloc: A) -> Result<Settings, SettingsError<A>> {
         let value = blaze_json::read_in(bytes, blaze_json::Limits::DEFAULT, alloc.clone()).map_err(SettingsError::Json)?;
         Cursor::root(&value, alloc).get::<Settings>().map_err(SettingsError::Shape)
     }

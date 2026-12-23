@@ -32,6 +32,7 @@
 //! every answer, in the machines' allocator `'a`. The tickets file's codec ([`encode_tickets`],
 //! [`decode_tickets`]) and [`origin`] are pure and allocate only in what they are handed.
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use core::{fmt, net::SocketAddr, time::Duration};
 

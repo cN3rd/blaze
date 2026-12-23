@@ -671,7 +671,7 @@ fn charge_value(
             let valid = type_tag.as_ref().map_or(true, |tag| charge_text(tag.as_str(), remaining))
                 && fields.iter().all(|f| {
                     charge_bytes(remaining, 24) && charge_text(f.key.as_str(), remaining)
-                        && keys.insert(f.key.as_str(), alloc)
+                        && keys.insert(f.key.as_str())
                         && charge_value(&f.value, depth + 1, remaining, catalog, alloc)
                 });
             keys.free(alloc);
@@ -688,7 +688,7 @@ fn charge_value(
             let mut names = BTreeSet::new();
             let valid = charge_bytes(remaining, keys.saturating_mul(tb.rows.len()))
                 && charge_strings(tb.columns.as_slice(), remaining)
-                && tb.columns.iter().all(|col| names.insert(col.as_str(), alloc))
+                && tb.columns.iter().all(|col| names.insert(col.as_str()))
                 && charge_strings(tb.plan_steps.as_slice(), remaining)
                 && tb.tty_view.as_ref().map_or(true, |s| charge_text(s.as_str(), remaining))
                 && tb.rows.iter().all(|row| {
@@ -710,7 +710,7 @@ fn charge_value(
                 && crate::validate_session_code(cl.body_src.as_str()).is_ok()
                 && charge_strings(cl.params.as_slice(), remaining)
                 && cl.params.iter().all(|p| {
-                    valid_binding_name(p.as_str()) && (names.insert(p.as_str(), alloc) || p.as_str() == "_")
+                    valid_binding_name(p.as_str()) && (names.insert(p.as_str()) || p.as_str() == "_")
                 })
                 && charge_strings(cl.using_caps.as_slice(), remaining)
                 && cl.using_caps.iter().all(|u| valid_binding_name(u.as_str()))
@@ -722,7 +722,7 @@ fn charge_value(
                 && cl.captures.iter().all(|cap| {
                     charge_bytes(remaining, 24) && charge_text(cap.name.as_str(), remaining)
                         && valid_binding_name(cap.name.as_str())
-                        && names.insert(cap.name.as_str(), alloc)
+                        && names.insert(cap.name.as_str())
                         && charge_value(&cap.value, depth + 1, remaining, catalog, alloc)
                 });
             names.free(alloc);
@@ -2107,7 +2107,7 @@ fn parse_record_body<H: PipelineHost>(
             fields.drop_with_alloc_elems(alloc);
             return Err(PipelineError::new_in("expected `:` after record field name"));
         }
-        if !keys.insert(key_tok.text, alloc) {
+        if !keys.insert(key_tok.text) {
             let mut msg = CompactString::from("duplicate record field `");
             msg.push_str(key_tok.text);
             msg.push('`');
@@ -2198,7 +2198,7 @@ fn parse_closure_literal<H: PipelineHost>(
         return Err(PipelineError::new_in("invalid closure body range"));
     };
     let mut referenced = BTreeSet::new();
-    if params.iter().any(|p| !referenced.insert(p.as_str(), alloc) && p.as_str() != "_") {
+    if params.iter().any(|p| !referenced.insert(p.as_str()) && p.as_str() != "_") {
         referenced.free(alloc);
         params.drop_with_alloc_elems(alloc);
         captures.drop_with_alloc_elems(alloc);
@@ -2206,12 +2206,12 @@ fn parse_closure_literal<H: PipelineHost>(
     }
     let mut bindings = BTreeMap::new();
     for binding in ctx.env.bindings() {
-        let _ = bindings.insert(binding.name.as_str(), &binding.value, alloc);
+        let _ = bindings.insert(binding.name.as_str(), &binding.value);
     }
     for (i, bt) in body_toks.iter().enumerate() {
         if bt.kind == TokKind::Ident
             && !i.checked_sub(1).and_then(|j| body_toks.get(j)).is_some_and(|prev| prev.text == ".")
-            && referenced.insert(bt.text, alloc)
+            && referenced.insert(bt.text)
         {
             if let Some(&ev) = bindings.get(bt.text) {
                 if !charge_value(ev, 1, &mut ctx.remaining, ctx.catalog, alloc) {
@@ -4310,7 +4310,7 @@ pub fn decode_session_snapshot_json(
                             &"invalid binding name or closure source, or pipeline value size or depth limit exceeded",
                         ));
                     }
-                    if !names.insert(name, alloc) {
+                    if !names.insert(name) {
                         pv.free(alloc);
                         names.free(alloc);
                         env.free(alloc);
@@ -4590,7 +4590,7 @@ fn decode_pipeline_value<'a>(
                                 fields.drop_with_alloc_elems(alloc);
                                 return Err(ic.invalid("record.fields", &"missing record field"));
                             };
-                            if !keys.insert(k, alloc) {
+                            if !keys.insert(k) {
                                 v.free(alloc);
                                 keys.free(alloc);
                                 fields.drop_with_alloc_elems(alloc);
@@ -4645,7 +4645,7 @@ fn decode_pipeline_value<'a>(
                 let rows_v = f.cursor("rows")?.list()?;
                 let mut names = BTreeSet::new();
                 for col in columns.iter() {
-                    if !names.insert(col.as_str(), alloc) {
+                    if !names.insert(col.as_str()) {
                         names.free(alloc);
                         return Err(c.invalid("table.columns", &"duplicate column name"));
                     }

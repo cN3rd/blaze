@@ -17,6 +17,7 @@
 //! `OpVariable` placement, structured merge-before-branch/switch discipline, and full CFG SSA
 //! dominance via [`blaze_lir::cfg::CfgAnalysis`].
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeMap, CompactVec};
 use blaze_own::{Alloc, DropWith, LinearGuard};
@@ -605,7 +606,7 @@ impl<'a> SpvCtx<'a> {
                 emit_inst(self.sec_types, OP_TYPE_FUNCTION, &[id, ret])?;
             }
         }
-        let _previous = self.type_cache.try_insert(key, id, alloc)
+        let _previous = self.type_cache.try_insert(key, id)
             .map_err(|r| LowerGpuError::Allocation(r.why))?;
         Ok(id)
     }
@@ -717,7 +718,7 @@ impl<'a> SpvCtx<'a> {
                 cid
             }
         };
-        let _previous = self.const_cache.try_insert(key, id, alloc)
+        let _previous = self.const_cache.try_insert(key, id)
             .map_err(|r| LowerGpuError::Allocation(r.why))?;
         Ok(id)
     }

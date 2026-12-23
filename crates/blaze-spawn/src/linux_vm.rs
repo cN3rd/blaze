@@ -7,6 +7,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeMap, Vec};
@@ -137,7 +138,7 @@ impl<'a> ResidentPages<'a> {
         if self.as_map().contains_key(&page) {
             return Err(EEXIST);
         }
-        let inserted = { let alloc = self.0.1; self.0.0.try_insert(page, frame, alloc) };
+        let inserted = { let alloc = self.0.1; self.0.0.try_insert(page, frame) };
         inserted.map(|_| ()).map_err(refused_errno)
     }
 
@@ -399,7 +400,7 @@ impl<'a> GuestAddressSpace<'a> {
         }
         let p_start = start >> PAGE_SHIFT;
         let p_end = ((end - 1) >> PAGE_SHIFT) + 1;
-        { let alloc = self.alloc; self.pages.0.0.retain(|&page_no, _| page_no < p_start || page_no >= p_end, alloc) }
+        { let alloc = self.alloc; self.pages.0.0.retain(|&page_no, _| page_no < p_start || page_no >= p_end) }
     }
 
     /// Adjusts the process program break (`brk`), mapping/unmapping `[heap]` VMA as needed.
@@ -1179,7 +1180,7 @@ impl<'a> CowVfs<'a> {
         let mut merged = LinearGuard::new(BTreeMap::new(), move |map: BTreeMap<&str, (u64, VfsEntryKind)>| map.drop_with(alloc));
         for (path, entry) in self.base.iter() {
             if let Some(child) = direct_child(dir_path, path.as_str()) {
-                let _previous = { merged.try_insert(child, (entry.inode, entry.kind), alloc) }
+                let _previous = { merged.try_insert(child, (entry.inode, entry.kind)) }
                     .map_err(refused_errno)?;
             }
         }
@@ -1187,11 +1188,11 @@ impl<'a> CowVfs<'a> {
             if let Some(child) = direct_child(dir_path, path.as_str()) {
                 match slot {
                     OverlaySlot::Present(entry) => {
-                        let _previous = { merged.try_insert(child, (entry.inode, entry.kind), alloc) }
+                        let _previous = { merged.try_insert(child, (entry.inode, entry.kind)) }
                             .map_err(refused_errno)?;
                     }
                     OverlaySlot::Whiteout => {
-                        let _hidden = { merged.remove(child, alloc) };
+                        let _hidden = { merged.remove(child) };
                     }
                 }
             }

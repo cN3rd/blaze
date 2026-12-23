@@ -32,6 +32,7 @@
 #![deny(blaze::implicit_allocator)]
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
+#![feature(allocator_ext)]
 
 use core::fmt;
 

@@ -834,7 +834,7 @@ impl<A: Allocator> fmt::Debug for RunSpec<A> {
 // Strict FromValue / ToValue codecs
 // ---------------------------------------------------------------------------
 
-impl<A: Allocator + Clone> FromValue<A> for LinkMode {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for LinkMode {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         match c.one_of(&["full", "incremental"])? {
             0 => Ok(Self::Full),
@@ -844,13 +844,13 @@ impl<A: Allocator + Clone> FromValue<A> for LinkMode {
     }
 }
 
-impl<B: Allocator + Clone> ToValue<B> for LinkMode {
+impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for LinkMode {
     fn to_value(&self, alloc: B) -> Value<B> {
         self.as_str().to_value(alloc)
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for LtoMode {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for LtoMode {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         match c.one_of(&["thin", "full"])? {
             0 => Ok(Self::Thin),
@@ -860,13 +860,13 @@ impl<A: Allocator + Clone> FromValue<A> for LtoMode {
     }
 }
 
-impl<B: Allocator + Clone> ToValue<B> for LtoMode {
+impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for LtoMode {
     fn to_value(&self, alloc: B) -> Value<B> {
         self.as_str().to_value(alloc)
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for Profile {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Profile {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         match c.one_of(&["dev", "release"])? {
             0 => Ok(Self::Dev),
@@ -876,13 +876,13 @@ impl<A: Allocator + Clone> FromValue<A> for Profile {
     }
 }
 
-impl<B: Allocator + Clone> ToValue<B> for Profile {
+impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for Profile {
     fn to_value(&self, alloc: B) -> Value<B> {
         self.as_str().to_value(alloc)
     }
 }
 
-fn decode_standalone_fields<A: Allocator + Clone>(
+fn decode_standalone_fields<A: Allocator + Clone + core::alloc::AllocatorClone>(
     f: &Fields<'_, '_, '_, A>,
     profile: Profile,
 ) -> Result<EmitMode, ShapeError<A>> {
@@ -897,7 +897,7 @@ fn decode_standalone_fields<A: Allocator + Clone>(
     Ok(EmitMode::Standalone { link, lto })
 }
 
-fn decode_emit_mode_with_profile<A: Allocator + Clone>(
+fn decode_emit_mode_with_profile<A: Allocator + Clone + core::alloc::AllocatorClone>(
     c: &Cursor<'_, '_, A>,
     profile: Profile,
 ) -> Result<EmitMode, ShapeError<A>> {
@@ -930,13 +930,13 @@ fn decode_emit_mode_with_profile<A: Allocator + Clone>(
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for EmitMode {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for EmitMode {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         decode_emit_mode_with_profile(c, Profile::Dev)
     }
 }
 
-impl<B: Allocator + Clone> ToValue<B> for EmitMode {
+impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for EmitMode {
     fn to_value(&self, alloc: B) -> Value<B> {
         match *self {
             Self::Jit => "jit".to_value(alloc),
@@ -953,7 +953,7 @@ impl<B: Allocator + Clone> ToValue<B> for EmitMode {
     }
 }
 
-fn take_workers_opt<A: Allocator + Clone>(
+fn take_workers_opt<A: Allocator + Clone + core::alloc::AllocatorClone>(
     f: &Fields<'_, '_, '_, A>,
 ) -> Result<Option<u32>, ShapeError<A>> {
     match f.cursor_opt("workers")? {
@@ -981,7 +981,7 @@ pub fn validate_target_entry(entry: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn take_packages<A: Allocator + Clone>(
+fn take_packages<A: Allocator + Clone + core::alloc::AllocatorClone>(
     f: &Fields<'_, '_, '_, A>,
     alloc: A,
 ) -> Result<Vec<String<A>, A>, ShapeError<A>> {
@@ -992,14 +992,14 @@ fn take_packages<A: Allocator + Clone>(
     Ok(names)
 }
 
-fn take_targets<A: Allocator + Clone>(
+fn take_targets<A: Allocator + Clone + core::alloc::AllocatorClone>(
     f: &Fields<'_, '_, '_, A>,
     alloc: A,
 ) -> Result<Vec<String<A>, A>, ShapeError<A>> {
     crate::take_text_list(f, "targets", alloc, "target triple", validate_target_entry)
 }
 
-impl<A: Allocator + Clone> FromValue<A> for BuildSpec<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for BuildSpec<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| {
             let alloc = c.alloc().clone();
@@ -1048,7 +1048,7 @@ impl<A: Allocator + Clone> FromValue<A> for BuildSpec<A> {
     }
 }
 
-impl<A: Allocator, B: Allocator + Clone> ToValue<B> for BuildSpec<A> {
+impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for BuildSpec<A> {
     fn to_value(&self, alloc: B) -> Value<B> {
         let mut map = Map::new_in(alloc.clone());
         put(&mut map, "packages", &self.packages, &alloc);
@@ -1085,7 +1085,7 @@ impl<A: Allocator, B: Allocator + Clone> ToValue<B> for BuildSpec<A> {
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for TestSpec<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for TestSpec<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| {
             let packages = take_packages(f, c.alloc().clone())?;
@@ -1101,7 +1101,7 @@ impl<A: Allocator + Clone> FromValue<A> for TestSpec<A> {
     }
 }
 
-impl<A: Allocator, B: Allocator + Clone> ToValue<B> for TestSpec<A> {
+impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for TestSpec<A> {
     fn to_value(&self, alloc: B) -> Value<B> {
         let mut map = Map::new_in(alloc.clone());
         put(&mut map, "packages", &self.packages, &alloc);
@@ -1130,7 +1130,7 @@ impl<A: Allocator, B: Allocator + Clone> ToValue<B> for TestSpec<A> {
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for CfgMatrixMode {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for CfgMatrixMode {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         match c.one_of(&["default", "all_cfgs"])? {
             0 => Ok(Self::Default),
@@ -1140,13 +1140,13 @@ impl<A: Allocator + Clone> FromValue<A> for CfgMatrixMode {
     }
 }
 
-impl<B: Allocator + Clone> ToValue<B> for CfgMatrixMode {
+impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for CfgMatrixMode {
     fn to_value(&self, alloc: B) -> Value<B> {
         self.as_str().to_value(alloc)
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for CheckSpec<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for CheckSpec<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| {
             let alloc = c.alloc().clone();
@@ -1175,7 +1175,7 @@ impl<A: Allocator + Clone> FromValue<A> for CheckSpec<A> {
     }
 }
 
-impl<A: Allocator, B: Allocator + Clone> ToValue<B> for CheckSpec<A> {
+impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for CheckSpec<A> {
     fn to_value(&self, alloc: B) -> Value<B> {
         let mut map = Map::new_in(alloc.clone());
         put(&mut map, "packages", &self.packages, &alloc);
@@ -1204,7 +1204,7 @@ impl<A: Allocator, B: Allocator + Clone> ToValue<B> for CheckSpec<A> {
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for RunSpec<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for RunSpec<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| {
             let alloc = c.alloc().clone();
@@ -1220,7 +1220,7 @@ impl<A: Allocator + Clone> FromValue<A> for RunSpec<A> {
     }
 }
 
-impl<A: Allocator, B: Allocator + Clone> ToValue<B> for RunSpec<A> {
+impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for RunSpec<A> {
     fn to_value(&self, alloc: B) -> Value<B> {
         let mut map = Map::new_in(alloc.clone());
         put(&mut map, "packages", &self.packages, &alloc);
@@ -1252,7 +1252,7 @@ impl<A: Allocator, B: Allocator + Clone> ToValue<B> for RunSpec<A> {
 
 /// Strictly decode an [`EmitMode`] from JSON (`"jit"`, `"precompiled"`, `"bundle"`, `"standalone"`,
 /// or `{"kind":"standalone","link":"full"|"incremental"}`).
-pub fn decode_emit_mode_json<A: Allocator + Clone>(
+pub fn decode_emit_mode_json<A: Allocator + Clone + core::alloc::AllocatorClone>(
     json: &str,
     alloc: A,
 ) -> Result<EmitMode, ApiDecodeError<A>> {
@@ -1265,7 +1265,7 @@ pub fn encode_emit_mode_json<'a>(mode: EmitMode, alloc: Alloc<'a>) -> JsonEncodi
 }
 
 /// Strictly decode a canonical [`BuildSpec`] from JSON (`blaze build '{...}'` / `blaze repl`).
-pub fn decode_build_spec_json<A: Allocator + Clone>(
+pub fn decode_build_spec_json<A: Allocator + Clone + core::alloc::AllocatorClone>(
     json: &str,
     alloc: A,
 ) -> Result<BuildSpec<A>, ApiDecodeError<A>> {
@@ -1291,7 +1291,7 @@ pub fn encode_build_spec_tab<'a, A: Allocator>(spec: &BuildSpec<A>, alloc: Alloc
 }
 
 /// Strictly decode a canonical [`TestSpec`] from JSON (`blaze test '{...}'`).
-pub fn decode_test_spec_json<A: Allocator + Clone>(
+pub fn decode_test_spec_json<A: Allocator + Clone + core::alloc::AllocatorClone>(
     json: &str,
     alloc: A,
 ) -> Result<TestSpec<A>, ApiDecodeError<A>> {
@@ -1317,7 +1317,7 @@ pub fn encode_test_spec_tab<'a, A: Allocator>(spec: &TestSpec<A>, alloc: Alloc<'
 }
 
 /// Strictly decode a canonical [`CheckSpec`] from JSON (`blaze check '{...}'`).
-pub fn decode_check_spec_json<A: Allocator + Clone>(
+pub fn decode_check_spec_json<A: Allocator + Clone + core::alloc::AllocatorClone>(
     json: &str,
     alloc: A,
 ) -> Result<CheckSpec<A>, ApiDecodeError<A>> {
@@ -1343,7 +1343,7 @@ pub fn encode_check_spec_tab<'a, A: Allocator>(spec: &CheckSpec<A>, alloc: Alloc
 }
 
 /// Strictly decode a canonical [`RunSpec`] from JSON (`blaze run '{...}'`).
-pub fn decode_run_spec_json<A: Allocator + Clone>(
+pub fn decode_run_spec_json<A: Allocator + Clone + core::alloc::AllocatorClone>(
     json: &str,
     alloc: A,
 ) -> Result<RunSpec<A>, ApiDecodeError<A>> {

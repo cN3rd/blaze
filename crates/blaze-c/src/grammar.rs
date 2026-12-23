@@ -477,7 +477,7 @@ pub fn parse<'r>(toks: &[Tok<'r>], end: u32, alloc: Alloc<'r>) -> Result<Request
             Arg::Header => result.headers.push(c.path(arg)?),
             Arg::Include => {
                 let dir = c.path(arg)?;
-                if seen.insert((arg, dir.as_str()), alloc) {
+                if seen.insert((arg, dir.as_str())) {
                     result.include.push(dir);
                 }
             }
@@ -507,7 +507,7 @@ pub fn parse<'r>(toks: &[Tok<'r>], end: u32, alloc: Alloc<'r>) -> Result<Request
                     Some(Tok { kind: TokKind::Ident(_) | TokKind::Str(_) | TokKind::Int(_) | TokKind::Punct(_), .. })
                     | None => None,
                 };
-                if !seen.insert((arg, name), alloc) {
+                if !seen.insert((arg, name)) {
                     return Err(c.error(Some(arg), Some(tok), GrammarFault::DefinedTwice));
                 }
                 result.defines.push(Define { name, value });
@@ -568,7 +568,7 @@ pub fn parse<'r>(toks: &[Tok<'r>], end: u32, alloc: Alloc<'r>) -> Result<Request
                 let params_len = narrow_count(written_params.len(), &c, arg, name_tok)?
                     .checked_sub(params_start)
                     .ok_or_else(|| c.error(Some(arg), name_tok, GrammarFault::TooMany))?;
-                if !seen.insert((arg, name), alloc) {
+                if !seen.insert((arg, name)) {
                     return Err(c.error(Some(arg), Some(tok), GrammarFault::DefinedTwice));
                 }
                 macro_fns.push((MacroFn { name, params_start, params_len, result }, tok));

@@ -489,7 +489,7 @@ fn detect_table<'v, 'a, A: Allocator>(
                 if header_bytes > Limits::MOST_HEADER_BYTES {
                     return None;
                 }
-                let _ = cols.positions.insert(k, next, alloc);
+                let _ = cols.positions.insert(k, next);
                 min_bytes = min_bytes.checked_add(k.len())?;
             }
         }

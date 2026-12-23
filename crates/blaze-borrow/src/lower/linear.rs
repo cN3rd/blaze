@@ -773,7 +773,7 @@ enum FieldTypes<'a> {
 type SavedRow = (Place, u8, Option<blaze_flow::flow::Span>);
 
 /// A flow and its lowering tables, kept until every required body lowers successfully.
-struct Checkable<'b, 'c, F: Facts, A: Allocator + Copy> {
+struct Checkable<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone> {
     lower: blaze_own::Box<crate::lower::Lower<'b, 'c, F, A, crate::lower::one_call::Production>, A>,
     flow: Flow<A>,
     hooks: Hooks<A>,
@@ -800,7 +800,7 @@ enum Of {
 /// whose ADTs are in owned or pointee positions of an expression's or pattern's type. One
 /// asked past that is [`NotChecked::Fact`], never an answer. `show`: each flow checked writes
 /// its rows there, and its bits after each statement ([`Pass::show_rows`]).
-pub fn check_linear<A: Allocator + Copy, F: Facts>(
+pub fn check_linear<A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     facts: &F,
@@ -1358,7 +1358,7 @@ impl<'p, A: Allocator + Copy> DropWithFlowEnv<'p, A> {
     }
 }
 
-struct Pass<'p, 'b, 'c, 't, 'l, A: Allocator + Copy, F: Facts> {
+struct Pass<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts> {
     flow: &'p Flow<A>,
     lower: &'p crate::lower::Lower<'b, 'c, F, A, crate::lower::one_call::Production>,
     types: &'p mut Types<'t, 'l, A>,
@@ -1552,7 +1552,7 @@ impl<A: Allocator + Copy> State<A> {
     }
 }
 
-impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy, F: Facts> Pass<'p, 'b, 'c, 't, 'l, A, F> {
+impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts> Pass<'p, 'b, 'c, 't, 'l, A, F> {
     fn new(
         flow: &'p Flow<A>,
         hooks: &Hooks<A>,

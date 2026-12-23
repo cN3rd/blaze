@@ -327,7 +327,7 @@ impl WorkspaceCatalog {
         // Reverse insertion preserves the first catalog entry for equal paths.
         for (idx, krate) in self.crates.iter().enumerate().rev() {
             let dir = krate.path.as_str().trim_start_matches("./").trim_end_matches('/');
-            let _ = by_dir.insert(if dir == "." { "" } else { dir }, idx, alloc);
+            let _ = by_dir.insert(if dir == "." { "" } else { dir }, idx);
         }
         for &raw in files {
             let mut dir = raw.trim_start_matches("./");
@@ -449,7 +449,7 @@ impl CrateSet {
         let mut seen = BTreeSet::new();
         for &name in names {
             if let Some(idx) = catalog.index_of(name) {
-                if names.len() <= catalog.len() || seen.insert(idx, alloc) {
+                if names.len() <= catalog.len() || seen.insert(idx) {
                     raw.push(idx);
                 }
             }
@@ -709,7 +709,7 @@ impl CrateSet {
     fn filter_membership(&self, other: &Self, present: bool, alloc: Alloc<'_>) -> Self {
         let mut members = BTreeSet::new();
         for &idx in other.indices() {
-            members.insert(idx, alloc);
+            members.insert(idx);
         }
         let mut indices = CompactVec::new();
         for &idx in self.indices() {
@@ -1442,7 +1442,7 @@ impl TableValue {
         let mut rows: CompactVec<CompactVec<CellValue>> = CompactVec::new();
         let mut seen = BTreeSet::new();
         for r in self.rows.iter() {
-            if seen.insert(r.as_slice(), alloc) {
+            if seen.insert(r.as_slice()) {
                 let mut row = CompactVec::with_capacity(r.len().min(MAX_PREALLOC));
                 for cell in r.iter() {
                     row.push(cell.clone_in());
@@ -1466,10 +1466,10 @@ impl TableValue {
         let mut col_indices = CompactVec::with_capacity(col_names.len().min(MAX_PREALLOC));
         let mut remaining = BTreeMap::new();
         for (idx, name) in self.columns.iter().enumerate().rev() {
-            let _ = remaining.insert(name.as_str(), idx, alloc);
+            let _ = remaining.insert(name.as_str(), idx);
         }
         for &name in col_names {
-            let Some(idx) = remaining.remove(name, alloc) else {
+            let Some(idx) = remaining.remove(name) else {
                 remaining.free(alloc);
                 drop(col_indices);
                 return None;
@@ -1530,7 +1530,7 @@ impl TableValue {
         };
         let mut names = BTreeSet::new();
         for c in self.columns.iter() {
-            if !names.insert(c.as_str(), alloc) {
+            if !names.insert(c.as_str()) {
                 // Equal left names would overwrite one another in TAB row maps.
                 names.free(alloc);
                 columns.drop_with_alloc_elems(alloc);
@@ -1549,7 +1549,7 @@ impl TableValue {
             .filter(|(ri, _)| !shared_key || *ri != r_idx);
         for ((_, c), candidate) in projected.zip(pending) {
             let name = c.as_str();
-            if names.insert(name, alloc) {
+            if names.insert(name) {
                 candidate.push_str(name);
                 continue;
             }
@@ -1568,8 +1568,8 @@ impl TableValue {
                     break;
                 }
             }
-            let _ = next_suffix.insert(name, suffix, alloc);
-            names.insert(candidate.as_str(), alloc);
+            let _ = next_suffix.insert(name, suffix);
+            names.insert(candidate.as_str());
         }
         next_suffix.free(alloc);
         names.free(alloc);
@@ -2033,7 +2033,7 @@ fn push_unique_ustr<'a>(
     name: &'a str,
     alloc: Alloc<'_>,
 ) {
-    if seen.insert(name, alloc) {
+    if seen.insert(name) {
         out.push(CompactString::from(name));
     }
 }

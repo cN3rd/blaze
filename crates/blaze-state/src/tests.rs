@@ -88,7 +88,7 @@ impl StateSchema for Sample {
         Ok(Value::Map(map))
     }
 
-    fn from_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn from_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         cursor.fields(|f| -> Result<Self, StateError> {
             Ok(Self {
                 ratio: StateValueCodec::decode_state_value(&f.cursor("ratio")?)?,
@@ -157,7 +157,7 @@ impl StateSchema for AppStateV1 {
         Ok(Value::Map(map))
     }
 
-    fn from_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn from_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         cursor.fields(|f| -> Result<Self, StateError> {
             Ok(Self {
                 tick: StateValueCodec::decode_state_value(&f.cursor("tick")?)?,
@@ -249,7 +249,7 @@ impl StateSchema for AppStateV2 {
         Ok(Value::Map(map))
     }
 
-    fn from_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn from_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         cursor.fields(|f| -> Result<Self, StateError> {
             Ok(Self {
                 name: StateValueCodec::decode_state_value(&f.cursor("name")?)?,
@@ -303,7 +303,7 @@ impl StateSchema for SimpleV1 {
         Ok(Value::Map(map))
     }
 
-    fn from_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn from_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         cursor.fields(|f| -> Result<Self, StateError> {
             Ok(Self {
                 counter: StateValueCodec::decode_state_value(&f.cursor("counter")?)?,
@@ -341,7 +341,7 @@ impl StateSchema for SimpleV2 {
         Ok(Value::Map(map))
     }
 
-    fn from_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn from_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         cursor.fields(|f| -> Result<Self, StateError> {
             Ok(Self {
                 counter: StateValueCodec::decode_state_value(&f.cursor("counter")?)?,

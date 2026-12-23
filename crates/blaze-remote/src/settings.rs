@@ -27,6 +27,7 @@
 //! Secrets are held as [`Secret`], whose Debug and Display are `<redacted>`. Nothing here
 //! prints a secret, and an error about one names the setting, never its value.
 
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 

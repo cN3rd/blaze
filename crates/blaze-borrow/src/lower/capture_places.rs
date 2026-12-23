@@ -35,9 +35,9 @@ enum Node {
     Leaf(usize),
 }
 
-pub(super) struct CaptureIndex<A: Allocator>(BTreeMap<Edge, Node, A>);
+pub(super) struct CaptureIndex<A: Allocator + core::alloc::AllocatorClone>(BTreeMap<Edge, Node, A>);
 
-impl<A: Allocator + Copy> CaptureIndex<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> CaptureIndex<A> {
     pub(super) fn new_in(alloc: A) -> Self {
         Self(BTreeMap::new_in(alloc))
     }
@@ -65,7 +65,7 @@ impl<A: Allocator + Copy> CaptureIndex<A> {
     }
 }
 
-impl<F: Facts, A: Allocator + Copy, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, A, R> {
+impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, A, R> {
     /// How a closure of `kind` reaches field `how` (closure.rs `run_closure`'s table): owned
     /// (`None`), or through a reference of this mutability, the environment's own when the bool
     /// is set.

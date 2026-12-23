@@ -501,7 +501,7 @@ impl<E, A: Allocator + Copy> Drop for ReloadHost<E, A> {
     }
 }
 
-impl<E, A: Allocator + Copy> ReloadHost<E, A> {
+impl<E, A: Allocator + Copy + core::alloc::AllocatorClone> ReloadHost<E, A> {
     /// Initialize a read-only [`ReloadHost`] pinned to initial committed generation `initial`
     /// and its verified [`SchemaHash`].
     pub fn new(
@@ -1056,7 +1056,7 @@ impl<E, A: Allocator + Copy> ReloadHost<E, A> {
     }
 }
 
-impl<E, A: Allocator + Copy> DoWorkflow for ReloadHost<E, A>
+impl<E, A: Allocator + Copy + core::alloc::AllocatorClone> DoWorkflow for ReloadHost<E, A>
 where
     Arc<(), A>: Clone,
 {

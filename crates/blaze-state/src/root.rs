@@ -138,7 +138,7 @@ mod snapshot_tests {
             self.0.to_state_value(alloc)
         }
 
-        fn from_state_value<A: Allocator + Copy>(
+        fn from_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
             cursor: &Cursor<'_, '_, A>,
         ) -> Result<Self, StateError> {
             let (ratio, _) = cursor.fields_allowing_extra(|f| -> Result<f32, StateError> {
@@ -321,7 +321,7 @@ fn snapshot_size<A: Allocator + Copy>(
 
 /// Encode a canonical CBOR snapshot envelope (`schema_hash`, `generation`, `value`, optional
 /// `unknown`, optional `committed`) and compute its [`ContentId`] under [`SNAPSHOT_DOMAIN`].
-pub(crate) fn encode_snapshot_envelope<A: Allocator + Copy>(
+pub(crate) fn encode_snapshot_envelope<A: Allocator + Copy + core::alloc::AllocatorClone>(
     schema_hash: SchemaHash,
     generation: u64,
     committed: Option<CommittedGen>,
@@ -438,7 +438,7 @@ pub(crate) fn encode_snapshot_envelope<A: Allocator + Copy>(
 
 /// Strictly decode a canonical CBOR [`StateSnapshot`] envelope, optionally verifying its
 /// expected [`ContentId`] before parsing.
-pub(crate) fn decode_snapshot_envelope<A: Allocator + Copy>(
+pub(crate) fn decode_snapshot_envelope<A: Allocator + Copy + core::alloc::AllocatorClone>(
     bytes: &[u8],
     expected_digest: Option<ContentId>,
     limits: CborLimits,
@@ -503,7 +503,7 @@ pub(crate) fn decode_snapshot_envelope<A: Allocator + Copy>(
     Ok(DecodedEnvelope { committed, schema_hash, generation, value, preserved_unknown })
 }
 
-fn decode_committed_gen<A: Allocator + Copy>(
+fn decode_committed_gen<A: Allocator + Copy + core::alloc::AllocatorClone>(
     cursor: &Cursor<'_, '_, A>,
 ) -> Result<CommittedGen, StateError> {
     cursor.fields(|f| -> Result<CommittedGen, StateError> {
@@ -557,7 +557,7 @@ pub struct StateRoot<S: StateSchema, A: Allocator + Copy> {
     alloc: A,
 }
 
-impl<S: StateSchema, A: Allocator + Copy> StateRoot<S, A> {
+impl<S: StateSchema, A: Allocator + Copy + core::alloc::AllocatorClone> StateRoot<S, A> {
     /// Wrap live state `state` at generation `generation` in allocator `alloc`.
     pub fn new(state: S, generation: u64, alloc: A) -> Self {
         Self {

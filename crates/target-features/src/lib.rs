@@ -17,6 +17,7 @@
 #![deny(blaze::implicit_allocator)]
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
+#![feature(btreemap_alloc)]
 
 use core::{fmt, mem::size_of};
 

@@ -86,7 +86,7 @@ pub(crate) enum BindItem {
     Goto(Block, PatId),
 }
 
-impl<F: Facts, A: Allocator + Copy, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, A, R> {
+impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, A, R> {
     /// For every secondary `Pat::Bind` inside a `Pat::Or`, maps that binding's `PatId` to the
     /// first binding `PatId` of the same name within the same enclosing outermost `Pat::Or`
     /// (pre-order, left to right). Bindings outside any `Pat::Or` (such as synthetic

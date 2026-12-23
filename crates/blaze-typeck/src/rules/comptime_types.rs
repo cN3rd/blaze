@@ -11,6 +11,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
@@ -756,7 +758,7 @@ impl SiblingIndex {
                 // Preserve the first declaration in each parent namespace.
                 if !map.contains_key(&key) {
                     let index = blaze_own::blaze_int::len32(i).map_err(ComptimeTypeError::ZirItemIndex)?;
-                    let _ = map.try_insert(key, ItemIdx(index), alloc).map_err(|e| e.why)?;
+                    let _ = map.try_insert(key, ItemIdx(index)).map_err(|e| e.why)?;
                 }
             }
         }
@@ -912,10 +914,10 @@ impl ComptimeTypeResolver {
             return self.intern_layout(ty, key, alloc);
         }
         // Reserve the identity before publishing to AIR and undo it on failure.
-        self.result_keys.try_insert(key, result_key, alloc).map_err(|e| e.why)?;
+        self.result_keys.try_insert(key, result_key).map_err(|e| e.why)?;
         let result = self.intern_layout(ty, key, alloc);
         if result.is_err() {
-            let _ = self.result_keys.remove(&key, alloc);
+            let _ = self.result_keys.remove(&key);
         }
         result
     }
@@ -1082,7 +1084,7 @@ impl ComptimeTypeResolver {
                     return Err(TypeSynthesisError::ConflictingTypeKey { key: previous }.into());
                 }
             } else {
-                self.result_keys.try_insert(key, result_key, alloc).map_err(|e| e.why)?;
+                self.result_keys.try_insert(key, result_key).map_err(|e| e.why)?;
             }
             self.register_alias(alias_name, ty)?;
             return Ok(ComptimeTypeEvalResult::Direct(ty));
@@ -1901,7 +1903,7 @@ impl ComptimeTypeResolver {
                 if item != root {
                     dependencies.try_push(cx, (name, rhs)).map_err(|r| r.why)?;
                 }
-                let _ = active.try_insert(item, alloc).map_err(|e| e.why)?;
+                let _ = active.try_insert(item).map_err(|e| e.why)?;
                 let mut clean = LinearGuard::new(BrandedVecIdx::<u8, usize>::new(), |v| v.free(cx));
                 let expr = strip_rust_comments(cx, rhs, &mut clean)?;
                 let target = alias_operand(cx, expr, |depth, head| {

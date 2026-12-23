@@ -25,6 +25,7 @@
 //! a `SharedAlloc<'static>` (blaze-http's `Fetched<'static>`); each answer is copied into the
 //! machines' allocator `'a` as it is taken (blaze-own has no move between the two).
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use core::{fmt, time::Duration};
 

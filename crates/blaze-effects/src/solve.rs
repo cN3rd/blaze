@@ -8,6 +8,7 @@
 //! each word and each parameter mode propagates only to calls that depend on it.
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeMap, Vec};
 use blaze_own::{Alloc, DropWith, LinearGuard, replace_linear};
@@ -215,7 +216,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         if self.nodes.try_reserve(1).is_err() || self.settled.try_reserve(1).is_err() {
             return Err(SolveError::TooManyInstances);
         }
-        if self.by_inst.try_insert(inst, n, alloc).is_err() {
+        if self.by_inst.try_insert(inst, n).is_err() {
             return Err(SolveError::TooManyInstances);
         }
         // A source may enumerate equivalent sites or parameters in any order.
@@ -233,12 +234,12 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         via.retain_mut(|v| last.replace(v.param) != Some(v.param));
         if let Known::Summary(s) = &*known {
             for (index, v) in s.via.iter().enumerate() {
-                if self.via_slot.try_insert((n, v.param), index, alloc).is_err() {
+                if self.via_slot.try_insert((n, v.param), index).is_err() {
                     // A retry may give n to a different instance.
                     for prior in s.via.iter().take(index) {
-                        let _removed = self.via_slot.remove(&(n, prior.param), alloc);
+                        let _removed = self.via_slot.remove(&(n, prior.param));
                     }
-                    let _removed = self.by_inst.remove(&inst, alloc);
+                    let _removed = self.by_inst.remove(&inst);
                     return Err(SolveError::TooManyInstances);
                 }
             }
@@ -323,8 +324,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                         let settled = &self.settled;
                         self.via_slot.retain(|&(id, _), _| {
                             matches!(settled.get(usize_of(id)), Some(Some(_)))
-                        },
-                        alloc);
+                        });
                         return Err(SolveError::TooManyInstances);
                     }
                 }
@@ -612,7 +612,7 @@ fn add_via<I: Copy>(
             *current = v;
         }
         None => {
-            if summary.via.try_reserve(1).is_err() || slots.try_insert(key, summary.via.len(), alloc).is_err() {
+            if summary.via.try_reserve(1).is_err() || slots.try_insert(key, summary.via.len()).is_err() {
                 return None;
             }
             summary.via.push(v);

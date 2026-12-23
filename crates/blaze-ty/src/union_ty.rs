@@ -24,6 +24,7 @@
 //! 6. **No implicit union inference**: unannotated heterogeneous branches (`if c { 1u8 } else { "x" }`)
 //!    never infer a union type ([`UnionError::NoImplicitUnion`]).
 
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
@@ -1309,9 +1310,9 @@ fn visit_union_members<'cx>(
         if let TyKind::Union(list) = cx.tys.ty_kind(ty) {
             // Shared subgraphs need one visit for deduplication or two to witness
             // duplicates. Further expansion can cost exponentially many visits.
-            let first = { seen.0.try_insert((ty, false), alloc) }?;
+            let first = { seen.0.try_insert((ty, false)) }?;
             let repeat = !first && policy == DuplicatePolicy::RejectDuplicate
-                && ({ seen.0.try_insert((ty, true), alloc) })?;
+                && ({ seen.0.try_insert((ty, true)) })?;
             if first || repeat {
                 for &arg in cx.tys.list(list) {
                     pending.try_push(arg.ty().ok_or(UnionError::UnknownMember { key: ty })?)?;

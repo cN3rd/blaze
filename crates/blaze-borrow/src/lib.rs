@@ -35,6 +35,7 @@
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]
 #![feature(allocator_ext)]
+#![feature(btreemap_alloc)]
 
 #[cfg(test)]
 extern crate std;

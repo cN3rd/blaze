@@ -362,7 +362,7 @@ impl SearchResponse {
     }
 
     /// Converts hits and facets into structured values in the wire allocator.
-    pub fn to_value<B: Allocator + Clone>(&self, alloc: B) -> Value<B> {
+    pub fn to_value<B: Allocator + Clone + core::alloc::AllocatorClone>(&self, alloc: B) -> Value<B> {
         let mut root = DataMap::new_in(alloc.clone());
         root.insert(
             String::from_str_in("total_matched", alloc.clone()),
@@ -461,13 +461,13 @@ impl SearchResponse {
     }
 }
 
-impl<A: Allocator + Clone> ToValue<A> for SearchResponse {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for SearchResponse {
     fn to_value(&self, alloc: A) -> Value<A> {
         SearchResponse::to_value(self, alloc)
     }
 }
 
-fn facets_to_value_in<B: Allocator + Clone>(
+fn facets_to_value_in<B: Allocator + Clone + core::alloc::AllocatorClone>(
     facets: &[FacetCount],
     alloc: B,
 ) -> Value<B> {

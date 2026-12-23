@@ -357,7 +357,7 @@ impl TypeReflect {
     /// Encodes this [`TypeReflect`] as a format-neutral [`Value`] schema compatible with
     /// Flecs Explorer (`kind`, `name`, `size`, `align`, `fields: [{name, type, tag, index,
     /// offset, size, align}, ...]`).
-    pub fn to_schema_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, AllocFailure> {
+    pub fn to_schema_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, AllocFailure> {
         let mut root = Map::new_in(alloc);
         drop(root.try_insert(
             OwnString::try_from_str_in("kind", alloc)?,

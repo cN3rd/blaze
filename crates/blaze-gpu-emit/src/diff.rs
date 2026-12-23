@@ -10,6 +10,7 @@
 //! Hessian-vector products) composes directly, evaluates via [`crate::eval::eval_f32`], and lowers
 //! directly to Metal MSL / WGSL via [`crate::compute_gpu::emit_compute_msl`].
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
@@ -512,7 +513,7 @@ impl SymBuilder {
         let shape = kind.shape();
         let id = self.graph.input(slot, shape, ty, policy);
         self.aux_inputs.push(AuxInput { slot, shape, kind });
-        let previous = self.aux_nodes.try_insert((kind, ty), id, alloc)
+        let previous = self.aux_nodes.try_insert((kind, ty), id)
             .map_err(|err| map_diff_allocation(err.why))?;
         if previous.is_some() {
             return Err(DiffError::InvalidNode);

@@ -262,7 +262,7 @@ pub struct Emitted<'a> {
 impl Drop for Emitted<'_> {
     fn drop(&mut self) {
         { let alloc = self.alloc;
-            self.name_index.clear(alloc);
+            self.name_index.clear();
             self.relro.clear(); self.relro.shrink_to_fit();
             self.targets.clear(); self.targets.shrink_to_fit();
             self.relocs.clear(); self.relocs.shrink_to_fit();
@@ -323,7 +323,7 @@ impl<'a> Emitted<'a> {
     }
 
     fn finish_emission(&mut self) -> Result<(), FormError> {
-        { let alloc = self.alloc; self.name_index.clear(alloc); }
+        { let alloc = self.alloc; self.name_index.clear(); }
         if let Some(what) = self.append_too_large {
             return Err(FormError::TooLarge { what });
         }
@@ -367,9 +367,9 @@ impl<'a> Emitted<'a> {
             let moved = self.name_index.get(&symbol).is_some_and(|&i| self.names.get(i).map(|row| row.0) != Some(symbol));
             if self.name_index.is_empty() || moved {
                 { let alloc = self.alloc;
-                    self.name_index.clear(alloc);
+                    self.name_index.clear();
                     for (i, &(s, _, _)) in self.names.iter().enumerate() {
-                        let _ = self.name_index.insert(s, i, alloc);
+                        let _ = self.name_index.insert(s, i);
                     }
                 }
             }
@@ -388,7 +388,7 @@ impl<'a> Emitted<'a> {
             };
             { let alloc = self.alloc;
                 if !self.name_index.is_empty() {
-                    let _ = self.name_index.insert(symbol, self.names.len(), alloc);
+                    let _ = self.name_index.insert(symbol, self.names.len());
                 }
                 self.text.extend_from_slice(name.as_bytes());
                 self.names.push((symbol, at, len));

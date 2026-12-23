@@ -1306,7 +1306,7 @@ pub fn infer_var_accesses(
     }
     let mut accesses: BTreeMap<(&str, bool), Option<VarAccess>> = BTreeMap::new();
     for var in vars {
-        let _ = accesses.insert((var.name.as_str(), var.mutable), None, alloc);
+        let _ = accesses.insert((var.name.as_str(), var.mutable), None);
     }
     for (i, tok) in toks.iter().enumerate() {
         if tok.kind != TokKind::Ident || is_non_value_ident_position(toks.as_slice(), i) {

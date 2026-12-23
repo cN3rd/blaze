@@ -1469,7 +1469,7 @@ pub trait StateSchema: Sized + 'static {
     fn to_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError>;
 
     /// Strictly decode this state root from a [`blaze_data::Cursor`].
-    fn from_state_value<A: Allocator + Copy>(
+    fn from_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError>;
 
@@ -1491,7 +1491,7 @@ pub trait StateFieldType {
 /// Value codec bridging Rust field types in a state root with [`blaze_data::Value`].
 pub trait StateValueCodec: Sized {
     fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError>;
-    fn decode_state_value<A: Allocator + Copy>(
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError>;
 }
@@ -1548,7 +1548,7 @@ impl<const N: usize> StateValueCodec for StateBytes<N> {
         Ok(Value::Bytes(out))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError> {
         let raw = cursor.bytes()?;
@@ -1586,121 +1586,121 @@ impl Primitive for f32 { const KIND: PrimTy = PrimTy::F32; }
 impl Primitive for f64 { const KIND: PrimTy = PrimTy::F64; }
 
 impl StateValueCodec for bool {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for u8 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for u16 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for u32 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for u64 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for usize {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for i8 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for i16 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for i32 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for i64 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for f64 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for isize {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError> {
         let n = cursor.value().as_int().ok_or_else(|| cursor.expected(Kind::Int))?;
@@ -1742,7 +1742,7 @@ impl StateValueCodec for f32 {
         Ok(Value::Float(f64::from(*self)))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError> {
         let f = match cursor.value() {
@@ -1760,11 +1760,11 @@ impl StateValueCodec for f32 {
 }
 
 impl StateValueCodec for char {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError> {
         let text = cursor.text()?;
@@ -1790,7 +1790,7 @@ impl StateValueCodec for u128 {
         }
     }
 
-    fn decode_state_value<A: Allocator + Copy>(
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError> {
         match cursor.value() {
@@ -1828,7 +1828,7 @@ impl StateValueCodec for i128 {
         }
     }
 
-    fn decode_state_value<A: Allocator + Copy>(
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError> {
         match cursor.value() {
@@ -1864,7 +1864,7 @@ impl<const N: usize> StateValueCodec for FixedString<N> {
         Ok(Value::Text(OwnString::try_from_str_in(self.as_str(), alloc)?))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError> {
         let s = cursor.text()?;
@@ -1902,7 +1902,7 @@ impl<T: StateValueCodec> StateValueCodec for Option<T> {
         }
     }
 
-    fn decode_state_value<A: Allocator + Copy>(
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError> {
         if cursor.is_null() {
@@ -1933,7 +1933,7 @@ impl<T: StateValueCodec, const N: usize> StateValueCodec for FixedVec<T, N> {
         Ok(Value::List(out))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError> {
         let mut out = FixedVec::new();

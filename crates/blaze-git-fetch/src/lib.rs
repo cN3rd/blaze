@@ -22,6 +22,8 @@
 #![deny(blaze::implicit_allocator)]
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
+#![feature(btreemap_alloc)]
+#![feature(allocator_ext)]
 
 #[cfg(test)]
 extern crate std;
