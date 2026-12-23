@@ -1,5 +1,5 @@
 //! The single-owner set, [`Set`], and its iterator types: a [`Map`] of its elements to nothing,
-//! on this crate's own SwissTable, in the allocator the type names. [`HashSet`](crate::HashSet),
+//! on `hashbrown::HashTable`, in the allocator the type names. [`HashSet`](crate::HashSet),
 //! [`ByHashSet`](crate::ByHashSet) and [`KeyedSet`](crate::KeyedSet) are this on this crate's
 //! hashers. The methods are the ones the tree uses of the hashbrown set this replaces.
 
@@ -14,7 +14,7 @@ use blaze_own::{AllocFailure, Refused};
 
 use crate::{
     Equivalent, KeyHash,
-    hash_map::{self, Map, MapOpts},
+    hash_map::{self, Map, MapOpts, bucket, bucket_mut, by_key},
 };
 
 /// A set on the hasher `S`, in the allocator `A`, hashed through [`KeyHash`] as [`Map`] is.
@@ -201,12 +201,12 @@ impl<T: Eq, S: KeyHash<T>, A: Allocator> Set<T, S, A> {
     pub fn try_replace(&mut self, value: T) -> Result<Option<T>, Refused<T>> {
         let hash = self.0.hasher.hash_for::<T>(&value);
         match self.0.try_slot_for(hash, &value) {
-            Ok(Ok(index)) => {
-                let slot = self.0.table.get_mut(index);
+            Ok(Some(index)) => {
+                let slot = bucket_mut(&mut self.0.table, index);
                 Ok(Some(blaze_own::replace_linear(&mut slot.0, value)))
             }
-            Ok(Err(at)) => {
-                self.0.table.insert_at(at, hash, (value, ()));
+            Ok(None) => {
+                self.0.table.insert_unique(hash, (value, ()), by_key(&self.0.hasher));
                 Ok(None)
             }
             Err(why) => Err(Refused { value, why }),
@@ -266,7 +266,7 @@ impl<T: Eq, S: KeyHash<T>, A: Allocator> Set<T, S, A> {
         S: KeyHash<Q>,
     {
         let index = self.0.try_slot_or_insert_with(value, |value| (make(value), ()))?;
-        Ok(&self.0.table.get(index).0)
+        Ok(&bucket(&self.0.table, index).0)
     }
 
     /// Starts loading what a [`Set::get`] or [`Set::contains`] of `value` reads first, as
@@ -279,7 +279,7 @@ impl<T: Eq, S: KeyHash<T>, A: Allocator> Set<T, S, A> {
         self.0.prefetch(value);
     }
 
-    /// [`Set::get`] of each of `values`, as one batch: [`Map::get_many`]'s group prefetching.
+    /// [`Set::get`] of each of `values`, as one batch: [`Map::get_many`]'s probe warming.
     #[inline]
     pub fn get_many<Q: ?Sized + Equivalent<T>, const N: usize>(
         &self,
@@ -288,7 +288,7 @@ impl<T: Eq, S: KeyHash<T>, A: Allocator> Set<T, S, A> {
     where
         S: KeyHash<Q>,
     {
-        self.0.find_many(values).map(|slot| slot.map(|index| &self.0.table.get(index).0))
+        self.0.find_many(values).map(|slot| slot.map(|index| &bucket(&self.0.table, index).0))
     }
 
     /// [`Set::get_many`] of a slice: `out[at]` is the held element equal to `values[at]`, in
@@ -298,7 +298,7 @@ impl<T: Eq, S: KeyHash<T>, A: Allocator> Set<T, S, A> {
         S: KeyHash<Q>,
     {
         assert_eq!(values.len(), out.len(), "Set::get_many_into: one answer per value");
-        self.0.find_each(values, out, |slot| slot.map(|index| &self.0.table.get(index).0));
+        self.0.find_each(values, out, |slot| slot.map(|index| &bucket(&self.0.table, index).0));
     }
 
     /// Removes `value`: whether it was held.

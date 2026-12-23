@@ -690,6 +690,57 @@ fn old_capacity(room: Option<usize>) -> usize {
     }
 }
 
+#[test]
+fn hashbrown_reservation_preserves_allocation_failures() {
+    use blaze_own::{AllocFailure, testing::FailAt};
+    use crate::{Map, MapOpts, Set, SetOpts};
+
+    let refused = FailAt::at(Global, 0);
+    let mut map: Map<u64, u64, FixedState, _> =
+        Map::new(MapOpts { hasher: FixedState, alloc: refused, capacity: None });
+    assert!(matches!(
+        map.try_reserve(1),
+        Err(AllocFailure::Refused { what: "blaze_hash table", .. })
+    ));
+    assert!(map.is_empty());
+    map.allocator().fail_at(map.allocator().seen());
+    assert!(matches!(
+        map.try_get_or_insert_with(&7, |_| (7, 9)),
+        Err(AllocFailure::Refused { what: "blaze_hash table", .. })
+    ));
+    assert!(map.is_empty());
+
+    let mut set: Set<u64, FixedState, _> = Set::new(SetOpts {
+        hasher: FixedState,
+        alloc: FailAt::at(Global, 0),
+        capacity: None,
+    });
+    let refused = set.try_replace(7);
+    assert!(matches!(refused, Err(blaze_own::Refused {
+        value: 7,
+        why: AllocFailure::Refused { what: "blaze_hash table", .. },
+    })));
+    assert!(set.is_empty());
+}
+
+#[test]
+fn hashbrown_reservation_preserves_capacity_overflow() {
+    use blaze_own::AllocFailure;
+    use crate::{Map, MapOpts};
+
+    let mut map: Map<u64, u64, FixedState, Global> =
+        Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None });
+    assert!(matches!(
+        map.try_reserve(usize::MAX),
+        Err(AllocFailure::CapacityOverflow {
+            what: "blaze_hash table",
+            len: 0,
+            additional: usize::MAX,
+        })
+    ));
+    assert!(map.is_empty());
+}
+
 /// D125: a keyed table is made the same way, its key as the hasher; two tables under two
 /// different keys hold the same contents after the same inserts (their order may differ: it is
 /// the key's).

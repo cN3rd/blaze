@@ -1,5 +1,5 @@
-//! The single-owner map, [`Map`], and its entry and iterator types: this crate's own SwissTable
-//! ([`crate::raw`], on `blaze_swiss`'s probe), on a hasher of this crate's, in the allocator the
+//! The single-owner map, [`Map`], and its entry and iterator types: a
+//! [`hashbrown::HashTable`] on a hasher of this crate's, in the allocator the
 //! type names (AGENTS.md rule 11, bump-allocate). [`HashMap`](crate::HashMap),
 //! [`ByHash`](crate::ByHash) and [`KeyedMap`](crate::KeyedMap) are this on
 //! [`FixedState`](crate::FixedState), [`BuildKeyHasher`](crate::BuildKeyHasher) or a
@@ -22,25 +22,62 @@
 use core::{alloc::Allocator, fmt, iter::FusedIterator, ops::Index};
 
 use blaze_own::AllocFailure;
+use hashbrown::{HashTable, TryReserveError, hash_table};
 
 use crate::{
     Equivalent, KeyHash,
-    raw::{self, RawTable, SLOTS},
+    raw,
 };
+
+const BATCH: usize = 8;
 
 /// A map on the hasher `S`, in the allocator `A`; it hashes through [`KeyHash`], a
 /// `BuildHasher`'s `hash_one`, or for `FixedState` and a [`PlainKey`](crate::PlainKey) the
 /// key's bytes.
 #[derive(Clone)]
 pub struct Map<K, V, S, A: Allocator> {
-    pub(crate) table: RawTable<(K, V), A>,
+    pub(crate) table: HashTable<(K, V), A>,
     pub(crate) hasher: S,
 }
 
 /// What hashes a held entry when the table is made again: its key, by `hasher`.
 #[inline]
-fn by_key<K, V, S: KeyHash<K>>(hasher: &S) -> impl Fn(&(K, V)) -> u64 + '_ {
+pub(crate) fn by_key<K, V, S: KeyHash<K>>(hasher: &S) -> impl Fn(&(K, V)) -> u64 + '_ {
     move |entry| hasher.hash_for::<K>(&entry.0)
+}
+
+#[inline]
+pub(crate) fn failure(error: TryReserveError, len: usize, additional: usize) -> AllocFailure {
+    match error {
+        TryReserveError::CapacityOverflow =>
+            AllocFailure::CapacityOverflow { what: raw::WHAT, len, additional },
+        TryReserveError::AllocError { layout } =>
+            AllocFailure::Refused { what: raw::WHAT, layout },
+    }
+}
+
+#[inline]
+pub(crate) fn bucket<T, A: Allocator>(table: &HashTable<T, A>, index: usize) -> &T {
+    match table.get_bucket(index) {
+        Some(value) => value,
+        None => panic!("blaze_hash: stale bucket index"),
+    }
+}
+
+#[inline]
+pub(crate) fn bucket_mut<T, A: Allocator>(table: &mut HashTable<T, A>, index: usize) -> &mut T {
+    match table.get_bucket_mut(index) {
+        Some(value) => value,
+        None => panic!("blaze_hash: stale bucket index"),
+    }
+}
+
+#[inline]
+fn remove_bucket<T, A: Allocator>(table: &mut HashTable<T, A>, index: usize) -> T {
+    match table.get_bucket_entry(index) {
+        Ok(entry) => entry.remove().0,
+        Err(_) => panic!("blaze_hash: stale bucket index"),
+    }
 }
 /// What a [`Map`] is made from ([`Map::new`], rule 83 options-struct): every field is written at
 /// every use, the hasher too (D125): `Map::new(MapOpts { hasher: FixedState, alloc: frame,
@@ -68,14 +105,16 @@ impl<K, V, S, A: Allocator> Map<K, V, S, A> {
     /// returns it). A map of an iterator's pairs is `new` then [`Extend::extend`].
     #[inline]
     pub fn new(opts: MapOpts<S, A>) -> Self {
-        let table = RawTable::with_capacity_in(opts.capacity.unwrap_or(0), opts.alloc);
+        let table = HashTable::with_capacity_in(opts.capacity.unwrap_or(0), opts.alloc);
         Map { table, hasher: opts.hasher }
     }
 
     /// [`Map::new`], with a refused allocation of `opts.capacity` returned.
     #[inline]
     pub fn try_new(opts: MapOpts<S, A>) -> Result<Self, AllocFailure> {
-        let table = RawTable::try_with_capacity_in(opts.capacity.unwrap_or(0), opts.alloc)?;
+        let capacity = opts.capacity.unwrap_or(0);
+        let mut table = HashTable::new_in(opts.alloc);
+        table.try_reserve(capacity, |_| 0).map_err(|error| failure(error, 0, capacity))?;
         Ok(Map { table, hasher: opts.hasher })
     }
 }
@@ -122,7 +161,7 @@ impl<K, V, S, A: Allocator> Map<K, V, S, A> {
     /// `Map::new(MapOpts { hasher, alloc, capacity: None })`.
     #[inline]
     pub const fn with_hasher_in(hasher: S, alloc: A) -> Self {
-        Map { table: RawTable::new_in(alloc), hasher }
+        Map { table: HashTable::new_in(alloc), hasher }
     }
 
     /// An empty map on `hasher` in `alloc` with room for `capacity` entries.
@@ -221,13 +260,16 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator> Map<K, V, S, A> {
     /// Room for `additional` more entries; a refused allocation is a panic naming it.
     #[inline]
     pub fn reserve(&mut self, additional: usize) {
-        self.table.reserve(additional, by_key(&self.hasher));
+        if let Err(error) = self.try_reserve(additional) {
+            raw::fail(error);
+        }
     }
 
     /// [`Map::reserve`], the refusal returned.
     #[inline]
     pub fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
         self.table.try_reserve(additional, by_key(&self.hasher))
+            .map_err(|error| failure(error, self.table.len(), additional))
     }
 
     /// The smallest table that holds the entries.
@@ -250,7 +292,7 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator> Map<K, V, S, A> {
     {
         // Named, as `S` is `KeyHash` of both `K` and `Q` here.
         let hash = <S as KeyHash<Q>>::hash_for::<K>(&self.hasher, key);
-        self.table.find(hash, |(held, _)| key.equivalent(held))
+        self.table.find_bucket_index(hash, |(held, _)| key.equivalent(held))
     }
 
     #[inline]
@@ -259,24 +301,21 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator> Map<K, V, S, A> {
         S: KeyHash<Q>,
     {
         let index = self.find(key)?;
-        Some(&self.table.get(index).1)
+        Some(&bucket(&self.table, index).1)
     }
 
-    /// Starts loading what a [`Map::get`] of `key` reads first (its home control word and,
-    /// when a group's eight entries fit in two cache lines, those entries), for a caller that
-    /// interleaves its own lookups: issue it a few lookups ahead of the `get`. A hint: it
-    /// changes nothing and reads no entry.
+    /// Warms the table's probe path for `key` without changing or returning an entry.
+    /// Unlike the former raw-table prefetch, this walks hashbrown's probe path.
     #[inline]
     pub fn prefetch<Q: ?Sized>(&self, key: &Q)
     where
         S: KeyHash<Q>,
     {
-        self.table.prefetch(<S as KeyHash<Q>>::hash_for::<K>(&self.hasher, key));
+        let hash = <S as KeyHash<Q>>::hash_for::<K>(&self.hasher, key);
+        let _ = self.table.find_bucket_index(hash, |_| false);
     }
 
-    /// The slots of `keys`, by group prefetching: every key hashed and its home group's load
-    /// started, then each probed in order, so on a table larger than the cache the batch's
-    /// misses overlap.
+    /// The slots of `keys`, warming each probe path before looking up each key.
     #[inline]
     pub(crate) fn find_many<Q: ?Sized + Equivalent<K>, const N: usize>(
         &self,
@@ -286,17 +325,18 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator> Map<K, V, S, A> {
         S: KeyHash<Q>,
     {
         let hashes = keys.map(|key| <S as KeyHash<Q>>::hash_for::<K>(&self.hasher, key));
-        self.table.prefetch_all(&hashes);
+        for &hash in &hashes {
+            let _ = self.table.find_bucket_index(hash, |_| false);
+        }
         let mut slots = [None; N];
         for ((slot, key), hash) in slots.iter_mut().zip(keys).zip(hashes) {
-            *slot = self.table.find(hash, |(held, _)| key.equivalent(held));
+            *slot = self.table.find_bucket_index(hash, |(held, _)| key.equivalent(held));
         }
         slots
     }
 
     /// Write one answer per key in order, as a pipeline:
-    /// key `at + raw::BATCH` is hashed and its home prefetched as key `at` is probed, so the
-    /// misses in flight stay [`raw::BATCH`] deep with no stall between batches.
+    /// key `at + BATCH` is hashed and its probe path warmed as key `at` is looked up.
     #[inline]
     pub(crate) fn find_each<Q: Equivalent<K>, R>(
         &self,
@@ -308,20 +348,20 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator> Map<K, V, S, A> {
     {
         let mut ahead = keys.iter().map(|key| {
             let hash = <S as KeyHash<Q>>::hash_for::<K>(&self.hasher, key);
-            self.table.prefetch(hash);
+            let _ = self.table.find_bucket_index(hash, |_| false);
             hash
         });
-        let mut ring = [0u64; raw::BATCH];
+        let mut ring = [0u64; BATCH];
         for (cached, hash) in ring.iter_mut().zip(&mut ahead) {
             *cached = hash;
         }
-        for (batch, answers) in keys.chunks(raw::BATCH).zip(out.chunks_mut(raw::BATCH)) {
+        for (batch, answers) in keys.chunks(BATCH).zip(out.chunks_mut(BATCH)) {
             for ((key, dest), cached) in batch.iter().zip(answers).zip(&mut ring) {
                 let this = *cached;
                 if let Some(next) = ahead.next() {
                     *cached = next;
                 }
-                *dest = answer(self.table.find(this, |(held, _)| key.equivalent(held)));
+                *dest = answer(self.table.find_bucket_index(this, |(held, _)| key.equivalent(held)));
             }
         }
     }
@@ -349,17 +389,17 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator> Map<K, V, S, A> {
     where
         S: KeyHash<Q>,
     {
-        self.find_many(keys).map(|slot| slot.map(|index| &self.table.get(index).1))
+        self.find_many(keys).map(|slot| slot.map(|index| &bucket(&self.table, index).1))
     }
 
-    /// [`Map::get_many`] of a slice: `out[at]` is the value of `keys[at]`, each key's home
-    /// prefetched eight keys before its probe. Panics unless `out` is as long as `keys`.
+    /// [`Map::get_many`] of a slice: `out[at]` is the value of `keys[at]`, each
+    /// probe path warmed eight keys before lookup. Panics unless `out` is as long as `keys`.
     pub fn get_many_into<'a, Q: Equivalent<K>>(&'a self, keys: &[Q], out: &mut [Option<&'a V>])
     where
         S: KeyHash<Q>,
     {
         assert_eq!(keys.len(), out.len(), "Map::get_many_into: one answer per key");
-        self.find_each(keys, out, |slot| slot.map(|index| &self.table.get(index).1));
+        self.find_each(keys, out, |slot| slot.map(|index| &bucket(&self.table, index).1));
     }
 
     #[inline]
@@ -368,7 +408,7 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator> Map<K, V, S, A> {
         S: KeyHash<Q>,
     {
         let index = self.find(key)?;
-        Some(&mut self.table.get_mut(index).1)
+        Some(&mut bucket_mut(&mut self.table, index).1)
     }
 
     #[inline]
@@ -377,7 +417,7 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator> Map<K, V, S, A> {
         S: KeyHash<Q>,
     {
         let index = self.find(key)?;
-        let (key, value) = self.table.get(index);
+        let (key, value) = bucket(&self.table, index);
         Some((key, value))
     }
 
@@ -415,23 +455,21 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator> Map<K, V, S, A> {
         S: KeyHash<Q>,
     {
         let index = self.find(key)?;
-        Some(self.table.remove(index))
+        Some(remove_bucket(&mut self.table, index))
     }
 
-    /// An occupied slot or a vacancy ready for insertion. Only a miss can require growth.
+    /// An occupied bucket, or a miss for which space has already been reserved.
     #[inline]
     pub(crate) fn try_slot_for<Q: ?Sized + Equivalent<K>>(
         &mut self,
         hash: u64,
         key: &Q,
-    ) -> Result<Result<usize, blaze_swiss::At<SLOTS>>, AllocFailure> {
-        if self.table.growth_left() == 0 {
-            if let Some(index) = self.table.find(hash, |(held, _)| key.equivalent(held)) {
-                return Ok(Ok(index));
-            }
-            self.table.try_reserve(1, by_key(&self.hasher))?;
+    ) -> Result<Option<usize>, AllocFailure> {
+        if let Some(index) = self.table.find_bucket_index(hash, |(held, _)| key.equivalent(held)) {
+            return Ok(Some(index));
         }
-        Ok(self.table.find_or_vacant(hash, |(held, _)| key.equivalent(held)))
+        self.try_reserve(1)?;
+        Ok(None)
     }
 
     /// The slot of `key`, or else of the entry `make(key)` builds, put now: one hash and one
@@ -448,15 +486,15 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator> Map<K, V, S, A> {
     {
         let hash = <S as KeyHash<Q>>::hash_for::<K>(&self.hasher, key);
         match self.try_slot_for(hash, key)? {
-            Ok(index) => Ok(index),
-            Err(vacancy) => {
+            Some(index) => Ok(index),
+            None => {
                 let entry = make(key);
                 debug_assert!(
                     key.equivalent(&entry.0)
                         && <S as KeyHash<K>>::hash_for::<K>(&self.hasher, &entry.0) == hash,
                     "get_or_insert_with: `make` built a key that is not equal to the one asked"
                 );
-                Ok(self.table.insert_at(vacancy, hash, entry))
+                Ok(self.table.insert_unique(hash, entry, by_key(&self.hasher)).bucket_index())
             }
         }
     }
@@ -492,14 +530,14 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator> Map<K, V, S, A> {
         S: KeyHash<Q>,
     {
         let index = self.try_slot_or_insert_with(key, make)?;
-        Ok(&mut self.table.get_mut(index).1)
+        Ok(&mut bucket_mut(&mut self.table, index).1)
     }
 
     /// The entry of `key`, to read, fill or change in place.
     #[inline]
     pub fn entry(&mut self, key: K) -> Entry<'_, K, V, S, A> {
         let hash = self.hasher.hash_for::<K>(&key);
-        match self.table.find(hash, |(held, _)| *held == key) {
+        match self.table.find_bucket_index(hash, |(held, _)| *held == key) {
             Some(index) => Entry::Occupied(OccupiedEntry { map: self, index }),
             None => Entry::Vacant(VacantEntry { map: self, hash, key }),
         }
@@ -593,31 +631,31 @@ impl<K, V, S, A: Allocator> Entry<'_, K, V, S, A> {
 impl<'a, K, V, S, A: Allocator> OccupiedEntry<'a, K, V, S, A> {
     #[inline]
     pub fn key(&self) -> &K {
-        &self.map.table.get(self.index).0
+        &bucket(&self.map.table, self.index).0
     }
 
     #[inline]
     pub fn get(&self) -> &V {
-        &self.map.table.get(self.index).1
+        &bucket(&self.map.table, self.index).1
     }
 
     #[inline]
     pub fn get_mut(&mut self) -> &mut V {
-        &mut self.map.table.get_mut(self.index).1
+        &mut bucket_mut(&mut self.map.table, self.index).1
     }
 
     /// The value, borrowed for as long as the map was.
     #[inline]
     pub fn into_mut(self) -> &'a mut V {
         let OccupiedEntry { map, index } = self;
-        &mut map.table.get_mut(index).1
+        &mut bucket_mut(&mut map.table, index).1
     }
 
     /// The key, borrowed for as long as the map was: what `Set::get_or_insert` returns.
     #[inline]
     pub(crate) fn into_key_ref(self) -> &'a K {
         let OccupiedEntry { map, index } = self;
-        &map.table.get(index).0
+        &bucket(&map.table, index).0
     }
 
     /// Puts `value` in place of the held one, which it returns.
@@ -634,7 +672,7 @@ impl<'a, K, V, S, A: Allocator> OccupiedEntry<'a, K, V, S, A> {
     #[inline]
     pub fn remove_entry(self) -> (K, V) {
         let OccupiedEntry { map, index } = self;
-        map.table.remove(index)
+        remove_bucket(&mut map.table, index)
     }
 }
 
@@ -663,7 +701,7 @@ impl<'a, K, V, S: KeyHash<K>, A: Allocator> VacantEntry<'a, K, V, S, A> {
         let VacantEntry { map, hash, key } = self;
         let index = {
             let Map { table, hasher } = &mut *map;
-            table.insert_unique(hash, (key, value), by_key(&*hasher))
+            table.insert_unique(hash, (key, value), by_key(&*hasher)).bucket_index()
         };
         OccupiedEntry { map, index }
     }
@@ -691,31 +729,31 @@ impl<K: fmt::Debug, V: fmt::Debug, S, A: Allocator> fmt::Debug for OccupiedEntry
 }
 
 /// A map's entries by reference.
-pub struct Iter<'a, K, V>(raw::Iter<'a, (K, V)>);
+pub struct Iter<'a, K, V>(hash_table::Iter<'a, (K, V)>);
 
 /// A map's entries, their values to change.
-pub struct IterMut<'a, K, V>(raw::IterMut<'a, (K, V)>);
+pub struct IterMut<'a, K, V>(hash_table::IterMut<'a, (K, V)>);
 
 /// A map's keys.
-pub struct Keys<'a, K, V>(raw::Iter<'a, (K, V)>);
+pub struct Keys<'a, K, V>(hash_table::Iter<'a, (K, V)>);
 
 /// A map's values.
-pub struct Values<'a, K, V>(raw::Iter<'a, (K, V)>);
+pub struct Values<'a, K, V>(hash_table::Iter<'a, (K, V)>);
 
 /// A map's values to change.
-pub struct ValuesMut<'a, K, V>(raw::IterMut<'a, (K, V)>);
+pub struct ValuesMut<'a, K, V>(hash_table::IterMut<'a, (K, V)>);
 
 /// A map's entries by value.
-pub struct IntoIter<K, V, A: Allocator>(raw::IntoIter<(K, V), A>);
+pub struct IntoIter<K, V, A: Allocator>(hash_table::IntoIter<(K, V), A>);
 
 /// A map's keys by value.
-pub struct IntoKeys<K, V, A: Allocator>(raw::IntoIter<(K, V), A>);
+pub struct IntoKeys<K, V, A: Allocator>(hash_table::IntoIter<(K, V), A>);
 
 /// A map's values by value.
-pub struct IntoValues<K, V, A: Allocator>(raw::IntoIter<(K, V), A>);
+pub struct IntoValues<K, V, A: Allocator>(hash_table::IntoIter<(K, V), A>);
 
 /// A map's entries taken out by [`Map::drain`].
-pub struct Drain<'a, K, V, A: Allocator>(raw::Drain<'a, (K, V), A>);
+pub struct Drain<'a, K, V, A: Allocator>(hash_table::Drain<'a, (K, V), A>);
 
 // A projection consumes one raw item, preserving the exact length and fused end.
 impl<'a, K, V> Iterator for Iter<'a, K, V> {
@@ -913,44 +951,44 @@ impl<K, V: fmt::Debug> fmt::Debug for Values<'_, K, V> {
 // Display the remaining entries through the same borrowed projections.
 impl<K: fmt::Debug, V: fmt::Debug> fmt::Debug for IterMut<'_, K, V> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&Iter(self.0.rest()), f)
+        fmt::Debug::fmt(&Iter(self.0.iter()), f)
     }
 }
 
 impl<K, V: fmt::Debug> fmt::Debug for ValuesMut<'_, K, V> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&Values(self.0.rest()), f)
+        fmt::Debug::fmt(&Values(self.0.iter()), f)
     }
 }
 
 impl<K: fmt::Debug, V: fmt::Debug, A: Allocator> fmt::Debug for IntoIter<K, V, A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&Iter(self.0.rest()), f)
+        fmt::Debug::fmt(&Iter(self.0.iter()), f)
     }
 }
 
 impl<K: fmt::Debug, V, A: Allocator> fmt::Debug for IntoKeys<K, V, A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&Keys(self.0.rest()), f)
+        fmt::Debug::fmt(&Keys(self.0.iter()), f)
     }
 }
 
 impl<K, V: fmt::Debug, A: Allocator> fmt::Debug for IntoValues<K, V, A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&Values(self.0.rest()), f)
+        fmt::Debug::fmt(&Values(self.0.iter()), f)
     }
 }
 
 impl<K: fmt::Debug, V: fmt::Debug, A: Allocator> fmt::Debug for Drain<'_, K, V, A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&Iter(self.0.rest()), f)
+        fmt::Debug::fmt(&Iter(self.0.iter()), f)
     }
 }
 
 impl<K, V, A: Allocator> Drain<'_, K, V, A> {
     /// The keys not yet taken: what a set's drain lists.
     pub(crate) fn rest_keys(&self) -> impl Iterator<Item = &K> {
-        Keys(self.0.rest())
+        Keys(self.0.iter())
     }
 }
 

@@ -34,7 +34,8 @@ use core::{alloc::Allocator, fmt, ops::Index};
 
 use blaze_own::{AllocFailure, Erased, cap::Vec};
 
-use crate::{DropGuard, Equivalent, KeyHash, cap::u32_usize, raw::RawTable};
+use crate::{DropGuard, Equivalent, KeyHash, cap::u32_usize, hash_map::{bucket, bucket_mut, failure}};
+use hashbrown::HashTable;
 
 /// One entry: the key's hash, kept so that the table is rebuilt and searched without the key.
 #[derive(Clone)]
@@ -66,7 +67,7 @@ impl<K, V> Slot<K, V> {
 pub struct OrderMap<K, V, S, A: Allocator + Clone> {
     entries: Vec<Slot<K, V>>,
     /// The index in `entries` of each entry, found by the entry's hash.
-    table: RawTable<u32, A>,
+    table: HashTable<u32, A>,
     hasher: S,
 }
 
@@ -142,7 +143,7 @@ impl<K, V, S, A: Allocator + Clone> OrderMap<K, V, S, A> {
     pub fn new(opts: OrderMapOpts<S, A>) -> Self {
         let capacity = opts.capacity.unwrap_or(0);
         check_room(0, capacity);
-        let table = RawTable::with_capacity_in(capacity, opts.alloc);
+        let table = HashTable::with_capacity_in(capacity, opts.alloc);
         let entries = {  Vec::with_capacity(capacity) };
         OrderMap { entries, table, hasher: opts.hasher }
     }
@@ -227,16 +228,11 @@ impl<K, V, S, A: Allocator + Clone> OrderMap<K, V, S, A> {
     pub fn reserve(&mut self, additional: usize) {
         let OrderMap { entries, table, .. } = self;
         check_room(entries.len(), additional);
-        // Keep the replacement index private until the entries also have room.
-        if let Err(failure) = table.try_reserve_before(
-            additional,
-            entries,
-            |entries, &at| linked(entries.get(u32_usize(at))).hash,
-            |entries, allocator| {
-                {  entries.try_reserve(additional).map_err(blaze_own::AllocFailure::from) }
-            },
-        ) {
-            crate::raw::fail(failure);
+        if let Err(error) = table.try_reserve(additional, |&at| linked(entries.get(u32_usize(at))).hash) {
+            crate::raw::fail(failure(error, entries.len(), additional));
+        }
+        if let Err(error) = entries.try_reserve(additional) {
+            crate::raw::fail(AllocFailure::from(error));
         }
     }
 
@@ -312,10 +308,10 @@ impl<K, V, S, A: Allocator + Clone> OrderMap<K, V, S, A> {
             return if index == last { self.pop() } else { None };
         }
         let was = held(last);
-        let slot = self.table.find(self.entries.last()?.hash, |&at| at == was)?;
+        let slot = self.table.find_bucket_index(self.entries.last()?.hash, |&at| at == was)?;
         self.unlink(index)?;
         let removed = self.entries.swap_remove(index);
-        *self.table.get_mut(slot) = held(index);
+        *bucket_mut(&mut self.table, slot) = held(index);
         Some(removed.into_pair())
     }
 
@@ -349,8 +345,8 @@ impl<K, V, S, A: Allocator + Clone> OrderMap<K, V, S, A> {
     fn unlink(&mut self, index: usize) -> Option<()> {
         let hash = self.entries.get(index)?.hash;
         let at = held(index);
-        let slot = self.table.find(hash, |&it| it == at)?;
-        self.table.remove(slot);
+        let entry = self.table.find_entry(hash, |&it| it == at).ok()?;
+        let _ = entry.remove();
         Some(())
     }
 
@@ -376,10 +372,10 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator + Clone> OrderMap<K, V, S, A> {
         // Named, as `S` is `KeyHash` of both `K` and `Q` here.
         let hash = <S as KeyHash<Q>>::hash_for::<K>(&self.hasher, key);
         let entries = &self.entries;
-        let slot = self.table.find(hash, |&at| {
+        let slot = self.table.find_bucket_index(hash, |&at| {
             entries.get(u32_usize(at)).is_some_and(|entry| key.equivalent(&entry.key))
         });
-        (hash, slot.map(|slot| u32_usize(*self.table.get(slot))))
+        (hash, slot.map(|slot| u32_usize(*bucket(&self.table, slot))))
     }
 
     /// `value` under `key`, at the end when the key is new; a key already held keeps its
@@ -590,7 +586,7 @@ impl<K, V, S, A: Allocator + Clone> IntoIterator for OrderMap<K, V, S, A> {
 
     #[inline]
     fn into_iter(mut self) -> IntoIter<K, V, A> {
-        let _index = self.table.take_index_allocator();
+        self.table.clear();
         // The entries are a std vector on the global heap: its own iterator frees them.
         let entries = core::mem::take(&mut self.entries);
         IntoIter(entries.into_iter(), core::marker::PhantomData)
