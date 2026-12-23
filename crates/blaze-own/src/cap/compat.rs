@@ -78,7 +78,6 @@ pub trait VecCompat<T> {
     fn try_resize(&mut self, len: usize, value: T) -> Result<(), AllocFailure>
     where
         T: Clone;
-    fn drop_in_bump(self);
     fn drop_with_each<C: Copy>(self, elem_cx: C)
     where
         T: DropWith<C>;
@@ -108,12 +107,6 @@ impl<T> VecCompat<T> for Vec<T> {
         self.try_reserve(more).map_err(|failure| refused::<T>(failure, more))?;
         self.resize(len, value);
         Ok(())
-    }
-
-    fn drop_in_bump(self) {
-        // A bump arena's value was never freed: callers may still point into it. Leaking keeps
-        // those pointers valid, as the arena did until its reset.
-        core::mem::forget(self);
     }
 
     fn drop_with_each<C: Copy>(self, elem_cx: C)
@@ -149,15 +142,9 @@ impl<T> VecCompat<T> for Vec<T> {
 
 /// The arena string's methods std's `String` lacks (see the module).
 pub trait StringCompat {
-    fn drop_in_bump(self);
 }
 
 impl StringCompat for String {
-    fn drop_in_bump(self) {
-        // As for `Vec`: never freed in a bump arena, so callers may still point into it.
-        core::mem::forget(self);
-    }
-
 }
 
 /// Fallible construction where the arena collections refused rather than aborted: an input-size

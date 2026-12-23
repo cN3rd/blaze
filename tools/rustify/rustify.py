@@ -2230,7 +2230,7 @@ def own_std_edits(diagnostics):
         recv = fn.child_by_field_name("value")
         recv_text = source[recv.start_byte:recv.end_byte].decode()
         args = [a for a in call.child_by_field_name("arguments").named_children if a.type not in ("line_comment", "block_comment")]
-        if name == "free" and not args:
+        if name in ("free", "drop_in_bump") and not args:
             edits.setdefault(path, []).append((call.start_byte, call.end_byte, f"drop({recv_text})"))
         elif name == "drop_with_fn" and len(args) == 1:
             arg = source[args[0].start_byte:args[0].end_byte].decode()
