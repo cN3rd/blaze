@@ -255,7 +255,7 @@ where
     let mut jobs = LinearGuard::new(CapVec::new(), |v: CapVec<Job<'a>>| v.drop_with(alloc.local()));
     let mut panicked: SVec<'a, Name> = Vec::new_in(alloc);
     let mut clock = pool.now();
-    let mut stepped = { let alloc = alloc.local(); ready.step(clock, Event::Start, &mut actions, alloc)? };
+    let mut stepped = {  ready.step(clock, Event::Start, &mut actions)? };
     loop {
         let ready = match stepped {
             Stepped::Going(ready) => ready,
@@ -267,8 +267,8 @@ where
         let mut grow = None;
         for &action in actions.iter() {
             match action {
-                Action::Run { worker, task } => { let alloc = alloc.local();
-                    jobs.try_push(Job::new(worker, task), alloc).map_err(|refused| refused.why)?
+                Action::Run { worker, task } => { 
+                    jobs.try_push(Job::new(worker, task)).map_err(|refused| refused.why)?
                 },
                 Action::Grow { by } => grow = Some(by),
             }
@@ -280,7 +280,7 @@ where
             let mut planned: SVec<'a, Planned> = Vec::new_in(alloc);
             kind.plan(Ask::Grown { by }, &mut planned).map_err(|refusal| Error::Refused { name: by, refusal })?;
             clock = later(clock, pool.now());
-            stepped = { let alloc = alloc.local(); ready.step(clock, Event::Grown { by, planned: &planned }, &mut actions, alloc)? };
+            stepped = {  ready.step(clock, Event::Grown { by, planned: &planned }, &mut actions)? };
             continue;
         }
         if jobs.is_empty() {
@@ -312,12 +312,12 @@ where
             let Stepped::Going(ready) = going else { return Err(Error::Idle) };
             clock = later(clock, job.ended);
             let returned = job.returned(alloc, &mut panicked)?;
-            going = { let alloc = alloc.local(); ready.step(clock, Event::Ran(returned), &mut actions, alloc)? };
+            going = {  ready.step(clock, Event::Ran(returned), &mut actions)? };
         }
         if let Some(name) = unrun {
             let Stepped::Going(ready) = going else { return Err(Error::Unrun { name }) };
             clock = later(clock, pool.now());
-            let tick = { let alloc = alloc.local(); ready.step(clock, Event::Tick, &mut actions, alloc) };
+            let tick = {  ready.step(clock, Event::Tick, &mut actions) };
             return match tick {
                 Err(error) => Err(error),
                 Ok(_) => Err(Error::Unrun { name }),

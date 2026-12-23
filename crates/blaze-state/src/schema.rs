@@ -163,9 +163,8 @@ pub struct ComponentSchemas<A: Allocator> {
 impl<A: Allocator> ComponentSchemas<A> {
     pub fn new(entries: impl IntoIterator<Item = SchemaDesc<A>>, alloc: A) -> Result<Self, StateError> {
         let mut result = Self { entries: CapVec::new(), alloc };
-        let erased = Erased::new(&result.alloc);
         for entry in entries {
-            push_scratch(erased.handle(), &mut result.entries, entry)?;
+            push_scratch(&mut result.entries, entry)?;
         }
         Ok(result)
     }
@@ -607,11 +606,9 @@ impl<A: Allocator> EnumVariantDesc<A> {
         let mut result = Self {
             name: CapString::new(), discriminant, fields: CapVec::new(), alloc,
         };
-        let erased = Erased::new(&result.alloc);
-        let storage = erased.handle();
         ({  Ok::<_, blaze_own::AllocFailure>(result.name.push_str(name)) })?;
         for item in fields {
-            push_scratch(storage, &mut result.fields, item)?;
+            push_scratch(&mut result.fields, item)?;
         }
         Ok(result)
     }
@@ -638,8 +635,7 @@ impl<A: Allocator + Clone> EnumVariantDesc<A> {
 impl<A: Allocator + Clone> Clone for EnumVariantDesc<A> {
     fn clone(&self) -> Self {
         let owner = self.alloc.clone();
-        let erased = Erased::new(&owner);
-        let fields = { let alloc = erased.handle(); self.fields.clone_in(alloc) };
+        let fields = {  self.fields.clone_in() };
         self.clone_with_fields(fields, owner)
     }
 }
@@ -689,11 +685,9 @@ impl<A: Allocator> EnumDesc<A> {
         let mut result = Self {
             name: CapString::new(), variants: CapVec::new(), alloc,
         };
-        let erased = Erased::new(&result.alloc);
-        let storage = erased.handle();
         ({  Ok::<_, blaze_own::AllocFailure>(result.name.push_str(name)) })?;
         for item in variants {
-            push_scratch(storage, &mut result.variants, item)?;
+            push_scratch(&mut result.variants, item)?;
         }
         Ok(result)
     }
@@ -714,7 +708,7 @@ impl<A: Allocator + Clone> Clone for EnumDesc<A> {
         let storage = erased.handle();
         let name = {  CapString::from(self.name.as_str()) };
         let name = LinearGuard::new(name, move |s| s.drop_with(storage));
-        let variants = { let alloc = storage; self.variants.clone_in(alloc) };
+        let variants = {  self.variants.clone_in() };
         Self { name: LinearGuard::dismiss(name), variants, alloc: owner }
     }
 }
@@ -772,7 +766,7 @@ impl<A: Allocator + Clone> Clone for SchemaDesc<A> {
         let storage = erased.handle();
         let name = {  CapString::from(self.name.as_str()) };
         let name = LinearGuard::new(name, move |s| s.drop_with(storage));
-        let fields = { let alloc = storage; self.fields.clone_in(alloc) };
+        let fields = {  self.fields.clone_in() };
         Self { name: LinearGuard::dismiss(name), version: self.version, hash: self.hash, fields, alloc: owner }
     }
 }
@@ -883,7 +877,7 @@ impl<A: Allocator + Copy> SchemaDesc<A> {
             if out.len() >= MAX_SCHEMA_WALK {
                 return Err(StateError::WalkLimitExceeded { limit: MAX_SCHEMA_WALK });
             }
-            push_scratch(storage, &mut out, field)?;
+            push_scratch(&mut out, field)?;
         }
         let hash = compute_struct_schema_hash(name, version, out.as_slice(), alloc)?;
         let name = {  blaze_own::cap::try_to_owned(name) }?;
@@ -952,7 +946,7 @@ impl<A: Allocator + Copy> SchemaDesc<A> {
                 rf.renamed_from,
                 alloc,
             )?;
-            push_scratch(storage, &mut out, field)?;
+            push_scratch(&mut out, field)?;
         }
         let hash = compute_struct_schema_hash(name, version, out.as_slice(), alloc)?;
         let name = {  blaze_own::cap::try_to_owned(name) }?;
@@ -1027,7 +1021,7 @@ fn validate_scope<'a, A: Allocator, K: Copy + Ord>(
         if name.is_empty() || name.contains('.') || matches!(name, "*" | "?") || name.ends_with("[*]") {
             return Err(StateError::migration_failed(name, "ambiguous schema path segment"));
         }
-        push_scratch(storage, &mut keys, (name, id))?;
+        push_scratch(&mut keys, (name, id))?;
     }
     keys.sort_unstable_by_key(|key| key.0);
     for (a, b) in keys.iter().zip(keys.iter().skip(1)) {
@@ -1119,7 +1113,7 @@ pub fn compute_type_hash<A: Allocator + Copy>(
     let storage = erased.handle();
     let mut stack = scratch(storage);
     let mut results = scratch(storage);
-    push_scratch(storage, &mut stack, HashTask::Enter(ty))?;
+    push_scratch(&mut stack, HashTask::Enter(ty))?;
 
     while let Some(task) = stack.pop() {
         tick_walk(steps)?;
@@ -1137,22 +1131,22 @@ pub fn compute_type_hash<A: Allocator + Copy>(
         match task {
             HashTask::Enter(node) => match node {
                 TypeDesc::Prim(p) => {
-                    push_scratch(storage, &mut results, p.type_hash())?;
+                    push_scratch(&mut results, p.type_hash())?;
                 }
                 TypeDesc::Option(inner) => {
-                    push_scratch(storage, &mut stack, HashTask::FinishOption)?;
-                    push_scratch(storage, &mut stack, HashTask::Enter(inner.get()?))?;
+                    push_scratch(&mut stack, HashTask::FinishOption)?;
+                    push_scratch(&mut stack, HashTask::Enter(inner.get()?))?;
                 }
                 TypeDesc::List(inner) => {
-                    push_scratch(storage, &mut stack, HashTask::FinishList)?;
-                    push_scratch(storage, &mut stack, HashTask::Enter(inner.get()?))?;
+                    push_scratch(&mut stack, HashTask::FinishList)?;
+                    push_scratch(&mut stack, HashTask::Enter(inner.get()?))?;
                 }
                 TypeDesc::Map { key, value } => {
-                    push_scratch(storage, &mut stack, HashTask::FinishMap { key: *key })?;
-                    push_scratch(storage, &mut stack, HashTask::Enter(value.get()?))?;
+                    push_scratch(&mut stack, HashTask::FinishMap { key: *key })?;
+                    push_scratch(&mut stack, HashTask::Enter(value.get()?))?;
                 }
                 TypeDesc::Struct(s) => {
-                    push_scratch(storage, &mut stack, HashTask::EnterStruct(s))?;
+                    push_scratch(&mut stack, HashTask::EnterStruct(s))?;
                 }
                 TypeDesc::Enum(e) => {
                     validate_scope(
@@ -1163,7 +1157,7 @@ pub fn compute_type_hash<A: Allocator + Copy>(
                     let mut hasher = Hasher::new(SCHEMA_DOMAIN);
                     hasher.part(b"state_enum");
                     hasher.part(e.name.as_bytes());
-                    push_scratch(storage, &mut stack, HashTask::FinishEnum {
+                    push_scratch(&mut stack, HashTask::FinishEnum {
                         name: e.name.as_str(),
                         variants: e.variants.as_slice(),
                         v_idx: 0,
@@ -1179,7 +1173,7 @@ pub fn compute_type_hash<A: Allocator + Copy>(
                     )?;
                     let mut hasher = Hasher::new(SCHEMA_DOMAIN);
                     hasher.part(b"ecs_world");
-                    push_scratch(storage, &mut stack, HashTask::FinishEcsWorld {
+                    push_scratch(&mut stack, HashTask::FinishEcsWorld {
                         components: components.as_slice(),
                         next: 0,
                         hasher,
@@ -1191,21 +1185,21 @@ pub fn compute_type_hash<A: Allocator + Copy>(
                 let inner = results.pop().ok_or_else(|| StateError::invalid_phase("missing option inner hash"))?;
                 let mut h = Hasher::new(SCHEMA_DOMAIN);
                 h.part(b"option").part(&inner.0.0);
-                push_scratch(storage, &mut results, SchemaHash(h.finish()))?;
+                push_scratch(&mut results, SchemaHash(h.finish()))?;
             }
             HashTask::FinishList => {
                 depth -= 1;
                 let inner = results.pop().ok_or_else(|| StateError::invalid_phase("missing list inner hash"))?;
                 let mut h = Hasher::new(SCHEMA_DOMAIN);
                 h.part(b"list").part(&inner.0.0);
-                push_scratch(storage, &mut results, SchemaHash(h.finish()))?;
+                push_scratch(&mut results, SchemaHash(h.finish()))?;
             }
             HashTask::FinishMap { key } => {
                 depth -= 1;
                 let val = results.pop().ok_or_else(|| StateError::invalid_phase("missing map value hash"))?;
                 let mut h = Hasher::new(SCHEMA_DOMAIN);
                 h.part(b"map").part(&key.type_hash().0.0).part(&val.0.0);
-                push_scratch(storage, &mut results, SchemaHash(h.finish()))?;
+                push_scratch(&mut results, SchemaHash(h.finish()))?;
             }
             HashTask::EnterStruct(schema) => {
                 validate_scope(
@@ -1217,20 +1211,20 @@ pub fn compute_type_hash<A: Allocator + Copy>(
                 hasher.part(b"state_struct");
                 hasher.part(schema.name.as_bytes());
                 hasher.part(&u64::from(schema.version).to_le_bytes());
-                push_scratch(storage, &mut stack, HashTask::FinishStruct { schema, next: 0, hasher })?;
+                push_scratch(&mut stack, HashTask::FinishStruct { schema, next: 0, hasher })?;
             }
             HashTask::FinishStruct { schema, next, hasher } => {
                 if let Some(field) = schema.fields.get(next) {
-                    push_scratch(storage, &mut stack, HashTask::FinishStruct {
+                    push_scratch(&mut stack, HashTask::FinishStruct {
                         schema,
                         next: next + 1,
                         hasher,
                     })?;
-                    push_scratch(storage, &mut stack, HashTask::FinishStructField {
+                    push_scratch(&mut stack, HashTask::FinishStructField {
                         name: field.name.as_str(),
                         id: field.id,
                     })?;
-                    push_scratch(storage, &mut stack, HashTask::Enter(&field.ty))?;
+                    push_scratch(&mut stack, HashTask::Enter(&field.ty))?;
                 } else {
                     depth -= 1;
                     let wanted = SchemaHash(hasher.finish());
@@ -1240,7 +1234,7 @@ pub fn compute_type_hash<A: Allocator + Copy>(
                     if let Some(HashTask::FinishEcsWorld { hasher, .. }) = stack.last_mut() {
                         hasher.part(&wanted.0.0);
                     } else {
-                        push_scratch(storage, &mut results, wanted)?;
+                        push_scratch(&mut results, wanted)?;
                     }
                 }
             }
@@ -1266,20 +1260,20 @@ pub fn compute_type_hash<A: Allocator + Copy>(
                         hasher.part(&variant.discriminant.to_le_bytes());
                     }
                     if let Some(field) = variant.fields.get(f_idx) {
-                        push_scratch(storage, &mut stack, HashTask::FinishEnum {
+                        push_scratch(&mut stack, HashTask::FinishEnum {
                             name,
                             variants,
                             v_idx,
                             f_idx: f_idx + 1,
                             hasher,
                         })?;
-                        push_scratch(storage, &mut stack, HashTask::FinishEnumField {
+                        push_scratch(&mut stack, HashTask::FinishEnumField {
                             name: field.name.as_str(),
                             id: field.id,
                         })?;
-                        push_scratch(storage, &mut stack, HashTask::Enter(&field.ty))?;
+                        push_scratch(&mut stack, HashTask::Enter(&field.ty))?;
                     } else {
-                        push_scratch(storage, &mut stack, HashTask::FinishEnum {
+                        push_scratch(&mut stack, HashTask::FinishEnum {
                             name,
                             variants,
                             v_idx: v_idx + 1,
@@ -1289,7 +1283,7 @@ pub fn compute_type_hash<A: Allocator + Copy>(
                     }
                 } else {
                     depth -= 1;
-                    push_scratch(storage, &mut results, SchemaHash(hasher.finish()))?;
+                    push_scratch(&mut results, SchemaHash(hasher.finish()))?;
                 }
             }
             HashTask::FinishEnumField { name, id } => {
@@ -1303,15 +1297,15 @@ pub fn compute_type_hash<A: Allocator + Copy>(
             }
             HashTask::FinishEcsWorld { components, next, hasher } => {
                 if let Some(comp) = components.get(next) {
-                    push_scratch(storage, &mut stack, HashTask::FinishEcsWorld {
+                    push_scratch(&mut stack, HashTask::FinishEcsWorld {
                         components,
                         next: next + 1,
                         hasher,
                     })?;
-                    push_scratch(storage, &mut stack, HashTask::EnterStruct(comp))?;
+                    push_scratch(&mut stack, HashTask::EnterStruct(comp))?;
                 } else {
                     depth -= 1;
-                    push_scratch(storage, &mut results, SchemaHash(hasher.finish()))?;
+                    push_scratch(&mut results, SchemaHash(hasher.finish()))?;
                 }
             }
         }

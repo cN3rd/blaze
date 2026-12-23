@@ -5161,7 +5161,7 @@ fn mark_all_params_in_ty(
             } else {
                 children.clear();
                 tys.children_of(node, &mut TypeChildren(&mut children, alloc)).map_err(|_| PolyError::Ty(ty))?;
-                stack.extend_from_iter(children.iter().copied(), alloc);
+                stack.extend_from_iter(children.iter().copied());
             }
         }
         Ok(())

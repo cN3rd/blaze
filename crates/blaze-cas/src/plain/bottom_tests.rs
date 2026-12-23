@@ -115,10 +115,10 @@ fn key(n: u32) -> Key {
     Key(ContentId::of("bottom test key", &n.to_le_bytes()))
 }
 
-fn value(n: u32, alloc: Alloc<'_>) -> cap::Vec<u8> {
+fn value(n: u32) -> cap::Vec<u8> {
     let len = 1 + (blaze_int::idx(n) * 37) % 700;
     let mut bytes = cap::Vec::with_capacity(len);
-    bytes.extend_from_iter((0..len).map(|i| blaze_int::idx(n).wrapping_mul(31).wrapping_add(i).to_le_bytes()[0]), alloc);
+    bytes.extend_from_iter((0..len).map(|i| blaze_int::idx(n).wrapping_mul(31).wrapping_add(i).to_le_bytes()[0]));
     bytes
 }
 
@@ -189,7 +189,7 @@ struct Ledger {
 }
 
 /// Every key the ledger knows, and one never put, read and judged.
-fn judge<R: Rig>(#[blaze::consumes] store: &mut Driven<R, System>, ledger: &Ledger, alloc: Alloc<'_>) -> Result<(), Broken<Bottomed>> {
+fn judge<R: Rig>(#[blaze::consumes] store: &mut Driven<R, System>, ledger: &Ledger) -> Result<(), Broken<Bottomed>> {
     for key_n in 0..=ledger.next {
         let found = store.get(&key(key_n)).map_err(|e| broke("a read", e))?;
         let bytes = found.map(|found| store.got(found).bytes);
@@ -200,7 +200,7 @@ fn judge<R: Rig>(#[blaze::consumes] store: &mut Driven<R, System>, ledger: &Ledg
             None => {}
             Some(_) if !acked && !maybe => return Err(Broken::Oracle(Bottomed::NeverPut { key: key_n })),
             Some(bytes) => {
-                let expected = value(key_n, alloc);
+                let expected = value(key_n);
                 if bytes != expected.as_slice() {
                     return Err(Broken::Oracle(Bottomed::Differs { key: key_n }));
                 }
@@ -245,7 +245,7 @@ impl<'a> DropWith<Alloc<'a>> for Readback {
 }
 
 /// The programme on `R`: what each judging read saw, for the differential check.
-fn run<R: Rig>(plan: &Plan, plant: BottomPlant, alloc: Alloc<'_>) -> Result<Readback, Broken<Bottomed>> {
+fn run<R: Rig>(plan: &Plan, plant: BottomPlant) -> Result<Readback, Broken<Bottomed>> {
     let sim = Sim::new(plan.seed, Faults::default());
     let mut opens = 1;
     let mut store = store(R::open(sim, plant)?, opens)?;
@@ -253,7 +253,7 @@ fn run<R: Rig>(plan: &Plan, plant: BottomPlant, alloc: Alloc<'_>) -> Result<Read
     for round in plan.rounds.iter() {
         let first = ledger.next;
         for n in first..first + round.puts {
-            let bytes = value(n, alloc);
+            let bytes = value(n);
             store.put(key(n), Namespace::LOCAL, TAG, &bytes).map_err(|why| Broken::Oracle(Bottomed::Put { key: n, why }))?;
             ledger.maybe.insert(n, ());
         }
@@ -271,7 +271,7 @@ fn run<R: Rig>(plan: &Plan, plant: BottomPlant, alloc: Alloc<'_>) -> Result<Read
             // The cut stopped it: the round's keys stay maybe, and the power is out.
             (Err(_), Some(_)) => {
                 store = crash(store, plant, &mut opens)?;
-                judge(&mut store, &ledger, alloc)?;
+                judge(&mut store, &ledger)?;
                 continue;
             }
             (Err(why), None) => return Err(broke("a commit", why)),
@@ -282,7 +282,7 @@ fn run<R: Rig>(plan: &Plan, plant: BottomPlant, alloc: Alloc<'_>) -> Result<Read
         if round.crash {
             store = crash(store, plant, &mut opens)?;
         }
-        judge(&mut store, &ledger, alloc)?;
+        judge(&mut store, &ledger)?;
     }
     let mut seen = Readback(cap::Vec::with_capacity(blaze_int::idx(ledger.next) + 1));
     for n in 0..=ledger.next {
@@ -297,10 +297,9 @@ fn run<R: Rig>(plan: &Plan, plant: BottomPlant, alloc: Alloc<'_>) -> Result<Read
 }
 
 fn crash_case<R: Rig>(tape: &Tape) -> Result<(), Broken<Bottomed>> {
-    let owner = Erased::new(System);
-    { let alloc = owner.handle();
+    { 
         let plan = plan(tape, true);
-        let _seen = run::<R>(&plan, BottomPlant::None, alloc)?;
+        let _seen = run::<R>(&plan, BottomPlant::None)?;
         Ok(())
     }
 }
@@ -326,8 +325,8 @@ blaze_sim::kind_test! {
             let owner = Erased::new(System);
             { let alloc = owner.handle();
                 let plan = plan(tape, false);
-                let folders = run::<OverDir<Sim>>(&plan, BottomPlant::None, alloc)?;
-                let device = run::<Block>(&plan, BottomPlant::None, alloc)?;
+                let folders = run::<OverDir<Sim>>(&plan, BottomPlant::None)?;
+                let device = run::<Block>(&plan, BottomPlant::None)?;
                 if folders.0.len() != device.0.len() {
                     return Err(Broken::<Bottomed>::Harness(format!("folders returned {} reads, device returned {}", folders.0.len(), device.0.len())));
                 }
@@ -585,7 +584,6 @@ fn stepped(tape: &Tape, plant: BottomPlant) -> Result<(), Broken<Bottomed>> {
 /// coordinator's run, and each under its limit.
 #[test]
 fn the_simulated_limits_hold_what_the_cases_draw() {
-    let owner = Erased::new(System);
     let mut most = super::bottom::HighWater::default();
     for seed in 0..64u64 {
         let rounds = (0..6).map(|n| Round { puts: 5, compact: n % 2 == 1, cut: None, crash: n % 3 == 2 });
@@ -596,8 +594,8 @@ fn the_simulated_limits_hold_what_the_cases_draw() {
         for (r, round) in rounds.enumerate() {
             for n in 0..round.puts {
                 let n = must_ok(u32::try_from(r), "round fits in u32") * 5 + n;
-                { let alloc = owner.handle();
-                    let bytes = value(n, alloc);
+                { 
+                    let bytes = value(n);
                     must_ok(store.put(key(n), Namespace::LOCAL, TAG, &bytes), "a put");
                 }
             }

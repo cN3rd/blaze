@@ -288,7 +288,7 @@ pub(super) fn bounded<F: EffectFacts>(
     }
     let mut work = guard(Vec::new(), alloc);
     let mut checks = guard(Vec::new(), alloc);
-    append(&mut work, (header, false), alloc)?;
+    append(&mut work, (header, false))?;
     while let Some((b, mut advanced)) = work.pop() {
         let statements = rows(body, b).ok_or(Exit::LIMIT)?;
         // Only the first update can safely follow temporaries. A later one
@@ -325,7 +325,7 @@ pub(super) fn bounded<F: EffectFacts>(
                     Progress::Guarded | Progress::Shrink(_) => {}
                     Progress::Checked { pred, safe } => {
                         if safe {
-                            append(&mut checks, (b, pred), alloc)?;
+                            append(&mut checks, (b, pred))?;
                         }
                     }
                 }
@@ -345,7 +345,7 @@ pub(super) fn bounded<F: EffectFacts>(
                     .ok_or(Exit::LIMIT)?;
                 if !*seen {
                     *seen = true;
-                    append(&mut work, (to, advanced), alloc)?;
+                    append(&mut work, (to, advanced))?;
                 }
             }
         }

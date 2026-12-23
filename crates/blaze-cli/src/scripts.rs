@@ -187,7 +187,7 @@ pub(crate) fn subject(graph: &UnitGraph<'_>, script: UnitId, side: Side, alloc: 
     let serves = graph.units.get(script_unit::served(graph, script)?.index())?;
     {
         let mut features = crate::guarded::Scratch::with_capacity(serves.features.len(), alloc);
-        features.extend_from_iter(serves.features.iter().map(|f| f.as_str()), alloc);
+        features.extend_from_iter(serves.features.iter().map(|f| f.as_str()));
         Some(blaze_world::script_subject(serves.name.as_str(), serves.version.as_str(), side, features.as_slice(), alloc))
     }
 }

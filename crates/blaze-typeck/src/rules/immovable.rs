@@ -810,9 +810,9 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                                 }
                                 for i in 0..n_args {
                                     let value = EnvEntry::Live(self.ty.list_get(args, i));
-                                    ({ let alloc = self.alloc; envs.try_push(value, alloc) }).map_err(|r| table_alloc(r.why))?;
+                                    ({  envs.try_push(value) }).map_err(|r| table_alloc(r.why))?;
                                 }
-                                ({ let alloc = self.alloc; env_ranges.try_push((start, n_args), alloc) }).map_err(|r| table_alloc(r.why))?;
+                                ({  env_ranges.try_push((start, n_args)) }).map_err(|r| table_alloc(r.why))?;
                                 Some(id)
                             } else {
                                 None
@@ -925,9 +925,9 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                                 }
                                 for &a in arg_slice {
                                     let value = EnvEntry::Portable { owner, tys, ty: a, env };
-                                    ({ let alloc = self.alloc; envs.try_push(value, alloc) }).map_err(|r| table_alloc(r.why))?;
+                                    ({  envs.try_push(value) }).map_err(|r| table_alloc(r.why))?;
                                 }
-                                ({ let alloc = self.alloc; env_ranges.try_push((start, args.len), alloc) }).map_err(|r| table_alloc(r.why))?;
+                                ({  env_ranges.try_push((start, args.len)) }).map_err(|r| table_alloc(r.why))?;
                                 Some(id)
                             } else {
                                 None

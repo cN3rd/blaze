@@ -43,7 +43,7 @@ impl<'a> Deref for MacroInputs<'a> {
 impl Drop for MacroInputs<'_> {
     fn drop(&mut self) {
         let reads = replace_linear(&mut self.0, Vec::new());
-        reads.drop_with_fn(self.1, |read| {
+        reads.drop_with_fn(|read| {
             let (MacroInput::Include(text) | MacroInput::Source(text) | MacroInput::Env(text)) = read;
             text.0.drop_with(self.1);
         });
@@ -357,7 +357,7 @@ impl<'a> DeferredReads<'a> {
         self.opaque.try_reserve(1).ok()?;
         let key = Self::symbol(name);
         if self.opaque.insert(key) {
-            ({ let alloc = *self.callers.allocator(); self.pending.try_push(key, alloc).ok() })?;
+            ({  self.pending.try_push(key).ok() })?;
         }
         Some(())
     }
@@ -378,9 +378,8 @@ impl<'a> DeferredReads<'a> {
 
     fn edge(&mut self, original: ContentId, alias: ContentId) -> Option<()> {
         self.callers.try_reserve(1).ok()?;
-        let alloc = *self.callers.allocator();
         let aliases = self.callers.entry(original).or_insert_with(Vec::new);
-        aliases.try_push(alias, alloc).ok()
+        aliases.try_push(alias).ok()
     }
 
     /// Merge only units in the requested closure. Imported templates can
@@ -393,7 +392,7 @@ impl<'a> DeferredReads<'a> {
         self.opaque.try_reserve(other.opaque.len()).ok()?;
         for &name in other.opaque.iter() {
             if self.opaque.insert(name) {
-                ({ let alloc = *self.callers.allocator(); self.pending.try_push(name, alloc).ok() })?;
+                ({  self.pending.try_push(name).ok() })?;
             }
         }
         for (&original, aliases) in other.callers.iter() {
@@ -524,7 +523,7 @@ impl<'a> DeferredReads<'a> {
                 for &caller in callers.iter() {
                     self.opaque.try_reserve(1).ok()?;
                     if self.opaque.insert(caller) {
-                        ({ let alloc = *self.callers.allocator(); self.pending.try_push(caller, alloc).ok() })?;
+                        ({  self.pending.try_push(caller).ok() })?;
                     }
                 }
             }

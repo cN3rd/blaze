@@ -392,17 +392,17 @@ impl UtterancePlan {
 
     /// Releases all owned buffers back into `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.normalized_text.free(alloc);
-        self.phonemes.free(alloc);
-        self.frames.free(alloc);
+    pub fn free(self) {
+        self.normalized_text.free();
+        self.phonemes.free();
+        self.frames.free();
     }
 }
 
 impl<'a> DropWith<Alloc<'a>> for UtterancePlan {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.free(alloc)
+        self.free()
     }
 }
 
@@ -884,8 +884,7 @@ fn lookup_lexicon(word: &str) -> Option<&'static [PhStress]> {
 /// Words exceeding [`MAX_INPUT_BYTES`] are rejected before modifying `out`.
 pub fn word_to_phonemes(
     word: &str,
-    out: &mut CompactVec<(Phoneme, Stress)>,
-    alloc: Alloc<'_>,
+    out: &mut CompactVec<(Phoneme, Stress)>
 ) -> Result<(), TtsError> {
     check_input_len(word)?;
     if word.is_empty() {
@@ -899,7 +898,7 @@ pub fn word_to_phonemes(
                     limit: MAX_PLANNED_PHONEMES,
                 });
             }
-            out.try_push((ph, st), alloc).map_err(|err| TtsError::Allocation(err.why))?;
+            out.try_push((ph, st)).map_err(|err| TtsError::Allocation(err.why))?;
         }
         return Ok(());
     }
@@ -918,7 +917,7 @@ pub fn word_to_phonemes(
                 limit: MAX_PLANNED_PHONEMES,
             });
         }
-        vec.try_push((ph, Stress::None), alloc).map_err(|err| TtsError::Allocation(err.why))
+        vec.try_push((ph, Stress::None)).map_err(|err| TtsError::Allocation(err.why))
     };
 
     // Detect silent final 'e' on CVCe patterns (e.g., "make", "time", "code", "tune").
@@ -1153,8 +1152,7 @@ fn scale_duration_frames(base: u16, stress: Stress, phrase_final: bool, speech_r
 
 fn push_planned(
     planned: &mut CompactVec<PlannedPhoneme>,
-    item: PlannedPhoneme,
-    alloc: Alloc<'_>,
+    item: PlannedPhoneme
 ) -> Result<(), TtsError> {
     if planned.len() >= MAX_PLANNED_PHONEMES {
         return Err(TtsError::OutputLimitExceeded {
@@ -1162,7 +1160,7 @@ fn push_planned(
             limit: MAX_PLANNED_PHONEMES,
         });
     }
-    planned.try_push(item, alloc).map_err(|err| TtsError::Allocation(err.why))
+    planned.try_push(item).map_err(|err| TtsError::Allocation(err.why))
 }
 
 /// Normalizes `text`, converts to phonemes, and plans `10 ms` prosody frames with natural `F0`
@@ -1192,8 +1190,7 @@ pub fn plan_utterance(
         target_f0_hz: 0.0,
         energy: 0.0,
         tone: BoundaryTone::Continuation,
-    },
-    alloc)?;
+    })?;
 
     let mut clause_start_idx = planned.len();
 
@@ -1211,7 +1208,7 @@ pub fn plan_utterance(
 
         if !word_part.is_empty() {
             raw_phonemes.clear();
-            word_to_phonemes(word_part, &mut raw_phonemes, alloc)?;
+            word_to_phonemes(word_part, &mut raw_phonemes)?;
             for &(ph, st) in raw_phonemes.as_slice() {
                 let dur = scale_duration_frames(ph.base_frames(), st, false, speech_rate);
                 let energy = if ph.is_vowel() {
@@ -1232,8 +1229,7 @@ pub fn plan_utterance(
                     target_f0_hz: if ph.is_voiced() { base_f0 } else { 0.0 },
                     energy,
                     tone: BoundaryTone::StatementFall,
-                },
-                alloc)?;
+                })?;
             }
         }
 
@@ -1254,8 +1250,7 @@ pub fn plan_utterance(
                 target_f0_hz: 0.0,
                 energy: 0.0,
                 tone,
-            },
-            alloc)?;
+            })?;
             clause_start_idx = planned.len();
         } else if tokens.peek().is_some() {
             // Brief inter-word micro-gap for crisp word boundaries.
@@ -1266,8 +1261,7 @@ pub fn plan_utterance(
                 target_f0_hz: 0.0,
                 energy: 0.0,
                 tone: BoundaryTone::Continuation,
-            },
-            alloc)?;
+            })?;
         }
     }
 
@@ -1292,8 +1286,7 @@ pub fn plan_utterance(
             target_f0_hz: 0.0,
             energy: 0.0,
             tone: BoundaryTone::StatementFall,
-        },
-        alloc)?;
+        })?;
     }
 
     // Expand planned phonemes into per-10ms ProsodyFrames.
@@ -1359,8 +1352,7 @@ pub fn plan_utterance(
                 energy: cur.energy,
                 stress: cur.stress,
                 tone: cur.tone,
-            },
-            alloc).map_err(|err| TtsError::Allocation(err.why))?;
+            }).map_err(|err| TtsError::Allocation(err.why))?;
         }
     }
 

@@ -264,8 +264,8 @@ impl<'a> Table<'a> {
         let keep = self.bytes.as_slice().len();
         { let alloc = self.bytes.alloc();
             self.bytes.vec_mut().try_reserve(additional)?;
-            self.bytes.vec_mut().try_extend_from_slice(name, alloc)?;
-            if let Err(failure) = self.bytes.vec_mut().try_extend_from_slice(value, alloc) {
+            self.bytes.vec_mut().try_extend_from_slice(name)?;
+            if let Err(failure) = self.bytes.vec_mut().try_extend_from_slice(value) {
                 self.bytes.vec_mut().truncate(keep);
                 return Err(failure);
             }

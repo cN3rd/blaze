@@ -242,8 +242,8 @@ impl<A: Allocator> Pass<'_, '_, A> {
                 .ok_or(EmitError::TooLarge { what: "the second stack restore instruction's offset" })?;
             self.set(second, enc::sub_imm(X16, X16, frame & 0xfff, false))?;
         }
-        { let alloc = self.scratch;
-            blaze_own::replace_linear(&mut self.sp_fixes, fixes.into_vec()).free(alloc);
+        { 
+            blaze_own::replace_linear(&mut self.sp_fixes, fixes.into_vec()).free();
         }
         Ok(())
     }

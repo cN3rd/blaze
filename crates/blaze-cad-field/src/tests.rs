@@ -1634,7 +1634,7 @@ fn field_storage_released_on_success_and_decode_errors() {
         let mut scratch = Scratch::new(alloc);
         assert!(ok(eval_point(&tape, Vec3::ZERO, &mut scratch)) < 0.0);
         let mut bytes = { ok(crate::work_vec::<u8>(0, alloc)) };
-        ok(tape.encode(&mut bytes, alloc));
+        ok(tape.encode(&mut bytes));
         let live = counting.live_bytes();
         let limits = Limits { most_registers: 0, ..Limits::SHIPPED };
         assert!(matches!(Tape::decode(&bytes, alloc, limits), Err(crate::DecodeError::TooWide { .. })));
@@ -1651,7 +1651,7 @@ fn round_trip(t: &Draw, plant: impl Planted<CadPlant>) -> R {
     let root = built(t, &mut g, &spec(t, ALL))?;
     let tape = tape_of(&g, root, alloc())?;
     let mut bytes = { let alloc = alloc(); ok(crate::work_vec::<u8>(0, alloc)) };
-    { let alloc = alloc(); ok(tape.encode_with(&mut bytes, plant, alloc)) };
+    {  ok(tape.encode_with(&mut bytes, plant)) };
     let Ok(back) = Tape::decode(&bytes, alloc(), Limits::SHIPPED) else {
         return broken(CadBroken::RoundTrip { what: "decode refused what encode wrote" });
     };
@@ -1659,7 +1659,7 @@ fn round_trip(t: &Draw, plant: impl Planted<CadPlant>) -> R {
         return broken(CadBroken::RoundTrip { what: "the digest" });
     }
     let mut again = { let alloc = alloc(); ok(crate::work_vec::<u8>(0, alloc)) };
-    { let alloc = alloc(); ok(back.encode(&mut again, alloc)) };
+    {  ok(back.encode(&mut again)) };
     if again[..] != bytes[..] {
         return broken(CadBroken::RoundTrip { what: "the bytes" });
     }
@@ -2045,7 +2045,7 @@ fn gyroid_prop(t: &Draw) -> R {
 
     // BCFT encode / decode round-trip.
     let mut bytes = { let alloc = alloc(); ok(crate::work_vec::<u8>(0, alloc)) };
-    { let alloc = alloc(); ok(tape.encode(&mut bytes, alloc)) };
+    {  ok(tape.encode(&mut bytes)) };
     let Ok(back) = Tape::decode(&bytes, alloc(), Limits::SHIPPED) else {
         return broken(CadBroken::RoundTrip { what: "gyroid decode" });
     };
@@ -2277,7 +2277,7 @@ fn grid3_coarse_summary_sound_and_round_trips() -> Result<(), AllocFailure> {
 
     // Round-trip through BCFT encode/decode.
     let mut bytes = { let alloc = alloc(); ok(crate::work_vec::<u8>(0, alloc)) };
-    { let alloc = alloc(); ok(tape.encode(&mut bytes, alloc)) };
+    {  ok(tape.encode(&mut bytes)) };
     let decoded = ok(Tape::decode(&bytes, alloc(), Limits::SHIPPED));
     assert_eq!(decoded.digest(), tape.digest());
 

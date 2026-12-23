@@ -336,7 +336,7 @@ fn run_bijective_dag_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
         ({ dual_store.list_dual_ids(&mut dual_ids, alloc) }).expect("list dual");
         let export_oids = {
             let mut oids = Scratch::with_capacity(dual_ids.len(), alloc);
-            oids.extend_from_iter(dual_ids.iter().map(|d| d.sha1), alloc);
+            oids.extend_from_iter(dual_ids.iter().map(|d| d.sha1));
             oids
         };
         let mut pack_out = Scratch::new_in(alloc);

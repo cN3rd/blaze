@@ -4574,7 +4574,7 @@ fn stable_order<T>(values: &mut [T], compare: impl Fn(&T, &T) -> core::cmp::Orde
         return;
     }
     let mut positions = guard(Vec::with_capacity(values.len()), alloc);
-    positions.0.extend_from_iter(0..values.len(), alloc);
+    positions.0.extend_from_iter(0..values.len());
     let order = positions.0.as_mut_slice();
     // Sorting permutes exactly 0..values.len(). Each replacement writes the
     // current in-range index back, so every cycle stays in both slices.

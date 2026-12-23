@@ -177,8 +177,8 @@ impl<'a, T: Copy> ArenaGuard<'a, T> {
         self.rows.as_mut_slice()
     }
 
-    fn append(&mut self, value: T, alloc: Alloc<'a>) -> Result<(), EnvError> {
-        self.rows.try_push(value, alloc).map_err(|refused| EnvError::from(refused.why))
+    fn append(&mut self, value: T) -> Result<(), EnvError> {
+        self.rows.try_push(value).map_err(|refused| EnvError::from(refused.why))
     }
 }
 

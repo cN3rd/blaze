@@ -78,7 +78,7 @@ impl<A: Allocator> Stack<A> {
 
 impl<A: Allocator> Drop for Stack<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.frames, cap::Vec::new()).drop_with_fn(&self.storage, drop);
+        replace_linear(&mut self.frames, cap::Vec::new()).drop_with_fn(drop);
     }
 }
 
@@ -233,8 +233,7 @@ impl<'a, A: Allocator> Decoder<'a, A> {
             return self.fail(start, if map { why::MAP_PAST_INPUT } else { why::ARRAY_PAST_INPUT });
         }
         let frame = Frame::opened(len, map, self.reader.at);
-        let erased = Erased::new(&self.stack.storage);
-        let pushed = { let alloc = erased.handle(); self.stack.frames.try_push(frame, alloc) };
+        let pushed = {  self.stack.frames.try_push(frame) };
         if pushed.is_err() {
             self.reader.at = start;
             return self.fail(start, why::ALLOCATION);

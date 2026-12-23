@@ -699,7 +699,7 @@ impl<I: Id, A: AllocatorClone> Drop for ChunkedBitSet<I, A> {
     fn drop(&mut self) {
         // The drain resumes on unwind and frees the pointer array after its last slot.
         let chunks = replace_linear(&mut self.chunks, Vec::new());
-        chunks.drop_with_fn(&self.alloc, |word| {
+        chunks.drop_with_fn(|word| {
             if let Chunk::Mixed(block) = chunk(word) {
                 // SAFETY: consuming this slot gives up its one live block reference.
                 unsafe { release(block) };

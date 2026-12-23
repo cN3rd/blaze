@@ -92,7 +92,7 @@ impl Storage {
     ) -> Result<bool, EcsError>
 {
         if let Some(codec) = codec {
-            out.try_push(1u8, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            out.try_push(1u8).map_err(|r| EcsError::Alloc(r.why))?;
             (codec.encode)(val, out, alloc)?;
         } else if let Some(vtable) = reflect {
             let Ok(rv) = (vtable.to_value)(val, alloc) else {
@@ -101,8 +101,8 @@ impl Storage {
             let Ok(json) = blaze_json::to_string_in(&rv, JsonWriteOptions::COMPACT, alloc) else {
                 return Err(self.invalid("failed to encode reflected json", "failed to encode sparse reflected json"));
             };
-            out.try_push(2u8, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-            out.try_extend_from_slice(json.as_str().as_bytes(), alloc)?;
+            out.try_push(2u8).map_err(|r| EcsError::Alloc(r.why))?;
+            out.try_extend_from_slice(json.as_str().as_bytes())?;
         } else {
             return Ok(false);
         }
@@ -163,7 +163,7 @@ pub(super) fn scalar_bytes<const N: usize>(bytes: &[u8], reason: &'static str) -
 
 impl SnapshotCodec for u32 {
     fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        out.try_extend_from_slice(&self.to_le_bytes(), alloc).map_err(EcsError::Alloc)
+        out.try_extend_from_slice(&self.to_le_bytes()).map_err(EcsError::Alloc)
     }
 
     fn decode_snapshot(bytes: &[u8]) -> Result<Self, EcsError> {
@@ -173,7 +173,7 @@ impl SnapshotCodec for u32 {
 
 impl SnapshotCodec for i32 {
     fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        out.try_extend_from_slice(&self.to_le_bytes(), alloc).map_err(EcsError::Alloc)
+        out.try_extend_from_slice(&self.to_le_bytes()).map_err(EcsError::Alloc)
     }
 
     fn decode_snapshot(bytes: &[u8]) -> Result<Self, EcsError> {
@@ -183,7 +183,7 @@ impl SnapshotCodec for i32 {
 
 impl SnapshotCodec for u64 {
     fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        out.try_extend_from_slice(&self.to_le_bytes(), alloc).map_err(EcsError::Alloc)
+        out.try_extend_from_slice(&self.to_le_bytes()).map_err(EcsError::Alloc)
     }
 
     fn decode_snapshot(bytes: &[u8]) -> Result<Self, EcsError> {
@@ -193,7 +193,7 @@ impl SnapshotCodec for u64 {
 
 impl SnapshotCodec for i64 {
     fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        out.try_extend_from_slice(&self.to_le_bytes(), alloc).map_err(EcsError::Alloc)
+        out.try_extend_from_slice(&self.to_le_bytes()).map_err(EcsError::Alloc)
     }
 
     fn decode_snapshot(bytes: &[u8]) -> Result<Self, EcsError> {
@@ -203,7 +203,7 @@ impl SnapshotCodec for i64 {
 
 impl SnapshotCodec for f32 {
     fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        out.try_extend_from_slice(&self.to_le_bytes(), alloc).map_err(EcsError::Alloc)
+        out.try_extend_from_slice(&self.to_le_bytes()).map_err(EcsError::Alloc)
     }
 
     fn decode_snapshot(bytes: &[u8]) -> Result<Self, EcsError> {
@@ -213,7 +213,7 @@ impl SnapshotCodec for f32 {
 
 impl SnapshotCodec for bool {
     fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        out.try_push(u8::from(*self), alloc).map_err(|r| EcsError::Alloc(r.why))
+        out.try_push(u8::from(*self)).map_err(|r| EcsError::Alloc(r.why))
     }
     fn decode_snapshot(bytes: &[u8]) -> Result<Self, EcsError> {
         match bytes {
@@ -226,7 +226,7 @@ impl SnapshotCodec for bool {
 
 impl SnapshotCodec for Entity {
     fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        out.try_extend_from_slice(&self.raw().to_le_bytes(), alloc).map_err(EcsError::Alloc)
+        out.try_extend_from_slice(&self.raw().to_le_bytes()).map_err(EcsError::Alloc)
     }
     fn decode_snapshot(bytes: &[u8]) -> Result<Self, EcsError> {
         let arr = scalar_bytes(bytes, "expected 8 bytes for Entity")?;
@@ -437,12 +437,12 @@ pub struct TypedColumn<T: 'static> {
     codec: Option<BinaryCodec<T>>,
 }
 
-fn enable_rows(mask: &mut Option<CapBitCol>, rows: usize, alloc: Alloc<'_>) -> Result<(), EcsError>
+fn enable_rows(mask: &mut Option<CapBitCol>, rows: usize) -> Result<(), EcsError>
 {
     if mask.is_none() {
         let bits = CapBitCol::try_from_elem(true, rows)?;
         if let Some(old) = blaze_own::replace_linear(mask, Some(bits)) {
-            old.free(alloc);
+            old.free();
         }
     }
     Ok(())
@@ -466,8 +466,8 @@ impl<T: 'static> TypedColumn<T> {
     }
 
     /// Enable Flecs 4.2 `CanToggle` with all existing rows enabled.
-    pub fn enable_toggle_mask(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        enable_rows(&mut self.enabled, self.data.len(), alloc)
+    pub fn enable_toggle_mask(&mut self) -> Result<(), EcsError> {
+        enable_rows(&mut self.enabled, self.data.len())
     }
 
     /// Create an empty column with zero allocations.
@@ -495,27 +495,27 @@ impl<T: 'static> TypedColumn<T> {
 
     /// Push a new value onto the back of the column with `changed_tick = 0` and enabled = `true`.
     #[inline]
-    pub fn push(&mut self, value: T, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        self.push_full(value, 0, true, alloc)
+    pub fn push(&mut self, value: T) -> Result<(), EcsError> {
+        self.push_full(value, 0, true)
     }
 
     /// Push a new value stamped with `tick` and enabled = `true`.
     #[inline]
-    pub fn push_tick(&mut self, value: T, tick: u64, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        self.push_full(value, tick, true, alloc)
+    pub fn push_tick(&mut self, value: T, tick: u64) -> Result<(), EcsError> {
+        self.push_full(value, tick, true)
     }
 
     /// Push a new value stamped with `tick` and explicit `enabled` state.
-    pub fn push_full(&mut self, value: T, tick: u64, enabled: bool, alloc: Alloc<'_>) -> Result<(), EcsError>
+    pub fn push_full(&mut self, value: T, tick: u64, enabled: bool) -> Result<(), EcsError>
 {
-        self.changed_ticks.try_push(tick, alloc).map_err(|refused| EcsError::Alloc(refused.why))?;
+        self.changed_ticks.try_push(tick).map_err(|refused| EcsError::Alloc(refused.why))?;
         if let Some(bits) = self.enabled.as_mut() {
-            if let Err(err) = bits.try_push(enabled, alloc) {
+            if let Err(err) = bits.try_push(enabled) {
                 let _ = self.changed_ticks.pop();
                 return Err(EcsError::Alloc(err));
             }
         }
-        if let Err(refused) = self.data.try_push(value, alloc) {
+        if let Err(refused) = self.data.try_push(value) {
             let _ = self.changed_ticks.pop();
             if let Some(bits) = self.enabled.as_mut() {
                 let _ = bits.pop();
@@ -727,7 +727,7 @@ impl<'a, T: 'static> AnyColumn for GuardedColumn<'a, T> {
     }
 
     fn enable_toggle(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        self.inner.0.enable_toggle_mask(alloc)
+        self.inner.0.enable_toggle_mask()
     }
 
     fn reserve_row(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError> {
@@ -780,7 +780,7 @@ impl<'a, T: 'static> AnyColumn for GuardedColumn<'a, T> {
         let dst_typed = downcast_typed_mut::<T>(dst, cid)?;
         dst_typed.reserve_row()?;
         let (value, tick, enabled) = self.inner.0.swap_remove_full(table, row)?;
-        dst_typed.push_full(value, tick, enabled, alloc)
+        dst_typed.push_full(value, tick, enabled)
     }
 
     fn copy_row_to(
@@ -799,7 +799,7 @@ impl<'a, T: 'static> AnyColumn for GuardedColumn<'a, T> {
         let tick = self.changed_tick(row);
         let enabled = self.is_row_enabled(row);
         let dst_typed = downcast_typed_mut::<T>(dst, cid)?;
-        dst_typed.push_full(dup(src_val), tick, enabled, alloc)?;
+        dst_typed.push_full(dup(src_val), tick, enabled)?;
         Ok(true)
     }
 
@@ -847,7 +847,7 @@ impl<'a, T: 'static> AnyColumn for GuardedColumn<'a, T> {
             return Err(ReflectError::NotReflected(cid));
         };
         let item = (vtable.from_value)(val, alloc)?;
-        self.inner.0.push(item, alloc).map_err(ReflectError::from)
+        self.inner.0.push(item).map_err(ReflectError::from)
     }
 
     fn encode_row(
@@ -874,7 +874,7 @@ impl<'a, T: 'static> AnyColumn for GuardedColumn<'a, T> {
 {
         let col = &mut self.inner.0;
         Storage::Dense.decode(bytes, col.codec, col.reflect, |item| {
-            col.push_full(item, tick, enabled, alloc)
+            col.push_full(item, tick, enabled)
         },
         alloc)
     }
@@ -975,8 +975,8 @@ pub struct SparseColumn<T: 'static> {
 
 impl<T: 'static> SparseColumn<T> {
     /// Enable Flecs 4.2 `CanToggle` with all existing rows enabled.
-    pub fn enable_toggle_mask(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        enable_rows(&mut self.enabled, self.data.len(), alloc)
+    pub fn enable_toggle_mask(&mut self) -> Result<(), EcsError> {
+        enable_rows(&mut self.enabled, self.data.len())
     }
 
     #[inline]
@@ -1000,8 +1000,7 @@ impl<T: 'static> SparseColumn<T> {
         entity: Entity,
         value: T,
         tick: u64,
-        enabled: bool,
-        alloc: Alloc<'_>,
+        enabled: bool
     ) -> Result<bool, EcsError>
 {
         if let Some(&idx) = self.index.get(&entity) {
@@ -1022,19 +1021,19 @@ impl<T: 'static> SparseColumn<T> {
             return Ok(false);
         }
         let idx = self.data.len();
-        self.entities.try_push(entity, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-        if let Err(r) = self.changed_ticks.try_push(tick, alloc) {
+        self.entities.try_push(entity).map_err(|r| EcsError::Alloc(r.why))?;
+        if let Err(r) = self.changed_ticks.try_push(tick) {
             let _ = self.entities.pop();
             return Err(EcsError::Alloc(r.why));
         }
         if let Some(bits) = self.enabled.as_mut() {
-            if let Err(err) = bits.try_push(enabled, alloc) {
+            if let Err(err) = bits.try_push(enabled) {
                 let _ = self.entities.pop();
                 let _ = self.changed_ticks.pop();
                 return Err(EcsError::Alloc(err));
             }
         }
-        if let Err(r) = self.index.try_insert(entity, idx, alloc) {
+        if let Err(r) = self.index.try_insert(entity, idx) {
             let _ = self.entities.pop();
             let _ = self.changed_ticks.pop();
             if let Some(bits) = self.enabled.as_mut() {
@@ -1042,7 +1041,7 @@ impl<T: 'static> SparseColumn<T> {
             }
             return Err(EcsError::Alloc(r.why));
         }
-        if let Err(r) = self.data.try_push(value, alloc) {
+        if let Err(r) = self.data.try_push(value) {
             let _: Option<usize> = self.index.remove(&entity);
             let _ = self.entities.pop();
             let _ = self.changed_ticks.pop();
@@ -1171,7 +1170,7 @@ impl<'a, T: 'static> AnySparseColumn for GuardedSparseColumn<'a, T> {
     }
 
     fn enable_toggle(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        self.inner.0.enable_toggle_mask(alloc)
+        self.inner.0.enable_toggle_mask()
     }
 
     fn set_entity_enabled(
@@ -1206,7 +1205,7 @@ impl<'a, T: 'static> AnySparseColumn for GuardedSparseColumn<'a, T> {
             Some(bits) => bits.get(src_idx).unwrap_or(true),
             None => true,
         };
-        let _ = self.inner.0.set_full(dst, cloned, tick, enabled, alloc)?;
+        let _ = self.inner.0.set_full(dst, cloned, tick, enabled)?;
         Ok(true)
     }
 
@@ -1234,7 +1233,7 @@ impl<'a, T: 'static> AnySparseColumn for GuardedSparseColumn<'a, T> {
 {
         let col = &mut self.inner.0;
         Storage::Sparse.decode(bytes, col.codec, col.reflect, |item| {
-            col.set_full(entity, item, tick, enabled, alloc).map(|_| ())
+            col.set_full(entity, item, tick, enabled).map(|_| ())
         },
         alloc)
     }

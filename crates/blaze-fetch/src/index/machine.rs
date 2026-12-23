@@ -336,13 +336,13 @@ pub struct Index<'a> {
 impl Drop for Index<'_> {
     fn drop(&mut self) {
         { let alloc = self.alloc;
-            self.files.clear_and_free(alloc);
-            self.asks.clear_and_free(alloc);
-            self.ask_files.clear_and_free(alloc);
+            self.files.clear_and_free();
+            self.asks.clear_and_free();
+            self.ask_files.clear_and_free();
             blaze_own::replace_linear(&mut self.reads, VecDeque::new()).free(alloc);
             blaze_own::replace_linear(&mut self.ready, VecDeque::new()).free(alloc);
             while let Some((_, record)) = self.writes.pop_front() {
-                record.free(alloc);
+                record.free();
             }
             blaze_own::replace_linear(&mut self.writes, VecDeque::new()).free(alloc);
         }
@@ -455,7 +455,7 @@ impl<'a> Index<'a> {
                     }
                 };
                 // Different combos differ at a separator, so a single ask never repeats a file.
-                ({ index.ask_files.try_push(file, alloc) }).map_err(|error| Refused::Alloc(error.why))?;
+                ({ index.ask_files.try_push(file) }).map_err(|error| Refused::Alloc(error.why))?;
             }
             { index.asks.push((first, spellings)); }
         }
@@ -479,8 +479,7 @@ impl<'a> Index<'a> {
                 phase: Phase::ReadQueued,
                 seq: 0,
                 end: FileEnd::Pending,
-            },
-            alloc).map_err(|error| Refused::Alloc(error.why))?;
+            }).map_err(|error| Refused::Alloc(error.why))?;
             self.reads.try_push_back(at, alloc).map_err(|error| Refused::Alloc(error.why))?;
         }
         self.reads_left += 1;

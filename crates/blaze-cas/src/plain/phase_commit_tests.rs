@@ -271,7 +271,7 @@ fn consecutive_phase_commits_keep_segment_count_bounded_under_named_most() {
     use super::core::{Plain, ROOT_LIFE_NS};
 
     let root = test_root();
-    { let alloc = Alloc::of(&root);
+    { 
         let lent = Lent::new(
             must_ok(Driven::with(Sim::new(77, Faults::default()), Path::new("/sim"), reached_cfg(1, &root), &root), "open"),
             &root,
@@ -314,7 +314,7 @@ fn consecutive_phase_commits_keep_segment_count_bounded_under_named_most() {
         }
         // Root all keys, release lease, commit, and verify reopen reads every record cleanly.
         let mut key_list = cap::Vec::with_capacity(all_keys.len());
-        key_list.extend_from_iter(all_keys.iter().map(|&(_, k)| k), alloc);
+        key_list.extend_from_iter(all_keys.iter().map(|&(_, k)| k));
         must_ok(lent.root_for("answer", &key_list, ROOT_LIFE_NS), "root");
         lent.release_lease();
         must_ok(lent.commit(), "final commit");
@@ -342,13 +342,13 @@ fn stale_lease_does_not_block_tiered_compaction_and_preserves_leased_records_unt
     use super::core::{GRACE_NS, LEASE_NS, ROOT_LIFE_NS};
 
     let root = test_root();
-    { let alloc = Alloc::of(&root);
+    { 
         let sim = Sim::new(88, Faults::default());
 
         // Process 1 commits enough unrooted records under a live lease that once its lease expires
         // the merged segment is under half live (<50% live) and therefore eligible for sweep.
         let mut dead_keys = cap::Vec::new();
-        dead_keys.extend_from_iter((100_000..100_400u32).map(|n| (n, record(n))), alloc);
+        dead_keys.extend_from_iter((100_000..100_400u32).map(|n| (n, record(n))));
         let sim = {
             let p1 = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(1, &root), &root), "p1 open");
             let lent1 = Lent::new(p1, &root);
@@ -364,7 +364,7 @@ fn stale_lease_does_not_block_tiered_compaction_and_preserves_leased_records_unt
 
         // Process 2 runs 260 phase commits while p1's stale lease is active.
         let mut live_keys = cap::Vec::new();
-        live_keys.extend_from_iter((0..260u32).map(|n| (n, record(n))), alloc);
+        live_keys.extend_from_iter((0..260u32).map(|n| (n, record(n))));
         let sim = {
             let lent2 = Lent::new(
                 must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(2, &root), &root), "p2 open"),
@@ -377,7 +377,7 @@ fn stale_lease_does_not_block_tiered_compaction_and_preserves_leased_records_unt
                 assert!(named <= lent2.named_most(), "phase {n}: stale lease caused {named} > named_most {}", lent2.named_most());
             }
             let mut rooted = cap::Vec::with_capacity(live_keys.len());
-            rooted.extend_from_iter(live_keys.iter().map(|&(_, k)| k), alloc);
+            rooted.extend_from_iter(live_keys.iter().map(|&(_, k)| k));
             must_ok(lent2.root_for("p2.answer", &rooted, ROOT_LIFE_NS), "p2 root");
             lent2.release_lease();
             must_ok(lent2.commit(), "p2 final commit");
@@ -426,7 +426,7 @@ fn concurrent_gc_merging_leased_segments_does_not_trigger_carry_or_swept_under()
     use super::core::{Plain, ROOT_LIFE_NS};
 
     let root = test_root();
-    { let alloc = Alloc::of(&root);
+    { 
         let mut sim = Sim::new(99, Faults::default());
 
         // Writer opens and commits 12 phase segments under its live lease.
@@ -437,7 +437,7 @@ fn concurrent_gc_merging_leased_segments_does_not_trigger_carry_or_swept_under()
         writer.handed();
 
         let mut keys = cap::Vec::new();
-        keys.extend_from_iter((200_000..200_012u32).map(|n| (n, record(n))), alloc);
+        keys.extend_from_iter((200_000..200_012u32).map(|n| (n, record(n))));
         for &(n, k) in keys.iter() {
             must_ok(writer.put(k, Namespace::LOCAL, TAG, &value(n)), "put");
             let wall = sim.wall_ns();
@@ -463,7 +463,7 @@ fn concurrent_gc_merging_leased_segments_does_not_trigger_carry_or_swept_under()
         // keys from its now-merged segments, releases its lease, and commits — must succeed with 0
         // carried records and 0 SweptUnder errors!
         let mut key_list = cap::Vec::with_capacity(keys.len());
-        key_list.extend_from_iter(keys.iter().map(|&(_, k)| k), alloc);
+        key_list.extend_from_iter(keys.iter().map(|&(_, k)| k));
         must_ok(writer.root_for("writer.answer", &key_list, ROOT_LIFE_NS), "root");
         writer.release_lease();
         let wall = sim.wall_ns();
@@ -564,7 +564,7 @@ fn foreground_commits_defer_tiered_fold_below_ceiling_and_housekeeping_folds_cle
 
     let run = |plant: Plant| {
         let root = test_root();
-        { let alloc = Alloc::of(&root);
+        { 
             let mut store = must_ok(Driven::planted(Sim::new(119, Faults::default()), Path::new("/sim"), reached_cfg(1, &root), &root, plant), "open");
             let mut keys = cap::Vec::new();
             let mut sync_folded = false;
@@ -587,7 +587,7 @@ fn foreground_commits_defer_tiered_fold_below_ceiling_and_housekeeping_folds_cle
             let needs_hk = store.needs_housekeeping(now);
 
             let mut key_list = cap::Vec::with_capacity(keys.len());
-            key_list.extend_from_iter(keys.iter().map(|&(_, k)| k), alloc);
+            key_list.extend_from_iter(keys.iter().map(|&(_, k)| k));
             must_ok(store.root_for("fg.answer", &key_list, ROOT_LIFE_NS), "root");
             store.release_lease();
             must_ok(store.commit_with(&[]), "final commit");
@@ -654,9 +654,9 @@ fn emergency_foreground_fold_survives_crashes_at_every_cut() {
             for &(n, k) in base_keys.iter() {
                 must_ok(w.put(k, Namespace::LOCAL, TAG, &value(n)), "seed put");
                 if n + 1 == 120_000 + ceiling {
-                    { let alloc = Alloc::of(r);
+                    { 
                         let mut key_list = cap::Vec::with_capacity(base_keys.len());
-                        key_list.extend_from_iter(base_keys.iter().map(|&(_, key)| key), alloc);
+                        key_list.extend_from_iter(base_keys.iter().map(|&(_, key)| key));
                         must_ok(w.root_for("seed.answer", &key_list, ROOT_LIFE_NS), "seed root");
                         w.release_lease();
                     }
@@ -933,7 +933,7 @@ fn compaction_conflict_refreshes_manifest_in_place_without_reopen() {
     use super::core::{Plain, ROOT_LIFE_NS};
 
     let root = test_root();
-    { let alloc = Alloc::of(&root);
+    { 
         let mut sim = Sim::new(151, Faults::default());
 
         // Seed 6 tier-0 segments and a root with a writer, releasing its lease.
@@ -954,7 +954,7 @@ fn compaction_conflict_refreshes_manifest_in_place_without_reopen() {
             keys.push((n, k));
         }
         let mut key_list = cap::Vec::with_capacity(keys.len());
-        key_list.extend_from_iter(keys.iter().map(|&(_, k)| k), alloc);
+        key_list.extend_from_iter(keys.iter().map(|&(_, k)| k));
         must_ok(seed_w.root_for("conflict.root", &key_list, ROOT_LIFE_NS), "root");
         seed_w.release_lease();
         let wall = sim.wall_ns();

@@ -265,7 +265,7 @@ impl<T: Eq, A: Allocator + Copy> MyersCtx<'_, T, A> {
     ) -> Result<(), DiffError> {
         let mut stack = LinearGuard::new(cap::Vec::<WorkItem>::new(), move |v| v.drop_with(alloc));
         stack
-            .try_push(WorkItem::Range { old_start, old_end, new_start, new_end }, alloc)
+            .try_push(WorkItem::Range { old_start, old_end, new_start, new_end })
             .map_err(|r| DiffError::Alloc(r.why))?;
 
         while let Some(item) = stack.pop() {
@@ -294,8 +294,7 @@ impl<T: Eq, A: Allocator + Copy> MyersCtx<'_, T, A> {
                                 old_start: suffix_old_start,
                                 new_start: suffix_new_start,
                                 len: suffix,
-                            }),
-                            alloc)
+                            }))
                             .map_err(|r| DiffError::Alloc(r.why))?;
                     }
 
@@ -323,8 +322,7 @@ impl<T: Eq, A: Allocator + Copy> MyersCtx<'_, T, A> {
                                 old_end,
                                 new_start: mid_new_1,
                                 new_end,
-                            },
-                            alloc)
+                            })
                             .map_err(|r| DiffError::Alloc(r.why))?;
                         if snake.x1 > snake.x0 {
                             stack
@@ -332,8 +330,7 @@ impl<T: Eq, A: Allocator + Copy> MyersCtx<'_, T, A> {
                                     old_start: mid_old_0,
                                     new_start: mid_new_0,
                                     len: snake.x1 - snake.x0,
-                                }),
-                                alloc)
+                                }))
                                 .map_err(|r| DiffError::Alloc(r.why))?;
                         }
                         stack
@@ -342,8 +339,7 @@ impl<T: Eq, A: Allocator + Copy> MyersCtx<'_, T, A> {
                                 old_end: mid_old_0,
                                 new_start,
                                 new_end: mid_new_0,
-                            },
-                            alloc)
+                            })
                             .map_err(|r| DiffError::Alloc(r.why))?;
                     }
                 }

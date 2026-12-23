@@ -156,7 +156,7 @@ pub fn cut_triples<'t>(
         if recorded.binary_search(&triple).is_err() {
             return Err(CutRefused::NotRecorded { side, triple });
         }
-        ({ out.try_push(triple, alloc) }).map_err(|refused| CutRefused::Alloc(refused.why))?;
+        ({ out.try_push(triple) }).map_err(|refused| CutRefused::Alloc(refused.why))?;
     }
     out.sort_unstable();
     out.dedup();
@@ -314,7 +314,7 @@ use blaze_own::cap::Vec;
         assert_eq!(refused.map(|v| v.drop_with(alloc)), Err(CutRefused::NotRecorded { side: SideName::Target, triple: "riscv64gc-unknown-linux-gnu" }));
         let without_wasi = {
             let mut triples = LinearGuard::new(Vec::new(), move |v: Vec<&str>| v.drop_with(alloc));
-            triples.extend_from_iter(RECORDED.iter().copied().filter(|t| *t != MACRO_TRIPLE), alloc);
+            triples.extend_from_iter(RECORDED.iter().copied().filter(|t| *t != MACRO_TRIPLE));
             triples
         };
         let refused = cut_triples(&[SideTriple::target("aarch64-apple-darwin")], Some(SideTriple::macros()), &without_wasi, alloc);

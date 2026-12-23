@@ -3927,7 +3927,7 @@ use super::{
         macho[linkedit_cmd + 48..linkedit_cmd + 56].copy_from_slice(&bstd::int::Cast::<usize, u64>::widen(init_sig_len).to_le_bytes());
         macho[linkedit_cmd + 32..linkedit_cmd + 40]
             .copy_from_slice(&blaze_mem::align::align_up_u64(bstd::int::Cast::<usize, u64>::widen(init_sig_len), 16 * 1024).to_le_bytes());
-        assert!(blaze_export::sign::sign(&mut macho, "blaze-launcher", bstd::int::Cast::<usize, u64>::widen(text_len), true, alloc));
+        assert!(blaze_export::sign::sign(&mut macho, "blaze-launcher", bstd::int::Cast::<usize, u64>::widen(text_len), true));
 
         let verify_all_pages = |buf: &[u8]| {
             let sig_sz = usize::try_from(read_le32(buf, sig_cmd + 12).expect("sig_sz")).expect("usize");
@@ -3949,7 +3949,7 @@ use super::{
 
         // 1. Fast path: patch slot and re-hash overlapping pages in place.
         patch_stub_slot(macho.as_mut_slice(), slot_off, b"mode=run\nowner=3:7\n").expect("patch fast");
-        ({ resign_macho_after_patch(&mut macho, slot_off, STUB_SLOT_SIZE, alloc) }).expect("fast resign");
+        ({ resign_macho_after_patch(&mut macho, slot_off, STUB_SLOT_SIZE) }).expect("fast resign");
         verify_all_pages(macho.as_slice());
 
         // 2. General path: simulate a larger 2-blob (e.g. CMS-signed) signature (+256 bytes so
@@ -3963,7 +3963,7 @@ use super::{
         macho[linkedit_cmd + 32..linkedit_cmd + 40]
             .copy_from_slice(&blaze_mem::align::align_up_u64(bstd::int::Cast::<usize, u64>::widen(cms_sig_len), 16 * 1024).to_le_bytes());
         patch_stub_slot(macho.as_mut_slice(), slot_off, b"mode=run\nowner=9:11\n").expect("patch general");
-        ({ resign_macho_after_patch(&mut macho, slot_off, STUB_SLOT_SIZE, alloc) }).expect("general resign");
+        ({ resign_macho_after_patch(&mut macho, slot_off, STUB_SLOT_SIZE) }).expect("general resign");
         verify_all_pages(macho.as_slice());
     }
 
@@ -4300,7 +4300,7 @@ use super::{
         macho[linkedit_cmd + 48..linkedit_cmd + 56].copy_from_slice(&bstd::int::Cast::<usize, u64>::widen(init_sig_len).to_le_bytes());
         macho[linkedit_cmd + 32..linkedit_cmd + 40]
             .copy_from_slice(&blaze_mem::align::align_up_u64(bstd::int::Cast::<usize, u64>::widen(init_sig_len), 16 * 1024).to_le_bytes());
-        assert!(blaze_export::sign::sign(&mut macho, "blaze-launcher", bstd::int::Cast::<usize, u64>::widen(text_len), true, alloc));
+        assert!(blaze_export::sign::sign(&mut macho, "blaze-launcher", bstd::int::Cast::<usize, u64>::widen(text_len), true));
 
         let mut nonce_bytes = [0u8; 8];
         bstd::test::expect_ok(blaze_sys::posix::io::getentropy(&mut nonce_bytes));

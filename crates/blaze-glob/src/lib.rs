@@ -97,7 +97,7 @@ impl ParseError for PatternError {
 
 impl ParseError for WalkError {
     fn push<T>(out: &mut cap::Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), Self> {
-        out.try_push(value, alloc).map_err(|failure| Self::Alloc(failure.why))
+        out.try_push(value).map_err(|failure| Self::Alloc(failure.why))
     }
 }
 
@@ -178,8 +178,8 @@ pub struct Pattern<'a, A: Allocator> {
 
 impl<A: Allocator> Drop for Pattern<'_, A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.tokens, cap::Vec::new()).drop_with_fn(&self.storage, drop);
-        replace_linear(&mut self.classes, cap::Vec::new()).drop_with_fn(&self.storage, drop);
+        replace_linear(&mut self.tokens, cap::Vec::new()).drop_with_fn(drop);
+        replace_linear(&mut self.classes, cap::Vec::new()).drop_with_fn(drop);
     }
 }
 
@@ -368,7 +368,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
         // Scan backwards, keeping the previous value of the next cell.
         let erased = Erased::new(&self.storage);
         let row = make_row(erased.handle(), middle.chars().count() + 1, free_end)?;
-        let mut row = LinearGuard::new(row, |v| v.drop_with_fn(&self.storage, drop));
+        let mut row = LinearGuard::new(row, |v| v.drop_with_fn(drop));
         let Some(end) = row.last_mut() else { return Ok(false) };
         *end = true;
         for token in rest.iter().rev() {
@@ -556,7 +556,7 @@ impl<'a> DropWith<Alloc<'a>> for WalkPath {
         if let Some(mut edges) = self.edges {
             { let alloc = cx;
                 while let Some(((_, name), _)) = edges.pop_last(alloc) {
-                    name.free(alloc);
+                    name.free();
                 }
                 edges.free(alloc);
             };
@@ -575,19 +575,19 @@ impl WalkPath {
         // separator here would silently change C:foo into C:/foo.
         // A component named "C:" under a relative root is still a directory.
         if parent.len > self.drive_len && !self.text.ends_with(is_separator) {
-            self.text.try_push('/', alloc)?;
+            self.text.try_push('/')?;
         }
         Ok::<_, blaze_own::AllocFailure>(self.text.push_str(name))?;
         if let Some(edges) = &mut self.edges {
             let key = (parent.id, blaze_own::cap::try_to_owned(name)?);
             if let Some(id) = edges.get(&key) {
                 self.id = *id;
-                key.1.free(alloc);
+                key.1.free();
             } else {
                 self.id = edges.len() + 1;
                 if let Err(refused) = edges.try_insert(key, self.id, alloc) {
                     let ((_, name), _) = refused.value;
-                    name.free(alloc);
+                    name.free();
                     return Err(refused.why);
                 }
             }
@@ -636,11 +636,11 @@ pub fn glob_in<T: Tree>(
             first_recursive = first_recursive.min(parts.len());
         }
         let part = Pattern::parse_in::<WalkError>(component, alloc)?;
-        parts.try_push(part, alloc).map_err(|refused| refused.why)?;
+        parts.try_push(part).map_err(|refused| refused.why)?;
     }
     if has_root && rest.is_empty() {
         let root = Pattern::parse_in::<WalkError>("", alloc)?;
-        parts.try_push(root, alloc).map_err(|refused| refused.why)?;
+        parts.try_push(root).map_err(|refused| refused.why)?;
     }
     let require_dir = pattern.chars().next_back().is_some_and(is_separator);
 

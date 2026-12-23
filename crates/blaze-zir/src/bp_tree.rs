@@ -226,7 +226,7 @@ impl<'a> BpTreeBuilder<'a> {
 
     fn push(&mut self, open: bool) -> Result<(), BpTreeError> {
         if self.bits % 8 == 0 {
-            let pushed = { let alloc = self.bytes.alloc(); self.bytes.try_push(0, alloc) };
+            let pushed = {  self.bytes.try_push(0) };
             if pushed.is_err() {
                 return Err(BpTreeError::TooManyNodes);
             }
@@ -269,7 +269,7 @@ impl<'a> BpTreeBuilder<'a> {
         // Both constructors seed the magic from EMPTY_FOREST.
         self.bytes.get_mut(4..HEADER).ok_or(BpTreeError::InvalidEncoding)?
             .copy_from_slice(&self.nodes.to_le_bytes());
-        let resized = { let alloc = self.bytes.alloc(); self.bytes.try_resize(layout.len, 0, alloc) };
+        let resized = {  self.bytes.try_resize(layout.len, 0) };
         if resized.is_err() {
             return Err(BpTreeError::TooManyNodes);
         }

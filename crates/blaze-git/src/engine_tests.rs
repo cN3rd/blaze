@@ -277,7 +277,7 @@ fn commit_graph_rejects_cycles_and_omits_shallow_parents() {
     let tip = parsed.lookup(&oid).unwrap();
     assert_eq!(tip.generation, 1);
     let mut parents = Scratch::new_in(alloc);
-    parsed.parents_into(0, &tip, &mut parents, alloc).unwrap();
+    parsed.parents_into(0, &tip, &mut parents).unwrap();
     assert!(parents.is_empty());
 }
 
@@ -1279,7 +1279,7 @@ fn lazy_vfs_cow_status_write_tree_and_nfs3_protocol_roundtrip() {
     // A valid CRC does not authorize bytes beyond the declared entry list.
     bgov[10] ^= 0xff;
     let end = bgov.len() - 4;
-    bgov.insert_shift(end, 0, alloc);
+    bgov.insert_shift(end, 0);
     let crc = blaze_deflate::crc32(&bgov[..end + 1]);
     bgov[end + 1..].copy_from_slice(&crc.to_le_bytes());
     assert!(decode_overlay_status(&bgov, alloc).is_err());

@@ -267,7 +267,7 @@ pub fn detect_remote_context<'a>(
         "brew" => (detect_brew(rest)?, active_text, replace_start),
         "blaze" => {
             let (provider, query, offset) = {
-                detect_blaze(command, active_text, alloc)?
+                detect_blaze(command, active_text)?
             };
             (provider, query, replace_start.checked_add(offset)?)
         }
@@ -725,8 +725,7 @@ fn detect_brew(rest: &[Token<'_>]) -> Option<RemoteProvider> {
 
 fn detect_blaze<'s>(
     completed: &[Token<'_>],
-    active_text: &'s str,
-    alloc: Alloc<'_>,
+    active_text: &'s str
 ) -> Option<(RemoteProvider, &'s str, usize)> {
     use crate::blaze_app::{CompleteTarget, resolve_blaze_target};
     use bstd::cli::ValueCompleter;
@@ -740,7 +739,7 @@ fn detect_blaze<'s>(
     }
     words.push(active_text);
     let target = resolve_blaze_target(words.as_mut_slice());
-    words.free(alloc);
+    words.free();
     let Some(CompleteTarget::Positional { positional: Some(pos), .. }) = target else {
         return None;
     };
@@ -953,7 +952,7 @@ fn parse_github_item<'a>(
         }
         emit(row);
     }
-    language.free(alloc);
+    language.free();
     ok
 }
 
@@ -987,9 +986,9 @@ fn parse_crate<'a>(
         row.insert.push_str(&row.label);
         emit(row);
     }
-    stable.free(alloc);
-    max_ver.free(alloc);
-    newest.free(alloc);
+    stable.free();
+    max_ver.free();
+    newest.free();
     ok
 }
 
@@ -1033,7 +1032,7 @@ fn parse_npm_item<'a>(
         row.insert.push_str(&row.label);
         emit(row);
     }
-    version.free(alloc);
+    version.free();
     ok
 }
 
@@ -1069,7 +1068,7 @@ fn parse_formula<'a>(
         row.insert.push_str(&row.label);
         emit(row);
     }
-    stable.free(alloc);
+    stable.free();
     ok
 }
 

@@ -98,8 +98,8 @@ pub struct EncodedRecordV2 {
 }
 
 /// Writes the 16-byte `BGOB` v2 file header into `out`.
-pub fn write_slab_v2_header(out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), GitError> {
-    out.try_extend_from_slice(&slab_header(2), alloc)
+pub fn write_slab_v2_header(out: &mut cap::Vec<u8>) -> Result<(), GitError> {
+    out.try_extend_from_slice(&slab_header(2))
         .map_err(|why| GitError::allocation(GitFile::Slab, out.len(), why))
 }
 
@@ -202,7 +202,7 @@ impl<'a> SlabV2Writer<'a> {
     pub fn new(slab_id: u16, compression: SlabCompression, alloc: Alloc<'a>) -> Result<SlabV2Writer<'a>, GitError>
 {
         let mut buf = Scratch::new(alloc);
-        write_slab_v2_header(&mut buf, alloc)?;
+        write_slab_v2_header(&mut buf)?;
         Ok(SlabV2Writer { slab_id, compression, buf, entries: Scratch::new(alloc) })
     }
 
@@ -263,10 +263,10 @@ impl<'a> SlabV2Writer<'a> {
             return Err(GitError { file: GitFile::Slab, at: offset, kind: ErrorKind::BudgetExceeded });
         }
         let entry = DualIndexEntry { id, slab_id: self.slab_id, offset, raw_len };
-        { let alloc = self.buf.alloc();
+        { 
             self.entries.try_reserve(1)
                 .map_err(|why| GitError::allocation(GitFile::SlabIndex, self.entries.len(), why.into()))?;
-            self.buf.try_extend_from_slice(record_bytes_aligned, alloc)
+            self.buf.try_extend_from_slice(record_bytes_aligned)
                 .map_err(|why| GitError::allocation(GitFile::Slab, self.buf.len(), why))?;
             self.entries.push(entry);
         }
@@ -717,8 +717,8 @@ impl<'b> DualIndex<'b> {
 
 /// Writes the 16-byte `BGWL` v1 WAL header into `out`.
 pub fn write_wal_header(base_index_crc: u32, out: &mut Scratch<'_, u8>) -> Result<(), GitError> {
-    { let alloc = out.alloc();
-        out.try_extend_from_slice(&wal_header(base_index_crc), alloc)
+    { 
+        out.try_extend_from_slice(&wal_header(base_index_crc))
             .map_err(|why| GitError::allocation(GitFile::Wal, out.len(), why))
     }
 }

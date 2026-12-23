@@ -26,9 +26,8 @@ pub struct GateSet<A: Allocator> {
 
 impl<A: Allocator> Drop for GateSet<A> {
     fn drop(&mut self) {
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle();
-            self.needs.clear_and_free(alloc);
+        { 
+            self.needs.clear_and_free();
         }
     }
 }

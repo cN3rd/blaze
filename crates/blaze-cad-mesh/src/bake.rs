@@ -228,7 +228,7 @@ pub fn bake_sdf_surface_planted<'a>(
         let p_local = wide(position);
         let n_local = unit(wide(normal)).ok_or(BakeError::InvalidParameter { arg: "vertex normal" })?;
         let rgba = sample_sdf_surface_rgba(tape, p_local, n_local, span, &opts, &mut field_sc, &plant)?;
-        crate::vecs::append(out.alloc, &mut out.data.colours, rgba)?;
+        crate::vecs::append(&mut out.data.colours, rgba)?;
     }
 
     built(out).map_err(BakeError::Built)

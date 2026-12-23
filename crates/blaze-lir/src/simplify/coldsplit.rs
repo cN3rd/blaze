@@ -63,8 +63,7 @@ impl<A: Allocator> RpoOrderOutput<A> {
         A: Copy,
     {
         {
-            let arena = blaze_own::Erased::new(self.func.allocator());
-            { let alloc = arena.handle(); self.old_inst_of_new.clear_and_free(alloc) }
+            {  self.old_inst_of_new.clear_and_free() }
         }
         let empty = Func::new_in(self.func.head, *self.func.allocator());
         core::mem::replace(&mut self.func, empty)
@@ -73,8 +72,7 @@ impl<A: Allocator> RpoOrderOutput<A> {
 
 impl<A: Allocator> Drop for RpoOrderOutput<A> {
     fn drop(&mut self) {
-        let arena = blaze_own::Erased::new(self.func.allocator());
-        { let alloc = arena.handle(); self.old_inst_of_new.clear_and_free(alloc) }
+        {  self.old_inst_of_new.clear_and_free() }
     }
 }
 
@@ -374,11 +372,11 @@ fn compute_hot_first_rpo<'a, A: Allocator + Copy>(
     let mut visited = super::scratch_filled(blocks, false, wave_alloc);
     let mut post = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(blocks) },
-        move |v: blaze_own::cap::Vec<usize>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<usize>| {  v.free() },
     );
     let mut stack = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(blocks) },
-        move |v: blaze_own::cap::Vec<(usize, usize, bool)>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<(usize, usize, bool)>| {  v.free() },
     );
     let mut rpo = super::scratch_vec(blocks, wave_alloc);
 
@@ -435,7 +433,7 @@ pub fn reorder_blocks_rpo<A: Allocator + Copy>(
     let mut is_cold = super::scratch_filled(blocks, false, wave_alloc);
     let mut identity = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(blocks) },
-        move |v: blaze_own::cap::Vec<usize>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<usize>| {  v.free() },
     );
     for b in 0..blocks {
         {  identity.push(b) };

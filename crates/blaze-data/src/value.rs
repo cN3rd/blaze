@@ -371,8 +371,7 @@ impl<A: Allocator> Value<A> {
     /// A deep copy into `alloc`, walked without recursion (its stack in `alloc` too).
     pub fn copy_in<B: Allocator + Clone>(&self, alloc: B) -> Value<B> {
         let owner = &alloc;
-        let storage = Erased::new(owner);
-        { let alloc = storage.handle();
+        { 
             let mut open = cap::Vec::<CopyFrame<'_, A, B>>::new();
             let mut next = self;
             // Each frame owns the copied prefix and the continuation for its pending child.
@@ -405,7 +404,7 @@ impl<A: Allocator> Value<A> {
                 loop {
                     value = match open.pop() {
                         None => {
-                            open.free(alloc);
+                            open.free();
                             return value;
                         }
                         Some(CopyFrame::List(rest, mut list)) => {

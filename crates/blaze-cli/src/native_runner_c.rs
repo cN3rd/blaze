@@ -776,7 +776,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
     let demand = c_tasks::script_demand(&outputs, alloc);
     let demand_text = {
         let mut text = crate::guarded::Scratch::with_capacity(demand.len(), alloc);
-        text.extend_from_iter(demand.iter().map(|d| d.as_str()), alloc);
+        text.extend_from_iter(demand.iter().map(|d| d.as_str()));
         text
     };
     let (compiler, sdk_key) = {
@@ -818,7 +818,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
     };
     let mut dep_keys = {
         let mut keys = crate::guarded::Scratch::with_capacity(deps.len(), alloc);
-        keys.extend_from_iter(deps.iter().map(|dep| (dep.guest, dep.digest)), alloc);
+        keys.extend_from_iter(deps.iter().map(|dep| (dep.guest, dep.digest)));
         keys
     };
     dep_keys.sort_unstable_by(|a, b| a.0.cmp(b.0));
@@ -909,13 +909,12 @@ pub(crate) fn built_for<'s, 'm: 's>(
             host: host.as_str(),
             digest: setup.sdk_digest,
             name: "a Linux host libc rpath root",
-        }),
-        alloc);
+        }));
         paths
     };
     let sdk_extra_reads = {
         let mut reads = crate::guarded::Scratch::with_capacity(setup.setting.sdk_extra_reads.len(), alloc);
-        reads.extend_from_iter(setup.setting.sdk_extra_reads.iter().map(|path| path.as_str()), alloc);
+        reads.extend_from_iter(setup.setting.sdk_extra_reads.iter().map(|path| path.as_str()));
         reads
     };
     let setting = CTasksSetting {

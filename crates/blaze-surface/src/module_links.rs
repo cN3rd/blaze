@@ -282,10 +282,9 @@ impl<'n> LinksBuilder<'n> {
         kind: PathKind,
         segments: I,
         origin: Origin,
-        expansion: u16,
-        alloc: Alloc<'_>,
+        expansion: u16
     ) {
-        let written = Some(self.take_path(kind, segments, alloc));
+        let written = Some(self.take_path(kind, segments));
         self.names.push(NameRow { cell, ns, name, to: To::Def(def), vis: Visibility::Public, origin, expansion, order: 0, first: 0, written });
     }
 
@@ -325,10 +324,9 @@ impl<'n> LinksBuilder<'n> {
         segments: I,
         vis: Visibility,
         origin: Origin,
-        expansion: u16,
-        alloc: Alloc<'_>,
+        expansion: u16
     ) {
-        let to = self.take_path(kind, segments, alloc);
+        let to = self.take_path(kind, segments);
         self.names.push(NameRow { cell, ns, name, to, vis, origin, expansion, order: 0, first: 0, written: None });
     }
 
@@ -338,14 +336,14 @@ impl<'n> LinksBuilder<'n> {
     }
 
     /// A glob link as written: `use kind segments::*`.
-    pub fn glob_path<I: IntoIterator<Item = &'n str>>(&mut self, kind: PathKind, segments: I, vis: Visibility, expansion: u16, alloc: Alloc<'_>) {
-        let to = self.take_path(kind, segments, alloc);
+    pub fn glob_path<I: IntoIterator<Item = &'n str>>(&mut self, kind: PathKind, segments: I, vis: Visibility, expansion: u16) {
+        let to = self.take_path(kind, segments);
         self.globs.push(GlobRow { to, vis, expansion });
     }
 
-    fn take_path<I: IntoIterator<Item = &'n str>>(&mut self, kind: PathKind, segments: I, alloc: Alloc<'_>) -> To {
+    fn take_path<I: IntoIterator<Item = &'n str>>(&mut self, kind: PathKind, segments: I) -> To {
         let at = self.segs.len();
-        self.segs.extend_from_iter(segments, alloc);
+        self.segs.extend_from_iter(segments);
         To::Path { kind, at, len: self.segs.len() - at }
     }
 
@@ -1095,9 +1093,9 @@ mod tests {
     #[test]
     fn a_cell_is_found_absent_or_refused_when_torn() {
         // As in the scope writer, shorten the module's name lifetime to a local borrow.
-        fn with_local_name<'n>(table: LinksBuilder<'static>, name: &'n str, alloc: Alloc<'_>) -> LinksBuilder<'n> {
+        fn with_local_name<'n>(table: LinksBuilder<'static>, name: &'n str) -> LinksBuilder<'n> {
             let mut table: LinksBuilder<'n> = table;
-            table.path(cell(1), Namespace::Values, name, PathKind::SelfMod, ["inner", name], Visibility::Public, Origin::Import, 0, alloc);
+            table.path(cell(1), Namespace::Values, name, PathKind::SelfMod, ["inner", name], Visibility::Public, Origin::Import, 0);
             table
         }
 
@@ -1106,7 +1104,7 @@ mod tests {
             let mut b = LinearGuard::new(LinksBuilder::new(module(1), Table::Outline), |table| table.drop_with(alloc));
             let def = Def { key: module(9), kind: DefKind::Other };
             b.def(cell(3), Namespace::Types, "Three", def, Visibility::Public, Origin::Declared, 0);
-            let mut b = LinearGuard::new(with_local_name(LinearGuard::dismiss(b), "one", alloc), |table| table.drop_with(alloc));
+            let mut b = LinearGuard::new(with_local_name(LinearGuard::dismiss(b), "one"), |table| table.drop_with(alloc));
             let Ok(bytes) = b.write(alloc) else { panic!("failed to write links") };
             let Ok(view) = LinksView::open(&bytes) else { panic!("failed to open links") };
             assert_eq!(view.check(), Ok(()));
@@ -1124,7 +1122,7 @@ mod tests {
             assert!(links_part(&long, cell(3)).is_err());
             assert_eq!(links_part(&bytes[..10], cell(3)), Err(refused("a record shorter than its head (torn)")));
             // With a glob link, a missing cell is the glob links' digest.
-            b.glob_path(PathKind::Super(1), [], Visibility::Public, 0, alloc);
+            b.glob_path(PathKind::Super(1), [], Visibility::Public, 0);
             let Ok(with_glob) = b.write(alloc) else { panic!("failed to write links with a glob") };
             let Ok(CellSeen::Is(globs)) = links_part(&with_glob, cell(2)) else { panic!("the globs' digest") };
             assert_ne!(globs, row.digest);
@@ -1142,10 +1140,10 @@ mod tests {
             let mut a = LinearGuard::new(LinksBuilder::new(module(1), Table::Outline), |table| table.drop_with(alloc));
             let mut b = LinearGuard::new(LinksBuilder::new(module(1), Table::Outline), |table| table.drop_with(alloc));
             for name in ["alpha", "beta"] {
-                a.glob_path(PathKind::SelfMod, ["shared", name], Visibility::Public, 0, alloc);
+                a.glob_path(PathKind::SelfMod, ["shared", name], Visibility::Public, 0);
             }
             for name in ["beta", "alpha", "beta"] {
-                b.glob_path(PathKind::SelfMod, ["shared", name], Visibility::Public, 0, alloc);
+                b.glob_path(PathKind::SelfMod, ["shared", name], Visibility::Public, 0);
             }
             assert_eq!(&*a.write(alloc)?, &*b.write(alloc)?);
         }

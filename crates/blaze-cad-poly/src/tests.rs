@@ -88,11 +88,11 @@ fn verified_bridge_rejects_faces_merged_by_f32_rounding() {
     let mut top = [0u32; 4];
     for (slot, vertex) in top.iter_mut().zip([4, 5, 6, 7]) {
         let [x, y, z] = mesh.vertex(vertex);
-        *slot = checked(mesh.add_vertex([x, y, z + 1e-9], alloc), "offset corner");
+        *slot = checked(mesh.add_vertex([x, y, z + 1e-9]), "offset corner");
     }
     let mut meta = mesh.face_meta(1);
     meta.mat = crate::MatId(1);
-    checked(mesh.add_face(&top, meta, alloc), "offset face");
+    checked(mesh.add_face(&top, meta), "offset face");
     assert!(matches!(mesh.to_verified_mesh(alloc, alloc), Err(PolyError::NonManifoldEdge)));
 }
 
@@ -236,7 +236,7 @@ fn bevel_rejects_a_corner_without_an_edge() {
     let alloc = heap_alloc();
     let mut cube = cube_fixture(alloc, "cube");
     let meta = cube.face_meta(0);
-    checked(cube.add_face(&[0, 0, 0], meta, alloc), "collapsed face");
+    checked(cube.add_face(&[0, 0, 0], meta), "collapsed face");
     let result = bevel_edges(&cube, &EdgeSelector::Vertical, Length::m(0.1), 1, alloc, alloc);
     drop(cube);
     match result {
@@ -253,7 +253,7 @@ fn bevel_rejects_a_corner_without_an_edge() {
 fn composable_selectors_algebra() {
     let alloc = heap_alloc();
     let b = cube_fixture(alloc, "b");
-    let adj = owned(alloc, b.build_adjacency(alloc), "adj");
+    let adj = owned(alloc, b.build_adjacency(), "adj");
 
     let top_or_bot = FaceSelector::Or(&FaceSelector::Top, &FaceSelector::Bottom);
     let s_tb = owned(alloc, select_faces(&b, &top_or_bot, alloc), "s_tb");
@@ -321,7 +321,7 @@ fn catmull_clark_subsurf_smooth_and_creased() {
     assert!(abs(i3.signed_volume - i2.signed_volume) < abs(i2.signed_volume - i1.signed_volume));
 
     // 2. Full sharp creases (weight = 1.0) on ALL 12 cube edges preserve EXACT box geometry & volume (8.0)!
-    let adj = owned(alloc, cube.build_adjacency(alloc), "adj");
+    let adj = owned(alloc, cube.build_adjacency(), "adj");
     let all_creases = owned(
         alloc,
         creases_from_selector(&cube, &adj, &EdgeSelector::Sharp { min_angle_deg: 45.0 }, 1.0, alloc),
@@ -478,7 +478,7 @@ fn double_run_bit_for_bit_determinism() {
         let b3 = owned(alloc, bevel_edges(&b2, &EdgeSelector::TopRim, Length::m(0.15), 3, alloc, alloc), "b3");
         let d_model = b3.canonical_digest();
 
-        let adj = owned(alloc, b0.build_adjacency(alloc), "adj");
+        let adj = owned(alloc, b0.build_adjacency(), "adj");
         let creases = owned(alloc, creases_from_selector(&b0, &adj, &EdgeSelector::TopRim, 0.8, alloc), "creases");
         let sub = owned(alloc, subsurf(&b0, 2, creases.as_slice(), alloc, alloc), "sub");
         let d_sub = sub.canonical_digest();
@@ -505,7 +505,7 @@ fn single_edge_bevel_and_pocket_extrusion() {
     // Single edge (valence-1 endpoints): edge between Top (+Z) and +X side face!
     let pos_x_face = FaceSelector::Normal { dir: [1.0, 0.0, 0.0], tol_cos: 0.99 };
     let single_edge = EdgeSelector::Between(FaceSelector::Top, pos_x_face);
-    let adj = owned(alloc, cube.build_adjacency(alloc), "adj");
+    let adj = owned(alloc, cube.build_adjacency(), "adj");
     let matched = owned(alloc, select_edges(&cube, &adj, &single_edge, alloc), "matched");
     assert!(matched.len() == 1);
     drop(matched);
@@ -606,7 +606,7 @@ fn zero_leaks_under_counting_allocator() {
     let b1 = owned(alloc, inset_faces(&b0, &FaceSelector::Top, Length::m(0.25), Length::ZERO, alloc, alloc), "b1");
     let b2 = owned(alloc, extrude_faces(&b1, &FaceSelector::Tag(FaceTag::INSET), Length::m(0.5), alloc, alloc), "b2");
     let b3 = owned(alloc, bevel_edges(&b2, &EdgeSelector::TopRim, Length::m(0.1), 2, alloc, alloc), "b3");
-    let adj = owned(alloc, b0.build_adjacency(alloc), "adj");
+    let adj = owned(alloc, b0.build_adjacency(), "adj");
     let creases = owned(alloc, creases_from_selector(&b0, &adj, &EdgeSelector::TopRim, 1.0, alloc), "creases");
     let sub = owned(alloc, subsurf(&b0, 1, creases.as_slice(), alloc, alloc), "sub");
     let bis = owned(alloc, bisect_mesh(&b0, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], true, alloc, alloc), "bis");

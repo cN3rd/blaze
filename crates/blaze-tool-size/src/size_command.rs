@@ -165,7 +165,7 @@ fn diff_rows<'r, 'a>(
 ) -> Option<Scratch<'a, Delta<'r>>> {
     fn by_key<'r, 'a>(rows: &'r [Row], alloc: Alloc<'a>) -> Scratch<'a, ((&'r str, &'r str), u64)> {
         let mut out = Scratch::with_capacity(rows.len(), alloc);
-        out.extend_from_iter(rows.iter().map(|row| (row.key(), row.bytes)), alloc);
+        out.extend_from_iter(rows.iter().map(|row| (row.key(), row.bytes)));
         out.sort_unstable_by_key(|row| row.0);
         out
     }
@@ -242,7 +242,7 @@ fn encode_json<'a>(value: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> Result<Guarded
                 .map_err(|err| CliError::context("blaze size: could not format JSON escape", err))?;
             Ok::<_, blaze_own::AllocFailure>(escaped.0.push_str(code.as_str())).map_err(escape_error)?;
         } else {
-            escaped.0.try_push(ch, alloc).map_err(escape_error)?;
+            escaped.0.try_push(ch).map_err(escape_error)?;
         }
     }
     json.0.truncate(start);
@@ -352,7 +352,7 @@ fn baseline_report<'a>(value: &Value<Alloc<'_>>, alloc: Alloc<'a>) -> Option<Gua
         parse_report_rows(root.get("sections")?, false, &mut report.0.sections)?;
         parse_report_rows(root.get("top_symbols")?, true, &mut report.0.symbols)?;
         let mut names = Scratch::with_capacity(report.0.sections.len(), alloc);
-        names.extend_from_iter(report.0.sections.iter().map(|row| row.name.as_str()), alloc);
+        names.extend_from_iter(report.0.sections.iter().map(|row| row.name.as_str()));
         names.sort_unstable_by(|a, b| a.cmp(b));
         for symbol in report.0.symbols.iter() {
             if names.as_slice().binary_search(&symbol.section.as_str()).is_err() {

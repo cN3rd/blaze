@@ -648,13 +648,13 @@ fn build_impl_records<'a, 'b, C: BucketClaim<'b>>(
     alloc: Alloc<'a>,
 ) -> Result<CrateImpls<'a>, ImplIndexError> {
     let mut dirty_sorted: ScratchVec<'a, BucketHash> = ScratchVec::with_capacity_in(dirty_buckets.len(), alloc);
-    dirty_sorted.extend_from_iter(dirty_buckets.iter().copied(), alloc);
+    dirty_sorted.extend_from_iter(dirty_buckets.iter().copied());
     dirty_sorted.sort_unstable();
     dirty_sorted.dedup();
 
     // The rows by impl key: a key given twice is refused whole, whichever row came first.
     let mut sorted: ScratchVec<'a, ImplRow> = ScratchVec::with_capacity_in(dirty_rows.len(), alloc);
-    sorted.extend_from_iter(dirty_rows.iter().copied(), alloc);
+    sorted.extend_from_iter(dirty_rows.iter().copied());
     sorted.sort_unstable();
     let mut kept: ScratchVec<'a, ImplRow> = ScratchVec::with_capacity_in(dirty_rows.len(), alloc);
     let mut refused = LinearGuard::new(Vec::new(), |v: Vec<ImplIndexError>| v.drop_with(alloc));
@@ -686,8 +686,7 @@ fn build_impl_records<'a, 'b, C: BucketClaim<'b>>(
     keyed.extend_from_iter(rows.iter().map(|row| {
         let key = BucketKey::of(row);
         (key.hash(), key, *row)
-    }),
-    alloc);
+    }));
     keyed.sort_unstable_by(|a, b| (a.0, a.2.impl_).cmp(&(b.0, b.2.impl_)));
 
     // Group dirty rows into (hash, key, range_start, range_end) runs while checking hash clashes.
@@ -810,8 +809,7 @@ fn build_impl_records<'a, 'b, C: BucketClaim<'b>>(
                 impl_: row.impl_.0,
                 header: row.header,
                 flags: row.flags.bits(),
-            }),
-            alloc);
+            }));
             let bytes = write_bucket(hash, key, &stored, alloc);
             (hash, key, blaze_format::buffer_id(&bytes), bytes)
         };
@@ -838,7 +836,7 @@ fn build_impl_records<'a, 'b, C: BucketClaim<'b>>(
     traits.sort_unstable();
     traits.dedup();
     let mut marks: ScratchVec<'a, u64> = ScratchVec::with_capacity_in(entries.len(), alloc);
-    marks.extend_from_iter(entries.iter().map(|entry| BucketHash(entry.hash).mark()), alloc);
+    marks.extend_from_iter(entries.iter().map(|entry| BucketHash(entry.hash).mark()));
     marks.sort_unstable();
     marks.dedup();
 
@@ -1573,7 +1571,7 @@ use super::{
 
         // Apply a random edit: mutate at least one row (or delete/add) so dirty_buckets is non-empty.
         let mut after = ScratchVec::with_capacity_in(n + 2, alloc);
-        after.extend_from_iter(before.iter().copied(), alloc);
+        after.extend_from_iter(before.iter().copied());
         let mut dirty: ScratchVec<'_, BucketHash> = ScratchVec::new_in(alloc);
         let victim = tape.index(after.len(), "victim");
         dirty.push(BucketKey::of(&after[victim]).hash());

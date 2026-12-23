@@ -353,7 +353,7 @@ fn consume_bundle_segment<D: Driver>(
         let pages = executable.as_deref_mut()
             .ok_or_else(|| ProfileCliError::Transport(StreamDriverError::InvalidStoreBundle))?;
         let mut bytes = { let alloc = pages.alloc(); Scratch::new(alloc) };
-        ({ let alloc = pages.alloc(); bytes.try_extend_from_slice(payload, alloc) })
+        ({  bytes.try_extend_from_slice(payload) })
             .map_err(|_| ProfileCliError::Transport(StreamDriverError::AllocFailure))?;
         pages.try_push((index, bytes))
             .map_err(|_| ProfileCliError::Transport(StreamDriverError::AllocFailure))?;
@@ -546,7 +546,7 @@ fn assemble_bundle_image(
         if u32::try_from(expected) != Ok(*index) || page.is_empty() {
             return Err(invalid_store_bundle());
         }
-        ({ let alloc = heap; binary.try_extend_from_slice(page.as_slice(), alloc) })
+        ({  binary.try_extend_from_slice(page.as_slice()) })
             .map_err(|_| stream_error_to_cli(&StreamDriverError::AllocFailure))?;
     }
     // Consecutive indices alone cannot distinguish a full image from its prefix.

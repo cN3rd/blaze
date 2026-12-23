@@ -310,14 +310,12 @@ impl<A: Allocator + Copy> ReloadDelta<A> {
     }
 
     pub fn push_state_update(&mut self, update: StateLayoutUpdate<A>) -> Result<(), HotReloadRefused> {
-        let erased = Erased::new(self.alloc);
-        ({ let alloc = erased.handle(); self.state_updates.try_push(update, alloc) })
+        ({  self.state_updates.try_push(update) })
             .map_err(|r| HotReloadRefused::Alloc(r.why))
     }
 
     pub fn push_blob_update(&mut self, update: BlobUpdate) -> Result<(), HotReloadRefused> {
-        let erased = Erased::new(self.alloc);
-        ({ let alloc = erased.handle(); self.blob_updates.try_push(update, alloc) })
+        ({  self.blob_updates.try_push(update) })
             .map_err(|r| HotReloadRefused::Alloc(r.why))
     }
 
@@ -333,12 +331,11 @@ impl<A: Allocator + Copy> ReloadDelta<A> {
         inlined_callees: &[SlotId],
     ) -> Result<(), HotReloadRefused> {
         // A refused patch must not leave unreachable names or callees in the pools.
-        let erased = Erased::new(self.alloc);
-        { let alloc = erased.handle();
+        { 
             self.fn_patches.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             self.names.try_reserve(fn_name.len()).map_err(blaze_own::AllocFailure::from)?;
             let callees_start = self.callees.len();
-            self.callees.try_extend_from_slice(inlined_callees, alloc)?;
+            self.callees.try_extend_from_slice(inlined_callees)?;
             let name_start = self.names.len();
             self.names.push_str(fn_name);
             self.fn_patches.push(FnPatch {
@@ -478,7 +475,7 @@ pub struct HotPatchBatch<A: Allocator> {
 
 impl<A: Allocator> Drop for HotPatchBatch<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.actions, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
+        replace_linear(&mut self.actions, cap::Vec::new()).drop_with_fn(drop);
     }
 }
 
@@ -531,22 +528,21 @@ pub struct StagedReload<A: Allocator> {
 impl<A: Allocator> Drop for StagedReload<A> {
     fn drop(&mut self) {
         // Arm every buffer before teardown so an unwind still releases its siblings.
-        let alloc = &self.storage;
         let _planned_blobs = LinearGuard::new(
             replace_linear(&mut self.planned_blobs, cap::Vec::new()),
-            |v| v.drop_with_fn(alloc, drop),
+            |v| v.drop_with_fn(drop),
         );
         let _swap_callees = LinearGuard::new(
             replace_linear(&mut self.swap_callees, cap::Vec::new()),
-            |v| v.drop_with_fn(alloc, drop),
+            |v| v.drop_with_fn(drop),
         );
         let _planned_swaps = LinearGuard::new(
             replace_linear(&mut self.planned_swaps, cap::Vec::new()),
-            |v| v.drop_with_fn(alloc, drop),
+            |v| v.drop_with_fn(drop),
         );
         let _planned_migrations = LinearGuard::new(
             replace_linear(&mut self.planned_migrations, cap::Vec::new()),
-            |v| v.drop_with_fn(alloc, drop),
+            |v| v.drop_with_fn(drop),
         );
     }
 }
@@ -604,23 +600,23 @@ impl<A: Allocator + Copy> Drop for HotPatchSession<A> {
         replace_linear(&mut self.asset_indices, cap::BTreeMap::new()).drop_with(storage);
         let _inlined_callees = LinearGuard::new(
             replace_linear(&mut self.inlined_callees, cap::Vec::new()),
-            |v| v.drop_with_fn(alloc, drop),
+            |v| v.drop_with_fn(drop),
         );
         let _assets = LinearGuard::new(
             replace_linear(&mut self.assets, cap::Vec::new()),
-            |v| v.drop_with_fn(alloc, drop),
+            |v| v.drop_with_fn(drop),
         );
         let _states = LinearGuard::new(
             replace_linear(&mut self.states, cap::Vec::new()),
-            |v| v.drop_with_fn(alloc, drop),
+            |v| v.drop_with_fn(drop),
         );
         let _pages = LinearGuard::new(
             replace_linear(&mut self.pages, cap::Vec::new()),
-            |v| v.drop_with_fn(alloc, drop),
+            |v| v.drop_with_fn(drop),
         );
         let _slots = LinearGuard::new(
             replace_linear(&mut self.slots, cap::Vec::new()),
-            |v| v.drop_with_fn(alloc, drop),
+            |v| v.drop_with_fn(drop),
         );
     }
 }
@@ -1060,12 +1056,12 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
             })?;
 
             let callees_start = swap_callees.len();
-            ({ let alloc = storage; swap_callees.try_extend_from_slice(patch_callees, alloc) })?;
+            ({  swap_callees.try_extend_from_slice(patch_callees) })?;
             let callees_end = swap_callees.len();
 
             let dst_page = new_page_id
                 .ok_or_else(|| HotReloadRefused::bound_exceeded("missing patch page", 0))?;
-            { let alloc = storage;
+            { 
                 planned_swaps
                     .try_push(StagedFnSwap {
                         slot_idx,
@@ -1076,8 +1072,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
                         sig_hash: patch.sig_hash,
                         callees_start,
                         callees_end,
-                    },
-                    alloc)
+                    })
                     .map_err(|r| HotReloadRefused::Alloc(r.why))?;
             }
         }
@@ -1129,9 +1124,9 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
                 plant,
             )?;
             let new_layout = upd.new_layout.try_clone_in(alloc)?;
-            { let alloc = storage;
+            { 
                 planned_migrations
-                    .try_push((upd.state_id, plan, new_layout), alloc)
+                    .try_push((upd.state_id, plan, new_layout))
                     .map_err(|r| HotReloadRefused::Alloc(r.why))?;
             }
         }
@@ -1149,9 +1144,9 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
             let Some(live_asset) = self.asset(upd.asset_id) else {
                 return Err(HotReloadRefused::AssetNotRegistered { asset_id: upd.asset_id });
             };
-            { let alloc = storage;
+            { 
                 planned_blobs
-                    .try_push((upd.asset_id, live_asset.content_hash, upd.new_hash), alloc)
+                    .try_push((upd.asset_id, live_asset.content_hash, upd.new_hash))
                     .map_err(|r| HotReloadRefused::Alloc(r.why))?;
             }
         }

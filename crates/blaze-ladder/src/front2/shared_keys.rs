@@ -352,8 +352,8 @@ impl<'a, V> SharedRecords<'a, V> {
     /// Files a record; its place keeps the rows sorted by key.
     pub fn file(&mut self, key: ContentId, reads: SharedReads<'a>, value: V) {
         let at = self.rows.partition_point(|(k, _, _)| k.0 <= key.0);
-        { let alloc = self.rows.get().1;
-            self.rows.insert_shift(at, (key, reads, value), alloc);
+        { 
+            self.rows.insert_shift(at, (key, reads, value));
         }
     }
 

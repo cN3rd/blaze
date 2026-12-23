@@ -1116,8 +1116,7 @@ impl OwnedFileItems {
             let mut block = [0; 16];
             block.copy_from_slice(chunk);
             u128::from_ne_bytes(block)
-        }),
-        alloc);
+        }));
         let owned = Self(blocks);
         if let Err(error) = FileItemsView::read(owned.as_bytes()) {
             owned.drop_with(alloc);

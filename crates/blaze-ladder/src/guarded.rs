@@ -92,8 +92,8 @@ impl<T> Borrow<[T]> for Covariant<'_, Vec<T>> {
 impl<T: Clone> Clone for Covariant<'_, Vec<T>> {
     fn clone(&self) -> Self {
         let (values, owner) = self.get();
-        { let alloc = *owner;
-            Self::new(values.clone_in(alloc), *owner)
+        { 
+            Self::new(values.clone_in(), *owner)
         }
     }
 }
@@ -136,7 +136,7 @@ impl<'a, T> Covariant<'a, Vec<T>> {
     }
 
     pub fn insert_shift_in(&mut self, index: usize, #[blaze::consumes] value: T) {
-        { let alloc = self.get().1; self.insert_shift(index, value, alloc); }
+        {  self.insert_shift(index, value); }
     }
 
     pub fn extend_from_slice_in(&mut self, items: &[T]) where T: Clone {
@@ -144,7 +144,7 @@ impl<'a, T> Covariant<'a, Vec<T>> {
     }
 
     pub fn extend_in(&mut self, items: impl IntoIterator<Item = T>) {
-        { let alloc = self.get().1; self.extend_from_iter(items, alloc); }
+        {  self.extend_from_iter(items); }
     }
 
     pub fn reserve_in(&mut self, additional: usize) {
@@ -316,8 +316,8 @@ pub(crate) struct ExtendScratch<'v, 'a, T>(pub(crate) &'v mut Vec<T>, pub(crate)
 
 impl<T> Extend<T> for ExtendScratch<'_, '_, T> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
-        { let alloc = self.1;
-            self.0.extend_from_iter(iter, alloc);
+        { 
+            self.0.extend_from_iter(iter);
         }
     }
 }
@@ -398,8 +398,7 @@ impl<T, A: Allocator + Copy> SharedVec<T, A> {
     }
 
     pub fn extend_in(&mut self, items: impl IntoIterator<Item = T>) {
-        let provider = Erased::new(self.owner);
-        { let alloc = provider.handle(); self.values.extend_from_iter(items, alloc); }
+        {  self.values.extend_from_iter(items); }
     }
 
     pub fn extend_from_slice_in(&mut self, items: &[T]) where T: Clone {
@@ -437,8 +436,7 @@ impl<T, A: Allocator + Copy> SharedVec<T, A> {
 
 impl<T, A: Allocator + Copy> Drop for SharedVec<T, A> {
     fn drop(&mut self) {
-        let provider = Erased::new(self.owner);
-        { let alloc = provider.handle(); self.values.clear_and_free(alloc); }
+        {  self.values.clear_and_free(); }
     }
 }
 

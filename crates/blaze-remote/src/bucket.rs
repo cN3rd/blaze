@@ -58,7 +58,7 @@ impl<'a> Payload<'a, u8> {
     }
 
     pub(crate) fn try_extend_from_slice(&mut self, bytes: &[u8]) -> Result<(), AllocFailure> {
-        { let alloc = self.alloc; self.data.try_extend_from_slice(bytes, alloc) }
+        {  self.data.try_extend_from_slice(bytes) }
     }
 }
 

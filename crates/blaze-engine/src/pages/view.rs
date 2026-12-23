@@ -1524,7 +1524,7 @@ impl<'b> VerifiedPage<'b> {
             let _ = kept.records.try_insert(name_at(word(b))?, Key(digest))
                 .map_err(|refused| PagesError::allocation(page, "restored record", refused.why))?;
         }
-        self.restore_readers(kept, reader_pairs, None, alloc)
+        self.restore_readers(kept, reader_pairs, None)
     }
 
     /// Restores a compact `BEP9` page into `kept` and `reader_pairs` using `tasks`.
@@ -1596,15 +1596,14 @@ impl<'b> VerifiedPage<'b> {
                     .map_err(|refused| PagesError::allocation(page, "restored record", refused.why))?;
             }
         }
-        self.restore_readers(kept, reader_pairs, Some(tasks), alloc)
+        self.restore_readers(kept, reader_pairs, Some(tasks))
     }
 
     fn restore_readers<'r>(
         &self,
         kept: &mut Kept<'r>,
         pairs: &mut CapVec<(CellId, Name)>,
-        tasks: Option<&TaskTable<'_>>,
-        alloc: SharedAlloc<'r>,
+        tasks: Option<&TaskTable<'_>>
     ) -> Result<(), PagesError> {
         let page = self.page;
         let before = pairs.len();
@@ -1627,7 +1626,7 @@ impl<'b> VerifiedPage<'b> {
                 };
                 if let Some(name) = reader {
                     let pair = (id, name);
-                    ({ let alloc = alloc.local(); pairs.try_push(pair, alloc) })
+                    ({  pairs.try_push(pair) })
                         .map_err(|refused| PagesError::allocation(page, "reader pair", refused.why))?;
                     if let Some(filter) = bloom {
                         let _old = kept.answer.reader_blooms.try_insert(pair, filter)
@@ -2529,8 +2528,7 @@ impl<'b> VerifiedPage<'b> {
         &self,
         delta: CellDelta,
         tasks: Option<&TaskTable<'_>>,
-        out: &mut CapVec<Name>,
-        alloc: Alloc<'_>,
+        out: &mut CapVec<Name>
     ) -> Result<(), blaze_own::AllocFailure> {
         let Some(entry) = self.find_cell_with_tasks(READERS, &delta.id, tasks) else {
             return Ok(());
@@ -2549,7 +2547,7 @@ impl<'b> VerifiedPage<'b> {
             let filter = blooms.as_mut().and_then(|column| column.next()).filter(|b| *b != ModBloom::ALL);
             if delta.wakes_bloom(filter) {
                 if let Some(name) = resolve(raw_id) {
-                    if let Err(refused) = out.try_push(name, alloc) {
+                    if let Err(refused) = out.try_push(name) {
                         out.truncate(before);
                         return Err(refused.why);
                     }
@@ -2856,10 +2854,10 @@ mod field_tests {
         let page = VerifiedPage::open(sealed, 1, 1).require("valid");
         let cap = shared.local();
         let mut out = guarded_column(2, cap);
-        { let alloc = cap;
-            page.wake_with_mask(CellDelta::masked(id, 0), None, &mut out, alloc).require("unfiltered reader");
+        { 
+            page.wake_with_mask(CellDelta::masked(id, 0), None, &mut out).require("unfiltered reader");
             assert_eq!(out.as_slice(), &[names[0]]);
-            page.wake_with_mask(CellDelta::all(id), None, &mut out, alloc).require("all readers");
+            page.wake_with_mask(CellDelta::all(id), None, &mut out).require("all readers");
             assert_eq!(out.as_slice(), &[names[0], names[0], names[1]]);
         }
         let arena = shared;

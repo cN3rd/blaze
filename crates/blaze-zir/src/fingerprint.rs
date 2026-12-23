@@ -1047,8 +1047,7 @@ impl SpanMap {
         map.item_byte_ranges.reserve_exact(count);
         map.item_byte_ranges.extend_from_iter((0..count).map(|index| {
             u32::try_from(index).ok().and_then(|i| spans.item_byte_range(ItemIdx(i))).unwrap_or_default()
-        }),
-        alloc);
+        }));
         map.line_starts.reserve_exact(spans.line_starts.len());
         map.line_starts.extend_from_slice(spans.line_starts);
         map.into_inner()

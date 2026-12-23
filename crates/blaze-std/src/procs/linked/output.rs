@@ -671,7 +671,7 @@ impl Spawner {
                             OutStream::Stdout => &mut kept.0,
                             OutStream::Stderr => &mut kept.1,
                         };
-                        into.try_extend_from_slice(&buf[..len], alloc)
+                        into.try_extend_from_slice(&buf[..len])
                             .map_err(|_| OutputFault::Stopped(Stopped::OutOfMemory { arena: OUTPUT_SPAN, asked: len }))?;
                     }
                 }

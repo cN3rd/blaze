@@ -400,11 +400,11 @@ impl QuorumSystem {
             }
         }
         let mut system = QuorumSystem::new(nodes);
-        if let Err(err) = generate_k_subsets(n, r, &mut system.read_quorums, alloc) {
+        if let Err(err) = generate_k_subsets(n, r, &mut system.read_quorums) {
             system.drop_with(alloc);
             return Err(err);
         }
-        if let Err(err) = generate_k_subsets(n, w, &mut system.write_quorums, alloc) {
+        if let Err(err) = generate_k_subsets(n, w, &mut system.write_quorums) {
             system.drop_with(alloc);
             return Err(err);
         }
@@ -451,7 +451,7 @@ impl QuorumSystem {
         let mut c = 0u8;
         while c < cols {
             let col_mask = grid_col_mask(rows, cols, c);
-            if system.read_quorums.try_push(col_mask, alloc).is_err() {
+            if system.read_quorums.try_push(col_mask).is_err() {
                 system.drop_with(alloc);
                 return Err(QuorumError::AllocFailure);
             }
@@ -464,7 +464,7 @@ impl QuorumSystem {
             let mut c2 = 0u8;
             while c2 < cols {
                 let col_mask = grid_col_mask(rows, cols, c2);
-                if system.write_quorums.try_push(row_mask.union(col_mask), alloc).is_err() {
+                if system.write_quorums.try_push(row_mask.union(col_mask)).is_err() {
                     system.drop_with(alloc);
                     return Err(QuorumError::AllocFailure);
                 }
@@ -494,22 +494,20 @@ impl QuorumSystem {
     /// Adds one read quorum.
     pub fn push_read(
         &mut self,
-        quorum: NodeSet,
-        alloc: Alloc<'_>,
+        quorum: NodeSet
     ) -> Result<(), QuorumError> {
         self.read_quorums
-            .try_push(quorum, alloc)
+            .try_push(quorum)
             .map_err(|_| QuorumError::AllocFailure)
     }
 
     /// Adds one write quorum.
     pub fn push_write(
         &mut self,
-        quorum: NodeSet,
-        alloc: Alloc<'_>,
+        quorum: NodeSet
     ) -> Result<(), QuorumError> {
         self.write_quorums
-            .try_push(quorum, alloc)
+            .try_push(quorum)
             .map_err(|_| QuorumError::AllocFailure)
     }
 
@@ -705,8 +703,7 @@ fn grid_col_mask(rows: u8, cols: u8, col: u8) -> NodeSet {
 fn generate_k_subsets(
     n: u8,
     k: u8,
-    out: &mut CompactVec<NodeSet>,
-    alloc: Alloc<'_>,
+    out: &mut CompactVec<NodeSet>
 ) -> Result<(), QuorumError> {
     let mut storage = [0u8; 128];
     let combo = storage.get_mut(..usize::from(k))
@@ -720,7 +717,7 @@ fn generate_k_subsets(
         for &node in combo.iter() {
             bits |= 1u128 << node;
         }
-        out.try_push(NodeSet(bits), alloc)
+        out.try_push(NodeSet(bits))
             .map_err(|_| QuorumError::AllocFailure)?;
 
         // Advance the rightmost movable node, then pack its suffix consecutively.

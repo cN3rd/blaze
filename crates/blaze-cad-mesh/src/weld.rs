@@ -164,15 +164,15 @@ pub fn weld<'a>(soup: Soup<'_>, opts: WeldOpts<'a, '_>) -> Result<Welded<'a>, We
                 });
             }
             *slot = len32(out.data.positions.len());
-            crate::vecs::append(out.alloc, &mut out.data.positions, position)?;
-            crate::vecs::append(out.alloc, &mut out.data.normals, [0.0; 3])?;
+            crate::vecs::append(&mut out.data.positions, position)?;
+            crate::vecs::append(&mut out.data.normals, [0.0; 3])?;
         }
     }
     for (k, &retain) in keyed.as_slice().iter().zip(keep.as_slice().iter()) {
         if retain {
-            crate::vecs::append(out.alloc, &mut out.data.triangles, rows3(used.as_slice(), k.0)?)?;
-            crate::vecs::append(out.alloc, &mut out.data.parts, k.1)?;
-            crate::vecs::append(out.alloc, &mut out.data.roles, k.2)?;
+            crate::vecs::append(&mut out.data.triangles, rows3(used.as_slice(), k.0)?)?;
+            crate::vecs::append(&mut out.data.parts, k.1)?;
+            crate::vecs::append(&mut out.data.roles, k.2)?;
         }
     }
     let mesh = built(out).map_err(WeldError::Built)?;

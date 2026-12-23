@@ -3128,7 +3128,7 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
 
     // Emit `.text` in parallel now that every `.idata` IAT slot RVA is known.
     let mut text_buf = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-    text_buf.try_resize(text_len_usize, 0, alloc)
+    text_buf.try_resize(text_len_usize, 0)
         .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause)))?;
     let t_reloc_emit = runner.now_ns();
     let overrides_slice = has_idata.then_some(got_overrides.as_slice());
@@ -3138,7 +3138,6 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
         overrides_slice,
         text_buf.as_mut_slice(),
         runner,
-        alloc,
     )?;
     let direct_reloc_ns = runner.now_ns().saturating_sub(t_reloc_emit);
     times.reloc_ns = times.reloc_ns.saturating_add(direct_reloc_ns);

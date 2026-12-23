@@ -47,10 +47,10 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let Expr::If { then, .. } = self.expr_c(cc, e)? else { return Err(malformed("an `if let` that is not an `if`")) };
         let dst = self.reg(cc, Kind::V)?;
         let fail = self.list(cc);
-        { let alloc = self.alloc;
-            cc.tasks.try_push(C::IfLetEnd { e, dst, fail }, alloc)?;
-            cc.tasks.try_push(C::Eval(then, Mode::Value), alloc)?;
-            cc.tasks.try_push(C::CondLink { e: cond, fail }, alloc)?;
+        { 
+            cc.tasks.try_push(C::IfLetEnd { e, dst, fail })?;
+            cc.tasks.try_push(C::Eval(then, Mode::Value))?;
+            cc.tasks.try_push(C::CondLink { e: cond, fail })?;
         }
         Ok(())
     }
@@ -62,18 +62,18 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             C::CondLink { e, fail } => match self.expr_c(cc, e)? {
                 // Left before right: the right is pushed first, so it is taken after.
                 Expr::Binary { op: BinOp::And, lhs, rhs } => {
-                    { let alloc = self.alloc;
-                        cc.tasks.try_push(C::CondLink { e: rhs, fail }, alloc)?;
-                        cc.tasks.try_push(C::CondLink { e: lhs, fail }, alloc)?;
+                    { 
+                        cc.tasks.try_push(C::CondLink { e: rhs, fail })?;
+                        cc.tasks.try_push(C::CondLink { e: lhs, fail })?;
                     }
                 }
                 Expr::Let { pat, init } => {
                     // As a `match` scrutinee: a register local is matched through a copy unless
                     // the pattern binds by reference.
                     let mode = if !self.binds_by_ref(cc, pat) && self.reg_local(cc, init).is_some() { Mode::Value } else { Mode::Place };
-                    { let alloc = self.alloc;
-                        cc.tasks.try_push(C::CondLet { e, fail }, alloc)?;
-                        cc.tasks.try_push(C::Eval(init, mode), alloc)?;
+                    { 
+                        cc.tasks.try_push(C::CondLet { e, fail })?;
+                        cc.tasks.try_push(C::Eval(init, mode))?;
                     }
                 }
                 Expr::Binary {
@@ -92,9 +92,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 | Expr::FormatArgs { .. } | Expr::Await(_) | Expr::Do(_) | Expr::Defer(_)
                 | Expr::AsyncBlock { .. } | Expr::Underscore | Expr::OffsetOf { .. } | Expr::RawRef { .. }
                 | Expr::OutRef { .. } | Expr::ConstBlock { .. } | Expr::Asm { .. } => {
-                    { let alloc = self.alloc;
-                        cc.tasks.try_push(C::CondBool { e, fail }, alloc)?;
-                        cc.tasks.try_push(C::Eval(e, Mode::Value), alloc)?;
+                    { 
+                        cc.tasks.try_push(C::CondBool { e, fail })?;
+                        cc.tasks.try_push(C::Eval(e, Mode::Value))?;
                     }
                 }
             },
@@ -118,16 +118,16 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 self.patch(code, cc, fail)?;
                 match else_ {
                     Some(x) => {
-                        { let alloc = self.alloc;
-                            cc.tasks.try_push(C::IfElse { e, dst, jump: end }, alloc)?;
-                            cc.tasks.try_push(C::Eval(x, Mode::Value), alloc)?;
+                        { 
+                            cc.tasks.try_push(C::IfElse { e, dst, jump: end })?;
+                            cc.tasks.try_push(C::Eval(x, Mode::Value))?;
                         }
                     }
                     None => {
                         self.emit_unit(code, cc, dst)?;
                         self.patch_one(code, end)?;
-                        { let alloc = self.alloc;
-                            cc.rs.try_push(dst, alloc)?;
+                        { 
+                            cc.rs.try_push(dst)?;
                         }
                     }
                 }

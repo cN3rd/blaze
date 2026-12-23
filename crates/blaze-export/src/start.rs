@@ -147,7 +147,7 @@ impl Start {
 }
 
 fn free_records(#[blaze::consumes] records: Vec<(Symbol, Vec<u8>)>, alloc: Alloc<'_>) {
-    records.drop_with_fn(alloc, |(_, bytes)| bytes.drop_with(alloc));
+    records.drop_with_fn(|(_, bytes)| bytes.drop_with(alloc));
 }
 
 /// The symbol of a made start record: its own domain, so no program symbol can equal it.

@@ -886,7 +886,6 @@ use blaze_own::Int;
 
     #[test]
     fn failed_header_append_preserves_existing_bytes() {
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let mut out = Vec::new();
             out.push(42);
@@ -897,7 +896,7 @@ use blaze_own::Int;
             assert_eq!(eh_frame_hdr(&FRAME, 0, 0, &mut out), Ok(()));
             assert_eq!(out.len(), 21);
             assert_eq!(&out[13..], &[25, 0, 0, 0, 17, 0, 0, 0]);
-            out.free(alloc);
+            out.free();
         }
     }
 

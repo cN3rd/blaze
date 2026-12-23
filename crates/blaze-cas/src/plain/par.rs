@@ -178,13 +178,12 @@ impl Par for ShuffledPar<'_> {
         }
         let step = grain.max(1);
         let chunks = crate::ceil_ratio(count, step);
-        let owner = Erased::new(alloc);
         let mut out = Vec::with_capacity_in(chunks, alloc);
-        { let alloc = owner.handle();
+        { 
             let mut order = cap::Vec::with_capacity(chunks);
             let mut slots = cap::Vec::<Option<R>>::with_capacity(chunks);
-            order.extend_from_iter(0..chunks, alloc);
-            slots.extend_from_iter((0..chunks).map(|_| None), alloc);
+            order.extend_from_iter(0..chunks);
+            slots.extend_from_iter((0..chunks).map(|_| None));
             self.shuffle(order.as_mut_slice());
             for &idx in order.iter() {
                 let lo = idx.saturating_mul(step);

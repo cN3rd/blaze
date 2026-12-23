@@ -199,9 +199,9 @@ pub struct OsrPlan<'a> {
 
 impl Drop for OsrPlan<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc;
-            self.headers.clear_and_free(alloc);
-            self.live.clear_and_free(alloc);
+        { 
+            self.headers.clear_and_free();
+            self.live.clear_and_free();
         }
     }
 }
@@ -550,7 +550,7 @@ impl<'a> Buckets<'a> {
             *cursor = cursor.checked_sub(1).ok_or(LoopEntryError::TooLarge)?;
             write(&mut self.data, *cursor, block)?;
         }
-        { let alloc = self.pairs.1; self.pairs.0.clear_and_free(alloc) }
+        {  self.pairs.0.clear_and_free() }
         Ok(())
     }
 

@@ -55,7 +55,7 @@ impl ByteSink for (&mut cap::Vec<u8>, Alloc<'_>) {
     fn byte_len(&self) -> usize { self.0.len() }
 
     fn append_bytes(&mut self, bytes: &[u8]) -> Result<(), AllocFailure> {
-        { let alloc = self.1; self.0.try_extend_from_slice(bytes, alloc) }
+        {  self.0.try_extend_from_slice(bytes) }
     }
 }
 

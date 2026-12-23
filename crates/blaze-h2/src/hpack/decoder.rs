@@ -150,19 +150,19 @@ impl<'a> Decoder<'a> {
         let overhead = u64::from(ENTRY_OVERHEAD);
         let budget = limit.saturating_sub(overhead);
         self.name.vec_mut().clear();
-        { let alloc = self.name.alloc();
+        { 
             let name_len = if index == 0 {
-                read_string(block, at, self.name.vec_mut(), budget, alloc)?
+                read_string(block, at, self.name.vec_mut(), budget)?
             } else {
                 let (name, _) = lookup(&self.table, index)?;
                 let len = u64::try_from(name.len()).map_err(HpackFault::Conversion)?;
                 if len <= budget {
-                    self.name.vec_mut().try_extend_from_slice(name, alloc)?;
+                    self.name.vec_mut().try_extend_from_slice(name)?;
                 }
                 len
             };
             self.value.vec_mut().clear();
-            let value_len = read_string(block, at, self.value.vec_mut(), budget.saturating_sub(name_len), alloc)?;
+            let value_len = read_string(block, at, self.value.vec_mut(), budget.saturating_sub(name_len))?;
             Ok(overhead.saturating_add(name_len).saturating_add(value_len))
         }
     }
@@ -183,7 +183,7 @@ fn lookup<'t>(table: &'t Table<'_>, index: u32) -> Result<(&'t [u8], &'t [u8]), 
 }
 
 /// A string literal (section 5.2): `H` and a 7-bit-prefix length, then the octets.
-fn read_string(block: &[u8], at: &mut usize, into: &mut Vec<u8>, budget: u64, alloc: Alloc<'_>) -> Result<u64, Halt> {
+fn read_string(block: &[u8], at: &mut usize, into: &mut Vec<u8>, budget: u64) -> Result<u64, Halt> {
     let Some(&first) = block.get(*at) else {
         return Err(HpackFault::Truncated.into());
     };
@@ -196,10 +196,10 @@ fn read_string(block: &[u8], at: &mut usize, into: &mut Vec<u8>, budget: u64, al
     };
     *at = end;
     if huffman {
-        huffman::decode_bounded(bytes, into, budget, alloc)
+        huffman::decode_bounded(bytes, into, budget)
     } else {
         if u64::from(length) <= budget {
-            into.try_extend_from_slice(bytes, alloc)?;
+            into.try_extend_from_slice(bytes)?;
         }
         Ok(u64::from(length))
     }

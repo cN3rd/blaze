@@ -55,7 +55,7 @@ impl crate::PortableTys<'_> {
         let alloc = self.alloc();
         let mut members = crate::scratch_vec(alloc);
         let mut push = |member| {
-            ({ members.try_push(member, alloc) }).map_err(|r| crate::error::table_alloc(r.why))
+            ({ members.try_push(member) }).map_err(|r| crate::error::table_alloc(r.why))
         };
         let mut position = 0;
         for literal in view.union_literal_members(ty)? {
@@ -96,7 +96,7 @@ impl crate::PTys<'_> {
         for &member in self.list(members)? {
             let ty = lower(cx, member)?;
             if ty != Ty::NEVER {
-                ({ raw.try_push(substitute(ty), alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
+                ({ raw.try_push(substitute(ty)) }).map_err(|r| crate::error::table_alloc(r.why))?;
             }
         }
         let union = UnionTy::from_members(cx, &raw, alloc)?;
@@ -322,7 +322,7 @@ pub fn check_union_match_arms<'a>(
     let scratch = cx.tys.allocator();
 
     let mut raw_arms = crate::scratch_vec::<MatchArm>(scratch);
-    ({ let alloc = scratch; raw_arms.try_extend_from_iter(arms.iter().map(|input| input.arm), alloc) })
+    ({  raw_arms.try_extend_from_iter(arms.iter().map(|input| input.arm)) })
         .map_err(|cause| UnionTryError::Allocation(cause.into()))?;
     let exhaustiveness = check_match_exhaustiveness(cx, scrutinee, &raw_arms, alloc)?;
 
@@ -354,7 +354,7 @@ pub fn check_union_match_arms<'a>(
             bound_ty,
             remaining_after: remaining.snapshot(scrutinee, alloc),
         };
-        arm_decisions.try_push(decision, alloc)
+        arm_decisions.try_push(decision)
             .map_err(|r| UnionTryError::Allocation(r.why.into()))?;
     }
 

@@ -35,7 +35,7 @@ struct SourceToken {
     close: Option<usize>,
 }
 
-fn source_tokens(text: &str, alloc: Alloc<'_>) -> Vec<SourceToken> {
+fn source_tokens(text: &str) -> Vec<SourceToken> {
     let mut toks = Vec::<SourceToken>::new();
     let mut opens = Vec::<usize>::new();
     let mut offset = 0usize;
@@ -55,7 +55,7 @@ fn source_tokens(text: &str, alloc: Alloc<'_>) -> Vec<SourceToken> {
         }
         toks.push(SourceToken { kind: raw.kind, start, end: offset, close: None });
     }
-    opens.free(alloc);
+    opens.free();
     toks
 }
 
@@ -169,7 +169,7 @@ use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
         close: usize,
     }
 
-    fn lex(text: &str, alloc: Alloc<'_>) -> Vec<Tok> {
+    fn lex(text: &str) -> Vec<Tok> {
         let mut out = Vec::<Tok>::new();
         let mut opens = Vec::<usize>::new();
         let bytes = text.as_bytes();
@@ -256,7 +256,7 @@ use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
             }
             out.push(Tok { kind, start, end, close: 0 });
         }
-        opens.free(alloc);
+        opens.free();
         out
     }
 
@@ -370,7 +370,7 @@ use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
     }
 
     fn scan_into(text: &str, out: &mut Vec<CoreFmtHit>, alloc: Alloc<'_>) {
-        let toks = lex(text, alloc);
+        let toks = lex(text);
         let slice = toks.as_slice();
         let mut members = blaze_own::cap::BitCol::from_elem(false, slice.len(), alloc);
         let mut imports = false;
@@ -441,8 +441,8 @@ use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
             }
         }
 
-        members.free(alloc);
-        toks.free(alloc);
+        members.free();
+        toks.free();
     }
 }
 
@@ -648,13 +648,13 @@ use blaze_lex::{LiteralKind, TokenKind};
     pub fn scan<'a>(text: &str, alloc: Alloc<'a>) -> MagicOut<'a> {
         {
             let mut out = LintOutput::keep(ScanColumns { hits: Vec::new(), data: Vec::new() }, alloc);
-            scan_into(text, out.columns_mut(), alloc);
+            scan_into(text, out.columns_mut());
             out
         }
     }
 
-    fn scan_into(text: &str, out: &mut ScanColumns<MagicHit>, alloc: Alloc<'_>) {
-        let toks = source_tokens(text, alloc);
+    fn scan_into(text: &str, out: &mut ScanColumns<MagicHit>) {
+        let toks = source_tokens(text);
         let slice = toks.as_slice();
         let ScanColumns { hits, data } = out;
         let mut i = 0usize;
@@ -727,7 +727,7 @@ use blaze_lex::{LiteralKind, TokenKind};
             i += 1;
         }
 
-        toks.free(alloc);
+        toks.free();
         deduplicate(hits, data);
     }
 }
@@ -873,13 +873,13 @@ use blaze_lex::{LiteralKind, TokenKind};
     pub fn scan<'a>(text: &str, alloc: Alloc<'a>) -> VocabOut<'a> {
         {
             let mut out = LintOutput::keep(ScanColumns { hits: Vec::new(), data: Vec::new() }, alloc);
-            scan_into(text, out.columns_mut(), alloc);
+            scan_into(text, out.columns_mut());
             out
         }
     }
 
-    fn scan_into(text: &str, out: &mut ScanColumns<VocabHit>, alloc: Alloc<'_>) {
-        let toks = source_tokens(text, alloc);
+    fn scan_into(text: &str, out: &mut ScanColumns<VocabHit>) {
+        let toks = source_tokens(text);
         let slice = toks.as_slice();
         let ScanColumns { hits, data } = out;
         let mut i = 0usize;
@@ -928,7 +928,7 @@ use blaze_lex::{LiteralKind, TokenKind};
             i += 1;
         }
 
-        toks.free(alloc);
+        toks.free();
     }
 }
 

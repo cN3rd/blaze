@@ -84,13 +84,12 @@ impl Entry {
         key: ItemKey,
         name: Name,
         payload: SynthVariantFields<'_>,
-        resolve: &mut impl FnMut(ContentId) -> Option<PTy>,
-        alloc: Alloc<'_>,
+        resolve: &mut impl FnMut(ContentId) -> Option<PTy>
     ) -> Result<(), Error> {
         let start = column(self.fields.len())?;
         let mut field = |name, id| -> Result<(), Error> {
             let ty = resolve(id).ok_or(Error::MissingFieldType(id))?;
-            self.fields.try_push(Field { name, ty }, alloc).map_err(|r| Error::Alloc(r.why))
+            self.fields.try_push(Field { name, ty }).map_err(|r| Error::Alloc(r.why))
         };
         let (ctor, count) = match payload {
             SynthVariantFields::Unit => (CtorKind::Unit, 0),
@@ -108,7 +107,7 @@ impl Entry {
             }
         };
         let fields = List { start, len: column(count)? };
-        self.variants.try_push(Variant { key, name, ctor, is_cold: false, fields }, alloc)
+        self.variants.try_push(Variant { key, name, ctor, is_cold: false, fields })
             .map_err(|r| Error::Alloc(r.why))
     }
 }
@@ -242,15 +241,15 @@ impl<'w> ComptimeTypes<'w> {
         let mut field_type = |id| resolve(id).filter(|&t| self.types.get(t).is_some());
         match def {
             ComptimeTypeDef::Struct(s) => {
-                entry.variant(item, Name::of("Self"), SynthVariantFields::Struct(s.fields), &mut field_type, alloc)?;
+                entry.variant(item, Name::of("Self"), SynthVariantFields::Struct(s.fields), &mut field_type)?;
             }
             ComptimeTypeDef::Enum(e) => {
                 for v in e.variants {
                     let mut h = Hasher::new("blaze-build comptime variant v1");
                     h.id(&digest).part(v.name.as_bytes());
                     let key = ItemKey(h.finish().fingerprint().0);
-                    entry.variant(key, Name::of(v.name), v.fields, &mut field_type, alloc)?;
-                    entry.discriminants.try_push(v.discriminant, alloc).map_err(|r| r.why)?;
+                    entry.variant(key, Name::of(v.name), v.fields, &mut field_type)?;
+                    entry.discriminants.try_push(v.discriminant).map_err(|r| r.why)?;
                 }
             }
         }
@@ -264,7 +263,7 @@ impl<'w> ComptimeTypes<'w> {
                 return Err(error);
             }
         }
-        if let Err(refused) = self.entries.try_push(LinearGuard::dismiss(entry), alloc) {
+        if let Err(refused) = self.entries.try_push(LinearGuard::dismiss(entry)) {
             for (prior, _) in refused.value.keys(item, alias, row) {
                 self.index.remove(&prior, alloc);
             }

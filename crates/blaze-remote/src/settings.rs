@@ -308,7 +308,7 @@ pub(crate) fn read_whole<'a>(
                 let part = chunk.get(..n).ok_or_else(|| {
                     FileWhy::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, "cache read exceeded buffer"))
                 })?;
-                bytes.try_extend_from_slice(part, alloc).map_err(FileWhy::Allocation)?;
+                bytes.try_extend_from_slice(part).map_err(FileWhy::Allocation)?;
             }
             // A signal arrived before any byte: the read is the same read, not a second try.
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
@@ -592,15 +592,15 @@ fn env_text<'a>(env: Env<'_>, name: &'static str, alloc: Alloc<'a>) -> Result<Op
 }
 
 /// One setting from a file or the environment, refused when it is in both.
-fn one<'a, T>(what: &'static str, file: Option<T>, env: Option<T>, from: &mut cap::Vec<(&'static str, &'static str)>, alloc: Alloc<'a>) -> Result<Option<T>, SettingsError<'a>> {
+fn one<'a, T>(what: &'static str, file: Option<T>, env: Option<T>, from: &mut cap::Vec<(&'static str, &'static str)>) -> Result<Option<T>, SettingsError<'a>> {
     match (file, env) {
         (Some(_), Some(_)) => Err(SettingsError::Twice { what }),
         (Some(it), None) => {
-            from.try_push((what, "file"), alloc).map_err(|err| SettingsError::Allocation(err.why))?;
+            from.try_push((what, "file")).map_err(|err| SettingsError::Allocation(err.why))?;
             Ok(Some(it))
         }
         (None, Some(it)) => {
-            from.try_push((what, "environment"), alloc).map_err(|err| SettingsError::Allocation(err.why))?;
+            from.try_push((what, "environment")).map_err(|err| SettingsError::Allocation(err.why))?;
             Ok(Some(it))
         }
         (None, None) => Ok(None),
@@ -614,7 +614,7 @@ fn anchors<'a, S: AsRef<str>>(namespace: Option<&str>, texts: &[S], alloc: Alloc
         let text = text.as_ref();
         match PublicKey::from_hex(text) {
             Some(key) => {
-                out.try_push(key, alloc).map_err(|err| SettingsError::Allocation(err.why))?;
+                out.try_push(key).map_err(|err| SettingsError::Allocation(err.why))?;
             }
             None => {
                 let of = match namespace {
@@ -701,10 +701,10 @@ impl<'a> Settings<'a> {
         };
         let mut from = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         let bucket_form = form.bucket.unwrap_or(BucketForm::ABSENT);
-        let endpoint = one("bucket.endpoint (BLAZE_CACHE_ENDPOINT)", bucket_form.endpoint, env_text(env, "BLAZE_CACHE_ENDPOINT", alloc)?, &mut from, alloc)?;
-        let name = one("bucket.name (BLAZE_CACHE_BUCKET)", bucket_form.name, env_text(env, "BLAZE_CACHE_BUCKET", alloc)?, &mut from, alloc)?;
-        let public_url = one("bucket.public_url (BLAZE_CACHE_PUBLIC_URL)", bucket_form.public_url, env_text(env, "BLAZE_CACHE_PUBLIC_URL", alloc)?, &mut from, alloc)?;
-        let transport = match one(TRANSPORT_SETTING, bucket_form.transport, env_text(env, "BLAZE_CACHE_TRANSPORT", alloc)?, &mut from, alloc)? {
+        let endpoint = one("bucket.endpoint (BLAZE_CACHE_ENDPOINT)", bucket_form.endpoint, env_text(env, "BLAZE_CACHE_ENDPOINT", alloc)?, &mut from)?;
+        let name = one("bucket.name (BLAZE_CACHE_BUCKET)", bucket_form.name, env_text(env, "BLAZE_CACHE_BUCKET", alloc)?, &mut from)?;
+        let public_url = one("bucket.public_url (BLAZE_CACHE_PUBLIC_URL)", bucket_form.public_url, env_text(env, "BLAZE_CACHE_PUBLIC_URL", alloc)?, &mut from)?;
+        let transport = match one(TRANSPORT_SETTING, bucket_form.transport, env_text(env, "BLAZE_CACHE_TRANSPORT", alloc)?, &mut from)? {
             None => Transport::default(),
             Some(text) => Transport::parse(&text).ok_or(SettingsError::Transport(text))?,
         };
@@ -728,34 +728,34 @@ impl<'a> Settings<'a> {
             }
             let name = it.name.try_clone_in(alloc).map_err(SettingsError::Allocation)?;
             let anchors = anchors(Some(name.as_str()), &it.anchors, alloc)?;
-            namespaces.try_push(NamespaceSettings { name, namespace, anchors }, alloc).map_err(|err| SettingsError::Allocation(err.why))?;
+            namespaces.try_push(NamespaceSettings { name, namespace, anchors }).map_err(|err| SettingsError::Allocation(err.why))?;
         }
         if let Some(text) = env_text(env, "BLAZE_CACHE_PUBLIC_ANCHORS", alloc)? {
             if namespaces.iter().any(|it| it.namespace == Namespace::PUBLIC) {
                 return Err(SettingsError::PublicAnchorsTwice);
             }
             let mut texts = LinearGuard::new(cap::Vec::<&str>::new(), |v| v.drop_with(alloc));
-            texts.try_extend_from_iter(text.split(',').map(str::trim).filter(|it| !it.is_empty()), alloc).map_err(SettingsError::Allocation)?;
+            texts.try_extend_from_iter(text.split(',').map(str::trim).filter(|it| !it.is_empty())).map_err(SettingsError::Allocation)?;
             let name = String::try_from_str_in("public", alloc).map_err(SettingsError::Allocation)?;
             let anchors = anchors(None, texts.as_slice(), alloc)?;
-            namespaces.try_push(NamespaceSettings { name, namespace: Namespace::PUBLIC, anchors }, alloc).map_err(|err| SettingsError::Allocation(err.why))?;
-            from.try_push(("namespaces.public.anchors (BLAZE_CACHE_PUBLIC_ANCHORS)", "environment"), alloc).map_err(|err| SettingsError::Allocation(err.why))?;
+            namespaces.try_push(NamespaceSettings { name, namespace: Namespace::PUBLIC, anchors }).map_err(|err| SettingsError::Allocation(err.why))?;
+            from.try_push(("namespaces.public.anchors (BLAZE_CACHE_PUBLIC_ANCHORS)", "environment")).map_err(|err| SettingsError::Allocation(err.why))?;
         }
 
-        let access = one("access_key_id (BLAZE_CACHE_ACCESS_KEY_ID)", creds.access_key_id, env_text(env, "BLAZE_CACHE_ACCESS_KEY_ID", alloc)?, &mut from, alloc)?;
-        let secret = one("secret_access_key (BLAZE_CACHE_SECRET_ACCESS_KEY)", creds.secret_access_key, env_text(env, "BLAZE_CACHE_SECRET_ACCESS_KEY", alloc)?, &mut from, alloc)?;
+        let access = one("access_key_id (BLAZE_CACHE_ACCESS_KEY_ID)", creds.access_key_id, env_text(env, "BLAZE_CACHE_ACCESS_KEY_ID", alloc)?, &mut from)?;
+        let secret = one("secret_access_key (BLAZE_CACHE_SECRET_ACCESS_KEY)", creds.secret_access_key, env_text(env, "BLAZE_CACHE_SECRET_ACCESS_KEY", alloc)?, &mut from)?;
         let credentials = match (access, secret) {
             (Some(access_key_id), Some(secret)) => Some(Credentials { access_key_id, secret: Secret(secret) }),
             (None, None) => None,
             (Some(_), None) => return Err(SettingsError::AccessWithoutSecret),
             (None, Some(_)) => return Err(SettingsError::SecretWithoutAccess),
         };
-        let seed = one("signing_seed (BLAZE_CACHE_SIGNING_SEED)", creds.signing_seed, env_text(env, "BLAZE_CACHE_SIGNING_SEED", alloc)?, &mut from, alloc)?;
+        let seed = one("signing_seed (BLAZE_CACHE_SIGNING_SEED)", creds.signing_seed, env_text(env, "BLAZE_CACHE_SIGNING_SEED", alloc)?, &mut from)?;
         let signer = match seed {
             None => None,
             Some(it) => Some(Signer::from_hex("the signing seed (BLAZE_CACHE_SIGNING_SEED)", &it).map_err(SettingsError::Seed)?),
         };
-        let key_list = one("key_list (BLAZE_CACHE_KEY_LIST)", creds.key_list, env_text(env, "BLAZE_CACHE_KEY_LIST", alloc)?, &mut from, alloc)?;
+        let key_list = one("key_list (BLAZE_CACHE_KEY_LIST)", creds.key_list, env_text(env, "BLAZE_CACHE_KEY_LIST", alloc)?, &mut from)?;
         if let Some(text) = key_list.as_ref() {
             let path = std::path::Path::new(text.as_str());
             if !name::valid_relative(text) {

@@ -124,7 +124,7 @@ pub fn diff_values<A: Allocator + Copy>(
     let grant = scratch.handle();
     let mut stack = LinearGuard::new(cap::Vec::<DiffTask<'_, A>>::new(), move |v| v.drop_with(grant));
     let initial = DiffTask { path: String::new_in(alloc), old, new };
-    ({ stack.try_push(initial, grant) }).map_err(|r| r.why)?;
+    ({ stack.try_push(initial) }).map_err(|r| r.why)?;
 
     while let Some(task) = stack.pop() {
         if task.old == task.new {
@@ -154,7 +154,7 @@ pub fn diff_values<A: Allocator + Copy>(
                         }
                         Some(ov) if ov != nv => {
                             let child = DiffTask { path: child_path, old: ov, new: nv };
-                            ({ stack.try_push(child, grant) }).map_err(|r| r.why)?;
+                            ({ stack.try_push(child) }).map_err(|r| r.why)?;
                         }
                         Some(_) => {}
                     }
@@ -196,7 +196,7 @@ pub fn diff_values<A: Allocator + Copy>(
                         if ov != nv {
                             let child_path = append_pointer_index(task.path.as_str(), i, alloc)?;
                             let child = DiffTask { path: child_path, old: ov, new: nv };
-                            ({ stack.try_push(child, grant) }).map_err(|r| r.why)?;
+                            ({ stack.try_push(child) }).map_err(|r| r.why)?;
                         }
                     }
                 }
@@ -348,14 +348,14 @@ fn finish_patch<A: Allocator + Copy>(
     alloc: Alloc<'_>,
 ) -> Result<(), ValuePatchError> {
     let mut pending = LinearGuard::new(cap::Vec::<(&mut Value<A>, usize)>::new(), move |v| v.drop_with(alloc));
-    pending.try_push((root, 0usize), alloc).map_err(|r| ValuePatchError::Alloc(r.why))?;
+    pending.try_push((root, 0usize)).map_err(|r| ValuePatchError::Alloc(r.why))?;
     while let Some((value, id)) = pending.pop() {
         let edit = &mut edits[id];
         match value {
             Value::Map(map) => {
                 for (name, child) in map.values_mut() {
                     if let Some(&nested) = edit.fields.get(name) {
-                        pending.try_push((child, nested), alloc).map_err(|r| ValuePatchError::Alloc(r.why))?;
+                        pending.try_push((child, nested)).map_err(|r| ValuePatchError::Alloc(r.why))?;
                     }
                 }
             }
@@ -374,7 +374,7 @@ fn finish_patch<A: Allocator + Copy>(
                     let at = edit.select(rank).expect("live list rank");
                     let nested = edit.slots[at].nested;
                     if nested != NO_SLOT {
-                        pending.try_push((child, nested), alloc).map_err(|r| ValuePatchError::Alloc(r.why))?;
+                        pending.try_push((child, nested)).map_err(|r| ValuePatchError::Alloc(r.why))?;
                     }
                 }
             }
@@ -395,7 +395,7 @@ pub fn apply_value_patch<A: Allocator + Copy>(
     let grant = scratch.handle();
     let mut edits = LinearGuard::new(cap::Vec::<PatchEdits<A>>::new(), move |v| v.drop_with(grant));
     let entry = PatchEdits::new(alloc);
-    ({ edits.try_push(entry, grant) }).map_err(|r| ValuePatchError::Alloc(r.why))?;
+    ({ edits.try_push(entry) }).map_err(|r| ValuePatchError::Alloc(r.why))?;
 
     for (op_index, op) in ops.iter().enumerate() {
         let path = match op {
@@ -431,7 +431,7 @@ pub fn apply_value_patch<A: Allocator + Copy>(
             else {
                 return Err(ValuePatchError::InvalidPointer { op_index });
             };
-            ({ segments.try_push(unesc, grant) }).map_err(|r| ValuePatchError::Alloc(r.why))?;
+            ({ segments.try_push(unesc) }).map_err(|r| ValuePatchError::Alloc(r.why))?;
         }
         let Some(leaf) = segments.pop() else {
             return Err(ValuePatchError::InvalidPointer { op_index });
@@ -472,7 +472,7 @@ pub fn apply_value_patch<A: Allocator + Copy>(
             };
             if nested == next {
                 let entry = PatchEdits::new(alloc);
-                ({ edits.try_push(entry, grant) }).map_err(|r| ValuePatchError::Alloc(r.why))?;
+                ({ edits.try_push(entry) }).map_err(|r| ValuePatchError::Alloc(r.why))?;
             }
             cursor = child;
             id = nested;

@@ -1333,7 +1333,7 @@ pub(crate) fn local_statics<'a>(
             excluded.0.insert(entry.item, alloc);
         }
         let mut own = guard(CapVec::with_capacity(statics.len()), alloc);
-        own.0.extend_from_iter(statics.iter().copied().filter(|s| !excluded.0.contains(s)), alloc);
+        own.0.extend_from_iter(statics.iter().copied().filter(|s| !excluded.0.contains(s)));
         own
     }
 }
@@ -1812,7 +1812,7 @@ impl CodeStore for MemoryStore<'_> {
                 let alloc = self.rows.get().1;
                 {
                     let value = Covariant::new(<[_]>::to_vec(bytes), alloc);
-                    self.rows.insert_shift(at, (key, value), alloc);
+                    self.rows.insert_shift(at, (key, value));
                 }
                 Ok(())
             }
@@ -1840,8 +1840,8 @@ impl CodeStore for MemoryStore<'_> {
                 }
             }
             Err(at) => {
-                { let alloc = self.pointers.get().1;
-                    self.pointers.insert_shift(at, (key, content), alloc);
+                { 
+                    self.pointers.insert_shift(at, (key, content));
                 }
                 self.puts += 1;
             }

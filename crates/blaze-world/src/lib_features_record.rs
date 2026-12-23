@@ -83,7 +83,7 @@ struct FeatureDrain<'m, 'a> {
 impl FeatureDrain<'_, '_> {
     fn finish(&mut self) {
         for bytes in &mut self.remaining {
-            { let alloc = self.alloc; bytes.clear_and_free(alloc); }
+            {  bytes.clear_and_free(); }
         }
     }
 }
@@ -190,7 +190,7 @@ pub fn phases<'a>(world: &World<'_>, side: Side, alloc: Alloc<'a>) -> GuardedVec
                 continue;
             }
             crates.push(at);
-            stack.extend_from_iter(krate.input.deps.iter().map(|(_, dep)| *dep), alloc);
+            stack.extend_from_iter(krate.input.deps.iter().map(|(_, dep)| *dep));
         }
         out.push(Phase { needs, crates });
     }

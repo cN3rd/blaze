@@ -847,15 +847,15 @@ impl AudioTrack {
 
     /// Releases the sample buffer back into `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.samples.free(alloc);
+    pub fn free(self) {
+        self.samples.free();
     }
 }
 
 impl<'a> DropWith<Alloc<'a>> for AudioTrack {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.free(alloc)
+        self.free()
     }
 }
 
@@ -1006,7 +1006,7 @@ pub fn synthesize_frames(
                 // Dividing by tanh(drive) restores unity gain at |raw| = 1
                 // but permits overshoot above that point.
                 let limited = f32_sanitize(0.98 * tanh_f32(raw * drive) * inv_tanh_drive);
-                samples.try_push(f32_clamp(limited, -0.98, 0.98), alloc)
+                samples.try_push(f32_clamp(limited, -0.98, 0.98))
                     .map_err(|e| TtsError::Allocation(e.why))?;
             }
         }
@@ -1052,8 +1052,7 @@ pub fn synthesize_sustained_phoneme(
             energy: 1.0,
             stress: crate::frontend::Stress::Primary,
             tone: crate::frontend::BoundaryTone::Continuation,
-        },
-        alloc).map_err(|e| TtsError::Allocation(e.why))?;
+        }).map_err(|e| TtsError::Allocation(e.why))?;
     }
     synthesize_frames(frames.as_slice(), opts, alloc)
 }

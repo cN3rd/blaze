@@ -189,8 +189,7 @@ impl EventArray {
     pub fn push_signal(
         &mut self,
         producer_node: NodeId,
-        proc_kind: ProcKind,
-        alloc: Alloc<'_>,
+        proc_kind: ProcKind
     ) -> Result<EventId, AllocFailure> {
         // The verifier reserves MAX as an invalid count. Publish the new count
         // only after the signal has been appended.
@@ -202,7 +201,7 @@ impl EventArray {
             });
         }
         let event = EventId(self.next_event);
-        self.push_op(EventOp::Signal { event, producer_node, proc_kind }, alloc)?;
+        self.push_op(EventOp::Signal { event, producer_node, proc_kind })?;
         self.next_event += 1;
         Ok(event)
     }
@@ -212,21 +211,20 @@ impl EventArray {
         &mut self,
         event: EventId,
         consumer_node: NodeId,
-        proc_kind: ProcKind,
-        alloc: Alloc<'_>,
+        proc_kind: ProcKind
     ) -> Result<(), AllocFailure> {
-        self.push_op(EventOp::Wait { event, consumer_node, proc_kind }, alloc)
+        self.push_op(EventOp::Wait { event, consumer_node, proc_kind })
     }
 
     /// Appends a raw event without changing the number of allocated IDs.
-    pub fn push_op(&mut self, op: EventOp, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-        self.ops.try_push(op, alloc).map_err(|refused| refused.why)
+    pub fn push_op(&mut self, op: EventOp) -> Result<(), AllocFailure> {
+        self.ops.try_push(op).map_err(|refused| refused.why)
     }
 
     /// Frees the underlying event buffer in `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.ops.free(alloc);
+    pub fn free(self) {
+        self.ops.free();
     }
 }
 
@@ -241,7 +239,7 @@ impl<'a> DropWith<Alloc<'a>> for EventArray {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        {  self.free() }
     }
 }
 
@@ -444,8 +442,7 @@ impl IndexSpace {
     pub fn to_looplet_program(
         self,
         val_slot: u16,
-        idx_slot: u16,
-        alloc: Alloc<'_>,
+        idx_slot: u16
     ) -> LoopletProgram {
         let mut prog = LoopletProgram::new();
         let mut node = self.to_looplet();
@@ -462,7 +459,7 @@ impl IndexSpace {
             | LoopletKind::Thunk { .. }
             | LoopletKind::Sequence { .. } => {}
         }
-        let root = prog.push(node, alloc);
+        let root = prog.push(node);
         prog.set_root(root);
         prog
     }
@@ -1722,45 +1719,45 @@ impl AirGpuModule {
     }
 
     /// Appends a slice of `ValId`s to [`Self::val_pool`] and returns its range.
-    pub fn push_val_list(&mut self, vals: &[ValId], alloc: Alloc<'_>) -> RangeU32 {
+    pub fn push_val_list(&mut self, vals: &[ValId]) -> RangeU32 {
         let start = usize_to_u32_sat(self.val_pool.len());
-        if self.val_pool.try_extend_from_slice(vals, alloc).is_err() {
+        if self.val_pool.try_extend_from_slice(vals).is_err() {
             return RangeU32::INVALID;
         }
         RangeU32::new(start, usize_to_u32_sat(vals.len()))
     }
 
     /// Appends tuple field types and returns their range.
-    pub fn push_type_list(&mut self, types: &[AirGpuTy], alloc: Alloc<'_>) -> RangeU32 {
+    pub fn push_type_list(&mut self, types: &[AirGpuTy]) -> RangeU32 {
         let start = usize_to_u32_sat(self.type_pool.len());
-        if self.type_pool.try_extend_from_slice(types, alloc).is_err() {
+        if self.type_pool.try_extend_from_slice(types).is_err() {
             return RangeU32::INVALID;
         }
         RangeU32::new(start, usize_to_u32_sat(types.len()))
     }
 
     /// Appends a slice of `NodeId`s to [`Self::node_pool`] and returns its range.
-    pub fn push_node_list(&mut self, nodes: &[NodeId], alloc: Alloc<'_>) -> RangeU32 {
+    pub fn push_node_list(&mut self, nodes: &[NodeId]) -> RangeU32 {
         let start = usize_to_u32_sat(self.node_pool.len());
-        if self.node_pool.try_extend_from_slice(nodes, alloc).is_err() {
+        if self.node_pool.try_extend_from_slice(nodes).is_err() {
             return RangeU32::INVALID;
         }
         RangeU32::new(start, usize_to_u32_sat(nodes.len()))
     }
 
     /// Appends switch arms to [`Self::switch_arms`] and returns their range.
-    pub fn push_switch_arms(&mut self, arms: &[SwitchArm], alloc: Alloc<'_>) -> RangeU32 {
+    pub fn push_switch_arms(&mut self, arms: &[SwitchArm]) -> RangeU32 {
         let start = usize_to_u32_sat(self.switch_arms.len());
-        if self.switch_arms.try_extend_from_slice(arms, alloc).is_err() {
+        if self.switch_arms.try_extend_from_slice(arms).is_err() {
             return RangeU32::INVALID;
         }
         RangeU32::new(start, usize_to_u32_sat(arms.len()))
     }
 
     /// Appends fused stages to [`Self::fused_stages`] and returns their range.
-    pub fn push_fused_stages(&mut self, stages: &[FusedStage], alloc: Alloc<'_>) -> RangeU32 {
+    pub fn push_fused_stages(&mut self, stages: &[FusedStage]) -> RangeU32 {
         let start = usize_to_u32_sat(self.fused_stages.len());
-        if self.fused_stages.try_extend_from_slice(stages, alloc).is_err() {
+        if self.fused_stages.try_extend_from_slice(stages).is_err() {
             return RangeU32::INVALID;
         }
         RangeU32::new(start, usize_to_u32_sat(stages.len()))
@@ -1805,11 +1802,10 @@ impl AirGpuModule {
         &mut self,
         region: RegionId,
         nodes: &[NodeId],
-        results: &[ValId],
-        alloc: Alloc<'_>,
+        results: &[ValId]
     ) {
-        let node_range = self.push_node_list(nodes, alloc);
-        let res_range = self.push_val_list(results, alloc);
+        let node_range = self.push_node_list(nodes);
+        let res_range = self.push_val_list(results);
         if let Some(slot) = self.regions.column_mut::<2>().get_mut(region.index()) {
             *slot = node_range;
         }
@@ -1876,10 +1872,9 @@ impl AirGpuModule {
     pub fn signal_event(
         &mut self,
         producer_node: NodeId,
-        proc_kind: ProcKind,
-        alloc: Alloc<'_>,
+        proc_kind: ProcKind
     ) -> Result<EventId, AllocFailure> {
-        self.events.push_signal(producer_node, proc_kind, alloc)
+        self.events.push_signal(producer_node, proc_kind)
     }
 
     /// Records a linear async wait on [`Self::events`] making `consumer_node` await `event`.
@@ -1888,10 +1883,9 @@ impl AirGpuModule {
         &mut self,
         event: EventId,
         consumer_node: NodeId,
-        proc_kind: ProcKind,
-        alloc: Alloc<'_>,
+        proc_kind: ProcKind
     ) -> Result<(), AllocFailure> {
-        self.events.push_wait(event, consumer_node, proc_kind, alloc)
+        self.events.push_wait(event, consumer_node, proc_kind)
     }
 
     /// Recorded asynchronous signal and wait operations, in insertion order.
@@ -2015,18 +2009,18 @@ impl AirGpuModule {
     /// Frees every SoA table and side pool owned by this module in `alloc`.
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.funcs.free(alloc);
-        self.shared_tiles.free(alloc);
-        self.names.free(alloc);
+        self.funcs.free();
+        self.shared_tiles.free();
+        self.names.free();
         self.vals.free(alloc);
         self.nodes.free(alloc);
         self.regions.free(alloc);
-        self.val_pool.free(alloc);
-        self.type_pool.free(alloc);
-        self.node_pool.free(alloc);
-        self.switch_arms.free(alloc);
-        self.fused_stages.free(alloc);
-        self.events.free(alloc);
+        self.val_pool.free();
+        self.type_pool.free();
+        self.node_pool.free();
+        self.switch_arms.free();
+        self.fused_stages.free();
+        self.events.free();
     }
 }
 

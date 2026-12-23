@@ -80,12 +80,12 @@ pub struct Runs<'a, K, V> {
 
 impl<K, V> Drop for Runs<'_, K, V> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.local();
+        { 
             while let Some(run) = self.runs.pop() {
-                run.free(alloc);
+                run.free();
             }
-            self.runs.clear_and_free(alloc);
-            self.tail.clear_and_free(alloc);
+            self.runs.clear_and_free();
+            self.tail.clear_and_free();
         }
     }
 }
@@ -122,7 +122,7 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
             }
         };
         let had = self.tail.capacity();
-        ({ let alloc = self.alloc.local(); self.tail.try_push((key, place, value), alloc) }).map_err(|refused| refused.why)?;
+        ({  self.tail.try_push((key, place, value)) }).map_err(|refused| refused.why)?;
         self.allocations = self.allocations.saturating_add(u64::from(self.tail.capacity() != had));
         Ok(())
     }
@@ -164,14 +164,14 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
             keep = at;
         }
         let had = self.runs.capacity();
-        { let alloc = cap;
+        { 
             // Reserve before releasing the guard. Growth can unwind.
             if keep == self.runs.len() {
                 self.runs.try_reserve(1)?;
             }
             while self.runs.len() > keep {
                 if let Some(retired) = self.runs.pop() {
-                    retired.free(alloc);
+                    retired.free();
                 }
             }
             self.runs.push(LinearGuard::dismiss(run));
@@ -181,7 +181,7 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
         LinearGuard::dismiss(tail);
         self.tail.clear();
         if self.tail.capacity().saturating_mul(size_of::<(K, u32, V)>()) > TAIL_RETAIN_BYTES {
-            { let alloc = self.alloc.local(); self.tail.clear_and_free(alloc) };
+            {  self.tail.clear_and_free() };
         }
         Ok(())
     }

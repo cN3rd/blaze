@@ -69,8 +69,7 @@ impl Item<'_, '_, '_> {
     /// This node and all under it as a value in `alloc`; the walk's stack is in `alloc` too.
     pub fn to_value_in<B: Allocator + Clone>(&self, alloc: B) -> Value<B> {
         let owner = alloc;
-        let erased = Erased::new(&owner);
-        { let alloc = erased.handle();
+        { 
             let mut stack = cap::Vec::new();
             let mut item = *self;
             loop {
@@ -108,7 +107,7 @@ impl Item<'_, '_, '_> {
                 };
                 loop {
                     let Some((parent, mut children, mut container)) = stack.pop() else {
-                        stack.free(alloc);
+                        stack.free();
                         return value;
                     };
                     match &mut container {

@@ -183,8 +183,8 @@ pub fn mangle<'a>(platform: Platform, name: &str, alloc: Alloc<'a>) -> Result<Ve
         let len = prefix.len().checked_add(rest.len()).ok_or(ResolveError::Overflow { what: "mangled symbol length" })?;
         let out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len).map_err(blaze_own::AllocFailure::from).map_err(ResolveError::Alloc)?;
         let mut out = LinearGuard::new(out, |v| v.drop_with(alloc));
-        out.try_extend_from_slice(prefix, alloc).map_err(ResolveError::Alloc)?;
-        out.try_extend_from_slice(rest, alloc).map_err(ResolveError::Alloc)?;
+        out.try_extend_from_slice(prefix).map_err(ResolveError::Alloc)?;
+        out.try_extend_from_slice(rest).map_err(ResolveError::Alloc)?;
         Ok(LinearGuard::dismiss(out))
     }
 }
@@ -316,8 +316,7 @@ fn index_dropped(dropped: &mut [(u32, u32)], start: usize) -> Option<&[(u32, u32
 fn name_state<'m, 'a>(
     names: &'m mut Table<'a, NameState<'a>>,
     order: &mut Vec<&'a [u8]>,
-    name: &'a [u8],
-    alloc: Alloc<'_>,
+    name: &'a [u8]
 ) -> Result<&'m mut NameState<'a>, ResolveError<'a>> {
     let mut fresh = false;
     let state = names.try_get_or_insert_with(&name, |n| {
@@ -325,7 +324,7 @@ fn name_state<'m, 'a>(
         (*n, UNKNOWN)
     }).map_err(ResolveError::Alloc)?;
     if fresh {
-        order.try_push(name, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
+        order.try_push(name).map_err(|e| ResolveError::Alloc(e.why))?;
     }
     Ok(state)
 }
@@ -358,11 +357,11 @@ impl<'i, 'a> Resolver<'i, 'a> {
         let mut eager = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
         self.read_inputs(&mut eager, alloc)?;
         for &root in wanted.roots {
-            let state = name_state(&mut self.names, self.name_order, root, alloc)?;
+            let state = name_state(&mut self.names, self.name_order, root)?;
             state.root_ref = true;
             if !state.queued {
                 state.queued = true;
-                self.queue.try_push(root, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
+                self.queue.try_push(root).map_err(|e| ResolveError::Alloc(e.why))?;
             }
         }
         for &slot in eager.iter() {
@@ -389,7 +388,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                         why,
                     })?;
                     let slot = self.add_slot(Slot { input: input_index, member: u32::MAX, name: input.from.file.as_bytes(), object: Some(object) }, input.from, alloc)?;
-                    eager.try_push(slot, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
+                    eager.try_push(slot).map_err(|e| ResolveError::Alloc(e.why))?;
                 }
                 InputKind::Archive { whole } => {
                     let archive = ar::read(input.bytes).map_err(|why| ResolveError::Ar { from: input.from, why })?;
@@ -403,7 +402,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                         let object = LinearGuard::new(object, |object| object.drop_with(alloc));
                         let slot = u32::try_from(self.slots.len()).map_err(limit("slot index"))?;
                         if whole {
-                            eager.try_push(slot, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
+                            eager.try_push(slot).map_err(|e| ResolveError::Alloc(e.why))?;
                         } else {
                             for symbol in object.symbols.iter() {
                                 let defines = matches!(symbol.def, Def::In { .. } | Def::Absolute(_));
@@ -426,7 +425,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
     fn add_slot(&mut self, slot: Slot<'a>, from: Origin<'a>, alloc: Alloc<'_>) -> Result<u32, ResolveError<'a>> {
         let slot = LinearGuard::new(slot, |slot| slot.drop_with(alloc));
         let index = u32::try_from(self.slots.len()).map_err(|cause| ResolveError::InputOverflow { from, what: "slot index", cause })?;
-        self.slots.try_push(LinearGuard::dismiss(slot), alloc).map_err(|refused| {
+        self.slots.try_push(LinearGuard::dismiss(slot)).map_err(|refused| {
             refused.value.drop_with(alloc);
             ResolveError::Alloc(refused.why)
         })?;
@@ -470,7 +469,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                 return Err(ResolveError::InputOverflow { from, what: "object index", cause });
             }
         };
-        objects.try_push(Pulled { input, member, name, object }, alloc).map_err(|refused| {
+        objects.try_push(Pulled { input, member, name, object }).map_err(|refused| {
             refused.value.drop_with(alloc);
             ResolveError::Alloc(refused.why)
         })?;
@@ -487,7 +486,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                 .map_err(ResolveError::Alloc)?;
             if !fresh {
                 for &section in group.sections.iter() {
-                    dropped.try_push((index, section), alloc).map_err(|e| ResolveError::Alloc(e.why))?;
+                    dropped.try_push((index, section)).map_err(|e| ResolveError::Alloc(e.why))?;
                 }
             }
         }
@@ -508,14 +507,14 @@ impl<'i, 'a> Resolver<'i, 'a> {
             let strength = match symbol.def {
                 Def::Undefined => {
                     let weak = weak_bind(symbol.bind);
-                    let state = name_state(names, name_order, name, alloc)?;
+                    let state = name_state(names, name_order, name)?;
                     state.member_ref = true;
                     state.strong_ref |= !weak;
                     // lld ELF: a weak undefined reference does not pull; ld64: it does.
                     let pulls = !weak || *platform == Platform::MacosArm64;
                     if pulls && !state.queued {
                         state.queued = true;
-                        queue.try_push(name, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
+                        queue.try_push(name).map_err(|e| ResolveError::Alloc(e.why))?;
                     }
                     continue;
                 }
@@ -537,7 +536,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                 why: ReadError::Integer { what: "symbol index", at: 0, cause },
             })?;
             let new = Definition { object: index, symbol: symbol_index, strength, from };
-            let state = name_state(names, name_order, name, alloc)?;
+            let state = name_state(names, name_order, name)?;
             state.def = Some(match state.def {
                 None => new,
                 Some(old) => merge(*platform, name, old, new)?,
@@ -570,7 +569,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                     let backing = stub.backing();
                     let already = matches!(self.names.get(&backing), Some(b) if b.member_ref && b.strong_ref);
                     if !already {
-                        backings.try_push(backing, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
+                        backings.try_push(backing).map_err(|e| ResolveError::Alloc(e.why))?;
                     }
                 }
             }
@@ -580,12 +579,12 @@ impl<'i, 'a> Resolver<'i, 'a> {
             backings.sort_unstable();
             backings.dedup();
             for &backing in backings.iter() {
-                let state = name_state(&mut self.names, self.name_order, backing, alloc)?;
+                let state = name_state(&mut self.names, self.name_order, backing)?;
                 state.member_ref = true;
                 state.strong_ref = true;
                 if !state.queued {
                     state.queued = true;
-                    self.queue.try_push(backing, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
+                    self.queue.try_push(backing).map_err(|e| ResolveError::Alloc(e.why))?;
                 }
             }
             self.drain_queue(alloc)?;
@@ -616,7 +615,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                 && (state.strong_ref || state.root_ref)
             {
                 let Some(stub) = NonsharedStub::of(self.platform, name) else { continue };
-                active_stubs.try_push(stub, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
+                active_stubs.try_push(stub).map_err(|e| ResolveError::Alloc(e.why))?;
             }
         }
         active_stubs.sort_unstable();
@@ -636,7 +635,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                     if !state.member_ref && !overridden_alias {
                         continue;
                     }
-                    words.try_push(name, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
+                    words.try_push(name).map_err(|e| ResolveError::Alloc(e.why))?;
                     Resolution::Rust { word: 0 }
                 }
                 // Linux glibc `libc_nonshared.a` stubs behave like static archive members:
@@ -683,11 +682,11 @@ impl<'i, 'a> Resolver<'i, 'a> {
                 // synthetic symbol only where the name is still undefined).
                 None if crate::synthetic::of(self.platform, name).is_some() => Resolution::Linker,
                 None => {
-                    imports.try_push(name, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
+                    imports.try_push(name).map_err(|e| ResolveError::Alloc(e.why))?;
                     Resolution::Import { index: 0, weak: !state.strong_ref }
                 }
             };
-            names.try_push((name, resolution), alloc).map_err(|e| ResolveError::Alloc(e.why))?;
+            names.try_push((name, resolution)).map_err(|e| ResolveError::Alloc(e.why))?;
         }
         // Mirror pulling the full `libc_nonshared.a` archive member: record every non-overridden
         // alias of each active stub (or preserve an unreferenced Rust override so `layout::lay`
@@ -698,10 +697,10 @@ impl<'i, 'a> Resolver<'i, 'a> {
                     continue;
                 }
                 if self.rust.contains_key(&alias) {
-                    words.try_push(alias, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
-                    names.try_push((alias, Resolution::Rust { word: 0 }), alloc).map_err(|e| ResolveError::Alloc(e.why))?;
+                    words.try_push(alias).map_err(|e| ResolveError::Alloc(e.why))?;
+                    names.try_push((alias, Resolution::Rust { word: 0 })).map_err(|e| ResolveError::Alloc(e.why))?;
                 } else {
-                    names.try_push((alias, Resolution::Nonshared { stub }), alloc).map_err(|e| ResolveError::Alloc(e.why))?;
+                    names.try_push((alias, Resolution::Nonshared { stub })).map_err(|e| ResolveError::Alloc(e.why))?;
                 }
             }
         }

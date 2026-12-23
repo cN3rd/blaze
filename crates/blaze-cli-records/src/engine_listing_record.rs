@@ -160,7 +160,7 @@ fn head_order<'h>(one: &Head<'h>) -> (Name, Cell, Name, [u8; WANT_BYTES], Cell, 
 fn signature_index<'a>(heads: &[Head<'_>], alloc: Alloc<'a>) -> Scratch<'a, u32> {
     let mut by_sig = {
         let mut indices = Scratch::with_capacity(heads.len(), alloc);
-        indices.extend_from_iter((0..heads.len()).map(|at| u32::try_from(at).unwrap_or(u32::MAX)), alloc);
+        indices.extend_from_iter((0..heads.len()).map(|at| u32::try_from(at).unwrap_or(u32::MAX)));
         indices
     };
     by_sig.sort_unstable_by_key(|at| {

@@ -501,7 +501,7 @@ impl blaze_cas::plain::Par for CxPar<'_> {
             if let Some((at, mine, result)) = first {
                 *result = Some(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(*at, mine))));
             }
-            handles.drop_with_fn(STORE_BUFFERS.handle(), |handle| {
+            handles.drop_with_fn(|handle| {
                 if let Err(error) = handle.join(self.cx) {
                     bstd::error::ignored(error, StripeResults);
                 }
@@ -1878,11 +1878,11 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
     pub fn keep_toolchain(&mut self, toolchain: blaze_toolchain::ToolchainId, records: &[Key]) -> Result<(), CliError> {
         let alloc = *self.place.lent().alloc();
         let mut made = { Scratch::with_capacity(records.len() + self.toolchain_records.len(), alloc) };
-        made.extend_from_iter(records.iter().map(|key| blaze_cas::Key(key.0)), alloc);
+        made.extend_from_iter(records.iter().map(|key| blaze_cas::Key(key.0)));
         // The records of the toolchain alone this command read or put (`keep_with_toolchain`):
         // sorted and once each, so an equal set is an equal index (rule 25).
         let mut alone = { Scratch::with_capacity(self.toolchain_records.len(), alloc) };
-        alone.extend_from_iter(self.toolchain_records.as_slice().iter().map(|key| blaze_cas::Key(key.0)), alloc);
+        alone.extend_from_iter(self.toolchain_records.as_slice().iter().map(|key| blaze_cas::Key(key.0)));
         alone.as_mut_slice().sort_unstable();
         alone.dedup();
         made.extend_from_slice(alone.as_slice());
@@ -2547,9 +2547,9 @@ impl HttpOrigin<'_> {
     fn object_url<'a>(base: &Url, object: &Object, url: &'a mut Scratch<'static, u8>) -> Result<&'a str, OriginError> {
         let name = object.name();
         url.clear();
-        { let alloc = STORE_BUFFERS.handle();
+        { 
             for part in [base.as_str().as_bytes(), b"/", name.as_str().as_bytes()] {
-                url.try_extend_from_slice(part, alloc).map_err(|_| OriginError::Unreadable)?;
+                url.try_extend_from_slice(part).map_err(|_| OriginError::Unreadable)?;
             }
         }
         core::str::from_utf8(url.as_slice()).map_err(|_| OriginError::Unreadable)

@@ -165,8 +165,8 @@ pub fn handle_http_request<'a>(
 
     let total_len = head.0.len().saturating_add(response.0.body.len());
     let mut wire = guard(<CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(total_len)?, alloc);
-    wire.0.try_extend_from_slice(head.0.as_str().as_bytes(), alloc)?;
-    wire.0.try_extend_from_slice(response.0.body.as_slice(), alloc)?;
+    wire.0.try_extend_from_slice(head.0.as_str().as_bytes())?;
+    wire.0.try_extend_from_slice(response.0.body.as_slice())?;
     Ok(dismiss(wire))
 }
 
@@ -425,7 +425,7 @@ fn handle_post_entity<'a>(
                     return json_error(400, "every entry in `tags` must be a string", alloc);
                 };
                 if !tag_s.is_empty() {
-                    tag_names.0.try_push(tag_s, alloc).map_err(|r| r.why)?;
+                    tag_names.0.try_push(tag_s).map_err(|r| r.why)?;
                 }
             }
         }
@@ -696,14 +696,14 @@ fn percent_decode(input: &str, alloc: Alloc<'_>) -> Result<Option<CapString>, Al
                 (bytes.get(i.saturating_add(1)), bytes.get(i.saturating_add(2)))
             {
                 if let (Some(hi), Some(lo)) = (blaze_hex::nibble(h), blaze_hex::nibble(l)) {
-                    raw.0.try_push((hi << 4) | lo, alloc).map_err(|r| r.why)?;
+                    raw.0.try_push((hi << 4) | lo).map_err(|r| r.why)?;
                     i = i.saturating_add(3);
                     continue;
                 }
             }
             return Ok(None);
         }
-        raw.0.try_push(b, alloc).map_err(|r| r.why)?;
+        raw.0.try_push(b).map_err(|r| r.why)?;
         i = i.saturating_add(1);
     }
     match core::str::from_utf8(raw.0.as_slice()) {
@@ -733,7 +733,7 @@ fn bytes_response(
 ) -> Result<ExplorerResponse, AllocFailure>
 {
     let mut body = guard(CapVec::<u8>::new(), alloc);
-    body.0.try_extend_from_slice(bytes, alloc)?;
+    body.0.try_extend_from_slice(bytes)?;
     Ok(ExplorerResponse { status, content_type, body: dismiss(body) })
 }
 

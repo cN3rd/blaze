@@ -167,7 +167,7 @@ pub struct NameList<'alloc, N> {
 impl<'alloc, N> NameList<'alloc, N> {
     pub fn from_iter_in(names: impl IntoIterator<Item = N>, alloc: Alloc<'alloc>) -> Self {
         let mut list = Self { names: Vec::new(), alloc };
-        list.names.extend_from_iter(names, alloc);
+        list.names.extend_from_iter(names);
         list
     }
 
@@ -182,7 +182,7 @@ impl<'alloc, N> NameList<'alloc, N> {
 
 impl<N> Drop for NameList<'_, N> {
     fn drop(&mut self) {
-        { let alloc = self.alloc; self.names.clear_and_free(alloc); }
+        {  self.names.clear_and_free(); }
     }
 }
 

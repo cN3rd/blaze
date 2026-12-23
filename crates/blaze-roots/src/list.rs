@@ -313,7 +313,7 @@ impl<'a> Checked<'a> {
         // Kept rows are disjoint, so their combined length still fits most_text.
         let kept = rows.iter().map(|row| row.len).sum::<u32>();
         if kept.to_usize() < text.len() {
-            { let alloc = *alloc;
+            { 
                 let mut compact = CompactString::with_capacity(kept.to_usize());
                 let mut write = 0;
                 for row in rows.as_mut_slice() {
@@ -321,7 +321,7 @@ impl<'a> Checked<'a> {
                     row.at = write;
                     write += row.len;
                 }
-                core::mem::replace(text, compact).free(alloc);
+                core::mem::replace(text, compact).free();
             }
         }
         list

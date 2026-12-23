@@ -170,9 +170,8 @@ pub fn eval_dual<A: Allocator + Copy>(
     wrt: VarId,
 ) -> Result<Dual, AlgebraError> {
     let n = g.root_len(root)?;
-    let storage = Erased::new(g.alloc());
-    { let alloc = storage.handle();
-        let mut cache = filled_table::<Option<Dual>>(n, None, alloc)?;
+    { 
+        let mut cache = filled_table::<Option<Dual>>(n, None)?;
         let get_d = |cache: &[Option<Dual>], e: ExprId| -> Dual {
             cache
                 .get(u32_to_usize(e.0))
@@ -326,9 +325,8 @@ pub fn diff_with_plant<A: Allocator + Copy>(
     wrt: VarId,
     plant: AlgebraPlant,
 ) -> Result<ExprId, AlgebraError> {
-    let storage = Erased::new(g.alloc());
-    { let alloc = storage.handle();
-        forward(g, root, plant, |g, v| g.lit(if v == wrt { 1.0 } else { 0.0 }), alloc)
+    { 
+        forward(g, root, plant, |g, v| g.lit(if v == wrt { 1.0 } else { 0.0 }))
     }
 }
 
@@ -338,11 +336,10 @@ fn forward<A: Allocator + Copy>(
     g: &mut ExprGraph<A>,
     root: ExprId,
     plant: AlgebraPlant,
-    seed: impl Fn(&mut ExprGraph<A>, VarId) -> ExprId,
-    alloc: Alloc<'_>,
+    seed: impl Fn(&mut ExprGraph<A>, VarId) -> ExprId
 ) -> Result<ExprId, AlgebraError> {
     let n = g.root_len(root)?;
-    let mut cache = filled_table::<Option<ExprId>>(n, None, alloc)?;
+    let mut cache = filled_table::<Option<ExprId>>(n, None)?;
     let zero = g.lit(0.0);
     let get_d = |cache: &[Option<ExprId>], e: ExprId| -> ExprId {
         cache.get(u32_to_usize(e.0)).copied().flatten().unwrap_or(zero)
@@ -566,15 +563,14 @@ pub fn nth_diff<A: Allocator + Copy>(
 pub fn grad<A: Allocator + Copy>(
     g: &mut ExprGraph<A>,
     root: ExprId,
-    vars: &[VarId],
-    alloc: Alloc<'_>,
+    vars: &[VarId]
 ) -> Result<cap::Vec<ExprId>, AlgebraError> {
     g.node(root)?;
     let limit = crate::table_limit::<ExprId>(vars.len())?;
     let mut out = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(vars.len().min(crate::INITIAL_CAPACITY))
         .map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
     for &v in vars {
-        out.try_push(diff(g, root, v)?, alloc).map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
+        out.try_push(diff(g, root, v)?).map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
     }
     Ok(out)
 }
@@ -585,10 +581,9 @@ pub fn grad<A: Allocator + Copy>(
 pub fn grad_reverse<A: Allocator + Copy>(
     g: &mut ExprGraph<A>,
     root: ExprId,
-    vars: &[VarId],
-    alloc: Alloc<'_>,
+    vars: &[VarId]
 ) -> Result<cap::Vec<ExprId>, AlgebraError> {
-    grad_reverse_with_plant(g, root, vars, AlgebraPlant::None, alloc)
+    grad_reverse_with_plant(g, root, vars, AlgebraPlant::None)
 }
 
 /// Reverse-mode symbolic gradient with explicit [`AlgebraPlant`] for oracle controls.
@@ -596,11 +591,10 @@ pub fn grad_reverse_with_plant<A: Allocator + Copy>(
     g: &mut ExprGraph<A>,
     root: ExprId,
     vars: &[VarId],
-    plant: AlgebraPlant,
-    alloc: Alloc<'_>,
+    plant: AlgebraPlant
 ) -> Result<cap::Vec<ExprId>, AlgebraError> {
     let mut out = cap::Vec::new();
-    reverse_into(g, root, vars, plant, &mut out, alloc)?;
+    reverse_into(g, root, vars, plant, &mut out)?;
     Ok(out)
 }
 
@@ -609,12 +603,11 @@ fn reverse_into<A: Allocator + Copy>(
     root: ExprId,
     vars: &[VarId],
     plant: AlgebraPlant,
-    out: &mut cap::Vec<ExprId>,
-    alloc: Alloc<'_>,
+    out: &mut cap::Vec<ExprId>
 ) -> Result<(), AlgebraError> {
     let n = g.root_len(root)?;
     // 1. Collect reachable nodes in post-order (children always precede parents).
-    let mut visited = filled_table(n, false, alloc)?;
+    let mut visited = filled_table(n, false)?;
     let mut order = cap::Vec::<ExprId>::new();
     collect_reachable_postorder(g, root, &mut visited, &mut order)?;
 
@@ -622,7 +615,7 @@ fn reverse_into<A: Allocator + Copy>(
     // Store a path predicate alongside each adjoint. A numerically zero adjoint
     // alone cannot mask an inactive branch's singular local derivative.
     type Adjoint = Option<(ExprId, ExprId)>;
-    let mut adj = filled_table::<Adjoint>(n, None, alloc)?;
+    let mut adj = filled_table::<Adjoint>(n, None)?;
     let always = g.lit(1.0);
     let zero = g.lit(0.0);
     if let Some(slot) = adj.get_mut(u32_to_usize(root.0)) {
@@ -776,7 +769,7 @@ fn reverse_into<A: Allocator + Copy>(
     for &v in vars {
         let var_node = g.intern(Op::Var(v));
         let deriv = adj.get(u32_to_usize(var_node.0)).copied().flatten().map_or(zero, |(d, _)| d);
-        out.try_push(deriv, alloc).map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
+        out.try_push(deriv).map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
     }
     Ok(())
 }
@@ -836,8 +829,7 @@ pub(super) fn collect_reachable_postorder<A: Allocator + Copy>(
 pub fn jacobian<A: Allocator + Copy>(
     g: &mut ExprGraph<A>,
     outputs: &[ExprId],
-    vars: &[VarId],
-    alloc: Alloc<'_>,
+    vars: &[VarId]
 ) -> Result<cap::Vec<ExprId>, AlgebraError> {
     // Validate against the original DAG before earlier rows can create new IDs.
     for &f in outputs {
@@ -851,7 +843,7 @@ pub fn jacobian<A: Allocator + Copy>(
         .map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
     if cells != 0 {
         for &f in outputs {
-            reverse_into(g, f, vars, AlgebraPlant::None, &mut out, alloc)?;
+            reverse_into(g, f, vars, AlgebraPlant::None, &mut out)?;
         }
     }
     Ok(out)
@@ -862,11 +854,10 @@ pub fn jacobian<A: Allocator + Copy>(
 pub fn hessian<A: Allocator + Copy>(
     g: &mut ExprGraph<A>,
     root: ExprId,
-    vars: &[VarId],
-    alloc: Alloc<'_>,
+    vars: &[VarId]
 ) -> Result<cap::Vec<ExprId>, AlgebraError> {
-    let first = grad_reverse(g, root, vars, alloc)?;
-    jacobian(g, &first, vars, alloc)
+    let first = grad_reverse(g, root, vars)?;
+    jacobian(g, &first, vars)
 }
 
 /// Single-sweep O(|V|) forward-mode directional derivative (Jacobian-Vector Product)
@@ -886,12 +877,10 @@ pub fn jvp<A: Allocator + Copy>(
     for (&var, &seed) in vars.iter().zip(dir).rev() {
         seeds.insert(var, seed);
     }
-    let storage = Erased::new(g.alloc());
-    { let alloc = storage.handle();
+    { 
         forward(g, root, AlgebraPlant::None, |g, v| {
             seeds.get(&v).copied().unwrap_or_else(|| g.lit(0.0))
-        },
-        alloc)
+        })
     }
 }
 
@@ -902,11 +891,10 @@ pub fn hvp<A: Allocator + Copy>(
     g: &mut ExprGraph<A>,
     root: ExprId,
     vars: &[VarId],
-    dir: &[ExprId],
-    alloc: Alloc<'_>,
+    dir: &[ExprId]
 ) -> Result<cap::Vec<ExprId>, AlgebraError> {
     let directional = jvp(g, root, vars, dir)?;
-    grad_reverse(g, directional, vars, alloc)
+    grad_reverse(g, directional, vars)
 }
 
 /// O(|V|) DAG sparsity detection: returns a boolean mask of length `nvars` where entry `i` is
@@ -914,16 +902,15 @@ pub fn hvp<A: Allocator + Copy>(
 pub fn active_vars<A: Allocator + Copy>(
     g: &ExprGraph<A>,
     root: ExprId,
-    nvars: usize,
-    alloc: Alloc<'_>,
+    nvars: usize
 ) -> Result<cap::Vec<bool>, AlgebraError> {
     let n = g.root_len(root)?;
     crate::table_limit::<bool>(nvars)?;
-    let mut visited = filled_table(n, false, alloc)?;
+    let mut visited = filled_table(n, false)?;
     let mut order = cap::Vec::<ExprId>::new();
     collect_reachable_postorder(g, root, &mut visited, &mut order)?;
 
-    let mut active = filled_table(nvars, false, alloc)?;
+    let mut active = filled_table(nvars, false)?;
     for &id in order.iter() {
         let Op::Var(v) = g.node(id)? else { continue };
         if let Some(slot) = active.get_mut(u32_to_usize(v.0)) {

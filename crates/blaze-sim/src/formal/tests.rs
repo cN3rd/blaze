@@ -930,7 +930,6 @@ impl TransitionSystem for RoundRobinScheduler {
             // Planted starvation/livelock: scheduler spins on actor 1 forever, never acking actor 0!
             out.try_push(
                 SchedState { turn: 1, req_pending: true, acked: false },
-                alloc,
             )
             .map_err(|_| BuchiError::AllocFailure)?;
             return Ok(());
@@ -947,7 +946,7 @@ impl TransitionSystem for RoundRobinScheduler {
         } else {
             SchedState { turn: 0, req_pending: state.req_pending, acked: false }
         };
-        out.try_push(next, alloc).map_err(|_| BuchiError::AllocFailure)
+        out.try_push(next).map_err(|_| BuchiError::AllocFailure)
     }
 }
 
@@ -1058,7 +1057,6 @@ impl TransitionSystem for NondetFairScheduler {
         // Branch 1: schedule actor 1 (never services actor 0's request).
         out.try_push(
             FairSchedState { ran: 1, pending: state.pending, acked: false },
-            alloc,
         )
         .map_err(|_| BuchiError::AllocFailure)?;
 
@@ -1070,7 +1068,7 @@ impl TransitionSystem for NondetFairScheduler {
         } else {
             FairSchedState { ran: 0, pending: true, acked: false }
         };
-        out.try_push(s0, alloc)
+        out.try_push(s0)
             .map_err(|_| BuchiError::AllocFailure)?;
         Ok(())
     }

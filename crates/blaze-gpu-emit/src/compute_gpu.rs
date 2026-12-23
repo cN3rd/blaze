@@ -4495,7 +4495,7 @@ use super::*;
             let mut src = String::new();
             for mode in [BoundaryMode::Clamp, BoundaryMode::Wrap, BoundaryMode::Neumann] {
                 let stencil = graph.stencil2d(input, 4, mode, policy);
-                graph.set_output(stencil, alloc);
+                graph.set_output(stencil);
                 for metal in [true, false] {
                     if metal {
                         assert_eq!(emit_compute_msl(&graph, None, "halo", &mut Sink(&mut src, alloc)), Ok(()));
@@ -4513,8 +4513,8 @@ use super::*;
                     src.clear();
                 }
             }
-            src.free(alloc);
-            graph.free(alloc);
+            src.free();
+            graph.free();
         }
         counting.assert_empty();
     }
@@ -4530,7 +4530,7 @@ use super::*;
             let a = graph.input(0, Shape::d2(32, 16), ScalarTy::F32, policy);
             let b = graph.input(1, Shape::d2(16, 64), ScalarTy::F32, policy);
             let c = graph.matmul(a, b, false, policy);
-            graph.set_output(c, alloc);
+            graph.set_output(c);
             let mut src = String::new();
             for (target, mode) in [
                 (MslTarget::Msl24Simdgroup, Msl41ElemMode::FromGraph),
@@ -4558,8 +4558,8 @@ use super::*;
                 msl_dispatch_grid_for_target(&graph, None, target, mode, 1),
                 ([0, 0, 0], [1, 1, 1]),
             );
-            src.free(alloc);
-            graph.free(alloc);
+            src.free();
+            graph.free();
         }
         counting.assert_empty();
     }
@@ -4582,7 +4582,7 @@ use super::*;
                 ty: ScalarTy::F32,
                 policy,
             });
-            graph.set_output(masked, alloc);
+            graph.set_output(masked);
             assert_eq!(msl_dispatch_grid(&graph, None), ([2, 1, 1], [64, 1, 1]));
             let mut src = String::new();
             for metal in [true, false] {
@@ -4606,13 +4606,13 @@ use super::*;
             }
             let tensor = graph.input(1, Shape::d3(2, 3, 4), ScalarTy::F32, policy);
             let reduced = graph.reduce(tensor, MonoidOp::Max, 1, policy);
-            graph.set_output(reduced, alloc);
+            graph.set_output(reduced);
             assert_eq!(emit_compute_wgsl(&graph, None, "maximum", &mut Sink(&mut src, alloc)), Ok(()));
             assert!(src.as_str().contains("else if (!(acc > mapped))"));
             assert!(src.as_str().contains("row >= 8u"));
             assert!(src.as_str().contains("(row / 4u * 3u + col) * 4u + row % 4u"));
-            src.free(alloc);
-            graph.free(alloc);
+            src.free();
+            graph.free();
         }
         counting.assert_empty();
     }
@@ -4627,7 +4627,7 @@ use super::*;
             let policy = NumericPolicy::STRICT;
             let input = graph.input(0, Shape::d1(3), ScalarTy::F32, policy);
             let scaled = graph.map_unary(input, ElemOp::Scale(0x7fc01234), policy);
-            graph.set_output(scaled, alloc);
+            graph.set_output(scaled);
             let mut src = String::new();
             assert_eq!(emit_compute_msl(&graph, None, "scaled", &mut Sink(&mut src, alloc)), Ok(()));
             assert!(src.as_str().contains("as_type<float>(0x7fc01234u)"));
@@ -4637,12 +4637,12 @@ use super::*;
             assert_eq!(src.as_str().matches("fn blaze_f32_bits(").count(), 1);
             src.clear();
             let limit = graph.scale(input, f32::MAX, policy);
-            graph.set_output(limit, alloc);
+            graph.set_output(limit);
             assert_eq!(emit_compute_wgsl(&graph, None, "limit", &mut Sink(&mut src, alloc)), Ok(()));
             assert!(src.as_str().contains("bitcast<f32>(0x7f7fffffu)"));
             src.clear();
             let softmax = graph.softmax(input, 0, policy);
-            graph.set_output(softmax, alloc);
+            graph.set_output(softmax);
             assert_eq!(emit_compute_msl(&graph, None, "normalize", &mut Sink(&mut src, alloc)), Ok(()));
             assert!(src.as_str().contains("sum_exp != 0.0f"));
             src.clear();
@@ -4655,14 +4655,14 @@ use super::*;
             let packed = graph.input(2, Shape::d1(3), ScalarTy::F16, policy);
             let widen = graph.cast(packed, ScalarTy::F32, policy);
             for output in [cast, large, sum, packed, widen] {
-                graph.set_output(output, alloc);
+                graph.set_output(output);
                 assert_eq!(msl_dispatch_grid(&graph, None).0, [0, 0, 0]);
                 assert!(emit_compute_msl(&graph, None, "bad", &mut Sink(&mut src, alloc)).is_err());
                 assert!(emit_compute_wgsl(&graph, None, "bad", &mut Sink(&mut src, alloc)).is_err());
                 assert!(src.as_str().is_empty());
             }
-            src.free(alloc);
-            graph.free(alloc);
+            src.free();
+            graph.free();
         }
         counting.assert_empty();
     }
@@ -4681,7 +4681,7 @@ use super::*;
             let policy = NumericPolicy::STRICT;
             let input = graph.input(0, shape, ScalarTy::F32, policy);
             let fft = graph.fft2d(input, false, policy);
-            graph.set_output(fft, alloc);
+            graph.set_output(fft);
             let mut src = String::new();
             let msl = emit_compute_msl(&graph, None, "fft", &mut Sink(&mut src, alloc));
             assert_eq!(msl.is_ok(), supported);
@@ -4690,8 +4690,8 @@ use super::*;
             let wgsl = emit_compute_wgsl(&graph, None, "fft", &mut Sink(&mut src, alloc));
             assert_eq!(wgsl.is_ok(), supported);
             assert_eq!(src.as_str().is_empty(), !supported);
-            src.free(alloc);
-            graph.free(alloc);
+            src.free();
+            graph.free();
         }
         counting.assert_empty();
     }
@@ -4715,7 +4715,7 @@ use super::*;
                     },
                     shape, ty: ScalarTy::F32, policy,
                 });
-                graph.set_output(output, alloc);
+                graph.set_output(output);
                 let mut src = String::new();
                 for (name, mode) in [
                     ("invalid-name", Msl41ElemMode::FromGraph),
@@ -4733,8 +4733,8 @@ use super::*;
                 assert!(src.as_str().contains("alignas(16) threadgroup float smem_sp"));
                 assert!(src.as_str().contains("valid_cols = min(SEQ_LEN, qb + int(r) + 1) - kb"));
                 assert!(src.as_str().contains(if seq_len == 65 { "c0 < valid_cols" } else { "valid[c]" }));
-                src.free(alloc);
-                graph.free(alloc);
+                src.free();
+                graph.free();
             }
         }
         counting.assert_empty();
@@ -4759,7 +4759,7 @@ use super::*;
                     },
                     shape, ty: ScalarTy::F32, policy,
                 });
-                graph.set_output(output, alloc);
+                graph.set_output(output);
                 let mut src = String::new();
                 let wgsl = emit_compute_wgsl(&graph, None, "attention", &mut Sink(&mut src, alloc));
                 if head_dim == 4097 {
@@ -4781,8 +4781,8 @@ use super::*;
                         assert!(src.as_str().contains("kb += tile_len;"));
                     }
                 }
-                src.free(alloc);
-                graph.free(alloc);
+                src.free();
+                graph.free();
             }
         }
         counting.assert_empty();
@@ -4808,7 +4808,7 @@ use super::*;
             let a = graph.input(0, Shape::d2(17, 19), ScalarTy::F32, policy);
             let b = graph.input(1, Shape::d2(19, 23), ScalarTy::F32, policy);
             let product = graph.matmul(a, b, false, policy);
-            graph.set_output(product, alloc);
+            graph.set_output(product);
             let mut src = String::new();
             assert_eq!(emit_compute_wgsl(&graph, None, "mm", &mut Sink(&mut src, alloc)), Ok(()));
             assert!(src.as_str().contains("min(TILE_K, 19u - kb)"));
@@ -4820,8 +4820,8 @@ use super::*;
             assert_eq!(emit_compute_msl(&graph, None, "mm", &mut Sink(&mut src, alloc)), Ok(()));
             assert!(src.as_str().contains("tk = tid.x; tk < k_len;"));
             assert!(src.as_str().contains("kb += k_len;"));
-            src.free(alloc);
-            graph.free(alloc);
+            src.free();
+            graph.free();
         }
         counting.assert_empty();
     }

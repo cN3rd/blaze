@@ -568,7 +568,7 @@ impl<'o, 'a> Pen<'o, 'a> {
         let width = usize::from(self.caps.width.max(1));
         let indent = index_of(self.cols.saturating_add(padding));
         let room = width.saturating_sub(indent);
-        let rest = word_room(rendered.as_str(), room, width, alloc);
+        let rest = word_room(rendered.as_str(), room, width);
         let mut first = true;
         let first_room = if self.cols == 0 { rest } else { room };
         styled_rows(rendered.as_str(), first_room, rest, |line, cols| {
@@ -582,8 +582,7 @@ impl<'o, 'a> Pen<'o, 'a> {
             }
             first = false;
             self.put(Style::PLAIN, line, frame_size(cols));
-        },
-        alloc);
+        });
     }
 
     /// A fix may already contain colours. Admit only numeric SGR and strip OSC and cursor
@@ -690,22 +689,21 @@ pub(crate) fn is_sgr(part: &str) -> bool {
 
 /// Visible columns of rendered text. Strip controls before clustering, even when an SGR
 /// change occurs between two code points of one emoji.
-pub(crate) fn columns(text: &str, alloc: Alloc<'_>) -> usize {
-    measure(text, blaze_unicode::str_width, alloc)
+pub(crate) fn columns(text: &str) -> usize {
+    measure(text, blaze_unicode::str_width)
 }
 
 /// Borrow columns from decorative margins only when a word needs them.
-pub(crate) fn word_room(text: &str, preferred: usize, limit: usize, alloc: Alloc<'_>) -> usize {
+pub(crate) fn word_room(text: &str, preferred: usize, limit: usize) -> usize {
     if preferred == limit {
         return preferred;
     }
     measure(text, |plain| {
         plain.split_whitespace().map(blaze_unicode::str_width).max().unwrap_or(0).clamp(preferred, limit)
-    },
-    alloc)
+    })
 }
 
-fn measure(text: &str, width: impl FnOnce(&str) -> usize, alloc: Alloc<'_>) -> usize {
+fn measure(text: &str, width: impl FnOnce(&str) -> usize) -> usize {
     if !text.contains('\x1b') {
         return width(text);
     }
@@ -714,7 +712,7 @@ fn measure(text: &str, width: impl FnOnce(&str) -> usize, alloc: Alloc<'_>) -> u
         plain.push_str(part);
     }
     let result = width(&plain);
-    plain.free(alloc);
+    plain.free();
     result
 }
 
@@ -757,20 +755,18 @@ pub(crate) fn styled_rows(
     text: &str,
     first: usize,
     rest: usize,
-    emit: impl FnMut(&str, usize),
-    alloc: Alloc<'_>,
+    emit: impl FnMut(&str, usize)
 ) {
-    layout_rows(text, first, rest, Wrap::Words, emit, alloc);
+    layout_rows(text, first, rest, Wrap::Words, emit);
 }
 
 /// Every space in an edit is data, including at the edges of a row.
 pub(crate) fn wrap_preserving_spaces(
     text: &str,
     room: usize,
-    emit: impl FnMut(&str, usize),
-    alloc: Alloc<'_>,
+    emit: impl FnMut(&str, usize)
 ) {
-    layout_rows(text, room, room, Wrap::Verbatim, emit, alloc);
+    layout_rows(text, room, room, Wrap::Verbatim, emit);
 }
 
 fn layout_rows(
@@ -778,8 +774,7 @@ fn layout_rows(
     first: usize,
     rest: usize,
     wrap: Wrap,
-    mut emit: impl FnMut(&str, usize),
-    alloc: Alloc<'_>,
+    mut emit: impl FnMut(&str, usize)
 ) {
     let mut plain = String::new();
     let mut controls = Vec::new();
@@ -881,10 +876,10 @@ fn layout_rows(
         }
         start += advance;
     }
-    line.free(alloc);
-    active.free(alloc);
-    controls.free(alloc);
-    plain.free(alloc);
+    line.free();
+    active.free();
+    controls.free();
+    plain.free();
 }
 
 #[test]
@@ -893,7 +888,7 @@ fn wrapping_bounds_control_replay_and_honours_a_full_prefix() {
     text.push_str("\x1b]8;;");
     text.push_str(&"a".repeat(5000));
     text.push_str("\x07xy");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         let mut row = 0usize;
         styled_rows(&text, 0, 1, |line, cols| {
             match row {
@@ -903,8 +898,7 @@ fn wrapping_bounds_control_replay_and_honours_a_full_prefix() {
                 3.. => panic!("extra row"),
             }
             row += 1;
-        },
-        alloc);
+        });
         assert_eq!(row, 3);
     }
 }

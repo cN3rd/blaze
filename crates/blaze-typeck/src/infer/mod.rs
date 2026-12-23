@@ -607,8 +607,8 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
         fn extend<I: IntoIterator<Item = PTy>>(&mut self, iter: I) {
             if self.result.is_ok() {
                 let remaining = (MAX_NODES + 1).saturating_sub(self.values.len());
-                self.result = { let alloc = self.alloc;
-                    self.values.try_extend_from_iter(iter.into_iter().take(remaining), alloc).map_err(table_alloc)
+                self.result = { 
+                    self.values.try_extend_from_iter(iter.into_iter().take(remaining)).map_err(table_alloc)
                 };
             }
         }
@@ -616,14 +616,14 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
     let mut work = crate::scratch_vec(alloc);
     let mut finished = crate::zir::Guarded::new(blaze_hash::cap::Map::new(), alloc);
     let mut children = crate::scratch_vec::<PTy>(alloc);
-    work.try_push((question, hidden, false), alloc).map_err(|r| table_alloc(r.why))?;
+    work.try_push((question, hidden, false)).map_err(|r| table_alloc(r.why))?;
     while let Some((q, h, leave)) = work.pop() {
         let key = (q, h.ty);
         let node = h.types.node(h.ty)?;
         if leave {
             let _previous = finished.value_mut().try_insert(key, true, alloc).map_err(|r| table_alloc(r.why))?;
             if matches!(node, PNode::Closure { .. } | PNode::Coroutine { .. }) {
-                ordered.try_push((q, h), alloc).map_err(|r| table_alloc(r.why))?;
+                ordered.try_push((q, h)).map_err(|r| table_alloc(r.why))?;
             }
             continue;
         }
@@ -636,7 +636,7 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
             return Err(CheckError::Limit(Limit::HiddenBodyNodes { record: q, node: h.ty, limit: MAX_NODES }).into());
         }
         let _previous = finished.value_mut().try_insert(key, false, alloc).map_err(|r| table_alloc(r.why))?;
-        work.try_push((q, h, true), alloc).map_err(|r| table_alloc(r.why))?;
+        work.try_push((q, h, true)).map_err(|r| table_alloc(r.why))?;
         children.clear();
         if !matches!(node, PNode::Future(..)) {
             let mut sink = Children { values: &mut children, alloc, result: Ok(()) };
@@ -650,7 +650,7 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
             if child.0 >= h.ty.0 {
                 return Err(CheckError::Malformed(Malformed::TypeOrder { node: h.ty.0, child: child.0 }).into());
             }
-            work.try_push((q, Hidden { ty: child, types: h.types }, false), alloc).map_err(|r| table_alloc(r.why))?;
+            work.try_push((q, Hidden { ty: child, types: h.types }, false)).map_err(|r| table_alloc(r.why))?;
         }
         match node {
             PNode::Coroutine { owner, ordinal, .. } => {
@@ -660,7 +660,7 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
                     return Err(CheckError::Limit(Limit::HiddenBodyNodes { record: q, node: h.ty, limit: MAX_NODES }).into());
                 }
                 for ty in [facts.output, facts.interior] {
-                    work.try_push((key, Hidden { ty, types: facts.types }, false), alloc).map_err(|r| table_alloc(r.why))?;
+                    work.try_push((key, Hidden { ty, types: facts.types }, false)).map_err(|r| table_alloc(r.why))?;
                 }
             }
             PNode::Closure { owner, ordinal, .. } => {
@@ -669,9 +669,9 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
                 if work.len() > MAX_NODES - 1 - usize::from(env.is_some()) {
                     return Err(CheckError::Limit(Limit::HiddenBodyNodes { record: q, node: h.ty, limit: MAX_NODES }).into());
                 }
-                work.try_push((key, Hidden { ty: facts.sig, types: facts.types }, false), alloc).map_err(|r| table_alloc(r.why))?;
+                work.try_push((key, Hidden { ty: facts.sig, types: facts.types }, false)).map_err(|r| table_alloc(r.why))?;
                 if let Some(ty) = env {
-                    work.try_push((key, Hidden { ty, types: facts.types }, false), alloc).map_err(|r| table_alloc(r.why))?;
+                    work.try_push((key, Hidden { ty, types: facts.types }, false)).map_err(|r| table_alloc(r.why))?;
                 }
             }
             PNode::Future(block, ..) => {
@@ -1070,7 +1070,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         let bl = self.blist(args);
         let n = self.terms.cx.tys.list_len(bl);
         let mut all = crate::scratch_vec(self.alloc);
-        { let alloc = self.alloc;
+        { 
             all.reserve_exact(crate::u32_to_usize(n).min(INITIAL_ARGS) + 3);
             for i in 0..n {
                 let a = self.terms.cx.tys.list_get(bl, i).ok_or(CheckError::Malformed(crate::error::Malformed::Unreadable {
@@ -1078,7 +1078,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
                 }))?;
                 all.push(a);
             }
-            all.extend_from_iter([k.arg(), solver_sig.arg(), env.arg()], alloc);
+            all.extend_from_iter([k.arg(), solver_sig.arg(), env.arg()]);
         }
         let l = self.terms.cx.tys.mk_list(&all);
         let made = self.terms.cx.tys.closure(def, l);
@@ -1826,13 +1826,12 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         &mut self,
         goal: Goal,
         steps: &mut blaze_own::cap::Vec<crate::diag::PendingWhyStep>,
-        reads: &mut Reads<'_, '_, W>,
-        steps_alloc: blaze_own::Alloc<'_>,
+        reads: &mut Reads<'_, '_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop> {
         let env = self.env(reads)?;
         let pred = self.pred(goal);
         let s = self.snapshot();
-        let r = self.why_walk_in(env, pred, steps, reads, steps_alloc);
+        let r = self.why_walk_in(env, pred, steps, reads);
         self.rollback_to(s);
         r
     }
@@ -1845,8 +1844,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         env: EnvId,
         pred: Pred,
         steps: &mut blaze_own::cap::Vec<crate::diag::PendingWhyStep>,
-        reads: &mut Reads<'_, '_, W>,
-        steps_alloc: blaze_own::Alloc<'_>,
+        reads: &mut Reads<'_, '_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop> {
         use blaze_solve::why_no::Leaf;
         use crate::diag::WhyLeaf;
@@ -1890,7 +1888,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
                         Leaf::Cycle => WhyLeaf::Cycle,
                         Leaf::NotKept => WhyLeaf::NotKept,
                     };
-                    let whole = self.why_rows_into(&rows, Some(mark), steps, steps_alloc)?;
+                    let whole = self.why_rows_into(&rows, Some(mark), steps)?;
                     return Ok(Some(if whole { leaf } else { WhyLeaf::NotKept }));
                 }
                 Err(blaze_solve::Stop::Need(q)) => {
@@ -1914,8 +1912,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         &mut self,
         rows: &[(blaze_solve::why_no::Reached, Option<(SDef, SList)>)],
         since: Option<crate::ty::VarMark>,
-        steps: &mut blaze_own::cap::Vec<crate::diag::PendingWhyStep>,
-        steps_alloc: blaze_own::Alloc<'_>,
+        steps: &mut blaze_own::cap::Vec<crate::diag::PendingWhyStep>
     ) -> Result<bool, Stop> {
         for &(reached, goal) in rows {
             let reached = match self.why_reached(reached) {
@@ -1947,8 +1944,8 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
                 }
                 None => None,
             };
-            { let alloc = steps_alloc;
-                steps.try_push(crate::diag::PendingWhyStep { goal, reached }, alloc).map_err(|r| crate::error::table_alloc(r.why))?;
+            { 
+                steps.try_push(crate::diag::PendingWhyStep { goal, reached }).map_err(|r| crate::error::table_alloc(r.why))?;
             }
         }
         Ok(true)
@@ -2034,13 +2031,12 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         &mut self,
         goal: Goal,
         steps: &mut blaze_own::cap::Vec<crate::diag::PendingWhyStep>,
-        reads: &mut Reads<'_, '_, W>,
-        steps_alloc: blaze_own::Alloc<'_>,
+        reads: &mut Reads<'_, '_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop> {
         let env = self.env(reads)?;
         let pred = self.pred(goal);
         let s = self.snapshot();
-        let r = self.why_maybe_in(env, pred, steps, reads, steps_alloc);
+        let r = self.why_maybe_in(env, pred, steps, reads);
         self.rollback_to(s);
         r
     }
@@ -2050,8 +2046,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         env: EnvId,
         pred: Pred,
         steps: &mut blaze_own::cap::Vec<crate::diag::PendingWhyStep>,
-        reads: &mut Reads<'_, '_, W>,
-        steps_alloc: blaze_own::Alloc<'_>,
+        reads: &mut Reads<'_, '_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop> {
         use blaze_solve::why_maybe::{Leaf, LimitHit, Unopened};
         use crate::diag::{WhyLeaf, WhyLimit};
@@ -2098,7 +2093,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
                     };
                     // A closure or async block this context did not make: the chain says so
                     // (`why_rows_into`), never a refusal.
-                    let whole = self.why_rows_into(&rows, None, steps, steps_alloc)?;
+                    let whole = self.why_rows_into(&rows, None, steps)?;
                     return Ok(Some(match leaf {
                         Some(leaf) if whole => leaf,
                         Some(_) | None => WhyLeaf::NotKept,
@@ -2354,7 +2349,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         out: &mut blaze_own::cap::Vec<ItemKey>,
     ) -> Result<(), crate::instance::ResolveError> {
         let s_args = self.slist(goal_args);
-        self.facts.prefilter_impls(trait_, shape, bucket, &self.terms, s_args, reads, out, self.alloc)
+        self.facts.prefilter_impls(trait_, shape, bucket, &self.terms, s_args, reads, out)
     }
 
     /// Insertion and rollback must agree about which obligations have an index.
@@ -2430,7 +2425,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
             let member = self.bty(self.list_get(target, i));
             // Canonicalization sorts and collapses duplicates. Keep the first original tag.
             tags.try_get_or_insert_with(&member, |&ty| (ty, i)).map_err(table_alloc)?;
-            ({ raw.try_push(member, alloc) }).map_err(|r| table_alloc(r.why))?;
+            ({ raw.try_push(member) }).map_err(|r| table_alloc(r.why))?;
         }
         let union = match UnionTy::from_members(&mut self.terms.cx, raw.as_slice(), alloc) {
             Ok(union) => union,
@@ -2445,7 +2440,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         let mut inputs = crate::scratch_vec(alloc);
         for &(expr, ok, src) in sites {
             let site = (expr, self.bty(ok), self.bty(src));
-            ({ inputs.try_push(site, alloc) }).map_err(|r| table_alloc(r.why))?;
+            ({ inputs.try_push(site) }).map_err(|r| table_alloc(r.why))?;
         }
         for result in check_union_try_sites(&mut self.terms.cx, inputs.iter().copied(), &union, alloc) {
             let adjustment = match result.map(|decision| decision.adjust) {
@@ -3054,7 +3049,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
     fn pending_goals(&self, out: &mut blaze_own::cap::Vec<Goal>, alloc: blaze_own::Alloc<'_>) -> Result<(), CheckError> {
         for (ob, &st) in self.buffers.obs.iter().zip(self.buffers.state.iter()).skip(self.first_pending_ob) {
             if st == State::Pending {
-                out.try_push(ob.goal, alloc).map_err(|r| crate::error::table_alloc(r.why))?;
+                out.try_push(ob.goal).map_err(|r| crate::error::table_alloc(r.why))?;
             }
         }
         Ok(())
@@ -3063,7 +3058,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
     fn pending_obligations(&self, out: &mut blaze_own::cap::Vec<Obligation>, alloc: blaze_own::Alloc<'_>) -> Result<(), CheckError> {
         for (ob, &st) in self.buffers.obs.iter().zip(self.buffers.state.iter()).skip(self.first_pending_ob) {
             if st == State::Pending {
-                out.try_push(*ob, alloc).map_err(|r| crate::error::table_alloc(r.why))?;
+                out.try_push(*ob).map_err(|r| crate::error::table_alloc(r.why))?;
             }
         }
         Ok(())
@@ -3084,7 +3079,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         reads: &mut Reads<'_, '_, W>,
         steps_alloc: blaze_own::Alloc<'_>,
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop> {
-        self.why_walk(goal, steps, reads, steps_alloc)
+        self.why_walk(goal, steps, reads)
     }
 
     fn why_maybe_chain<W: World>(
@@ -3094,7 +3089,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         reads: &mut Reads<'_, '_, W>,
         steps_alloc: blaze_own::Alloc<'_>,
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop> {
-        self.why_maybe_walk(goal, steps, reads, steps_alloc)
+        self.why_maybe_walk(goal, steps, reads)
     }
 
     fn probe_answer<W: World>(
@@ -3108,7 +3103,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
 
     fn why_leaf<W: World>(&mut self, goal: Goal, reads: &mut Reads<'_, '_, W>) -> Result<Option<(ItemKey, TyList)>, Stop> {
         let mut steps = crate::scratch_vec(self.alloc);
-        if self.why_walk(goal, &mut steps, reads, self.alloc)?.is_none() || steps.len() < 2 {
+        if self.why_walk(goal, &mut steps, reads)?.is_none() || steps.len() < 2 {
             return Ok(None);
         }
         Ok(steps.last().and_then(|s| s.goal))
@@ -3453,7 +3448,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         out: &mut blaze_own::cap::Vec<crate::world::AssocItem>,
         alloc: blaze_own::Alloc<'_>,
     ) -> Result<(), Stop> {
-        out.try_extend_from_slice(self.facts.inherent(shape, name, reads)?, alloc).map_err(crate::error::table_alloc)?;
+        out.try_extend_from_slice(self.facts.inherent(shape, name, reads)?).map_err(crate::error::table_alloc)?;
         Ok(())
     }
 }

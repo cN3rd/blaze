@@ -2078,7 +2078,7 @@ pub fn emit_and_link<'a, R: ExportRunner>(
                 TargetSpec::MacosArm64 => {
                     let text = macho_data_symbols(&mut out_bytes, &rows, &exported.identity, bin_name)
                         .map_err(layout_error)?;
-                    match blaze_export::sign::sign_par(&mut out_bytes, bin_name, text, true, runner, alloc) {
+                    match blaze_export::sign::sign_par(&mut out_bytes, bin_name, text, true, runner) {
                         Ok(true) => {}
                         Ok(false) => return Err(layout_error("Mach-O signing identifier or image size is unrepresentable")),
                         Err(err) => return Err(BootstrapError::Export(fmt_msg(

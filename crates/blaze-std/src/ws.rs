@@ -298,8 +298,7 @@ pub fn encode_frame_into(
     opcode: Opcode,
     payload: &[u8],
     mask: Option<[u8; 4]>,
-    out: &mut cap::Vec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut cap::Vec<u8>
 ) -> Result<(), WsError> {
     if opcode.is_control() {
         if !fin {
@@ -326,32 +325,32 @@ pub fn encode_frame_into(
         .saturating_add(payload.len());
     out.try_reserve(needed).map_err(blaze_own::AllocFailure::from).map_err(WsError::Alloc)?;
 
-    out.try_push(b0, alloc).map_err(|r| WsError::Alloc(r.why))?;
+    out.try_push(b0).map_err(|r| WsError::Alloc(r.why))?;
 
     if payload.len() <= 125 {
         let len7 = u8::try_from(payload.len()).map_err(|_| WsError::InvalidPayloadLength)?;
-        out.try_push(mask_bit | len7, alloc)
+        out.try_push(mask_bit | len7)
             .map_err(|r| WsError::Alloc(r.why))?;
     } else if payload.len() <= usize::from(u16::MAX) {
         let len16 = u16::try_from(payload.len()).map_err(|_| WsError::InvalidPayloadLength)?;
-        out.try_push(mask_bit | 126, alloc)
+        out.try_push(mask_bit | 126)
             .map_err(|r| WsError::Alloc(r.why))?;
-        out.try_extend_from_slice(&len16.to_be_bytes(), alloc)
+        out.try_extend_from_slice(&len16.to_be_bytes())
             .map_err(WsError::Alloc)?;
     } else {
         let len64 = crate::int::Cast::<usize, u64>::widen(payload.len());
         if (len64 & (1u64 << 63)) != 0 {
             return Err(WsError::InvalidPayloadLength);
         }
-        out.try_push(mask_bit | 127, alloc)
+        out.try_push(mask_bit | 127)
             .map_err(|r| WsError::Alloc(r.why))?;
-        out.try_extend_from_slice(&len64.to_be_bytes(), alloc)
+        out.try_extend_from_slice(&len64.to_be_bytes())
             .map_err(WsError::Alloc)?;
     }
 
     match mask {
         Some([k0, k1, k2, k3]) => {
-            out.try_extend_from_slice(&[k0, k1, k2, k3], alloc)
+            out.try_extend_from_slice(&[k0, k1, k2, k3])
                 .map_err(WsError::Alloc)?;
             for (idx, &byte) in payload.iter().enumerate() {
                 let k = match idx & 3 {
@@ -360,12 +359,12 @@ pub fn encode_frame_into(
                     2 => k2,
                     _ => k3,
                 };
-                out.try_push(byte ^ k, alloc)
+                out.try_push(byte ^ k)
                     .map_err(|r| WsError::Alloc(r.why))?;
             }
         }
         None => {
-            out.try_extend_from_slice(payload, alloc)
+            out.try_extend_from_slice(payload)
                 .map_err(WsError::Alloc)?;
         }
     }
@@ -378,8 +377,7 @@ pub fn encode_close_frame_into(
     code: Option<CloseCode>,
     reason: &str,
     mask: Option<[u8; 4]>,
-    out: &mut cap::Vec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut cap::Vec<u8>
 ) -> Result<(), WsError> {
     let mut buf = [0u8; 125];
     let payload_len = match code {
@@ -411,7 +409,7 @@ pub fn encode_close_frame_into(
         }
     };
     let slice = buf.get(..payload_len).unwrap_or(&[]);
-    encode_frame_into(true, Opcode::Close, slice, mask, out, alloc)
+    encode_frame_into(true, Opcode::Close, slice, mask, out)
 }
 
 /// Incremental sans-IO RFC 6455 WebSocket frame and message decoder.
@@ -745,12 +743,12 @@ mod tests {
         let alloc = h.alloc();
         let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
 
-        ({ encode_frame_into(false, Opcode::Text, b"Hel", Some([0x37, 0xFA, 0x21, 0x3D]), &mut wire, alloc) })
+        ({ encode_frame_into(false, Opcode::Text, b"Hel", Some([0x37, 0xFA, 0x21, 0x3D]), &mut wire) })
             .expect("frag 1");
-        ({ encode_frame_into(true, Opcode::Ping, b"ping!", None, &mut wire, alloc) }).expect("ping");
-        ({ encode_frame_into(true, Opcode::Continuation, b"lo, world!", Some([1, 2, 3, 4]), &mut wire, alloc) })
+        ({ encode_frame_into(true, Opcode::Ping, b"ping!", None, &mut wire) }).expect("ping");
+        ({ encode_frame_into(true, Opcode::Continuation, b"lo, world!", Some([1, 2, 3, 4]), &mut wire) })
             .expect("frag 2");
-        ({ encode_close_frame_into(Some(CloseCode::NORMAL), "bye", None, &mut wire, alloc) }).expect("close");
+        ({ encode_close_frame_into(Some(CloseCode::NORMAL), "bye", None, &mut wire) }).expect("close");
 
         let mut dec = WsDecoder::new_in(WsLimits::SHIPPED, alloc);
         // Feed 2 bytes at a time to test streaming reassembly.
@@ -801,7 +799,7 @@ mod tests {
 
         // Invalid UTF-8 in Text frame.
         let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
-        ({ encode_frame_into(true, Opcode::Text, &[0xFF, 0xFE], None, &mut wire, alloc) }).expect("enc");
+        ({ encode_frame_into(true, Opcode::Text, &[0xFF, 0xFE], None, &mut wire) }).expect("enc");
         let mut dec = WsDecoder::new_in(WsLimits::SHIPPED, alloc);
         dec.feed(wire.as_slice()).expect("feed");
         assert_eq!(dec.next_message(), Err(WsError::InvalidUtf8));
@@ -810,7 +808,7 @@ mod tests {
         let mut big = OwnVec::new_in(alloc);
         big.resize(300, b'x');
         let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
-        ({ encode_frame_into(true, Opcode::Binary, big.as_slice(), Some([9, 8, 7, 6]), &mut wire, alloc) })
+        ({ encode_frame_into(true, Opcode::Binary, big.as_slice(), Some([9, 8, 7, 6]), &mut wire) })
             .expect("enc big");
         let mut dec = WsDecoder::new_in(WsLimits::SHIPPED, alloc);
         dec.feed(wire.as_slice()).expect("feed");
@@ -900,12 +898,12 @@ mod tests {
                     let bytes = s.as_bytes();
                     if bytes.len() >= 2 && tape.coin("fragment") {
                         let split = tape.int_in(1usize..=(bytes.len() - 1), "split");
-                        ({ let alloc = scratch; encode_frame_into(false, Opcode::Text, &bytes[..split], mask, &mut wire, alloc) })
+                        ({  encode_frame_into(false, Opcode::Text, &bytes[..split], mask, &mut wire) })
                             .expect("enc f1");
-                        ({ let alloc = scratch; encode_frame_into(true, Opcode::Continuation, &bytes[split..], mask, &mut wire, alloc) })
+                        ({  encode_frame_into(true, Opcode::Continuation, &bytes[split..], mask, &mut wire) })
                             .expect("enc f2");
                     } else {
-                        ({ let alloc = scratch; encode_frame_into(true, Opcode::Text, bytes, mask, &mut wire, alloc) })
+                        ({  encode_frame_into(true, Opcode::Text, bytes, mask, &mut wire) })
                             .expect("enc text");
                     }
                 }
@@ -913,25 +911,25 @@ mod tests {
                     let bytes = b.as_slice();
                     if bytes.len() >= 2 && tape.coin("fragment") {
                         let split = tape.int_in(1usize..=(bytes.len() - 1), "split");
-                        ({ let alloc = scratch; encode_frame_into(false, Opcode::Binary, &bytes[..split], mask, &mut wire, alloc) })
+                        ({  encode_frame_into(false, Opcode::Binary, &bytes[..split], mask, &mut wire) })
                             .expect("enc b1");
-                        ({ let alloc = scratch; encode_frame_into(true, Opcode::Continuation, &bytes[split..], mask, &mut wire, alloc) })
+                        ({  encode_frame_into(true, Opcode::Continuation, &bytes[split..], mask, &mut wire) })
                             .expect("enc b2");
                     } else {
-                        ({ let alloc = scratch; encode_frame_into(true, Opcode::Binary, bytes, mask, &mut wire, alloc) })
+                        ({  encode_frame_into(true, Opcode::Binary, bytes, mask, &mut wire) })
                             .expect("enc bin");
                     }
                 }
                 Message::Ping(p) => {
-                    ({ let alloc = scratch; encode_frame_into(true, Opcode::Ping, p.as_slice(), mask, &mut wire, alloc) })
+                    ({  encode_frame_into(true, Opcode::Ping, p.as_slice(), mask, &mut wire) })
                         .expect("enc ping");
                 }
                 Message::Pong(p) => {
-                    ({ let alloc = scratch; encode_frame_into(true, Opcode::Pong, p.as_slice(), mask, &mut wire, alloc) })
+                    ({  encode_frame_into(true, Opcode::Pong, p.as_slice(), mask, &mut wire) })
                         .expect("enc pong");
                 }
                 Message::Close { code, reason } => {
-                    ({ let alloc = scratch; encode_close_frame_into(*code, reason.as_str(), mask, &mut wire, alloc) })
+                    ({  encode_close_frame_into(*code, reason.as_str(), mask, &mut wire) })
                         .expect("enc close");
                 }
             }

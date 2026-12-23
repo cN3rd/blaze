@@ -200,7 +200,7 @@ struct Membership<'w> {
 
 impl Drop for Membership<'_> {
     fn drop(&mut self) {
-        { let alloc = *self.asked.allocator(); self.members.clear_and_free(alloc); }
+        {  self.members.clear_and_free(); }
     }
 }
 
@@ -329,7 +329,7 @@ fn served_subject<'w>(
         return Err(WorldError::ScriptClash { first: run.crate_name.as_str(), second: unit.crate_name.as_str() });
     }
     let mut features = crate::Scoped::new(Vec::new(), alloc);
-    features.extend_from_iter(owner.features.iter().map(|feature| feature.as_str()), alloc);
+    features.extend_from_iter(owner.features.iter().map(|feature| feature.as_str()));
     let subject = crate::script_subject(owner.name.as_str(), owner.version.as_str(), side, &features, alloc);
     Ok((subject, core::ptr::eq(owner, unit)))
 }
@@ -622,7 +622,7 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     order.reserve_exact(pending.len());
     let pending_count = world_index(pending.len(), "pending crate count")?;
     // One entry per pending crate, already ordered by its full key.
-    order.extend_from_iter(by_key.values().copied(), alloc);
+    order.extend_from_iter(by_key.values().copied());
     rank.resize(pending.len(), 0);
     for (at, p) in (0..pending_count).zip(order.iter()) {
         *rank.get_mut(index(*p)).ok_or_else(|| missing_unit("crate list", "pending rank", false))? = at;
@@ -742,7 +742,7 @@ fn world_inner<'w, P: Packages<'w>, B: AsRef<[u8]>>(
                 return Err(WorldError::ToolchainCrateNotOpened { krate: c.name });
             }
         }
-        corrected.extend_from_iter(stored.corrected(), alloc);
+        corrected.extend_from_iter(stored.corrected());
     } else {
         packs.reserve_exact(tc.len());
         origins.reserve_exact(tc.len());

@@ -220,7 +220,7 @@ use super::{Error, TOTAL, decode, encode, frequencies};
 
     #[test]
     fn rans_round_trips_short_constant_and_seeded_inputs() {
-        { let alloc = blaze_own::testing::heap().alloc();
+        { 
             for len in [0, 1, 2, 3, 4, 5, 15, 16, 17, 255, 256, 257, 4095, 4096, 4097] {
                 let constant = Vec::from_iter(core::iter::repeat_n(255, len));
                 assert_eq!(round_trip(&constant), if len == 0 { 0 } else { 3 });
@@ -232,8 +232,7 @@ use super::{Error, TOTAL, decode, encode, frequencies};
                         state ^= state >> 17;
                         state ^= state << 5;
                         state.to_be_bytes()[0]
-                    }),
-                    alloc);
+                    }));
                     round_trip(&input);
                     for byte in input.iter_mut() {
                         *byte &= 7;
@@ -242,7 +241,7 @@ use super::{Error, TOTAL, decode, encode, frequencies};
                 }
             }
             let mut alphabet = Vec::with_capacity(256);
-            alphabet.extend_from_iter(0..=u8::MAX, alloc);
+            alphabet.extend_from_iter(0..=u8::MAX);
             round_trip(&alphabet);
         }
     }
@@ -252,11 +251,10 @@ use super::{Error, TOTAL, decode, encode, frequencies};
         blaze_sim::check(Config::cases(128), |tape| {
             let len = must_ok(usize::try_from(tape.below(1025, "rANS input length")), "input length");
             let alphabet = 1 + tape.below(256, "rANS alphabet size");
-            { let alloc = blaze_own::testing::heap().alloc();
+            { 
                 let mut input = Vec::with_capacity(len);
                 input.extend_from_iter((0..len)
-                    .map(|_| must_ok(u8::try_from(tape.below(alphabet, "rANS symbol")), "input symbol")),
-                    alloc);
+                    .map(|_| must_ok(u8::try_from(tape.below(alphabet, "rANS symbol")), "input symbol")));
                 round_trip(&input);
             }
         });
@@ -293,18 +291,18 @@ use super::{Error, TOTAL, decode, encode, frequencies};
 
     #[test]
     fn rans_rejects_bad_models_states_and_stream_lengths() {
-        { let alloc = blaze_own::testing::heap().alloc();
+        { 
             let mut input = Vec::with_capacity(1025);
-            input.extend_from_iter((0..7u8).cycle().take(1025), alloc);
+            input.extend_from_iter((0..7u8).cycle().take(1025));
             let encoded = must_ok(encode(&input), "encode rANS input");
             let mut output = Vec::from_iter(core::iter::repeat_n(0, input.len()));
             for len in 0..encoded.len() {
                 assert!(matches!(decode(&encoded[..len], &mut output), Err(Error::Length | Error::Model | Error::State)));
             }
-            let mut bad = encoded.clone_in(alloc);
+            let mut bad = encoded.clone_in();
             bad[3..5].fill(0);
             assert_eq!(decode(&bad, &mut output), Err(Error::Model));
-            let mut bad = encoded.clone_in(alloc);
+            let mut bad = encoded.clone_in();
             bad[23..27].fill(0);
             assert_eq!(decode(&bad, &mut output), Err(Error::State));
             let mut bad = encoded;

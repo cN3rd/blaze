@@ -248,7 +248,7 @@ pub(crate) fn incoming<'a>(
         // build_csr requests a final resize to zero on failure. Preserve
         // the original refusal when it observes the missing storage.
         if allocation.is_ok() {
-            allocation = v.try_resize(n, 0u32, alloc);
+            allocation = v.try_resize(n, 0u32);
         }
     }, |emit| {
         for b in 0..blocks {
@@ -393,7 +393,7 @@ pub(super) fn rebuild<A: Allocator + Copy>(view: View<'_>, edit: &Edit<'_>, allo
     let mut merged_into_pred = super::scratch_filled(blocks, false, wave_alloc);
     let mut resolved_stands = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(len) },
-        move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<_>| {  v.free() },
     );
     {  resolved_stands.extend_from_slice(&edit.stands) };
 

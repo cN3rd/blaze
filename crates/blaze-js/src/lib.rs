@@ -52,7 +52,7 @@ fn push_owned<'a, T: DropWith<Alloc<'a>>>(
     #[blaze::consumes] value: T,
     alloc: Alloc<'a>,
 ) -> Result<(), JsEmitError> {
-    if let Err(refused) = dst.try_push(value, alloc) {
+    if let Err(refused) = dst.try_push(value) {
         refused.value.drop_with(alloc);
         return Err(JsEmitError::Allocation(refused.why));
     }

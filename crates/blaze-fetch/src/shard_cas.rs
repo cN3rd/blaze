@@ -350,12 +350,12 @@ fn batch_scratch<T>(
     fn release<T>(values: CapVec<T>) {
         values.drop_with(HEAP.handle());
     }
-    { let alloc = HEAP.handle();
+    { 
         let values = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(items.len())
             .map_err(|why| Local(alloc::format!("shard batch: {why}")))?;
         let mut scratch: BatchScratch<T> = LinearGuard::new(values, release);
         for item in items {
-            scratch.try_push(item?, alloc).map_err(|failure| Local(alloc::format!("shard batch: {}", failure.why)))?;
+            scratch.try_push(item?).map_err(|failure| Local(alloc::format!("shard batch: {}", failure.why)))?;
         }
         Ok(scratch)
     }

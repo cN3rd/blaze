@@ -215,9 +215,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // Which expressions are directly an argument of a call or method call, and which
         // patterns are parameters (the fn's, and each closure's).
         let mut is_arg = crate::scratch_vec::<bool>(alloc);
-        ({ is_arg.try_resize(body.exprs.len(), false, alloc) }).map_err(table_alloc)?;
+        ({ is_arg.try_resize(body.exprs.len(), false) }).map_err(table_alloc)?;
         let mut is_param = crate::scratch_vec::<bool>(alloc);
-        ({ is_param.try_resize(body.pats.len(), false, alloc) }).map_err(table_alloc)?;
+        ({ is_param.try_resize(body.pats.len(), false) }).map_err(table_alloc)?;
         for &p in body.params {
             *is_param.get_mut(p.ix()).ok_or(CheckError::Malformed(crate::error::Malformed::Pat(p)))? = true;
         }
@@ -228,7 +228,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             ExprArchetype::Call,
             ExprArchetype::MethodCall,
             |e| -> Result<(), Stop> {
-                ({ candidates.try_push(e, alloc) }).map_err(|r| table_alloc(r.why))?;
+                ({ candidates.try_push(e) }).map_err(|r| table_alloc(r.why))?;
                 Ok(())
             },
         )?;
@@ -237,7 +237,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 for &a in body.expr_list(list)? {
                     let a = self.unparen(a)?;
                     *is_arg.get_mut(a.ix()).ok_or(CheckError::Malformed(crate::error::Malformed::Expr(a)))? = true;
-                    ({ args.try_push(a, alloc) }).map_err(|r| table_alloc(r.why))?;
+                    ({ args.try_push(a) }).map_err(|r| table_alloc(r.why))?;
                 }
             }
         }
@@ -255,7 +255,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             ExprArchetype::Struct,
             ExprArchetype::Record,
             |e| -> Result<(), Stop> {
-                ({ candidates.try_push(e, alloc) }).map_err(|r| table_alloc(r.why))?;
+                ({ candidates.try_push(e) }).map_err(|r| table_alloc(r.why))?;
                 Ok(())
             },
         )?;
@@ -315,7 +315,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(marked.then_some(k));
         }
         let marked = self.reads.attrs(k)?.0 & TypeAttrs::ARGS != 0;
-        ({ let alloc = self.alloc; marks.try_push((k, marked), alloc) }).map_err(|r| table_alloc(r.why))?;
+        ({  marks.try_push((k, marked)) }).map_err(|r| table_alloc(r.why))?;
         Ok(marked.then_some(k))
     }
 

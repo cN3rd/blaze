@@ -564,7 +564,7 @@ impl EffectCapBridge {
         let out = Self::attenuate_for_caps_and_effects(caps, effects, parent, alloc)?;
         if caps.is_empty() && !effects.is_pure() {
             let mut guarded = LinearGuard::new(out, |p: CapabilityPolicy<'id>| p.free(alloc));
-            guarded.copy_denies_from(parent, alloc)?;
+            guarded.copy_denies_from(parent)?;
             return Ok(LinearGuard::dismiss(guarded));
         }
         Ok(out)
@@ -1225,16 +1225,16 @@ mod tests {
             let Ok(fs_allow_rule) = FsRule::new(FsAccess::Read, "/workspace/data") else {
                 panic!("valid fs allow rule");
             };
-            assert!(parent.allow_fs(fs_allow_rule, alloc).is_ok());
+            assert!(parent.allow_fs(fs_allow_rule).is_ok());
             let Ok(fs_deny_rule) = FsRule::new(FsAccess::ReadWrite, "/workspace/data/secret") else {
                 panic!("valid fs deny rule");
             };
-            assert!(parent.deny_fs(fs_deny_rule, alloc).is_ok());
+            assert!(parent.deny_fs(fs_deny_rule).is_ok());
             let Ok(host) = FixedHost::from_host("api.example.com") else {
                 panic!("valid host");
             };
             let net_rule = NetRule::new(NetKind::Connect, HostPattern::ExactHost(host), PortRange::single(443));
-            assert!(parent.allow_net(net_rule, alloc).is_ok());
+            assert!(parent.allow_net(net_rule).is_ok());
 
             // Pure attenuation strips BOTH FS and Net rules and returns pure_dependency().
             let Ok(att_pure) = EffectCapBridge::attenuate_policy(EffectSet::PURE, &parent, alloc) else {

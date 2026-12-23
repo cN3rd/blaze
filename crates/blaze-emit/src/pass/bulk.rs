@@ -123,9 +123,8 @@ impl<A: Allocator> Pass<'_, '_, A> {
             Some(Ok(n)) => {
                 self.ld(X9, a);
                 self.ld(X10, b);
-                let scratch = self.scratch;
                 let mut to_end = blaze_own::LinearGuard::new(blaze_own::cap::Vec::<u32>::new(), |v| {
-                    { let alloc = scratch; v.free(alloc); }
+                    {  v.free(); }
                 });
                 for (off, size) in pieces(n) {
                     // (`mem` takes `FAR`, `x16`, for an offset past its immediates, never `x0`, `x1`.)

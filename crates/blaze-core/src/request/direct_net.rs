@@ -320,8 +320,8 @@ impl<'a> DirectNetBackend for InMemoryDirectNet<'a> {
             n = n.min(cap);
         }
         if let (Some(peer), Some(chunk)) = (self.conns.get_mut_at(peer_idx), src.get(..n)) {
-            { let alloc = self.alloc;
-                peer.inbox.try_extend_from_slice(chunk, alloc).map_err(|error| NetError::Io {
+            { 
+                peer.inbox.try_extend_from_slice(chunk).map_err(|error| NetError::Io {
                     addr: None,
                     message: fmt_into(format_args!("growing in-memory inbox: {error}")),
                 })?;

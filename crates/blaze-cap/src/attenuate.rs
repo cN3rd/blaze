@@ -331,28 +331,28 @@ impl<'id> CapabilityPolicy<'id> {
     ) -> Result<(), CapError> {
         // Denies ALWAYS union: any deny in parent OR child stays denied.
         for &r in self.fs_deny.as_slice() {
-            push_unique(&mut out.fs_deny, r, alloc)?;
+            push_unique(&mut out.fs_deny, r)?;
         }
         for &r in requested.fs_deny.as_slice() {
-            push_unique(&mut out.fs_deny, r, alloc)?;
+            push_unique(&mut out.fs_deny, r)?;
         }
         for &r in self.net_deny.as_slice() {
-            push_unique(&mut out.net_deny, r, alloc)?;
+            push_unique(&mut out.net_deny, r)?;
         }
         for &r in requested.net_deny.as_slice() {
-            push_unique(&mut out.net_deny, r, alloc)?;
+            push_unique(&mut out.net_deny, r)?;
         }
         for &r in self.env_deny.as_slice() {
-            push_unique(&mut out.env_deny, r, alloc)?;
+            push_unique(&mut out.env_deny, r)?;
         }
         for &r in requested.env_deny.as_slice() {
-            push_unique(&mut out.env_deny, r, alloc)?;
+            push_unique(&mut out.env_deny, r)?;
         }
         for &r in self.proc_deny.as_slice() {
-            push_unique(&mut out.proc_deny, r, alloc)?;
+            push_unique(&mut out.proc_deny, r)?;
         }
         for &r in requested.proc_deny.as_slice() {
-            push_unique(&mut out.proc_deny, r, alloc)?;
+            push_unique(&mut out.proc_deny, r)?;
         }
 
         // FS allow exact intersection.
@@ -360,12 +360,12 @@ impl<'id> CapabilityPolicy<'id> {
             (true, true) => {}
             (true, false) => {
                 for &r in requested.fs_allow.as_slice() {
-                    push_unique(&mut out.fs_allow, r, alloc)?;
+                    push_unique(&mut out.fs_allow, r)?;
                 }
             }
             (false, true) => {
                 for &r in self.fs_allow.as_slice() {
-                    push_unique(&mut out.fs_allow, r, alloc)?;
+                    push_unique(&mut out.fs_allow, r)?;
                 }
             }
             (false, false) => {
@@ -381,12 +381,12 @@ impl<'id> CapabilityPolicy<'id> {
             (true, true) => {}
             (true, false) => {
                 for &r in requested.net_allow.as_slice() {
-                    push_unique(&mut out.net_allow, r, alloc)?;
+                    push_unique(&mut out.net_allow, r)?;
                 }
             }
             (false, true) => {
                 for &r in self.net_allow.as_slice() {
-                    push_unique(&mut out.net_allow, r, alloc)?;
+                    push_unique(&mut out.net_allow, r)?;
                 }
             }
             (false, false) => {
@@ -403,33 +403,33 @@ impl<'id> CapabilityPolicy<'id> {
             (true, true) => {
                 for &r in self.env_allow.as_slice() {
                     if requested.evaluate_env(r.var_name.as_str()).is_ok() {
-                        push_unique(&mut out.env_allow, r, alloc)?;
+                        push_unique(&mut out.env_allow, r)?;
                     }
                 }
                 for &r in requested.env_allow.as_slice() {
                     if self.evaluate_env(r.var_name.as_str()).is_ok() {
-                        push_unique(&mut out.env_allow, r, alloc)?;
+                        push_unique(&mut out.env_allow, r)?;
                     }
                 }
             }
             (true, false) => {
                 for &r in requested.env_allow.as_slice() {
                     if self.evaluate_env(r.var_name.as_str()).is_ok() {
-                        push_unique(&mut out.env_allow, r, alloc)?;
+                        push_unique(&mut out.env_allow, r)?;
                     }
                 }
             }
             (false, true) => {
                 for &r in self.env_allow.as_slice() {
                     if requested.evaluate_env(r.var_name.as_str()).is_ok() {
-                        push_unique(&mut out.env_allow, r, alloc)?;
+                        push_unique(&mut out.env_allow, r)?;
                     }
                 }
             }
             (false, false) => {
                 for &r1 in self.env_allow.as_slice() {
                     if requested.env_allow.as_slice().contains(&r1) {
-                        push_unique(&mut out.env_allow, r1, alloc)?;
+                        push_unique(&mut out.env_allow, r1)?;
                     }
                 }
             }
@@ -440,18 +440,18 @@ impl<'id> CapabilityPolicy<'id> {
             (true, true) => {}
             (true, false) => {
                 for &r in requested.proc_allow.as_slice() {
-                    push_unique(&mut out.proc_allow, r, alloc)?;
+                    push_unique(&mut out.proc_allow, r)?;
                 }
             }
             (false, true) => {
                 for &r in self.proc_allow.as_slice() {
-                    push_unique(&mut out.proc_allow, r, alloc)?;
+                    push_unique(&mut out.proc_allow, r)?;
                 }
             }
             (false, false) => {
                 for &r1 in self.proc_allow.as_slice() {
                     if requested.proc_allow.as_slice().contains(&r1) {
-                        push_unique(&mut out.proc_allow, r1, alloc)?;
+                        push_unique(&mut out.proc_allow, r1)?;
                     }
                 }
             }
@@ -480,38 +480,37 @@ impl<'id> CapabilityPolicy<'id> {
             },
             ..Self::pure_dependency()
         };
-        out.try_populate(alloc, |out| self.union_rules(requested, out, alloc))
+        out.try_populate(alloc, |out| self.union_rules(requested, out))
     }
 
-    fn union_rules<A: Allocator>(
+    fn union_rules(
         &self,
         requested: &Self,
-        out: &mut Self,
-        alloc: &BrandedAlloc<'id, A>,
+        out: &mut Self
     ) -> Result<(), CapError> {
         for &r in self.fs_allow.as_slice() {
-            push_unique(&mut out.fs_allow, r, alloc)?;
+            push_unique(&mut out.fs_allow, r)?;
         }
         for &r in requested.fs_allow.as_slice() {
-            push_unique(&mut out.fs_allow, r, alloc)?;
+            push_unique(&mut out.fs_allow, r)?;
         }
         for &r in self.net_allow.as_slice() {
-            push_unique(&mut out.net_allow, r, alloc)?;
+            push_unique(&mut out.net_allow, r)?;
         }
         for &r in requested.net_allow.as_slice() {
-            push_unique(&mut out.net_allow, r, alloc)?;
+            push_unique(&mut out.net_allow, r)?;
         }
         for &r in self.env_allow.as_slice() {
-            push_unique(&mut out.env_allow, r, alloc)?;
+            push_unique(&mut out.env_allow, r)?;
         }
         for &r in requested.env_allow.as_slice() {
-            push_unique(&mut out.env_allow, r, alloc)?;
+            push_unique(&mut out.env_allow, r)?;
         }
         for &r in self.proc_allow.as_slice() {
-            push_unique(&mut out.proc_allow, r, alloc)?;
+            push_unique(&mut out.proc_allow, r)?;
         }
         for &r in requested.proc_allow.as_slice() {
-            push_unique(&mut out.proc_allow, r, alloc)?;
+            push_unique(&mut out.proc_allow, r)?;
         }
         Ok(())
     }
@@ -535,7 +534,7 @@ fn intersect_pairs<'id, T: Copy + Ord, A: Allocator>(
                     seen.try_insert(rule, alloc).map_err(|r| CapError::Alloc(r.why))?
                 };
                 if fresh {
-                    out.try_extend_from_slice(alloc, &[rule])?;
+                    out.try_extend_from_slice(&[rule])?;
                 }
             }
         }
@@ -691,7 +690,7 @@ impl<'id> CrateCapabilityTable<'id> {
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let _root = Scoped::new(self.root_policy, alloc);
         let _default_dep = Scoped::new(self.default_dep_policy, alloc);
-        self.entries.drop_with_each(alloc.alloc(), alloc);
+        self.entries.drop_with_each(alloc);
     }
 }
 

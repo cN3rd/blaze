@@ -570,9 +570,9 @@ impl ChaCha20Poly1305 {
     ) -> Result<Vec<u8>, AllocFailure> {
         let total = plaintext.len().saturating_add(TAG_LEN);
         let mut out = LinearGuard::new(<Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(total)?, move |v| v.drop_with(alloc));
-        out.try_extend_from_slice(plaintext, alloc)?;
+        out.try_extend_from_slice(plaintext)?;
         let tag = self.seal_in_place(nonce, aad, out.as_mut_slice());
-        out.try_extend_from_slice(&tag, alloc)?;
+        out.try_extend_from_slice(&tag)?;
         Ok(LinearGuard::dismiss(out))
     }
 

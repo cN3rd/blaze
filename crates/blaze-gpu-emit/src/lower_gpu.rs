@@ -3825,8 +3825,7 @@ use blaze_own::testing::{Counting, TestHeap};
     fn switch_cases_use_the_selector_width_and_signedness() {
         use super::{GpuLang, String, emit_case_open};
         let counting = Counting::new(TestHeap);
-        let erased = Erased::new(&counting);
-        { let alloc = erased.handle();
+        { 
             let mut out = String::new();
             for (lang, ty, bits, label) in [
                 (GpuLang::Wgsl, ScalarTy::I32, 0xffff_ffff, "case -1i: {\n"),
@@ -3840,7 +3839,7 @@ use blaze_own::testing::{Counting, TestHeap};
                 assert_eq!(out.as_str(), label);
                 out.clear();
             }
-            out.free(alloc);
+            out.free();
         }
         assert_eq!(counting.live(), 0);
     }
@@ -3875,8 +3874,7 @@ use blaze_own::testing::{Counting, TestHeap};
     fn fused_extrema_propagate_nan_and_choose_right_bits_on_ties() {
         use super::{GpuLang, MonoidOp, NodeId, String, ValId, emit_monoid_expr};
         let counting = Counting::new(TestHeap);
-        let erased = Erased::new(&counting);
-        { let alloc = erased.handle();
+        { 
             let mut out = String::new();
             for (lang, prefix, input, cmp, op) in [
                 (GpuLang::Wgsl, "bitcast<f32>", None, "v1 < f_cur2", MonoidOp::Min),
@@ -3889,7 +3887,7 @@ use blaze_own::testing::{Counting, TestHeap};
                 assert_eq!(out.as_str().matches("& 0x7fffffffu) > 0x7f800000u").count(), 2);
                 out.clear();
             }
-            out.free(alloc);
+            out.free();
         }
         assert_eq!(counting.live(), 0);
     }
@@ -4034,7 +4032,7 @@ use blaze_own::testing::{Counting, TestHeap};
         let s1 = m.node_outputs(src)[1];
 
         let tile0_body = m.create_region(RegionKind::TileBody, &[], alloc);
-        m.seal_region(tile0_body, &[], &[], alloc);
+        m.seal_region(tile0_body, &[], &[]);
         let tile0 = m.push_node(
             NodeKind::Tile {
                 input: stream0,
@@ -4089,7 +4087,7 @@ use blaze_own::testing::{Counting, TestHeap};
                 alloc,
             );
             let res = m.node_outputs(exp_n)[0];
-            m.seal_region(bridge_r, &[scale_c, scaled, exp_n], &[res], alloc);
+            m.seal_region(bridge_r, &[scale_c, scaled, exp_n], &[res]);
         } else {
             let zero_c = m.push_node(
                 NodeKind::ConstF32(0.0_f32.to_bits()),
@@ -4108,7 +4106,7 @@ use blaze_own::testing::{Counting, TestHeap};
                 alloc,
             );
             let res = m.node_outputs(relu_n)[0];
-            m.seal_region(bridge_r, &[zero_c, relu_n], &[res], alloc);
+            m.seal_region(bridge_r, &[zero_c, relu_n], &[res]);
         }
 
         let bridge_map = m.push_node(
@@ -4126,7 +4124,7 @@ use blaze_own::testing::{Counting, TestHeap};
         let bridged = m.node_outputs(bridge_map)[0];
 
         let tile1_body = m.create_region(RegionKind::TileBody, &[], alloc);
-        m.seal_region(tile1_body, &[], &[], alloc);
+        m.seal_region(tile1_body, &[], &[]);
         let tile1 = m.push_node(
             NodeKind::Tile {
                 input: bridged,
@@ -4148,7 +4146,7 @@ use blaze_own::testing::{Counting, TestHeap};
         );
         let t1_out = m.node_outputs(tile1)[0];
 
-        m.seal_region(root, &[src, tile0, bridge_map, tile1], &[t1_out, s1], alloc);
+        m.seal_region(root, &[src, tile0, bridge_map, tile1], &[t1_out, s1]);
         m.push_func(
             if use_softmax_bridge { "fused_attention_chain" } else { "fused_mlp_chain" },
             root,
@@ -4216,7 +4214,7 @@ use blaze_own::testing::{Counting, TestHeap};
             match emit_msl41_coop_chain(&m_relu, &ver_relu, 0, GpuEmitOpts::new(), alloc) {
                 Err(LowerGpuError::UnsupportedMslCoopChain { .. }) => {}
                 Ok(unexpected) => {
-                    unexpected.free(alloc);
+                    unexpected.free();
                     panic!("pre-Metal 4.1 must refuse direct cooperative_tensor chaining");
                 }
                 Err(other) => {
@@ -4224,7 +4222,7 @@ use blaze_own::testing::{Counting, TestHeap};
                 }
             }
 
-            msl_via_emit.free(alloc);
+            msl_via_emit.free();
 
             // A pointwise scaled exponential has no normalization or row reduction.
             let m_attn = LinearGuard::new(build_chained_tile_matmul(true, alloc), |v| v.drop_with(alloc));
@@ -4233,7 +4231,7 @@ use blaze_own::testing::{Counting, TestHeap};
             match emit_msl41_coop_chain(&m_attn, &ver_attn, 0, opts41, alloc) {
                 Err(LowerGpuError::UnsupportedMslCoopChain { .. }) => {}
                 Ok(unexpected) => {
-                    unexpected.free(alloc);
+                    unexpected.free();
                     panic!("pointwise exp cannot be lowered to softmax");
                 }
                 Err(other) => panic!("unexpected error: {other:?}"),

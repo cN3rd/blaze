@@ -507,7 +507,7 @@ fn by_chain_of<'n>(mut rows: Covariant<'n, Vec<(u32, ContentId, u32, BodyRef<'n>
         }
     }
     let mut kept = { Covariant::new(Vec::with_capacity(rows.len()), alloc) };
-    kept.extend_from_iter(rows.iter().map(|&(file, chain, _, body)| (file, chain, body)), alloc);
+    kept.extend_from_iter(rows.iter().map(|&(file, chain, _, body)| (file, chain, body)));
     Ok(ByChain { rows: kept, unplaced })
 }
 
@@ -539,7 +539,7 @@ use super::{BodyRef, ChainError, ContentId, Covariant, LibKey, Vec, by_chain_of}
         let by = crate::must_ok(by_chain_of(multi, 0, alloc), "multi-mounted same entry must succeed");
         let got = {
             let mut out = Covariant::new(Vec::new(), alloc);
-            out.extend_from_iter(by.all(0, chain), alloc);
+            out.extend_from_iter(by.all(0, chain));
             out
         };
         assert_eq!(got.as_slice(), &[body_a, body_b]);

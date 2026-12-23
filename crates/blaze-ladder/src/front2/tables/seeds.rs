@@ -241,7 +241,7 @@ impl<'a> FrozenTable<'a> {
     pub fn of<'n, N: NamesSource<'n>>(freezing: &Freezing<'n, '_, N>, alloc: Alloc<'a>) -> Result<FrozenTable<'a>, TableError> {
         let mut heads = freezing.heads.borrow_mut();
         let mut wants = Covariant::new(Vec::new(), alloc);
-        wants.extend_from_iter(heads.cells(), alloc);
+        wants.extend_from_iter(heads.cells());
         if wants.len() > MOST_CELLS {
             return Err(TableError::Full { cells: wants.len() });
         }

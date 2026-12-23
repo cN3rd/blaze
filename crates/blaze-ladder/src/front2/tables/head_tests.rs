@@ -516,8 +516,8 @@ pub(crate) fn paired_world_with_core(app: &'static str, core: &'static str) -> (
         expansions: frame.alloc_slice_from_iter(crates.iter().map(|c| {
             // Found by its call's key (`expansion`), so the map's order is never read.
             let mut made = guard(Vec::new(), g);
-            { let alloc = g;
-                made.0.extend_from_iter(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, m.text))), alloc);
+            { 
+                made.0.extend_from_iter(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, m.text))));
             }
             &*frame.alloc_slice_copy(&made.0)
         })),
@@ -605,8 +605,8 @@ pub(crate) fn cells(names: Src) -> Covariant<'static, Vec<Want>> {
         {  out.push(want); }
     });
     let mut impls = guard(Vec::new(), a());
-    { let alloc = impls.1;
-        impls.0.extend_from_iter(out.iter().filter_map(|w| if let Want::Impl(k) = w { Some(*k) } else { None }), alloc);
+    { 
+        impls.0.extend_from_iter(out.iter().filter_map(|w| if let Want::Impl(k) = w { Some(*k) } else { None }));
     }
     for lib in impls.0.iter().copied() {
         NamesSource::each_member(names, lib, &mut |m| {
@@ -686,7 +686,7 @@ fn frozen_bytes_do_not_depend_on_what_was_made_before() {
     let (names, sized, frame) = world();
     let cells = cells(names);
     let mut reversed: Covariant<'static, Vec<Want>> = Covariant::new(Vec::new(), a());
-    { let alloc = reversed.get().1; reversed.extend_from_iter(cells.iter().rev().copied(), alloc); }
+    {  reversed.extend_from_iter(cells.iter().rev().copied()); }
 
     let alone = alone(names, sized, frame, &cells, Plant::None);
     let forward = in_one_store(names, sized, frame, &cells, true, Plant::None);
@@ -1380,7 +1380,7 @@ fn head_tasks_are_equal_in_any_order() {
         (done, source.lowered, own, source.reentered)
     };
     let mut reversed: Covariant<'static, Vec<Want>> = Covariant::new(Vec::new(), a());
-    { let alloc = reversed.get().1; reversed.extend_from_iter(cells.iter().rev().copied(), alloc); }
+    {  reversed.extend_from_iter(cells.iter().rev().copied()); }
     let (fwd, lowered_f, own_f, re_f) = run(&cells[..]);
     let (rev, lowered_r, own_r, re_r) = run(&reversed[..]);
     assert_eq!(lowered_f, own_f + re_f, "ORACLE: forward, an item was lowered more than once");

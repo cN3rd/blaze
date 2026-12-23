@@ -540,8 +540,7 @@ pub fn sep_by<'a, T>(
     text: &'a str,
     sep: &'static str,
     out: &mut Vec<T>,
-    mut item: impl FnMut(&'a str) -> Result<(T, &'a str), ParseError>,
-    alloc: Alloc<'_>,
+    mut item: impl FnMut(&'a str) -> Result<(T, &'a str), ParseError>
 ) -> Result<&'a str, ParseIn<ParseError>> {
     // Check identity in constant time so a long list never rescans its tails.
     // A parser may return a literal empty string when it consumes everything.
@@ -557,7 +556,7 @@ pub fn sep_by<'a, T>(
     if !is_suffix(text, rest) {
         return Err(ParseIn::Invalid(ParseError { at: 0, expected: "a suffix of the input" }));
     }
-    out.try_push(first, alloc).map_err(|refused| ParseIn::Refused(refused.why))?;
+    out.try_push(first).map_err(|refused| ParseIn::Refused(refused.why))?;
     while let Some(after) = rest.strip_prefix(sep) {
         let (value, next) = item(after).map_err(|e| ParseIn::Invalid(e.after(consumed(text, after))))?;
         if !is_suffix(after, next) {
@@ -569,7 +568,7 @@ pub fn sep_by<'a, T>(
                 expected: "a separator and item consuming at least one byte",
             }));
         }
-        out.try_push(value, alloc).map_err(|refused| ParseIn::Refused(refused.why))?;
+        out.try_push(value).map_err(|refused| ParseIn::Refused(refused.why))?;
         rest = next;
     }
     Ok(rest)

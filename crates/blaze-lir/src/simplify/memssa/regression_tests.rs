@@ -581,11 +581,9 @@ fn scalarize_slot_memcpy_12b_seqop_eliminates_slot_via_sroa() {
     assert!(after_sroa.slots.is_empty(), "12B SeqOp local slot must be eliminated by SROA");
 
     let view = after_sroa.view();
-    let wave_allocator_stores = blaze_own::Erased::new(alloc);
-    let wave_alloc_stores = wave_allocator_stores.handle();
     let mut stores = blaze_own::LinearGuard::new(
         { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(u32, u32, i32)>| { let alloc = wave_alloc_stores; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<(u32, u32, i32)>| {  v.free() },
     );
     for inst in 0..view.len() {
         let op = view.op(inst);

@@ -325,7 +325,7 @@ impl<'a, T> Scratch<'a, T> {
     }
 
     fn extend_from_iter(&mut self, values: impl IntoIterator<Item = T>) {
-        { let alloc = self.alloc; self.values_mut().extend_from_iter(values, alloc); }
+        {  self.values_mut().extend_from_iter(values); }
     }
 
     fn extend_from_slice(&mut self, values: &[T])
@@ -639,14 +639,14 @@ pub(crate) fn cycle(units: &[Unit<'_>], alloc: Alloc<'_>) -> Result<Option<UnitI
         Done,
     }
     let mut visits = try_scratch_capacity(units.len(), alloc)?;
-    visits.values_mut().try_resize(units.len(), Cell::new(Visit::Unseen), alloc)?;
+    visits.values_mut().try_resize(units.len(), Cell::new(Visit::Unseen))?;
     let mut stack = scratch(alloc);
     for (unit, root) in units.iter().zip(visits.iter()) {
         if matches!(root.get(), Visit::Done) {
             continue;
         }
         root.set(Visit::Active);
-        stack.values_mut().try_push((root, unit.deps.iter(), unit.build_script), alloc).map_err(|refused| refused.why)?;
+        stack.values_mut().try_push((root, unit.deps.iter(), unit.build_script)).map_err(|refused| refused.why)?;
         while let Some((visit, deps, script)) = stack.as_mut_slice().last_mut() {
             let edge = deps.next().map(|dep| dep.unit).or_else(|| script.take());
             let Some(child) = edge else {
@@ -664,7 +664,7 @@ pub(crate) fn cycle(units: &[Unit<'_>], alloc: Alloc<'_>) -> Result<Option<UnitI
                 Visit::Done => {}
                 Visit::Unseen => {
                     state.set(Visit::Active);
-                    stack.values_mut().try_push((state, unit.deps.iter(), unit.build_script), alloc).map_err(|refused| refused.why)?;
+                    stack.values_mut().try_push((state, unit.deps.iter(), unit.build_script)).map_err(|refused| refused.why)?;
                 }
             }
         }

@@ -123,7 +123,7 @@ impl<'a, T: Clone> GuardedVec<'a, T> {
 
 impl<T> Extend<T> for GuardedVec<'_, T> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
-        { let alloc = self.alloc(); self.0.0.extend_from_iter(iter, alloc) }
+        {  self.0.0.extend_from_iter(iter) }
     }
 }
 
@@ -239,7 +239,7 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn try_push(&mut self, value: T) -> Result<(), blaze_own::Refused<T>> {
-        { let alloc = self.alloc(); self.0.0.try_push(value, alloc) }
+        {  self.0.0.try_push(value) }
     }
 
     pub fn remove_swap(&mut self, index: usize) -> Option<T> {

@@ -365,7 +365,7 @@ fn emit_block_contents<'src>(
         if matches!(kind, SyntaxKind::L_CURLY | SyntaxKind::R_CURLY) {
             continue;
         }
-        items.try_push(child, alloc).map_err(|r| r.why)?;
+        items.try_push(child).map_err(|r| r.why)?;
     }
 
     let mut statements = items.as_slice().iter().peekable();
@@ -849,7 +849,7 @@ fn emit_match_stmt<'src>(
     let mut arms = scoped(Vec::new(), alloc);
     for child in ctx.cst.children(arms_node) {
         if ctx.cst.kind(child) == SyntaxKind::MATCH_ARM {
-            arms.try_push(child, alloc).map_err(|r| r.why)?;
+            arms.try_push(child).map_err(|r| r.why)?;
         }
     }
 
@@ -940,7 +940,7 @@ fn emit_match_stmt<'src>(
                 let mut sub_pats = scoped(Vec::new(), alloc);
                 for c in ctx.cst.children(pat) {
                     if is_pat_node(ctx.cst.kind(c)) {
-                        sub_pats.try_push(c, alloc).map_err(|r| r.why)?;
+                        sub_pats.try_push(c).map_err(|r| r.why)?;
                     }
                 }
                 let last_idx = sub_pats.len().saturating_sub(1);
@@ -1177,7 +1177,7 @@ fn emit_variant_bindings<'src>(
         for child in ctx.cst.children(pat) {
             let k = ctx.cst.kind(child);
             if k != SyntaxKind::PATH && is_pat_node(k) {
-                sub_pats.try_push(child, alloc).map_err(|r| r.why)?;
+                sub_pats.try_push(child).map_err(|r| r.why)?;
             }
         }
         if let &[p] = sub_pats.as_slice() {
@@ -1213,7 +1213,7 @@ fn emit_variant_bindings<'src>(
             let mut fields = scoped(Vec::new(), alloc);
             for f in ctx.cst.children(flist) {
                 if ctx.cst.kind(f) == SyntaxKind::RECORD_PAT_FIELD {
-                    fields.try_push(f, alloc).map_err(|r| r.why)?;
+                    fields.try_push(f).map_err(|r| r.why)?;
                 }
             }
             if !fields.is_empty() {
@@ -1551,7 +1551,7 @@ fn emit_expr<'src>(
             let mut elems = scoped(Vec::new(), alloc);
             for child in ctx.cst.children(expr) {
                 if is_expr_node(ctx.cst.kind(child)) {
-                    elems.try_push(child, alloc).map_err(|r| r.why)?;
+                    elems.try_push(child).map_err(|r| r.why)?;
                 }
             }
             if elems.is_empty() {
@@ -1658,7 +1658,7 @@ fn emit_expr<'src>(
             let mut exprs = scoped(Vec::new(), alloc);
             for c in ctx.cst.children(expr) {
                 if is_expr_node(ctx.cst.kind(c)) {
-                    exprs.try_push(c, alloc).map_err(|r| r.why)?;
+                    exprs.try_push(c).map_err(|r| r.why)?;
                 }
             }
             if let &[base, index, ..] = exprs.as_slice() {
@@ -1944,7 +1944,7 @@ fn emit_array_expr<'src>(
         if k == SyntaxKind::SEMICOLON {
             is_repeat = true;
         } else if is_expr_node(k) {
-            elems.try_push(c, alloc).map_err(|r| r.why)?;
+            elems.try_push(c).map_err(|r| r.why)?;
         }
     }
     if let (true, &[value, count]) = (is_repeat, elems.as_slice()) {
@@ -2892,7 +2892,7 @@ fn emit_format_template_literal<'src>(
 ) -> Result<(), JsEmitError> {
     let raw = strip_outer_delims(ctx.cst.trimmed_text(tt_node)).trim();
     let mut parts = scoped(Vec::new(), alloc);
-    split_top_level_commas(raw, &mut parts, ctx.cst.start_byte(tt_node), alloc)?;
+    split_top_level_commas(raw, &mut parts, ctx.cst.start_byte(tt_node))?;
     let byte_offset = ctx.cst.start_byte(tt_node);
     let (format, arguments) = parts.as_slice().split_first()
         .ok_or(JsEmitError::ParseError { byte_offset })?;
@@ -2988,7 +2988,7 @@ fn emit_comma_separated_raw_exprs<'src>(
 ) -> Result<(), JsEmitError> {
     let mut parts = scoped(Vec::new(), alloc);
     let raw = strip_outer_delims(ctx.cst.trimmed_text(tt));
-    split_top_level_commas(raw, &mut parts, ctx.cst.start_byte(tt), alloc)?;
+    split_top_level_commas(raw, &mut parts, ctx.cst.start_byte(tt))?;
     let mut first = true;
     for part in parts.as_slice() {
         let trimmed = part.trim();
@@ -3053,8 +3053,7 @@ fn lower_inline_expr_fragment<'src>(
 fn split_top_level_commas<'a>(
     raw: &'a str,
     out: &mut Vec<&'a str>,
-    byte_offset: u32,
-    alloc: Alloc<'_>,
+    byte_offset: u32
 ) -> Result<(), JsEmitError> {
     // A comma inside a comment, character or raw string is part of one lexer token.
     let lexed = LexedStr::new(Edition::Edition2024, raw);
@@ -3068,7 +3067,7 @@ fn split_top_level_commas<'a>(
         }
         if kind == SyntaxKind::COMMA && depth == 0 {
             let first = start.take().ok_or(JsEmitError::ParseError { byte_offset })?;
-            out.try_push(raw.get(first..end).ok_or(JsEmitError::ParseError { byte_offset })?, alloc).map_err(|r| r.why)?;
+            out.try_push(raw.get(first..end).ok_or(JsEmitError::ParseError { byte_offset })?).map_err(|r| r.why)?;
             continue;
         }
         let range = lexed.text_range(i);
@@ -3083,7 +3082,7 @@ fn split_top_level_commas<'a>(
         }
     }
     if let Some(first) = start {
-        out.try_push(raw.get(first..end).ok_or(JsEmitError::ParseError { byte_offset })?, alloc).map_err(|r| r.why)?;
+        out.try_push(raw.get(first..end).ok_or(JsEmitError::ParseError { byte_offset })?).map_err(|r| r.why)?;
     }
     Ok(())
 }
@@ -3120,7 +3119,7 @@ fn decode_string(raw: &str, byte_offset: u32, alloc: Alloc<'_>) -> Result<String
     parser::unescape::unescape_str(inner, |_, value| match value {
         Ok(ch) => {
             if status.is_ok() {
-                status = decoded.try_push(ch, alloc);
+                status = decoded.try_push(ch);
             }
         }
         Err(err) => invalid |= err.is_fatal(),
@@ -3161,7 +3160,7 @@ fn emit_literal(cst: &Cst<'_>, lit: NodeId, out: &mut String, alloc: Alloc<'_>) 
     } else if raw == "true" || raw == "false" {
         Ok::<_, blaze_own::AllocFailure>(out.push_str(raw))?;
     } else if matches!(kind, SyntaxKind::INT_NUMBER | SyntaxKind::FLOAT_NUMBER) {
-        emit_number(raw, kind, byte_offset, out, alloc)?;
+        emit_number(raw, kind, byte_offset, out)?;
     } else {
         return Err(JsEmitError::UnsupportedSyntax { kind, byte_offset });
     }
@@ -3172,8 +3171,7 @@ fn emit_number(
     raw: &str,
     kind: SyntaxKind,
     byte_offset: u32,
-    out: &mut String,
-    alloc: Alloc<'_>,
+    out: &mut String
 ) -> Result<(), JsEmitError> {
     const SUFFIXES: [&str; 14] = [
         "usize", "isize", "u128", "i128", "u64", "i64", "u32", "i32", "u16", "i16", "u8", "i8",
@@ -3215,10 +3213,10 @@ fn emit_number(
     };
     let start = out.len();
     if radix == 10 && matches!(digits.chars().next(), None | Some('.' | 'e' | 'E')) {
-        out.try_push('0', alloc)?;
+        out.try_push('0')?;
     }
     for ch in digits.chars().filter(|&c| c != '_') {
-        out.try_push(ch, alloc)?;
+        out.try_push(ch)?;
     }
     let normalized = out.as_str().get(start..).ok_or(unsupported)?;
     if float {
@@ -3241,7 +3239,7 @@ fn emit_number(
         return Err(unsupported);
     }
     if bigint {
-        out.try_push('n', alloc)?;
+        out.try_push('n')?;
     }
     Ok(())
 }

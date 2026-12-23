@@ -150,7 +150,7 @@ pub fn project_uvs_planted<'a>(
         let mut out = MeshVecs::copy_from(view.columns(), opts.alloc)?;
         out.data.uvs.clear();
         for _ in 0..positions.len() {
-            crate::vecs::append(out.alloc, &mut out.data.uvs, [0.0f32, 0.0f32])?;
+            crate::vecs::append(&mut out.data.uvs, [0.0f32, 0.0f32])?;
         }
         return built(out).map_err(ProjectUvError::Built);
     }
@@ -384,11 +384,11 @@ pub fn project_uvs_planted<'a>(
         if last != Some((v, chart)) {
             last = Some((v, chart));
             let vi = at(v);
-            crate::vecs::append(out.alloc, &mut out.data.positions, item(positions, vi)?)?;
-            crate::vecs::append(out.alloc, &mut out.data.normals, item(view.normals(), vi)?)?;
-            crate::vecs::append(out.alloc, &mut out.data.uvs, item(corner_uv.as_slice(), at(corner))?)?;
+            crate::vecs::append(&mut out.data.positions, item(positions, vi)?)?;
+            crate::vecs::append(&mut out.data.normals, item(view.normals(), vi)?)?;
+            crate::vecs::append(&mut out.data.uvs, item(corner_uv.as_slice(), at(corner))?)?;
             if let Some(col) = view.colours() {
-                crate::vecs::append(out.alloc, &mut out.data.colours, item(col, vi)?)?;
+                crate::vecs::append(&mut out.data.colours, item(col, vi)?)?;
             }
         }
         *slot(new_index.as_mut_slice(), at(corner))? = len32(out.data.positions.len()) - 1;

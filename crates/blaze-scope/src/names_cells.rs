@@ -3055,8 +3055,7 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
             ns,
             name,
             binding: Binding { def, vis, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
-        }),
-        alloc);
+        }));
         sb.globs.extend_from_slice(globs);
         sb.bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));
         sb.globs.sort_unstable();

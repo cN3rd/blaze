@@ -115,7 +115,7 @@ pub(crate) fn test_air_body(bits: u128, alloc: blaze_own::Alloc<'_>) -> std::vec
 
     {
         let mut types = PortableTys::new();
-        let ty = types.push(PortableTy::U8, alloc);
+        let ty = types.push(PortableTy::U8);
         let mut body = AirBodyBuilder::new(types);
         body.locals.push(LocalDecl { ty, kind: LocalKind::Return, mutable: false, drop_context: None, region_alloc: false });
         body.places.push(Place { local: Local(0), parent: None, projection: None, ty });

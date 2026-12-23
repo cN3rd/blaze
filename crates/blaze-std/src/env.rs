@@ -652,7 +652,7 @@ use std::{borrow::ToOwned, vec::Vec};
         assert_eq!(view.get_str(OsStr::from_text("HOME")).ok().flatten(), Some("/home/b"));
         assert!(view.get(OsStr::from_text("TOKEN")).is_none(), "a narrowed-away variable is not handed down");
         assert_eq!(pairs.len(), 2);
-        { let alloc = h.alloc(); pairs.free(alloc) }
+        {  pairs.free() }
     }
 
     #[test]

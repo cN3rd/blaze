@@ -404,7 +404,6 @@ impl<'a, A: Allocator + Copy + 'static> UiContext<'a, A> {
     fn attach_binding(&mut self, entity: Entity, memo: BindingMemo<A>, alloc: Alloc<'a>) -> Result<(), UiError>
 {
         let mut scratch = String::new();
-        let storage = Erased::new(self.alloc);
         let reserved = {  self.bindings.try_reserve(1) };
         let result = reserved.map_err(blaze_own::AllocFailure::from).map_err(UiError::Alloc)
             .and_then(|()| self.apply_binding(entity, memo, &mut scratch, alloc));
@@ -415,7 +414,7 @@ impl<'a, A: Allocator + Copy + 'static> UiContext<'a, A> {
             return Err(err);
         }
         let binding = ReactiveBinding { entity, memo, last_epoch: self.reactive.epoch() };
-        let pushed = { let alloc = storage.handle(); self.bindings.try_push(binding, alloc) };
+        let pushed = {  self.bindings.try_push(binding) };
         if let Err(r) = pushed {
             self.reactive.dispose(r.value.memo.node_id(), alloc);
             self.mark_full_dirty();
@@ -837,11 +836,11 @@ impl<'a, A: Allocator + Copy + 'static> UiContext<'a, A> {
     }
 
     /// Drain all semantic [`UiEvent`]s produced since the last call.
-    pub fn drain_events(&mut self, out: &mut Vec<UiEvent>, alloc: Alloc<'_>) -> Result<(), UiError>
+    pub fn drain_events(&mut self, out: &mut Vec<UiEvent>) -> Result<(), UiError>
 {
         out.try_reserve(self.input.events.len().saturating_sub(out.len())).map_err(blaze_own::AllocFailure::from)?;
         out.clear();
-        out.try_extend_from_slice(self.input.events.as_slice(), alloc)?;
+        out.try_extend_from_slice(self.input.events.as_slice())?;
         self.input.events.clear();
         Ok(())
     }
@@ -1080,8 +1079,8 @@ impl<'a, A: Allocator + Copy + 'static> UiContext<'a, A> {
                     &mut self.draw,
                     alloc,
                 )?);
-                { let alloc = storage.handle();
-                    combined_paint.0.try_extend_from_slice(self.layout.paint_order.as_slice(), alloc)?;
+                { 
+                    combined_paint.0.try_extend_from_slice(self.layout.paint_order.as_slice())?;
                 }
             }
             blaze_own::swap_linear(&mut combined_paint.0, &mut self.layout.paint_order);

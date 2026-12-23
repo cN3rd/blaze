@@ -860,7 +860,7 @@ impl<'b> BodyView<'b> {
     /// statements' initialisers and `else`s and its tail, a match's guards and arm bodies, a
     /// struct literal's field values and base, an `asm!`'s operand expressions. Patterns,
     /// types and items are not expressions and are not pushed.
-    pub(crate) fn children(&self, e: Expr, out: &mut blaze_own::cap::Vec<ExprId>, alloc: Alloc<'_>) -> Result<(), CheckError> {
+    pub(crate) fn children(&self, e: Expr, out: &mut blaze_own::cap::Vec<ExprId>) -> Result<(), CheckError> {
         match e {
             Expr::Missing
             | Expr::Lit(_)
@@ -883,53 +883,53 @@ impl<'b> BodyView<'b> {
             | Expr::Cast { operand: x, .. }
             | Expr::AsyncBlock { body: x, .. }
             | Expr::Closure { body: x, .. }
-            | Expr::Let { init: x, .. } => out.try_push(x, alloc).map_err(|r| table_alloc(r.why))?,
+            | Expr::Let { init: x, .. } => out.try_push(x).map_err(|r| table_alloc(r.why))?,
             Expr::Block { stmts, tail, .. } | Expr::ConstBlock { stmts, tail, .. } => {
                 for &s in self.stmt_list(stmts)? {
                     match self.stmt(s)? {
-                        Stmt::Let { init, else_, .. } => out.try_extend_from_iter(init.into_iter().chain(else_), alloc).map_err(table_alloc)?,
-                        Stmt::Expr { expr, .. } => out.try_push(expr, alloc).map_err(|r| table_alloc(r.why))?,
+                        Stmt::Let { init, else_, .. } => out.try_extend_from_iter(init.into_iter().chain(else_)).map_err(table_alloc)?,
+                        Stmt::Expr { expr, .. } => out.try_push(expr).map_err(|r| table_alloc(r.why))?,
                         Stmt::Item => {}
                     }
                 }
-                out.try_extend_from_iter(tail, alloc).map_err(table_alloc)?;
+                out.try_extend_from_iter(tail).map_err(table_alloc)?;
             }
-            Expr::If { cond, then, else_ } => out.try_extend_from_iter([cond, then].into_iter().chain(else_), alloc).map_err(table_alloc)?,
+            Expr::If { cond, then, else_ } => out.try_extend_from_iter([cond, then].into_iter().chain(else_)).map_err(table_alloc)?,
             Expr::Match { scrutinee, arms } => {
-                out.try_push(scrutinee, alloc).map_err(|r| table_alloc(r.why))?;
+                out.try_push(scrutinee).map_err(|r| table_alloc(r.why))?;
                 for arm in self.arm_list(arms)? {
-                    out.try_extend_from_iter(arm.guard.into_iter().chain([arm.body]), alloc).map_err(table_alloc)?;
+                    out.try_extend_from_iter(arm.guard.into_iter().chain([arm.body])).map_err(table_alloc)?;
                 }
             }
-            Expr::Break { value, .. } | Expr::Return { value } => out.try_extend_from_iter(value, alloc).map_err(table_alloc)?,
-            Expr::Become { value } => out.try_push(value, alloc).map_err(|r| table_alloc(r.why))?,
+            Expr::Break { value, .. } | Expr::Return { value } => out.try_extend_from_iter(value).map_err(table_alloc)?,
+            Expr::Become { value } => out.try_push(value).map_err(|r| table_alloc(r.why))?,
             Expr::Call { callee, args } => {
-                out.try_push(callee, alloc).map_err(|r| table_alloc(r.why))?;
-                out.try_extend_from_slice(self.expr_list(args)?, alloc).map_err(table_alloc)?;
+                out.try_push(callee).map_err(|r| table_alloc(r.why))?;
+                out.try_extend_from_slice(self.expr_list(args)?).map_err(table_alloc)?;
             }
             Expr::MethodCall { receiver, args, .. } => {
-                out.try_push(receiver, alloc).map_err(|r| table_alloc(r.why))?;
-                out.try_extend_from_slice(self.expr_list(args)?, alloc).map_err(table_alloc)?;
+                out.try_push(receiver).map_err(|r| table_alloc(r.why))?;
+                out.try_extend_from_slice(self.expr_list(args)?).map_err(table_alloc)?;
             }
             Expr::Binary { lhs, rhs, .. } | Expr::Assign { lhs, rhs } | Expr::AssignOp { lhs, rhs, .. } => {
-                out.try_extend_from_iter([lhs, rhs], alloc).map_err(table_alloc)?;
+                out.try_extend_from_iter([lhs, rhs]).map_err(table_alloc)?;
             }
-            Expr::Index { base, index } => out.try_extend_from_iter([base, index], alloc).map_err(table_alloc)?,
+            Expr::Index { base, index } => out.try_extend_from_iter([base, index]).map_err(table_alloc)?,
             Expr::Tuple { elems } | Expr::Array { elems } | Expr::FormatArgs { args: elems, .. } => {
-                out.try_extend_from_slice(self.expr_list(elems)?, alloc).map_err(table_alloc)?;
+                out.try_extend_from_slice(self.expr_list(elems)?).map_err(table_alloc)?;
             }
             Expr::Asm { operands, .. } => {
                 for o in self.asm_operand_list(operands)? {
-                    out.try_push(o.expr, alloc).map_err(|r| table_alloc(r.why))?;
-                    out.try_extend_from_iter(o.out_expr, alloc).map_err(table_alloc)?;
+                    out.try_push(o.expr).map_err(|r| table_alloc(r.why))?;
+                    out.try_extend_from_iter(o.out_expr).map_err(table_alloc)?;
                 }
             }
-            Expr::Repeat { elem, count, .. } => out.try_extend_from_iter([elem].into_iter().chain(count), alloc).map_err(table_alloc)?,
+            Expr::Repeat { elem, count, .. } => out.try_extend_from_iter([elem].into_iter().chain(count)).map_err(table_alloc)?,
             Expr::Struct { fields, base, .. } | Expr::Record { fields, base } => {
                 for f in self.field_init_list(fields)? {
-                    out.try_push(f.expr, alloc).map_err(|r| table_alloc(r.why))?;
+                    out.try_push(f.expr).map_err(|r| table_alloc(r.why))?;
                 }
-                out.try_extend_from_iter(base.expr(), alloc).map_err(table_alloc)?;
+                out.try_extend_from_iter(base.expr()).map_err(table_alloc)?;
             }
         }
         Ok(())

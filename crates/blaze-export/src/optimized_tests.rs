@@ -133,7 +133,7 @@ fn records_prog<'r>(
 /// Exports `bzcode10` records both sequentially and in parallel, checking byte-for-byte determinism.
 fn export_seq_and_par(named: &[(&str, &[u8])], data: &[Data<'_>], platform: Platform) -> crate::TestResult<(TestBytes, TestBytes)> {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut v2s = LinearGuard::new(CapVec::new(), move |v: CapVec<RecordFunction<'_>>| { v.free(alloc) });
+    let mut v2s = LinearGuard::new(CapVec::new(), move |v: CapVec<RecordFunction<'_>>| { v.free() });
     for &(name, bytes) in named {
         v2s.push(RecordFunction { symbol: sym(name), record: read(bytes)?, tier: Tier::Fast });
     }
@@ -203,7 +203,7 @@ fn branch_calls_are_direct_and_c_names_get_one_stub() -> crate::TestResult {
         Member { symbol: sym("main"), record: read(main.as_slice())?, tier: Some(Tier::Optimized) },
         Member { symbol: sym("second"), record: read(second.as_slice())?, tier: Some(Tier::Optimized) },
     ];
-    let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), None, macho::plan(), 0, alloc)?, move |v| { v.free(alloc) });
+    let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), None, macho::plan(), 0, alloc)?, move |v| { v.free() });
     let home = |name: &str| laid.placed.iter().find(|p| p.symbol == sym(name)).map(|p| p.at).ok_or("missing placed function");
     let (mh, sh) = (home("main")?, home("second")?);
     let at = |pc: u64| read32(&laid.text, pc - laid.text_at);
@@ -252,7 +252,7 @@ fn polls_are_removed_and_their_page_is_not_bound() -> crate::TestResult {
     m.names.push((sym("blaze_poll_page"), 0, 15));
     let main = sealed(m)?;
     let members = [Member { symbol: sym("main"), record: read(main.as_slice())?, tier: Some(Tier::Optimized) }];
-    let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), None, macho::plan(), 0, alloc)?, move |v| { v.free(alloc) });
+    let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), None, macho::plan(), 0, alloc)?, move |v| { v.free() });
     let at = |pc: u64| read32(&laid.text, pc - laid.text_at);
     assert_eq!((at(laid.entry + 4), at(laid.entry + 8)), (NOP, NOP));
     assert_eq!(laid.imports.len(), 0);
@@ -346,7 +346,7 @@ fn pgo_c3_hot_chain_clustering_and_tail_call_branch26() -> crate::TestResult {
     ];
     let hot = [sym("hot_a"), sym("hot_b"), sym("hot_c")];
     let profile = Profile { digest: [0x5A; 32], hot: &hot };
-    let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), Some(profile), macho::plan(), 0, alloc)?, move |v| { v.free(alloc) });
+    let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), Some(profile), macho::plan(), 0, alloc)?, move |v| { v.free() });
     // C3 clusters hot_a and hot_c before hot_b and both cold functions.
     let [a, c, b, cold1, cold2] = laid.placed.as_slice() else { return Err("expected five placements".into()) };
     assert_eq!((a.symbol, c.symbol, b.symbol), (sym("hot_a"), sym("hot_c"), sym("hot_b")));
@@ -469,7 +469,7 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
         Member { symbol: sym("helper"), record: read(helper_rec.as_slice())?, tier: Some(Tier::Optimized) },
         Member { symbol: sym("tail_fn"), record: read(tail_rec.as_slice())?, tier: Some(Tier::Optimized) },
     ];
-    let laid = LinearGuard::new(lay_out(&members, &data, sym("main"), None, elf::plan_x86_64(), 0, alloc)?, move |v| { v.free(alloc) });
+    let laid = LinearGuard::new(lay_out(&members, &data, sym("main"), None, elf::plan_x86_64(), 0, alloc)?, move |v| { v.free() });
     let home = |name: &str| laid.placed.iter().find(|p| p.symbol == sym(name)).map(|p| p.at).ok_or("missing placed function");
     let (mh, hh, th) = (home("main")?, home("helper")?, home("tail_fn")?);
     let ans_at = laid.data_home(st).ok_or("missing static data")?;
@@ -716,7 +716,7 @@ fn x86_64_native_so_writes_em_x86_64_and_roundtrips_descriptor() -> crate::TestR
     // Verify `.rela.dyn` contains x86-64 relocation codes (RELATIVE=8, GLOB_DAT=6, 64=1, TPOFF64=18).
     let shoff = usize::try_from(u64::from_le_bytes(so[40..48].try_into()?))?;
     let shnum = usize::from(u16::from_le_bytes([so[60], so[61]]));
-    let mut rel_types = LinearGuard::new(CapVec::new(), move |v: CapVec<u64>| { v.free(alloc) });
+    let mut rel_types = LinearGuard::new(CapVec::new(), move |v: CapVec<u64>| { v.free() });
     for s in 0..shnum {
         let h = shoff + s * 64;
         let kind = u32::from_le_bytes(so[h + 4..h + 8].try_into()?);
@@ -839,14 +839,14 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
         {
             let dedup = LinearGuard::new(
                 icf::dedup_readonly_data(&data, &by_target, &[false; 4], &[false; 4], &[], alloc).map_err(ExportError::from)?,
-                move |v| { v.free(alloc) },
+                move |v| { v.free() },
             );
             let plan = LinearGuard::new(
                 icf::fold_records_fixed_point_par(
                     &members, &order, &by_symbol, &data, &by_target, Some(&dedup), &[], false, &runner, NoPlant,
                     alloc,
                 )?,
-                move |v| { v.free(alloc) },
+                move |v| { v.free() },
             );
             assert_eq!(icf::verify_icf_soundness(
                 &members, &order, &by_symbol, &data, &by_target, Some(&dedup), plan.rep.as_slice(),
@@ -862,7 +862,7 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
 
             let pinned_dedup = LinearGuard::new(
                 icf::dedup_readonly_data(&data, &by_target, &[false; 4], &[false; 4], &[r_b.symbol], alloc).map_err(ExportError::from)?,
-                move |v| { v.free(alloc) },
+                move |v| { v.free() },
             );
             assert_ne!(pinned_dedup.rep[0], pinned_dedup.rep[1]);
             let pinned_plan = LinearGuard::new(
@@ -871,7 +871,7 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
                     &[sym("leaf_b")], false, &runner, NoPlant,
                     alloc,
                 )?,
-                move |v| { v.free(alloc) },
+                move |v| { v.free() },
             );
             assert_eq!(pinned_plan.rep[2], 2);
             assert_ne!(pinned_plan.rep[1], pinned_plan.rep[2]);
@@ -882,14 +882,14 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
                     &members, &[5, 6], &by_symbol, &[], &[], None, &[], false, &SequentialExportRunner, NoPlant,
                     alloc,
                 )?,
-                move |v| { v.free(alloc) },
+                move |v| { v.free() },
             );
             assert_eq!(recursive_only.rep.as_slice(), &[0, 0]);
             assert_eq!(recursive_only.stats.icf_rounds, 1);
 
             let laid = LinearGuard::new(
                 lay_out(&members, &data, sym("main"), None, macho::plan(), 0, alloc)?,
-                move |v| { v.free(alloc) },
+                move |v| { v.free() },
             );
             let data_at = |target| laid.placed_data.iter().find(|p| p.target == target).map(|p| p.at).ok_or("missing placed data");
             let folded_data = data_at(r_a)?;
@@ -958,7 +958,7 @@ fn the_oracle_catches_merge_non_identical_icf() {
                     &members, &order, &by_symbol, &[], &[], None, &[], false, &SequentialExportRunner, NoPlant,
                     alloc,
                 )?,
-                move |v| { v.free(alloc) },
+                move |v| { v.free() },
             );
             let verify = |plan: &icf::IcfPlan| {
                 icf::verify_icf_soundness(
@@ -974,7 +974,7 @@ fn the_oracle_catches_merge_non_identical_icf() {
                     Plant::MergeNonIdenticalIcf,
                     alloc,
                 )?,
-                move |v| { v.free(alloc) },
+                move |v| { v.free() },
             );
             assert_eq!(planted.rep.as_slice(), &[0, 0, 2, 3]);
             assert_eq!(verify(&planted), Err(icf::VerifyError::InvalidFold { canonical: 0, member: 1 }));

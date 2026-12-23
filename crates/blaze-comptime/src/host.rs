@@ -240,7 +240,7 @@ impl DropWith<Alloc<'_>> for RunOutput {
     fn drop_with(self, alloc: Alloc<'_>) {
         let Self { output, log, files } = self;
         let _streams = LinearGuard::new((output, log), move |pair| pair.drop_with(alloc));
-        files.drop_with_each(alloc, alloc);
+        files.drop_with_each(alloc);
     }
 }
 
@@ -347,9 +347,9 @@ impl<'a> Facts<'a> {
         if at.checked_add(len).is_none_or(|end| end > limits.most_text) {
             return Err(Full::Text { most: limits.most_text });
         }
-        { let alloc = self.table.1;
+        { 
             self.table.0.text.extend_from_slice(name);
-            self.table.0.rows.insert_shift(pos, Row { kind, at, len, value }, alloc);
+            self.table.0.rows.insert_shift(pos, Row { kind, at, len, value });
         }
         Ok(())
     }
@@ -1226,7 +1226,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         let data = guard(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(output_allocation_error)?, alloc);
         let path = blaze_own::cap::try_to_vec(&self.work.0.scratch).map_err(output_allocation_error)?;
         let (data, _) = LinearGuard::dismiss(data);
-        self.buffers.0.files.insert_shift(pos, OutFile { path, data, dir }, alloc);
+        self.buffers.0.files.insert_shift(pos, OutFile { path, data, dir });
         Ok(pos)
     }
 

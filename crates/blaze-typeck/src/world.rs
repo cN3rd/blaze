@@ -1937,14 +1937,14 @@ fn param_column<T: Copy>(
                 let param = Param::decode(node)?;
                 if !param.variadic {
                     let value = project(param.using_name, param.pat)?;
-                    column.try_push(value, alloc).map_err(|r| crate::error::table_alloc(r.why))?;
+                    column.try_push(value).map_err(|r| crate::error::table_alloc(r.why))?;
                 }
             }
         }
         Some(1) => {
             for &raw in view.ids(params)? {
                 let value = project(None, (raw != NONE).then_some(PatId(raw)))?;
-                column.try_push(value, alloc).map_err(|r| crate::error::table_alloc(r.why))?;
+                column.try_push(value).map_err(|r| crate::error::table_alloc(r.why))?;
             }
         }
         Some(_) | None => return Err(crate::zir::Refused::NoBody),
@@ -2119,27 +2119,27 @@ impl<'a> Hashes<'a> {
         let work = self.work.value_mut();
         let kids = self.kids.value_mut();
         work.clear();
-        ({ let alloc = self.alloc; work.try_push((root, false), alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
+        ({  work.try_push((root, false)) }).map_err(|r| crate::error::table_alloc(r.why))?;
         while let Some((n, expanded)) = work.pop() {
             if self.memo.contains_key(&(tab, n)) {
                 continue;
             }
             let node = t.node(PTy(n))?;
             kids.clear();
-            ({ let alloc = self.alloc; crate::portable::node_children(t, node, kids, alloc) })?;
+            ({  crate::portable::node_children(t, node, kids) })?;
             // A future's output and interior are terms too, though conversion does not walk
             // them (a head never holds a future: infer/facts.rs refuses one): its digest covers
             // them, by content like every other child.
             if let crate::portable::PNode::Future(_, o, i) = node {
-                ({ let alloc = self.alloc; kids.try_extend_from_slice(&[o.0, i.0], alloc) }).map_err(crate::error::table_alloc)?;
+                ({  kids.try_extend_from_slice(&[o.0, i.0]) }).map_err(crate::error::table_alloc)?;
             }
             if !expanded {
-                ({ let alloc = self.alloc; work.try_push((n, true), alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
+                ({  work.try_push((n, true)) }).map_err(|r| crate::error::table_alloc(r.why))?;
                 for &c in kids.iter() {
                     if c >= n {
                         return Err(CheckError::Malformed(Malformed::TypeOrder { node: n, child: c }));
                     }
-                    ({ let alloc = self.alloc; work.try_push((c, false), alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
+                    ({  work.try_push((c, false)) }).map_err(|r| crate::error::table_alloc(r.why))?;
                 }
                 continue;
             }
@@ -2936,8 +2936,8 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
                 missing: got.is_err(),
                 ground_goal: l.cursor.ground_goal,
             };
-            { let alloc = self.hashes.alloc;
-                l.log.value_mut().asks.try_push(ask, alloc).map_err(|r| crate::error::table_alloc(r.why))?;
+            { 
+                l.log.value_mut().asks.try_push(ask).map_err(|r| crate::error::table_alloc(r.why))?;
             }
         }
         match got {
@@ -3019,7 +3019,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
                 None => {
                     names.clear();
                     let Ok(segs) = body.segment_list(bp.segments) else { continue };
-                    names.extend_from_iter(segs.iter().map(|s| s.name), alloc);
+                    names.extend_from_iter(segs.iter().map(|s| s.name));
                     let path = PathIdx(i);
                     self.ask_ahead(Question::Path(bp.scope, path), |w| w.resolve_path(Self::seal(), bp.scope, path, &names)).map(|r| r.ok().map(|r| r.def))
                 }

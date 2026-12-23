@@ -305,8 +305,8 @@ impl<A: Allocator + Copy> StaticImage<A> {
                 }
                 align = align.max(a.align);
                 let offset = u32::try_from(at).map_err(|_| DataError::TooLarge)?;
-                { let alloc = scratch;
-                    at_of.try_push(offset, alloc).map_err(|err| DataError::Memory(err.why))?;
+                { 
+                    at_of.try_push(offset).map_err(|err| DataError::Memory(err.why))?;
                 }
             }
             roots.push((key, *at_of.get(first).ok_or(DataError::Empty)?));

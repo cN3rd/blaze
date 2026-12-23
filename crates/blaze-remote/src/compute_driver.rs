@@ -106,11 +106,10 @@ impl MemBlobStore {
     /// Hashes `bytes` with BLAKE3 and inserts them idempotently, returning their canonical [`Digest`].
     pub fn try_insert_bytes(
         &mut self,
-        bytes: &[u8],
-        alloc: Alloc<'_>,
+        bytes: &[u8]
     ) -> Result<Digest, TransportError> {
         let digest = b3::hash(bytes);
-        self.insert_hashed(digest, bytes, alloc)?;
+        self.insert_hashed(digest, bytes)?;
         Ok(digest)
     }
 
@@ -118,8 +117,7 @@ impl MemBlobStore {
     pub fn try_insert_verified(
         &mut self,
         digest: Digest,
-        bytes: &[u8],
-        alloc: Alloc<'_>,
+        bytes: &[u8]
     ) -> Result<(), TransportError> {
         let actual = b3::hash(bytes);
         if actual != digest {
@@ -128,14 +126,13 @@ impl MemBlobStore {
                 actual,
             }));
         }
-        self.insert_hashed(digest, bytes, alloc)
+        self.insert_hashed(digest, bytes)
     }
 
     fn insert_hashed(
         &mut self,
         digest: Digest,
-        bytes: &[u8],
-        alloc: Alloc<'_>,
+        bytes: &[u8]
     ) -> Result<(), TransportError> {
         // Every blob in this store must fit one BZQC01 BlobChunk.
         if bytes.len() > MAX_BLOB_BYTES {
@@ -158,11 +155,11 @@ impl MemBlobStore {
         if offset_u32.checked_add(len_u32).is_none() {
             return Err(TransportError::LengthOverflow);
         }
-        if let Err(err) = self.data.try_extend_from_slice(bytes, alloc) {
+        if let Err(err) = self.data.try_extend_from_slice(bytes) {
             return Err(TransportError::Alloc(err));
         }
         if let Err(refused) =
-            self.index.try_insert_shift(insert_at, (digest, offset_u32, len_u32), alloc)
+            self.index.try_insert_shift(insert_at, (digest, offset_u32, len_u32))
         {
             self.data.truncate(old_len);
             return Err(TransportError::Alloc(refused.why));
@@ -723,7 +720,7 @@ impl ComputeSessionDriver {
                         });
                     }
                     blob_scratch.clear();
-                    if let Err(err) = blob_scratch.try_extend_from_slice(raw_blob, alloc) {
+                    if let Err(err) = blob_scratch.try_extend_from_slice(raw_blob) {
                         return Err(DriverError::Alloc(err));
                     }
                     let chunk_bytes = replace_linear(blob_scratch, Vec::new());
@@ -1070,7 +1067,7 @@ where
         let mut send_arena = LinearGuard::new(Vec::new(), |v: Vec<u8>| {
             v.drop_with(alloc);
         });
-        if let Err(err) = send_arena.try_resize(arena_cap, 0u8, alloc) {
+        if let Err(err) = send_arena.try_resize(arena_cap, 0u8) {
             return Err(TransportError::Alloc(err));
         }
 
@@ -1078,14 +1075,14 @@ where
             LinearGuard::new(Vec::new(), |v: Vec<SendSlot>| {
                 v.drop_with(alloc);
             });
-        if let Err(err) = send_slots.try_resize(slots_cap, SendSlot::EMPTY, alloc) {
+        if let Err(err) = send_slots.try_resize(slots_cap, SendSlot::EMPTY) {
             return Err(TransportError::Alloc(err));
         }
 
         let mut worker_scratch = LinearGuard::new(Vec::new(), |v: Vec<u8>| {
             v.drop_with(alloc);
         });
-        if let Err(err) = worker_scratch.try_resize(scratch_cap, 0u8, alloc) {
+        if let Err(err) = worker_scratch.try_resize(scratch_cap, 0u8) {
             return Err(TransportError::Alloc(err));
         }
 
@@ -1132,7 +1129,7 @@ where
             return Err(TransportError::Alloc(err));
         }
         if let Err(refused) =
-            self.peer_index.try_insert_shift(insert_at, (peer_id, slot_idx), alloc)
+            self.peer_index.try_insert_shift(insert_at, (peer_id, slot_idx))
         {
             if let Some(popped) = self.peers.pop() {
                 popped.drop_with(alloc);
@@ -1322,7 +1319,7 @@ where
                         if peer.cas.contains_blob(&digest) {
                             continue;
                         }
-                        if let Err(refused) = missing.try_push(digest, alloc) {
+                        if let Err(refused) = missing.try_push(digest) {
                             return Err(TransportError::Alloc(refused.why));
                         }
                     }
@@ -1359,7 +1356,6 @@ where
                         peer.cas.insert_hashed(
                             chunk_guard.digest,
                             chunk_guard.bytes.as_slice(),
-                            alloc,
                         )?;
                     }
                 }
@@ -1445,7 +1441,7 @@ where
                         SimByzantineMode::CorruptOutputBytes => {
                             if let Some(first) = output_bytes.get_mut(0) {
                                 *first ^= 0xFF;
-                            } else if let Err(refused) = output_bytes.try_push(0xFF, alloc) {
+                            } else if let Err(refused) = output_bytes.try_push(0xFF) {
                                 return Err(TransportError::Alloc(refused.why));
                             }
                         }
@@ -1698,7 +1694,7 @@ where
         let Some(item) = self.in_flight.get(pos) else {
             return Ok(None);
         };
-        if let Err(err) = out_buf.try_extend_from_slice(item.bytes.as_slice(), alloc) {
+        if let Err(err) = out_buf.try_extend_from_slice(item.bytes.as_slice()) {
             return Err(TransportError::Alloc(err));
         }
         let delivered = self.in_flight.remove_swap(pos);
@@ -1893,11 +1889,11 @@ use blaze_compute_quic::protocol::TaskSpec;
         {
             let mut store = LinearGuard::new(MemBlobStore::new(), |v| v.drop_with(alloc));
             let digest = b3::hash(b"expected");
-            assert!(matches!(store.try_insert_verified(digest, b"wrong", alloc),
+            assert!(matches!(store.try_insert_verified(digest, b"wrong"),
                 Err(TransportError::Protocol(ProtocolError::BlobDigestMismatch { .. }))));
             assert!(store.is_empty());
-            assert_eq!(store.try_insert_bytes(b"expected", alloc), Ok(digest));
-            assert!(matches!(store.try_insert_verified(digest, b"wrong", alloc),
+            assert_eq!(store.try_insert_bytes(b"expected"), Ok(digest));
+            assert!(matches!(store.try_insert_verified(digest, b"wrong"),
                 Err(TransportError::Protocol(ProtocolError::BlobDigestMismatch { .. }))));
             assert_eq!(store.len(), 1);
         }
@@ -1910,19 +1906,19 @@ use blaze_compute_quic::protocol::TaskSpec;
         let alloc = erased.handle();
         {
             let mut blobs = LinearGuard::new(MemBlobStore::new(), |v| v.drop_with(alloc));
-            let b0 = match blobs.try_insert_bytes(b"merkle-heads-crate-root-v1", alloc) {
+            let b0 = match blobs.try_insert_bytes(b"merkle-heads-crate-root-v1") {
                 Ok(d) => d,
                 Err(err) => panic!("compute fixture setup failed: {err:?}"),
             };
-            let b1 = match blobs.try_insert_bytes(b"merkle-bodies-hir-mir-v1", alloc) {
+            let b1 = match blobs.try_insert_bytes(b"merkle-bodies-hir-mir-v1") {
                 Ok(d) => d,
                 Err(err) => panic!("compute fixture setup failed: {err:?}"),
             };
-            let b2 = match blobs.try_insert_bytes(b"merkle-bzir01-ssa-module-v1", alloc) {
+            let b2 = match blobs.try_insert_bytes(b"merkle-bzir01-ssa-module-v1") {
                 Ok(d) => d,
                 Err(err) => panic!("compute fixture setup failed: {err:?}"),
             };
-            let b3 = match blobs.try_insert_bytes(b"merkle-opt-scc-codegen-v1", alloc) {
+            let b3 = match blobs.try_insert_bytes(b"merkle-opt-scc-codegen-v1") {
                 Ok(d) => d,
                 Err(err) => panic!("compute fixture setup failed: {err:?}"),
             };
@@ -1948,7 +1944,7 @@ use blaze_compute_quic::protocol::TaskSpec;
             for (peer_id, kind, max_in_flight, cores, latency_ms) in peers {
                 let key_id = make_key_id(peer_id);
                 let key = make_worker_key(peer_id);
-                assert_eq!(verifier.try_insert_key(key_id, key, alloc), Ok(None));
+                assert_eq!(verifier.try_insert_key(key_id, key), Ok(None));
                 assert_eq!(
                     transport.try_add_peer(
                         SimPeerConfig::honest(peer_id, key_id, key, cores, latency_ms),
@@ -2080,11 +2076,11 @@ use blaze_compute_quic::protocol::TaskSpec;
         let alloc = erased.handle();
         {
             let mut blobs = LinearGuard::new(MemBlobStore::new(), |v| v.drop_with(alloc));
-            let b0 = match blobs.try_insert_bytes(b"hedged-merkle-subtree-payload", alloc) {
+            let b0 = match blobs.try_insert_bytes(b"hedged-merkle-subtree-payload") {
                 Ok(d) => d,
                 Err(err) => panic!("compute fixture setup failed: {err:?}"),
             };
-            let b1 = match blobs.try_insert_bytes(b"byzantine-merkle-subtree-payload", alloc) {
+            let b1 = match blobs.try_insert_bytes(b"byzantine-merkle-subtree-payload") {
                 Ok(d) => d,
                 Err(err) => panic!("compute fixture setup failed: {err:?}"),
             };
@@ -2116,7 +2112,7 @@ use blaze_compute_quic::protocol::TaskSpec;
                 // Peer 1 (RemoteFleet 128 cores) is picked FIRST by LPT, but stalls for 400 ms.
                 let k1_id = make_key_id(PeerId(1));
                 let k1 = make_worker_key(PeerId(1));
-                assert_eq!(verifier.try_insert_key(k1_id, k1, alloc), Ok(None));
+                assert_eq!(verifier.try_insert_key(k1_id, k1), Ok(None));
                 assert_eq!(
                     transport.try_add_peer(
                         SimPeerConfig::honest(PeerId(1), k1_id, k1, 128, 400),
@@ -2144,7 +2140,7 @@ use blaze_compute_quic::protocol::TaskSpec;
                 // Peer 2 (LanMac 16 cores) is fast (5 ms) and wins the speculative hedge.
                 let k2_id = make_key_id(PeerId(2));
                 let k2 = make_worker_key(PeerId(2));
-                assert_eq!(verifier.try_insert_key(k2_id, k2, alloc), Ok(None));
+                assert_eq!(verifier.try_insert_key(k2_id, k2), Ok(None));
                 assert_eq!(
                     transport.try_add_peer(
                         SimPeerConfig::honest(PeerId(2), k2_id, k2, 16, 5),
@@ -2217,7 +2213,7 @@ use blaze_compute_quic::protocol::TaskSpec;
                 // Peer 1 (RemoteFleet): forges MAC signature.
                 let k1_id = make_key_id(PeerId(1));
                 let k1 = make_worker_key(PeerId(1));
-                assert_eq!(verifier.try_insert_key(k1_id, k1, alloc), Ok(None));
+                assert_eq!(verifier.try_insert_key(k1_id, k1), Ok(None));
                 assert_eq!(
                     transport.try_add_peer(
                         SimPeerConfig {
@@ -2255,7 +2251,7 @@ use blaze_compute_quic::protocol::TaskSpec;
                 // Peer 2 (LanMac): valid MAC, corrupted output payload (BLAKE3 digest mismatch).
                 let k2_id = make_key_id(PeerId(2));
                 let k2 = make_worker_key(PeerId(2));
-                assert_eq!(verifier.try_insert_key(k2_id, k2, alloc), Ok(None));
+                assert_eq!(verifier.try_insert_key(k2_id, k2), Ok(None));
                 assert_eq!(
                     transport.try_add_peer(
                         SimPeerConfig {
@@ -2293,7 +2289,7 @@ use blaze_compute_quic::protocol::TaskSpec;
                 // Peer 3 (Local): honest peer that rescues both tasks cleanly.
                 let k3_id = make_key_id(PeerId(3));
                 let k3 = make_worker_key(PeerId(3));
-                assert_eq!(verifier.try_insert_key(k3_id, k3, alloc), Ok(None));
+                assert_eq!(verifier.try_insert_key(k3_id, k3), Ok(None));
                 assert_eq!(
                     transport.try_add_peer(
                         SimPeerConfig::honest(PeerId(3), k3_id, k3, 1, 5),
@@ -2374,7 +2370,7 @@ use blaze_compute_quic::protocol::TaskSpec;
         let alloc = erased.handle();
         {
             let mut blobs = LinearGuard::new(MemBlobStore::new(), |v| v.drop_with(alloc));
-            let b0 = match blobs.try_insert_bytes(b"typed-failure-blob-v1", alloc) {
+            let b0 = match blobs.try_insert_bytes(b"typed-failure-blob-v1") {
                 Ok(d) => d,
                 Err(err) => panic!("compute fixture setup failed: {err:?}"),
             };
@@ -2406,7 +2402,7 @@ use blaze_compute_quic::protocol::TaskSpec;
 
                 let k1_id = make_key_id(PeerId(1));
                 let k1 = make_worker_key(PeerId(1));
-                assert_eq!(verifier.try_insert_key(k1_id, k1, alloc), Ok(None));
+                assert_eq!(verifier.try_insert_key(k1_id, k1), Ok(None));
                 assert_eq!(
                     transport.try_add_peer(
                         SimPeerConfig {
@@ -2492,7 +2488,7 @@ use blaze_compute_quic::protocol::TaskSpec;
                 for (peer_id, kind, cores, behavior) in bad_peers {
                     let key_id = make_key_id(peer_id);
                     let key = make_worker_key(peer_id);
-                    assert_eq!(verifier.try_insert_key(key_id, key, alloc), Ok(None));
+                    assert_eq!(verifier.try_insert_key(key_id, key), Ok(None));
                     assert_eq!(
                         transport.try_add_peer(
                             SimPeerConfig {
@@ -2570,7 +2566,7 @@ use blaze_compute_quic::protocol::TaskSpec;
 
                 let k1_id = make_key_id(PeerId(1));
                 let k1 = make_worker_key(PeerId(1));
-                assert_eq!(verifier.try_insert_key(k1_id, k1, alloc), Ok(None));
+                assert_eq!(verifier.try_insert_key(k1_id, k1), Ok(None));
                 assert_eq!(
                     transport.try_add_peer(
                         SimPeerConfig {
@@ -2607,7 +2603,7 @@ use blaze_compute_quic::protocol::TaskSpec;
 
                 let k2_id = make_key_id(PeerId(2));
                 let k2 = make_worker_key(PeerId(2));
-                assert_eq!(verifier.try_insert_key(k2_id, k2, alloc), Ok(None));
+                assert_eq!(verifier.try_insert_key(k2_id, k2), Ok(None));
                 assert_eq!(
                     transport.try_add_peer(
                         SimPeerConfig::honest(PeerId(2), k2_id, k2, 16, 5),
@@ -2669,7 +2665,7 @@ use blaze_compute_quic::protocol::TaskSpec;
 
                 let k1_id = make_key_id(PeerId(1));
                 let k1 = make_worker_key(PeerId(1));
-                assert_eq!(verifier.try_insert_key(k1_id, k1, alloc), Ok(None));
+                assert_eq!(verifier.try_insert_key(k1_id, k1), Ok(None));
                 assert_eq!(
                     transport.try_add_peer(
                         SimPeerConfig {

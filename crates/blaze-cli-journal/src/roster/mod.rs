@@ -336,7 +336,7 @@ fn live_with<'a>(
             }
         };
         {
-            out.path_bytes.try_extend_from_slice(entry.path.as_bytes(), alloc).map_err(RosterError::OutOfMemory)?;
+            out.path_bytes.try_extend_from_slice(entry.path.as_bytes()).map_err(RosterError::OutOfMemory)?;
             let len = out.path_bytes.len();
             let end = u32::try_from(len).map_err(|why| RosterError::Length { field: "combined paths", len, why })?;
             out.path_ends.push(end);

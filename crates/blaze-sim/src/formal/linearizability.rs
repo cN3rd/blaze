@@ -296,7 +296,6 @@ fn parse_history<Arg: Copy, Ret: Copy>(
                         return_pos: None,
                         ret: None,
                     },
-                    alloc,
                 )
                 .map_err(|_| HistoryError::AllocFailure)?;
             }
@@ -371,7 +370,6 @@ fn solve_wing_gong<S: SequentialSpec>(
                 next_idx: 0,
                 chosen_op: None,
             },
-            alloc,
         )
         .map_err(|_| HistoryError::AllocFailure)?;
 
@@ -417,11 +415,11 @@ fn solve_wing_gong<S: SequentialSpec>(
                 );
                 for ancestor in stack.as_slice() {
                     if let Some(id) = ancestor.chosen_op {
-                        order.try_push(id, alloc).map_err(|_| HistoryError::AllocFailure)?;
+                        order.try_push(id).map_err(|_| HistoryError::AllocFailure)?;
                     }
                 }
                 order
-                    .try_push(op.op_id, alloc)
+                    .try_push(op.op_id)
                     .map_err(|_| HistoryError::AllocFailure)?;
                 // Keep the order guarded while user-defined state destructors run.
                 drop(next_state);
@@ -438,7 +436,7 @@ fn solve_wing_gong<S: SequentialSpec>(
             }
             if visited.len() < max_visited {
                 visited
-                    .try_push((next_linearized, next_state.clone()), alloc)
+                    .try_push((next_linearized, next_state.clone()))
                     .map_err(|_| HistoryError::AllocFailure)?;
             }
 
@@ -453,7 +451,6 @@ fn solve_wing_gong<S: SequentialSpec>(
                         next_idx: 0,
                         chosen_op: Some(op.op_id),
                     },
-                    alloc,
                 )
                 .map_err(|_| HistoryError::AllocFailure)?;
             pushed_child = true;
@@ -551,7 +548,7 @@ pub fn check_linearizability<S: SequentialSpec>(
 
             let mut minimal_ops = CompactVec::new();
             for (k, op) in ops.as_slice().iter().enumerate() {
-                if minimal.contains(k) && minimal_ops.try_push(op.op_id, alloc).is_err() {
+                if minimal.contains(k) && minimal_ops.try_push(op.op_id).is_err() {
                     minimal_ops.drop_with(alloc);
                     return Err(HistoryError::AllocFailure);
                 }

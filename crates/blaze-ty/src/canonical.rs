@@ -22,7 +22,7 @@ pub(crate) struct Depths<'a> {
 
 impl Drop for Depths<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc; self.values.clear_and_free(alloc); }
+        {  self.values.clear_and_free(); }
     }
 }
 

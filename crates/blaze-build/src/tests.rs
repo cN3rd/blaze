@@ -602,7 +602,7 @@ impl TestWorld {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut ins = guard(CapVec::with_capacity(inputs.len()), alloc);
-            ins.0.extend_from_iter(inputs.iter().map(|&node| self.ty(node)), alloc);
+            ins.0.extend_from_iter(inputs.iter().map(|&node| self.ty(node)));
             let output = self.ty(output);
             self.fns.0.push(Fun {
                 key: ItemKey(key),
@@ -626,7 +626,7 @@ impl TestWorld {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut fs = guard(CapVec::with_capacity(fields.len()), alloc);
-            fs.0.extend_from_iter(fields.iter().map(|&(n, t)| Field { name: Name::of(n), ty: self.ty(t) }), alloc);
+            fs.0.extend_from_iter(fields.iter().map(|&(n, t)| Field { name: Name::of(n), ty: self.ty(t) }));
             let variants = guard(<[_]>::to_vec(&[Variant {
                 key: ItemKey(key),
                 name: Name::of(name),
@@ -651,12 +651,12 @@ impl TestWorld {
             let mut fs = guard(CapVec::new(), alloc);
             let mut vs = guard(CapVec::with_capacity(variants.len()), alloc);
             let mut params = guard(CapVec::with_capacity(idx(generics)), alloc);
-            params.0.extend_from_iter((0..generics).map(|p| self.ty(PNode::Param(p))), alloc);
+            params.0.extend_from_iter((0..generics).map(|p| self.ty(PNode::Param(p))));
             let args = fixture_ok(self.types.intern_list(&params.0), "variant parameters intern");
             let output = PNode::Adt(ItemKey(key), args);
             for (i, &(name, ctor, fields)) in variants.iter().enumerate() {
                 let start = fixture_ok(len32(fs.0.len()), "fixture row fits u32");
-                fs.0.extend_from_iter(fields.iter().map(|&(n, t)| Field { name: Name::of(n), ty: self.ty(t) }), alloc);
+                fs.0.extend_from_iter(fields.iter().map(|&(n, t)| Field { name: Name::of(n), ty: self.ty(t) }));
                 let vkey = key + 1 + Cast::<usize, u128>::widen(i);
                 let len = fixture_ok(len32(fs.0.len()), "fixture row fits u32") - start;
                 vs.0.push(Variant {
@@ -664,7 +664,7 @@ impl TestWorld {
                 });
                 if ctor == CtorKind::Tuple {
                     let mut inputs = guard(CapVec::with_capacity(fields.len()), alloc);
-                    inputs.0.extend_from_iter(fields.iter().map(|&(_, t)| t), alloc);
+                    inputs.0.extend_from_iter(fields.iter().map(|&(_, t)| t));
                     self.generic_func(vkey, "(ctor)", generics, &inputs.0, output);
                 }
             }
@@ -3832,14 +3832,14 @@ fn a_rust_call_fn_takes_its_tuples_fields_as_parameters() {
     w.func(1, "main", &[], U32);
     w.func(3, "f", &[U32, t], U32);
     w.func(4, "g", &[U32, unit], U32);
-    { let alloc = blaze_own::testing::heap().alloc();
-        w.rust_call.0.extend_from_iter([ItemKey(3), ItemKey(4)], alloc);
+    { 
+        w.rust_call.0.extend_from_iter([ItemKey(3), ItemKey(4)]);
     }
     let mut f = BodyBuf::new();
     let a = f.bind("a");
     let tp = f.bind("t");
-    { let alloc = blaze_own::testing::heap().alloc();
-        f.params.0.extend_from_iter([a, tp], alloc);
+    { 
+        f.params.0.extend_from_iter([a, tp]);
     }
     let term = |f: &mut BodyBuf, path: &[u32], scale: u128| {
         let mut x = f.local(tp);
@@ -3865,8 +3865,8 @@ fn a_rust_call_fn_takes_its_tuples_fields_as_parameters() {
     let mut g = BodyBuf::new();
     let a = g.bind("a");
     let up = g.bind("t");
-    { let alloc = blaze_own::testing::heap().alloc();
-        g.params.0.extend_from_iter([a, up], alloc);
+    { 
+        g.params.0.extend_from_iter([a, up]);
     }
     let a_e = g.local(a);
     let root = g.block(&[], Some(a_e));
@@ -4883,8 +4883,8 @@ fn arm_list(b: &mut BodyBuf, arms: Arms) -> List {
         list[0].guard = Some(b.bin(BinOp::Eq, one, other));
     }
     let start = fixture_ok(len32(b.arms.0.len()), "fixture row fits u32");
-    { let alloc = blaze_own::testing::heap().alloc();
-        b.arms.0.extend_from_iter(list.iter().copied(), alloc);
+    { 
+        b.arms.0.extend_from_iter(list.iter().copied());
     }
     List { start, len: fixture_ok(len32(list.len()), "fixture row fits u32") }
 }

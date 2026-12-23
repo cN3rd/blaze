@@ -909,7 +909,7 @@ fn encode_columns<O: Output>(view: &View<'_>, out: &mut O) -> Result<[u32; COLUM
 }
 
 /// Packs a function into one allocation. The caller must free it with the same capability.
-pub fn pack_lir(view: &View<'_>, arena: Alloc<'_>) -> Result<cap::Vec<u8>> {
+pub fn pack_lir(view: &View<'_>) -> Result<cap::Vec<u8>> {
     let mut total = 0;
     let lengths = view.lengths();
     for ((_, count), width) in lengths.into_iter().zip(WIDTHS) {
@@ -923,9 +923,9 @@ pub fn pack_lir(view: &View<'_>, arena: Alloc<'_>) -> Result<cap::Vec<u8>> {
     let bytes = ({  <cap::Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }).map_err(blaze_own::AllocFailure::from)
         .map_err(Error::Allocation)?;
     let mut bytes = LinearGuard::new(bytes, move |v: cap::Vec<u8>| {
-        { let alloc = arena; v.free(alloc) }
+        {  v.free() }
     });
-    ({ let alloc = arena; bytes.try_resize(capacity, 0, alloc) }).map_err(Error::Allocation)?;
+    ({  bytes.try_resize(capacity, 0) }).map_err(Error::Allocation)?;
     let content = bytes.as_mut_slice().get_mut(..HEADER + size).ok_or(Error::CorruptStream)?;
     let mut out = Payload { bytes: content, cursor: 0 };
     out.write_bytes(MAGIC)?;
@@ -1272,9 +1272,9 @@ type PackedSample = LinearGuard<cap::Vec<u8>, fn(cap::Vec<u8>)>;
 #[cfg(test)]
 fn pack_sample(view: &View<'_>) -> Result<PackedSample> {
     fn release(bytes: cap::Vec<u8>) {
-        { let alloc = blaze_own::testing::heap().alloc(); bytes.free(alloc) }
+        {  bytes.free() }
     }
-    let bytes = pack_lir(view, blaze_own::testing::heap().alloc())?;
+    let bytes = pack_lir(view)?;
     Ok(LinearGuard::new(bytes, release))
 }
 

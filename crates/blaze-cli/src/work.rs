@@ -725,8 +725,8 @@ impl<'h> Failures<'h> {
         let (Ok(from), Ok(to)) = (u32::try_from(at), u32::try_from(end)) else {
             return Err(CliError::Text { what: "the failed tasks' paths and words passed 4 GiB (work.rs `Failures`)" });
         };
-        { let alloc = self.heap;
-            self.text.try_extend_from_slice(bytes, alloc).map_err(|why| CliError::Text { what: match why {
+        { 
+            self.text.try_extend_from_slice(bytes).map_err(|why| CliError::Text { what: match why {
                 blaze_own::AllocFailure::CapacityOverflow { .. } => "the failed tasks' words exceed the address space",
                 blaze_own::AllocFailure::Refused { .. } => FAILURES_REFUSED,
             } })?;

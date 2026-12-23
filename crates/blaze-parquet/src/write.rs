@@ -211,7 +211,7 @@ fn schema<A: Allocator + Copy>(fields: &[Field<A>], alloc: A) -> Result<cap::Vec
     let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(storage.handle()));
     let mut root = element("schema")?;
     root.num_children = Some(checked_size(fields.len(), "too many schema fields")?);
-    { let alloc = storage.handle(); out.try_push(root, alloc).map_err(|r| refused_alloc(r.why))?; }
+    {  out.try_push(root).map_err(|r| refused_alloc(r.why))?; }
     for field in fields {
         let leaf = Leaf::of(field.ty, field.nullable);
         let rep = if field.nullable { repetition::OPTIONAL } else { repetition::REQUIRED };
@@ -226,16 +226,16 @@ fn schema<A: Allocator + Copy>(fields: &[Field<A>], alloc: A) -> Result<cap::Vec
             list.num_children = Some(1);
             list.converted = Some(converted::LIST);
             list.logical = Some(Logical::List);
-            { let alloc = storage.handle(); out.try_push(list, alloc).map_err(|r| refused_alloc(r.why))?; }
+            {  out.try_push(list).map_err(|r| refused_alloc(r.why))?; }
             let mut repeated = element("list")?;
             repeated.repetition = Some(repetition::REPEATED);
             repeated.num_children = Some(1);
-            { let alloc = storage.handle(); out.try_push(repeated, alloc).map_err(|r| refused_alloc(r.why))?; }
+            {  out.try_push(repeated).map_err(|r| refused_alloc(r.why))?; }
             value.repetition = Some(repetition::REQUIRED);
         } else {
             value.repetition = Some(rep);
         }
-        { let alloc = storage.handle(); out.try_push(value, alloc).map_err(|r| refused_alloc(r.why))?; }
+        {  out.try_push(value).map_err(|r| refused_alloc(r.why))?; }
     }
     Ok(LinearGuard::dismiss(out))
 }
@@ -283,11 +283,11 @@ impl Stats {
             Some((low, high)) => {
                 if value < low.as_slice() {
                     low.clear();
-                    low.try_extend_from_slice(value, alloc).map_err(refused_alloc)?;
+                    low.try_extend_from_slice(value).map_err(refused_alloc)?;
                 }
                 if value > high.as_slice() {
                     high.clear();
-                    high.try_extend_from_slice(value, alloc).map_err(refused_alloc)?;
+                    high.try_extend_from_slice(value).map_err(refused_alloc)?;
                 }
             }
             None => {
@@ -446,14 +446,14 @@ impl<A: Allocator + Copy> Drop for Chunk<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
         self.stats.clear_text(storage.handle());
-        replace_linear(&mut self.pages, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
-        replace_linear(&mut self.ints, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
-        replace_linear(&mut self.bools, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
-        replace_linear(&mut self.text, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
-        replace_linear(&mut self.ends, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
-        replace_linear(&mut self.defs, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
-        replace_linear(&mut self.reps, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
-        replace_linear(&mut self.encodings, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
+        replace_linear(&mut self.pages, cap::Vec::new()).drop_with_fn(drop);
+        replace_linear(&mut self.ints, cap::Vec::new()).drop_with_fn(drop);
+        replace_linear(&mut self.bools, cap::Vec::new()).drop_with_fn(drop);
+        replace_linear(&mut self.text, cap::Vec::new()).drop_with_fn(drop);
+        replace_linear(&mut self.ends, cap::Vec::new()).drop_with_fn(drop);
+        replace_linear(&mut self.defs, cap::Vec::new()).drop_with_fn(drop);
+        replace_linear(&mut self.reps, cap::Vec::new()).drop_with_fn(drop);
+        replace_linear(&mut self.encodings, cap::Vec::new()).drop_with_fn(drop);
     }
 }
 
@@ -494,32 +494,32 @@ impl<A: Allocator + Copy> Chunk<A> {
         match values {
             Values::Bool(it) => {
                 let value = it.get(at).copied().ok_or_else(missing)?;
-                self.bools.try_push(u8::from(value), alloc).map_err(|r| refused_alloc(r.why))?;
+                self.bools.try_push(u8::from(value)).map_err(|r| refused_alloc(r.why))?;
                 if stats {
                     self.stats.boolean(value);
                 }
             }
-            Values::I32(it) => self.int(it.get(at).copied().ok_or_else(missing)?.into(), stats, alloc)?,
-            Values::U16(it) => self.int(it.get(at).copied().ok_or_else(missing)?.into(), stats, alloc)?,
+            Values::I32(it) => self.int(it.get(at).copied().ok_or_else(missing)?.into(), stats)?,
+            Values::U16(it) => self.int(it.get(at).copied().ok_or_else(missing)?.into(), stats)?,
             Values::U32(it) => {
                 let value = it.get(at).copied().ok_or_else(missing)?;
                 // DELTA_BINARY_PACKED uses signed INT32 even for a UINT_32 annotation.
-                self.ints.try_push(i64::from(i32::from_ne_bytes(value.to_ne_bytes())), alloc).map_err(|r| refused_alloc(r.why))?;
+                self.ints.try_push(i64::from(i32::from_ne_bytes(value.to_ne_bytes()))).map_err(|r| refused_alloc(r.why))?;
                 if stats {
                     self.stats.int(value.into());
                 }
             }
-            Values::I64(it) => self.int(it.get(at).copied().ok_or_else(missing)?.into(), stats, alloc)?,
+            Values::I64(it) => self.int(it.get(at).copied().ok_or_else(missing)?.into(), stats)?,
             Values::U64(it) => {
                 let value = it.get(at).copied().ok_or_else(missing)?;
-                self.ints.try_push(i64::from_ne_bytes(value.to_ne_bytes()), alloc).map_err(|r| refused_alloc(r.why))?;
+                self.ints.try_push(i64::from_ne_bytes(value.to_ne_bytes())).map_err(|r| refused_alloc(r.why))?;
                 if stats {
                     self.stats.int(value.into());
                 }
             }
             Values::F64(it) => {
                 let value = it.get(at).copied().ok_or_else(missing)?;
-                self.ints.try_push(i64::from_ne_bytes(value.to_bits().to_ne_bytes()), alloc).map_err(|r| refused_alloc(r.why))?;
+                self.ints.try_push(i64::from_ne_bytes(value.to_bits().to_ne_bytes())).map_err(|r| refused_alloc(r.why))?;
                 if stats {
                     self.stats.float(value);
                 }
@@ -541,8 +541,8 @@ impl<A: Allocator + Copy> Chunk<A> {
         Ok(())
     }
 
-    fn int(&mut self, value: i64, stats: bool, alloc: Alloc<'_>) -> Result<(), ParquetError> {
-        self.ints.try_push(value, alloc).map_err(|r| refused_alloc(r.why))?;
+    fn int(&mut self, value: i64, stats: bool) -> Result<(), ParquetError> {
+        self.ints.try_push(value).map_err(|r| refused_alloc(r.why))?;
         if stats {
             self.stats.int(value.into());
         }
@@ -555,8 +555,8 @@ impl<A: Allocator + Copy> Chunk<A> {
             return Err(too_large("expanded chunk text past 1 GiB"));
         }
         let end: i32 = checked_size(end, "page text past 2 GiB")?;
-        self.text.try_extend_from_slice(text.as_bytes(), alloc).map_err(refused_alloc)?;
-        self.ends.try_push(u32::from_ne_bytes(end.to_ne_bytes()), alloc).map_err(|r| refused_alloc(r.why))?;
+        self.text.try_extend_from_slice(text.as_bytes()).map_err(refused_alloc)?;
+        self.ends.try_push(u32::from_ne_bytes(end.to_ne_bytes())).map_err(|r| refused_alloc(r.why))?;
         if stats {
             self.stats.text(text.as_bytes(), alloc)?;
         }
@@ -579,7 +579,7 @@ impl<A: Allocator + Copy> Chunk<A> {
                 for row in rows {
                     let present = present_at(row)?;
                     if self.leaf.nullable {
-                        self.defs.try_push(u8::from(present), alloc).map_err(|r| refused_alloc(r.why))?;
+                        self.defs.try_push(u8::from(present)).map_err(|r| refused_alloc(r.why))?;
                     }
                     if present {
                         self.put(values, row, alloc)?;
@@ -593,8 +593,8 @@ impl<A: Allocator + Copy> Chunk<A> {
             Some(offsets) => {
                 for row in rows {
                     if !present_at(row)? {
-                        self.defs.try_push(0, alloc).map_err(|r| refused_alloc(r.why))?;
-                        self.reps.try_push(0, alloc).map_err(|r| refused_alloc(r.why))?;
+                        self.defs.try_push(0).map_err(|r| refused_alloc(r.why))?;
+                        self.reps.try_push(0).map_err(|r| refused_alloc(r.why))?;
                         self.page_values += 1;
                         self.stats.nulls = self.stats.nulls.checked_add(1).ok_or_else(|| too_large("null count overflow"))?;
                     } else {
@@ -611,13 +611,13 @@ impl<A: Allocator + Copy> Chunk<A> {
                             self.end_page(options)?;
                         }
                         if elements.is_empty() {
-                            self.defs.try_push(max_def - 1, alloc).map_err(|r| refused_alloc(r.why))?;
-                            self.reps.try_push(0, alloc).map_err(|r| refused_alloc(r.why))?;
+                            self.defs.try_push(max_def - 1).map_err(|r| refused_alloc(r.why))?;
+                            self.reps.try_push(0).map_err(|r| refused_alloc(r.why))?;
                             self.page_values += 1;
                         }
                         for at in elements.start..elements.end {
-                            self.defs.try_push(max_def, alloc).map_err(|r| refused_alloc(r.why))?;
-                            self.reps.try_push(u8::from(at != elements.start), alloc).map_err(|r| refused_alloc(r.why))?;
+                            self.defs.try_push(max_def).map_err(|r| refused_alloc(r.why))?;
+                            self.reps.try_push(u8::from(at != elements.start)).map_err(|r| refused_alloc(r.why))?;
                             self.put(values, at, alloc)?;
                             self.page_values += 1;
                         }
@@ -848,10 +848,9 @@ impl<A: Allocator + Copy> Chunk<A> {
         meta::write_page_header(head, &header)?;
         self.uncompressed = self.uncompressed.checked_add(head.len())
             .and_then(|size| size.checked_add(body_len)).ok_or_else(|| too_large("chunk size overflow"))?;
-        let storage = Erased::new(&self.alloc);
-        { let alloc = storage.handle();
-            self.pages.try_extend_from_slice(head, alloc).map_err(refused_alloc)?;
-            self.pages.try_extend_from_slice(stored, alloc).map_err(refused_alloc)?;
+        { 
+            self.pages.try_extend_from_slice(head).map_err(refused_alloc)?;
+            self.pages.try_extend_from_slice(stored).map_err(refused_alloc)?;
         }
         Ok(())
     }
@@ -887,8 +886,7 @@ impl<A: Allocator + Copy> Chunk<A> {
         }
         let code = plan.code(self.leaf.kind());
         if !self.encodings.contains(&code) {
-            let storage = Erased::new(&self.alloc);
-            { let alloc = storage.handle(); self.encodings.try_push(code, alloc).map_err(|r| refused_alloc(r.why))?; }
+            {  self.encodings.try_push(code).map_err(|r| refused_alloc(r.why))?; }
         }
         let header = PageHeader {
             ty: page::DATA_PAGE,
@@ -997,7 +995,7 @@ pub struct Writer<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for Writer<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.out, cap::Vec::new()).drop_with_fn(&self.state.alloc, drop);
+        replace_linear(&mut self.out, cap::Vec::new()).drop_with_fn(drop);
     }
 }
 
@@ -1036,7 +1034,7 @@ impl<A: Allocator + Copy> Writer<A> {
         let storage = Erased::new(&alloc);
         self.state.finish(metadata, &mut (&mut self.out, storage.handle()))?;
         let out = replace_linear(&mut self.out, cap::Vec::new());
-        Ok(LinearGuard::new(out, move |bytes| bytes.drop_with_fn(&alloc, drop)))
+        Ok(LinearGuard::new(out, move |bytes| bytes.drop_with_fn(drop)))
     }
 }
 
@@ -1053,8 +1051,8 @@ struct WriteState<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for WriteState<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.fields, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
-        replace_linear(&mut self.chunks, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
+        replace_linear(&mut self.fields, cap::Vec::new()).drop_with_fn(drop);
+        replace_linear(&mut self.chunks, cap::Vec::new()).drop_with_fn(drop);
     }
 }
 
@@ -1070,14 +1068,13 @@ impl<A: Allocator + Copy> WriteState<A> {
             options,
             alloc,
         };
-        let storage = Erased::new(&writer.alloc);
-        { let alloc = storage.handle();
+        { 
             writer.chunks.try_reserve(fields.len().min(1024)).map_err(blaze_own::AllocFailure::from).map_err(refused_alloc)?;
             writer.fields.try_reserve(fields.len().min(1024)).map_err(blaze_own::AllocFailure::from).map_err(refused_alloc)?;
             for field in fields {
-                writer.fields.try_push(crate::read::copy_field(field, writer.alloc)?, alloc)
+                writer.fields.try_push(crate::read::copy_field(field, writer.alloc)?)
                     .map_err(|r| refused_alloc(r.why))?;
-                writer.chunks.try_push(Chunk::new(Leaf::of(field.ty, field.nullable), writer.alloc), alloc)
+                writer.chunks.try_push(Chunk::new(Leaf::of(field.ty, field.nullable), writer.alloc))
                     .map_err(|r| refused_alloc(r.why))?;
             }
         }

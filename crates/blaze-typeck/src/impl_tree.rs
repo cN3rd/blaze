@@ -134,10 +134,10 @@ const _: () = assert!(core::mem::size_of::<ImplTree<'static>>() == 128);
 
 impl Drop for ImplTree<'_> {
     fn drop(&mut self) {
-        self.keys.clear_and_free(self.alloc);
-        self.entries.clear_and_free(self.alloc);
-        self.postings.clear_and_free(self.alloc);
-        self.wildcards.clear_and_free(self.alloc);
+        self.keys.clear_and_free();
+        self.entries.clear_and_free();
+        self.postings.clear_and_free();
+        self.wildcards.clear_and_free();
     }
 }
 
@@ -235,24 +235,24 @@ impl<'a> ImplTree<'a> {
             tree.postings.try_reserve_exact(words).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             tree.wildcards.try_reserve_exact(blankets.len()).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             for &(_, row) in blankets {
-                tree.wildcards.try_push(row, alloc).map_err(|r| table_alloc(r.why))?;
+                tree.wildcards.try_push(row).map_err(|r| table_alloc(r.why))?;
             }
             for (key, first, run) in runs() {
                 let (word, flag) = Self::presence_bit(key);
                 let [lo, hi] = &mut tree.present_mask;
                 let mask = if word == 0 { lo } else { hi };
                 *mask |= flag;
-                tree.keys.try_push(key, alloc).map_err(|r| table_alloc(r.why))?;
+                tree.keys.try_push(key).map_err(|r| table_alloc(r.why))?;
                 if inline(run) {
-                    tree.entries.try_push(first, alloc).map_err(|r| table_alloc(r.why))?;
+                    tree.entries.try_push(first).map_err(|r| table_alloc(r.why))?;
                 } else {
                     let (Ok(at), Ok(count)) = (u32::try_from(tree.postings.len()), u32::try_from(run.len())) else {
                         return Ok(empty());
                     };
-                    tree.entries.try_push(POSTING | at, alloc).map_err(|r| table_alloc(r.why))?;
-                    tree.postings.try_push(count, alloc).map_err(|r| table_alloc(r.why))?;
+                    tree.entries.try_push(POSTING | at).map_err(|r| table_alloc(r.why))?;
+                    tree.postings.try_push(count).map_err(|r| table_alloc(r.why))?;
                     for &(_, row) in run {
-                        tree.postings.try_push(row, alloc).map_err(|r| table_alloc(r.why))?;
+                        tree.postings.try_push(row).map_err(|r| table_alloc(r.why))?;
                     }
                 }
             }
@@ -315,7 +315,7 @@ impl<'a> ImplTree<'a> {
                 return Self::from_sorted(&[], DEEP, alloc);
             };
             let key = if lane == DEEP { deep_key(bytes, stride) } else { u32::from(*first) };
-            ({ rows.try_push((key, i), alloc) }).map_err(|r| table_alloc(r.why))?;
+            ({ rows.try_push((key, i)) }).map_err(|r| table_alloc(r.why))?;
         }
         // Ordinal is the tie-breaker, including within the wildcard run.
         rows.sort_unstable();

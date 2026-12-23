@@ -189,7 +189,7 @@ pub fn plan_env_update<'a>(
             store_rel_path: new_blaze.store_rel_path,
         },
     };
-    ({ let alloc = arena.alloc(); actions.append(pin_action, alloc) })?;
+    ({  actions.append(pin_action) })?;
 
     // 2. Match every declared package in `manifest` to a Rule-74 `VerifiedArtifact` proof.
     let mut candidates = {  ArenaGuard::try_from_slice(verified_pkgs) }?;
@@ -213,7 +213,7 @@ pub fn plan_env_update<'a>(
         let locked = candidates.as_slice().get(index).ok_or(EnvError::InvalidLedger {
             what: "verified package index out of range",
         })?.as_locked();
-        ({ let alloc = arena.alloc(); next_pkgs.append(locked, alloc) })?;
+        ({  next_pkgs.append(locked) })?;
 
         let prev_entry = current_lock.and_then(|c| {
             let rows = c.lock().packages.as_slice();
@@ -238,8 +238,8 @@ pub fn plan_env_update<'a>(
                 store_rel_path: locked.store_rel_path,
             },
         };
-        { let alloc = arena.alloc();
-            actions.append(action, alloc)?;
+        { 
+            actions.append(action)?;
         }
     }
 
@@ -263,8 +263,8 @@ pub fn plan_env_update<'a>(
         let rows = next_lock.lock().packages.as_slice();
         for old in prev.lock().packages.as_slice() {
             if rows.binary_search_by(|p| (p.name, p.target).cmp(&(old.name, old.target))).is_err() {
-                { let alloc = arena.alloc();
-                    actions.append(UpdateAction::Remove { name: old.name, old_version: old.exact_version }, alloc)?;
+                { 
+                    actions.append(UpdateAction::Remove { name: old.name, old_version: old.exact_version })?;
                 }
             }
         }

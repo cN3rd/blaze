@@ -569,9 +569,9 @@ impl TenantCert {
     }
 
     /// Appends the canonical 204-byte wire representation into `out`.
-    pub fn encode_into(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+    pub fn encode_into(&self, out: &mut cap::Vec<u8>) -> Result<(), AllocFailure>
 {
-        out.try_extend_from_slice(&self.encode_fixed(), alloc)
+        out.try_extend_from_slice(&self.encode_fixed())
     }
 
     /// Decodes canonical wire bytes and verifies magic, version, padding, BLAKE3 integrity digest,
@@ -2040,7 +2040,7 @@ mod tests {
         // Deterministic canonical wire encoding round-trips identically.
         let bytes_a = cert.encode_fixed();
         let mut bytes_b = crate::scratch_vec(0, owner.handle());
-        let encoded = { let alloc = owner.handle(); cert.encode_into(&mut bytes_b, alloc) };
+        let encoded = {  cert.encode_into(&mut bytes_b) };
         must_ok_msg(encoded, "append certificate");
         assert_eq!(bytes_a.as_slice(), bytes_b.as_slice());
         let decoded = must_ok_msg(TenantCert::decode_and_verify(&bytes_a), "decode_and_verify");

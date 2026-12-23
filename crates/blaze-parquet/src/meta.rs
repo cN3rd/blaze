@@ -763,7 +763,6 @@ fn read_statistics<A: Allocator + Copy>(input: &mut In<'_>, alloc: A) -> Result<
 }
 
 fn read_column_meta<A: Allocator + Copy>(input: &mut In<'_>, alloc: A) -> Result<ColumnMeta<A>, ParquetError> {
-    let storage = Erased::new(&alloc);
     let mut has_encodings = false;
     let mut it = ColumnMeta {
         alloc,
@@ -788,7 +787,7 @@ fn read_column_meta<A: Allocator + Copy>(input: &mut In<'_>, alloc: A) -> Result
                 input.list(I32, "a column's encodings are not i32s", |input| {
                     input.charge(size_of::<i32>())?;
                     let encoding = input.i32()?;
-                    let pushed = { let alloc = storage.handle(); it.encodings.try_push(encoding, alloc) };
+                    let pushed = {  it.encodings.try_push(encoding) };
                     pushed.map_err(|_| ParquetError::TooLarge {
                         column: crate::column_name(""), what: "column encoding allocation refused",
                     })
@@ -950,7 +949,7 @@ pub(crate) fn read_file_meta<A: Allocator + Copy>(bytes: &[u8], alloc: A) -> Res
                 input.list(STRUCT, "the footer's schema is not structs", |input| {
                     input.charge(size_of::<SchemaElement<A>>())?;
                     let element = read_schema_element(input, alloc)?;
-                    let pushed = { let alloc = storage.handle(); it.schema.try_push(element, alloc) };
+                    let pushed = {  it.schema.try_push(element) };
                     pushed.map_err(|_| ParquetError::TooLarge {
                         column: crate::column_name(""), what: "schema allocation refused",
                     })

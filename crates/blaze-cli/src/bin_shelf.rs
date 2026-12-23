@@ -44,7 +44,7 @@ pub(crate) fn run_self_command(
     let alloc = frame.arena().alloc();
     let argv = {
         let mut argv = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        argv.0.try_extend_from_iter(args.each(), alloc)
+        argv.0.try_extend_from_iter(args.each())
             .map_err(|_| CliError::Text { what: "the blaze self arguments exceeded the command frame" })?;
         argv
     };

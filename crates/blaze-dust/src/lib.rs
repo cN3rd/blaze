@@ -154,7 +154,7 @@ impl DustMachine {
             scan.progress.done = true;
             return scan;
         };
-        if let Err(refused) = scan.queue.try_push(QueuedDir { path, depth: 0 }, alloc) {
+        if let Err(refused) = scan.queue.try_push(QueuedDir { path, depth: 0 }) {
             refused.value.drop_with(alloc);
             scan.progress.capped = true;
             scan.progress.done = true;
@@ -254,14 +254,14 @@ impl DustMachine {
                     return true;
                 };
                 if Ok::<_, blaze_own::AllocFailure>(child.push_str(cur.path.as_str())).is_err()
-                    || (separator && child.try_push('/', alloc).is_err())
+                    || (separator && child.try_push('/').is_err())
                     || Ok::<_, blaze_own::AllocFailure>(child.push_str(entry.name)).is_err()
                 {
                     child.drop_with(alloc);
                     self.progress.capped = true;
                     return true;
                 }
-                if let Err(refused) = self.queue.try_push(QueuedDir { path: child, depth: cur.depth + 1 }, alloc) {
+                if let Err(refused) = self.queue.try_push(QueuedDir { path: child, depth: cur.depth + 1 }) {
                     refused.value.drop_with(alloc);
                     self.progress.capped = true;
                 }

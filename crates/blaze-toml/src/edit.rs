@@ -110,7 +110,7 @@ impl<B: Allocator + Clone> Drop for Edit<'_, '_, '_, B> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
         let owner = erased.handle();
-        replace_linear(&mut self.splices, Vec::new()).drop_with_fn(owner, |splice| splice.text.drop_with(owner));
+        replace_linear(&mut self.splices, Vec::new()).drop_with_fn(|splice| splice.text.drop_with(owner));
     }
 }
 
@@ -167,7 +167,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
         // Only source offsets are bounded by the document's u32 byte limit.
         let span = Span { start: narrow(at), end: narrow(end) };
         let (key, header) = assignment.unwrap_or((0..0, NONE));
-        let result = { let alloc = owner; splices.try_push(Splice { seq, text, key, span, header }, alloc) };
+        let result = {  splices.try_push(Splice { seq, text, key, span, header }) };
         if let Err(refused) = result {
             refused.value.text.drop_with(owner);
             return Err(EditError { at, what: EditWhat::Alloc(refused.why) });
@@ -475,7 +475,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
         let mut at = top;
         let erased = Erased::new(&self.alloc);
         let scratch = erased.handle();
-        { let alloc = scratch;
+        { 
             let mut ranges = LinearGuard::new(Vec::new(), |v| v.drop_with(scratch));
             loop {
                 let row = nodes.get(widen(at)).ok_or_else(invalid)?;
@@ -484,14 +484,14 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
                 match origin {
                     Origin::Header if kind == Kind::Table => {
                         let start = line_start(bytes, span.start).ok_or_else(invalid)?;
-                        ranges.try_push((start, widen(low(*row.payload))), alloc)
+                        ranges.try_push((start, widen(low(*row.payload))))
                             .map_err(|err| EditError { at: start, what: EditWhat::Alloc(err.why) })?;
                     }
                     // A key/value starts its line (TOML puts each on its own line), after blanks;
                     // its key's first part is where the line's text starts.
                     Origin::Value | Origin::Inline => {
                         let start = line_start(bytes, row.key_span.range().start).ok_or_else(invalid)?;
-                        ranges.try_push((start, line_end(bytes, span.end)), alloc)
+                        ranges.try_push((start, line_end(bytes, span.end)))
                             .map_err(|err| EditError { at: start, what: EditWhat::Alloc(err.why) })?;
                     }
                     Origin::Header | Origin::Implicit | Origin::Dotted => {}
@@ -542,11 +542,11 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
         // at one position can share bytes but cannot both define the same TOML key.
         let erased = Erased::new(&self.alloc);
         let scratch = erased.handle();
-        { let alloc = scratch;
+        { 
             // Sort references so Edit retains every linear text for teardown.
             let mut ordered = LinearGuard::new(Vec::<&Splice>::new(), |v| v.drop_with(scratch));
             for splice in self.splices.as_slice() {
-                ordered.try_push(splice, alloc).map_err(|err| EditError {
+                ordered.try_push(splice).map_err(|err| EditError {
                     at: widen(splice.span.start),
                     what: EditWhat::Alloc(err.why),
                 })?;
@@ -569,7 +569,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
                     }
                     let key = splice.text.as_str().get(splice.key.clone())
                         .ok_or(EditError { at, what: EditWhat::Overlap { at: done } })?;
-                    keys.try_push((at, key), alloc)
+                    keys.try_push((at, key))
                         .map_err(|err| EditError { at, what: EditWhat::Alloc(err.why) })?;
                 }
                 done = span.end;

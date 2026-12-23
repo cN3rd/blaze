@@ -491,7 +491,7 @@ impl<'a, 'b, A: Allocator + Copy> Lower<'a, 'b, '_, '_, '_, '_, '_, A> {
             };
             let src_idx = ix(src_idx)?;
             let dst_idx = ix(dst_idx)?;
-            remap.try_push((src_idx, dst_idx, member), alloc).map_err(|r| scratch_error(r.why))?;
+            remap.try_push((src_idx, dst_idx, member)).map_err(|r| scratch_error(r.why))?;
         }
         if !matches!(transfer, UnionTransfer::Widen) && remap.len() != dst_members.len() {
             return Err(malformed("a residual union with members absent from the scrutinee"));
@@ -512,7 +512,7 @@ impl<'a, 'b, A: Allocator + Copy> Lower<'a, 'b, '_, '_, '_, '_, '_, A> {
             let start = ix(self.air.0.cases.len())?;
             for &(src_idx, _, _) in remap.iter() {
                 let target = self.block(BlockKind::Normal)?;
-                self.air.0.cases.try_push(SwitchCase { value: u128::from(src_idx), target }, alloc)
+                self.air.0.cases.try_push(SwitchCase { value: u128::from(src_idx), target })
                     .map_err(|r| scratch_error(r.why))?;
             }
             let cases = Range { start, end: ix(self.air.0.cases.len())? };
@@ -2023,7 +2023,7 @@ impl<'a, 'b, A: Allocator + Copy> Lower<'a, 'b, '_, '_, '_, '_, '_, A> {
             let count = usize::try_from(def.fields.len).map_err(|_| malformed("variant length"))?;
             let fields = adt.fields.get(start..).and_then(|tail| tail.get(..count))
                 .ok_or(malformed("variant field types"))?;
-            self.expr_scratch.0.fields.extend_from_iter(fields.iter().map(|field| StructField::new(field.name)), alloc);
+            self.expr_scratch.0.fields.extend_from_iter(fields.iter().map(|field| StructField::new(field.name)));
             (variant, adt.kind == AdtKind::Union)
         } else if let PNode::Record(schema, _) = node {
             let fields = self
@@ -2032,7 +2032,7 @@ impl<'a, 'b, A: Allocator + Copy> Lower<'a, 'b, '_, '_, '_, '_, '_, A> {
                 .view()
                 .record_names(schema)
                 .ok_or(malformed("record field names"))?;
-            self.expr_scratch.0.fields.extend_from_iter(fields.iter().copied().map(StructField::new), alloc);
+            self.expr_scratch.0.fields.extend_from_iter(fields.iter().copied().map(StructField::new));
             (0, false)
         } else {
             return Err(malformed("a struct literal of non-aggregate type"));

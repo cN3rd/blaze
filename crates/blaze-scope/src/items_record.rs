@@ -1623,7 +1623,7 @@ impl ItemWork<'_> {
 
 fn sorted_keys<'b>(keys: impl ExactSizeIterator<Item = ItemKey>, alloc: Alloc<'b>) -> Guarded<'b, Vec<ItemKey>> {
     let mut sorted = guard(Vec::with_capacity(keys.len()), alloc);
-    sorted.0.extend_from_iter(keys, alloc);
+    sorted.0.extend_from_iter(keys);
     sorted.0.sort_unstable();
     sorted
 }
@@ -1649,7 +1649,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     }
     let made_calls = names.expansions.values().filter(|e| e.made.is_some()).count();
     let mut calls = guard(Vec::with_capacity(made_calls), alloc);
-    calls.0.extend_from_iter(names.expansions.iter().filter_map(|(k, e)| e.made.map(|m| (*k, m))), alloc);
+    calls.0.extend_from_iter(names.expansions.iter().filter_map(|(k, e)| e.made.map(|m| (*k, m))));
     calls.0.sort_unstable_by_key(|c| c.0);
     let calls = calls.0.as_slice();
     if calls.len() >= idx(EXPANSION) {
@@ -1693,11 +1693,11 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     }
     for (k, m) in names.made.iter() {
         modules.0.push(*k);
-        modules.0.extend_from_iter(m.info.parent, alloc);
+        modules.0.extend_from_iter(m.info.parent);
     }
-    modules.0.extend_from_iter(tables.texts.values().map(|t| t.0.module), alloc);
-    modules.0.extend_from_iter(tables.macros.values().map(|m| m.module), alloc);
-    modules.0.extend_from_iter(impls.iter().map(|i| i.module), alloc);
+    modules.0.extend_from_iter(tables.texts.values().map(|t| t.0.module));
+    modules.0.extend_from_iter(tables.macros.values().map(|m| m.module));
+    modules.0.extend_from_iter(impls.iter().map(|i| i.module));
     modules.0.sort_unstable();
     dedup_sorted(&mut modules.0);
     let modules = modules.0.as_slice();
@@ -1718,7 +1718,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
         .ok_or(ItemsRecordError::TooBig { what: "members" })?;
     u32_of(total_members, "members")?;
     let mut langs = guard(Vec::with_capacity(tables.langs.len()), alloc);
-    langs.0.extend_from_iter(tables.langs.iter().map(|l| (l.name, l.key)), alloc);
+    langs.0.extend_from_iter(tables.langs.iter().map(|l| (l.name, l.key)));
     langs.0.sort_unstable_by(|a, b| (a.0.as_bytes(), a.1).cmp(&(b.0.as_bytes(), b.1)));
     dedup_sorted(&mut langs.0);
     let langs = langs.0.as_slice();
@@ -2420,7 +2420,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     variants::append(&mut out, &tables.enums, total_variants, alloc)?;
     // In the impl table's order: row `i`'s filing at index `i`.
     let mut filings = guard(Vec::with_capacity(impls.len()), alloc);
-    filings.0.extend_from_iter(impls.iter().map(|i| i.filing), alloc);
+    filings.0.extend_from_iter(impls.iter().map(|i| i.filing));
     buckets::append(&mut out, filings.0.as_slice(), alloc)?;
     // The value table last: a crate with no value written as a call writes nothing here.
     values::append(&mut out, &names.values, value_bytes, alloc)?;

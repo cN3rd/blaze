@@ -777,8 +777,8 @@ impl From<core::num::TryFromIntError> for NotItsCfg {
 
 impl Writer<'_> {
     fn bytes(&mut self, bytes: &[u8]) -> Result<(), NotItsCfg> {
-        { let alloc = self.0.alloc();
-            self.0.values_mut().try_extend_from_slice(bytes, alloc)?;
+        { 
+            self.0.values_mut().try_extend_from_slice(bytes)?;
             Ok(())
         }
     }

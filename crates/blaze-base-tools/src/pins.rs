@@ -151,7 +151,7 @@ impl<'t> Row<'t, '_> {
         });
         let mut out = guard(<Vec::<&str> as blaze_own::cap::TryAlloc>::try_reserved(capacity)?, alloc);
         for group in self.groups.iter() {
-            out.try_extend_from_slice(group.programs.as_slice(), alloc)?;
+            out.try_extend_from_slice(group.programs.as_slice())?;
         }
         out.sort_unstable();
         Ok(LinearGuard::dismiss(out))

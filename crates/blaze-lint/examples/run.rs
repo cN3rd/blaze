@@ -63,7 +63,7 @@ impl<'a> DropWith<Alloc<'a>> for File {
         units.drop_with(alloc);
         holes.drop_with(alloc);
         children.drop_with(alloc);
-        mods.drop_with_fn(alloc, |(_, name)| name.drop_with(alloc));
+        mods.drop_with_fn(|(_, name)| name.drop_with(alloc));
     }
 }
 
@@ -115,7 +115,7 @@ fn plan(cx: &Cx, parts: Vec<String>, text: String, alloc: Alloc<'_>) -> Result<F
     for (at, &unit) in planned.list.iter().enumerate() {
         let module = at == 0 || view.item_kind.get(at - 1) == Some(&ItemKind::Mod.byte());
         let bindings = module.then(|| module_bindings_zir(view, at));
-        units.try_push((unit, bindings), alloc).map_err(|refused| refused.why)?;
+        units.try_push((unit, bindings)).map_err(|refused| refused.why)?;
     }
     let mut leaves = view.item_kind.iter().enumerate().filter(|&(item, &kind)| {
         kind == ItemKind::Fn.byte()
@@ -256,7 +256,7 @@ fn module_files(parts: &[String], name: &str) -> (String, String) {
 /// Every `.rs` file beneath `start` (`None`: the folder `root` is itself), with its path's
 /// parts; folders named `target` are left out. Sorted by parts.
 fn walk(cx: &Cx, root: &Dir<ReadWrite>, start: Option<&Path>, alloc: Alloc<'_>) -> Result<Vec<Vec<String>>, Error> {
-    let mut found = LinearGuard::new(Vec::new(), move |found: Vec<Vec<String>>| found.drop_with_fn(alloc, |parts| parts.drop_with_alloc_elems(alloc)));
+    let mut found = LinearGuard::new(Vec::new(), move |found: Vec<Vec<String>>| found.drop_with_fn(|parts| parts.drop_with_alloc_elems(alloc)));
     let mut first = Vec::new();
     if let Some(path) = start {
         for part in path.as_str().split('/') {
@@ -264,7 +264,7 @@ fn walk(cx: &Cx, root: &Dir<ReadWrite>, start: Option<&Path>, alloc: Alloc<'_>) 
         }
     }
     let mut todo = LinearGuard::new(Vec::new(), move |todo: Vec<(Option<Path>, Vec<String>)>| {
-        todo.drop_with_fn(alloc, |(_, parts)| parts.drop_with_alloc_elems(alloc));
+        todo.drop_with_fn(|(_, parts)| parts.drop_with_alloc_elems(alloc));
     });
     todo.push((start.cloned(), first));
     // Bounded: each directory is listed once; links are not followed.
@@ -299,13 +299,13 @@ fn walk(cx: &Cx, root: &Dir<ReadWrite>, start: Option<&Path>, alloc: Alloc<'_>) 
     }
     // The caller pops from the end, reading paths in ascending order.
     let mut order = Vec::with_capacity(found.len());
-    order.extend_from_iter(0..found.len(), alloc);
+    order.extend_from_iter(0..found.len());
     order.sort_unstable_by(|&a, &b| found[b].as_slice().cmp(found[a].as_slice()));
     let mut sorted = Vec::with_capacity(found.len());
     for &index in order.iter() {
         sorted.push(replace_linear(&mut found[index], Vec::new()));
     }
-    order.free(alloc);
+    order.free();
     Ok(sorted)
 }
 
@@ -362,7 +362,7 @@ fn timed(cx: &Cx, clock: &Clock, files: &[File], one: bool, work: &(dyn Fn(&File
 fn lint_file(file: &File, heap: Heap, rules: &RuleSet) -> Result<usize, Error> {
     let alloc = heap.alloc();
     let mut out = Findings::new_in(alloc);
-    file.lint_all(rules, &mut out, |_, _, _, _, _| Ok(()), alloc)?.free(alloc);
+    file.lint_all(rules, &mut out, |_, _, _, _, _| Ok(()), alloc)?.free();
     Ok(out.list.len())
 }
 
@@ -405,7 +405,7 @@ fn mark_test_modules(files: &mut [File], none: &RuleSet, alloc: Alloc<'_>) -> Re
                 }
                 Ok(())
             },
-            alloc)?.free(alloc);
+            alloc)?.free();
             for (at, name) in file.mods.iter() {
                 if test_mods.contains(at) {
                     let (source, module) = module_files(&file.parts, name);
@@ -416,8 +416,8 @@ fn mark_test_modules(files: &mut [File], none: &RuleSet, alloc: Alloc<'_>) -> Re
                             }
                         }
                     }
-                    source.free(alloc);
-                    module.free(alloc);
+                    source.free();
+                    module.free();
                 }
             }
         }
@@ -441,7 +441,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
     let mut held = cx.bytes();
     let mut files = LinearGuard::new(Vec::new(), move |files: Vec<File>| files.drop_with_alloc_elems(alloc));
     let mut paths = LinearGuard::new(walk(cx, &root, start.as_ref(), alloc)?, move |paths| {
-        paths.drop_with_fn(alloc, |parts| parts.drop_with_alloc_elems(alloc));
+        paths.drop_with_fn(|parts| parts.drop_with_alloc_elems(alloc));
     });
     while let Some(parts) = paths.pop() {
         let parts = LinearGuard::new(parts, move |parts| parts.drop_with_alloc_elems(alloc));
@@ -501,7 +501,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
             }
             Ok(())
         },
-        alloc)?.free(alloc);
+        alloc)?.free();
     }
     drop(seen_lines);
     if let (Some(dump), Some(to)) = (dump.as_ref(), dump_to) {
@@ -552,7 +552,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
         let Some(u) = u else { return Ok(()) };
         let unit = largest.units[u].0;
         let reads = old_variants.unit_key(unit.base, unit.end - unit.base, input.holes);
-        kept.try_push(((File::lint_bytes_key(input), input.scope.key(), reads), findings.len()), alloc)
+        kept.try_push(((File::lint_bytes_key(input), input.scope.key(), reads), findings.len()))
             .map_err(|refused| refused.why)?;
         Ok(())
     },

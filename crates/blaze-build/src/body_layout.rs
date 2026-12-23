@@ -3417,10 +3417,10 @@ fn wide_tuple_projections_leave_field_directories_empty() {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let mut tys = PortableTys::new();
-        let unit = tys.push(PortableTy::Unit, alloc);
-        let word = tys.push(PortableTy::Usize, alloc);
-        let members = tys.push_list(&[word; 64], alloc);
-        let tuple = tys.push(PortableTy::Tuple(members), alloc);
+        let unit = tys.push(PortableTy::Unit);
+        let word = tys.push(PortableTy::Usize);
+        let members = tys.push_list(&[word; 64]);
+        let tuple = tys.push(PortableTy::Tuple(members));
         let mut body = guard(AirBodyBuilder::new(tys), alloc);
         for (ty, kind) in [(unit, LocalKind::Return), (tuple, LocalKind::Param(0))] {
             let local = match u32::try_from(body.0.locals.len()) {

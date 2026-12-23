@@ -661,7 +661,7 @@ impl CheckedArithTable {
     }
 
     /// Replace a previous analysis of the same expression.
-    pub fn try_push(&mut self, entry: CheckedArithEntry, alloc: Alloc<'_>) -> Result<(), CheckedArithInsertError>
+    pub fn try_push(&mut self, entry: CheckedArithEntry) -> Result<(), CheckedArithInsertError>
 {
         if entry.ptr_bits().is_some() && entry.ptr_bits() != self.target_ptr_bits {
             return Err(CheckedArithInsertError::TargetMismatch);
@@ -673,7 +673,7 @@ impl CheckedArithTable {
             *slot = entry;
             return Ok(());
         }
-        self.entries.try_insert_shift(index, entry, alloc).map_err(|e| CheckedArithInsertError::Alloc(e.why))
+        self.entries.try_insert_shift(index, entry).map_err(|e| CheckedArithInsertError::Alloc(e.why))
     }
 }
 
@@ -908,7 +908,7 @@ mod tests {
             assert_eq!(entry.requires_panic_effect(), traps, "{name}");
             {
                 let mut table = CheckedArithTable::new();
-                assert_eq!(table.try_push(entry, alloc), Ok(()));
+                assert_eq!(table.try_push(entry), Ok(()));
                 assert_eq!(table.requires_panic_effect(), traps, "{name}");
                 table.drop_with(alloc);
             }
@@ -1055,12 +1055,12 @@ mod tests {
             for target in targets {
                 {
                     let mut table = CheckedArithTable::new_for_target(target);
-                    assert_eq!(table.try_push(baseline, alloc), Ok(()));
+                    assert_eq!(table.try_push(baseline), Ok(()));
                     if bits.is_none() || bits == target {
-                        assert_eq!(table.try_push(entry, alloc), Ok(()));
+                        assert_eq!(table.try_push(entry), Ok(()));
                         assert_eq!(table.lookup(0), Some(entry));
                     } else {
-                        assert_eq!(table.try_push(entry, alloc), Err(CheckedArithInsertError::TargetMismatch));
+                        assert_eq!(table.try_push(entry), Err(CheckedArithInsertError::TargetMismatch));
                         assert_eq!(table.lookup(0), Some(baseline));
                     }
                     table.drop_with(alloc);
@@ -1080,7 +1080,7 @@ mod tests {
             let mut table = CheckedArithTable::new();
             assert!(!table.requires_panic_effect());
             for entry in [row, other, revised] {
-                assert_eq!(table.try_push(entry, alloc), Ok(()));
+                assert_eq!(table.try_push(entry), Ok(()));
             }
             assert_eq!(table.entries(), &[other, revised]);
             assert!(table.requires_panic_effect());

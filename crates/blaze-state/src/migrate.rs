@@ -285,10 +285,10 @@ fn widen_at_path<A: Allocator + Copy>(
             return Err(StateError::WalkLimitExceeded { limit: MAX_SEGMENTS });
         }
         if !prefix.is_empty() {
-            push_scratch(storage, &mut segments, prefix)?;
+            push_scratch(&mut segments, prefix)?;
         }
         for _ in 0..selectors {
-            push_scratch(storage, &mut segments, "[*]")?;
+            push_scratch(&mut segments, "[*]")?;
         }
     }
 
@@ -299,19 +299,19 @@ fn widen_at_path<A: Allocator + Copy>(
         Map(I),
     }
     let mut work = scratch(storage);
-    push_scratch(storage, &mut work, (Work::Node(root), 0usize))?;
+    push_scratch(&mut work, (Work::Node(root), 0usize))?;
 
     while let Some((task, idx)) = work.pop() {
         let node: &mut Value<A> = match task {
             Work::Node(node) => node,
             Work::List(mut items) => {
                 let Some(item) = items.next() else { continue };
-                push_scratch(storage, &mut work, (Work::List(items), idx))?;
+                push_scratch(&mut work, (Work::List(items), idx))?;
                 item
             }
             Work::Map(mut entries) => {
                 let Some((_, item)) = Iterator::next(&mut entries) else { continue };
-                push_scratch(storage, &mut work, (Work::Map(entries), idx))?;
+                push_scratch(&mut work, (Work::Map(entries), idx))?;
                 item
             }
         };
@@ -321,18 +321,18 @@ fn widen_at_path<A: Allocator + Copy>(
         };
         if seg == "?" {
             if !node.is_null() {
-                push_scratch(storage, &mut work, (Work::Node(node), idx + 1))?;
+                push_scratch(&mut work, (Work::Node(node), idx + 1))?;
             }
         } else if seg == "[*]" {
             let Some(list) = node.as_list_mut() else {
                 return Err(StateError::migration_failed(path, "expected list for [*] widening"));
             };
-            push_scratch(storage, &mut work, (Work::List(list.as_mut_slice().iter_mut()), idx + 1))?;
+            push_scratch(&mut work, (Work::List(list.as_mut_slice().iter_mut()), idx + 1))?;
         } else if seg == "*" {
             let Some(map) = node.as_map_mut() else {
                 return Err(StateError::migration_failed(path, "expected map for .* widening"));
             };
-            push_scratch(storage, &mut work, (Work::Map(map.values_mut()), idx + 1))?;
+            push_scratch(&mut work, (Work::Map(map.values_mut()), idx + 1))?;
         } else {
             let Some(map) = node.as_map_mut() else {
                 return Err(StateError::migration_failed(path, "expected map while navigating path"));
@@ -340,7 +340,7 @@ fn widen_at_path<A: Allocator + Copy>(
             let Some(child) = map.get_mut(seg) else {
                 return Err(StateError::migration_failed(path, "missing field for widening"));
             };
-            push_scratch(storage, &mut work, (Work::Node(child), idx + 1))?;
+            push_scratch(&mut work, (Work::Node(child), idx + 1))?;
         }
     }
     Ok(())
@@ -586,7 +586,7 @@ fn truncate_sample_value<A: Allocator + Copy>(
                 }
                 Value::List(items) => {
                     let take = items.len().min(max_rows);
-                    push_scratch(storage, &mut stack, SampleFrame::List {
+                    push_scratch(&mut stack, SampleFrame::List {
                         src: items.as_slice(),
                         next: 0,
                         out: OwnVec::try_with_capacity_in(take.min(64), alloc)?,
@@ -594,7 +594,7 @@ fn truncate_sample_value<A: Allocator + Copy>(
                     })?;
                 }
                 Value::Map(map) => {
-                    push_scratch(storage, &mut stack, SampleFrame::Map {
+                    push_scratch(&mut stack, SampleFrame::Map {
                         src: map,
                         next: 0,
                         out: Map::with_capacity_in(map.len().min(64), alloc),

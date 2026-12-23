@@ -199,7 +199,7 @@ fn counts<'a>(
 ) -> Result<LinearGuard<Vec<u128>, impl FnOnce(Vec<u128>) + 'a>, VerifyError> {
     let mut values = crate::scratch_vec(alloc);
     let len = index(n)?;
-    ({ values.try_resize(len, 0, alloc) }).map_err(|_| VerifyError::AllocFailure)?;
+    ({ values.try_resize(len, 0) }).map_err(|_| VerifyError::AllocFailure)?;
     Ok(values)
 }
 
@@ -235,16 +235,16 @@ fn variable_paths<'a>(
     let mut pending = crate::scratch_vec(alloc);
     let mut order = crate::scratch_vec(alloc);
     let root = Node::Pred(pred);
-    ({ pending.try_push((root, false), alloc) }).map_err(|_| VerifyError::AllocFailure)?;
+    ({ pending.try_push((root, false)) }).map_err(|_| VerifyError::AllocFailure)?;
     while let Some((node, exiting)) = pending.pop() {
         let seen = node.slot(preds.as_mut_slice(), exprs.as_mut_slice())?;
         if exiting {
-            ({ order.try_push(node, alloc) }).map_err(|_| VerifyError::AllocFailure)?;
+            ({ order.try_push(node) }).map_err(|_| VerifyError::AllocFailure)?;
         } else if *seen == 0 {
             *seen = 1;
-            ({ pending.try_push((node, true), alloc) }).map_err(|_| VerifyError::AllocFailure)?;
+            ({ pending.try_push((node, true)) }).map_err(|_| VerifyError::AllocFailure)?;
             children(ir, node, |child| {
-                ({ pending.try_push((child, false), alloc) }).map_err(|_| VerifyError::AllocFailure)
+                ({ pending.try_push((child, false)) }).map_err(|_| VerifyError::AllocFailure)
             })?;
         }
     }
@@ -303,7 +303,7 @@ fn scan(
     let mut preds = counts(ir.pred_count(), alloc)?;
     let mut exprs = counts(ir.expr_count(), alloc)?;
     let mut pending = crate::scratch_vec(alloc);
-    ({ pending.try_push(Node::Pred(pred), alloc) }).map_err(|_| VerifyError::AllocFailure)?;
+    ({ pending.try_push(Node::Pred(pred)) }).map_err(|_| VerifyError::AllocFailure)?;
     while let Some(node) = pending.pop() {
         if let Node::Expr(id) = node {
             let expr = ir.expr(id)?;
@@ -325,7 +325,7 @@ fn scan(
         if *seen == 0 {
             *seen = 1;
             children(ir, node, |child| {
-                ({ pending.try_push(child, alloc) }).map_err(|_| VerifyError::AllocFailure)
+                ({ pending.try_push(child) }).map_err(|_| VerifyError::AllocFailure)
             })?;
         }
     }
@@ -488,7 +488,7 @@ fn walk_statements(
     mut visit: impl FnMut(Stmt) -> Result<bool, VerifyError>,
 ) -> Result<bool, VerifyError> {
     let mut pending = crate::scratch_vec(alloc);
-    ({ pending.try_push(root, alloc) }).map_err(|_| VerifyError::AllocFailure)?;
+    ({ pending.try_push(root) }).map_err(|_| VerifyError::AllocFailure)?;
     while let Some(id) = pending.pop() {
         let stmt = ir.stmt(id)?;
         if visit(stmt)? {
@@ -497,15 +497,15 @@ fn walk_statements(
         match stmt {
             Stmt::Seq { start, len } => {
                 for &child in ir.seq_items(start, len).iter().rev() {
-                    ({ pending.try_push(child, alloc) }).map_err(|_| VerifyError::AllocFailure)?;
+                    ({ pending.try_push(child) }).map_err(|_| VerifyError::AllocFailure)?;
                 }
             }
             Stmt::If { then_branch, else_branch, .. } => {
-                ({ pending.try_push(else_branch, alloc) }).map_err(|_| VerifyError::AllocFailure)?;
-                ({ pending.try_push(then_branch, alloc) }).map_err(|_| VerifyError::AllocFailure)?;
+                ({ pending.try_push(else_branch) }).map_err(|_| VerifyError::AllocFailure)?;
+                ({ pending.try_push(then_branch) }).map_err(|_| VerifyError::AllocFailure)?;
             }
             Stmt::While { body, .. } => {
-                ({ pending.try_push(body, alloc) }).map_err(|_| VerifyError::AllocFailure)?;
+                ({ pending.try_push(body) }).map_err(|_| VerifyError::AllocFailure)?;
             }
             Stmt::Nop
             | Stmt::Call { .. }
@@ -576,7 +576,7 @@ fn find_loop_hint(
     let Some(body) = target else { return Ok(None) };
     let mut modified = crate::scratch_vec(alloc);
     let n = index(ir.var_count())?;
-    ({ modified.try_resize(n, false, alloc) }).map_err(|_| VerifyError::AllocFailure)?;
+    ({ modified.try_resize(n, false) }).map_err(|_| VerifyError::AllocFailure)?;
     walk_statements(ir, body, alloc, |stmt| {
         if let Stmt::Assign { var, .. } = stmt {
             *modified.get_mut_at(index(var.0)?).ok_or(VerifyError::AllocFailure)? = true;

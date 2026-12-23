@@ -224,7 +224,7 @@ pub fn optimize_graph(graph: &mut ComputeGraph, alloc: Alloc<'_>) -> RewriteStat
                         continue;
                     }
                     if egraph.offer_chain(id, fused, unfused_chain_hbm, fused_hbm) {
-                        graph.replace_node(id, fused, alloc);
+                        graph.replace_node(id, fused);
                         stats.flash_attention_fused += 1;
                         changed = true;
                     }
@@ -240,7 +240,7 @@ pub fn optimize_graph(graph: &mut ComputeGraph, alloc: Alloc<'_>) -> RewriteStat
             }
             if let Some((fused, unfused_hbm, fused_hbm)) = match_map_reduce(graph, id) {
                 if egraph.offer_chain(id, fused, unfused_hbm, fused_hbm) {
-                    graph.replace_node(id, fused, alloc);
+                    graph.replace_node(id, fused);
                     stats.map_reduce_fused += 1;
                     changed = true;
                 }
@@ -255,7 +255,7 @@ pub fn optimize_graph(graph: &mut ComputeGraph, alloc: Alloc<'_>) -> RewriteStat
             }
             if let Some((fused, unfused_hbm, fused_hbm)) = match_map_stencil(graph, id) {
                 if egraph.offer_chain(id, fused, unfused_hbm, fused_hbm) {
-                    graph.replace_node(id, fused, alloc);
+                    graph.replace_node(id, fused);
                     stats.map_stencil_fused += 1;
                     changed = true;
                 }
@@ -270,7 +270,7 @@ pub fn optimize_graph(graph: &mut ComputeGraph, alloc: Alloc<'_>) -> RewriteStat
     // Rule 3: Dead Intermediate Elimination (backward reachability from graph outputs).
     // Extraction is complete. Reuse its per-node storage for the reachability walk.
     eliminate_dead_intermediates(graph, refused_seen.as_mut_slice(), &mut egraph.parent);
-    refused_seen.free(alloc);
+    refused_seen.free();
     egraph.free(alloc);
 
     let hbm_after = graph.estimated_hbm_bytes();
@@ -2402,7 +2402,7 @@ impl AbstractExprPool {
             |v: CompactVec<bool>| v.drop_with(alloc),
         );
         for &root in roots {
-            stack.try_push(root, alloc).map_err(|r| ExprWalkError::Allocation(r.why))?;
+            stack.try_push(root).map_err(|r| ExprWalkError::Allocation(r.why))?;
             while let Some(id) = stack.pop() {
                 let seen = visited.get_mut(id.index()).ok_or(ExprWalkError::InvalidId(id.0))?;
                 if *seen {
@@ -2451,7 +2451,7 @@ impl AbstractExprPool {
             CompactVec::new(),
             |v: CompactVec<AbstractExprId>| v.drop_with(alloc),
         );
-        self.summarize(&[root], u32::MAX, |id| out.try_push(id, alloc).map_err(|r| r.why), alloc)?;
+        self.summarize(&[root], u32::MAX, |id| out.try_push(id).map_err(|r| r.why), alloc)?;
         Ok(LinearGuard::dismiss(out))
     }
 }
@@ -2613,7 +2613,7 @@ impl PrefixPruner {
             |v: CompactVec<AbstractExprId>| v.drop_with(alloc),
         );
         let (required_vars, mut allowed_op_mask, _) = pool.summarize(&[target], u32::MAX, |id| {
-            required_subexprs.try_push(id, alloc).map_err(|r| r.why)
+            required_subexprs.try_push(id).map_err(|r| r.why)
         },
         alloc)?;
         let pattern = discover_fusion_pattern(pool, target);
@@ -2701,7 +2701,7 @@ impl PrefixPruner {
                 matched += 1;
             }
         }
-        present.free(alloc);
+        present.free();
 
         let raw_missing = required - matched;
         // When synthesizing LoRA via `Concat([W, B]) @ Concat([X, A@X])`, `Add` + `MatMul(W,X)`

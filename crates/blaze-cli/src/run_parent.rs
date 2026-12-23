@@ -5657,7 +5657,7 @@ impl<'a> Needs<'a> {
             .filter(|s| !self.demand_seen.contains_key(s));
         { let alloc = self.alloc;
             let mut order = CapScratch::new(alloc);
-            order.extend_from_iter(executed.chain(inherited).take(DEMAND_LIMIT), alloc);
+            order.extend_from_iter(executed.chain(inherited).take(DEMAND_LIMIT));
             order
         }
     }
@@ -6270,9 +6270,9 @@ impl<'a> Needs<'a> {
             let override_entry = record_overrides.get(i).and_then(Option::as_ref);
             let record = override_entry.map_or(row.record, |opt| opt.record);
             self.group_data.clear();
-            { let alloc = self.group_data.get().1; self.group_data.extend_from_iter(view.data(), alloc) };
+            {  self.group_data.extend_from_iter(view.data()) };
             self.group_named.clear();
-            { let alloc = self.group_named.get().1; self.group_named.extend_from_iter(view.named(), alloc) };
+            {  self.group_named.extend_from_iter(view.named()) };
             // A positioned group: keep canonical `-O0` values under `row.record.0` for `first_answer`,
             // and store opt's own resolved position values under `record.0` when overridden.
             if view.values().next().is_some() {
@@ -6365,9 +6365,9 @@ impl<'a> Needs<'a> {
             *key = Some(row.key);
             matched += 1;
             self.batch.clear();
-            { let alloc = self.batch.get().1; self.batch.extend_from_iter(data, alloc) };
+            {  self.batch.extend_from_iter(data) };
             self.group_named.clear();
-            { let alloc = self.group_named.get().1; self.group_named.extend_from_iter(names, alloc) };
+            {  self.group_named.extend_from_iter(names) };
             if self.batch.iter().any(|d| !self.sent.contains(&d.symbol.0))
                 || self.group_named.iter().any(|s| !self.sent.contains(&s.0))
             {
@@ -6560,7 +6560,7 @@ impl<'a> Needs<'a> {
                             // An optimized publication may carry a datum absent from
                             // the baseline's names. Retaining its owner must pull the
                             // batch even when that datum is its only dependency.
-                            { let alloc = spec_named.get().1; spec_named.extend_from_iter(batch_data.iter().map(|datum| datum.symbol), alloc) };
+                            {  spec_named.extend_from_iter(batch_data.iter().map(|datum| datum.symbol)) };
                             spec_named.sort_unstable();
                             crate::guarded::dedup_sorted(&mut spec_named);
                             let batch_named = {  Covariant::new(<[_]>::to_vec(spec_named.as_slice()), self.alloc) };

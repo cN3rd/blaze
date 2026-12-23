@@ -39,7 +39,7 @@ fn read_message<'a>(raw: &[u8], alloc: Alloc<'a>) -> Result<Value<Alloc<'a>>, Ap
         let mut maps = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
         while let Some(item) = reader.next().map_err(invalid)? {
             match item.event {
-                Event::StartMap => maps.try_push((0usize, JsonText::new_in(alloc), true), alloc)
+                Event::StartMap => maps.try_push((0usize, JsonText::new_in(alloc), true))
                     .map_err(|e| ApiError::Allocation(e.why))?,
                 Event::EndMap => {
                     maps.pop().ok_or_else(|| ApiError::InvalidJson(core::convert::identity::<&str>("unmatched object end").into()))?;
@@ -190,7 +190,7 @@ pub(crate) fn apply_osc_7770<'a>(
             Ok(reply) => Some(reply),
             Err(error) => {
                 // The operation already ran. Preserve its mutation flag even if framing failed.
-                response_json.free(alloc);
+                response_json.free();
                 return OscOutcome {
                     mutated,
                     reply_osc: None,
@@ -445,21 +445,21 @@ fn snapshot_json<'a>(
 pub(crate) fn snapshot_envelope(revision: u64, alloc: Alloc<'_>) -> usize {
     let empty = snapshot_json(revision, Value::List(JsonList::new_in(alloc)), Value::List(JsonList::new_in(alloc)), alloc);
     let len = empty.len();
-    empty.free(alloc);
+    empty.free();
     len
 }
 
 pub(crate) fn symbol_bytes(record: &SymbolRecord, alloc: Alloc<'_>) -> usize {
     let json = encode_json(&symbol_to_value(record, alloc), alloc);
     let len = json.len();
-    json.free(alloc);
+    json.free();
     len
 }
 
 pub(crate) fn entity_bytes(record: &EntityMeta, alloc: Alloc<'_>) -> usize {
     let json = encode_json(&entity_to_value(record, alloc), alloc);
     let len = json.len();
-    json.free(alloc);
+    json.free();
     len
 }
 
@@ -611,7 +611,7 @@ pub(crate) fn decode_snapshot<'a>(
 
 fn sorted_symbols_list<'a>(symbols: &[SymbolRecord], alloc: Alloc<'a>) -> Value<Alloc<'a>> {
     let mut sorted = LinearGuard::new(Vec::with_capacity(symbols.len()), |v| v.drop_with(alloc));
-    sorted.extend_from_iter(symbols.iter(), alloc);
+    sorted.extend_from_iter(symbols.iter());
     sorted.sort_unstable_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
 
     let mut list = JsonList::with_capacity_in(sorted.len(), alloc);
@@ -882,7 +882,7 @@ fn parse_compact_osc_kv<'a>(
         if key == "op" {
             op_value = Some(v);
         }
-        pairs.try_push((key, v), alloc).map_err(|e| ApiError::Allocation(e.why))?;
+        pairs.try_push((key, v)).map_err(|e| ApiError::Allocation(e.why))?;
     }
 
     // Normalize aliases before sorting. Map keeps a sorted index, so inserting

@@ -295,7 +295,7 @@ use blaze_own::{
     impl<'a> DropWith<Alloc<'a>> for TaskFile {
         #[blaze::consumes]
         fn drop_with(self, alloc: Alloc<'a>) {
-            self.tasks.drop_with_fn(alloc, |task| task.drop_with_alloc(alloc));
+            self.tasks.drop_with_fn(|task| task.drop_with_alloc(alloc));
         }
     }
 
@@ -316,9 +316,9 @@ use blaze_own::{
     impl ReadyReport {
         #[blaze::consumes]
         fn drop_with_alloc(self, alloc: Alloc<'_>) {
-            self.ready.drop_with_fn(alloc, |task| task.drop_with_alloc(alloc));
-            self.parallel_wave.drop_with_fn(alloc, |task| task.drop_with_alloc(alloc));
-            self.deferred_by_conflict.drop_with_fn(alloc, |entry| {
+            self.ready.drop_with_fn(|task| task.drop_with_alloc(alloc));
+            self.parallel_wave.drop_with_fn(|task| task.drop_with_alloc(alloc));
+            self.deferred_by_conflict.drop_with_fn(|entry| {
                 entry.task.drop_with_alloc(alloc);
                 entry.conflicts_with.drop_with_alloc_elems(alloc);
             });
@@ -1015,7 +1015,7 @@ use blaze_own::{
             }
         }
 
-        in_progress.drop_with_fn(alloc, |task| task.drop_with_alloc(alloc));
+        in_progress.drop_with_fn(|task| task.drop_with_alloc(alloc));
         status_by_id.drop_with(alloc);
         ReadyReport {
             include_staged_deps,
@@ -1774,8 +1774,8 @@ use blaze_own::{
 
         ready_staged.drop_with_alloc(alloc);
         ready_strict.drop_with_alloc(alloc);
-        grouped.drop_with_fn(alloc, |(_, bucket)| {
-            bucket.drop_with_fn(alloc, |task| task.drop_with_alloc(alloc));
+        grouped.drop_with_fn(|(_, bucket)| {
+            bucket.drop_with_fn(|task| task.drop_with_alloc(alloc));
         });
         status_by_id.drop_with(alloc);
         CommandOutput { updated_file: None, stdout }
@@ -2030,7 +2030,7 @@ use blaze_own::{Alloc, DropWith, cap::{BTreeSet, FlatMap, FlatSet, String, Vec},
             .filter_map(|slot| file.tasks.as_slice().get(*slot))
             .find(|task| task.status == Status::InProgress);
         if let Some(task) = active {
-            edges.drop_with_fn(alloc, |(_, dep)| dep.drop_with(alloc));
+            edges.drop_with_fn(|(_, dep)| dep.drop_with(alloc));
             rewritten.drop_with(alloc);
             removed.drop_with(alloc);
             done.drop_with(alloc);
@@ -2070,7 +2070,7 @@ use blaze_own::{Alloc, DropWith, cap::{BTreeSet, FlatMap, FlatSet, String, Vec},
             }
             old_tasks.drop_with(alloc);
         }
-        edges.drop_with_fn(alloc, |(_, dep)| dep.drop_with(alloc));
+        edges.drop_with_fn(|(_, dep)| dep.drop_with(alloc));
         rewritten.drop_with(alloc);
         removed.drop_with(alloc);
         Ok(())

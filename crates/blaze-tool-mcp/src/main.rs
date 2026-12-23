@@ -224,7 +224,7 @@ fn run_over_reader(
                         alloc,
                     );
                     let res = out.line(cx, reply.as_str());
-                    reply.free(alloc);
+                    reply.free();
                     res?;
                     out.flush(cx)?;
                     continue;
@@ -236,7 +236,7 @@ fn run_over_reader(
                         alloc,
                     );
                     let res = out.line(cx, reply.as_str());
-                    reply.free(alloc);
+                    reply.free();
                     res?;
                     out.flush(cx)?;
                     break Ok(Status::FAILED);
@@ -250,10 +250,10 @@ fn run_over_reader(
             }
 
             match core.step(line_buf.as_slice(), alloc) {
-                no @ Step::NoReply => no.free(alloc),
+                no @ Step::NoReply => no.free(),
                 Step::Reply(reply) => {
                     let res = out.line(cx, reply.as_str());
-                    reply.free(alloc);
+                    reply.free();
                     res?;
                 }
                 Step::CallEval { id, code, reset, edition } => {
@@ -277,11 +277,11 @@ fn run_over_reader(
                     let structured = eval_resp.to_value(raw_alloc);
                     let reply = encode_tool_result_in(&id, summary.as_str(), &structured, is_error, alloc);
                     let res = out.line(cx, reply.as_str());
-                    reply.free(alloc);
-                    summary.free(alloc);
+                    reply.free();
+                    summary.free();
                     eval_resp.free(brand_alloc);
-                    code.free(alloc);
-                    id.free(alloc);
+                    code.free();
+                    id.free();
                     res?;
                 }
                 Step::CallRpc { id, request } => {
@@ -294,9 +294,9 @@ fn run_over_reader(
                     let structured = rpc_resp.to_value(raw_alloc);
                     let reply = encode_tool_result_in(&id, summary.as_str(), &structured, is_error, alloc);
                     let res = out.line(cx, reply.as_str());
-                    reply.free(alloc);
-                    summary.free(alloc);
-                    id.free(alloc);
+                    reply.free();
+                    summary.free();
+                    id.free();
                     drop(request);
                     res?;
                 }
@@ -357,7 +357,7 @@ fn run(cx: &Cx, io: Io, heap: bstd::mem::Heap) -> Result<Status, Error> {
     let erased = blaze_own::Erased::new(frame);
     let raw = { let alloc = erased.handle();
         let mut raw = guarded::Scratch::with_capacity(args.len().min(64), alloc);
-        raw.extend_from_iter(args.each(), alloc);
+        raw.extend_from_iter(args.each());
         raw
     };
     let norm = normalize_tool_argv("mcp", &["mcp"], raw.as_slice(), erased.handle());
@@ -524,13 +524,13 @@ use super::{
             let notification = br#"{"jsonrpc":"2.0","method":"initialize"}"#;
             let silent = core.step(notification, alloc);
             assert!(matches!(&silent, Step::NoReply));
-            silent.free(alloc);
+            silent.free();
             assert!(!core.is_initialized());
             let frame = br#"{"jsonrpc":"2.0","id":"a\"b","method":"notifications/initialized"}"#;
             let step = core.step(frame, alloc);
             assert!(!core.is_initialized());
             assert!(matches!(&step, Step::Reply(s) if s.as_str().contains(r#""id":"a\"b""#)));
-            step.free(alloc);
+            step.free();
         }
     }
 
@@ -565,7 +565,7 @@ use super::{
                 assert_eq!(frame, Frame::Complete);
                 match core.step(line.as_slice(), alloc) {
                     no @ Step::NoReply => {
-                        no.free(alloc);
+                        no.free();
                         assert_eq!(index, 1, "only the initialized notification is silent");
                     }
                     Step::Reply(r) => {
@@ -575,11 +575,11 @@ use super::{
                     Step::CallEval { id, code, .. } => {
                         assert_eq!(index, 3);
                         assert_eq!(code.as_str(), ":help");
-                        id.free(alloc);
-                        code.free(alloc);
+                        id.free();
+                        code.free();
                     }
                     Step::CallRpc { id, request } => {
-                        id.free(alloc);
+                        id.free();
                         drop(request);
                         return Err("unexpected rpc step");
                     }

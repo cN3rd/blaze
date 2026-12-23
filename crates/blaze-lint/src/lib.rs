@@ -1543,11 +1543,11 @@ impl<'a> Findings<'a> {
 }
 
 impl FindingColumns {
-    fn push_edit(&mut self, range: Span, text: &str, alloc: Alloc<'_>) -> Result<(), LintError> {
+    fn push_edit(&mut self, range: Span, text: &str) -> Result<(), LintError> {
         let from = count(self.text.len())?;
-        self.text.try_extend_from_slice(text.as_bytes(), alloc)?;
+        self.text.try_extend_from_slice(text.as_bytes())?;
         let to = count(self.text.len())?;
-        self.edits.try_push(Edit { range, text: Run { from, to } }, alloc)?;
+        self.edits.try_push(Edit { range, text: Run { from, to } })?;
         Ok(())
     }
 }
@@ -2776,7 +2776,7 @@ pub fn unused_imports_for_range<'a>(
         }
         Some(Span::new(s.start - base, s.end - base))
     };
-    { let alloc = out.allocator();
+    { 
         let out = out.columns_mut();
         for finding in temp.list.iter() {
             let Some(range) = map_span(finding.range) else { continue };
@@ -2785,15 +2785,15 @@ pub fn unused_imports_for_range<'a>(
                 match *arg {
                     Arg::Span(span) => {
                         if let Some(mapped) = map_span(span) {
-                            out.args.try_push(Arg::Span(mapped), alloc)?;
+                            out.args.try_push(Arg::Span(mapped))?;
                         }
                     }
-                    Arg::Int(v) => out.args.try_push(Arg::Int(v), alloc)?,
+                    Arg::Int(v) => out.args.try_push(Arg::Int(v))?,
                     Arg::Text(run) => {
                         let from = count(out.text.len())?;
-                        out.text.try_extend_from_slice(temp.text_in(run).as_bytes(), alloc)?;
+                        out.text.try_extend_from_slice(temp.text_in(run).as_bytes())?;
                         let to = count(out.text.len())?;
-                        out.args.try_push(Arg::Text(Run { from, to }), alloc)?;
+                        out.args.try_push(Arg::Text(Run { from, to }))?;
                     }
                 }
             }
@@ -2807,7 +2807,7 @@ pub fn unused_imports_for_range<'a>(
                     // file-level `--fix` reconstructs the full-file edit directly.
                     let clamped = Span::new(edit.range.start.max(base), edit.range.end.min(end));
                     match map_span(clamped) {
-                        Some(mapped) => out.push_edit(mapped, temp.text_of(edit), alloc)?,
+                        Some(mapped) => out.push_edit(mapped, temp.text_of(edit))?,
                         None => {
                             ok = false;
                             break;
@@ -2815,11 +2815,11 @@ pub fn unused_imports_for_range<'a>(
                     }
                 }
                 if ok {
-                    out.fixes.try_push(Fix { edits: Run { from: edits_from, to: count(out.edits.len())? } }, alloc)?;
+                    out.fixes.try_push(Fix { edits: Run { from: edits_from, to: count(out.edits.len())? } })?;
                 }
             }
             let fixes = Run { from: fixes_from, to: count(out.fixes.len())? };
-            out.list.try_push(Finding { template: finding.template, range, args, fixes }, alloc)?;
+            out.list.try_push(Finding { template: finding.template, range, args, fixes })?;
         }
     }
     linted.findings.to = count(out.list.len())?;

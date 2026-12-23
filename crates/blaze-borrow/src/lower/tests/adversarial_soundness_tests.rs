@@ -941,7 +941,7 @@ fn check_scalar_residual(case: ScalarArms<'_>, exhausted: bool) -> Result<(), cr
         {
             let mut push_literal = |b: &mut Bb, point| {
                 let pat = b.bind_typed_sub("n", ty, Some(point));
-                crate::must_ok({ let alloc = heap; arms.try_push((pat, b.tuple(&[])), alloc) }, "literal arm");
+                crate::must_ok({  arms.try_push((pat, b.tuple(&[]))) }, "literal arm");
             };
             match case {
                 ScalarArms::TypedByteAlias(value) => {
@@ -963,7 +963,7 @@ fn check_scalar_residual(case: ScalarArms<'_>, exhausted: bool) -> Result<(), cr
                         // Bb's general pattern builder is private to typeck.
                         let slot = b.wild();
                         let range = Pat::Range { lo, hi, inclusive: hi.is_some() };
-                        crate::must_ok({ let alloc = heap; ranges.try_push((slot, range), alloc) }, "range pattern");
+                        crate::must_ok({  ranges.try_push((slot, range)) }, "range pattern");
                         push_literal(&mut b, slot);
                     }
                 }
@@ -983,10 +983,10 @@ fn check_scalar_residual(case: ScalarArms<'_>, exhausted: bool) -> Result<(), cr
         if !exhausted || extra {
             let other = b.ty(if consume_wide { PNode::Uint(UintTy::U64) } else { PNode::Char });
             let pat = b.bind_typed("other", other);
-            crate::must_ok({ let alloc = heap; arms.try_push((pat, b.tuple(&[])), alloc) }, "consumed member");
+            crate::must_ok({  arms.try_push((pat, b.tuple(&[]))) }, "consumed member");
         }
         let rest = b.bind("rest");
-        crate::must_ok({ let alloc = heap; arms.try_push((rest, b.tuple(&[])), alloc) }, "residual arm");
+        crate::must_ok({  arms.try_push((rest, b.tuple(&[]))) }, "residual arm");
         let root = b.match_(input, &arms);
         let mut view = b.view(owner, root);
         let mut pats = fixture_copy(view.pats);

@@ -207,7 +207,7 @@ impl<'r, 'a> WrittenIndex<'r, 'a> {
     pub fn build(written: &[Written<'r>], alloc: Alloc<'a>) -> Self {
         let mut sorted = {
             let mut sorted = Scratch::with_capacity(written.len(), alloc);
-            sorted.extend_from_iter(written.iter().enumerate().map(|(orig, &w)| (w.top.0, w.top.1.0, orig, w)), alloc);
+            sorted.extend_from_iter(written.iter().enumerate().map(|(orig, &w)| (w.top.0, w.top.1.0, orig, w)));
             sorted
         };
         sorted.sort_unstable_by_key(|&(file, entry, orig, _)| (file, entry, orig));
@@ -293,7 +293,7 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
         if written.iter().any(|w| w.top.is_err()) {
             let mut block_keys = {
                 let mut keys = Scratch::with_capacity(blocks.len(), alloc);
-                keys.extend_from_iter(blocks.iter().map(|one| one.key), alloc);
+                keys.extend_from_iter(blocks.iter().map(|one| one.key));
                 keys
             };
             block_keys.sort_unstable();
@@ -323,7 +323,7 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
     };
     let blocks = blocks.map(|blocks| {
         let mut out = Covariant::new(Vec::with_capacity(blocks.len()), alloc);
-        out.extend_from_iter(blocks.iter().map(|b| Block { owner: b.owner, key: b.key, name: body_name(records, b.listed.body) }), alloc);
+        out.extend_from_iter(blocks.iter().map(|b| Block { owner: b.owner, key: b.key, name: body_name(records, b.listed.body) }));
         out
     });
     let mut block_locals = Covariant::new(Vec::new(), alloc);
@@ -811,7 +811,7 @@ use super::{
         for file in 0..4u32 {
             let brute_file: Scratch<'_, Written<'_>> = { let alloc = g;
                 let mut v = Scratch::new(alloc);
-                v.extend_from_iter(row.written_in(file).copied(), alloc);
+                v.extend_from_iter(row.written_in(file).copied());
                 v
             };
             let indexed_file = idx.for_file(file);
@@ -824,12 +824,12 @@ use super::{
 
                 let brute_all: Scratch<'_, Written<'_>> = { let alloc = g;
                     let mut v = Scratch::new(alloc);
-                    v.extend_from_iter(brute_file.iter().filter(|w| w.top == top).copied(), alloc);
+                    v.extend_from_iter(brute_file.iter().filter(|w| w.top == top).copied());
                     v
                 };
                 let indexed_all: Scratch<'_, Written<'_>> = { let alloc = g;
                     let mut v = Scratch::new(alloc);
-                    v.extend_from_iter(indexed_entries.iter().map(|e| e.3), alloc);
+                    v.extend_from_iter(indexed_entries.iter().map(|e| e.3));
                     v
                 };
                 assert_eq!(indexed_all.as_slice(), brute_all.as_slice(), "entries order/content mismatch at ({file}, {entry})");

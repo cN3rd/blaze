@@ -252,7 +252,7 @@ fn verify_names_in<'e, 'p>(
         let mut folded = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries.len().min(4096)).map_err(blaze_own::AllocFailure::from)
             .map_err(TreeProblem::Alloc)?;
         for entry in entries {
-            folded.try_push(fold_in(entry.path, alloc).map_err(TreeProblem::Alloc)?, alloc)
+            folded.try_push(fold_in(entry.path, alloc).map_err(TreeProblem::Alloc)?)
                 .map_err(|e| TreeProblem::Alloc(e.why))?;
         }
         let mut names = BTreeMap::new_in(alloc);

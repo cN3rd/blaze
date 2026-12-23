@@ -146,10 +146,10 @@ pub enum ReplError {
 
 impl ReplError {
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
+    pub fn free(self) {
         match self {
             Self::Incomplete | Self::SessionLimit => {}
-            Self::UnknownMetaCommand(cmd) => cmd.free(alloc),
+            Self::UnknownMetaCommand(cmd) => cmd.free(),
         }
     }
 }
@@ -158,7 +158,7 @@ impl<'a> DropWith<Alloc<'a>> for ReplError {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        {  self.free() }
     }
 }
 
@@ -216,7 +216,7 @@ impl EvalDiagnostic {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         self.code.drop_with(alloc);
-        self.message.free(alloc);
+        self.message.free();
         self.file.drop_with(alloc);
     }
 }

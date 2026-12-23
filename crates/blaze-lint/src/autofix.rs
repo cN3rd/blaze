@@ -58,8 +58,8 @@ impl IoRefs {
         Self { local_io: false, in_use: false, skip_until: 0, bare: Vec::new() }
     }
 
-    pub(crate) fn free(self, alloc: Alloc<'_>) {
-        self.bare.free(alloc);
+    pub(crate) fn free(self) {
+        self.bare.free();
     }
 }
 
@@ -157,7 +157,7 @@ impl<'u> Imports<'u> {
     }
 
     pub(crate) fn free(self, alloc: Alloc<'_>) {
-        self.completed.free(alloc);
+        self.completed.free();
         self.references.free(alloc);
         if let Some(aliases) = self.aliases {
             aliases.free(alloc);
@@ -391,7 +391,7 @@ impl<'u> Mutations<'u> {
             match tok.k {
                 K::P(b'}' | b')' | b']') => {
                     if let Some(open) = match_delim(matches, i) {
-                        if let Err(Refused { why, .. }) = stack.try_push(stmt, alloc) {
+                        if let Err(Refused { why, .. }) = stack.try_push(stmt) {
                             refused.get_or_insert(why);
                             break;
                         }
@@ -468,7 +468,7 @@ impl<'u> Mutations<'u> {
                 K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
             }
         }
-        stack.free(alloc);
+        stack.free();
         facts
     }
 
@@ -492,8 +492,8 @@ impl<'u> Mutations<'u> {
 }
 
 impl<'u, 's, 'a> Pass<'u, 's, 'a> {
-    fn import_text(&mut self, pieces: &[&str], alloc: Alloc<'_>) -> Option<Run> {
-        match crate::rules::buffered_text(self.fix_buf, pieces, alloc) {
+    fn import_text(&mut self, pieces: &[&str]) -> Option<Run> {
+        match crate::rules::buffered_text(self.fix_buf, pieces) {
             Ok(run) => run,
             Err(why) => {
                 self.refused.get_or_insert(why);
@@ -585,7 +585,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         let span = Span::new(tok.start, end);
                         if bare {
                             if !state.local_io {
-                                if let Err(Refused { why, .. }) = state.bare.try_push(span, alloc) {
+                                if let Err(Refused { why, .. }) = state.bare.try_push(span) {
                                     self.refused.get_or_insert(why);
                                 }
                             }
@@ -608,7 +608,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 self.emit_io_ref(range, alloc);
             }
         }
-        state.free(alloc);
+        state.free();
     }
 
     pub(crate) fn import_event(
@@ -739,7 +739,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 K::P(b';') if tree.group_depth == 0 => {
                     if let Some(mut done) = state.current.take() {
                         done.semi = i;
-                        if let Err(Refused { why, .. }) = state.completed.try_push(done, alloc) {
+                        if let Err(Refused { why, .. }) = state.completed.try_push(done) {
                             self.refused.get_or_insert(why);
                         }
                     }
@@ -750,7 +750,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         }
 
         if is_punct(tok, b'}') {
-            self.close_import_scope(i, state, alloc);
+            self.close_import_scope(i, state);
         }
         if i < state.attr_end {
             return;
@@ -817,23 +817,23 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         tree.entry_count += 1;
     }
 
-    fn close_import_scope(&mut self, close: usize, state: &mut Imports<'u>, alloc: Alloc<'_>) {
+    fn close_import_scope(&mut self, close: usize, state: &mut Imports<'u>) {
         while state.completed.last().is_some_and(|tree| tree.scope_end == close) {
             if let Some(tree) = state.completed.pop() {
                 if !state.last_hole.is_some_and(|hole| hole >= tree.scope_start) {
                     self.cost.add(Rule::UnusedImport);
-                    self.finish_use_tree(tree, state, alloc);
+                    self.finish_use_tree(tree, state);
                 }
             }
         }
     }
 
     pub(crate) fn finish_imports(&mut self, mut state: Imports<'u>, alloc: Alloc<'_>) {
-        self.close_import_scope(self.toks.len(), &mut state, alloc);
+        self.close_import_scope(self.toks.len(), &mut state);
         state.free(alloc);
     }
 
-    fn finish_use_tree(&mut self, tree: UseTree, refs: &Imports<'u>, alloc: Alloc<'_>) {
+    fn finish_use_tree(&mut self, tree: UseTree, refs: &Imports<'u>) {
         if tree.glob_or_complex || tree.semi >= tree.scope_end || tree.semi <= tree.start + 1 {
             return;
         }
@@ -945,7 +945,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     } else {
                         // `use bstd::io::{Io, Missing};` -> `use bstd::io::Missing;`
                         let s = text_slice(self.text, e.text);
-                        let Some(run) = self.import_text(&[s], alloc) else { return };
+                        let Some(run) = self.import_text(&[s]) else { return };
                         (Span::new(lbrace_tok.start, rbrace_tok.end), run)
                     };
                     self.push_cand(Cand {
@@ -969,7 +969,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 }
                 let Some(close) = slots.next() else { return };
                 *close = "}";
-                let Some(text) = self.import_text(&pieces[..kept * 2 + 1], alloc) else { return };
+                let Some(text) = self.import_text(&pieces[..kept * 2 + 1]) else { return };
                 self.push_cand(Cand {
                     template: Template::UnusedImport,
                     range: report,

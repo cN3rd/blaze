@@ -598,42 +598,42 @@ impl<A: Allocator + Copy> SuperoptCache<A> {
             return Err(CacheEncodeError::TooManyEntries(len));
         }
         let mut items = crate::guard_vec(Vec::new(), scratch);
-        { let alloc = scratch;
-            items.try_extend_from_iter(self.entries.iter().map(|(&key, &value)| (key, value)), alloc)?;
+        { 
+            items.try_extend_from_iter(self.entries.iter().map(|(&key, &value)| (key, value)))?;
         }
         items.sort_unstable_by(|a, b| a.0.cmp(&b.0));
 
         let mut out = crate::guard_vec(Vec::new(), scratch);
         out.try_reserve_exact(44 + len * 48)?;
-        { let alloc = scratch;
-            out.try_extend_from_slice(&CACHE_MAGIC, alloc)?;
-            out.try_extend_from_slice(&CACHE_VERSION.to_le_bytes(), alloc)?;
-            out.try_extend_from_slice(&to_u32(len).to_le_bytes(), alloc)?;
+        { 
+            out.try_extend_from_slice(&CACHE_MAGIC)?;
+            out.try_extend_from_slice(&CACHE_VERSION.to_le_bytes())?;
+            out.try_extend_from_slice(&to_u32(len).to_le_bytes())?;
             for &(digest, rewrite) in items.as_slice() {
-                out.try_extend_from_slice(&digest, alloc)?;
+                out.try_extend_from_slice(&digest)?;
                 match rewrite {
-                    CachedRewrite::NoImprovement => out.try_extend_from_slice(&[0], alloc)?,
+                    CachedRewrite::NoImprovement => out.try_extend_from_slice(&[0])?,
                     CachedRewrite::Better(prog) => {
                         let inputs = usize::from(prog.num_inputs);
                         let insts = prog.insts.get(..usize::from(prog.len)).ok_or(CacheEncodeError::InvalidEntry)?;
                         if inputs > MAX_DAG_INPUTS || insts.is_empty() || !matches!(prog.bits, 32 | 64) {
                             return Err(CacheEncodeError::InvalidEntry);
                         }
-                        out.try_extend_from_slice(&[1, prog.num_inputs, prog.len, prog.bits], alloc)?;
-                        out.try_extend_from_slice(&prog.cost.to_le_bytes(), alloc)?;
+                        out.try_extend_from_slice(&[1, prog.num_inputs, prog.len, prog.bits])?;
+                        out.try_extend_from_slice(&prog.cost.to_le_bytes())?;
                         for (i, inst) in insts.iter().enumerate() {
                             if !inst.valid_operands(inputs + i) {
                                 return Err(CacheEncodeError::InvalidEntry);
                             }
-                            out.try_extend_from_slice(&[inst.op.to_byte(), inst.a, inst.b], alloc)?;
-                            out.try_extend_from_slice(&inst.imm.to_le_bytes(), alloc)?;
+                            out.try_extend_from_slice(&[inst.op.to_byte(), inst.a, inst.b])?;
+                            out.try_extend_from_slice(&inst.imm.to_le_bytes())?;
                         }
                     }
                 }
             }
             let mut h = Blake3Hasher::new(CACHE_SEAL_DOMAIN);
             h.update(out.as_slice());
-            out.try_extend_from_slice(&h.finish().0, alloc)?;
+            out.try_extend_from_slice(&h.finish().0)?;
         }
         Ok(out.into_inner())
     }
@@ -2932,8 +2932,6 @@ fn extract_canonical_dag<A: Allocator + Copy>(
     root_cid: EId,
     alloc: A,
 ) -> Option<CanonicalDag> {
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
     let (root_ty, bits) = eg.class_ty_bits(root_cid)?;
     if root_ty != Ty::I32 && root_ty != Ty::I64 {
         return None;
@@ -2945,11 +2943,11 @@ fn extract_canonical_dag<A: Allocator + Copy>(
 
     let mut stack = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(16) },
-        move |v: blaze_own::cap::Vec<Frame>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<Frame>| {  v.free() },
     );
     let mut results = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(16) },
-        move |v: blaze_own::cap::Vec<u8>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<u8>| {  v.free() },
     );
     let mut visited_eids: [EId; MAX_DAG_INPUTS + MAX_DAG_OPS] = [NONE; MAX_DAG_INPUTS + MAX_DAG_OPS];
     let mut visited_refs: [u8; MAX_DAG_INPUTS + MAX_DAG_OPS] = [0; MAX_DAG_INPUTS + MAX_DAG_OPS];
@@ -4045,7 +4043,7 @@ fn materialize_class<A: Allocator + Copy>(
     let mut frames = scratch_vec(32, wave_alloc);
     let mut results = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(32) },
-        move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<u32>| {  v.free() },
     );
     let mut active = scratch_vec(32, wave_alloc);
 
@@ -4347,7 +4345,7 @@ pub fn optimize_mach_egraph_hot<A: Allocator + Copy>(
 
     let mut hot_blocks = blaze_own::LinearGuard::new(
         { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<bool>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<bool>| {  v.free() },
     );
     if opts.hot_only {
         {  hot_blocks.reserve(view.blocks()) };
@@ -5093,7 +5091,7 @@ use blaze_own::testing::TestHeap;
         assert!(out.stats.cost_after < out.stats.cost_before);
 
         // Reject corrupted magic.
-        let mut bad_magic = crate::guard_vec({ let alloc = scratch; bytes1.clone_in(alloc) }, scratch);
+        let mut bad_magic = crate::guard_vec({  bytes1.clone_in() }, scratch);
         bad_magic.as_mut_slice()[0] = b'X';
         assert_eq!(
             must_err(SuperoptCache::decode_bytes(bad_magic.as_slice(), alloc)),
@@ -5101,7 +5099,7 @@ use blaze_own::testing::TestHeap;
         );
 
         // Reject corrupted payload (BLAKE3 integrity seal mismatch).
-        let mut bad_payload = crate::guard_vec({ let alloc = scratch; bytes1.clone_in(alloc) }, scratch);
+        let mut bad_payload = crate::guard_vec({  bytes1.clone_in() }, scratch);
         let mid = bad_payload.len() / 2;
         bad_payload.as_mut_slice()[mid] ^= 0x01;
         assert_eq!(
@@ -5110,7 +5108,7 @@ use blaze_own::testing::TestHeap;
         );
 
         // Reject corrupted digest byte.
-        let mut bad_digest = crate::guard_vec({ let alloc = scratch; bytes1.clone_in(alloc) }, scratch);
+        let mut bad_digest = crate::guard_vec({  bytes1.clone_in() }, scratch);
         let last = bad_digest.len() - 1;
         bad_digest.as_mut_slice()[last] ^= 0x80;
         assert_eq!(

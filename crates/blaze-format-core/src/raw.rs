@@ -334,14 +334,13 @@ use super::{bytes_of, in_place, try_block_storage};
     fn rounded_block_layout_overflow_precedes_allocation() {
         // Exercise the length calculation without fabricating an invalid slice.
         let inline = blaze_own::Inline::<1>::new();
-        let erased = blaze_own::Erased::new(&inline);
         for len in [usize::MAX >> 1, usize::MAX] {
             let result = {  try_block_storage(len) };
             match result {
                 Err(AllocFailure::CapacityOverflow { .. }) => {}
                 Err(other) => panic!("expected layout overflow, got {other:?}"),
                 Ok(slots) => {
-                    { let alloc = erased.handle(); slots.free(alloc) };
+                    {  slots.free() };
                     panic!("oversized layout accepted");
                 }
             }

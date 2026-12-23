@@ -106,8 +106,7 @@ pub struct ScratchVec<T, A: Allocator> {
 impl<T, A: Allocator> Drop for ScratchVec<T, A> {
     fn drop(&mut self) {
         // Detach and free the buffer before Rust drops the allocator field.
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.values.clear_and_free(alloc); }
+        {  self.values.clear_and_free(); }
     }
 }
 
@@ -157,8 +156,7 @@ impl<T, A: Allocator> ScratchVec<T, A> {
     }
 
     pub fn insert_shift(&mut self, index: usize, value: T) {
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.values.insert_shift(index, value, alloc); }
+        {  self.values.insert_shift(index, value); }
     }
 
     pub fn reserve(&mut self, additional: usize) {
@@ -176,8 +174,7 @@ impl<T, A: Allocator> ScratchVec<T, A> {
 
 impl<T, A: Allocator> Extend<T> for ScratchVec<T, A> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.values.extend_from_iter(iter, alloc); }
+        {  self.values.extend_from_iter(iter); }
     }
 }
 

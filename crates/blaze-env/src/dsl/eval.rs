@@ -103,13 +103,13 @@ impl<'a> PureBlazeEval<'a> {
                 }
                 "pkg" => {
                     let pkg = self.parse_pkg_arg(arena)?;
-                    ({ let alloc = arena.alloc(); env.packages.append_package(pkg, alloc) })?;
+                    ({  env.packages.append_package(pkg) })?;
                 }
                 "var" => {
                     let key = self.parse_str_value(arena)?;
                     self.expect_kind(TokenKind::Comma, "expected `,` in `.var(k, v)`")?;
                     let value = self.parse_str_value(arena)?;
-                    let updated = core::mem::take(env).with_var(arena, key, value)?;
+                    let updated = core::mem::take(env).with_var(key, value)?;
                     *env = updated;
                 }
                 "rule" => {
@@ -126,7 +126,7 @@ impl<'a> PureBlazeEval<'a> {
                             deterministic: true,
                         },
                     };
-                    ({ let alloc = arena.alloc(); env.rules.append(rule, alloc) })?;
+                    ({  env.rules.append(rule) })?;
                 }
                 _ => {
                     return Err(EnvError::PureEvalSyntax {
@@ -192,7 +192,7 @@ impl<'a> PureBlazeEval<'a> {
                 }
                 self.expect_kind(TokenKind::OpenBrace, "expected conditional block")?;
                 let scope = EvalScope { bindings: self.bindings.len(), builder, skip_else: cond };
-                ({ let alloc = arena.alloc(); scopes.append(scope, alloc) })?;
+                ({  scopes.append(scope) })?;
                 continue;
             }
             let returning = tok.text == "return";
@@ -292,13 +292,13 @@ impl<'a> PureBlazeEval<'a> {
                 }
                 "pkg" => {
                     let pkg = self.parse_pkg_arg(arena)?;
-                    ({ let alloc = arena.alloc(); home.packages.append_package(pkg, alloc) })?;
+                    ({  home.packages.append_package(pkg) })?;
                 }
                 "var" => {
                     let key = self.parse_str_value(arena)?;
                     self.expect_kind(TokenKind::Comma, "expected `,` in `.var(k, v)`")?;
                     let value = self.parse_str_value(arena)?;
-                    let updated = core::mem::take(home).with_var(arena, key, value)?;
+                    let updated = core::mem::take(home).with_var(key, value)?;
                     *home = updated;
                 }
                 "dotfile" => {
@@ -320,7 +320,7 @@ impl<'a> PureBlazeEval<'a> {
                         content_blake3: Digest32::from_bytes(blaze_blake3::hash(content.as_bytes())),
                         mode,
                     };
-                    let updated = core::mem::take(home).with_dotfile(arena, dot)?;
+                    let updated = core::mem::take(home).with_dotfile(dot)?;
                     *home = updated;
                 }
                 "shell" => {
@@ -329,7 +329,7 @@ impl<'a> PureBlazeEval<'a> {
                         line: method.line,
                         what: "unknown shell in `.shell(..)` (expected bash, zsh, or fish)",
                     })?;
-                    let updated = core::mem::take(home).with_shell(arena, shell)?;
+                    let updated = core::mem::take(home).with_shell(shell)?;
                     *home = updated;
                 }
                 "service" => {
@@ -343,7 +343,7 @@ impl<'a> PureBlazeEval<'a> {
                         cap_profile: CapProfile::Workspace,
                         auto_start: true,
                     };
-                    let updated = core::mem::take(home).with_service(arena, svc)?;
+                    let updated = core::mem::take(home).with_service(svc)?;
                     *home = updated;
                 }
                 _ => {
@@ -380,7 +380,7 @@ impl<'a> PureBlazeEval<'a> {
                 }
                 "pkg" => {
                     let pkg = self.parse_pkg_arg(arena)?;
-                    ({ let alloc = arena.alloc(); sys.packages.append_package(pkg, alloc) })?;
+                    ({  sys.packages.append_package(pkg) })?;
                 }
                 "service" => {
                     let name = self.parse_str_value(arena)?;
@@ -395,7 +395,7 @@ impl<'a> PureBlazeEval<'a> {
                     };
                     let placeholder = SystemSpec::new(sys.platform);
                     let prev = core::mem::replace(sys, placeholder);
-                    *sys = prev.with_service(arena, svc)?;
+                    *sys = prev.with_service(svc)?;
                 }
                 "darwin_default" => {
                     let domain = self.parse_str_value(arena)?;
@@ -405,7 +405,7 @@ impl<'a> PureBlazeEval<'a> {
                     let value = self.parse_str_value(arena)?;
                     let placeholder = SystemSpec::new(sys.platform);
                     let prev = core::mem::replace(sys, placeholder);
-                    *sys = prev.with_darwin_default(arena, DarwinDefaultSpec { domain, key, value })?;
+                    *sys = prev.with_darwin_default(DarwinDefaultSpec { domain, key, value })?;
                 }
                 "sysctl" => {
                     let key = self.parse_str_value(arena)?;
@@ -413,7 +413,7 @@ impl<'a> PureBlazeEval<'a> {
                     let value = self.parse_str_value(arena)?;
                     let placeholder = SystemSpec::new(sys.platform);
                     let prev = core::mem::replace(sys, placeholder);
-                    *sys = prev.with_sysctl(arena, SysctlSpec { key, value })?;
+                    *sys = prev.with_sysctl(SysctlSpec { key, value })?;
                 }
                 "firewall_port" => {
                     let port = self.parse_u16_value()?;
@@ -437,7 +437,6 @@ impl<'a> PureBlazeEval<'a> {
                     let placeholder = SystemSpec::new(sys.platform);
                     let prev = core::mem::replace(sys, placeholder);
                     *sys = prev.with_firewall_port(
-                        arena,
                         FirewallPortSpec { port, proto_udp, allow_ixtp },
                     )?;
                 }
@@ -488,7 +487,7 @@ pub fn eval_env_source<'a>(
     budget: PureEvalBudget,
     arena: Arena<'a>,
 ) -> Result<RepoEnv<'a>, EnvError> {
-    let mut eval = PureBlazeEval::new(source, host, budget, arena)?;
+    let mut eval = PureBlazeEval::new(source, host, budget)?;
     let mut env = RepoEnv::new();
     eval.eval_entry_fn("env", arena, |parser| {
         parser.eval_block(&mut env, arena, "Env", PureBlazeEval::apply_env_chain)
@@ -504,7 +503,7 @@ pub fn eval_home_source<'a>(
     budget: PureEvalBudget,
     arena: Arena<'a>,
 ) -> Result<HomeSpec<'a>, EnvError> {
-    let mut eval = PureBlazeEval::new(source, host, budget, arena)?;
+    let mut eval = PureBlazeEval::new(source, host, budget)?;
     let mut home = HomeSpec::new();
     eval.eval_entry_fn("home", arena, |parser| {
         parser.eval_block(&mut home, arena, "Home", PureBlazeEval::apply_home_chain)
@@ -520,7 +519,7 @@ pub fn eval_system_source<'a>(
     budget: PureEvalBudget,
     arena: Arena<'a>,
 ) -> Result<SystemSpec<'a>, EnvError> {
-    let mut eval = PureBlazeEval::new(source, host, budget, arena)?;
+    let mut eval = PureBlazeEval::new(source, host, budget)?;
     let mut sys = SystemSpec::new(host.platform);
     eval.eval_entry_fn("system", arena, |parser| {
         parser.eval_block(&mut sys, arena, "System", PureBlazeEval::apply_system_chain)

@@ -1882,7 +1882,7 @@ impl<'s> GitView<'s> {
             let alloc = self.real_folders.1;
             {
                 let known = crate::guarded::guard(blaze_own::cap::String::from(folder), alloc);
-                self.real_folders.0.insert_shift(at, known, alloc);
+                self.real_folders.0.insert_shift(at, known);
             }
         }
         Reach::At(root.join(rel))
@@ -2078,7 +2078,7 @@ impl GitFiles for GitView<'_> {
                 let Ok(start) = usize::try_from(at) else { return false };
                 let Some(end) = start.checked_add(len) else { return false };
                 let Some(range) = bytes.get(start..end) else { return false };
-                if into.try_extend_from_slice(range, alloc).is_err() {
+                if into.try_extend_from_slice(range).is_err() {
                     self.fault.get_or_insert(git::Refused::CannotAnswerYet);
                     return false;
                 }

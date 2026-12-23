@@ -511,7 +511,7 @@ fn verify_layouts_and_schedule() -> VerificationReport {
         assert!(msl_src.contains("threadgroup_barrier("));
         let bytes = msl_src.len();
         let cert = compiled.safety_cert;
-        compiled.free(alloc);
+        compiled.free();
         (bytes, cert)
     };
     assert!(lir_safety_cert.uniform_barriers >= 1);

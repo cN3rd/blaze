@@ -70,8 +70,8 @@ pub struct Walk<'v, A: Allocator, S: Allocator + Clone> {
 
 impl<A: Allocator, S: Allocator + Clone> Drop for Walk<'_, A, S> {
     fn drop(&mut self) {
-        replace_linear(&mut self.stack, cap::Vec::new()).drop_with_fn(&self.scratch, drop);
-        replace_linear(&mut self.indices, cap::Vec::new()).drop_with_fn(&self.scratch, drop);
+        replace_linear(&mut self.stack, cap::Vec::new()).drop_with_fn(drop);
+        replace_linear(&mut self.indices, cap::Vec::new()).drop_with_fn(drop);
     }
 }
 
@@ -124,7 +124,6 @@ impl<'v, A: Allocator, S: Allocator + Clone> Walk<'v, A, S> {
     }
 
     fn open(&mut self, value: &'v Value<A>) -> Visit<'v, A> {
-        let storage = Erased::new(&self.scratch);
         match value {
             Value::List(list) => {
                 { 
@@ -134,9 +133,9 @@ impl<'v, A: Allocator, S: Allocator + Clone> Walk<'v, A, S> {
             }
             Value::Map(map) => {
                 let perm = self.indices.len();
-                { let alloc = storage.handle();
+                { 
                     if self.order == Order::LengthFirst {
-                        self.indices.extend_from_iter(0..map.len(), alloc);
+                        self.indices.extend_from_iter(0..map.len());
                         // Sort only the newly appended indices, preserving the parent maps.
                         let (_, indices) = self.indices.as_mut_slice().split_at_mut(perm);
                         indices.sort_unstable_by_key(|&i| map.entry_at(i).map(|(key, _)| (key.len(), key)));
@@ -237,7 +236,7 @@ pub struct Build<A: Allocator + Clone, S: Allocator> {
 
 impl<A: Allocator + Clone, S: Allocator> Drop for Build<A, S> {
     fn drop(&mut self) {
-        replace_linear(&mut self.open, cap::Vec::new()).drop_with_fn(&self.scratch, drop);
+        replace_linear(&mut self.open, cap::Vec::new()).drop_with_fn(drop);
     }
 }
 
@@ -301,9 +300,8 @@ impl<A: Allocator + Clone, S: Allocator> Build<A, S> {
     }
 
     fn start(&mut self, frame: Result<Open<A>, blaze_own::AllocFailure>) {
-        let storage = Erased::new(&self.scratch);
         let pushed = frame.and_then(|frame| {
-            { let alloc = storage.handle(); self.open.try_push(frame, alloc).map_err(|r| r.why) }
+            {  self.open.try_push(frame).map_err(|r| r.why) }
         });
         if pushed.is_err() {
             self.root = Root::AllocFailed;

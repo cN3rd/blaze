@@ -301,7 +301,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
     let mut record_buf = guard(Vec::new(), alloc);
     let mut steps: usize = 0;
 
-    try_push(&mut work.0, Work::VisitTy(root), alloc)?;
+    try_push(&mut work.0, Work::VisitTy(root))?;
 
     while let Some(item) = work.0.pop() {
         if !matches!(item, Work::EndAdt) {
@@ -322,7 +322,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
             Work::VisitRecordField { name, ty } => {
                 h.update(&[TAG_RECORD_FIELD]);
                 h.update(&name.0.to_le_bytes());
-                try_push(&mut work.0, Work::VisitTy(ty), alloc)?;
+                try_push(&mut work.0, Work::VisitTy(ty))?;
             }
             Work::VisitVariant { adt, args, variant } => {
                 let arg_slice = tys.list(args).map_err(|cause| SchemaHashError::TypeList {
@@ -349,7 +349,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                 check_budget(field_count, committed)?;
                 work.0.try_reserve(field_count).map_err(blaze_own::AllocFailure::from).map_err(SchemaHashError::Alloc)?;
                 for field in (0..vinfo.field_count).rev() {
-                    try_push(&mut work.0, Work::VisitField { adt, args, variant, field }, alloc)?;
+                    try_push(&mut work.0, Work::VisitField { adt, args, variant, field })?;
                 }
             }
             Work::VisitField { adt, args, variant, field } => {
@@ -369,7 +369,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         h.update(&offset.to_le_bytes());
                     }
                 }
-                try_push(&mut work.0, Work::VisitTy(finfo.ty), alloc)?;
+                try_push(&mut work.0, Work::VisitTy(finfo.ty))?;
             }
             Work::VisitTy(ty) => {
                 let node = tys.get(ty).copied().ok_or(SchemaHashError::FactsFailed {
@@ -407,7 +407,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         check_budget(elems.len(), committed)?;
                         work.0.try_reserve(elems.len()).map_err(blaze_own::AllocFailure::from).map_err(SchemaHashError::Alloc)?;
                         for &elem in elems.iter().rev() {
-                            try_push(&mut work.0, Work::VisitTy(elem), alloc)?;
+                            try_push(&mut work.0, Work::VisitTy(elem))?;
                         }
                     }
                     PNode::Record(schema, list) => {
@@ -430,13 +430,13 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                                 .try_reserve(field_tys.len()).map_err(blaze_own::AllocFailure::from)
                                 .map_err(SchemaHashError::Alloc)?;
                             for (&name, &fty) in names.iter().zip(field_tys.iter()) {
-                                try_push(&mut record_buf.0, (name, fty), alloc)?;
+                                try_push(&mut record_buf.0, (name, fty))?;
                             }
                             record_buf.0.sort_unstable_by_key(|&(name, _)| name);
                             work.0.try_reserve(record_buf.0.len()).map_err(blaze_own::AllocFailure::from)
                                 .map_err(SchemaHashError::Alloc)?;
                             for &(name, fty) in record_buf.0.iter().rev() {
-                                try_push(&mut work.0, Work::VisitRecordField { name, ty: fty }, alloc)?;
+                                try_push(&mut work.0, Work::VisitRecordField { name, ty: fty })?;
                             }
                         }
                     }
@@ -450,18 +450,18 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         check_budget(members.len(), committed)?;
                         work.0.try_reserve(members.len()).map_err(blaze_own::AllocFailure::from).map_err(SchemaHashError::Alloc)?;
                         for &member in members.iter().rev() {
-                            try_push(&mut work.0, Work::VisitTy(member), alloc)?;
+                            try_push(&mut work.0, Work::VisitTy(member))?;
                         }
                     }
                     PNode::Array(elem, len) => {
                         let n = facts.eval_const_len(len, tys)?;
                         h.update(&[TAG_ARRAY]);
                         h.update(&n.to_le_bytes());
-                        try_push(&mut work.0, Work::VisitTy(elem), alloc)?;
+                        try_push(&mut work.0, Work::VisitTy(elem))?;
                     }
                     PNode::Slice(elem) => {
                         h.update(&[TAG_SLICE]);
-                        try_push(&mut work.0, Work::VisitTy(elem), alloc)?;
+                        try_push(&mut work.0, Work::VisitTy(elem))?;
                     }
                     PNode::Pat(base, ranges) => {
                         let items = tys.list(ranges).map_err(|cause| SchemaHashError::TypeList {
@@ -529,12 +529,12 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                                 }
                             }
                         }
-                        try_push(&mut work.0, Work::VisitTy(base), alloc)?;
+                        try_push(&mut work.0, Work::VisitTy(base))?;
                     }
                     PNode::ConstValue { ty: cty, bits } => {
                         h.update(&[TAG_CONST_VALUE]);
                         h.update(&bits.to_le_bytes());
-                        try_push(&mut work.0, Work::VisitTy(cty), alloc)?;
+                        try_push(&mut work.0, Work::VisitTy(cty))?;
                     }
                     PNode::Adt(adt, args_list) => {
                         if active_adts.0.iter().any(|&active| active == ty) {
@@ -570,19 +570,18 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         )?;
                         check_budget(pending, committed)?;
 
-                        try_push(&mut active_adts.0, ty, alloc)?;
+                        try_push(&mut active_adts.0, ty)?;
                         work.0.try_reserve(pending.saturating_add(1)).map_err(blaze_own::AllocFailure::from)
                             .map_err(SchemaHashError::Alloc)?;
-                        try_push(&mut work.0, Work::EndAdt, alloc)?;
+                        try_push(&mut work.0, Work::EndAdt)?;
                         for variant in (0..info.variant_count).rev() {
                             try_push(
                                 &mut work.0,
                                 Work::VisitVariant { adt, args: args_list, variant },
-                                alloc,
                             )?;
                         }
                         for &arg in arg_slice.iter().rev() {
-                            try_push(&mut work.0, Work::VisitTy(arg), alloc)?;
+                            try_push(&mut work.0, Work::VisitTy(arg))?;
                         }
                     }
                     // Non-persistable or non-ground types: refused explicitly by name (Rule 3).
@@ -691,8 +690,8 @@ fn check_budget(pending: usize, steps: usize) -> Result<(), SchemaHashError> {
     Ok(())
 }
 
-fn try_push<T>(vec: &mut Vec<T>, #[blaze::consumes] value: T, alloc: Alloc<'_>) -> Result<(), SchemaHashError> {
-    vec.try_push(value, alloc).map_err(|err| SchemaHashError::Alloc(err.why))
+fn try_push<T>(vec: &mut Vec<T>, #[blaze::consumes] value: T) -> Result<(), SchemaHashError> {
+    vec.try_push(value).map_err(|err| SchemaHashError::Alloc(err.why))
 }
 
 pub(super) fn u64_len(len: usize) -> Result<u64, SchemaHashError> {

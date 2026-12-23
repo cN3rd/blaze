@@ -295,7 +295,7 @@ pub fn encode_b3_tree_into_planted<P: Planted<GitEnginePlant>>(
     }
 
     let mut order = Scratch::with_capacity(entries.len(), alloc);
-    order.extend_from_iter(entries.iter().enumerate(), alloc);
+    order.extend_from_iter(entries.iter().enumerate());
     // A file and directory with the same name can straddle "name-x" in Git order.
     order.sort_unstable_by(|a, b| a.1.name.cmp(b.1.name));
     for (left, right) in order.iter().zip(order.iter().skip(1)) {
@@ -792,8 +792,8 @@ pub fn build_b3_commit(
     check_commit_size(parents.len(), author, committer, message)?;
     let mut parent_sha1s = Scratch::with_capacity(parents.len(), alloc);
     let mut parent_b3s = Scratch::with_capacity(parents.len(), alloc);
-    parent_sha1s.extend_from_iter(parents.iter().map(|p| p.sha1), alloc);
-    parent_b3s.extend_from_iter(parents.iter().map(|p| p.b3), alloc);
+    parent_sha1s.extend_from_iter(parents.iter().map(|p| p.sha1));
+    parent_b3s.extend_from_iter(parents.iter().map(|p| p.b3));
     let mut raw_commit = Scratch::new(alloc);
     encode_commit_into(tree.sha1, &parent_sha1s, author, committer, message, &mut raw_commit);
     encode_b3_commit(

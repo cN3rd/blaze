@@ -148,7 +148,7 @@ fn decoder_handles_extended_and_operation_index_state() {
     let alloc = bump.alloc();
     let mut bytes = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
     {
-        let encoder = must_ok(Encoder::new(&DIRS, &FILES[..1], 4, &mut bytes, alloc));
+        let encoder = must_ok(Encoder::new(&DIRS, &FILES[..1], 4, &mut bytes));
         let bytes = &mut *encoder.bytes;
         bytes[11] = 2; // Two operations per instruction.
         bytes.extend_from_slice(&[0, 9, 2]);

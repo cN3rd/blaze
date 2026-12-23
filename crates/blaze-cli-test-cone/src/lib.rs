@@ -1060,7 +1060,7 @@ pub fn moved_postings<'a>(
         for postings in suites {
             named.clear();
             postings.tests_of(ask, &mut named);
-            pairs.extend_from_iter(named.iter().map(|&test| (ask, test)), alloc);
+            pairs.extend_from_iter(named.iter().map(|&test| (ask, test)));
         }
     }
     if pairs.is_empty() {

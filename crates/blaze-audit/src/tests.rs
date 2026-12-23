@@ -519,7 +519,7 @@ fn guarded<T: DropWith<Alloc<'static>>>(#[blaze::consumes] value: T) -> Guarded<
 
 fn pinned_fork(tree: Digest) -> Guarded<SourcePins> {
     let mut pins = guarded(SourcePins::default());
-    { let alloc = heap().alloc(); pins.set_git(GitPin { url: FORK.to_owned(), commit: COMMIT.to_owned(), tree }, alloc).expect("insert pin"); }
+    {  pins.set_git(GitPin { url: FORK.to_owned(), commit: COMMIT.to_owned(), tree }).expect("insert pin"); }
     pins.advisories = Some(DatabasePin { from: None, tree: tree_of("db") });
     pins
 }
@@ -924,7 +924,7 @@ fn a_tree_whose_symlink_escapes_is_refused() {
 fn git_pins_distinguish_whole_ids_even_with_the_same_sha1_prefix() {
     let long = format!("{COMMIT}{}", "ab".repeat(12));
     let mut pins = pinned_fork(tree_of("fork"));
-    { let alloc = heap().alloc(); pins.set_git(GitPin { url: FORK.to_owned(), commit: long.clone(), tree: tree_of("other") }, alloc).expect("insert pin"); }
+    {  pins.set_git(GitPin { url: FORK.to_owned(), commit: long.clone(), tree: tree_of("other") }).expect("insert pin"); }
     for (commit, tree) in [(COMMIT, tree_of("fork")), (long.as_str(), tree_of("other"))] {
         assert_eq!(require_git(&pins, "forked", FORK, commit), Ok(&tree));
         let lock = read_lock(&format!("version = 4\n{}", blocks()[4].replace(COMMIT, commit)));
@@ -955,7 +955,7 @@ fn a_commit_that_is_not_whole_is_no_pin() {
 fn reporting_a_directly_supplied_bad_pin_does_not_slice_through_a_character() {
     let mut pins = guarded(SourcePins::default());
     let commit = "12345678901é";
-    { let alloc = heap().alloc(); pins.set_git(GitPin { url: FORK.to_owned(), commit: commit.to_owned(), tree: tree_of("fork") }, alloc).expect("insert pin"); }
+    {  pins.set_git(GitPin { url: FORK.to_owned(), commit: commit.to_owned(), tree: tree_of("fork") }).expect("insert pin"); }
     let empty = guarded(SourcePins::default());
     let alloc = heap().alloc();
     for (new, old) in [(&pins, &empty), (&empty, &pins)] {
@@ -977,7 +977,7 @@ fn pin_tables_reject_malformed_repository_urls_and_ids() {
         );
         blaze_toml::Document::with_parsed(&text, blaze_toml::Limits::CARGO, Global, |doc| {
             let mut pins = guarded(SourcePins::default());
-            { let alloc = heap().alloc(); assert!(pins.parse_git(doc.root().get("git").unwrap(), &|why| why, alloc).is_err()); }
+            {  assert!(pins.parse_git(doc.root().get("git").unwrap(), &|why| why).is_err()); }
             assert!(pins.parse_advisories(doc.root().get("advisories").unwrap(), &|why| why).is_err());
         }).unwrap();
     }
@@ -1040,14 +1040,14 @@ fn the_database_is_read_only_at_its_pin() {
 #[test]
 fn pins_read_back_what_they_render_and_refuse_sha1() {
     let mut pins = pinned_fork(tree_of("fork"));
-    { let alloc = heap().alloc(); pins.set_git(GitPin { url: FORK.to_owned(), commit: "a".repeat(64), tree: tree_of("older") }, alloc).expect("insert pin"); }
+    {  pins.set_git(GitPin { url: FORK.to_owned(), commit: "a".repeat(64), tree: tree_of("older") }).expect("insert pin"); }
     pins.advisories = Some(DatabasePin { from: Some(("https://example.com/db".to_owned(), "b".repeat(64))), tree: tree_of("db") });
     let mut text = String::new();
     pins.render(&mut text);
     let mut again = guarded(SourcePins::default());
     let bad = |why: String| why;
     blaze_toml::Document::with_parsed(&text, blaze_toml::Limits::CARGO, Global, |doc| {
-        { let alloc = heap().alloc(); again.parse_git(doc.root().get("git").unwrap(), &bad, alloc).unwrap(); }
+        {  again.parse_git(doc.root().get("git").unwrap(), &bad).unwrap(); }
         again.parse_advisories(doc.root().get("advisories").unwrap(), &bad).unwrap();
     })
     .unwrap();
@@ -1058,7 +1058,7 @@ fn pins_read_back_what_they_render_and_refuse_sha1() {
 
     let weak = format!("[git.\"{FORK}\"]\n{COMMIT} = \"sha1:{}\"\n", "0".repeat(40));
     let said = blaze_toml::Document::with_parsed(&weak, blaze_toml::Limits::CARGO, Global, |doc| {
-        { let alloc = heap().alloc(); guarded(SourcePins::default()).parse_git(doc.root().get("git").unwrap(), &bad, alloc).unwrap_err() }
+        {  guarded(SourcePins::default()).parse_git(doc.root().get("git").unwrap(), &bad).unwrap_err() }
     })
     .unwrap();
     assert!(said.contains("sha1") || said.contains("SHA-1"), "{said}");

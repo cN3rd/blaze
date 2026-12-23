@@ -614,9 +614,9 @@ fn complete(
     let words = {
         let mut words = Scratch::new(alloc);
         if let Some(ref owned) = split_owned {
-            words.try_extend_from_iter(owned.as_slice().iter().map(|tok| tok.as_str()), alloc)
+            words.try_extend_from_iter(owned.as_slice().iter().map(|tok| tok.as_str()))
         } else {
-            words.try_extend_from_iter(parsed.passthrough().iter().copied(), alloc)
+            words.try_extend_from_iter(parsed.passthrough().iter().copied())
         }
         .map_err(|err| CliError::context("cannot allocate completion words", err))?;
         words
@@ -931,7 +931,7 @@ fn resolve_github_repos<'a>(
             if entry.key.as_str().strip_prefix("github-repo:") == Some(query) {
                 match entry.freshness(now_secs, GITHUB_CACHE_STALE_GRACE_SECS) {
                     CacheFreshness::Fresh => {
-                        out.extend_from_iter(entry.candidates, alloc);
+                        out.extend_from_iter(entry.candidates);
                         return;
                     }
                     CacheFreshness::StaleUsable => stale_entry = Some(entry),
@@ -947,7 +947,7 @@ fn resolve_github_repos<'a>(
         alloc,
     ) else {
         if let Some(entry) = stale_entry {
-            out.extend_from_iter(entry.candidates, alloc);
+            out.extend_from_iter(entry.candidates);
         }
         return;
     };
@@ -970,13 +970,13 @@ fn resolve_github_repos<'a>(
                 Err(err) => bstd::error::ignored(err, Ignore::CompletionCacheIo),
             }
         }
-        { out.extend_from_iter(entry.candidates, alloc); }
+        { out.extend_from_iter(entry.candidates); }
         return;
     }
 
     // Timeout, offline, or simulated world: serve stale cache gracefully if available.
     if let Some(entry) = stale_entry {
-        out.extend_from_iter(entry.candidates, alloc);
+        out.extend_from_iter(entry.candidates);
     }
 }
 

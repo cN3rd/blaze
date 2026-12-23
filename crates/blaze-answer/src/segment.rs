@@ -222,7 +222,7 @@ impl DictBuilder {
         Ok(())
     }
 
-    pub(crate) fn encode(&self, serial: Serial, alloc: Alloc<'_>) -> Vec<u8> {
+    pub(crate) fn encode(&self, serial: Serial) -> Vec<u8> {
         let (n, m) = (self.kinds.len(), self.cells.len());
         let (tw, cw) = (filter_words(n), filter_words(m));
         // Commit checks the full layout before encoding. Limit speculative
@@ -243,7 +243,7 @@ impl DictBuilder {
             out.extend_from_slice(subject);
         }
         let mut sorted = Vec::with_capacity(n.max(m).min(1 << 18));
-        sorted.extend_from_iter(0..tasks, alloc);
+        sorted.extend_from_iter(0..tasks);
         sorted.sort_unstable_by(|&a, &b| {
             let key = |i: u32| (self.kinds.get(i.to_usize()), self.subjects.get(i.to_usize()));
             key(a).cmp(&key(b))
@@ -265,7 +265,7 @@ impl DictBuilder {
             out.extend_from_slice(cell);
         }
         sorted.clear();
-        sorted.extend_from_iter(0..cells, alloc);
+        sorted.extend_from_iter(0..cells);
         sorted.sort_unstable_by(|&a, &b| {
             let key = |i: u32| (self.definers.get(i.to_usize()), self.cells.get(i.to_usize()));
             key(a).cmp(&key(b))
@@ -485,12 +485,11 @@ impl<'a> DictView<'a> {
 #[cfg(test)]
 #[test]
 fn a_dictionary_filter_cannot_hide_a_stored_task() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let mut dict = DictBuilder::new(0, 0);
         let name = Name { kind: Kind::FileItems, subject: ContentId([9; 32]) };
         dict.push_task(name);
-        let mut bytes = dict.encode(Serial(1), alloc);
+        let mut bytes = dict.encode(Serial(1));
         let at = crate::must_some(dict_layout(1, filter_words(1), 0, filter_words(0)), "dictionary layout");
         bytes[at[3]..at[4]].fill(0);
         let view = crate::must_ok(DictView::open(&bytes, 0), "the directory bounds are intact");
@@ -568,11 +567,11 @@ impl RowsBuilder {
 
     /// One row: its reads as packed (`meta` its count and width, `reads` its base and bits) and
     /// its defines sorted by cell.
-    pub(crate) fn push(&mut self, head: RowHead, meta: u32, reads: &[u8], defines: impl Iterator<Item = (u32, [u8; DIGEST_BYTES])>, alloc: Alloc<'_>) {
+    pub(crate) fn push(&mut self, head: RowHead, meta: u32, reads: &[u8], defines: impl Iterator<Item = (u32, [u8; DIGEST_BYTES])>) {
         let r0 = self.reads.len();
         self.reads.extend_from_slice(reads);
         let d0 = self.defines.len();
-        self.defines.extend_from_iter(defines, alloc);
+        self.defines.extend_from_iter(defines);
         self.recs.push(RowRec { head, reads_at: r0, defines: (d0, self.defines.len()), meta });
     }
 

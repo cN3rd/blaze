@@ -144,7 +144,7 @@ fn parts(n: u32) -> KeyParts {
 fn entry(n: u32) -> Scratch<'static, u8> {
     { let alloc = blaze_own::testing::heap().alloc();
         let mut out = Scratch::new(alloc);
-        out.extend_from_iter((0..1 + (bstd::int::idx(n) * 41) % 300).map(|i| bstd::int::idx(n).wrapping_mul(151).wrapping_add(i).to_le_bytes()[0]), alloc);
+        out.extend_from_iter((0..1 + (bstd::int::idx(n) * 41) % 300).map(|i| bstd::int::idx(n).wrapping_mul(151).wrapping_add(i).to_le_bytes()[0]));
         out
     }
 }
@@ -403,7 +403,7 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: blaze_own::Alloc<'static>
         let big_entry = |id: u32| -> Scratch<'static, u8> {
             {
                 let mut out = Scratch::with_capacity(4096, alloc);
-                out.extend_from_iter((0..4096).map(|i| bstd::int::idx(id).wrapping_mul(67).wrapping_add(i).wrapping_mul(13).to_le_bytes()[0]), alloc);
+                out.extend_from_iter((0..4096).map(|i| bstd::int::idx(id).wrapping_mul(67).wrapping_add(i).wrapping_mul(13).to_le_bytes()[0]));
                 out
             }
         };

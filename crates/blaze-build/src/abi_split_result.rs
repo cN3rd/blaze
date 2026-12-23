@@ -97,8 +97,7 @@ pub struct SplitColdVariantPlan<A: Allocator> {
 
 impl<A: Allocator> Drop for SplitColdVariantPlan<A> {
     fn drop(&mut self) {
-        let erased = blaze_own::Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.arms.clear_and_free(alloc); }
+        {  self.arms.clear_and_free(); }
     }
 }
 
@@ -689,33 +688,32 @@ fn malformed() -> BuildError {
 // Reproduce type ordinals, including the lists and full-width constants.
 // The new transport types have no source identity and use Transport::layout.
 fn extend_types<P: Allocator>(
-    view: LoweringView<'_>, tys: &mut PortableTys, plan: SplitColdVariantPlan<P>, boundary: Boundary,
-    alloc: Alloc<'_>,
+    view: LoweringView<'_>, tys: &mut PortableTys, plan: SplitColdVariantPlan<P>, boundary: Boundary
 ) -> Result<Transport<P>, BuildError> {
     air_column_start(view.tys.list_words().len(), 0)?;
     let types = air_column_start(view.tys.len(), 4)?;
     let operation = CalleeId(air_column_start(view.callees.len(), 1)?);
     for &word in view.tys.list_words() {
-        tys.push_list(&[AirTy(word)], alloc);
+        tys.push_list(&[AirTy(word)]);
     }
     for i in 0..types {
         let ty = view.tys.get(AirTy(i)).ok_or_else(malformed)?;
         if let PortableTy::ConstValue { ty, bits } = ty {
-            tys.push_const(ty, view.tys.const_bits(bits).ok_or_else(malformed)?, alloc);
+            tys.push_const(ty, view.tys.const_bits(bits).ok_or_else(malformed)?);
         } else {
-            tys.push(ty, alloc);
+            tys.push(ty);
         }
     }
-    let byte = tys.push(PortableTy::U8, alloc);
-    let pointer = tys.push(PortableTy::RawMut(byte), alloc);
+    let byte = tys.push(PortableTy::U8);
+    let pointer = tys.push(PortableTy::RawMut(byte));
     let wire = if plan.return_count == 2 {
-        tys.push(PortableTy::Array(byte, 16), alloc)
+        tys.push(PortableTy::Array(byte, 16))
     } else if plan.wire_bytes() == 1 {
         byte
     } else {
-        tys.push(PortableTy::U32, alloc)
+        tys.push(PortableTy::U32)
     };
-    let unit = tys.push(PortableTy::Unit, alloc);
+    let unit = tys.push(PortableTy::Unit);
     Ok(Transport { plan, pointer, wire, unit, operation, boundary })
 }
 
@@ -732,7 +730,7 @@ pub(crate) fn lower<R, P: Allocator>(
     let original_places = air_column_start(view.places.len(), if call { 5 } else { 3 })?;
     let original_operands = air_column_start(view.operands.len(), 2)?;
     let mut tys = crate::guarded::guard(PortableTys::new(), scratch);
-    let transport = { let alloc = scratch; extend_types(view, &mut tys.0, plan, boundary, alloc) }?;
+    let transport = {  extend_types(view, &mut tys.0, plan, boundary) }?;
     let Transport { pointer, wire, operation, .. } = transport;
     let mut locals = crate::guarded::scratch(CapVec::new(), scratch);
     let mut places = crate::guarded::scratch(CapVec::new(), scratch);
@@ -740,10 +738,10 @@ pub(crate) fn lower<R, P: Allocator>(
     let mut statements = crate::guarded::scratch(CapVec::new(), scratch);
     let mut operands = crate::guarded::scratch(CapVec::new(), scratch);
     let mut callees = crate::guarded::scratch(CapVec::new(), scratch);
-    { let alloc = scratch;
+    { 
         places.extend_from_slice(view.places);
         blocks.extend_from_slice(view.blocks);
-        statements.extend_from_iter((0..view.stmt_len()).map(|i| *view.statement_at(i)), alloc);
+        statements.extend_from_iter((0..view.stmt_len()).map(|i| *view.statement_at(i)));
         operands.extend_from_slice(view.operands);
         callees.extend_from_slice(view.callees);
     }
@@ -1314,11 +1312,11 @@ mod tests {
         let alloc = Alloc::global();
         {
             let mut tys = PortableTys::new();
-            let byte = tys.push(PortableTy::U8, alloc);
-            let hot = if zst { tys.push(PortableTy::Unit, alloc) } else { byte };
-            let large = tys.push(PortableTy::Array(byte, 400), alloc);
-            let args = tys.push_list(&[hot, large], alloc);
-            let result = tys.push(PortableTy::Adt { item: ItemId(0), args }, alloc);
+            let byte = tys.push(PortableTy::U8);
+            let hot = if zst { tys.push(PortableTy::Unit) } else { byte };
+            let large = tys.push(PortableTy::Array(byte, 400));
+            let args = tys.push_list(&[hot, large]);
+            let result = tys.push(PortableTy::Adt { item: ItemId(0), args });
             let mut ground_types = blaze_own::Vec::new_in(alloc);
             let byte = g.n(BYTE);
             ground_types.push(byte);

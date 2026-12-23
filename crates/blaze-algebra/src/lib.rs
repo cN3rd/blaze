@@ -275,7 +275,7 @@ fn table_limit<T>(len: usize) -> Result<usize, AlgebraError> {
     Ok(limit)
 }
 
-fn filled_table<T: Copy>(len: usize, value: T, alloc: Alloc<'_>) -> Result<cap::Vec<T>, AlgebraError>
+fn filled_table<T: Copy>(len: usize, value: T) -> Result<cap::Vec<T>, AlgebraError>
 {
     let limit = table_limit::<T>(len)?;
     let mut table = cap::Vec::new();
@@ -283,7 +283,7 @@ fn filled_table<T: Copy>(len: usize, value: T, alloc: Alloc<'_>) -> Result<cap::
         return Err(AlgebraError::SaturationBoundHit { limit });
     };
     for _ in 0..len {
-        let Ok(()) = table.try_push(value, alloc) else {
+        let Ok(()) = table.try_push(value) else {
             return Err(AlgebraError::SaturationBoundHit { limit });
         };
     }
@@ -300,7 +300,7 @@ pub struct ExprGraph<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for ExprGraph<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.nodes, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
+        replace_linear(&mut self.nodes, cap::Vec::new()).drop_with_fn(drop);
     }
 }
 
@@ -667,9 +667,8 @@ impl<A: Allocator + Copy> ExprGraph<A> {
     /// Results use the same NaN and signed-zero policy as [`canonical_f64_bits`].
     pub fn eval(&self, root: ExprId, env: &[f64]) -> Result<f64, AlgebraError> {
         let n = self.root_len(root)?;
-        let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle();
-            let mut cache = filled_table(n, None::<f64>, alloc)?;
+        { 
+            let mut cache = filled_table(n, None::<f64>)?;
             let get_v = |cache: &[Option<f64>], e: ExprId| -> f64 {
                 cache.get(u32_to_usize(e.0)).copied().flatten().unwrap_or(f64::NAN)
             };
@@ -783,9 +782,8 @@ impl<A: Allocator + Copy> ExprGraph<A> {
     pub fn substitute(&mut self, root: ExprId, var: VarId, replacement: ExprId) -> Result<ExprId, AlgebraError> {
         self.node(replacement)?;
         let n = self.root_len(root)?;
-        let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle();
-            let mut cache = filled_table(n, None::<ExprId>, alloc)?;
+        { 
+            let mut cache = filled_table(n, None::<ExprId>)?;
             let get_s = |cache: &[Option<ExprId>], e: ExprId| -> ExprId {
                 cache.get(u32_to_usize(e.0)).copied().flatten().unwrap_or(e)
             };

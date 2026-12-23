@@ -333,8 +333,8 @@ pub(crate) fn run_for_pass(
         }
         fi += 1;
     }
-    hole_spans.free(alloc);
-    findings.free(alloc);
+    hole_spans.free();
+    findings.free();
 }
 
 #[inline]
@@ -775,7 +775,7 @@ fn analyze_unit(
             }
         }
     }
-    delim_stack.free(alloc);
+    delim_stack.free();
 
     // Pass 1: discover all `fn` items, parse their `#[blaze::max_complexity(...)]` and
     // `#[expect(blaze::..., ...)]` attributes, and build the sorted callee complexity table.
@@ -788,7 +788,6 @@ fn analyze_unit(
         &mut fns,
         &mut callees,
         &mut out,
-        alloc,
     );
 
     // The first entry for each (name, owner) has the highest declared complexity.
@@ -822,13 +821,13 @@ fn analyze_unit(
         fi += 1;
     }
 
-    branches.free(alloc);
-    continues.free(alloc);
-    callees.free(alloc);
-    fns.free(alloc);
-    match_pos.free(alloc);
-    proof_lines.free(alloc);
-    toks.free(alloc);
+    branches.free();
+    continues.free();
+    callees.free();
+    fns.free();
+    match_pos.free();
+    proof_lines.free();
+    toks.free();
 
     out.sort_unstable_by(|a, b| {
         a.range
@@ -939,8 +938,7 @@ fn discover_functions<'t>(
     match_pos: &[u32],
     fns: &mut Vec<FnItem<'t>>,
     callees: &mut Vec<CalleeEntry<'t>>,
-    out: &mut Vec<ComplexityFinding>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<ComplexityFinding>
 ) {
     let n = toks.len();
     let mut i = 0usize;
@@ -1051,7 +1049,7 @@ fn discover_functions<'t>(
         }
         i += 1;
     }
-    owners.free(alloc);
+    owners.free();
 }
 
 /// Walks backward from `fn_idx` over visibility, modifiers and ABI to read outer attributes.
@@ -1536,13 +1534,13 @@ fn analyze_function(
         i += 1;
     }
 
-    reservations.free(alloc);
+    reservations.free();
     pushes.free(alloc);
-    loops.free(alloc);
-    using_stack.free(alloc);
-    locals.stack.free(alloc);
+    loops.free();
+    using_stack.free();
+    locals.stack.free();
     locals.active.free(alloc);
-    exits.free(alloc);
+    exits.free();
 }
 
 #[inline]
@@ -2795,8 +2793,8 @@ impl PushWalk {
             fork.before.free(alloc);
             fork.arms.free(alloc);
         }
-        self.outer.free(alloc);
-        self.forks.free(alloc);
+        self.outer.free();
+        self.forks.free();
         self.seen.free(alloc);
     }
 }
@@ -3038,7 +3036,7 @@ use bstd::int::Int as _;
         {
             let found = analyze_complexity(src, alloc);
             let out = Rows::from_iter(found.iter().copied());
-            found.free(alloc);
+            found.free();
             out
         }
     }
@@ -3818,7 +3816,7 @@ use bstd::int::Int as _;
         {
             let findings = analyze_complexity_with(src, ComplexityConfig { small_const_loop_bound: 2 }, alloc);
             assert_eq!(findings.len(), 3);
-            findings.free(alloc);
+            findings.free();
         }
     }
 

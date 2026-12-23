@@ -205,16 +205,16 @@ pub struct BlockLayout<'a> {
 
 impl Drop for BlockLayout<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc;
-            self.order.clear_and_free(alloc);
-            self.loop_depth.clear_and_free(alloc);
-            self.is_loop_hdr.clear_and_free(alloc);
-            self.is_cold.clear_and_free(alloc);
-            self.is_terminal_exit.clear_and_free(alloc);
-            self.freq.block_freq.clear_and_free(alloc);
-            self.freq.edge_off.clear_and_free(alloc);
-            self.freq.edge_dst.clear_and_free(alloc);
-            self.freq.edge_weight.clear_and_free(alloc);
+        { 
+            self.order.clear_and_free();
+            self.loop_depth.clear_and_free();
+            self.is_loop_hdr.clear_and_free();
+            self.is_cold.clear_and_free();
+            self.is_terminal_exit.clear_and_free();
+            self.freq.block_freq.clear_and_free();
+            self.freq.edge_off.clear_and_free();
+            self.freq.edge_dst.clear_and_free();
+            self.freq.edge_weight.clear_and_free();
         }
     }
 }
@@ -343,10 +343,10 @@ pub fn compute_fast_block_layout<'a>(view: &View<'_>, alloc: Alloc<'a>) -> Block
             return layout;
         }
 
-        let mut dfs_state = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(0u8, blocks)), |v| v.free(alloc));
+        let mut dfs_state = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(0u8, blocks)), |v| v.free());
         let order = &mut layout.order;
         order.reserve(blocks);
-        let mut dfs_stack = LinearGuard::new(Vec::<usize>::with_capacity(blocks.min(1024)), |v| v.free(alloc));
+        let mut dfs_stack = LinearGuard::new(Vec::<usize>::with_capacity(blocks.min(1024)), |v| v.free());
         dfs_stack.push(0);
         while let Some(b) = dfs_stack.pop() {
             let st = at_u8(&dfs_state, b);
@@ -414,7 +414,7 @@ pub fn compute_block_layout_with_pgo<'a>(
 
         // Stage 2: Principled BlockFreq & flat CSR edge-weight solver.
         let freq = &mut layout.freq;
-        solve_frequencies_and_edges(view, &cfg, branch_weights, freq, alloc);
+        solve_frequencies_and_edges(view, &cfg, branch_weights, freq);
 
         // Stage 3: Newell–Pupyrev Ext-TSP basic-block chain merging (with O(V log V + E) fallback).
         let order = &mut layout.order;
@@ -426,7 +426,7 @@ pub fn compute_block_layout_with_pgo<'a>(
         {
             ext_tsp_order(&cfg, freq, order, alloc)
         } else {
-            greedy_trace_order(&cfg, freq, order, alloc)
+            greedy_trace_order(&cfg, freq, order)
         };
 
         // Post-condition: mark any multi-pred (`>= 3` preds) bottom-tested `Op::Br` loop latch that
@@ -1365,8 +1365,7 @@ fn solve_frequencies_and_edges(
     view: &View<'_>,
     cfg: &CfgInfo<'_>,
     branch_weights: Option<&dyn Fn(usize, usize) -> Option<(u64, u64)>>,
-    freq: &mut FreqInfo,
-    alloc: Alloc<'_>,
+    freq: &mut FreqInfo
 ) {
     let blocks = cfg.blocks;
 
@@ -1377,8 +1376,8 @@ fn solve_frequencies_and_edges(
     edge_dst.reserve(blocks.saturating_mul(2));
     edge_weight.reserve(blocks.saturating_mul(2));
 
-    let mut edge_slot = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(usize::MAX, blocks)), |v| v.free(alloc));
-    let mut tmp_edges = LinearGuard::new(Vec::<(usize, u64)>::new(), |v| v.free(alloc));
+    let mut edge_slot = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(usize::MAX, blocks)), |v| v.free());
+    let mut tmp_edges = LinearGuard::new(Vec::<(usize, u64)>::new(), |v| v.free());
 
     for b in 0..blocks {
         edge_off.push(edge_dst.len());
@@ -1824,7 +1823,7 @@ fn ext_tsp_order(
     // Collect active cross-chain hot edges, deferring edges into depth-0 direct function exits
     // when the function contains a loop so `ret` epilogues are never interleaved into loop bodies.
     let has_any_loop = (0..blocks).any(|b| cfg.loop_depth(b) > 0);
-    let mut active_edges = LinearGuard::new(Vec::<EdgeCand>::with_capacity(freq.edge_dst.len()), |v| v.free(alloc));
+    let mut active_edges = LinearGuard::new(Vec::<EdgeCand>::with_capacity(freq.edge_dst.len()), |v| v.free());
     for u in 0..blocks {
         if at_usize(chain_of, u) == usize::MAX {
             continue;
@@ -1861,9 +1860,9 @@ fn ext_tsp_order(
         }
     }
 
-    let mut buf_x = LinearGuard::new(Vec::<usize>::with_capacity(blocks.min(128)), |v| v.free(alloc));
-    let mut buf_y = LinearGuard::new(Vec::<usize>::with_capacity(blocks.min(128)), |v| v.free(alloc));
-    let mut cand = LinearGuard::new(Vec::<usize>::with_capacity(blocks.min(256)), |v| v.free(alloc));
+    let mut buf_x = LinearGuard::new(Vec::<usize>::with_capacity(blocks.min(128)), |v| v.free());
+    let mut buf_y = LinearGuard::new(Vec::<usize>::with_capacity(blocks.min(128)), |v| v.free());
+    let mut cand = LinearGuard::new(Vec::<usize>::with_capacity(blocks.min(256)), |v| v.free());
 
     for _round in 0..MAX_MERGES {
         let mut best_edge_idx = usize::MAX;
@@ -1983,7 +1982,7 @@ fn ext_tsp_order(
     // 4. Unreachable non-cold blocks in RPO order.
     // 5. Cold blocks in RPO order.
     let entry_chain = at_usize(chain_of, 0);
-    let mut rem_chains = LinearGuard::new(Vec::<usize>::new(), |v| v.free(alloc));
+    let mut rem_chains = LinearGuard::new(Vec::<usize>::new(), |v| v.free());
     for c in 0..blocks {
         if c != entry_chain && at_usize(chain_head, c) != usize::MAX {
             rem_chains.push(c);
@@ -2037,11 +2036,10 @@ fn ext_tsp_order(
 fn greedy_trace_order(
     cfg: &CfgInfo<'_>,
     freq: &FreqInfo,
-    order: &mut Vec<usize>,
-    alloc: Alloc<'_>,
+    order: &mut Vec<usize>
 ) {
     let blocks = cfg.blocks;
-    let mut placed = LinearGuard::new(Vec::<bool>::from_iter(core::iter::repeat_n(false, blocks)), |v| v.free(alloc));
+    let mut placed = LinearGuard::new(Vec::<bool>::from_iter(core::iter::repeat_n(false, blocks)), |v| v.free());
 
     let pick_next = |u: usize, placed: &[bool]| -> Option<usize> {
         let u_depth = cfg.loop_depth(u);
@@ -2089,7 +2087,7 @@ fn greedy_trace_order(
     extend_trace(0, &mut placed, order);
 
     // 2. Remaining hot reachable seeds ordered by `(is_pure_term_exit, Reverse(block_freq), rpo)`.
-    let mut seeds = LinearGuard::new(Vec::<usize>::with_capacity(cfg.hot_reachable_count), |v| v.free(alloc));
+    let mut seeds = LinearGuard::new(Vec::<usize>::with_capacity(cfg.hot_reachable_count), |v| v.free());
     for &b in cfg.rpo.iter() {
         if cfg.reachable(b) && !cfg.is_cold(b) && !at_bool(&placed, b) {
             seeds.push(b);

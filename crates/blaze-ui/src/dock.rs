@@ -113,10 +113,9 @@ pub struct DockWorkspace<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for DockWorkspace<A> {
     fn drop(&mut self) {
-        let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle();
-            self.leaves.clear_and_free(alloc);
-            self.splitters.clear_and_free(alloc);
+        { 
+            self.leaves.clear_and_free();
+            self.splitters.clear_and_free();
         }
     }
 }
@@ -222,7 +221,7 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
         for &e in children.as_slice() {
             if world.get::<DockTab>(e)?.is_some() {
                 let ord = world.get::<ChildOrder>(e)?.map_or(u32::MAX, |o| o.0);
-                ({ let alloc = storage.handle(); pairs.0.try_push((ord, e), alloc) })
+                ({  pairs.0.try_push((ord, e)) })
                     .map_err(|r| UiError::Alloc(r.why))?;
             }
         }
@@ -230,7 +229,7 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
         pairs.0.as_mut_slice().sort_unstable();
         let mut out = blaze_ecs::guarded::guard(Vec::new(), alloc);
         for &(_, e) in pairs.0.as_slice() {
-            out.0.try_push(e, alloc).map_err(|r| UiError::Alloc(r.why))?;
+            out.0.try_push(e).map_err(|r| UiError::Alloc(r.why))?;
         }
         Ok(out)
     }
@@ -305,8 +304,8 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
                     if !header.is_valid() || !body.is_valid() {
                         return Err(UiError::InvalidEntity(leaf));
                     }
-                    ({ let alloc = storage.handle();
-                        self.leaves.try_push(DockLeafRect { leaf, rect: bounds, header, body, active_tab: active }, alloc)
+                    ({ 
+                        self.leaves.try_push(DockLeafRect { leaf, rect: bounds, header, body, active_tab: active })
                     }).map_err(|r| UiError::Alloc(r.why))?;
                     return Ok(());
                 }
@@ -322,7 +321,7 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
         }
 
         let mut stack = blaze_ecs::guarded::guard(Vec::<(Entity, Rect)>::new(), storage.handle());
-        ({ let alloc = storage.handle(); stack.0.try_push((root, bounds), alloc) })
+        ({  stack.0.try_push((root, bounds)) })
             .map_err(|r| UiError::Alloc(r.why))?;
 
         while let Some((node, r)) = stack.0.pop() {
@@ -365,13 +364,13 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
                 if !ra.is_valid() || !rb.is_valid() || !srect.is_valid() {
                     return Err(UiError::InvalidEntity(node));
                 }
-                ({ let alloc = storage.handle();
-                    self.splitters.try_push(DockSplitterRect { split: node, dir: split.dir, rect: srect, parent_rect: r }, alloc)
+                ({ 
+                    self.splitters.try_push(DockSplitterRect { split: node, dir: split.dir, rect: srect, parent_rect: r })
                 }).map_err(|r| UiError::Alloc(r.why))?;
                 // Push second first so first pops first (left-to-right / top-to-bottom).
-                ({ let alloc = storage.handle(); stack.0.try_push((split.second, rb), alloc) })
+                ({  stack.0.try_push((split.second, rb)) })
                     .map_err(|r| UiError::Alloc(r.why))?;
-                ({ let alloc = storage.handle(); stack.0.try_push((split.first, ra), alloc) })
+                ({  stack.0.try_push((split.first, ra)) })
                     .map_err(|r| UiError::Alloc(r.why))?;
             } else if let Some(leaf_comp) = world.get::<DockLeaf>(node)?.copied() {
                 let header = Rect::new(r.x, r.y, r.w, DOCK_HEADER_H.min(r.h));
@@ -379,15 +378,14 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
                 if !header.is_valid() || !body.is_valid() {
                     return Err(UiError::InvalidEntity(node));
                 }
-                ({ let alloc = storage.handle();
+                ({ 
                     self.leaves.try_push(DockLeafRect {
                         leaf: node,
                         rect: r,
                         header,
                         body,
                         active_tab: leaf_comp.active_tab,
-                    },
-                    alloc)
+                    })
                 }).map_err(|r| UiError::Alloc(r.why))?;
             } else {
                 return Err(UiError::InvalidEntity(node));

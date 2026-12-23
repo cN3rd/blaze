@@ -708,9 +708,9 @@ struct Places<'a> {
 
 impl Drop for Places<'_> {
     fn drop(&mut self) {
-        self.addresses.clear_and_free(self.alloc);
-        self.classes.clear_and_free(self.alloc);
-        self.bounds.clear_and_free(self.alloc);
+        self.addresses.clear_and_free();
+        self.classes.clear_and_free();
+        self.bounds.clear_and_free();
     }
 }
 

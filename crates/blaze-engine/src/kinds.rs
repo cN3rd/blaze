@@ -302,7 +302,7 @@ impl fmt::Debug for Needs<'_> {
 
 impl Drop for Needs<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.local(); self.cells.clear_and_free(alloc) };
+        {  self.cells.clear_and_free() };
     }
 }
 
@@ -310,7 +310,7 @@ impl<'a> Needs<'a> {
     /// A need of `first`.
     pub fn new(first: CellId, alloc: SharedAlloc<'a>) -> Result<Needs<'a>, AllocFailure> {
         let mut needs = Needs { first, cells: CapVec::new(), alloc };
-        { let alloc = alloc.local(); needs.cells.try_push(first, alloc).map_err(|refused| refused.why)? };
+        {  needs.cells.try_push(first).map_err(|refused| refused.why)? };
         Ok(needs)
     }
 
@@ -320,8 +320,8 @@ impl<'a> Needs<'a> {
             Ok(_) => Ok(()),
             Err(_) if self.cells.len() >= NEEDS_CAP => Err(NeedError::Full),
             Err(at) => {
-                { let alloc = self.alloc.local();
-                    self.cells.try_insert_shift(at, cell, alloc).map_err(|refused| NeedError::Allocation(refused.why))?
+                { 
+                    self.cells.try_insert_shift(at, cell).map_err(|refused| NeedError::Allocation(refused.why))?
                 };
                 if at == 0 {
                     self.first = cell;
@@ -378,7 +378,7 @@ pub struct Out<'a> {
 
 impl Drop for Out<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.local(); self.made.clear_and_free(alloc) };
+        {  self.made.clear_and_free() };
     }
 }
 
@@ -407,8 +407,8 @@ impl<'a> Out<'a> {
     /// ([`Recorded::record`]); the maker must read one of its cells (engine.rs invariant 12).
     pub fn make(&mut self, planned: Planned, key: Key, outcome: Outcome<'a>, findings: u32) -> Result<(), Refusal> {
         let name = planned.name;
-        { let alloc = self.alloc.local();
-            self.made.try_push(MadeRecord { planned, key, outcome, findings }, alloc)
+        { 
+            self.made.try_push(MadeRecord { planned, key, outcome, findings })
                 .map_err(|refused| Refusal::Allocation { name, error: refused.why })
         }
     }

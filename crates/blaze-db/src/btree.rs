@@ -192,11 +192,11 @@ const _: () = assert!(core::mem::size_of::<DeleteStep>() == 32);
 
 impl<'a> LeafNode<'a> {
     fn insert(&mut self, pos: usize, key: &[u8], value: &[u8]) -> Result<(), DbError> {
-        { let alloc = self.alloc;
+        { 
             self.entries.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             let key = LinearGuard::new(blaze_own::cap::try_to_vec(key)?, |k: Vec<u8>| k.drop_with(self.alloc));
             let value = blaze_own::cap::try_to_vec(value)?;
-            self.entries.insert_shift(pos, (LinearGuard::dismiss(key), value), alloc);
+            self.entries.insert_shift(pos, (LinearGuard::dismiss(key), value));
         }
         Ok(())
     }
@@ -237,11 +237,11 @@ impl<'a> InternalNode<'a> {
         let added = if middle.is_some() { 2 } else { 1 };
         self.keys.try_reserve(added).map_err(blaze_own::AllocFailure::from)?;
         self.children.try_reserve(added).map_err(blaze_own::AllocFailure::from)?;
-        self.keys.insert_shift(index, LinearGuard::dismiss(sep_key), alloc);
-        self.children.insert_shift(index + 1, right, alloc);
+        self.keys.insert_shift(index, LinearGuard::dismiss(sep_key));
+        self.children.insert_shift(index + 1, right);
         if let Some(mid) = middle {
-            self.keys.insert_shift(index, blaze_own::cap::try_to_vec(key)?, alloc);
-            self.children.insert_shift(index + 1, mid, alloc);
+            self.keys.insert_shift(index, blaze_own::cap::try_to_vec(key)?);
+            self.children.insert_shift(index + 1, mid);
         }
         Ok(())
     }
@@ -695,7 +695,7 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
                     page: left_pba.pba,
                     reason: "missing left sibling entry",
                 })?;
-                right.entries.insert_shift(0, borrowed, alloc);
+                right.entries.insert_shift(0, borrowed);
             } else {
                 return Ok(());
             }
@@ -904,7 +904,7 @@ fn collect_pages_recursive<D: BlockDriver, A: Allocator + Copy>(
     mut path: Path<'_>,
     alloc: Alloc<'_>,
 ) -> Result<(), DbError> {
-    out.try_push(node_pba.pba, alloc)?;
+    out.try_push(node_pba.pba)?;
     if let VerifiedPage::Internal(VerifiedInteriorPage(internal)) = read_node(pager, node_pba, &mut path, alloc)? {
         for (index, &child) in internal.children.as_slice().iter().enumerate() {
             let child_path = path.child(internal.keys.as_slice(), index);

@@ -378,7 +378,7 @@ impl<'a> ArenaStrBuilder<'a> {
         if let Some(err) = self.failed {
             return Err(err);
         }
-        let result = { let alloc = self.arena.alloc(); self.buf.try_push(ch, alloc) };
+        let result = {  self.buf.try_push(ch) };
         if let Err(err) = result {
             self.failed = Some(err);
             return Err(err);
@@ -468,7 +468,7 @@ impl<'a, T> ArenaSliceBuilder<'a, T> {
     /// Appends one element into the scratch arena.
     #[inline]
     pub fn try_push(&mut self, value: T) -> Result<(), AllocFailure> {
-        { let alloc = self.arena.alloc(); self.buf.try_push(value, alloc).map_err(|r| r.why) }
+        {  self.buf.try_push(value).map_err(|r| r.why) }
     }
 
     /// Appends a slice of `Copy` elements into the scratch arena.
@@ -477,7 +477,7 @@ impl<'a, T> ArenaSliceBuilder<'a, T> {
     where
         T: Copy,
     {
-        { let alloc = self.arena.alloc(); self.buf.try_extend_from_slice(items, alloc) }
+        {  self.buf.try_extend_from_slice(items) }
     }
 
     /// Copies the built slice into its final arena allocation, which can fail.

@@ -184,7 +184,7 @@ fn try_outline_parts<'a>(
     let shared = par.shared_alloc();
     let mut rows = vector::<Option<SharedRows<'_>>>(shared.local());
     let mut jobs = { let alloc = shared.local();
-        rows.extend_from_iter(ranges.iter().map(|_| None), alloc);
+        rows.extend_from_iter(ranges.iter().map(|_| None));
         batches(ranges, rows.as_mut_slice(), text.len(), count, alloc)?
     };
     let edition = parser_edition(edition);

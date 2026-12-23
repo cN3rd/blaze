@@ -160,8 +160,7 @@ impl ValidationReport {
     /// Release the witness with the allocator supplied to validation.
     pub fn free_with<A: Allocator>(self, alloc: A) {
         if let Some(ce) = self.counterexample {
-            let owner = blaze_own::Erased::new(alloc);
-            { let alloc = owner.handle(); ce.args.free(alloc) }
+            {  ce.args.free() }
         }
     }
 
@@ -178,14 +177,14 @@ impl ValidationReport {
     }
 
     /// Continue past fuel limits so a later input can still supply a witness.
-    fn record(&mut self, alloc: blaze_own::Alloc<'_>, outcome: EvalOutcome) -> bool {
+    fn record(&mut self, outcome: EvalOutcome) -> bool {
         self.cases_checked += 1;
         match outcome {
             EvalOutcome::Equivalent => {}
             EvalOutcome::Inconclusive => self.inconclusive_cases += 1,
             EvalOutcome::Counterexample(ce) => {
                 if let Some(old) = blaze_own::replace_linear(&mut self.counterexample, Some(ce)) {
-                    old.args.free(alloc)
+                    old.args.free()
                 }
             }
         }
@@ -500,7 +499,7 @@ pub fn validate_equivalence<A: Allocator + Copy>(
                     set_at(args_vals.as_mut_slice(), i, Val::Int(u128::from(v)));
                     rem >>= bits;
                 }
-                if report.record(wave_alloc, eval_pair(
+                if report.record(eval_pair(
                     before,
                     after,
                     &mut args_u64,
@@ -557,7 +556,7 @@ pub fn validate_equivalence<A: Allocator + Copy>(
                     set_at(args_u64.as_mut_slice(), i, v);
                     set_at(args_vals.as_mut_slice(), i, Val::Int(u128::from(v)));
                 }
-                if report.record(wave_alloc, eval_pair(
+                if report.record(eval_pair(
                     before,
                     after,
                     &mut args_u64,
@@ -597,7 +596,7 @@ pub fn validate_equivalence<A: Allocator + Copy>(
                     set_at(args_vals.as_mut_slice(), i, Val::Int(u128::from(v)));
                 }
                 boundary_run += 1;
-                if report.record(wave_alloc, eval_pair(
+                if report.record(eval_pair(
                     before,
                     after,
                     &mut args_u64,
@@ -635,7 +634,7 @@ pub fn validate_equivalence<A: Allocator + Copy>(
                             set_at(args_vals.as_mut_slice(), i, Val::Int(u128::from(val)));
                         }
                         boundary_run += 1;
-                        if report.record(wave_alloc, eval_pair(
+                        if report.record(eval_pair(
                             before,
                             after,
                             &mut args_u64,
@@ -669,7 +668,7 @@ pub fn validate_equivalence<A: Allocator + Copy>(
                     set_at(args_vals.as_mut_slice(), i, Val::Int(u128::from(v)));
                 }
                 boundary_run += 1;
-                if report.record(wave_alloc, eval_pair(
+                if report.record(eval_pair(
                     before,
                     after,
                     &mut args_u64,
@@ -714,7 +713,7 @@ pub fn validate_equivalence<A: Allocator + Copy>(
             set_at(args_u64.as_mut_slice(), i, v);
             set_at(args_vals.as_mut_slice(), i, Val::Int(u128::from(v)));
         }
-        if report.record(wave_alloc, eval_pair(
+        if report.record(eval_pair(
             before,
             after,
             &mut args_u64,

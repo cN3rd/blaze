@@ -100,35 +100,34 @@ impl<'a> Encoder<'a> {
     pub fn encode<'f>(
         &mut self,
         fields: impl Iterator<Item = Field<'f>>,
-        out: &mut Vec<u8>,
-        alloc: Alloc<'_>,
+        out: &mut Vec<u8>
     ) -> Result<(), AllocFailure> {
         if let Some(last) = self.pending_final.take() {
             if let Some(min) = self.pending_min.take().filter(|&min| min < last) {
-                put_int(out, 0x20, 5, min, alloc)?;
+                put_int(out, 0x20, 5, min)?;
             }
-            put_int(out, 0x20, 5, last, alloc)?;
+            put_int(out, 0x20, 5, last)?;
         }
         for field in fields {
-            self.field(field, out, alloc)?;
+            self.field(field, out)?;
         }
         Ok(())
     }
 
-    fn field(&mut self, field: Field<'_>, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+    fn field(&mut self, field: Field<'_>, out: &mut Vec<u8>) -> Result<(), AllocFailure> {
         let (static_full, static_name) = find_static(field.name, field.value);
         let (dynamic_full, dynamic_name) = self.find_dynamic(field.name, field.value);
         let name_index = static_name.or(dynamic_name.and_then(|i| i.checked_add(STATIC_LEN)));
         if field.sensitive {
-            return self.literal(0x10, 4, name_index, field, out, alloc);
+            return self.literal(0x10, 4, name_index, field, out);
         }
         if let Some(index) = static_full.or(dynamic_full.and_then(|i| i.checked_add(STATIC_LEN))) {
-            return put_int(out, 0x80, 7, index, alloc);
+            return put_int(out, 0x80, 7, index);
         }
         if entry_size(field.name, field.value) > u64::from(self.table.max()) {
-            return self.literal(0x00, 4, name_index, field, out, alloc);
+            return self.literal(0x00, 4, name_index, field, out);
         }
-        self.literal(0x40, 6, name_index, field, out, alloc)?;
+        self.literal(0x40, 6, name_index, field, out)?;
         self.table.insert(field.name, field.value)
     }
 
@@ -139,20 +138,19 @@ impl<'a> Encoder<'a> {
         n: u8,
         name_index: Option<u32>,
         field: Field<'_>,
-        out: &mut Vec<u8>,
-        alloc: Alloc<'_>,
+        out: &mut Vec<u8>
     ) -> Result<(), AllocFailure> {
         match name_index {
-            Some(index) => put_int(out, flags, n, index, alloc)?,
+            Some(index) => put_int(out, flags, n, index)?,
             None => {
-                put_int(out, flags, n, 0, alloc)?;
-                self.string(field.name, out, alloc)?;
+                put_int(out, flags, n, 0)?;
+                self.string(field.name, out)?;
             }
         }
-        self.string(field.value, out, alloc)
+        self.string(field.value, out)
     }
 
-    fn string(&self, bytes: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+    fn string(&self, bytes: &[u8], out: &mut Vec<u8>) -> Result<(), AllocFailure> {
         let coded = huffman::encoded_len(bytes);
         let use_huffman = match self.strings {
             Strings::Raw => false,
@@ -161,11 +159,11 @@ impl<'a> Encoder<'a> {
         };
         let len = if use_huffman { coded } else { bytes.len() };
         let length = crate::wire_len("HPACK string length", len)?;
-        put_int(out, if use_huffman { 0x80 } else { 0 }, 7, length, alloc)?;
+        put_int(out, if use_huffman { 0x80 } else { 0 }, 7, length)?;
         if use_huffman {
-            huffman::encode(bytes, out, alloc)
+            huffman::encode(bytes, out)
         } else {
-            out.try_extend_from_slice(bytes, alloc)
+            out.try_extend_from_slice(bytes)
         }
     }
 

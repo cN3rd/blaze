@@ -657,17 +657,17 @@ impl<'f> CapTexts<'f> {
         self.ends.len()
     }
 
-    pub(crate) fn try_push(&mut self, arena: &Arena<'f>, text: &str) -> Result<u32, AllocFailure> {
+    pub(crate) fn try_push(&mut self, text: &str) -> Result<u32, AllocFailure> {
         let len = self.bytes.len();
         let overflow = AllocFailure::CapacityOverflow { what: "sweep UTF-8 bytes", len, additional: text.len() };
         let end = u32::try_from(len.checked_add(text.len()).ok_or(overflow)?).map_err(|_| overflow)?;
         let index = u32::try_from(self.len()).map_err(|_| AllocFailure::CapacityOverflow {
             what: "sweep text index", len: self.len(), additional: 1,
         })?;
-        { let alloc = arena.alloc();
+        { 
             self.ends.try_reserve(1)?;
-            self.bytes.try_extend_from_slice(text.as_bytes(), alloc)?;
-            if let Err(refused) = self.ends.try_push(end, alloc) {
+            self.bytes.try_extend_from_slice(text.as_bytes())?;
+            if let Err(refused) = self.ends.try_push(end) {
                 self.bytes.truncate(len);
                 return Err(refused.why);
             }
@@ -676,7 +676,7 @@ impl<'f> CapTexts<'f> {
     }
 
     pub(crate) fn push(&mut self, arena: &Arena<'f>, text: &str) -> u32 {
-        match self.try_push(arena, text) {
+        match self.try_push(text) {
             Ok(index) => index,
             Err(failure) => arena.fail(failure),
         }
@@ -1214,7 +1214,7 @@ pub fn list_dir<'f>(cx: &Cx, root: &Dir<ReadWrite>, dir: &str, frame: &'f Frame)
             let last = dir.rsplit('/').next().unwrap_or(dir);
             for (name, is_dir) in entries {
                 if wanted(last, &name, is_dir, false) {
-                    listing.try_push(&arena, &name, is_dir)?;
+                    listing.try_push(&name, is_dir)?;
                 }
             }
             return Ok(Some(listing));
@@ -1239,7 +1239,7 @@ pub fn list_dir<'f>(cx: &Cx, root: &Dir<ReadWrite>, dir: &str, frame: &'f Frame)
             bstd::fs::EntryKind::Other | bstd::fs::EntryKind::Gone => continue,
         };
         if wanted(last, first, is_dir, target_tagged) {
-            listing.try_push(&arena, first, is_dir)?;
+            listing.try_push(first, is_dir)?;
         }
     }
     Ok(Some(listing))
@@ -1294,10 +1294,10 @@ impl<'f> Listing<'f> {
         Self { names: CapTexts::new(), dirs: { let alloc = arena.alloc(); crate::guarded::Scratch::new(alloc) } }
     }
 
-    pub(crate) fn try_push(&mut self, arena: &Arena<'f>, name: &str, is_dir: bool) -> Result<(), CliError> {
+    pub(crate) fn try_push(&mut self, name: &str, is_dir: bool) -> Result<(), CliError> {
         { 
             self.dirs.try_reserve(1).map_err(|_| CliError::Text { what: "cannot reserve directory entry flags" })?;
-            self.names.try_push(arena, name).map_err(|_| CliError::Text { what: "cannot store directory entry names in the 32-bit text slab" })?;
+            self.names.try_push(name).map_err(|_| CliError::Text { what: "cannot store directory entry names in the 32-bit text slab" })?;
             self.dirs.push(is_dir);
         }
         Ok(())
@@ -2635,7 +2635,7 @@ mod tests {
         assert_eq!(texts.len(), 0);
         let runs = ["", "café", "", "日", ""];
         for (i, run) in runs.iter().enumerate() {
-            assert_eq!(idx(texts.try_push(&arena, run).expect("text")), i);
+            assert_eq!(idx(texts.try_push(run).expect("text")), i);
         }
         assert_eq!(texts.ends.as_slice(), &[0, 5, 5, 8, 8]);
         assert_eq!(texts.bytes.as_slice(), "café日".as_bytes());

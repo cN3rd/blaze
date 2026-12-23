@@ -77,29 +77,29 @@ impl Top100World {
                 from_trait: None,
             },
             |world| {
-                { let alloc = test_alloc(); world.free(alloc); }
+                { let alloc = test_alloc(); world.free(); }
             },
         )
     }
 
     #[blaze::consumes]
-    fn free(self, alloc: Alloc<'_>) {
-        self.adts.free(alloc);
-        self.deref_impls.free(alloc);
-        self.copy_args_none.free(alloc);
-        self.field_counts.free(alloc);
-        self.variant_field_counts.free(alloc);
-        self.assoc_items.free(alloc);
-        self.implied_params.free(alloc);
-        self.implied_regions.free(alloc);
-        self.variances.free(alloc);
-        self.c_variadics.free(alloc);
-        self.fn_traits.free(alloc);
-        self.owner_trait_impls.free(alloc);
-        self.trait_lts.free(alloc);
-        self.alias_lts.free(alloc);
-        self.drop_args.free(alloc);
-        self.drop_strict.free(alloc);
+    fn free(self) {
+        self.adts.free();
+        self.deref_impls.free();
+        self.copy_args_none.free();
+        self.field_counts.free();
+        self.variant_field_counts.free();
+        self.assoc_items.free();
+        self.implied_params.free();
+        self.implied_regions.free();
+        self.variances.free();
+        self.c_variadics.free();
+        self.fn_traits.free();
+        self.owner_trait_impls.free();
+        self.trait_lts.free();
+        self.alias_lts.free();
+        self.drop_args.free();
+        self.drop_strict.free();
     }
 }
 

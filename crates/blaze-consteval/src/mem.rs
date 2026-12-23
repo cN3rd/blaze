@@ -451,9 +451,9 @@ impl<A: Allocator + Clone> Memory<A> {
         let end = heap_index(end)?;
         let words = words_for(end);
         if end > self.heap.len() {
-            { let alloc = self.alloc.handle();
+            { 
                 self.heap.try_reserve(end - self.heap.len()).map_err(|error| memory_failure(blaze_own::AllocFailure::from(error), limit))?;
-                self.init.try_resize(words, 0u64, alloc).map_err(|error| memory_failure(error, limit))?;
+                self.init.try_resize(words, 0u64).map_err(|error| memory_failure(error, limit))?;
                 self.heap.resize(end, 0u8);
             }
         }
@@ -796,8 +796,8 @@ impl<A: Allocator + Clone> Memory<A> {
                     break;
                 }
                 if at >= src.offset && at + width <= src_end {
-                    { let alloc = self.alloc.handle();
-                        self.scratch.try_push((at - src.offset, t), alloc)
+                    { 
+                        self.scratch.try_push((at - src.offset, t))
                             .map_err(|error| memory_failure(error.why, self.limit))?;
                     }
                 } else {

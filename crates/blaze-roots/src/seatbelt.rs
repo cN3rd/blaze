@@ -106,7 +106,7 @@ pub fn render_sbpl<'a, 'r>(rules: impl Iterator<Item = SbplRule<'r>>, alloc: All
     }
     let mut out = SbplProfile { bytes: LinearGuard::new((Vec::new(), alloc), release) };
     let mut put = |bytes: &[u8]| {
-        ({ out.bytes.0.try_extend_from_slice(bytes, alloc) }).map_err(|_| SbplError::OutOfMemory)
+        ({ out.bytes.0.try_extend_from_slice(bytes) }).map_err(|_| SbplError::OutOfMemory)
     };
     let mut allows_posix_shell = false;
     put(PREAMBLE)?;

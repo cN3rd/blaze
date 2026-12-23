@@ -2321,7 +2321,7 @@ impl<'a> RunMode<'a> {
         };
         let count = self.told.len();
         let mut scratch = guard({  cap::Vec::with_capacity(count) }, self.alloc);
-        { let alloc = self.alloc; scratch.get_mut().0.extend_from_iter((0..count).map(|_| guard(cap::Vec::new(), self.alloc)), alloc); }
+        {  scratch.get_mut().0.extend_from_iter((0..count).map(|_| guard(cap::Vec::new(), self.alloc))); }
         let scratch = scratch.get_mut().0.as_mut_slice();
         let mut metas = guard({  cap::Vec::with_capacity(count) }, self.alloc);
         for (&(key, record), buffer) in self.told.entries.get().0.iter().zip(scratch.iter_mut()) {
@@ -3461,7 +3461,7 @@ impl RecordSource for Folder<'_> {
         }
         scratch.clear();
         scratch.try_reserve_exact(size).map_err(|_| missing(no_mem))?;
-        scratch.try_resize(size, 0, alloc).map_err(|_| missing(no_mem))?;
+        scratch.try_resize(size, 0).map_err(|_| missing(no_mem))?;
         #[cfg(unix)]
         {
             let mut filled = 0usize;

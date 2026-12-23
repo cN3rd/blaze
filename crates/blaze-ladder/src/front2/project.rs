@@ -790,7 +790,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                 cause: super::consts::RequiredBodyCause::Check(CheckFail::Gap { gaps, .. }),
                 ..
             })) => {
-                verdict.gaps.extend_from_iter(gaps, alloc);
+                verdict.gaps.extend_from_iter(gaps);
                 return verdict;
             }
             // A macro's own error at a call (`include_str!` of a missing file, `compile_error!`,
@@ -2773,16 +2773,16 @@ fn project_effect_operands<'a>(
     b.flags = view.flags;
     b.origins = view.origins;
     b.lir.head = view.lir.head;
-    { let alloc = output;
+    { 
         for &id in view.tys.list_words() {
-            b.tys.push_list(&[AirTy(id)], alloc);
+            b.tys.push_list(&[AirTy(id)]);
         }
         for (index, _) in (0u32..).zip(view.tys.words()) {
             let ty = view.tys.get(AirTy(index)).ok_or_else(bad)?;
             let copy = if let PortableTy::ConstValue { ty, bits } = ty {
-                b.tys.push_const(ty, view.tys.const_bits(bits).ok_or_else(bad)?, alloc)
+                b.tys.push_const(ty, view.tys.const_bits(bits).ok_or_else(bad)?)
             } else {
-                b.tys.push(ty, alloc)
+                b.tys.push(ty)
             };
             if copy.0 != index { return Err(bad()); }
         }
@@ -2819,7 +2819,7 @@ fn project_effect_operands<'a>(
             place.ty = local.ty;
             continue;
         }
-        let ty = { let alloc = output; b.tys.push(view.tys.get(place.ty).ok_or_else(bad)?, alloc) };
+        let ty = {  b.tys.push(view.tys.get(place.ty).ok_or_else(bad)?) };
         if ty.index() != air.ground_types.len() { return Err(bad()); }
         callbacks.push_in((ty, callback));
         let ground = *air.ground_types.get(place.ty.index()).ok_or_else(bad)?;

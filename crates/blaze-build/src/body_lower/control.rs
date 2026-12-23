@@ -852,7 +852,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             let defers = self.work.0.defers.len();
             let mut nested_combinations = 0;
             loop {
-                let mut next = scratch(choice.clone_in(alloc), alloc);
+                let mut next = scratch(choice.clone_in(), alloc);
                 let more = self.advance_choices(arm.pat, &mut next, &mut nested_combinations, alloc)?;
                 let fail = if more { self.block(BlockKind::Normal)? } else { arm_fail };
                 let (source, commit) = self.residual_source(arm.pat, scrutinee, fail, expr, guarded_residual, alloc)?;
@@ -967,18 +967,18 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 PatternChildren::All => {}
             }
             match form {
-                Pat::Bind { sub, .. } => work.extend_from_iter(sub.map(Work::Enter), alloc),
+                Pat::Bind { sub, .. } => work.extend_from_iter(sub.map(Work::Enter)),
                 Pat::Ref { inner, .. } => work.push(Work::Enter(inner)),
                 Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. }
                 | Pat::Slice { elems, .. } | Pat::Or { alts: elems } => {
                     let pats = self.body.pat_lists.get(list_range(elems)?)
                         .ok_or(malformed("an AIR pattern list"))?;
-                    work.extend_from_iter(pats.iter().rev().copied().map(Work::Enter), alloc);
+                    work.extend_from_iter(pats.iter().rev().copied().map(Work::Enter));
                 }
                 Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                     let fields = self.body.field_pats.get(list_range(fields)?)
                         .ok_or(malformed("an AIR field pattern list"))?;
-                    work.extend_from_iter(fields.iter().rev().map(|field| Work::Enter(field.pat)), alloc);
+                    work.extend_from_iter(fields.iter().rev().map(|field| Work::Enter(field.pat)));
                 }
                 Pat::Missing | Pat::Wild | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_)
                 | Pat::Range { .. } | Pat::Regex { .. } => {}
@@ -1086,7 +1086,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let done = self.block(BlockKind::Normal)?;
         let mut nested_combinations = 0;
         loop {
-            let mut next = scratch(choice.clone_in(alloc), alloc);
+            let mut next = scratch(choice.clone_in(), alloc);
             let more = self.advance_choices(pat, &mut next, &mut nested_combinations, alloc)?;
             let miss = if more { self.block(BlockKind::Normal)? } else { fail };
             self.test_pattern(pat, source, miss, expr, choice, alloc)?;
@@ -1161,14 +1161,14 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let mut pending = scratch(Vec::new(), alloc);
         let mut seen = guard(blaze_own::cap::BTreeSet::new(), alloc);
         let scratch_error = |cause| BuildError::AirBody(blaze_typeck::typed_body::BodyError::Scratch(cause));
-        pending.try_push(root, alloc).map_err(|r| scratch_error(r.why))?;
+        pending.try_push(root).map_err(|r| scratch_error(r.why))?;
         while let Some(id) = pending.pop() {
             if !seen.0.try_insert(id, alloc).map_err(|r| scratch_error(r.why))? {
                 continue;
             }
             let expr = self.expr(id)?;
             let mut enqueue = |child| {
-                pending.try_push(child, alloc).map_err(|r| scratch_error(r.why))
+                pending.try_push(child).map_err(|r| scratch_error(r.why))
             };
             if let Expr::Local(local) = expr {
                 if bindings.iter().any(|&(_, pat)| pat == local) {
@@ -1966,7 +1966,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     let len = usize::try_from(range.len).map_err(|_| bad())?;
                     let end = start.checked_add(len).ok_or_else(bad)?;
                     let fields = adt.fields.get(start..end).ok_or_else(bad)?;
-                    names.extend_from_iter(fields.iter().map(|field| field.name), alloc);
+                    names.extend_from_iter(fields.iter().map(|field| field.name));
                     (variant, names)
                 } else {
                     return Err(malformed("a brace pattern of non-aggregate type"));

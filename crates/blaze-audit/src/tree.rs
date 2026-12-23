@@ -266,8 +266,7 @@ pub fn digest(files: &[TreeFile<'_>], algo: Algo) -> Result<Digest, TreeRefused>
         kind: file.kind,
         blake3: Blake3::of(file.bytes),
         len,
-    }),
-    alloc);
+    }));
     drop(included);
     let listed = listing(&mut entries).map_err(|it| TreeRefused::Listing(it.to_string()))?;
     for &(path, target) in links.iter() {

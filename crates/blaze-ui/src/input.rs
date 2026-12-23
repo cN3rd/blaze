@@ -106,10 +106,9 @@ pub struct InputState<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for InputState<A> {
     fn drop(&mut self) {
-        let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle();
-            self.events.clear_and_free(alloc);
-            self.dirty_paint.clear_and_free(alloc);
+        { 
+            self.events.clear_and_free();
+            self.dirty_paint.clear_and_free();
         }
     }
 }
@@ -142,14 +141,12 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
     }
 
     fn emit(&mut self, event: UiEvent) -> Result<(), UiError> {
-        let storage = Erased::new(self.alloc);
-        ({ let alloc = storage.handle(); self.events.try_push(event, alloc) }).map_err(|r| UiError::Alloc(r.why))
+        ({  self.events.try_push(event) }).map_err(|r| UiError::Alloc(r.why))
     }
 
     fn mark_paint(&mut self, entity: Entity) -> Result<(), UiError> {
         if !self.dirty_paint.iter().any(|&e| e == entity) {
-            let storage = Erased::new(self.alloc);
-            ({ let alloc = storage.handle(); self.dirty_paint.try_push(entity, alloc) }).map_err(|r| UiError::Alloc(r.why))?;
+            ({  self.dirty_paint.try_push(entity) }).map_err(|r| UiError::Alloc(r.why))?;
         }
         Ok(())
     }

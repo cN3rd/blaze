@@ -195,7 +195,7 @@ fn join_all_collects_in_input_order_and_preserves_lowest_index_error() {
             match join_all(&cx, TASK_FRAME, fail_tasks, alloc) {
                 Err(err) => err,
                 Ok(unexpected) => {
-                    unexpected.free(alloc);
+                    unexpected.free();
                     panic!("join_all must fail when tasks fail");
                 }
             }

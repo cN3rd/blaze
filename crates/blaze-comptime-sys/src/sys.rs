@@ -357,26 +357,26 @@ impl Files {
         }
     }
 
-    fn detach(&mut self, i: usize, alloc: Alloc<'_>) {
+    fn detach(&mut self, i: usize) {
         if !self.slots[i].path.is_empty() {
             let bucket = self.bucket(&self.slots[i].path);
             let entries = &mut self.buckets[bucket];
             if let Some(at) = entries.iter().position(|&entry| entry == i) {
                 entries.remove_swap(at);
             }
-            self.slots[i].path.clear_and_free(alloc);
+            self.slots[i].path.clear_and_free();
         }
     }
 
-    fn release(&mut self, i: usize, alloc: Alloc<'_>) -> u64 {
+    fn release(&mut self, i: usize) -> u64 {
         self.slots[i].refs -= 1;
         if self.slots[i].refs != 0 {
             return 0;
         }
-        self.detach(i, alloc);
+        self.detach(i);
         let file = &mut self.slots[i];
         let len = file.bytes.len();
-        file.bytes.clear_and_free(alloc);
+        file.bytes.clear_and_free();
         self.free.push(i);
         byte_count(len)
     }
@@ -944,7 +944,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             let file = &mut files.slots[i];
             if flags & c.o_trunc != 0 {
                 self.held -= byte_count(file.bytes.len());
-                file.bytes.clear_and_free(alloc);
+                file.bytes.clear_and_free();
             }
             file.refs += 1;
             i
@@ -981,7 +981,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         match self.install(desc) {
             Ok(fd) => self.finish(Ok(Ret::Int(i64::from(fd.0)))),
             Err(errno) => {
-                self.held -= self.buffers.0.files.release(file, alloc);
+                self.held -= self.buffers.0.files.release(file);
                 self.finish(Err(errno))
             }
         }
@@ -1101,11 +1101,11 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 }
                 if self.pending == Pending::Rename {
                     if let Some(i) = files.lookup(&buffers.path2) {
-                        files.detach(i, alloc);
+                        files.detach(i);
                     }
                 }
                 if let Some(i) = files.lookup(&buffers.path) {
-                    files.detach(i, alloc);
+                    files.detach(i);
                     if self.pending == Pending::Rename {
                         swap_linear(&mut files.slots[i].path, &mut buffers.path2);
                         files.index(i);
@@ -1354,7 +1354,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             self.buffers.0.free_opens.push(slot);
             match &open.desc {
                 Desc::File { file, .. } => {
-                    self.held -= self.buffers.0.files.release(*file, alloc);
+                    self.held -= self.buffers.0.files.release(*file);
                 }
                 Desc::Dir { names: bytes, .. } => {
                     self.held -= byte_count(bytes.len());
@@ -1364,7 +1364,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                     p.readers -= 1;
                     if p.readers == 0 {
                         self.held -= byte_count(p.bytes.len() - p.at);
-                        p.bytes.clear_and_free(alloc);
+                        p.bytes.clear_and_free();
                         p.at = 0;
                     }
                 }
@@ -1373,7 +1373,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                     p.writers -= 1;
                     if p.writers == 0 && p.readers == 0 {
                         self.held -= byte_count(p.bytes.len() - p.at);
-                        p.bytes.clear_and_free(alloc);
+                        p.bytes.clear_and_free();
                         p.at = 0;
                     }
                 }

@@ -131,7 +131,7 @@ impl<T> GuardedVec<'_, T> {
     }
 
     fn try_push(&mut self, #[blaze::consumes] value: T) -> Result<(), blaze_own::Refused<T>> {
-        { let alloc = self.1; self.0.try_push(value, alloc) }
+        {  self.0.try_push(value) }
     }
 
     fn push(&mut self, #[blaze::consumes] value: T) {
@@ -146,7 +146,7 @@ impl<T> GuardedVec<'_, T> {
     }
 
     fn extend_from_iter(&mut self, iter: impl IntoIterator<Item = T>) {
-        { let alloc = self.1; self.0.extend_from_iter(iter, alloc) }
+        {  self.0.extend_from_iter(iter) }
     }
 
     fn resize(&mut self, len: usize, value: T)
@@ -164,14 +164,13 @@ impl<T> GuardedVec<'_, T> {
     /// Release scratch storage before the next phase starts.
     #[blaze::consumes]
     fn free(self) {
-        let alloc = self.1;
-        self.into_inner().free(alloc)
+        self.into_inner().free()
     }
 }
 
 impl<T> Drop for GuardedVec<'_, T> {
     fn drop(&mut self) {
-        { let alloc = self.1; self.0.clear_and_free(alloc) }
+        {  self.0.clear_and_free() }
     }
 }
 

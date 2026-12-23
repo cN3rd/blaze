@@ -742,7 +742,7 @@ fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: C
     // Each file: its pack path, whether its own module's children sit beside it (a root, a
     // `mod.rs`, or a file a `#[path]` loads: rustc's owned directory) or under its stem, and
     // whether the `mod` that loads it is live (`Unknown` under a profile's atom).
-    let release = move |v: Vec<Found<'t>>| v.drop_with_fn(alloc, |f| f.path.drop_with(alloc));
+    let release = move |v: Vec<Found<'t>>| v.drop_with_fn(|f| f.path.drop_with(alloc));
     let mut files = LinearGuard::new(Vec::new(), release);
     let mut found = LinearGuard::new(Vec::new(), release);
     // The queue and the index share each path. Preserve first-discovery order for diagnostics.
@@ -759,7 +759,7 @@ fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: C
     let mut owned_paths = LinearGuard::new(BTreeSet::new(), release_index);
     let mut stem_paths = LinearGuard::new(BTreeSet::new(), release_index);
     let root = ThinStr::try_from_str(root, alloc).map_err(|err| owned_refusal(ThinStr::empty(), scan_alloc(err, 1)))?;
-    files.try_push(Found { path: root, owned: true, live: Holds::Yes }, alloc)
+    files.try_push(Found { path: root, owned: true, live: Holds::Yes })
         .map_err(|err| owned_refusal(err.value.path, scan_alloc(err.why, 1)))?;
     let mut unique_files = 1;
     let mut facts = RootFacts { sysroot: ImplicitSysroot::Std, extern_core: false, extern_alloc: false, extern_std: false };
@@ -790,9 +790,9 @@ fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: C
         let parent = parent.as_bytes();
         let name = name.as_bytes();
         dir.clear();
-        dir.try_extend_from_slice(parent, alloc).map_err(|err| refused(current, scan_alloc(err, 1)))?;
+        dir.try_extend_from_slice(parent).map_err(|err| refused(current, scan_alloc(err, 1)))?;
         if !entry.owned && name != b"mod.rs".as_slice() {
-            push_segment(&mut dir, name.strip_suffix(b".rs".as_slice()).unwrap_or(name), alloc)
+            push_segment(&mut dir, name.strip_suffix(b".rs".as_slice()).unwrap_or(name))
                 .map_err(|err| refused(current, scan_alloc(err, 1)))?;
         }
         scan_file(text, start, cfg, entry.live, parent, &mut dir, &read, &mut facts, &mut found, alloc).map_err(|why| refused(current, why))?;
@@ -811,7 +811,7 @@ fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: C
                 unique_files += 1;
             }
             remember(seen, &file.path, alloc).map_err(|why| refused(&file.path, why))?;
-            files.try_push(LinearGuard::dismiss(file), alloc)
+            files.try_push(LinearGuard::dismiss(file))
                 .map_err(|err| owned_refusal(err.value.path, scan_alloc(err.why, 1)))?;
         }
     }
@@ -832,15 +832,15 @@ fn scan_alloc(why: AllocFailure, line: u32) -> ImpliedRefused<'static> {
 }
 
 /// `segment` appended to the path `dir` with a `/` between.
-fn push_segment(dir: &mut Vec<u8>, segment: &[u8], alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+fn push_segment(dir: &mut Vec<u8>, segment: &[u8]) -> Result<(), AllocFailure> {
     if !dir.is_empty() {
-        dir.try_push(b'/', alloc).map_err(|err| err.why)?;
+        dir.try_push(b'/').map_err(|err| err.why)?;
     }
-    dir.try_extend_from_slice(segment, alloc)
+    dir.try_extend_from_slice(segment)
 }
 
 /// Remove `.` and `..` segments, refusing a `..` that leaves the top.
-fn normalized(path: &[u8], out: &mut Vec<u8>, line: &impl Fn() -> u32, alloc: Alloc<'_>) -> Result<(), ImpliedRefused<'static>> {
+fn normalized(path: &[u8], out: &mut Vec<u8>, line: &impl Fn() -> u32) -> Result<(), ImpliedRefused<'static>> {
     out.clear();
     for segment in path.split(|b| *b == b'/') {
         match segment {
@@ -852,7 +852,7 @@ fn normalized(path: &[u8], out: &mut Vec<u8>, line: &impl Fn() -> u32, alloc: Al
                 }
                 out.truncate(cut);
             }
-            _ => push_segment(out, segment, alloc).map_err(|err| scan_alloc(err, line()))?,
+            _ => push_segment(out, segment).map_err(|err| scan_alloc(err, line()))?,
         }
     }
     Ok(())
@@ -1001,10 +1001,10 @@ fn scan_file<'t>(
                     Tok::Punct(b';') => {
                         if live != Holds::No {
                             let base: &[u8] = if inline == 0 { parent } else { dir.as_slice() };
-                            let owned = module_file(name, path, base, dir.as_slice(), read, (&mut candidate, &mut path_buf), line, alloc)?;
+                            let owned = module_file(name, path, base, dir.as_slice(), read, (&mut candidate, &mut path_buf), line)?;
                             let path = core::str::from_utf8(&path_buf).map_err(|why| ImpliedRefused::PathEncoding { line: line(), why })?;
                             let path = ThinStr::try_from_str(path, alloc).map_err(|err| scan_alloc(err, line()))?;
-                            if let Err(err) = found.try_push(Found { path, owned, live }, alloc) {
+                            if let Err(err) = found.try_push(Found { path, owned, live }) {
                                 err.value.path.drop_with(alloc);
                                 return Err(scan_alloc(err.why, line()));
                             }
@@ -1014,9 +1014,9 @@ fn scan_file<'t>(
                         pending_path = None;
                     }
                     Tok::Open(b'{') => {
-                        braces.try_push(Brace { live, dir_len: dir.len(), group, module: true }, alloc)
+                        braces.try_push(Brace { live, dir_len: dir.len(), group, module: true })
                             .map_err(|err| scan_alloc(err.why, line()))?;
-                        push_segment(dir, path.unwrap_or(name).as_bytes(), alloc).map_err(|err| scan_alloc(err, line()))?;
+                        push_segment(dir, path.unwrap_or(name).as_bytes()).map_err(|err| scan_alloc(err, line()))?;
                         inline += 1;
                         group = 0;
                         prefix = Prefix::Start;
@@ -1099,7 +1099,7 @@ fn scan_file<'t>(
                 lx.at = save;
             }
             Tok::Open(b'{') => {
-                braces.try_push(Brace { live, dir_len: dir.len(), group, module: false }, alloc)
+                braces.try_push(Brace { live, dir_len: dir.len(), group, module: false })
                     .map_err(|err| scan_alloc(err.why, line()))?;
                 group = 0;
                 pending_live = Holds::Yes;
@@ -1144,8 +1144,7 @@ fn module_file<'t>(
     dir: &[u8],
     read: &impl Fn(&str) -> Option<&'t str>,
     (scratch, out): (&mut Vec<u8>, &mut Vec<u8>),
-    line: impl Fn() -> u32,
-    alloc: Alloc<'_>,
+    line: impl Fn() -> u32
 ) -> Result<bool, ImpliedRefused<'t>> {
     let exists = |p: &[u8]| {
         core::str::from_utf8(p)
@@ -1156,33 +1155,33 @@ fn module_file<'t>(
     out.clear();
     if let Some(path) = path {
         scratch.clear();
-        scratch.try_extend_from_slice(base, alloc).map_err(allocation)?;
-        push_segment(scratch, path.as_bytes(), alloc).map_err(allocation)?;
-        normalized(scratch, out, &line, alloc)?;
+        scratch.try_extend_from_slice(base).map_err(allocation)?;
+        push_segment(scratch, path.as_bytes()).map_err(allocation)?;
+        normalized(scratch, out, &line)?;
         if !exists(out)? {
             return Err(ImpliedRefused::ModuleFile { name, line: line() });
         }
         return Ok(true);
     }
-    normalized(dir, scratch, &line, alloc)?;
-    push_segment(scratch, name.as_bytes(), alloc).map_err(allocation)?;
+    normalized(dir, scratch, &line)?;
+    push_segment(scratch, name.as_bytes()).map_err(allocation)?;
     let stem = scratch.len();
-    scratch.try_extend_from_slice(b".rs", alloc).map_err(allocation)?;
+    scratch.try_extend_from_slice(b".rs").map_err(allocation)?;
     let flat = exists(scratch)?;
     scratch.truncate(stem);
-    scratch.try_extend_from_slice(b"/mod.rs", alloc).map_err(allocation)?;
+    scratch.try_extend_from_slice(b"/mod.rs").map_err(allocation)?;
     let nested = exists(scratch)?;
     match (flat, nested) {
         (true, true) => Err(ImpliedRefused::TwoModuleFiles { name, line: line() }),
         (false, false) => Err(ImpliedRefused::ModuleFile { name, line: line() }),
         (true, false) => {
             scratch.truncate(stem);
-            scratch.try_extend_from_slice(b".rs", alloc).map_err(allocation)?;
-            out.try_extend_from_slice(scratch, alloc).map_err(allocation)?;
+            scratch.try_extend_from_slice(b".rs").map_err(allocation)?;
+            out.try_extend_from_slice(scratch).map_err(allocation)?;
             Ok(false)
         }
         (false, true) => {
-            out.try_extend_from_slice(scratch, alloc).map_err(allocation)?;
+            out.try_extend_from_slice(scratch).map_err(allocation)?;
             Ok(true)
         }
     }
@@ -1271,7 +1270,7 @@ pub fn first_in_cycle(deps: &[&[u32]], alloc: Alloc<'_>) -> Result<Option<usize>
                 continue;
             }
             *state = State::Visiting;
-            stack.try_push((root, 0), alloc).map_err(|e| e.why)?;
+            stack.try_push((root, 0)).map_err(|e| e.why)?;
             while let Some(&mut (unit, ref mut next)) = stack.last_mut() {
                 let Some(edges) = deps.get(unit) else { return Ok(Some(root)) };
                 let Some(&dep) = edges.get(*next) else {
@@ -1288,7 +1287,7 @@ pub fn first_in_cycle(deps: &[&[u32]], alloc: Alloc<'_>) -> Result<Option<usize>
                     State::Visiting => return Ok(Some(root)),
                     State::New => {
                         *state = State::Visiting;
-                        stack.try_push((dep, 0), alloc).map_err(|e| e.why)?;
+                        stack.try_push((dep, 0)).map_err(|e| e.why)?;
                     }
                 }
             }

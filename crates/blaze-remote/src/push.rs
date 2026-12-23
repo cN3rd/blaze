@@ -217,7 +217,7 @@ impl Drop for Push<'_, '_> {
     fn drop(&mut self) {
         replace_linear(&mut self.segs, cap::Vec::new()).drop_with(self.alloc);
         replace_linear(&mut self.entries, cap::Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.bundles, cap::Vec::new()).drop_with_fn(self.alloc, |(_, manifest)| manifest.drop_with(self.alloc));
+        replace_linear(&mut self.bundles, cap::Vec::new()).drop_with_fn(|(_, manifest)| manifest.drop_with(self.alloc));
         replace_linear(&mut self.queue, cap::VecDeque::new()).drop_with(self.alloc);
         replace_linear(&mut self.runs, cap::Vec::new()).drop_with(self.alloc);
     }
@@ -257,7 +257,7 @@ impl<'p, 'a> Push<'p, 'a> {
             let at = read.segment;
             for rec in read.records() {
                 let entry = Entry::new(rec.key, rec.value, at, rec.at, rec.len).map_err(|why| refused(object, Some(About::Record(rec.key)), why))?;
-                entries.try_push(entry, alloc).map_err(|failure| Failure::Allocation(failure.why))?;
+                entries.try_push(entry).map_err(|failure| Failure::Allocation(failure.why))?;
             }
             { segs.push(Seg { bytes, at, records: at.count() }); }
         }
@@ -281,15 +281,14 @@ impl<'p, 'a> Push<'p, 'a> {
         let mut sample = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         sample.try_extend_from_iter(entries.iter().map(|it| it.key).filter(|&[lo, hi, ..]| {
             u32::from(u16::from_le_bytes([lo, hi])) % 1024 < sample_per_1024
-        }),
-        alloc).map_err(Failure::Allocation)?;
+        })).map_err(Failure::Allocation)?;
 
         let mut by_digest = BTreeMap::new_in(alloc);
         for seg in segs.iter() {
             by_digest.try_insert(seg.at.digest(), seg.at).map_err(|failure| Failure::Allocation(failure.why))?;
         }
         let mut outs = LinearGuard::new(cap::Vec::<(Bundle<'a>, cap::Vec<u8>)>::new(), |v| {
-            v.drop_with_fn(alloc, |(_, manifest)| manifest.drop_with(alloc));
+            v.drop_with_fn(|(_, manifest)| manifest.drop_with(alloc));
         });
         outs.try_reserve_exact(bundles.len()).map_err(blaze_own::AllocFailure::from).map_err(Failure::Allocation)?;
         for out in bundles {
@@ -392,7 +391,7 @@ impl<'p, 'a> Push<'p, 'a> {
         let previous = self.seen.iter().flat_map(|seen| seen.root.runs.iter());
         for run in self.new_run.iter().chain(previous) {
             let copy = Run::new(run.generation, run.shards(), self.alloc).map_err(|why| refused(&self.root_object, None, why))?;
-            { let alloc = self.alloc; self.runs.try_push(copy, alloc).map_err(|failure| Failure::Allocation(failure.why))?; }
+            {  self.runs.try_push(copy).map_err(|failure| Failure::Allocation(failure.why))?; }
         }
         Ok(())
     }
@@ -752,7 +751,7 @@ impl<'p, 'a> Push<'p, 'a> {
                 Some(entries) => {
                     shard::keep_entries(loaded, (is_older, shard.digest), entries)?;
                 }
-                None => { wanted.try_push((shard, is_older), alloc).map_err(|failure| Failure::Allocation(failure.why))?; },
+                None => { wanted.try_push((shard, is_older)).map_err(|failure| Failure::Allocation(failure.why))?; },
             }
             Ok(())
         };
@@ -793,8 +792,7 @@ impl<'p, 'a> Push<'p, 'a> {
             let start = lo.map_or(0, |k| entries.partition_point(|it| it.key < k));
             let stop = hi.map_or(entries.len(), |k| entries.partition_point(|it| it.key < k));
             newer_entries.try_extend_from_slice(entries.as_slice().get(start..stop)
-                .ok_or_else(|| refused(&self.root_object, None, Why::Malformed("invalid merge entry range")))?,
-                alloc).map_err(Failure::Allocation)?;
+                .ok_or_else(|| refused(&self.root_object, None, Why::Malformed("invalid merge entry range")))?).map_err(Failure::Allocation)?;
             if hi.map_or(true, |upper| next.is_some_and(|k| k <= upper)) {
                 if let Some(done) = m.loaded.remove(&key) {
                     done.drop_with(alloc);
@@ -826,7 +824,7 @@ impl<'p, 'a> Push<'p, 'a> {
                 }
                 (None, None) => break,
             };
-            m.carry.try_push(*entry, alloc).map_err(|failure| Failure::Allocation(failure.why))?;
+            m.carry.try_push(*entry).map_err(|failure| Failure::Allocation(failure.why))?;
         }
         m.i += 1;
         // A single older range may intersect many full newer shards. Leave only
@@ -873,7 +871,7 @@ impl<'p, 'a> Push<'p, 'a> {
                         let name = name::bundle_sketch(self.namespace, &self.toolchain, &bundle::sketch_id(manifest))?;
                         let alloc = self.alloc;
                         let mut keys = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-                        keys.try_extend_from_iter(bundle.segments.iter().map(|it| it.digest().0.0), alloc).map_err(Failure::Allocation)?;
+                        keys.try_extend_from_iter(bundle.segments.iter().map(|it| it.digest().0.0)).map_err(Failure::Allocation)?;
                         keys.sort_unstable();
                         keys.dedup();
                         let mut bytes = Payload::new(alloc);

@@ -80,27 +80,27 @@ pub struct StreamVerifier<A: Allocator + Copy> {
 // when a refused stream is abandoned before finish.
 impl<A: Allocator + Copy> Drop for StreamVerifier<A> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.handle();
-            self.tys.clear_and_free(alloc);
-            self.memory_facts.clear_and_free(alloc);
-            self.checked_slots.clear_and_free(alloc);
-            self.checked_refs.clear_and_free(alloc);
-            self.blocks.clear_and_free(alloc);
-            self.layout.clear_and_free(alloc);
-            self.successors.clear_and_free(alloc);
-            self.argument_types.clear_and_free(alloc);
-            self.edge_definitions.clear_and_free(alloc);
-            self.cross_block_uses.clear_and_free(alloc);
-            self.checked_sigs.clear_and_free(alloc);
-            self.checked_sig_params.clear_and_free(alloc);
-            self.checked_compounds.clear_and_free(alloc);
-            self.checked_compound_tys.clear_and_free(alloc);
-            self.checked_intrinsics.clear_and_free(alloc);
-            self.checked_names.clear_and_free(alloc);
-            self.checked_asms.clear_and_free(alloc);
-            self.checked_asm_operands.clear_and_free(alloc);
-            self.checked_asm_pieces.clear_and_free(alloc);
-            self.checked_asm_text.clear_and_free(alloc);
+        { 
+            self.tys.clear_and_free();
+            self.memory_facts.clear_and_free();
+            self.checked_slots.clear_and_free();
+            self.checked_refs.clear_and_free();
+            self.blocks.clear_and_free();
+            self.layout.clear_and_free();
+            self.successors.clear_and_free();
+            self.argument_types.clear_and_free();
+            self.edge_definitions.clear_and_free();
+            self.cross_block_uses.clear_and_free();
+            self.checked_sigs.clear_and_free();
+            self.checked_sig_params.clear_and_free();
+            self.checked_compounds.clear_and_free();
+            self.checked_compound_tys.clear_and_free();
+            self.checked_intrinsics.clear_and_free();
+            self.checked_names.clear_and_free();
+            self.checked_asms.clear_and_free();
+            self.checked_asm_operands.clear_and_free();
+            self.checked_asm_pieces.clear_and_free();
+            self.checked_asm_text.clear_and_free();
         }
     }
 }

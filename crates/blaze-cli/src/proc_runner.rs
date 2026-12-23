@@ -181,23 +181,22 @@ use super::{
         ) -> Result<LazyCallers, MakeError> {
             let graph = names.graph();
             let world = names.world();
-            { let alloc = heap.alloc();
+            { 
                 let mut slots = heap_owner(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(list.len())
                     .map_err(|why| MakeError::Allocation("callers table", blaze_own::AllocFailure::from(why)))?, heap);
-                slots.0.extend_from_iter((0..list.len()).map(|_| bstd::sync::PublishOnce::new()), alloc);
+                slots.0.extend_from_iter((0..list.len()).map(|_| bstd::sync::PublishOnce::new()));
                 let mut package_of = heap_owner(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(world.crates.len())
                     .map_err(|why| MakeError::Allocation("caller packages", blaze_own::AllocFailure::from(why)))?, heap);
                 package_of.0.extend_from_iter(world.crates.iter().map(|krate| match krate.origin {
                     blaze_world::Origin::Unit(unit) => graph.units.get(unit.index()).map(|u| u.package),
                     blaze_world::Origin::Toolchain(_) => None,
-                }),
-                alloc);
+                }));
                 let checkout = heap_owner(blaze_own::cap::try_to_owned(checkout)
                     .map_err(|why| MakeError::Allocation("checkout path", why))?, heap);
                 let places = names.proc_places(heap.shared());
                 let mut placed = heap_owner(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(places.len())
                     .map_err(|why| MakeError::Allocation("caller package locations", blaze_own::AllocFailure::from(why)))?, heap);
-                placed.0.extend_from_iter(places, alloc);
+                placed.0.extend_from_iter(places);
                 Ok(LazyCallers { slots, list, placed, package_of, checkout, heap })
             }
         }
@@ -491,9 +490,9 @@ use super::{
         let mut keys = heap_owner(Vec::new(), side.heap);
         let mut crate_names = heap_owner(Vec::new(), side.heap);
         let mut register_name = |key, name: &str| -> Result<(), MakeError> {
-            { let alloc = side.heap.alloc();
+            { 
                 let name = blaze_own::cap::try_to_owned(name).map_err(|why| MakeError::Allocation("crate name", why))?;
-                crate_names.0.try_push((key, heap_owner(name, side.heap)), alloc)
+                crate_names.0.try_push((key, heap_owner(name, side.heap)))
                     .map_err(|err| MakeError::Allocation("crate names", err.why))
             }
         };
@@ -526,7 +525,7 @@ use super::{
                     }
                     register_name(key, name)?;
                 }
-                ({ keys.0.try_push((at, key), alloc) })
+                ({ keys.0.try_push((at, key)) })
                     .map_err(|err| MakeError::Allocation("keys", err.why))?;
                 continue;
             }
@@ -559,7 +558,7 @@ use super::{
             if check_elision {
                 registered.0.insert(key, alloc);
             }
-            ({ keys.0.try_push((at, key), alloc) })
+            ({ keys.0.try_push((at, key)) })
                 .map_err(|err| MakeError::Allocation("keys", err.why))?;
             register_name(key, identity.package.as_str())?;
         }

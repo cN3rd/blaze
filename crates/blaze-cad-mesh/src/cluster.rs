@@ -152,7 +152,7 @@ pub fn clusters_planted<'a>(
                 let index = slot(local.as_mut_slice(), at(v))?;
                 if *index == NONE {
                     *index = len32(out.vertices.len()) - vertex_offset;
-                    crate::vecs::append(opts.alloc, &mut out.vertices, v)?;
+                    crate::vecs::append(&mut out.vertices, v)?;
                 }
                 // At most 255 vertices a cluster (the caps), so a local index fits a byte; the
                 // planted cap is at most 256, whose last index is 255.
@@ -161,8 +161,8 @@ pub fn clusters_planted<'a>(
                 };
                 *corner = local_index;
             }
-            crate::vecs::append(opts.alloc, &mut out.triangles, l)?;
-            crate::vecs::append(opts.alloc, &mut out.sources, TriId(t))?;
+            crate::vecs::append(&mut out.triangles, l)?;
+            crate::vecs::append(&mut out.sources, TriId(t))?;
             sum = add(sum, item(centroid.as_slice(), at(t))?);
             let count = len32(out.triangles.len()) - triangle_offset;
             let used = len32(out.vertices.len()) - vertex_offset;
@@ -228,7 +228,7 @@ pub fn clusters_planted<'a>(
             cone_axis,
             cone_cos,
         };
-        crate::vecs::append(opts.alloc, &mut out.clusters, cluster)?;
+        crate::vecs::append(&mut out.clusters, cluster)?;
     }
     Ok(LinearGuard::dismiss(out))
 }

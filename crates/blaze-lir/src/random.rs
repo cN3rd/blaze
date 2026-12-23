@@ -529,8 +529,7 @@ impl<A: Allocator> FlatProgram<A> {
         A: Copy,
     {
         {
-            let arena = Erased::new(self.func.allocator());
-            { let alloc = arena.handle(); self.args.clear_and_free(alloc) }
+            {  self.args.clear_and_free() }
         }
         let empty = Func::new_in(self.func.head, *self.func.allocator());
         core::mem::replace(&mut self.func, empty)
@@ -539,8 +538,7 @@ impl<A: Allocator> FlatProgram<A> {
 
 impl<A: Allocator> Drop for FlatProgram<A> {
     fn drop(&mut self) {
-        let arena = Erased::new(self.func.allocator());
-        { let alloc = arena.handle(); self.args.clear_and_free(alloc) }
+        {  self.args.clear_and_free() }
     }
 }
 

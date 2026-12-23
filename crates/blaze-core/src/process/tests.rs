@@ -27,7 +27,7 @@ fn listed(pid: blaze_sys::posix::types::pid_t) -> Option<Unreaped> {
     { let alloc = heap.handle();
         let report = crate::ok(unreaped(alloc));
         let found = report.iter().find(|it| it.pid == pid).cloned();
-        report.free(alloc);
+        report.free();
         found
     }
 }

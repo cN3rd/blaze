@@ -22,7 +22,7 @@ pub(crate) struct ListIndex<'a> {
 
 impl Drop for ListIndex<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc(); self.prev.clear_and_free(alloc); }
+        {  self.prev.clear_and_free(); }
     }
 }
 
@@ -64,9 +64,8 @@ impl<'a> ListIndex<'a> {
     pub(crate) fn push(&mut self, hash: u64) -> Result<u32, CheckError> {
         self.reserve_one()?;
         let id = crate::table_index(self.prev.len())?;
-        let alloc = self.alloc();
         let head = self.newest.try_get_or_insert_with(&hash, |&key| (key, NONE)).map_err(table_alloc)?;
-        ({ self.prev.try_push(*head, alloc) }).map_err(|r| table_alloc(r.why))?;
+        ({ self.prev.try_push(*head) }).map_err(|r| table_alloc(r.why))?;
         *head = id;
         Ok(id)
     }
@@ -79,7 +78,7 @@ impl<'a> ListIndex<'a> {
         }
         self.prev.clear();
         if self.prev.capacity() > 2048 {
-            { let alloc = self.alloc(); self.prev.clear_and_free(alloc); }
+            {  self.prev.clear_and_free(); }
         }
     }
 }

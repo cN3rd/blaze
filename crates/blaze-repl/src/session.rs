@@ -80,9 +80,9 @@ impl ItemEntry {
     }
 
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.key.free(alloc);
-        self.src.free(alloc);
+    pub fn free(self) {
+        self.key.free();
+        self.src.free();
     }
 }
 
@@ -90,8 +90,8 @@ impl<'a> DropWith<Alloc<'a>> for ItemEntry {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx;
-            self.free(alloc);
+        { 
+            self.free();
         }
     }
 }
@@ -129,9 +129,9 @@ pub struct CellVarUse {
 
 impl CellVarUse {
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.name.free(alloc);
-        self.ty_text.free(alloc);
+    pub fn free(self) {
+        self.name.free();
+        self.ty_text.free();
     }
 }
 
@@ -139,8 +139,8 @@ impl<'a> DropWith<Alloc<'a>> for CellVarUse {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx;
-            self.free(alloc);
+        { 
+            self.free();
         }
     }
 }
@@ -182,12 +182,12 @@ pub struct RenderedCell {
 
 impl RenderedCell {
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.cargo_toml.free(alloc);
-        self.defs_rs.free(alloc);
-        self.state_rt_rs.free(alloc);
-        self.cell_rs.free(alloc);
-        self.main_rs.free(alloc);
+    pub fn free(self) {
+        self.cargo_toml.free();
+        self.defs_rs.free();
+        self.state_rt_rs.free();
+        self.cell_rs.free();
+        self.main_rs.free();
     }
 }
 
@@ -195,8 +195,8 @@ impl<'a> DropWith<Alloc<'a>> for RenderedCell {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx;
-            self.free(alloc);
+        { 
+            self.free();
         }
     }
 }
@@ -223,9 +223,9 @@ pub struct StagedBinding {
 
 impl StagedBinding {
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.name.free(alloc);
-        self.ty_text.free(alloc);
+    pub fn free(self) {
+        self.name.free();
+        self.ty_text.free();
     }
 }
 
@@ -233,8 +233,8 @@ impl<'a> DropWith<Alloc<'a>> for StagedBinding {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx;
-            self.free(alloc);
+        { 
+            self.free();
         }
     }
 }
@@ -420,7 +420,7 @@ impl ReplSession {
         if needs_continuation(raw_snippet) {
             return Err(ReplError::Incomplete);
         }
-        let snippet = classify_snippet(raw_snippet, alloc);
+        let snippet = classify_snippet(raw_snippet);
         let limited = match &snippet {
             Snippet::Empty | Snippet::Meta(_) => false,
             Snippet::Expr { .. } => self.turn == u64::MAX,
@@ -478,7 +478,7 @@ impl ReplSession {
                 );
                 let mut replaced = false;
                 let mut affects_layout = defines_type(key.kind, src.as_str());
-                let new_hash = hash_item_tokens(src.as_str(), alloc);
+                let new_hash = hash_item_tokens(src.as_str());
                 for item in self.items.iter() {
                     if item.key.kind == key.kind && item.key.name.as_str() == key.name.as_str() {
                         affects_layout |= defines_type(item.key.kind, item.src.as_str());
@@ -528,7 +528,6 @@ impl ReplSession {
                     var_uses.as_slice(),
                     None,
                     opts,
-                    alloc,
                 );
                 cand_items.drop_with_alloc_elems(alloc);
 
@@ -553,8 +552,8 @@ impl ReplSession {
                                 known.push(item.key.name.as_str());
                             }
                         }
-                        let hint = infer_rhs_type_hint(rhs.as_str(), known.as_slice(), alloc);
-                        known.free(alloc);
+                        let hint = infer_rhs_type_hint(rhs.as_str(), known.as_slice());
+                        known.free();
                         hint
                     }
                 };
@@ -576,7 +575,6 @@ impl ReplSession {
                     var_uses.as_slice(),
                     Some(&binding),
                     opts,
-                    alloc,
                 );
                 Ok(StagedCell {
                     next_turn,
@@ -591,9 +589,9 @@ impl ReplSession {
                 let (var_uses, rendered) =
                     self.stage_eval_body(next_turn, src.as_str(), true, opts, alloc);
                 if self.turn >= MAX_TURNS && var_uses.iter().any(|u| u.access != VarAccess::Borrow) {
-                    src.free(alloc);
+                    src.free();
                     var_uses.drop_with_alloc_elems(alloc);
-                    rendered.free(alloc);
+                    rendered.free();
                     return Err(ReplError::SessionLimit);
                 }
                 Ok(StagedCell {
@@ -634,7 +632,7 @@ impl ReplSession {
                 },
             );
         }
-        uses_idx.free(alloc);
+        uses_idx.free();
         var_uses
     }
 
@@ -661,7 +659,6 @@ impl ReplSession {
             var_uses.as_slice(),
             None,
             opts,
-            alloc,
         );
         temp_snippet.free(alloc);
         (var_uses, rendered)
@@ -701,10 +698,10 @@ impl ReplSession {
                 None
             }
             Snippet::Meta(cmd @ MetaCommand::Reset) => {
-                cmd.free(alloc);
+                cmd.free();
                 var_uses.drop_with_alloc_elems(alloc);
                 new_binding.drop_with(alloc);
-                let cleared = self.reset(alloc);
+                let cleared = self.reset();
                 evicted_slots.drop_with_alloc_elems(alloc);
                 return CommitOutcome {
                     turn: self.turn,
@@ -714,14 +711,14 @@ impl ReplSession {
                 };
             }
             Snippet::Meta(cmd @ MetaCommand::Edition(ed)) => {
-                cmd.free(alloc);
+                cmd.free();
                 var_uses.drop_with_alloc_elems(alloc);
                 new_binding.drop_with(alloc);
                 self.edition = ed;
                 None
             }
             Snippet::Meta(other) => {
-                other.free(alloc);
+                other.free();
                 var_uses.drop_with_alloc_elems(alloc);
                 new_binding.drop_with(alloc);
                 None
@@ -730,13 +727,13 @@ impl ReplSession {
                 var_uses.drop_with_alloc_elems(alloc);
                 new_binding.drop_with(alloc);
                 let mut affects_layout = defines_type(key.kind, src.as_str());
-                let self_hash = hash_item_tokens(src.as_str(), alloc);
+                let self_hash = hash_item_tokens(src.as_str());
                 let entry = ItemEntry { key, src, self_hash, defined_turn: next_turn };
 
                 if let Some(item) = self.items.as_mut_slice().iter_mut().find(|it| it.key == entry.key) {
                     let old = replace_linear(item, entry);
                     affects_layout |= defines_type(old.key.kind, old.src.as_str());
-                    old.free(alloc);
+                    old.free();
                 } else {
                     self.items.push(entry);
                 }
@@ -748,18 +745,17 @@ impl ReplSession {
                         EvictReason::StaleType,
                         &mut evicted_slots,
                         |slot| indexed_layout_hash(slot.ty_text.as_str(), &definitions, alloc) != slot.layout_hash,
-                        alloc,
                     );
                     definitions.free(alloc);
-                    self.remove_evicted_vars(evicted_slots.as_slice(), alloc);
+                    self.remove_evicted_vars(evicted_slots.as_slice());
                 }
                 None
             }
             Snippet::Binding { name, ty_text, rhs, src, .. } => {
-                name.free(alloc);
+                name.free();
                 ty_text.drop_with(alloc);
-                rhs.free(alloc);
-                src.free(alloc);
+                rhs.free();
+                src.free();
 
                 self.apply_moves(var_uses.as_slice(), &mut moved_vars, &mut evicted_slots, alloc);
                 var_uses.drop_with_alloc_elems(alloc);
@@ -767,7 +763,7 @@ impl ReplSession {
                 let bound = if let Some(sb) = new_binding {
                     let final_ty = match resolved_ty {
                         Some(ty) => {
-                            sb.ty_text.free(alloc);
+                            sb.ty_text.free();
                             CompactString::from(ty)
                         }
                         None => sb.ty_text,
@@ -787,7 +783,7 @@ impl ReplSession {
                     if let Some(pos) =
                         self.vars.iter().position(|v| v.name.as_str() == binding.name.as_str())
                     {
-                        self.vars.remove_shift(pos).free(alloc);
+                        self.vars.remove_shift(pos).free();
                     }
                     self.vars.push(binding);
 
@@ -799,7 +795,7 @@ impl ReplSession {
                         drop_fn,
                         defined_turn: next_turn,
                     };
-                    if let Some(rebound) = self.state_table.store(slot, alloc) {
+                    if let Some(rebound) = self.state_table.store(slot) {
                         evicted_slots.push(rebound);
                     }
                     Some(sb.name)
@@ -810,7 +806,7 @@ impl ReplSession {
                 bound
             }
             Snippet::Expr { src } | Snippet::Stmts { src } => {
-                src.free(alloc);
+                src.free();
                 new_binding.drop_with(alloc);
                 self.apply_moves(var_uses.as_slice(), &mut moved_vars, &mut evicted_slots, alloc);
                 var_uses.drop_with_alloc_elems(alloc);
@@ -841,15 +837,14 @@ impl ReplSession {
         }
         self.state_table.evict_matching(EvictReason::Moved, evicted_slots, |slot| {
             moves.get(slot.name.as_str()) == Some(&slot.layout_hash)
-        },
-        alloc);
+        });
         moves.free(alloc);
-        self.remove_evicted_vars(evicted_slots.as_slice(), alloc);
+        self.remove_evicted_vars(evicted_slots.as_slice());
     }
 
     /// Bindings and slots share definition order, including after rebinding. Match the
     /// ordered evictions in one pass, then free the removed bindings in the tail.
-    fn remove_evicted_vars(&mut self, evicted: &[EvictedSlot], alloc: Alloc<'_>) {
+    fn remove_evicted_vars(&mut self, evicted: &[EvictedSlot]) {
         if evicted.is_empty() {
             return;
         }
@@ -865,7 +860,7 @@ impl ReplSession {
         }
         for _ in 0..removed {
             if let Some(var) = self.vars.pop() {
-                var.free(alloc);
+                var.free();
             }
         }
     }
@@ -878,15 +873,15 @@ impl ReplSession {
 
     /// Reset the entire session, clearing items, variables, and turn count, and returning all
     /// previously live slots in LIFO drop order for cleanup by the host runtime.
-    pub fn reset(&mut self, alloc: Alloc<'_>) -> CompactVec<EvictedSlot> {
+    pub fn reset(&mut self) -> CompactVec<EvictedSlot> {
         while let Some(it) = self.items.pop() {
-            it.free(alloc);
+            it.free();
         }
         while let Some(v) = self.vars.pop() {
-            v.free(alloc);
+            v.free();
         }
         self.turn = 0;
-        self.state_table.clear(alloc)
+        self.state_table.clear()
     }
 
     /// Deep-clone this session (items, vars, state table, edition, turn) into `alloc` for
@@ -938,10 +933,10 @@ const _: () = {
 // Deterministic transitive BLAKE3 layout hashing
 // ---------------------------------------------------------------------------
 
-fn hash_item_tokens(src: &str, alloc: Alloc<'_>) -> [u8; 32] {
+fn hash_item_tokens(src: &str) -> [u8; 32] {
     let canonical = canonical_token_text(src);
     let digest = blaze_blake3::hash(canonical.as_str().as_bytes());
-    canonical.free(alloc);
+    canonical.free();
     digest
 }
 
@@ -1032,11 +1027,11 @@ fn indexed_layout_hash(
         source = item.src.as_str();
     }
     visited.free(alloc);
-    queue.free(alloc);
-    canon_ty.free(alloc);
+    queue.free();
+    canon_ty.free();
 
     let digest = blaze_blake3::hash(material.as_str().as_bytes());
-    material.free(alloc);
+    material.free();
     digest
 }
 
@@ -1055,13 +1050,12 @@ pub fn render_cell(
     snippet: &Snippet,
     var_uses: &[CellVarUse],
     new_binding: Option<&StagedBinding>,
-    opts: RenderOpts<'_>,
-    alloc: Alloc<'_>,
+    opts: RenderOpts<'_>
 ) -> RenderedCell {
     let cargo_toml = render_cargo_toml(edition, opts);
     let defs_rs = render_defs_rs(items);
     let state_rt_rs = render_state_rt_rs();
-    let cell_rs = render_cell_rs(turn, snippet, var_uses, new_binding, alloc);
+    let cell_rs = render_cell_rs(turn, snippet, var_uses, new_binding);
     let main_rs = render_main_rs(turn);
 
     RenderedCell { turn, cargo_toml, defs_rs, state_rt_rs, cell_rs, main_rs }
@@ -1204,8 +1198,7 @@ fn render_cell_rs(
     turn: u64,
     snippet: &Snippet,
     var_uses: &[CellVarUse],
-    new_binding: Option<&StagedBinding>,
-    alloc: Alloc<'_>,
+    new_binding: Option<&StagedBinding>
 ) -> CompactString {
     let mut out = CompactString::new();
     out.push_str("// Generated by blaze-repl: turn ");
@@ -1331,7 +1324,7 @@ fn render_cell_rs(
         }
     }
 
-    receiver.free(alloc);
+    receiver.free();
     out.push_str("}\n");
     out
 }

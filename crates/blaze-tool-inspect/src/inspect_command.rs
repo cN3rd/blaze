@@ -282,8 +282,7 @@ fn load_workspace_context<'f>(
             path: relative,
             crate_name: keep(crate_name)?,
             text: keep(text_str)?,
-        },
-        alloc).map_err(|err| CliError::UsageText(format_usage_text(&err.why)))?;
+        }).map_err(|err| CliError::UsageText(format_usage_text(&err.why)))?;
         Ok(())
     };
 

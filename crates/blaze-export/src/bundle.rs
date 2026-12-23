@@ -419,7 +419,7 @@ pub fn assemble(
             .ok_or(BundleError::MachoCommands)?;
         bytes::put32(signature, 8, dataoff).ok_or(BundleError::MachoCommands)?;
         bytes::put32(signature, 12, datasize).ok_or(BundleError::MachoCommands)?;
-        if !sign::sign(&mut out, SIGNATURE_ID, text.size, true, alloc) {
+        if !sign::sign(&mut out, SIGNATURE_ID, text.size, true) {
             return Err(BundleError::TooLarge);
         }
     }

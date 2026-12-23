@@ -187,7 +187,7 @@ pub fn cubic_quads<'a>(
         let qx = (3.0 * (bx + cx) - (ax + dx)) * 0.25;
         let qy = (3.0 * (by + cy) - (ay + dy)) * 0.25;
         let p0 = out.0.last().map_or([ax, ay], |&[_, _, end]| end);
-        ({ out.0.try_push([p0, [qx, qy], [dx, dy]], alloc) }).map_err(|r| UiError::Alloc(r.why))?;
+        ({ out.0.try_push([p0, [qx, qy], [dx, dy]]) }).map_err(|r| UiError::Alloc(r.why))?;
     }
     Ok(out)
 }
@@ -216,8 +216,8 @@ impl<A: Allocator + Copy> Drop for PathBuilder<A> {
             contour.drop_with(cx);
         }
         {
-            self.done.clear_and_free(cx);
-            self.cur.clear_and_free(cx);
+            self.done.clear_and_free();
+            self.cur.clear_and_free();
         }
     }
 }
@@ -243,8 +243,7 @@ impl<A: Allocator + Copy> PathBuilder<A> {
 
     pub fn line_to(&mut self, p: [f64; 2]) -> Result<(), UiError> {
         if p != self.at {
-            let storage = Erased::new(self.alloc);
-            ({ let alloc = storage.handle(); self.cur.try_push(Quad::line(narrow_pt(self.at)?, narrow_pt(p)?), alloc) })
+            ({  self.cur.try_push(Quad::line(narrow_pt(self.at)?, narrow_pt(p)?)) })
                 .map_err(|r| UiError::Alloc(r.why))?;
             self.at = p;
         }
@@ -252,8 +251,7 @@ impl<A: Allocator + Copy> PathBuilder<A> {
     }
 
     pub fn quad_to(&mut self, c: [f64; 2], p: [f64; 2]) -> Result<(), UiError> {
-        let storage = Erased::new(self.alloc);
-        ({ let alloc = storage.handle(); self.cur.try_push(Quad([narrow_pt(self.at)?, narrow_pt(c)?, narrow_pt(p)?]), alloc) })
+        ({  self.cur.try_push(Quad([narrow_pt(self.at)?, narrow_pt(c)?, narrow_pt(p)?])) })
             .map_err(|r| UiError::Alloc(r.why))?;
         self.at = p;
         Ok(())
@@ -267,7 +265,7 @@ impl<A: Allocator + Copy> PathBuilder<A> {
         let mut pending = LinearGuard::new(&mut self.cur, |cur| cur.truncate(before));
         for &[a, b, c] in quads.0.as_slice() {
             let quad = Quad([narrow_pt(a)?, narrow_pt(b)?, narrow_pt(c)?]);
-            ({ let alloc = storage.handle(); pending.try_push(quad, alloc) })
+            ({  pending.try_push(quad) })
                 .map_err(|r| UiError::Alloc(r.why))?;
         }
         let _ = LinearGuard::dismiss(pending);
@@ -281,7 +279,7 @@ impl<A: Allocator + Copy> PathBuilder<A> {
             ({  self.done.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
             self.line_to(self.start)?;
             let finished = blaze_own::replace_linear(&mut self.cur, Vec::new());
-            let pushed = { let alloc = storage.handle(); self.done.try_push(finished, alloc) };
+            let pushed = {  self.done.try_push(finished) };
             if let Err(r) = pushed {
                 let empty = blaze_own::replace_linear(&mut self.cur, r.value);
                 empty.drop_with(storage.handle());
@@ -307,9 +305,8 @@ pub struct Outline<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for Outline<A> {
     fn drop(&mut self) {
-        let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle();
-            self.curves.clear_and_free(alloc);
+        { 
+            self.curves.clear_and_free();
         }
     }
 }
@@ -351,7 +348,7 @@ impl<A: Allocator + Copy> Outline<A> {
                 y0 = y0.min(bottom);
                 x1 = x1.max(right);
                 y1 = y1.max(top);
-                if let Err(r) = { let alloc = storage.handle(); curves.try_push(q, alloc) } {
+                if let Err(r) = {  curves.try_push(q) } {
                     curves.drop_with(storage.handle());
                     return Err(UiError::Alloc(r.why));
                 }
@@ -406,15 +403,15 @@ pub fn pack_outline_into<A: Allocator + Copy>(
     {
         bands.try_reserve(n * 2).map_err(blaze_own::AllocFailure::from)?;
         for _ in 0..n * 2 {
-            if let Err(r) = bands.try_push(Vec::new(), cx) {
+            if let Err(r) = bands.try_push(Vec::new()) {
                 r.value.drop_with(cx);
                 return Err(UiError::Alloc(r.why));
             }
         }
         let horizontal = bands.get_mut(..n).ok_or(UiError::InvalidGlyphTable)?;
-        assign_bands(outline.curves.as_slice(), 1, horizontal, y0, y1, cx)?;
+        assign_bands(outline.curves.as_slice(), 1, horizontal, y0, y1)?;
         let vertical = bands.get_mut(n..).ok_or(UiError::InvalidGlyphTable)?;
-        assign_bands(outline.curves.as_slice(), 0, vertical, x0, x1, cx)?;
+        assign_bands(outline.curves.as_slice(), 0, vertical, x0, x1)?;
     }
     let lists = bands.as_slice().iter();
     let header = u32::try_from(n * 2)? * BAND_HEADER;
@@ -425,28 +422,28 @@ pub fn pack_outline_into<A: Allocator + Copy>(
     }
     band_base.checked_add(words).ok_or(UiError::CapacityExceeded)?;
     // Reserve both buffers before appending any part of the glyph.
-    { let alloc = cx;
+    { 
         curves_out.try_reserve(idx(slots)).map_err(blaze_own::AllocFailure::from)?;
         bands_out.try_reserve(idx(words)).map_err(blaze_own::AllocFailure::from)?;
         for q in outline.curves.as_slice() {
             let [[ax, ay], [bx, by], [cx, cy]] = q.0;
             curves_out
-                .try_push([ax, ay, bx, by], alloc)
+                .try_push([ax, ay, bx, by])
                 .map_err(|r| UiError::Alloc(r.why))?;
             curves_out
-                .try_push([cx, cy, 0.0, 0.0], alloc)
+                .try_push([cx, cy, 0.0, 0.0])
                 .map_err(|r| UiError::Alloc(r.why))?;
         }
         let mut cursor = header;
         for list in lists.clone() {
             let len = u32::try_from(list.len())?;
-            bands_out.try_push(len, alloc).map_err(|r| UiError::Alloc(r.why))?;
-            bands_out.try_push(cursor, alloc).map_err(|r| UiError::Alloc(r.why))?;
+            bands_out.try_push(len).map_err(|r| UiError::Alloc(r.why))?;
+            bands_out.try_push(cursor).map_err(|r| UiError::Alloc(r.why))?;
             cursor += len;
         }
         for list in lists {
             for &ci in list.as_slice() {
-                bands_out.try_push(curve_base + ci * CURVE_SLOTS, alloc).map_err(|r| UiError::Alloc(r.why))?;
+                bands_out.try_push(curve_base + ci * CURVE_SLOTS).map_err(|r| UiError::Alloc(r.why))?;
             }
         }
     }
@@ -492,8 +489,7 @@ fn assign_bands(
     axis: usize,
     bands: &mut [Vec<u32>],
     lo: f32,
-    hi: f32,
-    alloc: Alloc<'_>,
+    hi: f32
 ) -> Result<(), UiError> {
     let thick = (hi - lo).max(1e-6) / usize_to_f32(bands.len());
     let other = 1 - axis;
@@ -507,7 +503,7 @@ fn assign_bands(
             let b_lo = lo + usize_to_f32(b) * thick - BAND_EPS;
             let b_hi = lo + usize_to_f32(b + 1) * thick + BAND_EPS;
             if q_hi >= b_lo && q_lo <= b_hi {
-                list.try_push(ci, alloc).map_err(|r| UiError::Alloc(r.why))?;
+                list.try_push(ci).map_err(|r| UiError::Alloc(r.why))?;
             }
         }
     }
@@ -560,13 +556,12 @@ pub struct SlugFontTable<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for SlugFontTable<A> {
     fn drop(&mut self) {
-        let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle();
-            self.instances.clear_and_free(alloc);
-            self.cmap.clear_and_free(alloc);
-            self.glyphs.clear_and_free(alloc);
-            self.curves.clear_and_free(alloc);
-            self.bands.clear_and_free(alloc);
+        { 
+            self.instances.clear_and_free();
+            self.cmap.clear_and_free();
+            self.glyphs.clear_and_free();
+            self.curves.clear_and_free();
+            self.bands.clear_and_free();
         }
     }
 }
@@ -693,8 +688,7 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
                     descent,
                     map_start,
                     map_count,
-                },
-                cx)
+                })
             }).map_err(|r| UiError::Alloc(r.why))?;
         }
 
@@ -715,9 +709,9 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
                 return Err(UiError::InvalidGlyphTable);
             }
             if cmap.last().map_or(false, |&(prev, _)| cp <= prev) {
-                ({ breaks.try_push(m, cx) }).map_err(|r| UiError::Alloc(r.why))?;
+                ({ breaks.try_push(m) }).map_err(|r| UiError::Alloc(r.why))?;
             }
-            ({ cmap.try_push((cp, g), cx) }).map_err(|r| UiError::Alloc(r.why))?;
+            ({ cmap.try_push((cp, g)) }).map_err(|r| UiError::Alloc(r.why))?;
         }
         for inst in instances.as_slice() {
             let start = idx(inst.map_start);
@@ -749,7 +743,7 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
             let by1 = f32::from_bits(read_u32(bytes, d_base + 7)?);
 
             if nh == 0 && nv == 0 {
-                ({ glyphs.try_push(SlugGlyphMeta::default(), cx) }).map_err(|r| UiError::Alloc(r.why))?;
+                ({ glyphs.try_push(SlugGlyphMeta::default()) }).map_err(|r| UiError::Alloc(r.why))?;
                 continue;
             }
 
@@ -768,8 +762,8 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
             let mut list_cursor = header_words;
             for bi in 0..total_bands {
                 let cnt = u32::from(read_band_u16(bytes, bands_at, band_start + bi * 2)?);
-                ({ bands.try_push(cnt, cx) }).map_err(|r| UiError::Alloc(r.why))?;
-                ({ bands.try_push(list_cursor, cx) }).map_err(|r| UiError::Alloc(r.why))?;
+                ({ bands.try_push(cnt) }).map_err(|r| UiError::Alloc(r.why))?;
+                ({ bands.try_push(list_cursor) }).map_err(|r| UiError::Alloc(r.why))?;
                 list_cursor = list_cursor.checked_add(cnt).ok_or(UiError::InvalidGlyphTable)?;
             }
 
@@ -788,7 +782,7 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
                 for k in 0..cnt {
                     let rel_t = usize::from(read_band_u16(bytes, bands_at, band_start + list_off + k)?);
                     while rel_to_slot.len() <= rel_t {
-                        ({ rel_to_slot.try_push((usize::MAX, 0), cx) })
+                        ({ rel_to_slot.try_push((usize::MAX, 0)) })
                             .map_err(|r| UiError::Alloc(r.why))?;
                     }
                     let entry = rel_to_slot.get_mut(rel_t).ok_or(UiError::InvalidGlyphTable)?;
@@ -808,23 +802,23 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
                         if ![x1, y1, x2, y2, x3, y3].iter().all(|v| v.is_finite()) {
                             return Err(UiError::InvalidGlyphTable);
                         }
-                        ({ curves.try_push([x1, y1, x2, y2], cx) }).map_err(|r| UiError::Alloc(r.why))?;
-                        ({ curves.try_push([x3, y3, 0.0, 0.0], cx) }).map_err(|r| UiError::Alloc(r.why))?;
+                        ({ curves.try_push([x1, y1, x2, y2]) }).map_err(|r| UiError::Alloc(r.why))?;
+                        ({ curves.try_push([x3, y3, 0.0, 0.0]) }).map_err(|r| UiError::Alloc(r.why))?;
                         *entry = (g, s);
                     }
-                    ({ bands.try_push(entry.1, cx) }).map_err(|r| UiError::Alloc(r.why))?;
+                    ({ bands.try_push(entry.1) }).map_err(|r| UiError::Alloc(r.why))?;
                 }
             }
 
-            ({ glyphs.try_push(meta, cx) }).map_err(|r| UiError::Alloc(r.why))?;
+            ({ glyphs.try_push(meta) }).map_err(|r| UiError::Alloc(r.why))?;
         }
 
         // Guarantee non-empty GPU storage buffers even for an empty table.
         if curves.is_empty() {
-            ({ curves.try_push([0.0; 4], cx) }).map_err(|r| UiError::Alloc(r.why))?;
+            ({ curves.try_push([0.0; 4]) }).map_err(|r| UiError::Alloc(r.why))?;
         }
         if bands.is_empty() {
-            ({ bands.try_push(0, cx) }).map_err(|r| UiError::Alloc(r.why))?;
+            ({ bands.try_push(0) }).map_err(|r| UiError::Alloc(r.why))?;
         }
 
         Ok(table)

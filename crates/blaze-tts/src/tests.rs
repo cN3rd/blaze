@@ -135,15 +135,15 @@ fn opposite_extreme_formants_preserve_endpoints_and_midpoint() {
 fn direct_g2p_bounds_input_even_when_no_phonemes_are_emitted() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    { let alloc = erased.handle();
+    { 
         let bytes = [b'!'; crate::frontend::MAX_INPUT_BYTES + 1];
         let word = core::str::from_utf8(&bytes).expect("ASCII punctuation");
         let mut phones = LinearGuard::new(blaze_own::cap::CompactVec::new(), |v| v.drop_with(erased.handle()));
-        crate::word_to_phonemes("café", &mut phones, alloc).expect("mixed UTF-8 word");
+        crate::word_to_phonemes("café", &mut phones).expect("mixed UTF-8 word");
         let before = phones.len();
         assert!(before > 0);
         assert_eq!(
-            crate::word_to_phonemes(word, &mut phones, alloc),
+            crate::word_to_phonemes(word, &mut phones),
             Err(crate::TtsError::InputTooLarge {
                 len: bytes.len(),
                 max: crate::frontend::MAX_INPUT_BYTES,
@@ -585,7 +585,7 @@ fn oov_g2p_stereo_wav_and_typed_refusals() {
             alloc,
         ) {
             Ok(w) => {
-                w.free(alloc);
+                w.free();
                 panic!("expected odd stereo sample count to fail");
             }
             Err(_) => {}
@@ -595,7 +595,7 @@ fn oov_g2p_stereo_wav_and_typed_refusals() {
         let mut weights = LinearGuard::new(weights, |v| v.drop_with(erased.handle()));
         let empty_rejected = match run_vocoder_cpu_reference(&weights, &[], alloc) {
             Ok(v) => {
-                v.free(alloc);
+                v.free();
                 false
             }
             Err(_) => true,
@@ -605,7 +605,7 @@ fn oov_g2p_stereo_wav_and_typed_refusals() {
         let truncated_result = weights.dequantize_tensor("conv1d.weight", alloc);
         let truncated_rejected = match truncated_result {
             Ok(v) => {
-                v.free(alloc);
+                v.free();
                 false
             }
             Err(error) => matches!(error, crate::TtsError::InvalidVocoderConfig),

@@ -312,9 +312,9 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
                         }
                         finding.fix = Some(fixed.to_string());
                     }
-                    finding.functions.extend_from_iter(advisory.functions.iter().map(|(path, _)| path.clone()), alloc);
+                    finding.functions.extend_from_iter(advisory.functions.iter().map(|(path, _)| path.clone()));
                     finding.url = advisory.url.clone();
-                    finding.aliases.extend_from_iter(advisory.aliases.iter().cloned(), alloc);
+                    finding.aliases.extend_from_iter(advisory.aliases.iter().cloned());
                     finding.cvss = advisory.cvss.clone();
                     finding.date = Some(advisory.date.to_string());
                     finding.accepted = accept.cloned();

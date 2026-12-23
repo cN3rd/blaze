@@ -1022,7 +1022,7 @@ impl<'t, 'a> Parser<'t, 'a> {
         if is_float {
             let raw = self.text.get(start..i).ok_or_else(|| self.err(start, What::Utf8))?;
             let parsed = if has_underscore {
-                { let alloc = *self.build.alloc();
+                { 
                     let mut clean = cap::String::with_capacity(raw.len().min(4096));
                     for ch in raw.chars() {
                         if ch != '_' {
@@ -1030,7 +1030,7 @@ impl<'t, 'a> Parser<'t, 'a> {
                         }
                     }
                     let result = clean.as_str().parse::<f64>();
-                    clean.free(alloc);
+                    clean.free();
                     result
                 }
             } else {

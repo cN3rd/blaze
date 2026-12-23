@@ -340,9 +340,9 @@ impl<'t, 'id> Document<'t, 'id> {
             let Document { text: _text, nodes, arena, datetimes, index } = self;
             let Nodes { rows, _brand } = nodes;
             rows.free(alloc);
-            arena.free(alloc);
-            datetimes.free(alloc);
-            index.free(alloc);
+            arena.free();
+            datetimes.free();
+            index.free();
         }
     }
 

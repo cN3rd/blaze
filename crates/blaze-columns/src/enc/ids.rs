@@ -35,14 +35,14 @@ pub fn encode_ids<const W: usize>(rows: &[[u8; W]], #[blaze::consumes] out: &mut
     for &row in rows {
         let _ = dict.try_push(row).map_err(|refused| EncError::Alloc(refused.why))?;
     }
-    out.try_extend_from_slice(&[KIND_IDS, width], alloc)?;
-    out.try_extend_from_slice(&len32(dict.distinct(), "an id column's table")?.to_le_bytes(), alloc)?;
+    out.try_extend_from_slice(&[KIND_IDS, width])?;
+    out.try_extend_from_slice(&len32(dict.distinct(), "an id column's table")?.to_le_bytes())?;
     let bytes = W.checked_mul(dict.distinct()).ok_or(EncError::TooLong {
         what: "an id column's table bytes", len: usize::MAX,
     })?;
     out.try_reserve(bytes).map_err(blaze_own::AllocFailure::from)?;
     for id in dict.values() {
-        out.try_extend_from_slice(id, alloc)?;
+        out.try_extend_from_slice(id)?;
     }
     let mut codes = super::scratch(rows.len(), alloc)?;
     for (row, &code) in dict.codes().iter().enumerate() {

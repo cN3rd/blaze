@@ -60,8 +60,8 @@ struct Pos {
 
 impl SnapshotCodec for Pos {
     fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        out.try_extend_from_slice(&self.x.to_le_bytes(), alloc)?;
-        out.try_extend_from_slice(&self.y.to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(&self.x.to_le_bytes())?;
+        out.try_extend_from_slice(&self.y.to_le_bytes())?;
         Ok(())
     }
 
@@ -86,8 +86,8 @@ struct Vel {
 
 impl SnapshotCodec for Vel {
     fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        out.try_extend_from_slice(&self.dx.to_le_bytes(), alloc)?;
-        out.try_extend_from_slice(&self.dy.to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(&self.dx.to_le_bytes())?;
+        out.try_extend_from_slice(&self.dy.to_le_bytes())?;
         Ok(())
     }
 
@@ -109,7 +109,7 @@ struct Health(i32);
 
 impl SnapshotCodec for Health {
     fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        out.try_extend_from_slice(&self.0.to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(&self.0.to_le_bytes())?;
         Ok(())
     }
 
@@ -275,13 +275,13 @@ fn prefab_inheritance_chain_override_instantiate_and_query_exclusion() -> Result
         let spec_default = &spec_default_guard.0;
         let q0 = w.query_entities(spec_default, a)?;
         assert_eq!(q0.len(), 0);
-        q0.free(a);
+        q0.free();
 
         let spec_with_prefabs_guard = guard_in(QuerySpec::new().with_component(hp_id, a)?.include_prefabs(true), a);
         let spec_with_prefabs = &spec_with_prefabs_guard.0;
         let q_pf = w.query_entities(spec_with_prefabs, a)?;
         assert_eq!(q_pf.len(), 2);
-        q_pf.free(a);
+        q_pf.free();
 
         let raid_boss = w.instantiate(boss, a)?;
         assert!(w.has_pair(raid_boss, is_a, boss)?);
@@ -296,7 +296,7 @@ fn prefab_inheritance_chain_override_instantiate_and_query_exclusion() -> Result
 
         let matched = w.query_entities(spec_default, a)?;
         assert_eq!(matched.as_slice(), &[raid_boss]);
-        matched.free(a);
+        matched.free();
         w.verify_invariants()?;
     }
     Ok(())
@@ -371,7 +371,7 @@ fn hierarchy_exclusive_reparent_cycle_cascade_transforms_and_delete_cascade() ->
         assert!(!w.is_alive(moon));
         let kids = w.children_of(galaxy, a)?;
         assert_eq!(kids.len(), 0);
-        kids.free(a);
+        kids.free();
         w.verify_invariants()?;
     }
     Ok(())
@@ -406,7 +406,7 @@ fn symmetric_transitive_relations_and_wildcard_queries() -> Result<(), EcsError>
         let q_any_ally = &q_any_ally_guard.0;
         let ally_entities = w.query_entities(q_any_ally, a)?;
         assert_eq!(ally_entities.len(), 3);
-        ally_entities.free(a);
+        ally_entities.free();
 
         let q_to_alice_guard = guard_in(QuerySpec::new().with_pair(wc, alice, a)?, a);
         let q_to_alice = &q_to_alice_guard.0;
@@ -414,7 +414,7 @@ fn symmetric_transitive_relations_and_wildcard_queries() -> Result<(), EcsError>
         assert_eq!(to_alice.len(), 2);
         assert!(to_alice.as_slice().contains(&bob));
         assert!(to_alice.as_slice().contains(&carol));
-        to_alice.free(a);
+        to_alice.free();
 
         assert!(w.remove_pair(alice, ally, bob, a)?);
         assert!(!w.has_pair(alice, ally, bob)?);
@@ -466,10 +466,10 @@ fn cached_queries_incremental_sync_and_reactive_observers() -> Result<(), TestEr
         let mut cached_guard = guard_in(CachedQuery::new(spec), a);
         let cached = &mut cached_guard.0;
 
-        let scanned_initial = w.sync_query(cached, a)?;
+        let scanned_initial = w.sync_query(cached)?;
         assert!(scanned_initial > 0);
-        assert_eq!(w.query_tables(cached, a)?.len(), 0);
-        assert_eq!(w.sync_query(cached, a)?, 0);
+        assert_eq!(w.query_tables(cached)?.len(), 0);
+        assert_eq!(w.sync_query(cached)?, 0);
 
         let p = w.spawn(a)?;
         let e1 = w.spawn(a)?;
@@ -479,9 +479,9 @@ fn cached_queries_incremental_sync_and_reactive_observers() -> Result<(), TestEr
         w.set(e1, Vel { dx: 1, dy: 0 }, a)?;
         w.add_pair(e1, child_of, p, a)?;
 
-        let scanned_after_e1 = w.sync_query(cached, a)?;
+        let scanned_after_e1 = w.sync_query(cached)?;
         assert!(scanned_after_e1 > 0);
-        let tids1 = w.query_tables(cached, a)?;
+        let tids1 = w.query_tables(cached)?;
         assert_eq!(tids1.len(), 2);
         let mut non_empty_1 = 0;
         for &tid in tids1 {
@@ -490,13 +490,13 @@ fn cached_queries_incremental_sync_and_reactive_observers() -> Result<(), TestEr
             }
         }
         assert_eq!(non_empty_1, 1);
-        assert_eq!(w.sync_query(cached, a)?, 0);
+        assert_eq!(w.sync_query(cached)?, 0);
 
         let e2 = w.spawn(a)?;
         w.set(e2, Pos { x: 10, y: 20 }, a)?;
         w.set(e2, Vel { dx: -1, dy: 1 }, a)?;
         w.add_tag(e2, tag_a, a)?;
-        let tids2 = w.query_tables(cached, a)?;
+        let tids2 = w.query_tables(cached)?;
         assert_eq!(tids2.len(), 3);
         let mut non_empty_2 = 0;
         for &tid in tids2 {
@@ -568,7 +568,7 @@ fn sys_integrate_pos<'w>(world: &mut World<'w>, alloc: Alloc<'w>) -> Result<(), 
         let spec = QuerySpec::new().with_component(pos_id, alloc)?.with_component(vel_id, alloc)?;
         let mut cached = CachedQuery::new(spec);
         let result = (|| -> Result<(), EcsError> {
-            let tids = world.query_tables(&mut cached, alloc)?;
+            let tids = world.query_tables(&mut cached)?;
             for &tid in tids {
                 let tbl = world.table_mut(tid)?;
                 let (positions, velocities) = tbl.columns_1_mut_1_ref::<Pos, Vel>(pos_id, vel_id)?;
@@ -598,7 +598,7 @@ fn sys_regen_health<'w>(world: &mut World<'w>, alloc: Alloc<'w>) -> Result<(), E
         let spec = QuerySpec::new().with_component(hp_id, alloc)?;
         let mut cached = CachedQuery::new(spec);
         let result = (|| -> Result<(), EcsError> {
-            let tids = world.query_tables(&mut cached, alloc)?;
+            let tids = world.query_tables(&mut cached)?;
             for &tid in tids {
                 let tbl = world.table_mut(tid)?;
                 let hps = tbl.column_mut::<Health>(hp_id)?;
@@ -730,7 +730,7 @@ fn snapshot_tab_is_deterministic_and_complete() -> Result<(), EcsError> {
         assert!(snap1.as_str().contains("1\tVel\t-\ttrue\n"));
         assert!(snap1.as_str().contains("[Pos, #Prefab]\n"));
         assert!(snap1.as_str().contains("[Pos, Vel, (IsA, Ship)]\n"));
-        snap2.free(a);
+        snap2.free();
     }
     Ok(())
 }
@@ -757,8 +757,8 @@ impl RefWorld {
         Self { entities: CapFlatMap::new() }
     }
 
-    fn free(self, alloc: Alloc<'_>) {
-        self.entities.free(alloc);
+    fn free(self) {
+        self.entities.free();
     }
 
     fn get_inherited_hp(&self, start: Entity) -> Option<Health> {
@@ -822,7 +822,7 @@ impl RefWorld {
         false
     }
 
-    fn despawn_cascade(&mut self, root: Entity, alloc: Alloc<'_>) {
+    fn despawn_cascade(&mut self, root: Entity) {
         let mut queue = cap::Vec::<Entity>::new();
         queue.push(root);
         let mut head = 0usize;
@@ -847,9 +847,9 @@ impl RefWorld {
             for &k in kids.as_slice() {
                 queue.push(k);
             }
-            kids.free(alloc);
+            kids.free();
         }
-        queue.free(alloc);
+        queue.free();
 
         let mut dead_isa_holders = cap::Vec::<Entity>::new();
         for (&e, rec) in self.entities.iter() {
@@ -866,7 +866,7 @@ impl RefWorld {
                 rec.isa = None;
             }
         }
-        dead_isa_holders.free(alloc);
+        dead_isa_holders.free();
     }
 }
 
@@ -937,7 +937,6 @@ fn run_ecs_model_body(
                 assert!(matches!(ref_world.entities.try_insert(
                     e,
                     RefEntity { alive: true, pos: None, hp: None, parent: None, isa: None },
-                    alloc,
                 ), Ok(None)));
             }
             1 => {
@@ -1177,7 +1176,7 @@ fn run_ecs_model_body(
                             ));
                         break 'outer;
                     }
-                    ref_world.despawn_cascade(e, alloc);
+                    ref_world.despawn_cascade(e);
                 } else if res != Err(EcsError::DeadEntity(e)) {
                     outcome = Err(Broke::Oracle(
                         "dead entity despawn did not return DeadEntity".into(),
@@ -1304,7 +1303,7 @@ fn run_ecs_model_body(
                 }
             };
             let too_many = parents.len() > 1;
-            parents.free(alloc);
+            parents.free();
             if too_many {
                 outcome = Err(Broke::Oracle("ChildOf exclusivity violated".into()));
                 break 'outer;
@@ -1312,8 +1311,8 @@ fn run_ecs_model_body(
         }
     }
 
-    history.free(alloc);
-    ref_world.free(alloc);
+    history.free();
+    ref_world.free();
     outcome
 }
 
@@ -1843,7 +1842,7 @@ fn flecs_4_2_dont_fragment_ordered_children_and_traversable_traits() -> Result<(
         assert!(w.relate::<DependsRel>(e3, e1, a).is_err(), "Traversable/Acyclic rejects cycle");
         let chain = w.traverse_up::<DependsRel>(e1, a)?;
         assert_eq!(chain.as_slice(), &[e2, e3]);
-        chain.free(a);
+        chain.free();
 
         w.relate::<crate::ChildOf>(e1, parent, a)?;
         w.relate::<crate::ChildOf>(e2, parent, a)?;
@@ -1882,15 +1881,15 @@ fn flecs_4_2_parent_component_storage_1000_nodes_zero_fragmentation() -> Result<
         // Build 998 more nested nodes (1,000 total entities across deep chains + wide branches).
         let mut nodes_guard = guard_in(cap::Vec::<Entity>::new(), a);
         let nodes = &mut nodes_guard.0;
-        nodes.try_push(root, a).map_err(|r| EcsError::Alloc(r.why))?;
-        nodes.try_push(first_child, a).map_err(|r| EcsError::Alloc(r.why))?;
+        nodes.try_push(root).map_err(|r| EcsError::Alloc(r.why))?;
+        nodes.try_push(first_child).map_err(|r| EcsError::Alloc(r.why))?;
         for i in 2usize..1000 {
             let e = w.spawn(a)?;
             let x = i32::try_from(i)?;
             w.set_copy(e, Pos { x, y: 0 }, a)?;
             let parent = nodes.as_slice()[i / 2];
             w.set_parent(e, parent, a)?;
-            nodes.try_push(e, a).map_err(|r| EcsError::Alloc(r.why))?;
+            nodes.try_push(e).map_err(|r| EcsError::Alloc(r.why))?;
         }
 
         // Rule-23 causal assertion: ALL 999 parented entities share ONE archetype table!
@@ -1926,7 +1925,7 @@ fn flecs_4_2_parent_component_storage_1000_nodes_zero_fragmentation() -> Result<
         let mut pos_in_order_guard = guard_in(CapFlatMap::<Entity, usize>::new(), a);
         let pos_in_order = &mut pos_in_order_guard.0;
         for (idx, &e) in ordered.as_slice().iter().enumerate() {
-            assert!(matches!(pos_in_order.try_insert(e, idx, a), Ok(None)));
+            assert!(matches!(pos_in_order.try_insert(e, idx), Ok(None)));
         }
         for &e in &nodes.as_slice()[1..] {
             let p = w.get::<Parent>(e)?.ok_or(TestErr::Missing("parent"))?.0;
@@ -2365,7 +2364,7 @@ fn flecs_4_2_monitor_data_bearing_pairs_and_relationship_traits() -> Result<(), 
         let any_spec = &any_spec_guard.0;
         let any_hits = w.query_entities(any_spec, a)?;
         assert_eq!(any_hits.as_slice(), &[e]);
-        any_hits.free(a);
+        any_hits.free();
 
         w.verify_invariants()?;
     }
@@ -2382,7 +2381,7 @@ fn flecs_4_2_group_by_order_by_scene_builder_and_binary_snapshot_roundtrip() -> 
     impl SnapshotCodec for GameConfig {
         fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError>
 {
-            out.try_extend_from_slice(&self.gravity.to_le_bytes(), alloc)?;
+            out.try_extend_from_slice(&self.gravity.to_le_bytes())?;
             Ok(())
         }
         fn decode_snapshot(bytes: &[u8]) -> Result<Self, EcsError> {
@@ -2400,7 +2399,7 @@ fn flecs_4_2_group_by_order_by_scene_builder_and_binary_snapshot_roundtrip() -> 
     impl SnapshotCodec for SparseMana {
         fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError>
 {
-            out.try_extend_from_slice(&self.0.to_le_bytes(), alloc)?;
+            out.try_extend_from_slice(&self.0.to_le_bytes())?;
             Ok(())
         }
         fn decode_snapshot(bytes: &[u8]) -> Result<Self, EcsError> {
@@ -2485,7 +2484,7 @@ fn flecs_4_2_group_by_order_by_scene_builder_and_binary_snapshot_roundtrip() -> 
             },
             a)?;
         assert_eq!(ordered.as_slice(), &[e2, e3, e1]);
-        ordered.free(a);
+        ordered.free();
 
         // Full deterministic binary snapshot SAVE -> RESTORE into a brand-new World!
         let bytes1_guard = guard_in(w.save_snapshot(a)?, a);
@@ -2509,7 +2508,7 @@ fn flecs_4_2_group_by_order_by_scene_builder_and_binary_snapshot_roundtrip() -> 
         let mut cached_guard = guard_in(CachedQuery::new(spec), a);
         let cached = &mut cached_guard.0;
         let prefix = w2.table_count();
-        assert_eq!(w2.sync_query(cached, a)?, prefix);
+        assert_eq!(w2.sync_query(cached)?, prefix);
         let mut dsl_guard = guard_in(w2.compile_cached_dsl_query("changed(Pos)", a)?, a);
         let dsl = &mut dsl_guard.0;
         let mut explicit_guard = guard_in(w2.compile_cached_dsl_query("changed(Pos)", a)?, a);
@@ -2517,8 +2516,8 @@ fn flecs_4_2_group_by_order_by_scene_builder_and_binary_snapshot_roundtrip() -> 
         assert_eq!(w2.exec_cached_dsl_query(dsl, |_| Ok(()), a)?, 1);
         let prior_tick = w2.tick();
         assert!(w2.restore_snapshot(bytes1.as_slice(), a).is_err());
-        assert_eq!(w2.sync_query(cached, a)?, 0);
-        dsl.sync(w2, a)?;
+        assert_eq!(w2.sync_query(cached)?, 0);
+        dsl.sync(w2)?;
         assert_eq!(dsl.last_exec_tick(), prior_tick);
         assert_eq!(w2.entity_by_name("Original"), Some(original));
         assert_eq!(w2.get::<Pos>(original)?, Some(&Pos { x: 7, y: 9 }));
@@ -2533,9 +2532,9 @@ fn flecs_4_2_group_by_order_by_scene_builder_and_binary_snapshot_roundtrip() -> 
         ));
 
         w2.restore_snapshot(bytes1.as_slice(), a)?;
-        assert_eq!(w2.sync_query(cached, a)?, w2.table_count() - prefix);
-        assert_eq!(w2.sync_query(cached, a)?, 0);
-        dsl.sync(w2, a)?;
+        assert_eq!(w2.sync_query(cached)?, w2.table_count() - prefix);
+        assert_eq!(w2.sync_query(cached)?, 0);
+        dsl.sync(w2)?;
         assert_eq!(dsl.last_exec_tick(), 0);
         assert!(w2.exec_cached_dsl_query(dsl, |_| Ok(()), a)? > 0);
         explicit.set_changed_since(w2.tick());
@@ -2757,7 +2756,7 @@ fn blaze_sim_flecs_4_2_sparse_toggle_parent_defer_dst() {
                     ));
                 }
             }
-            ents.free(a);
+            ents.free();
             w.free(a);
             res
         }

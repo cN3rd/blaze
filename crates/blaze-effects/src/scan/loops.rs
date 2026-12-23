@@ -26,13 +26,13 @@ impl DropWith<Alloc<'_>> for Graph {
 }
 
 impl Graph {
-    fn edge<N, E>(&mut self, from: usize, to: usize, alloc: Alloc<'_>) -> Result<(), Exit<N, E>>
+    fn edge<N, E>(&mut self, from: usize, to: usize) -> Result<(), Exit<N, E>>
 {
-        append(self.succs.get_mut(from).ok_or(Exit::LIMIT)?, to, alloc)?;
-        append(self.preds.get_mut(to).ok_or(Exit::LIMIT)?, from, alloc)
+        append(self.succs.get_mut(from).ok_or(Exit::LIMIT)?, to)?;
+        append(self.preds.get_mut(to).ok_or(Exit::LIMIT)?, from)
     }
 
-    fn populate<F: EffectFacts>(&mut self, body: AirBodyView<'_>, cfg: &Reachable, alloc: Alloc<'_>) -> Step<(), F>
+    fn populate<F: EffectFacts>(&mut self, body: AirBodyView<'_>, cfg: &Reachable) -> Step<(), F>
 {
         let n = body.blocks.len();
         if self.succs.try_reserve(n).is_err() || self.preds.try_reserve(n).is_err() {
@@ -48,20 +48,20 @@ impl Graph {
             }
             let rows = body.statements.get(block.stmts.range()).ok_or(Exit::LIMIT)?;
             if let Some(chosen) = *cfg.selected.get(b).ok_or(Exit::LIMIT)? {
-                self.edge(b, chosen.index(), alloc)?;
+                self.edge(b, chosen.index())?;
             } else {
                 let term = rows.last().ok_or(Exit::LIMIT)?.kind;
                 let mut status: Step<(), F> = Ok(());
                 air_stmt_succs(body.cases, term, |id, _| {
                     if status.is_ok() {
-                        status = self.edge(b, idx(id), alloc);
+                        status = self.edge(b, idx(id));
                     }
                 });
                 status?;
             }
             for row in rows {
                 if let StmtKind::Defer(to) = row.kind {
-                    self.edge(b, to.index(), alloc)?;
+                    self.edge(b, to.index())?;
                 }
             }
         }
@@ -111,7 +111,7 @@ pub(super) fn unproved_cycle<F: EffectFacts>(
         return Ok(None);
     }
     let mut graph = guard(Graph { succs: Vec::new(), preds: Vec::new() }, alloc);
-    graph.populate::<F>(body, cfg, alloc)?;
+    graph.populate::<F>(body, cfg)?;
     let Ok(visits) = blaze_own::cap::try_from_elem(Visit::Fresh, n) else { return Err(Exit::LIMIT) };
     let mut visits = guard(visits, alloc);
     let Ok(inside) = blaze_own::cap::try_from_elem(false, n) else { return Err(Exit::LIMIT) };
@@ -121,7 +121,7 @@ pub(super) fn unproved_cycle<F: EffectFacts>(
     let mut dfs = guard(Vec::<(usize, usize)>::new(), alloc);
     let mut roots = guard(Vec::new(), alloc);
     let mut nested = guard(Vec::new(), alloc);
-    append(&mut nested, 0usize, alloc)?;
+    append(&mut nested, 0usize)?;
     // Components are disjoint in each round. Bound repeated visits to a
     // nested component, leaving any deeper cycle unproved.
     const MAX_LOOP_DEPTH: usize = 32;
@@ -133,7 +133,7 @@ pub(super) fn unproved_cycle<F: EffectFacts>(
         }
         while let Some(root) = roots.pop() {
             if matches!(visits.get(root), Some(Visit::Fresh)) {
-                append(&mut dfs, (root, 0), alloc)?;
+                append(&mut dfs, (root, 0))?;
             }
             while let Some((block, cursor)) = dfs.last_mut() {
                 let b = *block;
@@ -143,13 +143,13 @@ pub(super) fn unproved_cycle<F: EffectFacts>(
                     // be reused because no live low-link points into that suffix.
                     let index = active.len();
                     *visit = Visit::Active { index, low: index };
-                    append(&mut active, b, alloc)?;
+                    append(&mut active, b)?;
                 }
                 let edges = graph.succs.get(b).ok_or(Exit::LIMIT)?;
                 if let Some(&to) = edges.get(*cursor) {
                     *cursor += 1;
                     match *visits.get(to).ok_or(Exit::LIMIT)? {
-                        Visit::Fresh => append(&mut dfs, (to, 0), alloc)?,
+                        Visit::Fresh => append(&mut dfs, (to, 0))?,
                         Visit::Active { index, .. } => {
                             let Visit::Active { low, .. } = visits.get_mut(b).ok_or(Exit::LIMIT)?
                                 else { return Err(Exit::LIMIT) };
@@ -197,7 +197,7 @@ pub(super) fn unproved_cycle<F: EffectFacts>(
                     }
                     for &m in members {
                         if m != h {
-                            append(&mut nested, m, alloc)?;
+                            append(&mut nested, m)?;
                         }
                     }
                 }

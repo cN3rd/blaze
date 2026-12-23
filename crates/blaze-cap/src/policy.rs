@@ -1394,16 +1394,14 @@ impl<'id, T: Copy> PolicyRules<'id, T> {
     }
 
     /// Inherit a section without exceeding the manifest rule limit.
-    pub fn try_extend_from_slice<A: Allocator>(
+    pub fn try_extend_from_slice(
         &mut self,
-        alloc: &BrandedAlloc<'id, A>,
         rules: &[T],
     ) -> Result<(), CapError> {
         if self.rules.len().saturating_add(rules.len()) > MAX_POLICY_RULES_PER_SECTION {
             return Err(CapError::RuleLimitExceeded);
         }
-        let erased = Erased::new(alloc.alloc());
-        { let alloc = erased.handle(); self.rules.try_extend_from_slice(rules, alloc)?; }
+        {  self.rules.try_extend_from_slice(rules)?; }
         Ok(())
     }
 }
@@ -1571,9 +1569,9 @@ impl<'id> CapabilityPolicy<'id> {
         let rule = FsRule::new(FsAccess::ReadWrite, workspace_root)?;
         Self::remote_run_default().try_populate(alloc, |policy| {
             policy.limits = ResourceLimits::workspace_dev_default();
-            policy.allow_fs(rule, alloc)?;
+            policy.allow_fs(rule)?;
             for var in ["TERM", "LANG", "TZ", "NO_COLOR"] {
-                policy.allow_env(EnvRule::new(var)?, alloc)?;
+                policy.allow_env(EnvRule::new(var)?)?;
             }
             Ok(())
         })
@@ -1625,15 +1623,14 @@ impl<'id> CapabilityPolicy<'id> {
 
     /// Appends explicit denials to a policy under construction. On error earlier
     /// sections may have been copied, so keep the destination guarded until success.
-    pub fn copy_denies_from<A: Allocator>(
+    pub fn copy_denies_from(
         &mut self,
-        parent: &Self,
-        alloc: &BrandedAlloc<'id, A>,
+        parent: &Self
     ) -> Result<(), CapError> {
-        self.fs_deny.try_extend_from_slice(alloc, parent.fs_deny.as_slice())?;
-        self.net_deny.try_extend_from_slice(alloc, parent.net_deny.as_slice())?;
-        self.env_deny.try_extend_from_slice(alloc, parent.env_deny.as_slice())?;
-        self.proc_deny.try_extend_from_slice(alloc, parent.proc_deny.as_slice())?;
+        self.fs_deny.try_extend_from_slice(parent.fs_deny.as_slice())?;
+        self.net_deny.try_extend_from_slice(parent.net_deny.as_slice())?;
+        self.env_deny.try_extend_from_slice(parent.env_deny.as_slice())?;
+        self.proc_deny.try_extend_from_slice(parent.proc_deny.as_slice())?;
         Ok(())
     }
 
@@ -1645,99 +1642,91 @@ impl<'id> CapabilityPolicy<'id> {
     ) -> Result<Self, CapError> {
         out.try_populate(alloc, |out| {
             if caps.contains(CapSet::FS) {
-                out.fs_allow.try_extend_from_slice(alloc, self.fs_allow.as_slice())?;
+                out.fs_allow.try_extend_from_slice(self.fs_allow.as_slice())?;
             }
             if caps.contains(CapSet::NET) {
-                out.net_allow.try_extend_from_slice(alloc, self.net_allow.as_slice())?;
+                out.net_allow.try_extend_from_slice(self.net_allow.as_slice())?;
             }
             if caps.contains(CapSet::ENV) {
-                out.env_allow.try_extend_from_slice(alloc, self.env_allow.as_slice())?;
+                out.env_allow.try_extend_from_slice(self.env_allow.as_slice())?;
             }
             if caps.contains(CapSet::PROC) {
-                out.proc_allow.try_extend_from_slice(alloc, self.proc_allow.as_slice())?;
+                out.proc_allow.try_extend_from_slice(self.proc_allow.as_slice())?;
             }
-            out.copy_denies_from(self, alloc)
+            out.copy_denies_from(self)
         })
     }
 
     /// Adds a filesystem allow rule (deduplicated).
-    pub fn allow_fs<A: Allocator>(
+    pub fn allow_fs(
         &mut self,
-        rule: FsRule,
-        alloc: &BrandedAlloc<'id, A>,
+        rule: FsRule
     ) -> Result<(), CapError> {
         validate_canonical_path(rule.canonical_prefix.as_str())?;
-        push_unique(&mut self.fs_allow, rule, alloc)
+        push_unique(&mut self.fs_allow, rule)
     }
 
     /// Adds a filesystem deny rule (deduplicated; deny always beats allow).
-    pub fn deny_fs<A: Allocator>(
+    pub fn deny_fs(
         &mut self,
-        rule: FsRule,
-        alloc: &BrandedAlloc<'id, A>,
+        rule: FsRule
     ) -> Result<(), CapError> {
         validate_canonical_path(rule.canonical_prefix.as_str())?;
-        push_unique(&mut self.fs_deny, rule, alloc)
+        push_unique(&mut self.fs_deny, rule)
     }
 
     /// Adds a network allow rule (deduplicated).
-    pub fn allow_net<A: Allocator>(
+    pub fn allow_net(
         &mut self,
-        rule: NetRule,
-        alloc: &BrandedAlloc<'id, A>,
+        rule: NetRule
     ) -> Result<(), CapError> {
         rule.validate()?;
-        push_unique(&mut self.net_allow, rule, alloc)
+        push_unique(&mut self.net_allow, rule)
     }
 
     /// Adds a network deny rule (deduplicated; deny always beats allow).
-    pub fn deny_net<A: Allocator>(
+    pub fn deny_net(
         &mut self,
-        rule: NetRule,
-        alloc: &BrandedAlloc<'id, A>,
+        rule: NetRule
     ) -> Result<(), CapError> {
         rule.validate()?;
-        push_unique(&mut self.net_deny, rule, alloc)
+        push_unique(&mut self.net_deny, rule)
     }
 
     /// Adds an environment variable allow rule (deduplicated).
-    pub fn allow_env<A: Allocator>(
+    pub fn allow_env(
         &mut self,
-        rule: EnvRule,
-        alloc: &BrandedAlloc<'id, A>,
+        rule: EnvRule
     ) -> Result<(), CapError> {
         let _ = FixedName::from_env_name(rule.var_name.as_str())?;
-        push_unique(&mut self.env_allow, rule, alloc)
+        push_unique(&mut self.env_allow, rule)
     }
 
     /// Adds an environment variable deny rule (deduplicated; deny always beats allow).
-    pub fn deny_env<A: Allocator>(
+    pub fn deny_env(
         &mut self,
-        rule: EnvRule,
-        alloc: &BrandedAlloc<'id, A>,
+        rule: EnvRule
     ) -> Result<(), CapError> {
         let _ = FixedName::from_env_name(rule.var_name.as_str())?;
-        push_unique(&mut self.env_deny, rule, alloc)
+        push_unique(&mut self.env_deny, rule)
     }
 
     /// Adds a subprocess allow rule (deduplicated).
-    pub fn allow_proc<A: Allocator>(
+    pub fn allow_proc(
         &mut self,
-        rule: ProcRule,
-        alloc: &BrandedAlloc<'id, A>,
+        rule: ProcRule
     ) -> Result<(), CapError> {
         let _ = FixedName::from_executable(rule.executable.as_str())?;
-        push_unique(&mut self.proc_allow, rule, alloc)
+        push_unique(&mut self.proc_allow, rule)
     }
 
     /// Adds a subprocess deny rule (deduplicated; deny always beats allow).
-    pub fn deny_proc<A: Allocator>(
+    pub fn deny_proc(
         &mut self,
-        rule: ProcRule,
-        alloc: &BrandedAlloc<'id, A>,
+        rule: ProcRule
     ) -> Result<(), CapError> {
         let _ = FixedName::from_executable(rule.executable.as_str())?;
-        push_unique(&mut self.proc_deny, rule, alloc)
+        push_unique(&mut self.proc_deny, rule)
     }
 
     /// Returns whether this policy has no host access, independent of memory and fuel.
@@ -1942,13 +1931,12 @@ pub enum ProcDenyCause {
     NotAllowed,
 }
 
-pub(crate) fn push_unique<'id, T: Copy + PartialEq, A: Allocator>(
+pub(crate) fn push_unique<'id, T: Copy + PartialEq>(
     vec: &mut PolicyRules<'id, T>,
-    item: T,
-    alloc: &BrandedAlloc<'id, A>,
+    item: T
 ) -> Result<(), CapError> {
     if vec.as_slice().contains(&item) {
         return Ok(());
     }
-    vec.try_extend_from_slice(alloc, core::slice::from_ref(&item))
+    vec.try_extend_from_slice(core::slice::from_ref(&item))
 }

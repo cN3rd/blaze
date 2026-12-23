@@ -1538,9 +1538,9 @@ pub(crate) enum Bound {
 /// One step can fork positions and retain several multiword records. Bound
 /// each matcher column in bytes independently of the operation budget.
 #[inline]
-fn push_match<T: Copy>(rows: &mut CapVec<T>, row: T, alloc: Alloc<'_>) -> Result<(), Bound> {
+fn push_match<T: Copy>(rows: &mut CapVec<T>, row: T) -> Result<(), Bound> {
     crate::limit::check_table::<T>(rows.len(), 1, Table::Tokens).map_err(Bound::Stream)?;
-    rows.try_push(row, alloc).map_err(|_| Bound::Stream(StreamError::TooLarge { table: Table::Tokens }))
+    rows.try_push(row).map_err(|_| Bound::Stream(StreamError::TooLarge { table: Table::Tokens }))
 }
 
 /// Counts the steps of one call.
@@ -1814,8 +1814,8 @@ impl<'p, 'd, 'f> Engine<'p, 'd, 'f> {
         // Every retained byte consumes fuel, so both offsets fit the u32 table.
         self.budget.charge(u64::try_from(text.len()).unwrap_or(u64::MAX))?;
         let start = crate::tokens::index(self.parser_texts.0.len());
-        { let alloc = self.parser_texts.1;
-            self.parser_texts.0.try_extend_from_slice(text.as_bytes(), alloc)
+        { 
+            self.parser_texts.0.try_extend_from_slice(text.as_bytes())
                 .map_err(|_| Bound::Stream(StreamError::TooLarge { table: Table::Text }))?;
         }
         Ok(Msg::Parser { start, len: crate::tokens::index(text.len()) })

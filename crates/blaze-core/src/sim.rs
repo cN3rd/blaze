@@ -889,7 +889,7 @@ fn file_mut<'a>(
 
 impl Drop for Sim {
     fn drop(&mut self) {
-        { let alloc = SIM_ALLOC.handle(); self.recording.clear_and_free(alloc) }
+        {  self.recording.clear_and_free() }
     }
 }
 
@@ -1501,9 +1501,9 @@ impl Sim {
     /// For a test that two completions of one tick came in an order it means to test.
     /// A failed allocation leaves the current filter in place.
     pub fn record(&mut self, dirs: &[FileName]) -> Result<(), AllocFailure> {
-        { let alloc = SIM_ALLOC.handle();
+        { 
             let next = blaze_own::cap::try_to_vec(dirs)?;
-            replace_linear(&mut self.recording, next).free(alloc);
+            replace_linear(&mut self.recording, next).free();
         }
         Ok(())
     }

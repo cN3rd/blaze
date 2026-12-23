@@ -473,8 +473,7 @@ fn compare_by_key<'a, T, K: Copy + Ord, V: Ord>(
 // Sweep in enclosing_symbol_for_vaddr priority order. A later start shadows
 // earlier symbols until it ends, even when their ranges overlap.
 fn symbol_spans<'a>(
-    symbols: &'a [SymbolInfo], spans: &mut Vec<(u64, u64, &'a SymbolInfo)>,
-    alloc: Alloc<'_>,
+    symbols: &'a [SymbolInfo], spans: &mut Vec<(u64, u64, &'a SymbolInfo)>
 ) {
     let mut starts = Vec::new();
     for (index, symbol) in symbols.iter().enumerate() {
@@ -507,8 +506,8 @@ fn symbol_spans<'a>(
             cursor = next;
         }
     }
-    starts.free(alloc);
-    stack.free(alloc);
+    starts.free();
+    stack.free();
 }
 
 fn diff_sections(
@@ -555,8 +554,8 @@ fn diff_sections(
             let offset = first_diff(a_bytes, b_bytes);
             let first_diff_offset = usize_to_u64(offset);
             if let Some((left, right)) = pending.take() {
-                symbol_spans(left, &mut left_spans, alloc);
-                symbol_spans(right, &mut right_spans, alloc);
+                symbol_spans(left, &mut left_spans);
+                symbol_spans(right, &mut right_spans);
             }
             let left_symbol = || a.vaddr.checked_add(first_diff_offset).and_then(|addr| lookup(&left_spans, addr));
             let right_symbol = || b.vaddr.checked_add(first_diff_offset).and_then(|addr| lookup(&right_spans, addr));
@@ -575,8 +574,8 @@ fn diff_sections(
         }
     },
     alloc);
-    left_spans.free(alloc);
-    right_spans.free(alloc);
+    left_spans.free();
+    right_spans.free();
 }
 
 fn diff_symbols(left: &[SymbolInfo], right: &[SymbolInfo], items: &mut Vec<DiffItem>, alloc: Alloc<'_>) {
@@ -832,7 +831,7 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
     fn elf_diff_images_pinpoints_text_in_load_segment() -> TestResult {
         let alloc = blaze_own::testing::heap().alloc();
         let clean = fixture(Platform::LinuxArm64)?;
-        let copy = { clean.clone_in(alloc) };
+        let copy = { clean.clone_in() };
         let mut changed = LinearGuard::new(copy, move |v| v.drop_with(alloc));
         let left = LinearGuard::new(parse_binary(&clean, alloc)?, move |image| image.drop_with(alloc));
         let right = LinearGuard::new(parse_binary(&changed, alloc)?, move |image| image.drop_with(alloc));

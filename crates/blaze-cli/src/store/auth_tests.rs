@@ -124,7 +124,7 @@ impl RemoteCasTransport for RecordingAuthTransport {
             return Ok(false);
         }
         out_buf
-            .try_extend_from_slice(self.ribbon_wire.as_slice(), alloc)
+            .try_extend_from_slice(self.ribbon_wire.as_slice())
             .map_err(|_| RemoteCasClientError::AllocFailure)?;
         Ok(true)
     }
@@ -179,7 +179,7 @@ impl RemoteCasTransport for RecordingAuthTransport {
                     .map_err(|e| RemoteCasClientError::Cas(RemoteCasError::DeltaSync(e)))?,
                 move |v: blaze_own::cap::Vec<u8>| v.drop_with(alloc),
             );
-            return out_buf.try_extend_from_slice(wire.as_slice(), alloc)
+            return out_buf.try_extend_from_slice(wire.as_slice())
                 .map_err(|_| RemoteCasClientError::AllocFailure);
         }
 
@@ -214,7 +214,7 @@ impl RemoteCasTransport for RecordingAuthTransport {
                 .map_err(RemoteCasClientError::Cas)?,
             move |v: blaze_own::cap::Vec<u8>| v.drop_with(alloc),
         );
-        out_buf.try_extend_from_slice(resp.as_slice(), alloc)
+        out_buf.try_extend_from_slice(resp.as_slice())
             .map_err(|_| RemoteCasClientError::AllocFailure)
     }
 }
@@ -243,7 +243,7 @@ impl LocalCasRecordSink for SingleRecordSink {
         alloc: blaze_own::Alloc<'_>,
     ) -> Result<bool, RemoteCasClientError> {
         if let Some((_, bytes)) = self.stored.as_ref().filter(|(k, _)| k == key) {
-            out.try_extend_from_slice(bytes.as_slice(), alloc)
+            out.try_extend_from_slice(bytes.as_slice())
                 .map_err(|_| RemoteCasClientError::AllocFailure)?;
             return Ok(true);
         }

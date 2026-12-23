@@ -223,7 +223,7 @@ fn scan_mega_file<'a>(
     let outcome = scan(text, 0, options, |cut| {
         let size = cut.saturating_sub(chunk_start);
         if cut <= end && usize::try_from(size).is_ok_and(|n| n >= target_chunk_bytes) {
-            let pushed = { chunks.try_push(Range::new(chunk_start, cut), alloc) };
+            let pushed = { chunks.try_push(Range::new(chunk_start, cut)) };
             if pushed.is_err() {
                 return false;
             }
@@ -231,7 +231,7 @@ fn scan_mega_file<'a>(
         }
         true
     });
-    if outcome == End::Stopped || chunks.try_push(Range::new(chunk_start, end), alloc).is_err() {
+    if outcome == End::Stopped || chunks.try_push(Range::new(chunk_start, end)).is_err() {
         return Err(ChunkSplitError::AllocFailed);
     }
 

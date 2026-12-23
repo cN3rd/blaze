@@ -484,9 +484,9 @@ impl ConfinedWorker {
             // include bytes of a following frame, outside this frame's limit.
             match blaze_sys::posix::io::read(fd, &mut read_buf) {
                 Ok(0) => return Err("worker closed IPC socket unexpectedly (EOF)".to_owned()),
-                Ok(n) => { let alloc = self.incoming.1.local();
+                Ok(n) => { 
                     let chunk = read_buf.get(..n).ok_or("invalid IPC read count")?;
-                    self.incoming.0.try_extend_from_slice(chunk, alloc).map_err(|error| format!("buffering IPC frame: {error}"))?;
+                    self.incoming.0.try_extend_from_slice(chunk).map_err(|error| format!("buffering IPC frame: {error}"))?;
                 },
                 Err(blaze_sys::Errno::Intr | blaze_sys::Errno::Again) => continue,
                 Err(errno) => return Err(format!("read failed (errno {})", errno.raw())),

@@ -53,12 +53,12 @@ pub(crate) fn collect_in<'a, T>(
     items: impl IntoIterator<Item = T>,
 ) -> LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a> {
     let items = items.into_iter();
-    { let alloc = arena.alloc();
+    { 
         let values = cap::Vec::<T>::with_capacity(items.size_hint().0);
         // Returning the top block rewinds the frame even when iteration unwinds.
         // DropWith<Arena> only drops elements and would retain every temporary buffer.
         let mut out = LinearGuard::new(values, move |values| values.drop_with(arena.alloc()));
-        out.extend_from_iter(items, alloc);
+        out.extend_from_iter(items);
         out
     }
 }

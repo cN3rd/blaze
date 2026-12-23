@@ -267,15 +267,15 @@ impl Stamp {
     }
 
     /// Little-endian, `BYTES` long, as an image keeps it.
-    pub fn encode(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+    pub fn encode(&self, out: &mut cap::Vec<u8>) -> Result<(), AllocFailure>
     {
         out.try_reserve(Self::BYTES)?;
-        out.try_extend_from_slice(&self.ino.to_le_bytes(), alloc)?;
-        out.try_extend_from_slice(&self.size.to_le_bytes(), alloc)?;
-        out.try_extend_from_slice(&self.mtime_ns.to_le_bytes(), alloc)?;
-        out.try_extend_from_slice(&self.ctime_ns.to_le_bytes(), alloc)?;
-        out.try_extend_from_slice(&self.dev.to_le_bytes(), alloc)?;
-        out.try_extend_from_slice(&self.mode.to_le_bytes(), alloc)
+        out.try_extend_from_slice(&self.ino.to_le_bytes())?;
+        out.try_extend_from_slice(&self.size.to_le_bytes())?;
+        out.try_extend_from_slice(&self.mtime_ns.to_le_bytes())?;
+        out.try_extend_from_slice(&self.ctime_ns.to_le_bytes())?;
+        out.try_extend_from_slice(&self.dev.to_le_bytes())?;
+        out.try_extend_from_slice(&self.mode.to_le_bytes())
     }
 
     /// Of [`Stamp::encode`]'s bytes, read in place; `None` when fewer than `BYTES`.
@@ -544,7 +544,7 @@ mod tests {
         use blaze_own::{DropWith, testing::heap};
         let alloc = heap().alloc();
         let mut bytes = cap::Vec::<u8>::new();
-        let encoded = { stamp.encode(&mut bytes, alloc) };
+        let encoded = { stamp.encode(&mut bytes) };
         let wire = <[u8; Stamp::BYTES]>::try_from(bytes.as_slice());
         bytes.drop_with(alloc);
         crate::ok(encoded);

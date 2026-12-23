@@ -1309,13 +1309,12 @@ fn plan_opt_probes<'id>(
         WarmLaunchAction::ColdBuild => true,
         WarmLaunchAction::PatchImage { recompile, promote, .. } => {
             probes.clear();
-            { let alloc = probes.get().1;
+            { 
                 probes.extend_from_iter(recompile.iter().chain(promote.iter()).map(|slot| CurrentSlotSpec {
                     symbol_digest: slot.symbol_digest,
                     code_key: slot.code_key,
                     desired_tier: slot.tier,
-                }),
-                alloc);
+                }));
             }
             true
         }
@@ -1869,7 +1868,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                         identity: current_identity,
                         closed_crates_digest,
                     });
-                    placed.extend_from_iter(rows.groups(), alloc);
+                    placed.extend_from_iter(rows.groups());
                     let extent = crate::boot_image::find_and_materialize(cx, &extent_dir, lent, img_key)
                         .map_err(OwnError::BootImage)?;
                     let extent = match extent {
@@ -2145,9 +2144,9 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             for g in closed_groups.iter() {
                                 let v = g.view();
                                 let mut data = Covariant::new(CapVec::new(), alloc);
-                                data.extend_from_iter(v.data(), alloc);
+                                data.extend_from_iter(v.data());
                                 let mut named = Covariant::new(CapVec::new(), alloc);
-                                named.extend_from_iter(v.named(), alloc);
+                                named.extend_from_iter(v.named());
                                 let mut values = Covariant::new(CapVec::new(), alloc);
                                 for chunk in v.values() {
                                     values.extend_from_slice(chunk);
@@ -2269,7 +2268,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                                     }
                                 }
                                 unchanged_ws.truncate(kept);
-                                placed.extend_from_iter(closed_groups.iter().copied().filter(|g| bound.contains_key(&g.code().symbol.0)), alloc);
+                                placed.extend_from_iter(closed_groups.iter().copied().filter(|g| bound.contains_key(&g.code().symbol.0)));
                                 lazy.note_boot_image_loaded(placed.as_slice());
                                 lazy.note_boot_image_overlay_loaded(unchanged_ws.as_slice());
                                 boot_image_keys.extend_from_slice(&overlay_key.rooted(keys.all()));
@@ -3239,7 +3238,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                 let local = crate::pgo_store::build_local_portable_pgo(
                     call_counts.as_slice(), hot_opt_symbols.as_slice(), shape.0, 0, brand_alloc,
                 ).map_err(portable_error)?;
-                let local = LinearGuard::new(local, |p: blaze_lir::portable_pgo::PortablePgo<'_>| p.free(brand_alloc));
+                let local = LinearGuard::new(local, |p: blaze_lir::portable_pgo::PortablePgo<'_>| p.free());
                 let merged = crate::pgo_store::merge_portable_pgo_bytes(
                     home_bytes, overrides.external_blzpgo, &local, brand_alloc,
                 ).map_err(portable_error)?;
@@ -4546,7 +4545,7 @@ struct PromotedOpt<'a, 't> {
 
 fn inlined_symbols<'a>(deps: &[([u8; 32], [u8; 32])], alloc: Alloc<'a>) -> Scratch<'a, [u8; 32]> {
     let mut symbols = { Scratch::with_capacity(deps.len(), alloc) };
-    symbols.extend_from_iter(deps.iter().map(|&(sym, _)| sym), alloc);
+    symbols.extend_from_iter(deps.iter().map(|&(sym, _)| sym));
     symbols
 }
 
@@ -10391,7 +10390,7 @@ use core::num::NonZeroUsize;
                 ).must("no rescan or rebuild"));
                 let mut needs = Needs::new(alloc);
                 let mut placed = { Scratch::new(alloc) };
-                placed.extend_from_iter(rows.groups(), alloc);
+                placed.extend_from_iter(rows.groups());
                 let mut build = BootImageBuild::default();
                 let outcome = attach_image(&view, &mut build, &mut placed, &mut needs, &mut tiers, branded, alloc)
                     .must("attach without wire placement");

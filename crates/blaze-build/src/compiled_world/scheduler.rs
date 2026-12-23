@@ -109,10 +109,9 @@ pub struct DagBuilder<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for DagBuilder<A> {
     fn drop(&mut self) {
-        let erased = Erased::new(self.alloc);
-        { let alloc = erased.handle();
-            self.nodes.clear_and_free(alloc);
-            self.edges.clear_and_free(alloc);
+        { 
+            self.nodes.clear_and_free();
+            self.edges.clear_and_free();
         }
     }
 }
@@ -163,8 +162,6 @@ impl<A: Allocator + Copy> DagBuilder<A> {
         if self.limit_exceeded {
             return Err(SchedulerError::NodeLimit);
         }
-        let erased = Erased::new(self.alloc);
-        let alloc = erased.handle();
         let all = matches!(schedule, ScheduleMode::All);
         // Install the owner before the first fallible step so every exit frees
         // the partially initialized columns. The builder retains only the edges.
@@ -195,8 +192,7 @@ impl<A: Allocator + Copy> DagBuilder<A> {
         if priority == PriorityMode::CriticalPathLpt {
             paths.extend_from_iter(nodes.iter().map(|node| CriticalPath {
                 weight_ns: node.priority, staged: 0, rank: 0,
-            }),
-            alloc);
+            }));
         }
         if let ScheduleMode::ReachableFirst { roots } = schedule {
             for &root in roots {
@@ -336,17 +332,16 @@ struct Dispatch {
 
 impl<A: Allocator + Copy> Drop for KahnLptScheduler<A> {
     fn drop(&mut self) {
-        let erased = Erased::new(self.alloc);
-        { let alloc = erased.handle();
-            self.paths.clear_and_free(alloc);
-            self.extra.clear_and_free(alloc);
-            self.nodes.clear_and_free(alloc);
-            self.offsets.clear_and_free(alloc);
-            self.targets.clear_and_free(alloc);
-            self.starts.clear_and_free(alloc);
-            self.prerequisites.clear_and_free(alloc);
-            self.work.clear_and_free(alloc);
-            self.dispatch.ready.clear_and_free(alloc);
+        { 
+            self.paths.clear_and_free();
+            self.extra.clear_and_free();
+            self.nodes.clear_and_free();
+            self.offsets.clear_and_free();
+            self.targets.clear_and_free();
+            self.starts.clear_and_free();
+            self.prerequisites.clear_and_free();
+            self.work.clear_and_free();
+            self.dispatch.ready.clear_and_free();
         }
     }
 }

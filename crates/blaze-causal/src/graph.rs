@@ -64,7 +64,7 @@ pub struct CausalGraph<A: Allocator> {
 
 impl<A: Allocator> Drop for CausalGraph<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.rows, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
+        replace_linear(&mut self.rows, cap::Vec::new()).drop_with_fn(drop);
     }
 }
 
@@ -81,8 +81,7 @@ impl<A: Allocator> CausalRow<A> {
 impl<A: Allocator + Clone> Clone for CausalGraph<A> {
     fn clone(&self) -> Self {
         let alloc = self.alloc.clone();
-        let arena = Erased::new(&alloc);
-        let rows = { let alloc = arena.handle(); self.rows.clone_in(alloc) };
+        let rows = {  self.rows.clone_in() };
         CausalGraph { rows, alloc, valid: self.valid }
     }
 }
@@ -320,8 +319,7 @@ impl<A: Allocator + Copy> CausalGraph<A> {
                     fanout_total: row.fanout_total,
                     wasted_descendants: row.wasted_descendants,
                     failed: row.failed,
-                },
-                alloc).map_err(|refused| refused.why)?;
+                }).map_err(|refused| refused.why)?;
             }
         }
 
@@ -389,7 +387,7 @@ impl<A: Allocator + Copy> CausalGraph<A> {
         let mut ranked = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
         for (&(definer, cell), acc) in by_cell.iter() {
             if acc.identical_triggers > 0 {
-                ranked.try_push((definer, cell, *acc), alloc).map_err(|refused| refused.why)?;
+                ranked.try_push((definer, cell, *acc)).map_err(|refused| refused.why)?;
             }
         }
 
@@ -417,8 +415,7 @@ impl<A: Allocator + Copy> CausalGraph<A> {
                 wasted_dur_ns: acc.wasted_dur_ns,
                 total_dur_ns: acc.total_dur_ns,
                 waste_pct,
-            },
-            alloc).map_err(|refused| refused.why)?;
+            }).map_err(|refused| refused.why)?;
         }
         Ok(LinearGuard::dismiss(out))
     }
@@ -499,7 +496,7 @@ impl<A: Allocator + Copy> CausalGraph<A> {
                         let Some(slot) = next.get_mut(node) else { return Ok(cap::Vec::new()) };
                         let Some(row) = self.rows.get(node) else { return Ok(cap::Vec::new()) };
                         *slot = node;
-                        cone.try_push(row.task_idx, alloc).map_err(|refused| refused.why)?;
+                        cone.try_push(row.task_idx).map_err(|refused| refused.why)?;
                     }
                 }
                 node = link;

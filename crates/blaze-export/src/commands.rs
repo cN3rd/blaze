@@ -287,16 +287,16 @@ impl<'n> Commands<'n> {
     }
 
     #[blaze::consumes]
-    pub(crate) fn free(self, alloc: Alloc<'_>) {
+    pub(crate) fn free(self) {
         let Self { items, sections } = self;
-        items.free(alloc);
-        sections.free(alloc);
+        items.free();
+        sections.free();
     }
 
     /// `segment` with `sections`, its `nsects` their count.
-    pub(crate) fn segment(&mut self, segment: Segment<'n>, sections: impl IntoIterator<Item = Section<'n>>, alloc: Alloc<'_>) {
+    pub(crate) fn segment(&mut self, segment: Segment<'n>, sections: impl IntoIterator<Item = Section<'n>>) {
         let first = self.sections.len();
-        self.sections.extend_from_iter(sections, alloc);
+        self.sections.extend_from_iter(sections);
         self.items.push(Item::Segment { segment, first, count: self.sections.len() - first });
     }
 
@@ -485,11 +485,11 @@ use blaze_own::{Alloc, cap::Vec};
         assert_eq!(super::table_span(&command[..72]), None);
     }
 
-    fn list<'n>(install: &'n str, alloc: Alloc<'_>) -> Commands<'n> {
+    fn list<'n>(install: &'n str) -> Commands<'n> {
         let mut cmds = Commands::new();
         let text = Segment { name: "__TEXT", vmaddr: 0, vm_size: 0x8000, file: 0, file_size: 0x8000, prot: 5, flags: 0 };
         let section = Section { name: "__text", seg: "__TEXT", addr: 0x4000, size: 4, offset: 0x4000, align: 2, flags: 0, reserved1: 0 };
-        cmds.segment(text, [section, Section { name: "__const", addr: 0x4004, offset: 0x4004, ..section }], alloc);
+        cmds.segment(text, [section, Section { name: "__const", addr: 0x4004, offset: 0x4004, ..section }]);
         cmds.push(Command::Dylib { cmd: macho::LC_LOAD_DYLIB, name: install, timestamp: 2, current: 1 << 16, compat: 1 << 16 });
         cmds.push(Command::Uuid);
         cmds.push(Command::Dylinker { name: "/usr/lib/dyld" });
@@ -499,22 +499,20 @@ use blaze_own::{Alloc, cap::Vec};
 
     #[test]
     fn writer_rejects_empty_and_truncated_install_names() {
-        let alloc = blaze_own::testing::heap().alloc();
         for name in ["", "lib\0other"] {
-            let cmds = list(name, alloc);
+            let cmds = list(name);
             let mut out = Vec::new();
             assert!(matches!(cmds.write(&mut out, Header { filetype: 6, flags: 0 }, 0x4000),
                 Err(CommandsError::Field { .. })));
-            out.free(alloc);
-            cmds.free(alloc);
+            out.free();
+            cmds.free();
         }
     }
 
     #[test]
     fn writer_rejects_overlapping_sections_and_unrepresentable_alignment() {
-        let alloc = blaze_own::testing::heap().alloc();
         for (addr, align) in [(0x4000, 2), (0x4004, 3), (0x4004, 64)] {
-            let mut cmds = list("/usr/lib/libSystem.B.dylib", alloc);
+            let mut cmds = list("/usr/lib/libSystem.B.dylib");
             let second = &mut cmds.sections[1];
             second.addr = addr;
             second.offset = addr;
@@ -522,8 +520,8 @@ use blaze_own::{Alloc, cap::Vec};
             let mut out = Vec::new();
             assert!(matches!(cmds.write(&mut out, Header { filetype: 6, flags: 0 }, 0x4000),
                 Err(CommandsError::Field { .. })));
-            out.free(alloc);
-            cmds.free(alloc);
+            out.free();
+            cmds.free();
         }
     }
 
@@ -531,13 +529,12 @@ use blaze_own::{Alloc, cap::Vec};
     fn the_commands_walk_back_by_cmdsize_and_a_short_room_is_refused_by_type() -> Result<(), core::num::TryFromIntError> {
         let header = usize::try_from(HEADER)?;
         let segment = usize::try_from(segment_size(2))?;
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let repeated = [b'x'; 300];
             let Ok(install) = core::str::from_utf8(&repeated) else {
                 panic!("expected a UTF-8 install name");
             };
-            let cmds = list(install, alloc);
+            let cmds = list(install);
             let need = HEADER + cmds.size();
             let mut out = Vec::new();
             let Ok(written) = cmds.write(&mut out, Header { filetype: 6, flags: 0 }, need) else {
@@ -563,15 +560,15 @@ use blaze_own::{Alloc, cap::Vec};
             assert_eq!(cmds.write(&mut short, Header { filetype: 6, flags: 0 }, need - 1), Err(CommandsError::Room { need, room: need - 1 }));
             // Control: a 17-byte segment name is no segname, refused by its field.
             let mut long = Commands::new();
-            long.segment(Segment { name: "__SEVENTEEN_BYTES", vmaddr: 0, vm_size: 0, file: 0, file_size: 0, prot: 0, flags: 0 }, [], alloc);
+            long.segment(Segment { name: "__SEVENTEEN_BYTES", vmaddr: 0, vm_size: 0, file: 0, file_size: 0, prot: 0, flags: 0 }, []);
             long.push(Command::Uuid);
             let mut bad = Vec::new();
             assert_eq!(long.write(&mut bad, Header { filetype: 6, flags: 0 }, 0x4000), Err(CommandsError::Field { what: "segment_command_64.segname", value: 17 }));
-            bad.free(alloc);
-            long.free(alloc);
-            short.free(alloc);
-            out.free(alloc);
-            cmds.free(alloc);
+            bad.free();
+            long.free();
+            short.free();
+            out.free();
+            cmds.free();
         }
         Ok(())
     }
@@ -588,7 +585,6 @@ use blaze_own::{Alloc, cap::Vec};
         assert_eq!(none, HEADER + 1160 + 312);
         assert_eq!(macho::plan().text_at, 0x5e0);
         let repeated = [b'/'; 300];
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let Ok(name) = core::str::from_utf8(&repeated) else {
                 panic!("expected a UTF-8 install name");
@@ -597,7 +593,7 @@ use blaze_own::{Alloc, cap::Vec};
             let with = macho::command_room(Some(core::slice::from_ref(&install)));
             let extra = if cfg!(feature = "native") { segment_size(2) + segment_size(8) } else { 0 };
             assert_eq!(with - none, extra + 24 + 304);
-            install.free(alloc);
+            install.free();
         }
     }
 }

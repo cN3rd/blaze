@@ -286,7 +286,7 @@ pub fn lay_state_with_conflicts<A: Allocator + Copy>(
     field.resize(saved.len(), 0);
     let missing = || BuildError::Malformed { what: "a missing saved coroutine field" };
     let mut order = {  scratch_vec(CapVec::with_capacity(saved.len()), scratch) };
-    { let alloc = scratch; order.extend_from_iter(0..saved.len(), alloc); }
+    {  order.extend_from_iter(0..saved.len()); }
     if let Some(matrix) = conflicts {
         // Greedy falling-size, falling-align, rising-index placement: each field at the lowest
         // aligned offset >= `start` overlapping no conflicting already-placed field.

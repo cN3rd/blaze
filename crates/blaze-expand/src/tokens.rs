@@ -178,12 +178,11 @@ impl Text {
 pub(crate) fn push_text(
     table: &mut CapVec<u8>,
     text: &str,
-    which: Table,
-    alloc: Alloc<'_>,
+    which: Table
 ) -> Result<Text, StreamError> {
     check_table::<u8>(table.len(), text.len(), which)?;
     let range = text_range(table.len(), text.len(), which)?;
-    table.try_extend_from_slice(text.as_bytes(), alloc).map_err(|_| StreamError::TooLarge { table: which })?;
+    table.try_extend_from_slice(text.as_bytes()).map_err(|_| StreamError::TooLarge { table: which })?;
     Ok(range)
 }
 
@@ -2350,7 +2349,7 @@ use blaze_ids::{ContentId, Hasher};
         let chunk = blaze_ids::b3::CHUNK_LEN;
         let alloc = blaze_own::testing::heap().alloc();
         let mut data = guard(CapVec::<u8>::new(), alloc);
-        data.0.extend_from_iter((0..16 * chunk + 1).map(|n: usize| n.wrapping_mul(131).to_le_bytes()[0]), alloc);
+        data.0.extend_from_iter((0..16 * chunk + 1).map(|n: usize| n.wrapping_mul(131).to_le_bytes()[0]));
         let data = data.0.as_slice();
         blaze_sim::check(Config::cases(if cfg!(miri) { 4 } else { 64 }), |tape| {
             let edge = tape.index(if cfg!(miri) { 6 } else { 15 }, "total");

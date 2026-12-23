@@ -249,7 +249,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 let it = &self.items[idx(j)];
                 let depth = self.depth_u16(it.at);
                 let table = if depth == 0 { &mut outline } else { made.get_or_insert_with(|| links(Table::Made)) };
-                table.0.path(cell, ns, name, self.table_kind(j)?, it.segments.iter().map(|s| s.as_ref()), it.vis, Origin::Import, depth, alloc);
+                table.0.path(cell, ns, name, self.table_kind(j)?, it.segments.iter().map(|s| s.as_ref()), it.vis, Origin::Import, depth);
             }
             for &j in ids.iter() {
                 let it = &self.items[idx(j)];
@@ -277,7 +277,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             let it = &self.items[idx(j)];
             let depth = self.depth_u16(it.at);
             let table = if depth == 0 { &mut outline } else { made.get_or_insert_with(|| links(Table::Made)) };
-            table.0.glob_path(self.table_kind(j)?, it.segments.iter().map(|s| s.as_ref()), it.vis, depth, alloc);
+            table.0.glob_path(self.table_kind(j)?, it.segments.iter().map(|s| s.as_ref()), it.vis, depth);
             match (md.edges.get(&it.index), it.outcome) {
                 (Some(&(source, _)), _) => imports.glob_source(self.modules[idx(source)].key),
                 (None, Some(Outcome::Failed(why))) => imports.finding(it.index, it.seg, why),

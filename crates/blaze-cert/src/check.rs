@@ -424,8 +424,8 @@ impl<'a> Checker<'a> {
         cost: &mut Cost,
     ) -> Result<Option<Pred>, CheckError> {
         self.words.get_mut().clear();
-        { let alloc = self.alloc;
-            words.copy_into(self.words.get_mut(), alloc);
+        { 
+            words.copy_into(self.words.get_mut());
         }
         cost.words_decoded += self.words.len().widen_to::<u64>();
         self.decode.run(tys, self.words.as_slice()).map_err(|error| CheckError::Goal { step, error })

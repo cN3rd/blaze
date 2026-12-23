@@ -261,7 +261,7 @@ impl<'o, 'a> Assembled<'o, 'a> {
                 .first()
                 .map_or(parser::Extensions::NONE, |part| part.outline.extensions),
         };
-        out.items.extend_from_iter(self.items(), alloc);
+        out.items.extend_from_iter(self.items());
         out.topology = Some(BpTree::from_items(&out.items, alloc));
         for part in self.parts.iter() {
             out.attrs.extend_from_slice(&part.outline.attrs);
@@ -269,7 +269,6 @@ impl<'o, 'a> Assembled<'o, 'a> {
             out.names.extend_from_slice(&part.outline.names);
             out.keys.extend_from_iter(
                 part.outline.keys.iter().map(|&(at, key)| (ItemIndex(at.0.saturating_add(part.items)), key)),
-                alloc,
             );
         }
         for (error, message) in self.errors() {

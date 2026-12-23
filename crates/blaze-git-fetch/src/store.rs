@@ -565,7 +565,7 @@ impl<A: Allocator> Drop for ObjectDb<'_, A> {
         let storage = Erased::new(&self.alloc);
         let handle = storage.handle();
         replace_linear(&mut self.locations, cap::Vec::new()).drop_with(handle);
-        replace_linear(&mut self.packs, cap::Vec::new()).drop_with_each(handle, handle);
+        replace_linear(&mut self.packs, cap::Vec::new()).drop_with_each(handle);
     }
 }
 
@@ -729,7 +729,7 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
                     if chain.len() >= usize::from(self.limits.most_depth) {
                         return Err((cur_at, StoreWhy::Entry(PackWhy::DepthOver { most: self.limits.most_depth })));
                     }
-                    ({ let alloc = storage.handle(); chain.try_push((cur_pack, cur_at, head), alloc) })
+                    ({  chain.try_push((cur_pack, cur_at, head)) })
                         .map_err(|r| (cur_at, StoreWhy::Entry(PackWhy::Alloc(r.why))))?;
                     cur_at = match cur_at.checked_sub(back) {
                         Some(base) if base >= 12 => base,
@@ -740,7 +740,7 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
                     if chain.len() >= usize::from(self.limits.most_depth) {
                         return Err((cur_at, StoreWhy::Entry(PackWhy::DepthOver { most: self.limits.most_depth })));
                     }
-                    ({ let alloc = storage.handle(); chain.try_push((cur_pack, cur_at, head), alloc) })
+                    ({  chain.try_push((cur_pack, cur_at, head)) })
                         .map_err(|r| (cur_at, StoreWhy::Entry(PackWhy::Alloc(r.why))))?;
                     // Cross-pack or loose base lookup across the entire object DB.
                     let mut loose_raw = Vec::new_in(self.alloc);
@@ -775,7 +775,7 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
                 return Err((delta_at, StoreWhy::Entry(PackWhy::Header)));
             }
             let input = entry_input(&window, &head, self.limits.most_object).map_err(|why| (delta_at, why))?;
-            let used = { let alloc = storage.handle(); pack::inflate(input, 0, head.size, &mut delta, alloc) }
+            let used = {  pack::inflate(input, 0, head.size, &mut delta) }
                 .map_err(|why| (delta_at, StoreWhy::Entry(why)))?;
             check_consumed(input, used).map_err(|why| (delta_at, why))?;
             apply_delta(out, &delta, self.limits.most_object, &mut next).map_err(|why| (delta_at, why))?;

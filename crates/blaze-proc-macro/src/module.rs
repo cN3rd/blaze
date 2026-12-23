@@ -223,7 +223,7 @@ impl<'l, 'a, A: core::alloc::Allocator + Copy> LockedPackages<'l, 'a, A> {
         let digest = { let alloc = scratch_alloc;
             // Preserve lock order for path_pin without scanning unrelated packages.
             let mut deps = Scratch::new(alloc);
-            deps.extend_from_iter(dep_packages, alloc);
+            deps.extend_from_iter(dep_packages);
             deps.sort_unstable();
             deps.dedup();
             let mut lines = Scratch::new(alloc);
@@ -577,7 +577,7 @@ pub(crate) fn sorted_unit_features<'u, 'a>(
     alloc: Alloc<'a>,
 ) -> Scratch<'a, &'u str> {
     let mut features = Scratch::with_capacity(unit.features.len(), alloc);
-    features.extend_from_iter(unit.features.iter().map(|feature| feature.as_str()), alloc);
+    features.extend_from_iter(unit.features.iter().map(|feature| feature.as_str()));
     features.sort_unstable();
     features.dedup();
     features
@@ -613,7 +613,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
     let mut path_cache = blaze_own::BTreeMap::new_in(alloc);
     let digest = { let alloc = scratch_alloc;
         let mut want_feats = Scratch::with_capacity(features.len(), alloc);
-        want_feats.extend_from_iter(features.iter().map(|f| f.as_ref()), alloc);
+        want_feats.extend_from_iter(features.iter().map(|f| f.as_ref()));
         want_feats.sort_unstable();
         want_feats.dedup();
         let mut exact_idx: Option<usize> = None;
@@ -1681,7 +1681,7 @@ mod header_tests {
         let alloc = blaze_own::testing::heap().alloc();
         let payload = {
             let mut payload = crate::guarded::Scratch::with_capacity(200_000, alloc);
-            payload.extend_from_iter((0..200_000usize).map(|i| i.wrapping_mul(31).to_le_bytes()[0]), alloc);
+            payload.extend_from_iter((0..200_000usize).map(|i| i.wrapping_mul(31).to_le_bytes()[0]));
             payload
         };
         let payload_len = u64::try_from(payload.len()).required("fixture byte count");

@@ -1872,7 +1872,7 @@ impl<K, V, S> OrderMap<K, V, S> {
             // SAFETY: `c` was allocated via `raw::allocate::<u32, _>` in `alloc`.
             unsafe { raw::deallocate::<u32, _>(c, u32_usize(g), &alloc) };
         });
-        entries.free(alloc);
+        entries.free();
     }
 
     /// Drops live entries without freeing backing memory (0 instructions when `!needs_drop::<(K, V)>()`).
@@ -3289,7 +3289,7 @@ use crate::tests::bounded;
                     seen.push(k);
                 }
                 assert_eq!(seen.as_slice(), &[30, 10, 50, 20, 40]);
-                seen.free(alloc);
+                seen.free();
 
                 // shift_remove preserves order of remaining keys.
                 assert_eq!(map.shift_remove(&50), Some(500));
@@ -3298,7 +3298,7 @@ use crate::tests::bounded;
                     after_shift.push(k);
                 }
                 assert_eq!(after_shift.as_slice(), &[30, 10, 20, 40]);
-                after_shift.free(alloc);
+                after_shift.free();
 
                 // swap_remove replaces removed slot with last entry in O(1).
                 assert_eq!(map.swap_remove(&30), Some(300));

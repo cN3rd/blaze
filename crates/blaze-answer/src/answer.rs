@@ -822,11 +822,10 @@ fn parsed_directory_still_authenticates_and_checks_child_ids() {
 fn owed_tasks_must_exist_at_their_request_serial() {
     use crate::segment::{DictBuilder, encode_owed};
     let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
     {
         let mut dict = DictBuilder::new(0, 0);
         dict.push_task(Name { kind: blaze_drive::key::Kind::FileItems, subject: ContentId([9; 32]) });
-        let names = dict.encode(Serial(2), alloc);
+        let names = dict.encode(Serial(2));
         let dictionary = SegmentRef::of(SegmentKind::Dict, &names);
         for (serial, dict_first) in [(Serial(1), true), (Serial(2), true), (Serial(2), false)] {
             let owed = must_ok(encode_owed(&[0], serial), "encode owed tasks");
@@ -850,7 +849,6 @@ fn owed_tasks_must_exist_at_their_request_serial() {
 fn dictionary_extensions_cannot_reassign_names_or_cells() {
     use crate::segment::DictBuilder;
     let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
     let name = Name { kind: blaze_drive::key::Kind::FileItems, subject: ContentId([9; 32]) };
     let make = |first, add_name| {
         {
@@ -859,7 +857,7 @@ fn dictionary_extensions_cannot_reassign_names_or_cells() {
                 dict.push_task(name);
             }
             dict.push_cell(TaskId(0), Cell([1; 16]));
-            dict.encode(Serial(1 + u64::from(first)), alloc)
+            dict.encode(Serial(1 + u64::from(first)))
         }
     };
     {
@@ -913,7 +911,6 @@ fn read_totals_cannot_wrap_across_segments() {
 fn a_row_cannot_define_another_tasks_cell() {
     use crate::segment::{DictBuilder, RowHead, RowsBuilder};
     let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
     {
         let mut dict = DictBuilder::new(0, 0);
         let mut rows = RowsBuilder::new();
@@ -925,8 +922,8 @@ fn a_row_cannot_define_another_tasks_cell() {
             dict.push_task(Name { kind: blaze_drive::key::Kind::FileItems, subject: ContentId([id; 32]) });
         }
         dict.push_cell(TaskId(0), Cell([1; 16]));
-        let names = dict.encode(Serial(1), alloc);
-        rows.push(head, 0, &[0; 4], core::iter::once((0, [1; 32])), alloc);
+        let names = dict.encode(Serial(1));
+        rows.push(head, 0, &[0; 4], core::iter::once((0, [1; 32])));
         let bytes = must_ok(rows.encode(Serial(1)), "encode rows");
         let mut view = AnswerView::empty(Plant::None, heap.shared());
         view.tasks = 2;

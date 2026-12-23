@@ -167,7 +167,7 @@ fn definitions<'s>(streams: &'s [TokenStream<'static>], alloc: Alloc<'static>) -
 /// The definitions that prepare, by name: the rules `ByName` expands by.
 fn prepared<'d>(defs: &'d [(&'d str, MacroDefinition<'static>)], alloc: Alloc<'static>) -> Vec<(&'d str, Prepared<'d>)> {
     let mut rules = guarded(Vec::new(), alloc);
-    rules.extend_from_iter(defs.iter().filter_map(|(name, def)| prepare(def).ok().map(|p| (*name, p))), alloc);
+    rules.extend_from_iter(defs.iter().filter_map(|(name, def)| prepare(def).ok().map(|p| (*name, p))));
     LinearGuard::dismiss(rules)
 }
 
@@ -353,7 +353,7 @@ impl<'z> Keep<'z> {
             let live = sig.as_ref().is_some_and(|s| !s.view().cfg_out());
             let at = self.record(source, from_file, surface_index, item, What::Signature, text, sig.as_ref().map(ZirBody::view).as_ref(), alloc);
             let mut consts = LinearGuard::new(Vec::new(), move |v: Vec<(Range, String)>| {
-                v.drop_with_fn(alloc, |(_, text)| text.drop_with(alloc));
+                v.drop_with_fn(|(_, text)| text.drop_with(alloc));
             });
             if let Some(sig) = &sig {
                 queue_consts(&sig.view(), &mut consts, alloc);
@@ -504,12 +504,12 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
     -> Result<(), Error>
 {
     let mut trees = guarded(Vec::new(), alloc);
-    trees.extend_from_iter(args.each().skip(1), alloc);
+    trees.extend_from_iter(args.each().skip(1));
     if trees.is_empty() {
         return Err(Error::new("usage: census <crate or source dir>... (each beneath the folder it starts in)"));
     }
     let mut files = LinearGuard::new(Vec::new(), move |v: Vec<(usize, String)>| {
-        v.drop_with_fn(alloc, |(_, file)| file.drop_with(alloc));
+        v.drop_with_fn(|(_, file)| file.drop_with(alloc));
     });
     for (at, &tree) in trees.iter().enumerate() {
         let path = if tree == "." { None } else { Some(Path::new(tree)?) };
@@ -620,7 +620,7 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
         }
         // The sites, each with its key or its verdict already.
         let mut todo = LinearGuard::new(Vec::new(), move |v: Vec<(&'static str, ItemKey, String)>| {
-            v.drop_with_fn(alloc, |(_, _, at)| at.drop_with(alloc));
+            v.drop_with_fn(|(_, _, at)| at.drop_with(alloc));
         });
         let mut attached = HashSet::new_in(alloc);
         for r in recs {
@@ -781,7 +781,7 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
     }
     out.line(cx, format_args!("{:<48} {ok:>9} {bad:>9}", "all"))?;
     let mut rows = guarded(Vec::new(), alloc);
-    rows.extend_from_iter(causes.iter(), alloc);
+    rows.extend_from_iter(causes.iter());
     // Each key once: the order is total.
     rows.sort_unstable_by(|a, b| b.1.count.cmp(&a.1.count).then(a.0.cmp(b.0)));
     out.line(cx, "refusals by stage and cause (owner; one location):")?;

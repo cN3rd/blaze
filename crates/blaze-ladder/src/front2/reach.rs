@@ -118,7 +118,7 @@ pub(crate) fn by_crate(r: &Records<'_, '_>, fns: &[(ItemKey, Reached)]) -> Vec<(
     let alloc = Alloc::global();
     let mut crates = {
         let mut crates = guard(CapVec::with_capacity(fns.len()), alloc);
-        crates.0.extend_from_iter(fns.iter().map(|(k, _)| key_crate(r, *k).unwrap_or(usize::MAX)), alloc);
+        crates.0.extend_from_iter(fns.iter().map(|(k, _)| key_crate(r, *k).unwrap_or(usize::MAX)));
         crates
     };
     crates.0.sort_unstable();
@@ -154,7 +154,7 @@ pub(crate) fn capped_report(r: &Records<'_, '_>, census: &Census<'_>) -> String 
     let alloc = Alloc::global();
     let mut keys = {
         let mut keys = guard(CapVec::with_capacity(census.fns.len()), alloc);
-        keys.0.extend_from_iter(census.fns.iter().map(|(k, _)| *k), alloc);
+        keys.0.extend_from_iter(census.fns.iter().map(|(k, _)| *k));
         keys
     };
     let keys = &mut keys.0;
@@ -318,7 +318,7 @@ fn queue_by_name(r: &mut Records<'_, '_>, body: &Body<'_>, scope: &BodyScope<'_>
                     names.clear();
                     let (Ok(start), Ok(len)) = (usize::try_from(bp.segments.start), usize::try_from(bp.segments.len)) else { continue };
                     let Some(segs) = view.segments.get(start..).and_then(|tail| tail.get(..len)) else { continue };
-                    names.extend_from_iter(segs.iter().map(|s| s.name), alloc);
+                    names.extend_from_iter(segs.iter().map(|s| s.name));
                     let Ok(path) = u32::try_from(at) else {
                         by_type += 1;
                         continue;

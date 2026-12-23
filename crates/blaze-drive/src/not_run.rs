@@ -68,14 +68,14 @@ pub fn by_cause(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<NotRun
     for &(cause, name) in pairs.iter() {
         if let Some(group) = result.last_mut().filter(|group| group.cause == cause) {
             if group.waited.last() != Some(&name) {
-                ({ group.waited.try_push(name, alloc) }).map_err(|error| NotRunError::Alloc(error.why))?;
+                ({ group.waited.try_push(name) }).map_err(|error| NotRunError::Alloc(error.why))?;
             }
             continue;
         }
         // Reserve before creating the list so insertion cannot allocate while it is unowned.
         ({ result.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(NotRunError::Alloc)?;
         let waited = { blaze_own::cap::try_to_vec(&[name]) }.map_err(NotRunError::Alloc)?;
-        let pushed = { result.try_push(NotRun { cause, waited }, alloc) };
+        let pushed = { result.try_push(NotRun { cause, waited }) };
         if let Err(refused) = pushed {
             refused.value.drop_with(alloc);
             return Err(NotRunError::Alloc(refused.why));
@@ -101,7 +101,7 @@ fn waited_pairs(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<(Cause
             Why::Waited { on } => Some(on),
             Why::NotBuilt | Why::Panicked { .. } | Why::Refused { .. } | Why::Changed => None,
         };
-        on.try_push((failure.name, waited, core::cell::Cell::new(State::Unvisited)), alloc).map_err(|error| NotRunError::Alloc(error.why))?;
+        on.try_push((failure.name, waited, core::cell::Cell::new(State::Unvisited))).map_err(|error| NotRunError::Alloc(error.why))?;
     }
     // Prefer a failure of its own, then the least waited-on name.
     on.sort_unstable_by_key(|edge| (edge.0, edge.1));
@@ -122,7 +122,7 @@ fn waited_pairs(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<(Cause
             continue;
         }
         root.2.set(State::Visiting);
-        path.try_push((root, pending, None), alloc).map_err(|error| NotRunError::Alloc(error.why))?;
+        path.try_push((root, pending, None)).map_err(|error| NotRunError::Alloc(error.why))?;
         while let Some((task, remaining, preferred)) = path.pop() {
             let Some((edge, rest)) = remaining.split_first().filter(|(edge, _)| edge.0 == task.0) else {
                 if let Some(cause) = preferred {
@@ -140,17 +140,17 @@ fn waited_pairs(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<(Cause
                             State::Visiting => return Err(NotRunError::Cycle { at: next }),
                             State::Unvisited => {
                                 child.2.set(State::Visiting);
-                                path.try_push((task, remaining, preferred), alloc).map_err(|error| NotRunError::Alloc(error.why))?;
-                                path.try_push((child, outgoing, None), alloc).map_err(|error| NotRunError::Alloc(error.why))?;
+                                path.try_push((task, remaining, preferred)).map_err(|error| NotRunError::Alloc(error.why))?;
+                                path.try_push((child, outgoing, None)).map_err(|error| NotRunError::Alloc(error.why))?;
                                 continue;
                             }
                         },
                     };
-                    pairs.try_push((cause, task.0), alloc).map_err(|error| NotRunError::Alloc(error.why))?;
+                    pairs.try_push((cause, task.0)).map_err(|error| NotRunError::Alloc(error.why))?;
                     cause
                 }
             };
-            path.try_push((task, rest, preferred.or(Some(cause))), alloc).map_err(|error| NotRunError::Alloc(error.why))?;
+            path.try_push((task, rest, preferred.or(Some(cause)))).map_err(|error| NotRunError::Alloc(error.why))?;
         }
     }
     pairs.sort_unstable();

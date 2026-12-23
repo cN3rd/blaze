@@ -270,7 +270,7 @@ impl ComptimeTypeTable {
             });
         };
         let id = SynthTypeId(row);
-        self.digests.try_push(incoming, alloc).map_err(|e| e.why)?;
+        self.digests.try_push(incoming).map_err(|e| e.why)?;
         if let Err(e) = self.index.try_insert(key, id, alloc) {
             self.digests.truncate(count);
             return Err(e.why.into());

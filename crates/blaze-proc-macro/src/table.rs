@@ -544,7 +544,7 @@ fn run_bytes((tag, first, len, stride): (u8, u32, u32, u32)) -> [u8; RUN] {
 
 /// A loose answer's part: its tokens interned in `builder` (their ids appended to `ids`), its
 /// origins as greedy maximal runs and the rest of it appended to `made`.
-fn loose_part<'r>(bytes: &[u8], builder: &mut AtomsBuilder<'_>, ids: &mut CapVec<u32>, made: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<Part<'r>, Corrupt> {
+fn loose_part<'r>(bytes: &[u8], builder: &mut AtomsBuilder<'_>, ids: &mut CapVec<u32>, made: &mut CapVec<u8>) -> Result<Part<'r>, Corrupt> {
     let mut c = Cursor { bytes };
     let count = c.loose_count()?;
     let first_id = ids.len();
@@ -552,7 +552,7 @@ fn loose_part<'r>(bytes: &[u8], builder: &mut AtomsBuilder<'_>, ids: &mut CapVec
         let kind: [u8; 8] = c.take(8, "a token")?.try_into().map_err(|_| Corrupt::Shape("a token"))?;
         let kind = token_of(kind).ok_or(Corrupt::Shape("a token's kind"))?;
         let text = c.str("a token's text")?;
-        ids.try_push(builder.intern(kind, text).map_err(Corrupt::Atoms)?, alloc).map_err(|refused| Corrupt::Allocation(refused.why))?;
+        ids.try_push(builder.intern(kind, text).map_err(Corrupt::Atoms)?).map_err(|refused| Corrupt::Allocation(refused.why))?;
     }
     let start = made.len();
     let mut runs = 0u32;
@@ -566,7 +566,7 @@ fn loose_part<'r>(bytes: &[u8], builder: &mut AtomsBuilder<'_>, ids: &mut CapVec
             Some((t, first, 1, _)) if t == tag && (value == first || first.checked_add(1) == Some(value)) => (t, first, 2, value - first),
             Some((t, first, len, stride)) if t == tag && len > 1 && len.checked_mul(stride).and_then(|step| first.checked_add(step)) == Some(value) => (t, first, len + 1, stride),
             Some(run) => {
-                made.try_extend_from_slice(&run_bytes(run), alloc).map_err(Corrupt::Allocation)?;
+                made.try_extend_from_slice(&run_bytes(run)).map_err(Corrupt::Allocation)?;
                 runs += 1;
                 (tag, value, 1, 0)
             }
@@ -574,17 +574,17 @@ fn loose_part<'r>(bytes: &[u8], builder: &mut AtomsBuilder<'_>, ids: &mut CapVec
         });
     }
     if let Some(run) = open {
-        made.try_extend_from_slice(&run_bytes(run), alloc).map_err(Corrupt::Allocation)?;
+        made.try_extend_from_slice(&run_bytes(run)).map_err(Corrupt::Allocation)?;
         runs += 1;
     }
-    made.try_extend_from_slice(c.bytes, alloc).map_err(Corrupt::Allocation)?;
+    made.try_extend_from_slice(c.bytes).map_err(Corrupt::Allocation)?;
     Ok(Part { tokens: count, runs, ids: first_id, tail: Tail::Made(start..made.len()) })
 }
 
 /// A found row's part: its rows' atoms (of `old`, the found table's) interned in `builder`,
 /// each once (`remap`: an old atom's interned id, `u32::MAX` while it has none: an interned
 /// id is below that), its tail as it lies.
-fn kept_part<'r>(bytes: &'r [u8], old: Option<&Atoms<'_>>, remap: &mut [u32], builder: &mut AtomsBuilder<'_>, ids: &mut CapVec<u32>, alloc: Alloc<'_>) -> Result<Part<'r>, Corrupt> {
+fn kept_part<'r>(bytes: &'r [u8], old: Option<&Atoms<'_>>, remap: &mut [u32], builder: &mut AtomsBuilder<'_>, ids: &mut CapVec<u32>) -> Result<Part<'r>, Corrupt> {
     let past = Corrupt::Shape("a token row past the table's atoms");
     let mut c = Cursor { bytes };
     let (count, runs, rows) = dense_head(&mut c)?;
@@ -596,7 +596,7 @@ fn kept_part<'r>(bytes: &'r [u8], old: Option<&Atoms<'_>>, remap: &mut [u32], bu
             let (kind, text) = old.and_then(|old| old.atom(id)).ok_or(past.clone())?;
             *slot = builder.intern(kind, text).map_err(Corrupt::Atoms)?;
         }
-        ids.try_push(*slot, alloc).map_err(|refused| Corrupt::Allocation(refused.why))?;
+        ids.try_push(*slot).map_err(|refused| Corrupt::Allocation(refused.why))?;
     }
     let tail = c.bytes;
     read_runs(&mut c, count, runs, |_, _, _, _| Ok(()))?;
@@ -691,8 +691,8 @@ impl Verdicts {
     /// No list of `results`' table valued yet.
     pub fn of(results: &CrateResults) -> Verdicts {
         let mut lists = shared_guard(CapVec::new(), results.alloc);
-        { let alloc = results.alloc.local();
-            lists.0.extend_from_iter((0..results.table.lists).map(|_| AtomicU8::new(UNKNOWN)), alloc);
+        { 
+            lists.0.extend_from_iter((0..results.table.lists).map(|_| AtomicU8::new(UNKNOWN)));
         }
         Verdicts { lists }
     }
@@ -731,7 +731,7 @@ fn file_of<'a>(krate: &ContentId, old: Option<&Result<Atoms<'_>, Corrupt>>, rows
     let mut builder = AtomsBuilder::new_in(alloc, 0);
     let (mut remap, mut ids, mut made, mut parts) = {
         let mut remap = Scratch::new(alloc);
-        remap.try_resize(old.map_or(0, Atoms::len), u32::MAX, alloc).map_err(allocation)?;
+        remap.try_resize(old.map_or(0, Atoms::len), u32::MAX).map_err(allocation)?;
         let mut parts = Scratch::new(alloc);
         parts.try_reserve_exact(rows.len()).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
         (remap, Scratch::new(alloc), Scratch::new(alloc), parts)
@@ -740,8 +740,8 @@ fn file_of<'a>(krate: &ContentId, old: Option<&Result<Atoms<'_>, Corrupt>>, rows
         let base: &[u8; 32] = (*key).try_into().map_err(|_| RecordError::Table { krate: *krate, what: Corrupt::Shape("row key length") })?;
         {
             let part = match *answer {
-                Answer::Loose(bytes) => loose_part(bytes, &mut builder, &mut ids, &mut made, alloc),
-                Answer::Kept(bytes) => kept_part(bytes, old, &mut remap, &mut builder, &mut ids, alloc),
+                Answer::Loose(bytes) => loose_part(bytes, &mut builder, &mut ids, &mut made),
+                Answer::Kept(bytes) => kept_part(bytes, old, &mut remap, &mut builder, &mut ids),
             };
             parts.push(part.map_err(|what| what.for_row(ContentId(*base)))?);
         }
@@ -1060,8 +1060,8 @@ impl CrateResults {
             return if row.answer.0.as_slice() == answer.0.as_slice() { Ok(()) } else { Err(RecordError::TwoAnswers { base }) };
         }
         let at = pending.rows.0.len();
-        { let alloc = self.alloc.local();
-            pending.rows.0.try_push(New { key: base, list, answer }, alloc)
+        { 
+            pending.rows.0.try_push(New { key: base, list, answer })
                 .map_err(|refused| RecordError::NoRoom { base, cause: refused.why })?;
         }
         pending.index.insert(key, at);

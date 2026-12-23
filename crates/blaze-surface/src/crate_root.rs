@@ -94,9 +94,9 @@ impl<N> Drop for MacroUsePrelude<'_, N> {
 impl<'a, N> MacroUsePrelude<'a, N> {
     // A replacement prelude can own a different grant from its builder.
     fn clear_and_free(#[blaze::consumes] &mut self) {
-        { let alloc = self.alloc;
-            self.entries.clear_and_free(alloc);
-            self.names.clear_and_free(alloc);
+        { 
+            self.entries.clear_and_free();
+            self.names.clear_and_free();
         }
     }
 
@@ -118,8 +118,8 @@ impl<'a, N> MacroUsePrelude<'a, N> {
 
     pub fn push_only(&mut self, root: ItemKey, names: impl IntoIterator<Item = N>) {
         let start = self.names.len();
-        { let alloc = self.alloc;
-            self.names.extend_from_iter(names, alloc);
+        { 
+            self.names.extend_from_iter(names);
             self.entries.push((root, Some(start..self.names.len())));
         }
     }
@@ -422,18 +422,18 @@ impl<'alloc, 'a> CrateRootBuilder<'alloc, &'a str> {
     /// `alloc`.
     pub fn from(view: &CrateRootView<'a>, alloc: Alloc<'alloc>) -> Self {
         let mut out = LinearGuard::new(CrateRootBuilder::new(view.head(), alloc), |builder| builder.drop_with(alloc));
-        out.extern_prelude.extend_from_iter(view.externs(), alloc);
-        out.deps.extend_from_iter(view.deps(), alloc);
+        out.extern_prelude.extend_from_iter(view.externs());
+        out.deps.extend_from_iter(view.deps());
         for (root, only) in view.macro_use_entries() {
             match only {
                 Some(list) => out.macro_use.push_only(root, list.iter()),
                 None => out.macro_use.push_all(root),
             }
         }
-        out.macro_exports.extend_from_iter(view.macro_exports(), alloc);
-        out.tools.extend_from_iter(view.tools(), alloc);
-        out.builtin_attrs.extend_from_iter(view.builtin_attrs(), alloc);
-        out.features.extend_from_iter(view.features(), alloc);
+        out.macro_exports.extend_from_iter(view.macro_exports());
+        out.tools.extend_from_iter(view.tools());
+        out.builtin_attrs.extend_from_iter(view.builtin_attrs());
+        out.features.extend_from_iter(view.features());
         LinearGuard::dismiss(out)
     }
 }

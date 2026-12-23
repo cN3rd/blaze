@@ -161,31 +161,31 @@ pub fn shade<'a>(view: &MeshView<'_>, opts: ShadeOpts<'a, '_>) -> Result<Mesh<'a
             let Some(n) = unit(item(sum.as_slice(), at(root))?) else {
                 return Err(ShadeError::NoNormal { vertex: VertexId(v) });
             };
-            crate::vecs::append(out.alloc, &mut out.data.positions, item(view.positions(), at(v))?)?;
-            crate::vecs::append(out.alloc, &mut out.data.normals, narrow(n))?;
+            crate::vecs::append(&mut out.data.positions, item(view.positions(), at(v))?)?;
+            crate::vecs::append(&mut out.data.normals, narrow(n))?;
             if let Some(t) = view.tangents() {
-                crate::vecs::append(out.alloc, &mut out.data.tangents, item(t, at(v))?)?;
+                crate::vecs::append(&mut out.data.tangents, item(t, at(v))?)?;
             }
             if let Some(uv) = view.uvs() {
-                crate::vecs::append(out.alloc, &mut out.data.uvs, item(uv, at(v))?)?;
+                crate::vecs::append(&mut out.data.uvs, item(uv, at(v))?)?;
             }
             if let Some(colour) = view.colours() {
-                crate::vecs::append(out.alloc, &mut out.data.colours, item(colour, at(v))?)?;
+                crate::vecs::append(&mut out.data.colours, item(colour, at(v))?)?;
             }
         }
         *slot(new_index.as_mut_slice(), at(corner))? = len32(out.data.positions.len()) - 1;
     }
     for t in 0..tris.len() {
         let c = t * 3;
-        crate::vecs::append(out.alloc, &mut out.data.triangles, [item(new_index.as_slice(), c)?, item(new_index.as_slice(), c + 1)?, item(new_index.as_slice(), c + 2)?])?;
+        crate::vecs::append(&mut out.data.triangles, [item(new_index.as_slice(), c)?, item(new_index.as_slice(), c + 1)?, item(new_index.as_slice(), c + 2)?])?;
     }
-    ({ out.data.parts.try_extend_from_slice(view.parts(), out.alloc) })?;
-    ({ out.data.roles.try_extend_from_slice(view.roles(), out.alloc) })?;
+    ({ out.data.parts.try_extend_from_slice(view.parts()) })?;
+    ({ out.data.roles.try_extend_from_slice(view.roles()) })?;
     // Every split copy of a marked edge stays marked.
     for h in halves.as_slice().iter() {
         if marked.as_slice().binary_search(&(h.lo, h.hi)).is_ok() {
             let (lo, hi) = corner_pair(*h);
-            crate::vecs::append(out.alloc, &mut out.data.creases, VertexPair::new(VertexId(item(new_index.as_slice(), at(lo))?), VertexId(item(new_index.as_slice(), at(hi))?)))?;
+            crate::vecs::append(&mut out.data.creases, VertexPair::new(VertexId(item(new_index.as_slice(), at(lo))?), VertexId(item(new_index.as_slice(), at(hi))?)))?;
         }
     }
     out.data.creases.sort_unstable();

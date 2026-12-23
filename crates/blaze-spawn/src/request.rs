@@ -296,7 +296,7 @@ impl SpawnRequest {
                         return Err(RequestError::FixedEnv { name });
                     }
                 }
-                Err(at) => env.insert_shift(at, (String::from(name), String::from(value)), alloc),
+                Err(at) => env.insert_shift(at, (String::from(name), String::from(value))),
             }
         }
         if let Some(name) = sort_once(request.tools.as_mut_slice(), |tool| tool.name.as_str()) {
@@ -439,7 +439,7 @@ impl SpawnRequest {
             decode_pair(name, value, alloc)
         })?;
         Ok::<_, blaze_own::AllocFailure>(request.cwd.push_str(take.str("cwd")?)).map_err(Malformed::Allocation)?;
-        request.stdin.try_extend_from_slice(take.bytes()?, alloc).map_err(Malformed::Allocation)?;
+        request.stdin.try_extend_from_slice(take.bytes()?).map_err(Malformed::Allocation)?;
         take.record_list(&mut request.reads, |take| {
             let tag = take.u8()?;
             let path = take.str("reads")?;
@@ -538,7 +538,7 @@ impl DropWith<Alloc<'_>> for SpawnRequest {
         self.program.drop_with(alloc);
         self.tools.drop_with_alloc_elems(alloc);
         self.args.drop_with_alloc_elems(alloc);
-        self.env.drop_with_fn(alloc, |(name, value)| {
+        self.env.drop_with_fn(|(name, value)| {
             name.drop_with(alloc);
             value.drop_with(alloc);
         });
@@ -546,7 +546,7 @@ impl DropWith<Alloc<'_>> for SpawnRequest {
         self.stdin.drop_with(alloc);
         self.reads.drop_with_alloc_elems(alloc);
         self.writes.drop_with_alloc_elems(alloc);
-        self.present.drop_with_fn(alloc, |(path, _)| path.drop_with(alloc));
+        self.present.drop_with_fn(|(path, _)| path.drop_with(alloc));
     }
 }
 

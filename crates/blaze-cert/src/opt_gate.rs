@@ -731,7 +731,7 @@ fn run_gate1_fuzz<'a>(
     // 1. Uniform edge-case assignments.
     for &e in &edges {
         env.get_mut().clear();
-        env.get_mut().extend_from_iter(vars.iter().map(|&v| (v, e)), alloc);
+        env.get_mut().extend_from_iter(vars.iter().map(|&v| (v, e)));
         env = check_env(env)?;
         cases += 1;
     }

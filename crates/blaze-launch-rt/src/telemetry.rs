@@ -577,7 +577,7 @@ pub fn clear_global() {
         core::hint::spin_loop();
     }
     #[cfg(test)]
-    { let alloc = blaze_own::testing::heap().alloc(); owners.clear_and_free(alloc); }
+    {  owners.clear_and_free(); }
 }
 
 #[cfg(test)]

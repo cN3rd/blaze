@@ -188,7 +188,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
         PortableTy::Adt { item: item(0x07), args: Range::EMPTY },
         PortableTy::Adt { item: item(0x08), args: Range::EMPTY },
     ] {
-        tys.push(ty, alloc);
+        tys.push(ty);
     }
     let mut f = Fixture { body: AirBodyBuilder::new(tys), block_start: 0 };
     for &key in KEYS {
@@ -619,7 +619,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
                 f.assign(ptr, Value::RawAddress { place: i, mutable: true }, (2, 3));
             }
             if checked {
-                let result = f.checked(i, BinOp::Add, 2, alloc);
+                let result = f.checked(i, BinOp::Add, 2);
                 f.assign(i, Value::Use(result), (4, 5));
             } else if inst != STATIONARY {
                 let op = match inst {
@@ -694,7 +694,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             let ty = if matches!(
                 inst, PATTERN_LOOP_1 | PATTERN_LOOP_32 | PATTERN_RECUR_1 | PATTERN_RECUR_32
             ) {
-                f.body.tys.push(PortableTy::Pattern { base: WORD, members: Range::EMPTY }, alloc)
+                f.body.tys.push(PortableTy::Pattern { base: WORD, members: Range::EMPTY })
             } else {
                 WORD
             };
@@ -717,8 +717,8 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             }
         }
         SHRINK | SHRINK_TWO_WEAK | SHRINK_TWO | CHECKED_SHRINK_TWO => {
-            let slice = f.body.tys.push(PortableTy::Slice(WORD), alloc);
-            let shared = f.body.tys.push(PortableTy::SharedRef(slice), alloc);
+            let slice = f.body.tys.push(PortableTy::Slice(WORD));
+            let shared = f.body.tys.push(PortableTy::SharedRef(slice));
             let rem = f.local(shared, LocalKind::Param(0));
             let data = f.project(rem, Proj::Deref, slice);
             let len = f.local(WORD, LocalKind::Temp(0));
@@ -762,7 +762,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             let header = u32::from(inst == ALIASED_ITER);
             if inst == ALIASED_ITER {
                 // A preheader address escapes the loop-local use checks.
-                let ptr_ty = f.body.tys.push(PortableTy::RawMut(ITER), alloc);
+                let ptr_ty = f.body.tys.push(PortableTy::RawMut(ITER));
                 let ptr = f.local(ptr_ty, LocalKind::Temp(3));
                 f.assign(ptr, Value::RawAddress { place: iter, mutable: true }, (0, 1));
                 f.stmt(StmtKind::Goto(Block(header)), (0, 1));
@@ -798,7 +798,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
         }
         INDIRECT_SELF => {
             let args = Range::EMPTY;
-            let ty = f.body.tys.push(PortableTy::FnDef { item: item(inst), args }, alloc);
+            let ty = f.body.tys.push(PortableTy::FnDef { item: item(inst), args });
             let function = f.constant(ty, ConstKind::FnItem { item: item(inst), args });
             let callee = CalleeId(fixture_index(f.body.callees.len()));
             f.body.callees.push(Callee::Value(function));
@@ -820,14 +820,13 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             f.call(inst, &[arg], (0, 1));
         }
         WHOLE_SLICE | SLICE_TAIL | RAW_TAIL | TRIM_END | ABSOLUTE_END | RAW_TWO_WEAK | RAW_TWO => {
-            let slice = f.body.tys.push(PortableTy::Slice(WORD), alloc);
+            let slice = f.body.tys.push(PortableTy::Slice(WORD));
             let raw = matches!(inst, RAW_TAIL | RAW_TWO_WEAK | RAW_TWO);
             let pointer = f.body.tys.push(if raw {
                 PortableTy::RawConst(slice)
             } else {
                 PortableTy::SharedRef(slice)
-            },
-            alloc);
+            });
             let param = f.local(pointer, LocalKind::Param(0));
             let data = f.project(param, Proj::Deref, slice);
             let len = f.local(WORD, LocalKind::Temp(0));
@@ -913,7 +912,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
                 f.assign(tmp, Value::Binary { op: BinOp::Sub, lhs: Operand::Copy(n), rhs }, (1, 2));
                 Operand::Copy(tmp)
             } else {
-                f.checked(n, BinOp::Sub, 1, alloc)
+                f.checked(n, BinOp::Sub, 1)
             };
             f.call(inst, &[smaller], (4, 5));
         }
@@ -1059,9 +1058,9 @@ impl Fixture {
         self.switch(Operand::Copy(cond), no, yes);
     }
 
-    fn checked(&mut self, input: PlaceId, op: BinOp, step: u128, alloc: Alloc<'_>) -> Operand {
-        let fields = self.body.tys.push_list(&[WORD, BOOL], alloc);
-        let ty = self.body.tys.push(PortableTy::Tuple(fields), alloc);
+    fn checked(&mut self, input: PlaceId, op: BinOp, step: u128) -> Operand {
+        let fields = self.body.tys.push_list(&[WORD, BOOL]);
+        let ty = self.body.tys.push(PortableTy::Tuple(fields));
         let pair = self.local(ty, LocalKind::Temp(fixture_index(self.body.locals.len())));
         let result = self.project(pair, Proj::Field(0), WORD);
         let overflow = self.project(pair, Proj::Field(1), BOOL);

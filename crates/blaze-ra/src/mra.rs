@@ -2287,12 +2287,12 @@ fn copy_fp_scratch(inst: MInst, live: u64) -> Result<PReg, MRaError> {
 
 impl Drop for RewriteOut<'_> {
     fn drop(&mut self) {
-        { let alloc = self.spill_flags.allocator();
-            self.ops.clear_and_free(alloc);
-            self.flags.clear_and_free(alloc);
-            self.vflag_def.clear_and_free(alloc);
-            self.vflag_use.clear_and_free(alloc);
-            self.note_idx.clear_and_free(alloc);
+        { 
+            self.ops.clear_and_free();
+            self.flags.clear_and_free();
+            self.vflag_def.clear_and_free();
+            self.vflag_use.clear_and_free();
+            self.note_idx.clear_and_free();
         }
     }
 }

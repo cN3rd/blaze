@@ -396,7 +396,7 @@ pub(crate) fn encode_snapshot_envelope<A: Allocator + Copy>(
         let storage = erased.handle();
         let mut pending = scratch(storage);
         for (_, value) in archive.values_mut() {
-            push_scratch(storage, &mut pending, value)?;
+            push_scratch(&mut pending, value)?;
         }
         while let Some(value) = pending.pop() {
             match value {
@@ -407,12 +407,12 @@ pub(crate) fn encode_snapshot_envelope<A: Allocator + Copy>(
                 }
                 Value::Map(map) => {
                     for (_, child) in map.values_mut() {
-                        push_scratch(storage, &mut pending, child)?;
+                        push_scratch(&mut pending, child)?;
                     }
                 }
                 Value::List(list) => {
                     for child in list.as_mut_slice().iter_mut() {
-                        push_scratch(storage, &mut pending, child)?;
+                        push_scratch(&mut pending, child)?;
                     }
                 }
                 Value::Null | Value::Bool(_) | Value::Int(_) | Value::Text(_) | Value::Bytes(_) => {}
@@ -851,7 +851,7 @@ fn diff_pointer<'a, A: Allocator + Copy>(
         let written = match step {
             Step::Root => continue,
             Step::Key(key) => {
-                sink.path.try_push('/', alloc)?;
+                sink.path.try_push('/')?;
                 pointer::escape_token_into(key, &mut sink)
             }
             Step::Index(index) => fmt::write(&mut sink, format_args!("/{index}")),
@@ -898,7 +898,7 @@ pub fn diff_state_values<A: Allocator + Copy>(
                 after: new.map(|value| value.copy_in(data_alloc)),
                 path: { let alloc = storage; diff_pointer(stack.as_slice(), frame.step, suffix, alloc) }?,
             };
-            ({ let alloc = storage; out.try_push(entry, alloc) }).map_err(|refused| {
+            ({  out.try_push(entry) }).map_err(|refused| {
                 refused.value.drop_with(storage);
                 StateError::Alloc(refused.why)
             })
@@ -970,7 +970,7 @@ pub fn diff_state_values<A: Allocator + Copy>(
             }
         };
         if let Some((step, before, after)) = child {
-            push_scratch(storage, &mut stack, frame)?;
+            push_scratch(&mut stack, frame)?;
             frame = DiffFrame { step, before, after, next: 0, next_after: 0 };
         } else if let Some(parent) = stack.pop() {
             frame = parent;

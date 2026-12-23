@@ -345,10 +345,10 @@ fn blzpgo_portable_lattice_round_trips_merges_idempotently_and_projects_into_bpg
                 count: 300,
             },
         ];
-        let Ok(ci_pgo_raw) = PortablePgo::from_observations(&ci_obs, &[], &[], &[], ba) else {
+        let Ok(ci_pgo_raw) = PortablePgo::from_observations(&ci_obs, &[], &[], &[]) else {
             panic!("ci portable pgo");
         };
-        let ci_pgo = LinearGuard::new(ci_pgo_raw, |p: PortablePgo<'_>| p.free(ba));
+        let ci_pgo = LinearGuard::new(ci_pgo_raw, |p: PortablePgo<'_>| p.free());
         let Ok(ci_bytes_raw) = ({ encode_blzpgo(&ci_pgo, alloc) }) else {
             panic!("encode ci blzpgo");
         };
@@ -364,7 +364,7 @@ fn blzpgo_portable_lattice_round_trips_merges_idempotently_and_projects_into_bpg
         ) else {
             panic!("build local portable pgo");
         };
-        let local_pgo = LinearGuard::new(local_raw, |p: PortablePgo<'_>| p.free(ba));
+        let local_pgo = LinearGuard::new(local_raw, |p: PortablePgo<'_>| p.free());
 
         // Lattice merge local + CI shard -> canonical `BLZPGO01` bytes.
         let Ok(merged1_raw) =
@@ -540,10 +540,10 @@ fn stale_profile_resolution_in_pgo_store_preserves_edited_function_weights() {
                 count: 600,
             },
         ];
-        let Ok(pgo_raw) = PortablePgo::from_observations(&obs, &[], &[], &[], ba) else {
+        let Ok(pgo_raw) = PortablePgo::from_observations(&obs, &[], &[], &[]) else {
             panic!("pgo");
         };
-        let pgo = LinearGuard::new(pgo_raw, |p: PortablePgo<'_>| p.free(ba));
+        let pgo = LinearGuard::new(pgo_raw, |p: PortablePgo<'_>| p.free());
         let Ok(bytes_raw) = ({ encode_blzpgo(&pgo, alloc) }) else {
             panic!("encode");
         };

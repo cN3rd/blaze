@@ -28,13 +28,13 @@ fn mask(n: u8) -> Option<u32> {
 
 /// Appends `value` with an `n`-bit prefix (`n` in 1..=8) to `out`, the bits above the prefix in
 /// the first byte taken from `flags`.
-pub fn put_int(out: &mut Vec<u8>, flags: u8, n: u8, value: u32, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+pub fn put_int(out: &mut Vec<u8>, flags: u8, n: u8, value: u32) -> Result<(), AllocFailure> {
     let mask = mask(n).ok_or(AllocFailure::CapacityOverflow {
         what: "HPACK prefix width", len: 0, additional: usize::from(n),
     })?;
     let flags = flags & !low_byte(mask);
     let Some(mut rest) = value.checked_sub(mask) else {
-        return out.try_extend_from_slice(&[flags | low_byte(value)], alloc);
+        return out.try_extend_from_slice(&[flags | low_byte(value)]);
     };
     // The first byte and at most five seven-bit groups for a u32.
     let mut bytes = [0u8; 6];
@@ -45,7 +45,7 @@ pub fn put_int(out: &mut Vec<u8>, flags: u8, n: u8, value: u32, alloc: Alloc<'_>
         let slot = bytes.get_mut(i).ok_or(overflow)?;
         if rest < 128 {
             *slot = low_byte(rest);
-            return out.try_extend_from_slice(bytes.get(..=i).ok_or(overflow)?, alloc);
+            return out.try_extend_from_slice(bytes.get(..=i).ok_or(overflow)?);
         }
         *slot = low_byte(rest & 0x7f) | 0x80;
         rest >>= 7;

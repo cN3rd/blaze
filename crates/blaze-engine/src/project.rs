@@ -182,7 +182,7 @@ pub fn project_kept_base<'a>(
         }
         let mut add = |(member, key)| {
             if let Some(key) = key {
-                ({ let alloc = alloc.local(); claims.try_push((file, member, key), alloc) }).map_err(|r| allocation(r.why))?;
+                ({  claims.try_push((file, member, key)) }).map_err(|r| allocation(r.why))?;
             }
             members.try_push(member).map_err(|r| allocation(r.why))
         };
@@ -211,7 +211,7 @@ pub fn project_kept_base<'a>(
         if !members.is_empty() {
             for &member in members.iter() {
                 if visited.try_replace(NameKey(member)).map_err(|r| allocation(r.why))?.is_none() {
-                    ({ let alloc = alloc.local(); worklist.try_push(member, alloc) }).map_err(|r| allocation(r.why))?;
+                    ({  worklist.try_push(member) }).map_err(|r| allocation(r.why))?;
                 }
             }
             let _ = answer.by_file.try_insert(file, members).map_err(|r| allocation(r.why))?;
@@ -224,7 +224,7 @@ pub fn project_kept_base<'a>(
         if kept_sorted.binary_search(&planned.file).is_ok() || visited.contains(&NameKey(name)) {
             let _ = answer.owed_tasks.try_insert(name, planned).map_err(|r| allocation(r.why))?;
             if visited.try_replace(NameKey(name)).map_err(|r| allocation(r.why))?.is_none() {
-                ({ let alloc = alloc.local(); worklist.try_push(name, alloc) }).map_err(|r| allocation(r.why))?;
+                ({  worklist.try_push(name) }).map_err(|r| allocation(r.why))?;
             }
         }
     }
@@ -310,7 +310,7 @@ pub fn project_kept_base<'a>(
                         if visited.try_replace(NameKey(child)).map_err(|r| allocation(r.why))?.is_none() {
                             stats.grown_tasks = stats.grown_tasks.checked_add(1)
                                 .ok_or(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "grown_tasks" })?;
-                            ({ let alloc = alloc.local(); worklist.try_push(child, alloc) }).map_err(|r| allocation(r.why))?;
+                            ({  worklist.try_push(child) }).map_err(|r| allocation(r.why))?;
                         }
                     }
                     let _ = answer.by_file.try_insert(name, grown).map_err(|r| allocation(r.why))?;
@@ -325,7 +325,7 @@ pub fn project_kept_base<'a>(
             stats.kept_tasks = stats.kept_tasks.checked_add(1)
                 .ok_or(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "kept_tasks" })?;
             let _ = answer.rows.try_insert(name, row).map_err(|r| allocation(r.why))?;
-            ({ let alloc = alloc.local(); scan_reads_queue.try_push(name, alloc) }).map_err(|r| allocation(r.why))?;
+            ({  scan_reads_queue.try_push(name) }).map_err(|r| allocation(r.why))?;
         }
 
         // Inline (`Made`) closure: pull in any inline row outside `kept_files` read by a kept row.
@@ -356,7 +356,7 @@ pub fn project_kept_base<'a>(
                 if matches!(ext_row, Some(ext) if ext.facts.inline) && visited.try_replace(def_key).map_err(|r| allocation(r.why))?.is_none() {
                     stats.inline_tasks = stats.inline_tasks.checked_add(1)
                         .ok_or(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "inline_tasks" })?;
-                    ({ let alloc = alloc.local(); worklist.try_push(cid.of, alloc) }).map_err(|r| allocation(r.why))?;
+                    ({  worklist.try_push(cid.of) }).map_err(|r| allocation(r.why))?;
                     found_inline = true;
                 }
             }

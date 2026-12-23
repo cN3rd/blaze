@@ -1253,7 +1253,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             Some(journal) => {
                 let mut paths = { crate::guarded::Scratch::new(alloc) };
                 let covered = journal.covered.as_ref().map(|(since, changed)| {
-                    paths.extend_from_iter(changed.0.paths.iter().map(|path| path.as_str()), alloc);
+                    paths.extend_from_iter(changed.0.paths.iter().map(|path| path.as_str()));
                     *since
                 });
                 let proof = covered.map(|since| {

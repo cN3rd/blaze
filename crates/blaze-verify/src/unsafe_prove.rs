@@ -499,8 +499,8 @@ fn check_bounds<'arena>(
                 steps_used: used,
             });
         }
-        let goal = access.predicate(ir, alloc)
-            .and_then(|bounds| ir.implies(requires, bounds, alloc))
+        let goal = access.predicate(ir)
+            .and_then(|bounds| ir.implies(requires, bounds))
             .map_err(|error| {
                 let reason = match error {
                     VerifyError::InvalidVar { .. }
@@ -601,8 +601,7 @@ impl<'id> DropWith<&BrandedAlloc<'id, Alloc<'_>>> for UnsafeDischargeOutcome<'id
 pub fn write_unproven_diagnostic(
     ob: &UnsafeObligation,
     item_name: &str,
-    out: &mut CompactVec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut CompactVec<u8>
 ) -> Result<bool, UnsafeProveError> {
     if !ob.status.is_unproven() {
         return Ok(false);
@@ -611,24 +610,23 @@ pub fn write_unproven_diagnostic(
     let offset_len = format_u32_decimal(ob.span_offset, &mut offset_buf);
     let offset_slice = offset_buf.get(0..offset_len).ok_or(UnsafeProveError::AllocFailure)?;
 
-    push_bytes(out, b"unproven unsafe obligation: ", alloc)?;
-    push_bytes(out, item_name.as_bytes(), alloc)?;
-    push_bytes(out, b" (+", alloc)?;
-    push_bytes(out, offset_slice, alloc)?;
-    push_bytes(out, b"): ", alloc)?;
-    push_bytes(out, ob.kind.tag().as_bytes(), alloc)?;
-    push_bytes(out, b" (", alloc)?;
-    push_bytes(out, ob.kind.guidance().as_bytes(), alloc)?;
-    push_bytes(out, b") \xe2\x80\x94 discharge with ProofWitness", alloc)?;
+    push_bytes(out, b"unproven unsafe obligation: ")?;
+    push_bytes(out, item_name.as_bytes())?;
+    push_bytes(out, b" (+")?;
+    push_bytes(out, offset_slice)?;
+    push_bytes(out, b"): ")?;
+    push_bytes(out, ob.kind.tag().as_bytes())?;
+    push_bytes(out, b" (")?;
+    push_bytes(out, ob.kind.guidance().as_bytes())?;
+    push_bytes(out, b") \xe2\x80\x94 discharge with ProofWitness")?;
     Ok(true)
 }
 
 fn push_bytes(
     out: &mut CompactVec<u8>,
-    bytes: &[u8],
-    alloc: Alloc<'_>,
+    bytes: &[u8]
 ) -> Result<(), UnsafeProveError> {
-    out.try_extend_from_slice(bytes, alloc).map_err(|_| UnsafeProveError::AllocFailure)
+    out.try_extend_from_slice(bytes).map_err(|_| UnsafeProveError::AllocFailure)
 }
 
 // ============================================================================
@@ -761,25 +759,25 @@ pub fn check_refinement<'id>(
             component: DigestComponent::RefinementImpl,
         }));
     }
-    let dom_var_e = ir.var(spec.domain_var, alloc).map_err(UnsafeProveError::IrError)?;
-    let dom_min_e = ir.const_int(spec.domain_min, alloc).map_err(UnsafeProveError::IrError)?;
-    let dom_max_e = ir.const_int(spec.domain_max, alloc).map_err(UnsafeProveError::IrError)?;
-    let ge_min = ir.le(dom_min_e, dom_var_e, alloc).map_err(UnsafeProveError::IrError)?;
-    let le_max = ir.le(dom_var_e, dom_max_e, alloc).map_err(UnsafeProveError::IrError)?;
-    let dom_guard = ir.and(ge_min, le_max, alloc).map_err(UnsafeProveError::IrError)?;
-    let full_req = ir.and(spec.precondition, dom_guard, alloc).map_err(UnsafeProveError::IrError)?;
+    let dom_var_e = ir.var(spec.domain_var).map_err(UnsafeProveError::IrError)?;
+    let dom_min_e = ir.const_int(spec.domain_min).map_err(UnsafeProveError::IrError)?;
+    let dom_max_e = ir.const_int(spec.domain_max).map_err(UnsafeProveError::IrError)?;
+    let ge_min = ir.le(dom_min_e, dom_var_e).map_err(UnsafeProveError::IrError)?;
+    let le_max = ir.le(dom_var_e, dom_max_e).map_err(UnsafeProveError::IrError)?;
+    let dom_guard = ir.and(ge_min, le_max).map_err(UnsafeProveError::IrError)?;
+    let full_req = ir.and(spec.precondition, dom_guard).map_err(UnsafeProveError::IrError)?;
 
-    let impl_out_e = ir.var(spec.impl_output_var, alloc).map_err(UnsafeProveError::IrError)?;
+    let impl_out_e = ir.var(spec.impl_output_var).map_err(UnsafeProveError::IrError)?;
     // Evaluate the reference on entry. Otherwise WP rewrites both sides when
     // the implementation overwrites an input used by the reference.
-    let expected = ir.fresh_var(IntSort::Int, alloc).map_err(UnsafeProveError::IrError)?;
-    let snapshot = ir.assign(expected, spec.spec_output, alloc).map_err(UnsafeProveError::IrError)?;
-    let body = ir.seq(&[snapshot, spec.impl_body], alloc).map_err(UnsafeProveError::IrError)?;
-    let expected_e = ir.var(expected, alloc).map_err(UnsafeProveError::IrError)?;
-    let ensures = ir.eq(impl_out_e, expected_e, alloc).map_err(UnsafeProveError::IrError)?;
+    let expected = ir.fresh_var(IntSort::Int).map_err(UnsafeProveError::IrError)?;
+    let snapshot = ir.assign(expected, spec.spec_output).map_err(UnsafeProveError::IrError)?;
+    let body = ir.seq(&[snapshot, spec.impl_body]).map_err(UnsafeProveError::IrError)?;
+    let expected_e = ir.var(expected).map_err(UnsafeProveError::IrError)?;
+    let ensures = ir.eq(impl_out_e, expected_e).map_err(UnsafeProveError::IrError)?;
 
     let contract = ir
-        .make_contract("refinement_check", full_req, ensures, body, alloc)
+        .make_contract("refinement_check", full_req, ensures, body)
         .map_err(UnsafeProveError::IrError)?;
 
     let verdict = verify_contract(ir, &contract, alloc).map_err(UnsafeProveError::IrError)?;
@@ -880,35 +878,34 @@ impl DerefAccess {
         ir: &mut VerifyIr<'id>,
         base: EntryParamFacts,
         offset: ExprId,
-        width: ExprId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        width: ExprId
     ) -> Result<Option<Self>, VerifyError> {
         let Some(live) = base.live else { return Ok(None) };
         let len = match base.kind {
             EntryParamKind::SharedRef { .. }
             | EntryParamKind::MutRef { .. }
             | EntryParamKind::UnsafeCellRef { .. }
-            | EntryParamKind::Zst => ir.const_int(1, alloc)?,
+            | EntryParamKind::Zst => ir.const_int(1)?,
             EntryParamKind::SharedSlice { .. }
             | EntryParamKind::MutSlice { .. }
             | EntryParamKind::RawPtr { .. }
             | EntryParamKind::NonNullPtr { .. } => {
                 let Some(len) = base.slice_len else { return Ok(None) };
-                ir.var(len, alloc)?
+                ir.var(len)?
             }
             EntryParamKind::Scalar => return Ok(None),
         };
-        let live = ir.var(live, alloc)?;
-        let one = ir.const_int(1, alloc)?;
-        let zero = ir.const_int(0, alloc)?;
-        let is_live = ir.eq(live, one, alloc)?;
-        let offset_ok = ir.le(zero, offset, alloc)?;
-        let width_ok = ir.le(zero, width, alloc)?;
-        let end = ir.add(offset, width, alloc)?;
-        let end_ok = ir.le(end, len, alloc)?;
-        let start_ok = ir.and(is_live, offset_ok, alloc)?;
-        let extent_ok = ir.and(width_ok, end_ok, alloc)?;
-        let predicate = ir.and(start_ok, extent_ok, alloc)?;
+        let live = ir.var(live)?;
+        let one = ir.const_int(1)?;
+        let zero = ir.const_int(0)?;
+        let is_live = ir.eq(live, one)?;
+        let offset_ok = ir.le(zero, offset)?;
+        let width_ok = ir.le(zero, width)?;
+        let end = ir.add(offset, width)?;
+        let end_ok = ir.le(end, len)?;
+        let start_ok = ir.and(is_live, offset_ok)?;
+        let extent_ok = ir.and(width_ok, end_ok)?;
+        let predicate = ir.and(start_ok, extent_ok)?;
         Ok(Some(Self { base, offset, width, predicate }))
     }
 
@@ -917,50 +914,45 @@ impl DerefAccess {
         ir: &mut VerifyIr<'id>,
         base: EntryParamFacts,
         offset: ExprId,
-        width: ExprId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        width: ExprId
     ) -> Result<Option<Self>, VerifyError> {
-        Self::build(ir, base, offset, width, alloc)
+        Self::build(ir, base, offset, width)
     }
 
     pub fn single_element<'id>(
         ir: &mut VerifyIr<'id>,
         base: EntryParamFacts,
-        offset: ExprId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        offset: ExprId
     ) -> Result<Option<Self>, VerifyError> {
-        let width = ir.const_int(1, alloc)?;
-        Self::build(ir, base, offset, width, alloc)
+        let width = ir.const_int(1)?;
+        Self::build(ir, base, offset, width)
     }
 
     pub fn zero_offset_element<'id>(
         ir: &mut VerifyIr<'id>,
-        base: EntryParamFacts,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        base: EntryParamFacts
     ) -> Result<Option<Self>, VerifyError> {
-        let offset = ir.const_int(0, alloc)?;
-        Self::single_element(ir, base, offset, alloc)
+        let offset = ir.const_int(0)?;
+        Self::single_element(ir, base, offset)
     }
 
     pub fn extent<'id>(
         ir: &mut VerifyIr<'id>,
         base: EntryParamFacts,
-        extent: ExprId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        extent: ExprId
     ) -> Result<Option<Self>, VerifyError> {
-        let offset = ir.const_int(0, alloc)?;
-        Self::build(ir, base, offset, extent, alloc)
+        let offset = ir.const_int(0)?;
+        Self::build(ir, base, offset, extent)
     }
 
     /// Pointer arithmetic may reach the end only when no element is accessed.
     pub fn one_past_end<'id>(
         ir: &mut VerifyIr<'id>,
         base: EntryParamFacts,
-        offset: ExprId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        offset: ExprId
     ) -> Result<Option<Self>, VerifyError> {
-        let width = ir.const_int(0, alloc)?;
-        Self::build(ir, base, offset, width, alloc)
+        let width = ir.const_int(0)?;
+        Self::build(ir, base, offset, width)
     }
 
     pub const fn base(&self) -> EntryParamFacts {
@@ -987,27 +979,25 @@ impl DerefAccess {
 fn conjoin_var_eq_one<'id>(
     ir: &mut VerifyIr<'id>,
     acc: PredId,
-    var: Option<VarId>,
-    alloc: &BrandedAlloc<'id, Alloc<'_>>,
+    var: Option<VarId>
 ) -> Result<PredId, VerifyError> {
     let Some(v) = var else { return Ok(acc) };
-    let lhs = ir.var(v, alloc)?;
-    let one = ir.const_int(1, alloc)?;
-    let eq = ir.eq(lhs, one, alloc)?;
-    ir.and(acc, eq, alloc)
+    let lhs = ir.var(v)?;
+    let one = ir.const_int(1)?;
+    let eq = ir.eq(lhs, one)?;
+    ir.and(acc, eq)
 }
 
 fn conjoin_var_nonneg<'id>(
     ir: &mut VerifyIr<'id>,
     acc: PredId,
-    var: Option<VarId>,
-    alloc: &BrandedAlloc<'id, Alloc<'_>>,
+    var: Option<VarId>
 ) -> Result<PredId, VerifyError> {
     let Some(v) = var else { return Ok(acc) };
-    let zero = ir.const_int(0, alloc)?;
-    let rhs = ir.var(v, alloc)?;
-    let le = ir.le(zero, rhs, alloc)?;
-    ir.and(acc, le, alloc)
+    let zero = ir.const_int(0)?;
+    let rhs = ir.var(v)?;
+    let le = ir.le(zero, rhs)?;
+    ir.and(acc, le)
 }
 
 /// Synthesizes automatic `ValidEntryArgs` entry assumptions in `ir` for every safe parameter in
@@ -1022,47 +1012,46 @@ fn conjoin_var_nonneg<'id>(
 /// - `RawPtr` / `Scalar`: adds zero synthetic assumptions.
 pub fn synthesize_valid_entry_assumptions<'id>(
     ir: &mut VerifyIr<'id>,
-    params: &[EntryParamFacts],
-    alloc: &BrandedAlloc<'id, Alloc<'_>>,
+    params: &[EntryParamFacts]
 ) -> Result<PredId, VerifyError> {
-    let mut acc = ir.pred_true(alloc)?;
+    let mut acc = ir.pred_true()?;
     for p in params {
         match p.kind {
             EntryParamKind::SharedRef { .. } | EntryParamKind::Zst => {
-                acc = conjoin_var_eq_one(ir, acc, p.non_null, alloc)?;
-                acc = conjoin_var_eq_one(ir, acc, p.aligned, alloc)?;
-                acc = conjoin_var_eq_one(ir, acc, p.live, alloc)?;
-                acc = conjoin_var_eq_one(ir, acc, p.valid_bits, alloc)?;
+                acc = conjoin_var_eq_one(ir, acc, p.non_null)?;
+                acc = conjoin_var_eq_one(ir, acc, p.aligned)?;
+                acc = conjoin_var_eq_one(ir, acc, p.live)?;
+                acc = conjoin_var_eq_one(ir, acc, p.valid_bits)?;
             }
             EntryParamKind::MutRef { .. } => {
-                acc = conjoin_var_eq_one(ir, acc, p.non_null, alloc)?;
-                acc = conjoin_var_eq_one(ir, acc, p.aligned, alloc)?;
-                acc = conjoin_var_eq_one(ir, acc, p.live, alloc)?;
-                acc = conjoin_var_eq_one(ir, acc, p.valid_bits, alloc)?;
-                acc = conjoin_var_eq_one(ir, acc, p.no_mut_alias, alloc)?;
+                acc = conjoin_var_eq_one(ir, acc, p.non_null)?;
+                acc = conjoin_var_eq_one(ir, acc, p.aligned)?;
+                acc = conjoin_var_eq_one(ir, acc, p.live)?;
+                acc = conjoin_var_eq_one(ir, acc, p.valid_bits)?;
+                acc = conjoin_var_eq_one(ir, acc, p.no_mut_alias)?;
             }
             EntryParamKind::SharedSlice { .. } => {
-                acc = conjoin_var_eq_one(ir, acc, p.non_null, alloc)?;
-                acc = conjoin_var_eq_one(ir, acc, p.aligned, alloc)?;
-                acc = conjoin_var_eq_one(ir, acc, p.live, alloc)?;
-                acc = conjoin_var_eq_one(ir, acc, p.valid_bits, alloc)?;
-                acc = conjoin_var_nonneg(ir, acc, p.slice_len, alloc)?;
+                acc = conjoin_var_eq_one(ir, acc, p.non_null)?;
+                acc = conjoin_var_eq_one(ir, acc, p.aligned)?;
+                acc = conjoin_var_eq_one(ir, acc, p.live)?;
+                acc = conjoin_var_eq_one(ir, acc, p.valid_bits)?;
+                acc = conjoin_var_nonneg(ir, acc, p.slice_len)?;
             }
             EntryParamKind::MutSlice { .. } => {
-                acc = conjoin_var_eq_one(ir, acc, p.non_null, alloc)?;
-                acc = conjoin_var_eq_one(ir, acc, p.aligned, alloc)?;
-                acc = conjoin_var_eq_one(ir, acc, p.live, alloc)?;
-                acc = conjoin_var_eq_one(ir, acc, p.valid_bits, alloc)?;
-                acc = conjoin_var_eq_one(ir, acc, p.no_mut_alias, alloc)?;
-                acc = conjoin_var_nonneg(ir, acc, p.slice_len, alloc)?;
+                acc = conjoin_var_eq_one(ir, acc, p.non_null)?;
+                acc = conjoin_var_eq_one(ir, acc, p.aligned)?;
+                acc = conjoin_var_eq_one(ir, acc, p.live)?;
+                acc = conjoin_var_eq_one(ir, acc, p.valid_bits)?;
+                acc = conjoin_var_eq_one(ir, acc, p.no_mut_alias)?;
+                acc = conjoin_var_nonneg(ir, acc, p.slice_len)?;
             }
             EntryParamKind::NonNullPtr { .. } => {
-                acc = conjoin_var_eq_one(ir, acc, p.non_null, alloc)?;
+                acc = conjoin_var_eq_one(ir, acc, p.non_null)?;
             }
             EntryParamKind::UnsafeCellRef { .. } => {
-                acc = conjoin_var_eq_one(ir, acc, p.non_null, alloc)?;
-                acc = conjoin_var_eq_one(ir, acc, p.aligned, alloc)?;
-                acc = conjoin_var_eq_one(ir, acc, p.live, alloc)?;
+                acc = conjoin_var_eq_one(ir, acc, p.non_null)?;
+                acc = conjoin_var_eq_one(ir, acc, p.aligned)?;
+                acc = conjoin_var_eq_one(ir, acc, p.live)?;
             }
             EntryParamKind::RawPtr { .. } | EntryParamKind::Scalar => {}
         }
@@ -1157,7 +1146,7 @@ pub fn prove_or_reuse_unsafe_obligation<'id>(
 
     match ob.prove_goal(ir, proof_key, digest, alloc)? {
         UnsafeDischargeOutcome::Discharged { cert, backing_proof } => {
-            if let Err(error) = db.insert(cert, alloc) {
+            if let Err(error) = db.insert(cert) {
                 ob.status = UnsafeProofStatus::Unproven;
                 return Err(UnsafeProveError::ProofDbError(error));
             }

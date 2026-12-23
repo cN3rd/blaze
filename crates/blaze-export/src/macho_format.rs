@@ -99,7 +99,7 @@ pub(crate) fn encode_export_trie<'n>(
                 nodes.push(Node { terminal, edges: Vec::new() });
                 let parent = nodes.get_mut_at(node)
                     .ok_or(TrieError::Shape { what: "export trie parent missing", at })?;
-                parent.edges.try_push(Edge { label: rest, child: leaf }, alloc)
+                parent.edges.try_push(Edge { label: rest, child: leaf })
                     .map_err(|failure| TrieError::Alloc(failure.why))?;
                 break;
             };
@@ -215,10 +215,10 @@ pub(crate) fn encode_export_trie<'n>(
         let Some(node) = nodes.get(n_idx) else {
             return Err(TrieError::Shape { what: "export trie node out of bounds", at: 0 });
         };
-        bytes::uleb(&mut trie, info_len(node)?, alloc);
+        bytes::uleb(&mut trie, info_len(node)?);
         if let Some((flags, at)) = node.terminal {
-            bytes::uleb(&mut trie, flags, alloc);
-            bytes::uleb(&mut trie, at, alloc);
+            bytes::uleb(&mut trie, flags);
+            bytes::uleb(&mut trie, at);
         }
         let child_count = u8::try_from(node.edges.len()).map_err(|cause| TrieError::Integer {
             cause,
@@ -231,7 +231,7 @@ pub(crate) fn encode_export_trie<'n>(
             trie.push(0);
             let child_idx = node_index(e.child, "export trie child index")?;
             let child_off = offset.get(child_idx).copied().ok_or(TrieError::Shape { what: "export trie child offset missing", at: u64::from(e.child) })?;
-            bytes::uleb(&mut trie, child_off, alloc);
+            bytes::uleb(&mut trie, child_off);
         }
     }
     let written = u64::try_from(trie.len()).unwrap_or(u64::MAX);

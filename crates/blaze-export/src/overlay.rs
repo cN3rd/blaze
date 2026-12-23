@@ -271,7 +271,7 @@ impl<'b> ManifestEntries<'b> {
 
     fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
         let (state, alloc) = owned;
-        state.entries.free(alloc);
+        state.entries.free();
     }
 }
 
@@ -533,8 +533,8 @@ impl OverlayPlanBuffers {
 
     fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
         let (state, alloc) = owned;
-        state.code_bytes.free(alloc);
-        state.got_swaps.free(alloc);
+        state.code_bytes.free();
+        state.got_swaps.free();
     }
 }
 
@@ -869,7 +869,7 @@ fn plan_overlay<'a>(
                         symbol: entry.symbol, at: pc, what: "invalid veneer destination", cause: None,
                     });
                 }
-                veneer_targets.try_push((target_abs, target.symbol), alloc)
+                veneer_targets.try_push((target_abs, target.symbol))
                     .map_err(|e| OverlayApplyError::Allocation { what: "veneer targets", cause: e.why })?;
             }
         }

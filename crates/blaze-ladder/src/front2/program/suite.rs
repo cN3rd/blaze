@@ -187,14 +187,14 @@ impl<'n> Front2Program<'n> {
                 nodes.push(from);
                 nodes.push(to);
             }
-            nodes.extend_from_iter(rows.iter().map(|r| r.test), alloc);
+            nodes.extend_from_iter(rows.iter().map(|r| r.test));
             nodes
         };
         nodes.sort_unstable();
         dedup_sorted(&mut nodes);
         let mut codes = {
             let mut codes = Covariant::new(CapVec::with_capacity(program.fns.len()), alloc);
-            codes.extend_from_iter(program.fns.iter().map(|row| (row.key, code_identity(&program, row))), alloc);
+            codes.extend_from_iter(program.fns.iter().map(|row| (row.key, code_identity(&program, row))));
             codes
         };
         codes.sort_unstable_by(|a, b| a.0.cmp(&b.0));

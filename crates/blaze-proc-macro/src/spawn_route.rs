@@ -347,7 +347,7 @@ impl SpawnSetting {
         }
         let mut tools = {
             let mut tools = Scratch::with_capacity(self.tools.len(), alloc);
-            tools.extend_from_iter(self.tools.iter(), alloc);
+            tools.extend_from_iter(self.tools.iter());
             tools
         };
         tools.sort_unstable_by(|a, b| a.guest_path.cmp(&b.guest_path));

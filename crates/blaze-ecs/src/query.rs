@@ -61,7 +61,7 @@ impl QuerySpec {
 
     fn push_term(#[blaze::consumes] mut self, term: QueryTerm, alloc: Alloc<'_>) -> Result<Self, EcsError>
 {
-        if let Err(r) = self.terms.try_push(term, alloc) {
+        if let Err(r) = self.terms.try_push(term) {
             self.free(alloc);
             return Err(EcsError::Alloc(r.why));
         }
@@ -291,8 +291,7 @@ impl CachedQuery {
         tables: &[Table<'_>],
         prefab_tag: Entity,
         wildcard: Entity,
-        any: Entity,
-        alloc: Alloc<'_>,
+        any: Entity
     ) -> Result<usize, EcsError>
 {
         if self.last_table_count > tables.len() {
@@ -303,7 +302,7 @@ impl CachedQuery {
         let scanned = new_tables.len();
         for table in new_tables {
             if self.spec.matches_table(table, prefab_tag, wildcard, any) {
-                self.matched_tables.try_push(table.id(), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                self.matched_tables.try_push(table.id()).map_err(|r| EcsError::Alloc(r.why))?;
             }
             // Commit each inspected table so retries cannot append duplicate matches.
             self.last_table_count += 1;

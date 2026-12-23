@@ -176,11 +176,11 @@ impl Drop for Table<'_> {
     fn drop(&mut self) {
         // The string pool and all four columns grow from the parser's grant.
         let grant = *self.strings.allocator();
-        { let alloc = grant;
-            self.versions.clear_and_free(alloc);
-            self.deps.clear_and_free(alloc);
-            self.features.clear_and_free(alloc);
-            self.values.clear_and_free(alloc);
+        { 
+            self.versions.clear_and_free();
+            self.deps.clear_and_free();
+            self.features.clear_and_free();
+            self.values.clear_and_free();
         }
     }
 }

@@ -276,7 +276,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
                     return Err(shape("a fixup's import index past the image's imports", f.at));
                 }
                 if addend != 0 {
-                    extra.try_push((index, addend), alloc).map_err(|e| DylibError::Alloc(e.why))?;
+                    extra.try_push((index, addend)).map_err(|e| DylibError::Alloc(e.why))?;
                 }
             }
             // The launcher's cell (the descriptor's pointer rows): no dynamic fixup.
@@ -373,27 +373,24 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
         }
         let install = library.install();
         if install != macho::LIB_SYSTEM && seen.try_insert(install, (), alloc).map_err(|e| DylibError::Alloc(e.why))?.is_none() {
-            paths.try_push(install, alloc).map_err(|e| DylibError::Alloc(e.why))?;
+            paths.try_push(install).map_err(|e| DylibError::Alloc(e.why))?;
         }
     }
 
     // Record absolute file offsets as each __LINKEDIT table starts.
     let mut link = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
     let link_at = |len: usize| file_end.checked_add(usize_to_u64(len)).ok_or(shape("__LINKEDIT file offset overflows", file_end));
-    link.try_extend_from_slice(&blob, alloc).map_err(DylibError::Alloc)?;
+    link.try_extend_from_slice(&blob).map_err(DylibError::Alloc)?;
     bytes::pad(&mut link, 8, shape("cannot pad __LINKEDIT", file_end),
-        DylibError::Alloc,
-        alloc)?;
+        DylibError::Alloc)?;
     let trie_at = link_at(link.len())?;
-    link.try_extend_from_slice(&trie, alloc).map_err(DylibError::Alloc)?;
+    link.try_extend_from_slice(&trie).map_err(DylibError::Alloc)?;
     bytes::pad(&mut link, 8, shape("cannot pad __LINKEDIT", file_end),
-        DylibError::Alloc,
-        alloc)?;
+        DylibError::Alloc)?;
     let starts_at = link_at(link.len())?;
-    link.try_push(0, alloc).map_err(|e| DylibError::Alloc(e.why))?; // function starts: none (the terminating zero)
+    link.try_push(0).map_err(|e| DylibError::Alloc(e.why))?; // function starts: none (the terminating zero)
     bytes::pad(&mut link, 8, shape("cannot pad __LINKEDIT", file_end),
-        DylibError::Alloc,
-        alloc)?;
+        DylibError::Alloc)?;
     let symtab_at = link_at(link.len())?;
     let starts_len = symtab_at.checked_sub(starts_at).ok_or(shape("function starts length underflows", starts_at))?;
     let sym_bytes = image.exports.len().checked_mul(16)
@@ -424,15 +421,13 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     link.extend_from_slice(b" \0");
     for &(name, _) in image.exports.iter() {
         link.extend_from_slice(name);
-        link.try_push(0, alloc).map_err(|e| DylibError::Alloc(e.why))?;
+        link.try_push(0).map_err(|e| DylibError::Alloc(e.why))?;
     }
     bytes::pad(&mut link, 8, shape("cannot pad __LINKEDIT", file_end),
-        DylibError::Alloc,
-        alloc)?;
+        DylibError::Alloc)?;
     let strtab_len = link_at(link.len())?.checked_sub(strtab_at).ok_or(shape("string table length underflows", strtab_at))?;
     bytes::pad(&mut link, sign::ALIGNMENT, shape("cannot pad __LINKEDIT", file_end),
-        DylibError::Alloc,
-        alloc)?;
+        DylibError::Alloc)?;
     let code_limit = link_at(link.len())?;
     let sig_len = sign::len(identifier, code_limit);
     let file_size = code_limit.checked_add(sig_len).ok_or(shape("signed file size overflows", code_limit))?;
@@ -451,7 +446,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     let file_index = |len: u64| usize::try_from(len).map_err(|cause| DylibError::Integer {
         what: "native file offset", len, at: None, cause,
     });
-    let mut cmds = LinearGuard::new(Commands::new(), |cmds| cmds.free(alloc));
+    let mut cmds = LinearGuard::new(Commands::new(), |cmds| cmds.free());
     for seg in segs.iter() {
         let segment = Segment { name: seg.name, vmaddr: seg.vm, vm_size: seg.vm_size, file: seg.file, file_size: seg.file_size, prot: seg.prot, flags: seg.flags };
         let sections = sects.get(seg.first..seg.end).ok_or(shape("segment section range", seg.vm))?.iter().map(|s| Section {
@@ -464,7 +459,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
             flags: s.flags,
             reserved1: 0,
         });
-        cmds.segment(segment, sections, alloc);
+        cmds.segment(segment, sections);
     }
     cmds.push(Command::Dylib { cmd: LC_ID_DYLIB, name: identifier, timestamp: 1, current: DYLIB_VERSION, compat: DYLIB_VERSION });
     for (k, path) in paths.iter().enumerate() {
@@ -487,7 +482,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     }
     let mut header = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
     let written = cmds.write(&mut header, Header { filetype: MH_DYLIB, flags }, image.file_start);
-    LinearGuard::dismiss(cmds).free(alloc);
+    LinearGuard::dismiss(cmds).free();
     let uuid_at = written.map_err(commands_error)?.uuid_at;
     out.clear();
     out.try_reserve(file_index(file_size)?).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?;
@@ -510,7 +505,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     let digest = hasher.finish().0;
     let uuid = out.get_mut(uuid_at..).and_then(|tail| tail.get_mut(..16)).ok_or(shape("UUID outside file", usize_to_u64(uuid_at)))?;
     uuid.copy_from_slice(digest.get(..16).ok_or(shape("short UUID digest", usize_to_u64(uuid_at)))?);
-    if !sign::sign(out, identifier, text_size, false, alloc) {
+    if !sign::sign(out, identifier, text_size, false) {
         return Err(shape("unrepresentable code signature", code_limit));
     }
     Ok(())
@@ -525,7 +520,7 @@ fn export_trie<'a>(image: &Image<'a>, thread_vars: &Placed, alloc: Alloc<'_>) ->
         entries.push((name, flags, at));
     }
     let result = encode_export_trie(&entries, alloc);
-    entries.free(alloc);
+    entries.free();
     result.map_err(|e| match e {
         TrieError::Shape { what, at } => shape(what, at),
         TrieError::TooLarge { what, len } => DylibError::TooLarge { what, len },

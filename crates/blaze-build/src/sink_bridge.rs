@@ -606,7 +606,7 @@ fn has_cycle(places: &[u32], edges: &[(Block, Block)], alloc: Alloc<'_>) -> bool
     }
     let mut ready = LinearGuard::new(Vec::new(), |v: Vec<usize>| v.drop_with(alloc));
     for (i, &n) in preds.iter().enumerate() {
-        if n == 0 && ready.try_push(i, alloc).is_err() {
+        if n == 0 && ready.try_push(i).is_err() {
             return true;
         }
     }
@@ -621,7 +621,7 @@ fn has_cycle(places: &[u32], edges: &[(Block, Block)], alloc: Alloc<'_>) -> bool
             let Some(pred) = preds.as_mut_slice().get_mut(to.index()) else { return true; };
             let Some(count) = pred.checked_sub(1) else { return true; };
             *pred = count;
-            if *pred == 0 && ready.try_push(to.index(), alloc).is_err() {
+            if *pred == 0 && ready.try_push(to.index()).is_err() {
                 return true;
             }
             let Some(&successor) = next.get(index) else { return true; };
@@ -858,11 +858,11 @@ mod tests {
         }
     }
 
-    fn rich_body(alloc: Alloc<'_>) -> AirBodyBuilder {
+    fn rich_body() -> AirBodyBuilder {
         {
             let mut types = PortableTys::new();
-            let word = types.push(PortableTy::I64, alloc);
-            let pointer = types.push(PortableTy::RawConst(word), alloc);
+            let word = types.push(PortableTy::I64);
+            let pointer = types.push(PortableTy::RawConst(word));
             let mut builder = AirBodyBuilder::new(types);
             for (index, (ty, kind)) in [
                 (word, LocalKind::Return),
@@ -1092,7 +1092,7 @@ mod tests {
     }
 
     fn rich_fixture(alloc: Alloc<'_>) -> VerifiedStageB<Alloc<'_>> {
-        let body = LinearGuard::new(rich_body(alloc).finish(), |body: AirBody| body.drop_with(alloc));
+        let body = LinearGuard::new(rich_body().finish(), |body: AirBody| body.drop_with(alloc));
         let checked = fixture_ok(body.verify(), "verify rich XOR fixture");
         fixture_ok(lower_stage_a_to_b(&checked, &mut ScalarFacts::default(), LOWER, alloc), "lower rich XOR fixture")
     }
@@ -1101,7 +1101,7 @@ mod tests {
     fn rejected_loop_materializes_from_one_producer_visit() {
         let alloc = heap().alloc();
         let air = {
-            let mut builder = rich_body(alloc);
+            let mut builder = rich_body();
             let again = StmtKind::Goto(typed_body::Block(1));
             builder.statements[3].kind = again;
             builder.statements.push(Statement { kind: again, span: Span::default() });
@@ -1134,7 +1134,7 @@ mod tests {
     #[test]
     fn stage_a_direct_record_matches_materialized_control() {
         let alloc = heap().alloc();
-        let air = LinearGuard::new(rich_body(alloc).finish(), |body: AirBody| body.drop_with(alloc));
+        let air = LinearGuard::new(rich_body().finish(), |body: AirBody| body.drop_with(alloc));
         let body = fixture_ok(air.verify(), "verify rich XOR fixture");
         let opts = DirectIselOpts::new(MACHINE, CallMode::DirectBl);
         let mut facts = ScalarFacts::default();

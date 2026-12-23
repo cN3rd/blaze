@@ -455,8 +455,8 @@ pub struct ShardSetBuilder<'a, A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for ShardSetBuilder<'_, A> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.handle();
-            self.items.clear_and_free(alloc);
+        { 
+            self.items.clear_and_free();
         }
     }
 }
@@ -471,7 +471,7 @@ impl<'a, A: Allocator + Copy> ShardSetBuilder<'a, A> {
     pub fn push_item(&mut self, key: ItemKey, content_hash: u128, payload: &'a [u8]) {
         if self.failure.is_none() {
             let item = ShardItem { key, content_hash, payload };
-            let result = { let alloc = self.alloc.handle(); self.items.try_push(item, alloc) };
+            let result = {  self.items.try_push(item) };
             if let Err(refused) = result {
                 self.failure = Some(refused.why);
             }
@@ -496,9 +496,9 @@ impl<'a, A: Allocator + Copy> ShardSetBuilder<'a, A> {
             let index = shard_index_for_key(item.key, count);
             let slot = usize::try_from(index.0).map_err(|_| ShardError::Overflow)?;
             let group = groups.get_mut(slot).ok_or(ShardError::WrongShard(item.key))?;
-            ({ let alloc = tmp; group.try_push(item, alloc) }).map_err(|err| allocation(err.why))?;
+            ({  group.try_push(item) }).map_err(|err| allocation(err.why))?;
         }
-        { let alloc = tmp; self.items.clear_and_free(alloc); }
+        {  self.items.clear_and_free(); }
         let mut set = ShardSet::empty_in(count, alloc)?;
         for (id, group) in (0..count).zip(groups.iter_mut()) {
             group.sort_unstable_by_key(|item| item.key);
@@ -698,8 +698,8 @@ impl<A: Allocator + Copy> ShardSet<A> {
                     }
                 }
             }
-            { let alloc = tmp;
-                items.extend_from_iter(old, alloc);
+            { 
+                items.extend_from_iter(old);
                 for row in rows {
                     items.push(row?);
                 }
@@ -1026,8 +1026,8 @@ impl ToolchainShard {
                 return Err(ShardError::PayloadBounds);
             }
             let start = bytes.len() - rest.len();
-            { let alloc = heap.handle();
-                rows.try_push((id, generation, start..start + len), alloc).map_err(|error| allocation(error.why))?;
+            { 
+                rows.try_push((id, generation, start..start + len)).map_err(|error| allocation(error.why))?;
             }
             tail = rest.get(len..).ok_or(ShardError::PayloadBounds)?;
         }
@@ -1615,7 +1615,7 @@ impl<A: Allocator + Copy> CrateShardSplit<A> {
                 ShardVisibility::PublicApi => &mut public,
                 ShardVisibility::PrivateImpl => &mut private,
             };
-            ({ let alloc = tmp; target.try_push(entry.item, alloc) }).map_err(|err| allocation(err.why))?;
+            ({  target.try_push(entry.item) }).map_err(|err| allocation(err.why))?;
         }
         sort_unique_items(&mut public)?;
         sort_unique_items(&mut private)?;
@@ -1669,9 +1669,9 @@ pub struct ShardMountSet<'a, A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for ShardMountSet<'_, A> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.handle();
-            self.index.clear_and_free(alloc);
-            self.views.clear_and_free(alloc);
+        { 
+            self.index.clear_and_free();
+            self.views.clear_and_free();
         }
     }
 }
@@ -1843,8 +1843,8 @@ impl<'a, A: Allocator + Copy> ShardMountSet<'a, A> {
         let slot = if self.views.len() == self.index.len() / 2 {
             let size = 2 * self.index.len().max(1);
             // Keep the old directory searchable if growth is refused.
-            { let alloc = self.alloc.handle();
-                self.index.try_resize(size, None, alloc).map_err(allocation)?;
+            { 
+                self.index.try_resize(size, None).map_err(allocation)?;
             }
             self.index.fill(None);
             for (old, (stored, _)) in (0..mount.0).zip(self.views.iter()) {

@@ -394,10 +394,10 @@ pub(crate) struct A64MemOperands<'a> {
 
 impl Drop for A64MemOperands<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc;
-            self.ops.clear_and_free(alloc);
-            self.data.clear_and_free(alloc);
-            self.extra.clear_and_free(alloc);
+        { 
+            self.ops.clear_and_free();
+            self.data.clear_and_free();
+            self.extra.clear_and_free();
         }
     }
 }
@@ -471,16 +471,16 @@ impl<'a> A64MemOperands<'a> {
 impl<A: Allocator> Pass<'_, '_, A> {
     #[blaze::consumes]
     fn free(self) {
-        { let alloc = self.scratch;
-            self.words.free(alloc);
-            self.byval_fixes.free(alloc);
-            self.patches.free(alloc);
-            self.block_at.free(alloc);
-            self.pool.free(alloc);
-            self.edge_writes.free(alloc);
-            self.data_index.free(alloc);
-            self.placed.free(alloc);
-            self.sp_fixes.free(alloc);
+        { 
+            self.words.free();
+            self.byval_fixes.free();
+            self.patches.free();
+            self.block_at.free();
+            self.pool.free();
+            self.edge_writes.free();
+            self.data_index.free();
+            self.placed.free();
+            self.sp_fixes.free();
         }
         self.far.free();
     }

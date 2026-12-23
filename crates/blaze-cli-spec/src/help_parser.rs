@@ -99,7 +99,7 @@ fn parse_help<'a>(command: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
         }
 
         if indent <= 8 && trimmed.starts_with('-') && !trimmed.starts_with("---") {
-            if parse_flag_line(line, lines.as_slice(), &mut i, &mut spec.flags, alloc) {
+            if parse_flag_line(line, lines.as_slice(), &mut i, &mut spec.flags) {
                 continue;
             }
         }
@@ -116,8 +116,8 @@ fn parse_help<'a>(command: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
         i += 1;
     }
 
-    lines.free(alloc);
-    clean.free(alloc);
+    lines.free();
+    clean.free();
     deduplicate(&mut spec, alloc);
     spec
 }
@@ -146,7 +146,7 @@ pub(crate) fn deduplicate(spec: &mut CliSpec<'_>, alloc: Alloc<'_>) {
     }
     names.free(alloc);
     compact(&mut spec.subcommands, |i, _| keep.as_slice().get(i) == Some(&true), alloc);
-    keep.free(alloc);
+    keep.free();
 }
 
 pub(crate) fn compact<'a, T: DropWith<Alloc<'a>>>(
@@ -201,8 +201,7 @@ fn parse_flag_line(
     line: &str,
     lines: &[&str],
     idx: &mut usize,
-    out: &mut Vec<FlagSpec>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<FlagSpec>
 ) -> bool {
     let trimmed = line.trim_start();
     let base_indent = line.len() - trimmed.len();
@@ -221,7 +220,7 @@ fn parse_flag_line(
         }
     }
 
-    if !parse_flag_spec_chunk(spec_part, desc, out, alloc) {
+    if !parse_flag_spec_chunk(spec_part, desc, out) {
         return false;
     }
     *idx += if consumed_next { 2 } else { 1 };
@@ -257,8 +256,7 @@ pub(super) fn split_spec_and_desc(trimmed: &str) -> (&str, &str) {
 fn parse_flag_spec_chunk(
     spec_part: &str,
     desc: &str,
-    out: &mut Vec<FlagSpec>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<FlagSpec>
 ) -> bool {
     if spec_part.starts_with("- ") || spec_part.starts_with("-- ") {
         return false;
@@ -329,7 +327,7 @@ fn parse_flag_spec_chunk(
         }
     }
 
-    raw_tokens.free(alloc);
+    raw_tokens.free();
     let parsed = !shorts.is_empty() || !longs.is_empty();
     if longs.is_empty() {
         for &s in shorts.iter() {
@@ -355,8 +353,8 @@ fn parse_flag_spec_chunk(
             });
         }
     }
-    shorts.free(alloc);
-    longs.free(alloc);
+    shorts.free();
+    longs.free();
     parsed
 }
 
@@ -435,11 +433,10 @@ use super::{parse_help_output_in, strip_ansi_and_overstrike_in};
 
     #[test]
     fn controls_do_not_escape_help_or_erase_a_line_boundary() {
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let clean = strip_ansi_and_overstrike_in("雪\x08é\x1b]0;title\x07\u{9b}31m!\0\n\x08next");
             assert_eq!(clean.as_str(), "é! \nnext");
-            clean.free(alloc);
+            clean.free();
         }
     }
 

@@ -422,7 +422,6 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
     insts: &mut Vec<SiteInst>,
     alloc: A,
 ) -> Result<u32, UiError> {
-    let storage = Erased::new(alloc);
     let mut glyph_count: u32 = 0;
 
     for &ent in paint_order {
@@ -444,7 +443,7 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
             }
             let rad = paint.radius.min(r.w * 0.5).min(r.h * 0.5);
             if !paint.bg.is_transparent() {
-                ({ let alloc = storage.handle();
+                ({ 
                     insts.try_push(SiteInst {
                         rect: vec4(r.x, r.y, r.w, r.h),
                         a: vec4(rad, rad, rad, rad),
@@ -452,12 +451,11 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
                         fx: vec4(site_kind::PLATE, 0.0, 0.0, 0.0),
                         band_tf: ZERO_V4,
                         gdata: ZERO_U4,
-                    },
-                    alloc)
+                    })
                 }).map_err(|e| UiError::Alloc(e.why))?;
             }
             if paint.border_width > 0.0 && !paint.border.is_transparent() {
-                ({ let alloc = storage.handle();
+                ({ 
                     insts.try_push(SiteInst {
                         rect: vec4(r.x, r.y, r.w, r.h),
                         a: vec4(rad, rad, rad, rad),
@@ -465,8 +463,7 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
                         fx: vec4(site_kind::RING, 0.0, paint.border_width, 0.0),
                         band_tf: ZERO_V4,
                         gdata: ZERO_U4,
-                    },
-                    alloc)
+                    })
                 }).map_err(|e| UiError::Alloc(e.why))?;
             }
         }
@@ -489,7 +486,7 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
                 if !gx.is_finite() || g.color.0.iter().any(|v| !v.is_finite()) {
                     return Err(UiError::InvalidEntity(ent));
                 }
-                ({ let alloc = storage.handle(); insts.try_push(slug_quad(meta, gx, baseline_y, size, g.color)?, alloc) })
+                ({  insts.try_push(slug_quad(meta, gx, baseline_y, size, g.color)?) })
                     .map_err(|e| UiError::Alloc(e.why))?;
                 glyph_count = glyph_count.saturating_add(1);
             }
@@ -514,7 +511,7 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
                 if let Some(glyph) = meta {
                     if glyph.drawable {
                         let x = cr.content_rect.x + offset;
-                        ({ let alloc = storage.handle(); insts.try_push(slug_quad(glyph, x, baseline_y, size, ts.color)?, alloc) })
+                        ({  insts.try_push(slug_quad(glyph, x, baseline_y, size, ts.color)?) })
                             .map_err(|e| UiError::Alloc(e.why))?;
                         glyph_count = glyph_count.saturating_add(1);
                     }

@@ -106,12 +106,12 @@ impl<A: Allocator + Clone> PtrHash<A> {
             let mut bytes = scratch(len, 0u8)?;
             bytes.get_mut(..4)?.copy_from_slice(&n.to_le_bytes());
             // Hashes escape with their allocator, independently of the table.
-            let hashes = { let alloc = owner.handle();
+            let hashes = { 
                 let mut hashes = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(keys.len()) {
                     Ok(hashes) => hashes,
                     Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => return None,
                 };
-                hashes.extend_from_iter(keys.iter().map(key_hash), alloc);
+                hashes.extend_from_iter(keys.iter().map(key_hash));
                 hashes
             };
             let hashes = LinearGuard::new(hashes, move |v: Vec<(u64, u64)>| v.drop_with(owner.handle()));

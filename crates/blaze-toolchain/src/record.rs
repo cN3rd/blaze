@@ -197,11 +197,11 @@ fn u32_of(n: usize) -> Result<u32, RecordRefused> {
 struct Strings(Vec<u8>);
 
 impl Strings {
-    fn text(&mut self, s: &str, alloc: Alloc<'_>) -> Result<[u8; 8], RecordRefused> {
+    fn text(&mut self, s: &str) -> Result<[u8; 8], RecordRefused> {
         let at = u32_of(self.0.len())?;
         let len = u32_of(s.len())?;
         at.checked_add(len).ok_or(RecordRefused::TooLarge)?;
-        self.0.try_extend_from_slice(s.as_bytes(), alloc).map_err(RecordRefused::Alloc)?;
+        self.0.try_extend_from_slice(s.as_bytes()).map_err(RecordRefused::Alloc)?;
         let [a, b, c, d] = at.to_le_bytes();
         let [e, f, g, h] = len.to_le_bytes();
         Ok([a, b, c, d, e, f, g, h])
@@ -230,7 +230,7 @@ pub fn write(crates: &[CrateIn<'_>], targets: &[TargetIn<'_>], alloc: Alloc<'_>)
     }
     {
         let mut strings = LinearGuard::new(Strings(Vec::new()), move |s: Strings| s.0.drop_with(alloc));
-        let mut text = |s: &str| strings.text(s, alloc);
+        let mut text = |s: &str| strings.text(s);
         let mut body = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
         body.try_reserve(fixed).map_err(blaze_own::AllocFailure::from).map_err(RecordRefused::Alloc)?;
         body.extend_from_slice(MAGIC);

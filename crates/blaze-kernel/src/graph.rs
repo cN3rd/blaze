@@ -455,7 +455,7 @@ impl<'id> KernelGraph<'id> {
         let Ok(payload_end) = u32::try_from(end) else {
             return Err(GraphError::PayloadOverflow { bytes: end });
         };
-        ({ let alloc = erased.handle(); self.payloads.try_extend_from_slice(input.payload, alloc) })?;
+        ({  self.payloads.try_extend_from_slice(input.payload) })?;
         let row: NodeColumns = (hash, input.kind, input.qty, input.op_tag, input.aux, payload_end);
         let pushed = { let alloc = erased.handle(); self.nodes.try_push(row, alloc) };
         if pushed.is_err() {
@@ -464,7 +464,7 @@ impl<'id> KernelGraph<'id> {
         }
         // Lists rolls back an unfinished row but cannot pop a committed one.
         // Commit children last so every earlier mutation can still be undone.
-        let children = { let alloc = erased.handle(); self.children.try_push_slice(input.children, alloc) };
+        let children = {  self.children.try_push_slice(input.children) };
         if let Err(failure) = children {
             self.nodes.truncate(prev_len);
             self.payloads.truncate(prev_bytes);

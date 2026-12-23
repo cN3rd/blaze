@@ -2235,7 +2235,7 @@ fn run_lir_stub_write_before_publish_dst(alloc: Alloc<'static>) {
         out.extend_from_slice(b"BLZLIR02");
         out.extend_from_slice(&seed.to_le_bytes());
         out.extend_from_slice(&id.to_le_bytes());
-        out.extend_from_iter((0..24u8).map(|k| k.wrapping_add(id.to_le_bytes()[0]).wrapping_mul(19)), alloc);
+        out.extend_from_iter((0..24u8).map(|k| k.wrapping_add(id.to_le_bytes()[0]).wrapping_mul(19)));
         out
     };
     let inst_key_for = |seed: u64, id: u32| -> CodeKey {
@@ -3003,7 +3003,7 @@ fn run_export_walk_concurrent_gc_dst(alloc: Alloc<'static>) {
         let mut out = crate::guarded::Scratch::with_capacity(64, alloc);
         out.extend_from_slice(b"BLZLIR02");
         out.extend_from_slice(&id.to_le_bytes());
-        out.extend_from_iter((0..32u8).map(|k| k.wrapping_add(id.to_le_bytes()[0]).wrapping_mul(13)), alloc);
+        out.extend_from_iter((0..32u8).map(|k| k.wrapping_add(id.to_le_bytes()[0]).wrapping_mul(13)));
         out
     };
     let inst_key_for = |id: u32| -> CodeKey {

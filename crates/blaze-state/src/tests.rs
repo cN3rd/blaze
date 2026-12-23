@@ -553,7 +553,7 @@ fn state_schema_hash_matches_runtime_and_root_queries_roundtrip() {
         assert_eq!(entry.kind, ValueDiffKind::Changed);
         let diff_tab = diff_state_values_tab(entries.as_slice(), alloc, alloc).expect("diff tab");
         assert!(diff_tab.as_str().contains("/score"));
-        diff_tab.free(alloc);
+        diff_tab.free();
         entries.drop_with_alloc_elems(alloc);
     }
 }
@@ -1484,7 +1484,7 @@ fn run_state_dst(tape: &Tape, plant: StatePlant) -> Result<(), Broken<StateBroke
     // 5b. Launch `in_flight_count` active turns on V1.
     let mut active_permits = LinearGuard::new(
         cap::Vec::<crate::TurnPermit<Alloc<'_>>>::new(),
-        move |permits| permits.drop_with_fn(&alloc, |permit| {
+        move |permits| permits.drop_with_fn(|permit| {
             permit.finish();
         }),
     );
@@ -1846,9 +1846,9 @@ fn comptime_reflection_bridge_builds_schema_and_raw_layout() {
     ];
     let erased = blaze_own::Erased::new(&alloc);
     let storage = erased.handle();
-    { let alloc = storage;
+    { 
         let enum_layout =
-            RawEnumLayout::try_new("AnimState", 8, 4, 0, 1, &variants, alloc).expect("enum layout");
+            RawEnumLayout::try_new("AnimState", 8, 4, 0, 1, &variants).expect("enum layout");
         let enum_layout = LinearGuard::new(enum_layout, move |layout| layout.drop_with(storage));
         assert_ne!(enum_layout.layout_id.0, 0);
         let mut variant = *enum_layout.variants.first().expect("idle variant");
@@ -1859,8 +1859,8 @@ fn comptime_reflection_bridge_builds_schema_and_raw_layout() {
         assert!(enum_layout.variant_name(&variant).is_err());
         assert!(enum_layout.variant_fields(&variant).is_err());
         for width in [3, 1] {
-            if let Ok(unexpected) = RawEnumLayout::try_new("Empty", 8, 4, 0, width, &[], alloc) {
-                unexpected.free(alloc);
+            if let Ok(unexpected) = RawEnumLayout::try_new("Empty", 8, 4, 0, width, &[]) {
+                unexpected.free();
                 panic!("empty enum accepted");
             }
         }
@@ -2824,7 +2824,7 @@ fn run_hot_patch_dst(tape: &Tape, plant: HotPatchPlant) -> Result<(), Broken<Hot
     // Keep the issuing session available to release outstanding pins on any oracle failure.
     let mut pinned = LinearGuard::new(
         (&mut session, cap::Vec::<crate::CallerFrameToken<Alloc<'_>>>::new()),
-        move |(session, frames)| frames.drop_with_fn(&alloc, |token| {
+        move |(session, frames)| frames.drop_with_fn(|token| {
             session.exit_frame(token).expect("release pinned frame");
         }),
     );

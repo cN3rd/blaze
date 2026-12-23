@@ -2997,25 +2997,25 @@ pub struct DeclsBuilder<'a> {
 
 impl Drop for DeclsBuilder<'_> {
     fn drop(&mut self) {
-        self.name_bytes.clear_and_free(self.alloc);
-        self.name_ends.clear_and_free(self.alloc);
-        self.headers.clear_and_free(self.alloc);
-        self.namespaces.clear_and_free(self.alloc);
-        self.types.clear_and_free(self.alloc);
-        self.type_lists.clear_and_free(self.alloc);
-        self.records.clear_and_free(self.alloc);
-        self.fields.clear_and_free(self.alloc);
-        self.units.clear_and_free(self.alloc);
-        self.bases.clear_and_free(self.alloc);
-        self.enums.clear_and_free(self.alloc);
-        self.consts.clear_and_free(self.alloc);
-        self.fns.clear_and_free(self.alloc);
-        self.name_lists.clear_and_free(self.alloc);
-        self.vars.clear_and_free(self.alloc);
-        self.typedefs.clear_and_free(self.alloc);
-        self.macros.clear_and_free(self.alloc);
-        self.strings.clear_and_free(self.alloc);
-        self.unexpressed.clear_and_free(self.alloc);
+        self.name_bytes.clear_and_free();
+        self.name_ends.clear_and_free();
+        self.headers.clear_and_free();
+        self.namespaces.clear_and_free();
+        self.types.clear_and_free();
+        self.type_lists.clear_and_free();
+        self.records.clear_and_free();
+        self.fields.clear_and_free();
+        self.units.clear_and_free();
+        self.bases.clear_and_free();
+        self.enums.clear_and_free();
+        self.consts.clear_and_free();
+        self.fns.clear_and_free();
+        self.name_lists.clear_and_free();
+        self.vars.clear_and_free();
+        self.typedefs.clear_and_free();
+        self.macros.clear_and_free();
+        self.strings.clear_and_free();
+        self.unexpressed.clear_and_free();
     }
 }
 

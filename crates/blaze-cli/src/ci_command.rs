@@ -377,7 +377,7 @@ fn collect_check_items<'f>(
     // Group listed indices by file path so each file is read at most once into a scratch frame.
     let mut indices = { let alloc = frame.arena().alloc();
         let mut indices = Scratch::with_capacity(shown.listed.len(), alloc);
-        indices.extend_from_iter(0..shown.listed.len(), alloc);
+        indices.extend_from_iter(0..shown.listed.len());
         indices
     };
     indices.as_mut_slice().sort_by_key(|&i| shown.listed.get(i).and_then(|l| l.path));
@@ -413,7 +413,7 @@ fn collect_check_items<'f>(
             let mut newlines = Scratch::new(alloc);
             if let Some(text) = text_opt {
                 let offsets = text.match_indices('\n').map(|(offset, _)| offset);
-                newlines.try_extend_from_iter(offsets, alloc).map_err(|why| CliError::Text {
+                newlines.try_extend_from_iter(offsets).map_err(|why| CliError::Text {
                     what: match why {
                         blaze_own::AllocFailure::CapacityOverflow { .. } => "blaze ci: line index exceeds address space",
                         blaze_own::AllocFailure::Refused { .. } => "blaze ci: file frame exhausted indexing lines",

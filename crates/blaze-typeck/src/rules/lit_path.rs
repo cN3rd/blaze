@@ -287,7 +287,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let total = n.checked_add(count).ok_or(CheckError::Limit(Limit::Table))?;
         ({  v.try_reserve(crate::u32_to_usize(total).min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for i in 0..n {
-            ({ let alloc = self.alloc; v.try_push(self.ty.list_get(parent, i), alloc) }).map_err(|r| table_alloc(r.why))?;
+            ({  v.try_push(self.ty.list_get(parent, i)) }).map_err(|r| table_alloc(r.why))?;
         }
         for (param, &t) in (from..end).zip(written.iter()) {
             let declared = consts.and_then(|c| c.type_of(param).map(|d| (d, c.types)));
@@ -301,11 +301,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
             }
             let arg = self.generic_arg(at, t, declared)?;
-            ({ let alloc = self.alloc; v.try_push(arg, alloc) }).map_err(|r| table_alloc(r.why))?;
+            ({  v.try_push(arg) }).map_err(|r| table_alloc(r.why))?;
         }
         // The anonymous parameters: type parameters, inferred from the arguments.
         for _ in declared..count {
-            ({ let alloc = self.alloc; v.try_push(self.fresh()?, alloc) }).map_err(|r| table_alloc(r.why))?;
+            ({  v.try_push(self.fresh()?) }).map_err(|r| table_alloc(r.why))?;
         }
         self.mk_list(&v)
     }
@@ -393,10 +393,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut v = crate::scratch_vec::<Ty>(self.alloc);
         ({  v.try_reserve(len.min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for i in 0..n {
-            ({ let alloc = self.alloc; v.try_push(self.ty.list_get(parent, i), alloc) }).map_err(|r| table_alloc(r.why))?;
+            ({  v.try_push(self.ty.list_get(parent, i)) }).map_err(|r| table_alloc(r.why))?;
         }
         for i in 0..m {
-            ({ let alloc = self.alloc; v.try_push(self.ty.list_get(own, i), alloc) }).map_err(|r| table_alloc(r.why))?;
+            ({  v.try_push(self.ty.list_get(own, i)) }).map_err(|r| table_alloc(r.why))?;
         }
         self.mk_list(&v)
     }
@@ -453,7 +453,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut names = crate::scratch_vec::<Name>(self.alloc);
         ({  names.try_reserve(segs.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for s in segs {
-            ({ let alloc = self.alloc; names.try_push(s.name, alloc) }).map_err(|r| table_alloc(r.why))?;
+            ({  names.try_push(s.name) }).map_err(|r| table_alloc(r.why))?;
         }
         let last = segs.last().copied();
         let last_name = last.map(|s| s.name);
@@ -694,7 +694,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut names = crate::scratch_vec::<Name>(self.alloc);
         ({  names.try_reserve(tsegs.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for s in tsegs {
-            ({ let alloc = self.alloc; names.try_push(s.name, alloc) }).map_err(|r| table_alloc(r.why))?;
+            ({  names.try_push(s.name) }).map_err(|r| table_alloc(r.why))?;
         }
         let tlast = tsegs.last().copied();
         let tr = match self.path_res(tbp, tpath, &names, at)? {
@@ -1057,9 +1057,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             self.param_bound_traits(i, &mut bounds)?;
         }
         let mut traits = crate::scratch_vec::<ItemKey>(self.alloc);
-        ({ let alloc = self.alloc; traits.try_extend_from_slice(self.reads.traits_in_scope(scope)?, alloc) }).map_err(table_alloc)?;
+        ({  traits.try_extend_from_slice(self.reads.traits_in_scope(scope)?) }).map_err(table_alloc)?;
         if let Some(tr) = self.current_impl_trait()? {
-            ({ let alloc = self.alloc; traits.try_push(tr, alloc) }).map_err(|r| table_alloc(r.why))?;
+            ({  traits.try_push(tr) }).map_err(|r| table_alloc(r.why))?;
         }
         for tier in [&mut bounds, &mut traits] {
             // A trait reached twice (in scope and as the impl's own, say) is one candidate.
@@ -1238,7 +1238,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let list = preds.types.list(args)?;
                 if let Some(&first) = list.first() {
                     if preds.types.node(first)? == crate::portable::PNode::Param(i) && seen.insert(trait_) {
-                        ({ let alloc = self.alloc; out.try_push(trait_, alloc) }).map_err(|r| table_alloc(r.why))?;
+                        ({  out.try_push(trait_) }).map_err(|r| table_alloc(r.why))?;
                     }
                 }
             }
@@ -1267,7 +1267,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     let list = def.types.list(args)?;
                     if let Some(&first) = list.first() {
                         if def.types.node(first)? == crate::portable::PNode::Param(0) && seen.insert(trait_) {
-                            ({ let alloc = self.alloc; out.try_push(trait_, alloc) }).map_err(|r| table_alloc(r.why))?;
+                            ({  out.try_push(trait_) }).map_err(|r| table_alloc(r.why))?;
                         }
                     }
                 }

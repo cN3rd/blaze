@@ -137,7 +137,7 @@ pub fn read<'a>(bytes: &[u8], alloc: Alloc<'a>, ledger: &Ledger<'_>) -> Result<R
             return Err(StoreError::Layout { segment: id, what: "record CRC-32C mismatch", at });
         }
         let record = Rec { key: entry.key.0, at: entry.at, len: entry.len, tag: entry.tag, value: value_digest(entry.tag, payload) };
-        ({ records.try_push(record, alloc) }).map_err(|refused| allocation(refused.why))?;
+        ({ records.try_push(record) }).map_err(|refused| allocation(refused.why))?;
     }
     Ok(Read { namespace: described.namespace, segment, records: LinearGuard::dismiss(records), alloc })
 }
@@ -153,7 +153,7 @@ pub fn make<'a, P: AsRef<[u8]>>(namespace: Namespace, records: &[(RecordRef, P)]
         return Err(StoreError::Other { what: "too many records for a remote segment" });
     }
     let mut refs = LinearGuard::new(cap::Vec::<(RecordRef, &[u8])>::new(), |v| v.drop_with(alloc));
-    refs.try_extend_from_iter(records.iter().map(|(record, payload)| (*record, payload.as_ref())), alloc)
+    refs.try_extend_from_iter(records.iter().map(|(record, payload)| (*record, payload.as_ref())))
         .map_err(|cause| StoreError::Other { what: match cause {
             AllocFailure::CapacityOverflow { .. } => "remote segment record reference capacity overflow",
             AllocFailure::Refused { .. } => "allocator refused the remote segment's record references",

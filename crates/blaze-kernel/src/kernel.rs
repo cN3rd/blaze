@@ -294,8 +294,8 @@ pub struct ProofTree {
 impl ProofTree {
     /// Frees the step buffer back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.steps.free(alloc);
+    pub fn free(self) {
+        self.steps.free();
     }
 }
 
@@ -303,7 +303,7 @@ impl<'a> DropWith<Alloc<'a>> for ProofTree {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        {  self.free() }
     }
 }
 
@@ -439,9 +439,9 @@ pub struct EqualityProof {
 impl EqualityProof {
     /// Frees the term and step buffers back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.steps.free(alloc);
-        self.terms.free(alloc);
+    pub fn free(self) {
+        self.steps.free();
+        self.terms.free();
     }
 }
 
@@ -449,7 +449,7 @@ impl<'a> DropWith<Alloc<'a>> for EqualityProof {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        {  self.free() }
     }
 }
 
@@ -819,8 +819,8 @@ pub struct ResourceProof {
 impl ResourceProof {
     /// Frees the operation buffer back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.ops.free(alloc);
+    pub fn free(self) {
+        self.ops.free();
     }
 }
 
@@ -828,7 +828,7 @@ impl<'a> DropWith<Alloc<'a>> for ResourceProof {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        {  self.free() }
     }
 }
 
@@ -1014,12 +1014,12 @@ pub enum KernelProof {
 impl KernelProof {
     /// Frees any owned certificate buffers back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
+    pub fn free(self) {
         match self {
-            Self::Derivation(t) => t.free(alloc),
-            Self::Equality(e) => e.free(alloc),
+            Self::Derivation(t) => t.free(),
+            Self::Equality(e) => e.free(),
             Self::Arithmetic(_) => {}
-            Self::Resource(r) => r.free(alloc),
+            Self::Resource(r) => r.free(),
         }
     }
 }
@@ -1028,7 +1028,7 @@ impl<'a> DropWith<Alloc<'a>> for KernelProof {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        {  self.free() }
     }
 }
 
@@ -1418,7 +1418,7 @@ impl ProofKernel {
                 *dst = *guard_hashes.as_slice().get(index).ok_or(invalid)?;
             }
             let h = hash_eq_term(node.op, children);
-            if guard_hashes.try_push(h, alloc).is_err() {
+            if guard_hashes.try_push(h).is_err() {
                 return Err(KernelError::AllocFailed);
             }
         }
@@ -1492,7 +1492,7 @@ impl ProofKernel {
                     (lhs, rhs)
                 }
             };
-            if guard_proven.try_push(pair, alloc).is_err() {
+            if guard_proven.try_push(pair).is_err() {
                 return Err(KernelError::AllocFailed);
             }
         }

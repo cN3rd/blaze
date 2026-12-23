@@ -122,8 +122,7 @@ pub struct LoopAnalysis<A: Allocator> {
 
 impl<A: Allocator> Drop for LoopAnalysis<A> {
     fn drop(&mut self) {
-        let owner = Erased::new(&self.storage);
-        { let alloc = owner.handle(); self.flags.clear_and_free(alloc) }
+        {  self.flags.clear_and_free() }
     }
 }
 
@@ -187,16 +186,15 @@ pub struct CfgAnalysis<A: Allocator> {
 
 impl<A: Allocator> Drop for CfgAnalysis<A> {
     fn drop(&mut self) {
-        let owner = Erased::new(&self.storage);
-        { let alloc = owner.handle();
-            self.dom_slab.clear_and_free(alloc);
-            self.succ_off.clear_and_free(alloc);
-            self.succ_data.clear_and_free(alloc);
-            self.pred_off.clear_and_free(alloc);
-            self.pred_data.clear_and_free(alloc);
-            self.idom.clear_and_free(alloc);
-            self.dom_child_off.clear_and_free(alloc);
-            self.dom_child_data.clear_and_free(alloc);
+        { 
+            self.dom_slab.clear_and_free();
+            self.succ_off.clear_and_free();
+            self.succ_data.clear_and_free();
+            self.pred_off.clear_and_free();
+            self.pred_data.clear_and_free();
+            self.idom.clear_and_free();
+            self.dom_child_off.clear_and_free();
+            self.dom_child_data.clear_and_free();
         }
     }
 }
@@ -330,9 +328,9 @@ pub(crate) struct AllPreds<A: Allocator> {
 
 impl<A: Allocator> Drop for AllPreds<A> {
     fn drop(&mut self) {
-        { let alloc = self.storage.handle();
-            self.offsets.clear_and_free(alloc);
-            self.data.clear_and_free(alloc);
+        { 
+            self.offsets.clear_and_free();
+            self.data.clear_and_free();
         }
     }
 }
@@ -558,12 +556,12 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
         let unseen: DomNode = DomNode { semi: NONE, label: NONE, ancestor: NONE };
         let mut nodes = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(unseen, blocks)) },
-            move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
+            move |v: blaze_own::cap::Vec<_>| {  v.free() },
         );
         let mut rpo: Vec<u32, A> = Vec::with_capacity_in(blocks, alloc);
         let mut stack = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(blocks) },
-            move |v: blaze_own::cap::Vec<(u32, usize)>| { let alloc = wave_alloc; v.free(alloc) },
+            move |v: blaze_own::cap::Vec<(u32, usize)>| {  v.free() },
         );
         if root_ix < blocks {
             *nodes.get_mut(root_ix)? = DomNode::discovered(root, 0);
@@ -734,11 +732,11 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
         if self.blocks <= EXACT_LOOP_MAX_BLOCKS {
             let mut stamp = blaze_own::LinearGuard::new(
                 {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0u32, self.blocks)) },
-                move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
+                move |v: blaze_own::cap::Vec<_>| {  v.free() },
             );
             let mut work = blaze_own::LinearGuard::new(
                 { blaze_own::cap::Vec::new() },
-                move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free(alloc) },
+                move |v: blaze_own::cap::Vec<u32>| {  v.free() },
             );
             let mut cur_stamp = 0u32;
 
@@ -805,7 +803,7 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
             let rpo_len = self.rpo.len();
             let mut max_latch_rank = blaze_own::LinearGuard::new(
                 {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(NONE, rpo_len)) },
-                move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
+                move |v: blaze_own::cap::Vec<_>| {  v.free() },
             );
             for (rank, &b) in self.rpo.iter().enumerate() {
                 let rank_u32 = usize_u32(rank);
@@ -822,7 +820,7 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
             }
             let mut depth_diff = blaze_own::LinearGuard::new(
                 {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0i32, rpo_len.saturating_add(1))) },
-                move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
+                move |v: blaze_own::cap::Vec<_>| {  v.free() },
             );
             for (sr, &latch) in max_latch_rank.iter().enumerate() {
                 if latch != NONE {

@@ -198,8 +198,8 @@ fn parse_man<'a>(cmd: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
             }
         }
     }
-    lines.free(alloc);
-    clean.free(alloc);
+    lines.free();
+    clean.free();
     deduplicate(&mut spec, alloc);
     spec
 }
@@ -210,14 +210,14 @@ fn parse_man<'a>(cmd: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
 /// wrapped lines until the next blank line or ALL-CAPS section header, takes the text after a
 /// dash separator (` - `, ` -- `, ` – `, ` — `, ` ‐ `, ` − `) if present, and truncates cleanly
 /// to at most 220 UTF-8 bytes on a char boundary.
-pub fn parse_man_summary_in(src: &str, alloc: Alloc<'_>) -> Option<String> {
+pub fn parse_man_summary_in(src: &str) -> Option<String> {
     {
         let clean = strip_ansi_and_overstrike_in(src);
         let mut joined = String::new();
         let summary = summary_text(clean.as_str(), &mut joined)
             .map(|text| String::from(text));
-        joined.free(alloc);
-        clean.free(alloc);
+        joined.free();
+        clean.free();
         summary
     }
 }
@@ -335,7 +335,7 @@ fn split_shell_words(line: &str, alloc: Alloc<'_>) -> Vec<String> {
     while let Some(ch) = chars.next() {
         if ch == '\\' {
             let Some(next) = chars.next() else {
-                cur.free(alloc);
+                cur.free();
                 out.drop_with_alloc_elems(alloc);
                 return Vec::new();
             };
@@ -372,14 +372,14 @@ fn split_shell_words(line: &str, alloc: Alloc<'_>) -> Vec<String> {
         }
     }
     if quote.is_some() {
-        cur.free(alloc);
+        cur.free();
         out.drop_with_alloc_elems(alloc);
         return Vec::new();
     }
     if started {
         out.push(cur);
     } else {
-        cur.free(alloc);
+        cur.free();
     }
     out
 }
@@ -465,7 +465,7 @@ complete -c fd -n __fish_use_subcommand -a 'show|more'
             "S\x08SY\x08YN\x08NO\x08OP\x08PS\x08SI\x08IS\x08S\n",
             "     ls [-ABCFGHILPRSTUWZadfgklmnpqrstux1] [file ...]\n",
         );
-        let summary = must_some(parse_man_summary_in(bsd, alloc));
+        let summary = must_some(parse_man_summary_in(bsd));
         assert_eq!(summary.as_str(), "list directory contents with metadata");
         summary.drop_with(alloc);
     }
@@ -478,13 +478,13 @@ complete -c fd -n __fish_use_subcommand -a 'show|more'
 
         // ANSI colored header + em-dash + immediate SYNOPSIS without blank line
         let ansi = "\x1b[1mName\x1b[0m\n     git-log \u{2014} Show commit logs\nSYNOPSIS\n     git log\n";
-        let summary = must_some(parse_man_summary_in(ansi, alloc));
+        let summary = must_some(parse_man_summary_in(ansi));
         assert_eq!(summary.as_str(), "Show commit logs");
         summary.drop_with(alloc);
 
         // En-dash separator
         let en = "NAME\n     rg \u{2013} recursively search the current directory for lines matching a pattern\n\nDESCRIPTION\n";
-        let s2 = must_some(parse_man_summary_in(en, alloc));
+        let s2 = must_some(parse_man_summary_in(en));
         assert_eq!(
             s2.as_str(),
             "recursively search the current directory for lines matching a pattern"
@@ -493,12 +493,12 @@ complete -c fd -n __fish_use_subcommand -a 'show|more'
 
         // No dash separator returns full trimmed line
         let plain = "NAME\n     standalone summary line without dashes\n\nDESCRIPTION\n";
-        let s3 = must_some(parse_man_summary_in(plain, alloc));
+        let s3 = must_some(parse_man_summary_in(plain));
         assert_eq!(s3.as_str(), "standalone summary line without dashes");
         s3.drop_with(alloc);
 
         // Missing NAME section returns None
-        let absent = parse_man_summary_in("SYNOPSIS\n     foo [bar]\n", alloc);
+        let absent = parse_man_summary_in("SYNOPSIS\n     foo [bar]\n");
         assert!(absent.is_none());
         absent.drop_with(alloc);
 
@@ -509,8 +509,8 @@ complete -c fd -n __fish_use_subcommand -a 'show|more'
                 long_page.push_str("\u{00e9}abc"); // 5 bytes each -> 400 bytes
             }
             long_page.push_str("\n\nDESCRIPTION\n");
-            let summary = parse_man_summary_in(long_page.as_str(), alloc);
-            long_page.free(alloc);
+            let summary = parse_man_summary_in(long_page.as_str());
+            long_page.free();
             must_some(summary)
         };
         assert!(s4.as_str().len() <= 220);

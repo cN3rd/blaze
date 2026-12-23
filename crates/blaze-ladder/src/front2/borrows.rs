@@ -1735,7 +1735,7 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
     let implied_in = owner_implied_input(r, owner, alloc);
     let mut roots = Covariant::new(Vec::with_capacity(adts.len()), alloc);
     roots.extend_from_slice(&adts);
-    roots.extend_from_iter(implied_in.adts(), alloc);
+    roots.extend_from_iter(implied_in.adts());
     roots.sort_unstable();
     dedup_sorted(&mut roots);
     // The variance of every parameter of every ADT of the body's types, and of the ADTs their
@@ -4780,14 +4780,14 @@ pub(super) fn call_arguments<'a>(
             })?;
         let mut plan = LinearGuard::new(plan, |p| p.drop_with(alloc));
         if ids.len() < names.len() {
-            ({ plan.param_to_source.try_resize(names.len(), usize::MAX, alloc) }).map_err(allocation)?;
+            ({ plan.param_to_source.try_resize(names.len(), usize::MAX) }).map_err(allocation)?;
             let defaults = head.param_defaults.as_slice().get(receiver..end).ok_or_else(bad)?;
             if plan.param_to_source.iter().zip(defaults).any(|(&source, &default)| source == usize::MAX && !default) {
                 return Err(bad());
             }
         }
         let binding = tc::CallArgBinding { call, plan: LinearGuard::dismiss(plan) };
-        ({ calls.report.bindings.try_push(binding, alloc) }).map_err(|r| {
+        ({ calls.report.bindings.try_push(binding) }).map_err(|r| {
             r.value.drop_with(alloc);
             allocation(r.why)
         })?;

@@ -464,8 +464,8 @@ impl<A: Allocator> ShrinkerIn<A> {
     #[blaze::nonblocking(trusted = "Inserting a fingerprint shifts u128 words in usize RawParts using the shrinker's allocator for growth")]
     fn remember(&mut self, print: u128) -> bool {
         let Err(at) = cap_slice(&self.seen).binary_search(&print) else { return false };
-        { let alloc = handle(&self.alloc);
-            self.seen.insert_shift(at, print, alloc);
+        { 
+            self.seen.insert_shift(at, print);
         }
         true
     }

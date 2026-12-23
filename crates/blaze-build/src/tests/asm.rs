@@ -50,13 +50,12 @@ fn cntvct() -> Built<Global> {
     let mut b = BodyBuf::new();
     // "mrs " is 0..4, ", cntvct_el0" 4..16, the class name "reg" 16..19.
     b.asm_text = "mrs , cntvct_el0reg";
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         b.asm_pieces.0.extend_from_iter([
                 TcPiece::Text { first: 0, len: 4 },
                 TcPiece::Operand { index: 0, modifier: None },
                 TcPiece::Text { first: 4, len: 12 },
-            ],
-            alloc);
+            ]);
     }
     let t = b.bind("t");
     let zero = b.int(0, Some(IntSuffix::Uint(UintTy::U64)));
@@ -127,13 +126,12 @@ fn x86_64_asm_builds_with_a_discarded_general_register() {
     let mut b = BodyBuf::new();
     // "mov " 0..4, ", rbx" 4..9, "reg" 9..12, "edx" 12..15.
     b.asm_text = "mov , rbxregedx";
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         b.asm_pieces.0.extend_from_iter([
                 TcPiece::Text { first: 0, len: 4 },
                 TcPiece::Operand { index: 0, modifier: Some('r') },
                 TcPiece::Text { first: 4, len: 5 },
-            ],
-            alloc);
+            ]);
     }
     let t = b.bind("t");
     let zero = b.int(0, Some(IntSuffix::Uint(UintTy::U64)));
@@ -189,21 +187,20 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     let mut b = BodyBuf::new();
     let p0 = b.bind("a");
     let p1 = b.bind("b");
-    { let alloc = blaze_own::testing::heap().alloc();
-        b.params.0.extend_from_iter([p0, p1], alloc);
+    { 
+        b.params.0.extend_from_iter([p0, p1]);
     }
     let pre = "stp x29, x30, [sp, #-16]!\nmov x29, sp\nbl ";
     let post = "\ncbz x0, 2f\nstr x0, [sp, #8]\n2:\nldp x29, x30, [sp], #16\nret";
     let joined: &'static str = Box::leak(format!("{pre}{post}").into_boxed_str());
     b.asm_text = joined;
     let pre_len = fixture_ok(u32::try_from(pre.len()), "fixture fits u32");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         b.asm_pieces.0.extend_from_iter([
                 TcPiece::Text { first: 0, len: pre_len },
                 TcPiece::Operand { index: 0, modifier: None },
                 TcPiece::Text { first: pre_len, len: fixture_ok(u32::try_from(post.len()), "fixture fits u32") },
-            ],
-            alloc);
+            ]);
     }
     let path = b.path("target");
     let target_expr = b.e(Expr::Path(path));
@@ -257,8 +254,8 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     let mut b_ctrl = BodyBuf::new();
     let ca = b_ctrl.bind("a");
     let cb = b_ctrl.bind("b");
-    { let alloc = blaze_own::testing::heap().alloc();
-        b_ctrl.params.0.extend_from_iter([ca, cb], alloc);
+    { 
+        b_ctrl.params.0.extend_from_iter([ca, cb]);
     }
     b_ctrl.asm_text = "nop";
     { 

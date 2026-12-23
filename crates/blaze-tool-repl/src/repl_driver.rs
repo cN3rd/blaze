@@ -230,7 +230,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
     }
 
     fn reset_state(&mut self, cx: &Cx, fs: &Fs, alloc: Alloc<'a>) {
-        self.session.reset(alloc).drop_with_alloc_elems(alloc);
+        self.session.reset().drop_with_alloc_elems(alloc);
         self.pipeline_env.clear(alloc);
         self.pipeline_turns = 0;
         self.clear_generated_cells(cx, fs, alloc);
@@ -418,7 +418,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         alloc: Alloc<'a>,
     ) -> EvalResponse {
         let started = phases.now();
-        let units = LinearGuard::new(split_snippet_units(code, alloc), |units: CompactVec<CompactString>| {
+        let units = LinearGuard::new(split_snippet_units(code), |units: CompactVec<CompactString>| {
             units.drop_with_alloc_elems(alloc);
         });
         // Bound file creation even for batches of read-only expressions, which
@@ -498,7 +498,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                 Ok(s) => s,
                 Err(err) => {
                     let msg = crate::guarded::format_scratch(alloc, format_args!("{err}"));
-                    err.free(alloc);
+                    err.free();
                     cleanup_written_cells(cx, &session_dir, &written_cells);
                     return error_eval_response(
                         self.turn(),
@@ -677,7 +677,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         let Some((body, result)) = main_rs.as_str().strip_suffix("}\n")
             .and_then(|text| text.rsplit_once("    match res {\n"))
         else {
-            main_rs.free(alloc);
+            main_rs.free();
             cleanup_written_cells(cx, &session_dir, &written_cells);
             return error_eval_response(
                 self.turn(), "unexpected REPL entry point layout", "", "", elapsed_ms(phases, started),
@@ -692,7 +692,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         main_rs.push_str(end_marker.as_str());
         main_rs.push_str("\");\n}\n");
         let main_write = write_file(cx, &stage, "src/main.rs", main_rs.as_str(), alloc);
-        main_rs.free(alloc);
+        main_rs.free();
         if let Err(msg) = main_write {
             cleanup_written_cells(cx, &session_dir, &written_cells);
             return error_eval_response(self.turn(), msg.0.as_str(), "", "", elapsed_ms(phases, started));
@@ -818,7 +818,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
             Ok(s) => s,
             Err(err) => {
                 let msg = crate::guarded::format_scratch(alloc, format_args!("{err}"));
-                err.free(alloc);
+                err.free();
                 return error_eval_response(
                     self.turn(),
                     msg.as_str(),

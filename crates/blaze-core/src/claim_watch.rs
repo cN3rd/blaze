@@ -206,8 +206,7 @@ impl<A: Allocator> ClaimWatch<A> {
         &mut self,
         now: Nanos,
         deadline_of: impl Fn(u16) -> Nanos,
-        out: &mut cap::Vec<Hung>,
-        alloc: Alloc<'_>,
+        out: &mut cap::Vec<Hung>
     ) -> Result<(), WatchError>
     {
         // A deadline function can consult mutable state. Stage each decision once so
@@ -236,7 +235,7 @@ impl<A: Allocator> ClaimWatch<A> {
         for w in self.live.iter_mut() {
             if w.report == Report::Due {
                 let held = Nanos(now.0 - w.since.0);
-                out.try_push(Hung { at: w.at, by: w.by, kind: w.kind, held }, alloc)
+                out.try_push(Hung { at: w.at, by: w.by, kind: w.kind, held })
                     .map_err(|_| WatchError::Memory { wanted: count })?;
                 w.report = Report::Named;
             }
@@ -357,7 +356,7 @@ mod tests {
         [49 * MS, 50 * MS, 60 * MS].map(|now| {
             let alloc = heap().alloc();
             let mut out = LinearGuard::new(cap::Vec::<Hung>::new(), |v| v.drop_with(alloc));
-            crate::ok(watch.tick(Nanos(now), deadline, &mut out, alloc));
+            crate::ok(watch.tick(Nanos(now), deadline, &mut out));
             out.as_slice().to_vec()
         })
     }
@@ -370,7 +369,7 @@ mod tests {
         let alloc = heap().alloc();
         let mut out = cap::Vec::<Hung>::new();
         let tick = {
-            watch.tick(Nanos(0), |_| Nanos(calls.replace(calls.get() + 1)), &mut out, alloc)
+            watch.tick(Nanos(0), |_| Nanos(calls.replace(calls.get() + 1)), &mut out)
         };
         let count = out.len();
         out.drop_with(alloc);
@@ -452,7 +451,7 @@ mod tests {
                 want.sort_by_key(|h| (h.kind, h.at.0));
                 let alloc = heap().alloc();
                 let mut out = LinearGuard::new(cap::Vec::<Hung>::new(), |v| v.drop_with(alloc));
-                watch.tick(Nanos(ms * MS), deadline, &mut out, alloc).map_err(|e| Broke::Oracle(format!("tick: {e}")))?;
+                watch.tick(Nanos(ms * MS), deadline, &mut out).map_err(|e| Broke::Oracle(format!("tick: {e}")))?;
                 if !want.is_empty() {
                     tape.reached("a claim was named hung");
                 }

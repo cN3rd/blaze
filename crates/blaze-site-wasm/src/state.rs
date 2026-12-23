@@ -184,7 +184,7 @@ impl<'a> SiteClient<'a> {
             loop {
                 let doc = read_search_doc(&mut rest, alloc)?;
                 if !doc.url.is_empty() && !doc.title.is_empty() {
-                    docs.0.try_push(doc, alloc).map_err(|err| SearchError::Capacity(err.why))?;
+                    docs.0.try_push(doc).map_err(|err| SearchError::Capacity(err.why))?;
                 }
                 rest = rest.trim_start_matches(json_space);
                 if rest == "]" {
@@ -232,7 +232,7 @@ impl<'a> SiteClient<'a> {
                 }
             }
             if matched_all {
-                scored.0.try_push((score, idx), alloc).map_err(|err| err.why)?;
+                scored.0.try_push((score, idx)).map_err(|err| err.why)?;
             }
         }
 

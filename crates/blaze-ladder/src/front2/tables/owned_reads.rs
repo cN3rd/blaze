@@ -361,7 +361,7 @@ impl OwnedRecorder<'_> {
                     Some(entry) => entry.1 |= bits,
                     None => self.broken.set(Some(OwnedError::Unowned)),
                 },
-                Err(at) => slot.mod_blooms.insert_shift(at, (module, bits), alloc),
+                Err(at) => slot.mod_blooms.insert_shift(at, (module, bits)),
             }
         }
     }

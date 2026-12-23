@@ -70,9 +70,9 @@ pub enum RequestId {
 impl RequestId {
     /// Consume and free any owned string buffer in `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
+    pub fn free(self) {
         if let Self::Text(s) = self {
-            s.free(alloc);
+            s.free();
         }
     }
 }
@@ -81,7 +81,7 @@ impl DropWith<Alloc<'_>> for RequestId {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'_>) {
-        { let alloc = cx; self.free(alloc) }
+        {  self.free() }
     }
 }
 
@@ -149,16 +149,16 @@ pub enum Step<'a> {
 impl Step<'_> {
     /// Consume and free all owned buffers in `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
+    pub fn free(self) {
         match self {
             Self::NoReply => {}
-            Self::Reply(s) => s.free(alloc),
+            Self::Reply(s) => s.free(),
             Self::CallEval { id, code, .. } => {
-                id.free(alloc);
-                code.free(alloc);
+                id.free();
+                code.free();
             }
             Self::CallRpc { id, request } => {
-                id.free(alloc);
+                id.free();
                 drop(request);
             }
         }
@@ -169,7 +169,7 @@ impl DropWith<Alloc<'_>> for Step<'_> {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'_>) {
-        { let alloc = cx; self.free(alloc) }
+        {  self.free() }
     }
 }
 
@@ -356,7 +356,7 @@ impl McpCore {
                 "invalid request: `method` contains a control character",
                 alloc,
             );
-            req_id.free(alloc);
+            req_id.free();
             return Step::Reply(reply);
         }
 
@@ -368,7 +368,7 @@ impl McpCore {
                 "invalid params: `_meta` requires an object with optional number or control-free string progressToken",
                 alloc,
             );
-            req_id.free(alloc);
+            req_id.free();
             return Step::Reply(reply);
         }
 
@@ -394,14 +394,14 @@ impl McpCore {
                             "invalid params: initialize accepts only protocolVersion, capabilities, clientInfo and _meta with valid types",
                             alloc,
                         );
-                        req_id.free(alloc);
+                        req_id.free();
                         return Step::Reply(reply);
                     }
                 }
                 self.flags |= INITIALIZED;
                 let res = build_initialize_result(self.server_version, alloc);
                 let reply = encode_result_in(&req_id, &res, alloc);
-                req_id.free(alloc);
+                req_id.free();
                 Step::Reply(reply)
             }
             "ping" => {
@@ -412,12 +412,12 @@ impl McpCore {
                         "invalid params: `ping` params must be an object containing only optional _meta",
                         alloc,
                     );
-                    req_id.free(alloc);
+                    req_id.free();
                     return Step::Reply(reply);
                 }
                 let empty = Value::Map(Map::new_in(alloc));
                 let reply = encode_result_in(&req_id, &empty, alloc);
-                req_id.free(alloc);
+                req_id.free();
                 Step::Reply(reply)
             }
             "tools/list" => {
@@ -431,7 +431,7 @@ impl McpCore {
                                 );
                                 let reply =
                                     encode_error_message(Some(&req_id), ERR_INVALID_PARAMS, msg, alloc);
-                                req_id.free(alloc);
+                                req_id.free();
                                 return Step::Reply(reply);
                             }
                             if k == "cursor" && !protocol_string(value) {
@@ -441,7 +441,7 @@ impl McpCore {
                                     "invalid params: `tools/list` cursor must be a string without control characters",
                                     alloc,
                                 );
-                                req_id.free(alloc);
+                                req_id.free();
                                 return Step::Reply(reply);
                             }
                         }
@@ -452,20 +452,20 @@ impl McpCore {
                             "invalid params: `tools/list` params must be an object",
                             alloc,
                         );
-                        req_id.free(alloc);
+                        req_id.free();
                         return Step::Reply(reply);
                     }
                 }
                 let res = build_tools_list_result(alloc);
                 let reply = encode_result_in(&req_id, &res, alloc);
-                req_id.free(alloc);
+                req_id.free();
                 Step::Reply(reply)
             }
             "tools/call" => self.handle_tools_call(req_id, params, alloc),
             other => {
                 let msg = blaze_own::text::format(alloc, core::format_args!("method not found: `{other}`"));
                 let reply = encode_error_message(Some(&req_id), ERR_METHOD_NOT_FOUND, msg, alloc);
-                req_id.free(alloc);
+                req_id.free();
                 Step::Reply(reply)
             }
         }
@@ -484,7 +484,7 @@ impl McpCore {
                 "invalid params: `tools/call` requires a params object",
                 alloc,
             );
-            id.free(alloc);
+            id.free();
             return Step::Reply(reply);
         };
 
@@ -495,7 +495,7 @@ impl McpCore {
                     core::format_args!("invalid params: unexpected field `{k}` in tools/call"),
                 );
                 let reply = encode_error_message(Some(&id), ERR_INVALID_PARAMS, msg, alloc);
-                id.free(alloc);
+                id.free();
                 return Step::Reply(reply);
             }
         }
@@ -507,7 +507,7 @@ impl McpCore {
                 "invalid params: `tools/call` requires string field `name`",
                 alloc,
             );
-            id.free(alloc);
+            id.free();
             return Step::Reply(reply);
         };
 
@@ -518,7 +518,7 @@ impl McpCore {
                 "invalid params: `tools/call` requires object field `arguments`",
                 alloc,
             );
-            id.free(alloc);
+            id.free();
             return Step::Reply(reply);
         };
 
@@ -531,7 +531,7 @@ impl McpCore {
                     core::format_args!("unknown tool `{other}` (expected `blaze_eval` or `blaze_rpc`)"),
                 );
                 let reply = encode_error_message(Some(&id), ERR_INVALID_PARAMS, msg, alloc);
-                id.free(alloc);
+                id.free();
                 Step::Reply(reply)
             }
         }
@@ -562,7 +562,7 @@ fn decode_eval_tool_call<'a>(
         Ok((code, reset, edition)) => {
             if let Err(reason) = blaze_repl::validate_session_code(code) {
                 let reply = encode_error_in(&id, ERR_INVALID_PARAMS, reason, alloc);
-                id.free(alloc);
+                id.free();
                 return Step::Reply(reply);
             }
             // After the first valid eval the driver owns the edition, including :edition changes.
@@ -574,7 +574,7 @@ fn decode_eval_tool_call<'a>(
         Err(err) => {
             let msg = blaze_own::text::format(alloc, core::format_args!("invalid `blaze_eval` arguments: {err}"));
             let reply = encode_error_message(Some(&id), ERR_INVALID_PARAMS, msg, alloc);
-            id.free(alloc);
+            id.free();
             Step::Reply(reply)
         }
     }
@@ -592,7 +592,7 @@ fn decode_rpc_tool_call<'a>(
             "invalid `blaze_rpc` arguments: expected object with `request` field",
             alloc,
         );
-        id.free(alloc);
+        id.free();
         return Step::Reply(reply);
     };
 
@@ -603,7 +603,7 @@ fn decode_rpc_tool_call<'a>(
                 core::format_args!("invalid `blaze_rpc` arguments: unexpected field `{k}` (only `request` is allowed)"),
             );
             let reply = encode_error_message(Some(&id), ERR_INVALID_PARAMS, msg, alloc);
-            id.free(alloc);
+            id.free();
             return Step::Reply(reply);
         }
     }
@@ -615,7 +615,7 @@ fn decode_rpc_tool_call<'a>(
             "invalid `blaze_rpc` arguments: missing required field `request`",
             alloc,
         );
-        id.free(alloc);
+        id.free();
         return Step::Reply(reply);
     };
 
@@ -624,7 +624,7 @@ fn decode_rpc_tool_call<'a>(
         Err(err) => {
             let msg = blaze_own::text::format(alloc, core::format_args!("invalid `blaze_rpc` request: {err}"));
             let reply = encode_error_message(Some(&id), ERR_INVALID_PARAMS, msg, alloc);
-            id.free(alloc);
+            id.free();
             Step::Reply(reply)
         }
     }

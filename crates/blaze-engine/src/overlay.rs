@@ -1130,13 +1130,13 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         let mut out = guard_column(CapVec::new(), alloc);
         if let Some(slot) = self.work.rows.get(&name) {
             if let Some(row) = slot {
-                out.try_extend_from_iter(row.defines.iter().map(|(cell, _)| *cell), alloc)?;
+                out.try_extend_from_iter(row.defines.iter().map(|(cell, _)| *cell))?;
             }
         } else if let Some(task) = self.last.task(&name) {
             if self.last_facts(task)?.is_some() {
                 if let Some(defines) = self.last.defines(task) {
                     for (cell, _) in defines {
-                        out.try_push(self.id_of(cell, name)?.cell, alloc).map_err(|refused| refused.why)?;
+                        out.try_push(self.id_of(cell, name)?.cell).map_err(|refused| refused.why)?;
                     }
                 }
             }
@@ -1146,17 +1146,17 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
 
     /// The rows `name`'s row read a cell of, each once, sorted by name, into `out` (cleared
     /// first); none for no row. The ready driver's same-stage finality walks these (ready.rs R1).
-    pub fn producers_into(&self, name: Name, out: &mut CapVec<Name>, alloc: Alloc<'_>) -> Result<(), EngineError> {
+    pub fn producers_into(&self, name: Name, out: &mut CapVec<Name>) -> Result<(), EngineError> {
         out.clear();
         if let Some(slot) = self.work.rows.get(&name) {
             if let Some(row) = slot {
-                out.try_extend_from_iter(row.reads.iter().map(|(id, _)| id.of), alloc)?;
+                out.try_extend_from_iter(row.reads.iter().map(|(id, _)| id.of))?;
             }
         } else if let Some(task) = self.last.task(&name) {
             if self.last_facts(task)?.is_some() {
                 if let Some(cells) = self.last.reads(task) {
                     for cell in cells {
-                        out.try_push(self.id_of(cell, name)?.of, alloc).map_err(|refused| refused.why)?;
+                        out.try_push(self.id_of(cell, name)?.of).map_err(|refused| refused.why)?;
                     }
                 }
             }
@@ -1201,14 +1201,14 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
             let mut taken = Taken {
                 alloc, facts: RowFacts::of(row), reads: CapVec::new(), defines: CapVec::new(), from_last: false,
             };
-            { let alloc = cap;
-                taken.reads.try_extend_from_iter(row.reads.iter().map(|(id, _)| *id), alloc)?;
-                taken.defines.try_extend_from_iter(row.defines.iter().map(|(cell, digest)| (*cell, CellDigest::of(digest))), alloc)?;
+            { 
+                taken.reads.try_extend_from_iter(row.reads.iter().map(|(id, _)| *id))?;
+                taken.defines.try_extend_from_iter(row.defines.iter().map(|(cell, digest)| (*cell, CellDigest::of(digest))))?;
             }
             for (id, seen) in row.reads.iter() {
                 // Its stale reads of counted cells leave the counts (the module's "Stale counts").
                 if self.stale.contains_key(id) && *seen != self.digest(id) {
-                    ({ let alloc = cap; pending.try_push(*id, alloc) }).map_err(|r| r.why)?;
+                    ({  pending.try_push(*id) }).map_err(|r| r.why)?;
                 }
             }
             self.check_last()?;
@@ -1251,10 +1251,10 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
                     if self.stale.contains_key(&id) {
                         calls = calls.saturating_add(1);
                         if seen != self.digest(&id) {
-                            ({ let alloc = cap; pending.try_push(id, alloc) }).map_err(|r| r.why)?;
+                            ({  pending.try_push(id) }).map_err(|r| r.why)?;
                         }
                     }
-                    ({ let alloc = cap; taken.reads.try_push(id, alloc) }).map_err(|refused| refused.why)?;
+                    ({  taken.reads.try_push(id) }).map_err(|refused| refused.why)?;
                 }
                 true
             } else {
@@ -1266,13 +1266,13 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         if !has_seen {
             if let Some(cells) = self.last.reads(task) {
                 for cell in cells {
-                    ({ let alloc = cap; taken.reads.try_push(self.id_of(cell, name)?, alloc) }).map_err(|refused| refused.why)?;
+                    ({  taken.reads.try_push(self.id_of(cell, name)?) }).map_err(|refused| refused.why)?;
                 }
             }
         }
         if let Some(cells) = self.last.defines(task) {
             for (cell, digest) in cells {
-                ({ let alloc = cap; taken.defines.try_push((self.id_of(cell, name)?.cell, digest), alloc) }).map_err(|refused| refused.why)?;
+                ({  taken.defines.try_push((self.id_of(cell, name)?.cell, digest)) }).map_err(|refused| refused.why)?;
             }
         }
         // By selector, as the engine's merge compares them (engine.rs `apply`): the last
@@ -1291,7 +1291,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
                     calls = calls.saturating_add(1);
                     probes = probes.saturating_add(u64::from(compared));
                     if saw == Some(false) {
-                        ({ let alloc = cap; pending.try_push(*id, alloc) }).map_err(|r| r.why)?;
+                        ({  pending.try_push(*id) }).map_err(|r| r.why)?;
                     }
                 }
             } else if !has_seen {
@@ -1309,7 +1309,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
                         Some(cell) => !self.moved_now(id, cell) && self.last.moved(cell) <= row_serial,
                     };
                     if !saw {
-                        ({ let alloc = cap; pending.try_push(*id, alloc) }).map_err(|r| r.why)?;
+                        ({  pending.try_push(*id) }).map_err(|r| r.why)?;
                     }
                 }
             }
@@ -1428,7 +1428,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         if reverse {
             let cap = self.work.alloc.local();
             let mut all = guard_column(CapVec::new(), cap);
-            { let alloc = cap; all.try_extend_from_iter(reads, alloc)? };
+            {  all.try_extend_from_iter(reads)? };
             for (cell, saw) in all.iter().rev() {
                 compared = compared.saturating_add(1);
                 if let Some(cause) = self.moved_read(name, serial, *cell, *saw)? {
@@ -1722,20 +1722,20 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
     pub fn wake_with_mask_from_readers(&self, delta: CellDelta, candidates: &[Name], out: &mut CapVec<Name>, alloc: Alloc<'_>) -> Result<(), EngineError> {
         let effective = delta.with_plant(self.plant);
         if effective.mask.is_none() {
-            out.try_extend_from_slice(candidates, alloc)?;
+            out.try_extend_from_slice(candidates)?;
             return Ok(());
         }
         if candidates.len() <= 8 {
             for &reader in candidates.iter() {
                 let bloom = self.reader_bloom(&effective.id, reader);
                 if effective.wakes_bloom(bloom) {
-                    out.try_push(reader, alloc).map_err(|refused| refused.why)?;
+                    out.try_push(reader).map_err(|refused| refused.why)?;
                 }
             }
             return Ok(());
         }
         let mut blooms = guard_column(CapVec::new(), alloc);
-        blooms.try_resize(candidates.len(), None, alloc)?;
+        blooms.try_resize(candidates.len(), None)?;
         if let Some(cell) = self.last.cell(&effective.id) {
             let mut query_tasks = try_guarded_column(candidates.len(), alloc)?;
             let mut query_indices = try_guarded_column(candidates.len(), alloc)?;
@@ -1768,7 +1768,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         }
         for (&reader, &bloom) in candidates.iter().zip(blooms.iter()) {
             if effective.wakes_bloom(bloom) {
-                out.try_push(reader, alloc).map_err(|refused| refused.why)?;
+                out.try_push(reader).map_err(|refused| refused.why)?;
             }
         }
         Ok(())
@@ -1786,7 +1786,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         readers.dedup();
         if let Some(edits) = self.work.readers.edits_of(effective.id) {
             let stale = self.plant == Plant::ReadersStale;
-            merge_readers(&mut readers, edits.iter().filter(|&(_, added)| !stale || added), alloc)?;
+            merge_readers(&mut readers, edits.iter().filter(|&(_, added)| !stale || added))?;
         }
         self.wake_with_mask_from_readers(delta, &readers, out, alloc)
     }

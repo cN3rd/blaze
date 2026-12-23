@@ -452,8 +452,8 @@ pub fn plan_soft_fp_function(view: &View<'_>, target: FpAbiTarget, has_native_fp
     {
         let mut params = LinearGuard::new(Vec::<Ty>::with_capacity(sig.params.len()), |v| v.drop_with(alloc));
         let mut rets = LinearGuard::new(Vec::<Ty>::with_capacity(sig.rets.len()), |v| v.drop_with(alloc));
-        params.extend_from_iter(sig.params.iter().map(|p| Ty(p.ty)), alloc);
-        rets.extend_from_iter(sig.register_returns(carry).iter().map(|p| Ty(p.ty)), alloc);
+        params.extend_from_iter(sig.params.iter().map(|p| Ty(p.ty)));
+        rets.extend_from_iter(sig.register_returns(carry).iter().map(|p| Ty(p.ty)));
         let mut classified = classify_fp_sig(target, params.as_slice(), rets.as_slice(), alloc);
         if carry {
             if let Some(plan) = &mut classified {

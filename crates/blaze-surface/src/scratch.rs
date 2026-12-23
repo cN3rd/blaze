@@ -64,7 +64,7 @@ impl<'a, T> ScratchVec<'a, T> {
 
     pub(crate) fn from_iter_in(values: impl IntoIterator<Item = T>, alloc: Alloc<'a>) -> Self {
         let mut out = Self::new_in(alloc);
-        out.extend_from_iter(values, alloc);
+        out.extend_from_iter(values);
         out
     }
 

@@ -178,9 +178,9 @@ pub fn read_back<A: Allocator + Clone>(
     let mut words = crate::guarded::scratch(CapVec::new(), arena);
     let end = host_size(end)?;
     let word_count = end / 16 + usize::from(end % 16 != 0) + 1;
-    { let alloc = arena;
+    { 
         words.try_reserve_exact(word_count).map_err(blaze_own::AllocFailure::from).map_err(ReadBackError::Allocation)?;
-        words.try_resize(word_count, 0u128, alloc).map_err(ReadBackError::Allocation)?;
+        words.try_resize(word_count, 0u128).map_err(ReadBackError::Allocation)?;
     }
     let buf = blaze_own::pod::as_bytes_slice_mut(words.as_mut_slice()).get_mut(..end).ok_or_else(too_large)?;
     let base = blaze_own::blaze_int::Cast::<usize, u64>::widen(buf.as_ptr().expose_provenance());
@@ -211,7 +211,7 @@ pub fn read_back<A: Allocator + Clone>(
     let out = b.param(Ty::PTR);
     let mut leaves = 0u32;
     let enqueue = |stack: &mut CapVec<Part>, part| {
-        ({ let alloc = arena; stack.try_push(part, alloc) }).map_err(|r| ReadBackError::Allocation(r.why))
+        ({  stack.try_push(part) }).map_err(|r| ReadBackError::Allocation(r.why))
     };
     let mut stack = crate::guarded::scratch(CapVec::new(), arena);
     let mut remaining = MAX_READ_PARTS;

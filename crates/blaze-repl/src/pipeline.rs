@@ -100,8 +100,8 @@ impl ActionExecution {
     }
 
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.summary.free(alloc);
+    pub fn free(self) {
+        self.summary.free();
     }
 }
 
@@ -109,7 +109,7 @@ impl<'a> DropWith<Alloc<'a>> for ActionExecution {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        {  self.free() }
     }
 }
 
@@ -255,7 +255,7 @@ impl RecordField {
 
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.key.free(alloc);
+        self.key.free();
         self.value.free(alloc);
     }
 }
@@ -286,7 +286,7 @@ impl CapturedBinding {
 
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.name.free(alloc);
+        self.name.free();
         self.value.free(alloc);
     }
 }
@@ -328,8 +328,8 @@ impl CompiledClosureRef {
         Self { code_id, env_bytes: bytes, base_offset, using_caps: caps }
     }
 
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
-        let env_bytes = self.env_bytes.clone_in(alloc);
+    pub fn clone_in(&self) -> Self {
+        let env_bytes = self.env_bytes.clone_in();
         let mut using_caps = CompactVec::with_capacity(self.using_caps.len().min(MAX_PREALLOC));
         for c in self.using_caps.iter() {
             using_caps.push(CompactString::from(c.as_str()));
@@ -339,7 +339,7 @@ impl CompiledClosureRef {
 
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.env_bytes.free(alloc);
+        self.env_bytes.free();
         self.using_caps.drop_with_alloc_elems(alloc);
     }
 }
@@ -386,14 +386,14 @@ impl PersistedClosure {
             body_src: CompactString::from(self.body_src.as_str()),
             captures,
             using_caps,
-            compiled: self.compiled.as_ref().map(|c| c.clone_in(alloc)),
+            compiled: self.compiled.as_ref().map(|c| c.clone_in()),
         }
     }
 
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         self.params.drop_with_alloc_elems(alloc);
-        self.body_src.free(alloc);
+        self.body_src.free();
         self.captures.drop_with_alloc_elems(alloc);
         self.using_caps.drop_with_alloc_elems(alloc);
         self.compiled.drop_with(alloc);
@@ -516,8 +516,8 @@ impl PipelineValue {
                     fields: out,
                 }
             }
-            Self::CrateSet(cs) => Self::CrateSet(cs.clone_in(alloc)),
-            Self::Table(tb) => Self::Table(tb.clone_in(alloc)),
+            Self::CrateSet(cs) => Self::CrateSet(cs.clone_in()),
+            Self::Table(tb) => Self::Table(tb.clone_in()),
             Self::Closure(cl) => Self::Closure(cl.clone_at(depth, alloc)),
             Self::EphemeralHandle { kind, label } => Self::EphemeralHandle {
                 kind: CompactString::from(kind.as_str()),
@@ -535,30 +535,30 @@ impl PipelineValue {
         while let Some(value) = current {
             match value {
                 Self::Null | Self::Bool(_) | Self::Int(_) | Self::Float(_) => {}
-                Self::Text(s) => s.free(alloc),
+                Self::Text(s) => s.free(),
                 Self::List(mut items) => {
                     if let Some(child) = items.pop() {
                         parents.push(Self::List(items));
                         current = Some(child);
                         continue;
                     }
-                    items.free(alloc);
+                    items.free();
                 }
                 Self::Record { type_tag, mut fields } => {
                     if let Some(field) = fields.pop() {
-                        field.key.free(alloc);
+                        field.key.free();
                         parents.push(Self::Record { type_tag, fields });
                         current = Some(field.value);
                         continue;
                     }
                     type_tag.drop_with(alloc);
-                    fields.free(alloc);
+                    fields.free();
                 }
-                Self::CrateSet(cs) => cs.free(alloc),
+                Self::CrateSet(cs) => cs.free(),
                 Self::Table(tb) => tb.free(alloc),
                 Self::Closure(mut cl) => {
                     if let Some(cap) = cl.captures.pop() {
-                        cap.name.free(alloc);
+                        cap.name.free();
                         parents.push(Self::Closure(cl));
                         current = Some(cap.value);
                         continue;
@@ -566,13 +566,13 @@ impl PipelineValue {
                     cl.free(alloc);
                 }
                 Self::EphemeralHandle { kind, label } => {
-                    kind.free(alloc);
-                    label.free(alloc);
+                    kind.free();
+                    label.free();
                 }
             }
             current = parents.pop();
         }
-        parents.free(alloc);
+        parents.free();
     }
 }
 
@@ -594,7 +594,7 @@ pub struct PipelineBinding {
 impl PipelineBinding {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.name.free(alloc);
+        self.name.free();
         self.value.free(alloc);
     }
 }
@@ -833,8 +833,8 @@ impl PipelineError {
     }
 
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.message.free(alloc);
+    pub fn free(self) {
+        self.message.free();
     }
 }
 
@@ -842,7 +842,7 @@ impl<'a> DropWith<Alloc<'a>> for PipelineError {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        {  self.free() }
     }
 }
 
@@ -870,7 +870,7 @@ pub struct PipelineOutcome {
 impl PipelineOutcome {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.rendered.free(alloc);
+        self.rendered.free();
         self.bound_name.drop_with(alloc);
     }
 }
@@ -934,8 +934,7 @@ pub fn is_pipeline_snippet(
 }
 
 fn pipeline_tokens<'s>(
-    src: &'s str,
-    alloc: Alloc<'_>,
+    src: &'s str
 ) -> Result<CompactVec<Tok<'s>>, PipelineError> {
     const MAX_TOKENS: usize = 65_536;
     // Closure bodies are captured as source and evaluated later. Reject incomplete
@@ -945,8 +944,8 @@ fn pipeline_tokens<'s>(
     let mut tokens = TokenIter::new(src);
     for tok in tokens.by_ref() {
         if toks.len() == MAX_TOKENS {
-            open.free(alloc);
-            toks.free(alloc);
+            open.free();
+            toks.free();
             return Err(PipelineError::new_in("pipeline token limit exceeded"));
         }
         match tok.kind {
@@ -956,8 +955,8 @@ fn pipeline_tokens<'s>(
                     (open.pop(), tok.text),
                     (Some("("), ")") | (Some("["), "]") | (Some("{"), "}")
                 ) {
-                    open.free(alloc);
-                    toks.free(alloc);
+                    open.free();
+                    toks.free();
                     return Err(PipelineError::new_in("mismatched pipeline delimiter"));
                 }
             }
@@ -966,13 +965,13 @@ fn pipeline_tokens<'s>(
         toks.push(tok);
     }
     let complete = open.is_empty();
-    open.free(alloc);
+    open.free();
     if tokens.unterminated() {
-        toks.free(alloc);
+        toks.free();
         return Err(PipelineError::new_in("unterminated pipeline literal or comment"));
     }
     if !complete {
-        toks.free(alloc);
+        toks.free();
         return Err(PipelineError::new_in("unclosed pipeline delimiter"));
     }
     Ok(toks)
@@ -1048,9 +1047,9 @@ pub fn eval_pipeline<H: PipelineHost>(
         return Err(PipelineError::new_in("pipeline source size limit exceeded"));
     }
     let trimmed = raw.trim().trim_end_matches(';').trim();
-    let toks = pipeline_tokens(trimmed, alloc)?;
+    let toks = pipeline_tokens(trimmed)?;
     if toks.is_empty() {
-        toks.free(alloc);
+        toks.free();
         return Ok(PipelineOutcome {
             ok: true,
             rendered: CompactString::new(),
@@ -1068,11 +1067,11 @@ pub fn eval_pipeline<H: PipelineHost>(
             let _ = parser.bump();
         }
         let Some(id) = parser.bump().filter(|t| t.kind == TokKind::Ident) else {
-            toks.free(alloc);
+            toks.free();
             return Err(PipelineError::new_in("expected identifier after `let`"));
         };
         if !parser.eat_punct("=") {
-            toks.free(alloc);
+            toks.free();
             return Err(PipelineError::new_in("expected `=` in `let` binding"));
         }
         Some(id.text)
@@ -1082,7 +1081,7 @@ pub fn eval_pipeline<H: PipelineHost>(
 
     if let Some(name) = bind_name {
         if env.len() >= MAX_PIPELINE_BINDINGS && env.get(name).is_none() {
-            toks.free(alloc);
+            toks.free();
             return Err(PipelineError::new_in("pipeline binding count limit exceeded"));
         }
     }
@@ -1107,7 +1106,7 @@ pub fn eval_pipeline<H: PipelineHost>(
 
     let trailing = parser.peek();
     let bind_owned = bind_name.filter(|_| all_actions_ok).map(|s| CompactString::from(s));
-    toks.free(alloc);
+    toks.free();
 
     let val = match val_res {
         Ok(v) => v,
@@ -1184,9 +1183,9 @@ const _: () = assert!(core::mem::size_of::<ActionLogRow>() == 72);
 
 impl ActionLogRow {
     #[blaze::consumes]
-    fn free(self, alloc: Alloc<'_>) {
-        self.mode.free(alloc);
-        self.summary.free(alloc);
+    fn free(self) {
+        self.mode.free();
+        self.summary.free();
     }
 }
 
@@ -1194,7 +1193,7 @@ impl<'a> DropWith<Alloc<'a>> for ActionLogRow {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        {  self.free() }
     }
 }
 
@@ -1278,7 +1277,7 @@ fn render_record(
         out.push_str(": ");
         let vs = render_tab_member(&f.value, catalog, depth + 1, alloc);
         out.push_str(vs.as_str());
-        vs.free(alloc);
+        vs.free();
     }
     out.push('}');
     out
@@ -1338,7 +1337,7 @@ fn render_at(
                 }
                 let s = render_tab_member(item, catalog, depth + 1, alloc);
                 out.push_str(s.as_str());
-                s.free(alloc);
+                s.free();
             }
             out.push(']');
             out
@@ -1391,7 +1390,7 @@ fn typed_records_are_single_tab_maps_inside_records_and_lists() {
         };
         let root = render_pipeline_value(&spec, &catalog, OutputFormat::Tab, alloc);
         assert_eq!(root.as_str(), "BuildSpec {profile: Release}");
-        root.free(alloc);
+        root.free();
 
         let mut items = CompactVec::new();
         items.push(spec.clone_in(alloc));
@@ -1415,7 +1414,7 @@ fn typed_records_are_single_tab_maps_inside_records_and_lists() {
         for value in [spec, listed] {
             assert_eq!(value.get("profile").and_then(|v| v.as_str()), Some("Release"));
         }
-        text.free(alloc);
+        text.free();
         record.free(alloc);
         catalog.free(alloc);
     }
@@ -1463,7 +1462,7 @@ struct LocalBinding {
 impl LocalBinding {
     #[blaze::consumes]
     fn free(self, alloc: Alloc<'_>) {
-        self.name.free(alloc);
+        self.name.free();
         self.value.free(alloc);
     }
 }
@@ -1815,11 +1814,11 @@ fn eval_primary<H: PipelineHost>(
     // Literals.
     if tok.kind == TokKind::Literal {
         if tok.text.starts_with('"') {
-            return unescape_str_literal(tok.text, alloc).map(PipelineValue::Text);
+            return unescape_str_literal(tok.text).map(PipelineValue::Text);
         }
         let clean = tok.text;
         if clean.contains('.') || clean.contains('e') || clean.contains('E') {
-            if let Some(f) = parse_f64_literal(clean, alloc) {
+            if let Some(f) = parse_f64_literal(clean) {
                 return Ok(PipelineValue::Float(f));
             }
             let mut msg = CompactString::from("unsupported float literal `");
@@ -1890,7 +1889,7 @@ fn eval_primary<H: PipelineHost>(
             "true" => return Ok(PipelineValue::Bool(true)),
             "false" => return Ok(PipelineValue::Bool(false)),
             "null" | "None" => return Ok(PipelineValue::Null),
-            "crates" => return Ok(PipelineValue::CrateSet(CrateSet::all(ctx.catalog, alloc))),
+            "crates" => return Ok(PipelineValue::CrateSet(CrateSet::all(ctx.catalog))),
             "store" if p.eat_punct(".") => {
                 let Some(method) = p.bump().filter(|t| t.kind == TokKind::Ident) else {
                     return Err(PipelineError::new_in(
@@ -1916,9 +1915,9 @@ fn eval_primary<H: PipelineHost>(
                 return eval_runs_method_call(method.text, p, ctx, alloc);
             }
             "edges" => {
-                let all = CrateSet::all(ctx.catalog, alloc);
-                let tbl = edges_table(ctx.catalog, &all, alloc);
-                all.free(alloc);
+                let all = CrateSet::all(ctx.catalog);
+                let tbl = edges_table(ctx.catalog, &all);
+                all.free();
                 return Ok(PipelineValue::Table(tbl));
             }
             "fixpoint" if p.peek().is_some_and(|t| t.text == "(") => {
@@ -2420,7 +2419,7 @@ fn eval_text_method<H: PipelineHost>(
     let args = match parse_call_args(p, ctx, alloc) {
         Ok(a) => a,
         Err(e) => {
-            text.free(alloc);
+            text.free();
             return Err(e);
         }
     };
@@ -2454,7 +2453,7 @@ fn eval_text_method<H: PipelineHost>(
             Err(PipelineError { message: msg })
         }
     };
-    text.free(alloc);
+    text.free();
     args.drop_with_alloc_elems(alloc);
     res
 }
@@ -2476,7 +2475,7 @@ fn eval_crate_set_method<H: PipelineHost>(
     let args = match parse_call_args(p, ctx, alloc) {
         Ok(a) => a,
         Err(e) => {
-            cs.free(alloc);
+            cs.free();
             return Err(e);
         }
     };
@@ -2501,18 +2500,18 @@ fn eval_crate_set_method<H: PipelineHost>(
             }
         }
         "deps" => match args.len() {
-            0 => Ok(PipelineValue::CrateSet(cs.deps(ctx.catalog, None, alloc))),
+            0 => Ok(PipelineValue::CrateSet(cs.deps(ctx.catalog, None))),
             1 => if let Some(PipelineValue::Text(name)) = args.as_slice().first() {
-                Ok(PipelineValue::CrateSet(cs.deps(ctx.catalog, Some(name.as_str()), alloc)))
+                Ok(PipelineValue::CrateSet(cs.deps(ctx.catalog, Some(name.as_str()))))
             } else {
                 Err(PipelineError::new_in("`.deps(name)` expects a string argument"))
             },
             _ => Err(PipelineError::new_in("`.deps([name])` takes 0 or 1 arguments")),
         },
         "rdeps" => match args.len() {
-            0 => Ok(PipelineValue::CrateSet(cs.rdeps(ctx.catalog, None, alloc))),
+            0 => Ok(PipelineValue::CrateSet(cs.rdeps(ctx.catalog, None))),
             1 => if let Some(PipelineValue::Text(name)) = args.as_slice().first() {
-                Ok(PipelineValue::CrateSet(cs.rdeps(ctx.catalog, Some(name.as_str()), alloc)))
+                Ok(PipelineValue::CrateSet(cs.rdeps(ctx.catalog, Some(name.as_str()))))
             } else {
                 Err(PipelineError::new_in("`.rdeps(name)` expects a string argument"))
             },
@@ -2522,14 +2521,14 @@ fn eval_crate_set_method<H: PipelineHost>(
             if !args.is_empty() {
                 Err(PipelineError::new_in("`.direct_deps()` takes 0 arguments"))
             } else {
-                Ok(PipelineValue::CrateSet(cs.direct_deps(ctx.catalog, alloc)))
+                Ok(PipelineValue::CrateSet(cs.direct_deps(ctx.catalog)))
             }
         }
         "direct_rdeps" => {
             if !args.is_empty() {
                 Err(PipelineError::new_in("`.direct_rdeps()` takes 0 arguments"))
             } else {
-                Ok(PipelineValue::CrateSet(cs.direct_rdeps(ctx.catalog, alloc)))
+                Ok(PipelineValue::CrateSet(cs.direct_rdeps(ctx.catalog)))
             }
         }
         "changed" => {
@@ -2548,7 +2547,7 @@ fn eval_crate_set_method<H: PipelineHost>(
                     "`.changed(...)` cannot read workspace changes inside a pure callback",
                 )),
                 Ok(_) if ctx.short_circuit_skip || !ctx.all_actions_ok() => {
-                    Ok(PipelineValue::CrateSet(cs.clone_in(alloc)))
+                    Ok(PipelineValue::CrateSet(cs.clone_in()))
                 }
                 Ok(ref_opt) => match ctx.host.changed_files(ref_opt, alloc) {
                     Ok(files) => {
@@ -2558,8 +2557,8 @@ fn eval_crate_set_method<H: PipelineHost>(
                         }
                         let matched = ctx.catalog.crates_for_changed_files(slices.as_slice(), alloc);
                         let scoped = cs.intersect(&matched, alloc);
-                        matched.free(alloc);
-                        slices.free(alloc);
+                        matched.free();
+                        slices.free();
                         files.drop_with_alloc_elems(alloc);
                         Ok(PipelineValue::CrateSet(scoped))
                     }
@@ -2581,7 +2580,7 @@ fn eval_crate_set_method<H: PipelineHost>(
                 Err(PipelineError::new_in("set combinator expects 1 CrateSet argument"))
             } else if let Some(PipelineValue::CrateSet(other)) = args.as_slice().first() {
                 let out = match method {
-                    "union" => cs.union(ctx.catalog, other, alloc),
+                    "union" => cs.union(ctx.catalog, other),
                     "intersect" => cs.intersect(other, alloc),
                     _ => cs.minus(other, alloc),
                 };
@@ -2610,7 +2609,7 @@ fn eval_crate_set_method<H: PipelineHost>(
             if !args.is_empty() {
                 Err(PipelineError::new_in("`.edges()` takes 0 arguments"))
             } else {
-                Ok(PipelineValue::Table(edges_table(ctx.catalog, &cs, alloc)))
+                Ok(PipelineValue::Table(edges_table(ctx.catalog, &cs)))
             }
         }
         "inspect" | "table" => {
@@ -2648,7 +2647,7 @@ fn eval_crate_set_method<H: PipelineHost>(
             match opt_rec {
                 Err(e) => Err(e),
                 Ok(rec) => dispatch_check_batch(&cs, rec, ctx, alloc)
-                    .map(|()| PipelineValue::CrateSet(cs.clone_in(alloc))),
+                    .map(|()| PipelineValue::CrateSet(cs.clone_in())),
             }
         }
         "build" => {
@@ -2659,7 +2658,7 @@ fn eval_crate_set_method<H: PipelineHost>(
             match opt_rec {
                 Err(e) => Err(e),
                 Ok(rec) => dispatch_build_batch(&cs, rec, ctx, alloc)
-                    .map(|()| PipelineValue::CrateSet(cs.clone_in(alloc))),
+                    .map(|()| PipelineValue::CrateSet(cs.clone_in())),
             }
         }
         "test" => {
@@ -2670,7 +2669,7 @@ fn eval_crate_set_method<H: PipelineHost>(
             match opt_rec {
                 Err(e) => Err(e),
                 Ok(rec) => dispatch_test_batch(&cs, rec, ctx, alloc)
-                    .map(|()| PipelineValue::CrateSet(cs.clone_in(alloc))),
+                    .map(|()| PipelineValue::CrateSet(cs.clone_in())),
             }
         }
         other => {
@@ -2683,7 +2682,7 @@ fn eval_crate_set_method<H: PipelineHost>(
         }
     };
 
-    cs.free(alloc);
+    cs.free();
     args.drop_with_alloc_elems(alloc);
     res
 }
@@ -2913,7 +2912,7 @@ fn eval_runs_method_call<H: PipelineHost>(
                 {
                     Err(e) => Err(e),
                     Ok(req) if ctx.short_circuit_skip || !ctx.all_actions_ok() => {
-                        req.free(alloc);
+                        req.free();
                         Ok(PipelineValue::Table(TableValue::new(CompactVec::new(), CompactVec::new())))
                     }
                     Ok(req) => match ctx.host.run_ab(&req, alloc) {
@@ -2923,16 +2922,16 @@ fn eval_runs_method_call<H: PipelineHost>(
                                     && s.a_wall_ms.is_finite() && s.a_wall_ms >= 0.0
                                     && s.b_wall_ms.is_finite() && s.b_wall_ms >= 0.0
                             }) {
-                                Ok(PipelineValue::Table(analyze_ab_table(&req, obs.as_slice(), alloc)))
+                                Ok(PipelineValue::Table(analyze_ab_table(&req, obs.as_slice())))
                             } else {
                                 Err(PipelineError::new_in("invalid or incomplete runs.ab observations"))
                             };
-                            obs.free(alloc);
-                            req.free(alloc);
+                            obs.free();
+                            req.free();
                             result
                         }
                         Err(message) => {
-                            req.free(alloc);
+                            req.free();
                             Err(PipelineError { message })
                         }
                     },
@@ -3065,17 +3064,17 @@ fn eval_fixpoint_call<H: PipelineHost>(
                     "`fixpoint(seed, |s| ...)` expects a CrateSet as its first argument",
                 ));
             };
-            (s.clone_in(alloc), 1)
+            (s.clone_in(), 1)
         }
         (Some(r), 2) => {
-            r.free(alloc);
+            r.free();
             let Some(PipelineValue::CrateSet(s)) = args.as_slice().first() else {
                 args.drop_with_alloc_elems(alloc);
                 return Err(PipelineError::new_in(
                     "`crates.fixpoint(seed, |s| ...)` expects a CrateSet seed",
                 ));
             };
-            (s.clone_in(alloc), 1)
+            (s.clone_in(), 1)
         }
         (r @ (Some(_) | None), _) => {
             r.drop_with(alloc);
@@ -3087,14 +3086,14 @@ fn eval_fixpoint_call<H: PipelineHost>(
     };
 
     let Some(PipelineValue::Closure(cl)) = args.as_slice().get(closure_arg_idx) else {
-        seed.free(alloc);
+        seed.free();
         args.drop_with_alloc_elems(alloc);
         return Err(PipelineError::new_in(
             "`fixpoint` step must be a 1-argument closure `|s| ...`",
         ));
     };
     let [param] = cl.params.as_slice() else {
-        seed.free(alloc);
+        seed.free();
         args.drop_with_alloc_elems(alloc);
         return Err(PipelineError::new_in(
             "`fixpoint` closure must take exactly 1 parameter (`|s| ...`)",
@@ -3110,7 +3109,7 @@ fn eval_fixpoint_call<H: PipelineHost>(
             let base = ctx.locals.len();
             ctx.push_local(
                 param.as_str(),
-                LocalValue::Pipeline(PipelineValue::CrateSet(current.clone_in(alloc))),
+                LocalValue::Pipeline(PipelineValue::CrateSet(current.clone_in())),
             );
             let step_val = eval_snippet_expr(cl.body_src.as_str(), ctx, alloc);
             ctx.pop_locals(base, alloc);
@@ -3128,7 +3127,6 @@ fn eval_fixpoint_call<H: PipelineHost>(
                 }
             }
         },
-        alloc,
     );
     ctx.pop_locals(outer, alloc);
     args.drop_with_alloc_elems(alloc);
@@ -3158,17 +3156,17 @@ fn eval_reachable_from_call<H: PipelineHost>(
                     "`reachable_from(seed, edge)` expects a CrateSet as its first argument",
                 ));
             };
-            (s.clone_in(alloc), 1)
+            (s.clone_in(), 1)
         }
         (Some(r), 2) => {
-            r.free(alloc);
+            r.free();
             let Some(PipelineValue::CrateSet(s)) = args.as_slice().first() else {
                 args.drop_with_alloc_elems(alloc);
                 return Err(PipelineError::new_in(
                     "`crates.reachable_from(seed, edge)` expects a CrateSet seed",
                 ));
             };
-            (s.clone_in(alloc), 1)
+            (s.clone_in(), 1)
         }
         (r @ (Some(_) | None), _) => {
             r.drop_with(alloc);
@@ -3181,15 +3179,15 @@ fn eval_reachable_from_call<H: PipelineHost>(
 
     let catalog = ctx.catalog;
     let Some(edge) = args.as_slice().get(edge_idx) else {
-        seed.free(alloc);
+        seed.free();
         args.drop_with_alloc_elems(alloc);
         return Err(PipelineError::new_in("missing reachable_from edge"));
     };
     let res = match edge {
         PipelineValue::Text(mode) => match mode.as_str() {
-            "deps" => Ok(seed.reachable_workspace(catalog, true, false, alloc)),
-            "rdeps" => Ok(seed.reachable_workspace(catalog, false, true, alloc)),
-            "both" => Ok(seed.reachable_workspace(catalog, true, true, alloc)),
+            "deps" => Ok(seed.reachable_workspace(catalog, true, false)),
+            "rdeps" => Ok(seed.reachable_workspace(catalog, false, true)),
+            "both" => Ok(seed.reachable_workspace(catalog, true, true)),
             other => {
                 let mut msg = CompactString::from("unknown edge relation `");
                 msg.push_str(other);
@@ -3214,7 +3212,6 @@ fn eval_reachable_from_call<H: PipelineHost>(
                         v.free(alloc);
                         keep
                     },
-                    alloc,
                 );
                 ctx.pop_locals(outer, alloc);
                 result
@@ -3231,7 +3228,7 @@ fn eval_reachable_from_call<H: PipelineHost>(
         )),
     };
 
-    seed.free(alloc);
+    seed.free();
     args.drop_with_alloc_elems(alloc);
     res.map(PipelineValue::CrateSet)
 }
@@ -3257,7 +3254,7 @@ fn eval_crate_where<H: PipelineHost>(
         let v = match res {
             Ok(v) => v,
             Err(e) => {
-                kept.free(alloc);
+                kept.free();
                 ctx.pop_locals(outer, alloc);
                 return Err(e);
             }
@@ -3266,7 +3263,7 @@ fn eval_crate_where<H: PipelineHost>(
             Ok(b) => b,
             Err(e) => {
                 v.free(alloc);
-                kept.free(alloc);
+                kept.free();
                 ctx.pop_locals(outer, alloc);
                 return Err(e);
             }
@@ -3277,7 +3274,7 @@ fn eval_crate_where<H: PipelineHost>(
         }
     }
     ctx.pop_locals(outer, alloc);
-    Ok(CrateSet::from_indices_topo(ctx.catalog, kept, alloc))
+    Ok(CrateSet::from_indices_topo(ctx.catalog, kept))
 }
 
 fn eval_table_method<H: PipelineHost>(
@@ -3321,7 +3318,7 @@ fn eval_table_method<H: PipelineHost>(
                     step.push_str(col.as_str());
                     step.push_str(if desc { " DESC)" } else { " ASC)" });
                     out.push_plan_step(step.as_str());
-                    step.free(alloc);
+                    step.free();
                     Ok(PipelineValue::Table(out))
                 }
             } else {
@@ -3341,7 +3338,7 @@ fn eval_table_method<H: PipelineHost>(
                         push_i64(&mut step, n);
                         step.push(')');
                         out.push_plan_step(step.as_str());
-                        step.free(alloc);
+                        step.free();
                         Ok(PipelineValue::Table(out))
                     }
                     Err(_) => Err(PipelineError::new_in(
@@ -3396,12 +3393,12 @@ fn eval_table_method<H: PipelineHost>(
                     }
                     step.push_str("])");
                     proj.push_plan_step(step.as_str());
-                    step.free(alloc);
+                    step.free();
                     Ok(PipelineValue::Table(proj))
                 } else {
                     Err(PipelineError::new_in("`project`: unknown column name"))
                 };
-                cols.free(alloc);
+                cols.free();
                 out
             } else {
                 Err(PipelineError::new_in("`project` expects a list of column name strings"))
@@ -3425,7 +3422,7 @@ fn eval_table_method<H: PipelineHost>(
                         step.push_str(rcol.as_str());
                         step.push(')');
                         joined.push_plan_step(step.as_str());
-                        step.free(alloc);
+                        step.free();
                         Ok(PipelineValue::Table(joined))
                     }
                     None => Err(PipelineError::new_in(
@@ -3472,7 +3469,7 @@ fn eval_table_method<H: PipelineHost>(
             if !args.is_empty() {
                 Err(PipelineError::new_in("`explain()` takes 0 arguments"))
             } else {
-                Ok(PipelineValue::Text(tb.explain_in(alloc)))
+                Ok(PipelineValue::Text(tb.explain_in()))
             }
         }
         "to_tab" => {
@@ -3574,7 +3571,7 @@ fn eval_table_where<H: PipelineHost>(
     step.push_str(body);
     step.push(')');
     out.push_plan_step(step.as_str());
-    step.free(alloc);
+    step.free();
     Ok(out)
 }
 
@@ -3586,14 +3583,14 @@ fn eval_snippet_expr<H: PipelineHost>(
     if usize::from(ctx.depth) >= MAX_PIPELINE_DEPTH || !charge_bytes(&mut ctx.remaining, src.len()) {
         return Err(PipelineError::new_in("pipeline callback size or depth limit exceeded"));
     }
-    let toks = pipeline_tokens(src, alloc)?;
+    let toks = pipeline_tokens(src)?;
     let mut p = Parser::new(src, toks.as_slice());
     let prev_pure = ctx.in_pure_callback;
     ctx.in_pure_callback = true;
     let res = eval_expr(&mut p, ctx, alloc);
     ctx.in_pure_callback = prev_pure;
     let trailing = p.peek();
-    toks.free(alloc);
+    toks.free();
     match res {
         Ok(v) => {
             if let Some(extra) = trailing {
@@ -4454,10 +4451,10 @@ fn encode_pipeline_value<'a>(
         PipelineValue::Closure(cl) => {
             // Hosts can insert closures without parsing them. Skip the whole
             // binding if any nested body would prevent restoring the snapshot.
-            match pipeline_tokens(cl.body_src.as_str(), alloc) {
-                Ok(toks) => toks.free(alloc),
+            match pipeline_tokens(cl.body_src.as_str()) {
+                Ok(toks) => toks.free(),
                 Err(err) => {
-                    err.free(alloc);
+                    err.free();
                     return None;
                 }
             }
@@ -4636,7 +4633,7 @@ fn decode_pipeline_value<'a>(
                 }
                 let cs = CrateSet::from_names(catalog, refs.as_slice(), alloc);
                 if cs.len() != count {
-                    cs.free(alloc);
+                    cs.free();
                     return Err(c.invalid("packages", &"unknown or duplicate crate in snapshot"));
                 }
                 PipelineValue::CrateSet(cs)
@@ -4686,11 +4683,11 @@ fn decode_pipeline_value<'a>(
                     v.drop_with_alloc_elems(alloc)
                 });
                 let body_s = f.cursor("body_src")?.text()?;
-                match pipeline_tokens(body_s, alloc) {
-                    Ok(toks) => toks.free(alloc),
+                match pipeline_tokens(body_s) {
+                    Ok(toks) => toks.free(),
                     Err(err) => {
                         let cause = c.invalid("closure.body_src", &err);
-                        err.free(alloc);
+                        err.free();
                         return Err(cause);
                     }
                 }
@@ -4752,7 +4749,7 @@ fn decode_pipeline_value<'a>(
                         let env_hex = cf.cursor("env_hex")?.text()?;
                         let base_offset: u64 = cf.take("base_offset")?;
                         let cucaps = decode_text_list(&cf.cursor("using_caps")?, alloc)?;
-                        let Some(env_bytes) = decode_hex_bytes(env_hex, alloc) else {
+                        let Some(env_bytes) = decode_hex_bytes(env_hex) else {
                             cucaps.drop_with_alloc_elems(alloc);
                             return Err(comp_c.invalid(
                                 "compiled.env_hex",
@@ -4922,7 +4919,7 @@ fn cmp_ord_op(ord: core::cmp::Ordering, op: &str) -> Result<bool, PipelineError>
     })
 }
 
-fn parse_f64_literal(s: &str, alloc: Alloc<'_>) -> Option<f64> {
+fn parse_f64_literal(s: &str) -> Option<f64> {
     let parsed = if s.contains('_') {
         let mut clean = CompactString::new();
         for ch in s.chars() {
@@ -4931,7 +4928,7 @@ fn parse_f64_literal(s: &str, alloc: Alloc<'_>) -> Option<f64> {
             }
         }
         let parsed = clean.as_str().parse::<f64>();
-        clean.free(alloc);
+        clean.free();
         parsed
     } else {
         s.parse::<f64>()
@@ -4943,8 +4940,7 @@ fn parse_f64_literal(s: &str, alloc: Alloc<'_>) -> Option<f64> {
 }
 
 fn unescape_str_literal(
-    lit: &str,
-    alloc: Alloc<'_>,
+    lit: &str
 ) -> Result<CompactString, PipelineError> {
     let inner = lit.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
         .ok_or_else(|| PipelineError::new_in("unterminated string literal"))?;
@@ -4963,7 +4959,7 @@ fn unescape_str_literal(
                     out.push(other);
                 }
                 None => {
-                    out.free(alloc);
+                    out.free();
                     return Err(PipelineError::new_in("unterminated string literal"));
                 }
             }
@@ -5019,8 +5015,7 @@ fn decode_hex_32(s: &str) -> Option<[u8; 32]> {
 }
 
 fn decode_hex_bytes(
-    s: &str,
-    alloc: Alloc<'_>,
+    s: &str
 ) -> Option<CompactVec<u8>> {
     let bytes = s.as_bytes();
     if bytes.len() % 2 != 0 {
@@ -5029,11 +5024,11 @@ fn decode_hex_bytes(
     let mut out = CompactVec::with_capacity((bytes.len() / 2).min(MAX_PREALLOC));
     for chunk in bytes.chunks_exact(2) {
         let Some(hi) = chunk.first().copied().and_then(hex_nibble) else {
-            out.free(alloc);
+            out.free();
             return None;
         };
         let Some(lo) = chunk.last().copied().and_then(hex_nibble) else {
-            out.free(alloc);
+            out.free();
             return None;
         };
         out.push((hi << 4) | lo);

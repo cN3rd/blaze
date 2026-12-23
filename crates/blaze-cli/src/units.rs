@@ -277,7 +277,7 @@ impl<'a> WorkspaceUnits<'a> {
         let count = u32::try_from(members.len()).map_err(|_| overflow())?;
         let directory_end = Self::directory_end(members.len()).ok_or_else(overflow)?;
         let mut order = Scratch::with_capacity(members.len(), alloc);
-        order.extend_from_iter(members.iter(), alloc);
+        order.extend_from_iter(members.iter());
         order.sort_unstable_by_key(|(name, _)| *name);
         if order.windows(2).any(|pair| pair[0].0 == pair[1].0) {
             return Err(CliError::Text { what: "the packed workspace units list a member manifest twice" });
@@ -518,8 +518,8 @@ pub fn lay_with_manifest<'f, 'l>(
                         };
                         // A path asked again is answered once (the layout keeps the first).
                         if !paths.iter().any(|known| known == path) {
-                            paths.try_push(&arena, path).map_err(|_| CliError::Text { what: "cannot store workspace manifest paths in the 32-bit text slab" })?;
-                            texts.try_push(&arena, text.unwrap_or("")).map_err(|_| CliError::Text { what: "cannot store workspace manifests in the 32-bit text slab" })?;
+                            paths.try_push(path).map_err(|_| CliError::Text { what: "cannot store workspace manifest paths in the 32-bit text slab" })?;
+                            texts.try_push(text.unwrap_or("")).map_err(|_| CliError::Text { what: "cannot store workspace manifests in the 32-bit text slab" })?;
                             present.push(found);
                         }
                         if let Err(error) = layout.manifest(path, text) {
@@ -531,7 +531,7 @@ pub fn lay_with_manifest<'f, 'l>(
                         let listing = sweep::read_listing(&cx, root, stamps, dir, rows, frame)?;
                         let entries: Option<Scratch<'_, Entry<'_>>> = listing.as_ref().map(|listing| {
                             let mut entries = { Scratch::with_capacity(listing.len(), alloc) };
-                            entries.extend_from_iter(listing.entries().map(|(name, is_dir)| Entry { name, is_dir }), alloc);
+                            entries.extend_from_iter(listing.entries().map(|(name, is_dir)| Entry { name, is_dir }));
                             entries
                         });
                         layout.listing(dir, entries.as_ref().map(|items| items.as_slice()));
@@ -582,9 +582,9 @@ pub fn lay_with_manifest<'f, 'l>(
             // the units of each member it depends on, at the source the root lists them by, so
             // they are made dependencies first ([`deps_first`]).
             let mut listed: Scratch<'_, Option<(Name, ContentId)>> = { Scratch::with_capacity(units.members.len(), alloc) };
-            listed.extend_from_iter(units.members.iter().map(|_| None), alloc);
+            listed.extend_from_iter(units.members.iter().map(|_| None));
             let mut made_of: Scratch<'_, Option<Made<'f>>> = { Scratch::with_capacity(units.members.len(), alloc) };
-            made_of.extend_from_iter(units.members.iter().map(|_| None), alloc);
+            made_of.extend_from_iter(units.members.iter().map(|_| None));
             let below = below_bstd(&units.members, alloc)?;
             for k in deps_first(&units.members, alloc)?.iter().copied() {
                 let invalid = || CliError::Text { what: "invalid member index in the layout's dependency order" };
@@ -1569,7 +1569,7 @@ fn deps_first<'f>(members: &[layout::Member<'_>], alloc: Alloc<'f>) -> Result<Sc
     let mut order: Scratch<'_, usize> = { Scratch::with_capacity(members.len(), alloc) };
     // 0: not met, 1: being walked, 2: placed.
     let mut state: Scratch<'_, u8> = { Scratch::with_capacity(members.len(), alloc) };
-    state.extend_from_iter(members.iter().map(|_| 0u8), alloc);
+    state.extend_from_iter(members.iter().map(|_| 0u8));
     // Each member being walked, with how many of its dependencies were looked at.
     let mut stack: Scratch<'_, (usize, usize)> = { Scratch::new(alloc) };
     for start in 0..members.len() {
@@ -1817,9 +1817,9 @@ fn shipped_std_use_allow(root: &str) -> bool {
 /// under a blaze edition). bstd itself is not below itself. All `false` when no member is bstd.
 fn below_bstd<'f>(members: &[layout::Member<'_>], alloc: Alloc<'f>) -> Result<Scratch<'f, bool>, CliError> {
     let mut below: Scratch<'_, bool> = { Scratch::with_capacity(members.len(), alloc) };
-    below.extend_from_iter(members.iter().map(|_| false), alloc);
+    below.extend_from_iter(members.iter().map(|_| false));
     let mut stack: Scratch<'_, usize> = { Scratch::new(alloc) };
-    stack.extend_from_iter(members.iter().enumerate().filter(|(_, member)| member.name.as_str() == BSTD_PACKAGE).map(|(at, _)| at), alloc);
+    stack.extend_from_iter(members.iter().enumerate().filter(|(_, member)| member.name.as_str() == BSTD_PACKAGE).map(|(at, _)| at));
     // Bounded: a member is pushed only when it is marked, and marked once.
     while let Some(at) = stack.pop() {
         let member = members.get(at).ok_or_else(|| CliError::Text { what: "invalid member index below bstd" })?;

@@ -372,8 +372,8 @@ fn fn_ptr_emission_preserves_header_binder_and_effects_and_requires_an_output() 
     let view = View::read(bytes.as_slice()).expect("pointer bytes");
     let mut words = guard(CapVec::new(), alloc());
     let (buf, word_alloc) = words.parts_mut();
-    { let alloc = word_alloc;
-        view.goal(StepId(0)).copy_into(buf, alloc);
+    { 
+        view.goal(StepId(0)).copy_into(buf);
     }
     let decoded = Decode::new_in(alloc()).run(&mut fx.tys, words.as_slice()).expect("decode pointer");
     assert_eq!(decoded, Some(pred));

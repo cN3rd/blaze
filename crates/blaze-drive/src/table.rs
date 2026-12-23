@@ -120,7 +120,7 @@ impl TableIndices {
                         wide.drop_with(alloc);
                         return Err(TableError::Capacity);
                     };
-                    if let Err(error) = wide.try_push(index, alloc) {
+                    if let Err(error) = wide.try_push(index) {
                         wide.drop_with(alloc);
                         return Err(TableError::Alloc(error.why));
                     }
@@ -166,9 +166,9 @@ impl<A: Allocator> Drop for Buckets<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
         let alloc = erased.handle();
-        self.ctrl.clear_and_free(alloc);
+        self.ctrl.clear_and_free();
         replace_linear(&mut self.indices, TableIndices::U32(CapVec::new())).drop_with(alloc);
-        self.shifts.clear_and_free(alloc);
+        self.shifts.clear_and_free();
     }
 }
 
@@ -279,7 +279,7 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
                 let alloc = erased.handle();
                 let slot = self.buckets.ctrl.get_mut(bucket).ok_or(TableError::Inconsistent)?;
                 ({ self.buckets.indices.set(bucket, self.entries.len(), alloc) })?;
-                ({ self.entries.try_push((key, value), alloc) }).map_err(|error| TableError::Alloc(error.why))?;
+                ({ self.entries.try_push((key, value)) }).map_err(|error| TableError::Alloc(error.why))?;
                 *slot = tag;
                 Ok(None)
             }

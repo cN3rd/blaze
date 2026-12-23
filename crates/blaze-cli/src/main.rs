@@ -1035,7 +1035,7 @@ pub(crate) fn parse_flags_in<'a>(
     }
     let argv = { let alloc = frame.arena().alloc();
         let mut argv = guarded::Scratch::with_capacity(args.len(), alloc);
-        argv.extend_from_iter(args.each().skip(1), alloc);
+        argv.extend_from_iter(args.each().skip(1));
         argv
     };
     parse_command_words(argv.as_slice(), frame, package)
@@ -1783,7 +1783,7 @@ fn write_program_error(
     let erased = blaze_own::Erased::new(frame);
     let argv = { let alloc = frame.arena().alloc();
         let mut argv = guarded::Scratch::with_capacity(args.len(), alloc);
-        argv.extend_from_iter(args.each().skip(1).take_while(|word| *word != "--"), alloc);
+        argv.extend_from_iter(args.each().skip(1).take_while(|word| *word != "--"));
         argv
     };
     let mut view = None;
@@ -1824,7 +1824,7 @@ fn write_run_diagnostic(
             let headline = lines.next().unwrap_or("");
             {
                 let mut details = guarded::Scratch::new(alloc);
-                details.extend_from_iter(lines, alloc);
+                details.extend_from_iter(lines);
                 frame::message(&mut drawn.0, blaze_report::Severity::Error, headline, details.as_slice(), caps, alloc);
             }
         }
@@ -1846,7 +1846,7 @@ fn try_write_cli_parse_error(
     let argv = { let alloc = frame.arena().alloc();
         let mut argv = guarded::Scratch::with_capacity(args.len(), alloc);
         let guest = matches!(args.get(1), Some("run" | "test"));
-        argv.extend_from_iter(args.each().skip(1).take_while(|word| !guest || *word != "--"), alloc);
+        argv.extend_from_iter(args.each().skip(1).take_while(|word| !guest || *word != "--"));
         argv
     };
     let tail = argv.as_slice();
@@ -1963,7 +1963,7 @@ fn command(
         let frame = cx.frame();
         let argv = { let alloc = frame.arena().alloc();
             let mut argv = guarded::Scratch::with_capacity(args.len(), alloc);
-            argv.extend_from_iter(args.each(), alloc);
+            argv.extend_from_iter(args.each());
             argv
         };
         let erased = blaze_own::Erased::new(frame);
@@ -2201,7 +2201,7 @@ fn rpc_command(
     let alloc = erased.handle();
     let argv = { let alloc = frame.arena().alloc();
         let mut argv = guarded::Scratch::with_capacity(args.len(), alloc);
-        argv.extend_from_iter(args.each(), alloc);
+        argv.extend_from_iter(args.each());
         argv
     };
     let parsed = match bstd::cli::parse_in(

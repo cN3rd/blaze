@@ -962,7 +962,7 @@ fn push_item<'a, T: DropWith<Alloc<'a>>>(
     items: &mut cap::Vec<T>,
     #[blaze::consumes] item: T,
 ) -> Result<(), StateError> {
-    let pushed = { let alloc = storage; items.try_push(item, alloc) };
+    let pushed = {  items.try_push(item) };
     if let Err(refused) = pushed {
         refused.value.drop_with(storage);
         return Err(StateError::Alloc(refused.why));
@@ -985,7 +985,7 @@ fn join_dotted<'a>(
 ) -> Result<LinearGuard<cap::String, impl FnOnce(cap::String) + 'a>, StateError> {
     let mut out = plan_text(parent, storage)?;
     if !parent.is_empty() {
-        ({ let alloc = storage; out.try_push('.', alloc) })?;
+        ({  out.try_push('.') })?;
     }
     ({  Ok::<_, blaze_own::AllocFailure>(out.push_str(child)) })?;
     Ok(out)
@@ -1345,7 +1345,7 @@ fn diff_field_list<'a, A: Allocator + Copy>(
     let mut v1_matched = scratch(storage);
     ({  v1_matched.try_reserve_exact(v1_fields.len().min(256)) }).map_err(blaze_own::AllocFailure::from)?;
     for _ in 0..v1_fields.len() {
-        push_scratch(storage, &mut v1_matched, false)?;
+        push_scratch(&mut v1_matched, false)?;
     }
 
     let mut added_required = scratch(storage);
@@ -1427,14 +1427,14 @@ fn diff_field_list<'a, A: Allocator + Copy>(
                 value,
             })?;
         } else {
-            push_scratch(storage, &mut added_required, f2)?;
+            push_scratch(&mut added_required, f2)?;
         }
     }
 
     let mut unmatched_removed = scratch(storage);
     for (idx, f1) in v1_fields.iter().enumerate() {
         if v1_matched.get(idx).copied() == Some(false) {
-            push_scratch(storage, &mut unmatched_removed, f1)?;
+            push_scratch(&mut unmatched_removed, f1)?;
         }
     }
 

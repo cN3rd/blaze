@@ -219,14 +219,14 @@ impl<'a> Units<'a> {
                         return Err(LintError::BadHole { index: entry, hole });
                     }
                     previous_end = hole.end;
-                    units.holes.columns_mut().try_push(hole, alloc)?;
-                    units.children.columns_mut().try_push(count(entry + 1)?, alloc)?;
+                    units.holes.columns_mut().try_push(hole)?;
+                    units.children.columns_mut().try_push(count(entry + 1)?)?;
                 }
                 if let Some(bad) = children.bad {
                     return Err(bad);
                 }
                 let to = count(units.holes.len())?;
-                units.list.columns_mut().try_push(UnitPlan { base, end, children: Run { from, to } }, alloc)?;
+                units.list.columns_mut().try_push(UnitPlan { base, end, children: Run { from, to } })?;
             }
             Ok(units)
         }
@@ -253,13 +253,13 @@ impl<'a> Units<'a> {
                     if hole.start < previous_end || hole.end > range.end {
                         return Err(LintError::BadHole { index: child_unit, hole });
                     }
-                    units.holes.columns_mut().try_push(Span::new(hole.start - range.start, hole.end - range.start), alloc)?;
-                    units.children.columns_mut().try_push(count(child_unit)?, alloc)?;
+                    units.holes.columns_mut().try_push(Span::new(hole.start - range.start, hole.end - range.start))?;
+                    units.children.columns_mut().try_push(count(child_unit)?)?;
                     previous_end = hole.end;
                     child = tree.next_sibling(item);
                 }
                 let to = count(units.holes.len())?;
-                units.list.columns_mut().try_push(UnitPlan { base: range.start, end: range.end, children: Run { from, to } }, alloc)?;
+                units.list.columns_mut().try_push(UnitPlan { base: range.start, end: range.end, children: Run { from, to } })?;
             }
             Ok(units)
         }
@@ -361,7 +361,7 @@ pub fn own_text<'b>(plan: UnitPlan, holes: &[Span], text: &str, alloc: Alloc<'b>
             Ok::<_, blaze_own::AllocFailure>(own.push_str(piece))?;
             let start = count(own.len())?;
             Ok::<_, blaze_own::AllocFailure>(own.push_str(HOLE_MARK))?;
-            marks.try_push(Span::new(start, count(own.len())?), alloc)?;
+            marks.try_push(Span::new(start, count(own.len())?))?;
             from = crate::index(hole.end);
         }
         let rest = whole.get(from..).ok_or(LintError::BadHole { index: holes.len(), hole: Span::new(count(from)?, count(whole.len())?) })?;
@@ -440,7 +440,7 @@ impl<'a> Units<'a> {
         }
         {
             scratch.clear();
-            scratch.try_resize(self.list.len(), file, alloc)?;
+            scratch.try_resize(self.list.len(), file)?;
         }
         // The file's one fact `variant-count` reads, gathered once for all its units.
         let variants = match rules.runs(Rule::VariantCount) {
@@ -515,7 +515,7 @@ use blaze_own::cap::Vec;
             let linted = units.lint_all(&RuleSet::ALL, text, file, alloc, &mut out, &mut scratch, |_| {});
             assert_eq!(linted, Err(LintError::BadZirUnit { unit: 0 }));
         }
-        { scratch.free(alloc); }
+        { scratch.free(); }
         assert!(matches!(units.own(1, "x", alloc), Err(LintError::BadZirUnit { unit: 1 })));
     }
 
@@ -533,7 +533,7 @@ use blaze_own::cap::Vec;
         let mut scratch = Vec::new();
         let file = Scope::file(TestBits::NONE, false, false);
         let linted = units.lint_all_zir(&RuleSet::ALL, view, file, alloc, &mut out, &mut scratch, |_| {});
-        scratch.free(alloc);
+        scratch.free();
         let Err(LintError::BadZirUtf8 { unit: 2, cause }) = linted else {
             panic!("expected invalid source in the second item");
         };
@@ -555,7 +555,7 @@ use blaze_own::cap::Vec;
         let mut scratch = Vec::new();
         let file = Scope::file(TestBits::NONE, false, false);
         let linted = units.lint_all_zir(&RuleSet::ALL, view, file, alloc, &mut out, &mut scratch, |_| {});
-        scratch.free(alloc);
+        scratch.free();
         assert_eq!(linted, Err(LintError::BadZirUnit { unit: 0 }));
     }
 

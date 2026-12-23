@@ -828,7 +828,7 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
     };
     let tls_plan = program.tls.map(|t| TlsPlan { descriptor: t.descriptor, initial_root });
     let t_eh_room = runner.now_ns();
-    let room = eh_room_with_par(&members, program.personality, platform, program.natives, runner, alloc)?;
+    let room = eh_room_with_par(&members, program.personality, platform, program.natives, runner)?;
     times.eh_room_ns = runner.now_ns().saturating_sub(t_eh_room);
     BrandedAlloc::scope(alloc, |balloc| {
     let (laid, text_plan) = lay_out_plan_par(
@@ -847,8 +847,8 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
         &mut times,
         alloc,
     )?;
-    let laid = LinearGuard::new(laid, move |laid| { laid.free(alloc) });
-    let text_plan = LinearGuard::new(text_plan, move |p| { p.free(alloc) });
+    let laid = LinearGuard::new(laid, move |laid| { laid.free() });
+    let text_plan = LinearGuard::new(text_plan, move |p| { p.free() });
     let debug_bytes = if let Some(info) = debug_lines {
         let image_base = match platform {
             Platform::MacosArm64 => macho::BASE,
@@ -920,8 +920,8 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
             let merged = None;
             let t_eh = runner.now_ns();
             let eh = LinearGuard::new(
-                eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner, alloc)?,
-                move |eh| { eh.free(alloc) },
+                eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner)?,
+                move |eh| { eh.free() },
             );
             times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
             let bound = count_bound_imports(
@@ -938,7 +938,7 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
                 0,
             )?;
             let aux_digest = if capture_slots {
-                macho::macho_aux_digest(&eh, program.symbol_names, program.name, alloc)
+                macho::macho_aux_digest(&eh, program.symbol_names, program.name)
             } else {
                 [0; 32]
             };
@@ -990,8 +990,8 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
             let merged = None;
             let t_eh = runner.now_ns();
             let eh = LinearGuard::new(
-                eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner, alloc)?,
-                move |eh| { eh.free(alloc) },
+                eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner)?,
+                move |eh| { eh.free() },
             );
             times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
             let bound = count_bound_imports(
@@ -1223,7 +1223,7 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
     };
     let tls_plan = program.tls.map(|t| TlsPlan { descriptor: t.descriptor, initial_root });
     let t_eh_room = runner.now_ns();
-    let room = eh_room_with_par(&members, program.personality, platform, program.natives, runner, alloc)?;
+    let room = eh_room_with_par(&members, program.personality, platform, program.natives, runner)?;
     times.eh_room_ns = runner.now_ns().saturating_sub(t_eh_room);
     BrandedAlloc::scope(alloc, |balloc| {
     let (laid, text_plan) = lay_out_plan_par(
@@ -1242,8 +1242,8 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
         &mut times,
         alloc,
     )?;
-    let laid = LinearGuard::new(laid, move |laid| { laid.free(alloc) });
-    let text_plan = LinearGuard::new(text_plan, move |p| { p.free(alloc) });
+    let laid = LinearGuard::new(laid, move |laid| { laid.free() });
+    let text_plan = LinearGuard::new(text_plan, move |p| { p.free() });
 
     // Resolve every requested `(c_name, Symbol)` to its placed function or static/vtable address.
     let mut fn_homes = LinearGuard::new(
@@ -1311,8 +1311,8 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
             let merged = None;
             let t_eh = runner.now_ns();
             let eh = LinearGuard::new(
-                eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner, alloc)?,
-                move |eh| { eh.free(alloc) },
+                eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner)?,
+                move |eh| { eh.free() },
             );
             times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
             // macOS C ABI: Apple's `dlsym(handle, c_name)` always prepends `_` when searching
@@ -1395,8 +1395,8 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
             let merged = None;
             let t_eh = runner.now_ns();
             let eh = LinearGuard::new(
-                eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner, alloc)?,
-                move |eh| { eh.free(alloc) },
+                eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner)?,
+                move |eh| { eh.free() },
             );
             times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
             let mut elf_exports = LinearGuard::new(
@@ -1738,7 +1738,7 @@ pub fn count_shared_stencils(functions: &[RecordFunction<'_>], alloc: Alloc<'_>)
             members.push(Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) });
         }
         let duplicates = layout_count_shared_stencils(members.as_slice(), alloc);
-        members.free(alloc);
+        members.free();
         duplicates
     }
 }
@@ -2481,7 +2481,7 @@ pub fn export_records_par_macho_delta<'a, R: ExportRunner>(
             LinearGuard::dismiss(patches),
             LinearGuard::dismiss(patch_bytes),
         ),
-        move |plan| { plan.free(alloc) },
+        move |plan| { plan.free() },
     );
     // Patch the caller's final buffer directly. A successful delta needs only the baseline copy.
     let mut bytes = LinearGuard::new(<[_]>::to_vec(prev_binary), move |v| v.drop_with(alloc));

@@ -713,7 +713,7 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
     };
     // Each distinct type once: the walk's step bound counts types, not their uses.
     let mut seen = guard(Vec::new(), alloc);
-    seen.0.extend_from_iter(done.expr_ty.iter().chain(done.pat_ty.iter()).copied(), alloc);
+    seen.0.extend_from_iter(done.expr_ty.iter().chain(done.pat_ty.iter()).copied());
     seen.0.sort_unstable();
     dedup_sorted(&mut seen.0);
     let tys = done.types.view();

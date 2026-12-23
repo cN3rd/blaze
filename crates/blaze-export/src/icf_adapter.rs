@@ -210,7 +210,7 @@ mod tests {
             let mut work = RefinementWork::default();
             let plan = LinearGuard::new(
                 fold_records(&records, &[], false, &Jobs(&SequentialExportRunner), true, &mut work, alloc)?,
-                move |v| { v.free(alloc) },
+                move |v| { v.free() },
             );
             assert_eq!(verify_icf_soundness(
                 records.source.members, records.order, records.by_symbol, &[], &[], None, plan.rep.as_slice(),

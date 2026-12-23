@@ -300,7 +300,7 @@ pub fn encode_tree_into(entries: &[TreeBuildEntry<'_>], out: &mut CapVec<u8>, al
 {
     out.clear();
     write_tree(entries, |bytes| {
-        ({ out.try_extend_from_slice(bytes, alloc) })
+        ({ out.try_extend_from_slice(bytes) })
             .map_err(|why| GitError::allocation(GitFile::Worktree, out.len(), why))
     },
     alloc)
@@ -639,7 +639,7 @@ impl<'a> ObjectStore<'a> for MemStore<'a> {
         let Some(obj) = self.objects.0.get(oid) else {
             return Ok(None);
         };
-        out.try_extend_from_slice(&obj.body.0, alloc)
+        out.try_extend_from_slice(&obj.body.0)
             .map_err(|why| GitError::allocation(GitFile::LooseObject(*oid), 0, why))?;
         Ok(Some(obj.kind))
     }

@@ -269,7 +269,7 @@ pub fn verify_termination_planted(
         charge(&mut work, total)?;
         charge(&mut work, spec.arcs.len())?;
         scratch.clear();
-        scratch.try_resize(total, EdgeCell::None, alloc).map_err(|_| SctFailure::AllocFailure)?;
+        scratch.try_resize(total, EdgeCell::None).map_err(|_| SctFailure::AllocFailure)?;
         let cols = usize::from(to_arity);
         for arc in spec.arcs {
             if arc.src_param.0 >= from_arity {
@@ -302,7 +302,6 @@ pub fn verify_termination_planted(
                 offset, from: spec.from, to: spec.to, from_arity, to_arity,
             },
             max_graphs, &mut work,
-            alloc,
         )?;
     }
 
@@ -329,7 +328,6 @@ pub fn verify_termination_planted(
                     rhs.to_arity,
                     &mut scratch,
                     &mut work,
-                    alloc,
                 )?;
                 let hdr = GraphHeader {
                     offset: u32::try_from(cells.len()).map_err(|_| SctFailure::SizeOverflow)?,
@@ -339,7 +337,6 @@ pub fn verify_termination_planted(
                 insert_graph(
                     &mut headers, &mut cells, &mut order, scratch.as_slice(),
                     hdr, max_graphs, &mut work,
-                    alloc,
                 )?;
             }
         }
@@ -360,7 +357,6 @@ pub fn verify_termination_planted(
                 hdr.to_arity,
                 &mut scratch,
                 &mut work,
-                alloc,
             )?;
             if scratch.as_slice() == g_slice {
                 idempotent_cycles_checked += 1; // At most max_graphs distinct cycles.
@@ -406,8 +402,7 @@ fn insert_graph(
     candidate: &[EdgeCell],
     hdr: GraphHeader,
     limit: u32,
-    work: &mut usize,
-    alloc: Alloc<'_>,
+    work: &mut usize
 ) -> Result<(), SctFailure> {
     let mut lo = 0usize;
     let mut hi = order.len();
@@ -434,9 +429,9 @@ fn insert_graph(
         return Err(SctFailure::ClosureLimitExceeded { limit });
     }
     charge(work, index.checked_sub(lo).ok_or(SctFailure::SizeOverflow)?)?;
-    cells.try_extend_from_slice(candidate, alloc).map_err(|_| SctFailure::AllocFailure)?;
-    headers.try_push(hdr, alloc).map_err(|_| SctFailure::AllocFailure)?;
-    order.try_push(graph_id, alloc).map_err(|_| SctFailure::AllocFailure)?;
+    cells.try_extend_from_slice(candidate).map_err(|_| SctFailure::AllocFailure)?;
+    headers.try_push(hdr).map_err(|_| SctFailure::AllocFailure)?;
+    order.try_push(graph_id).map_err(|_| SctFailure::AllocFailure)?;
     order.as_mut_slice().get_mut(lo..).ok_or(SctFailure::SizeOverflow)?.rotate_right(1);
     Ok(())
 }
@@ -448,8 +443,7 @@ fn compose_into(
     rhs: &[EdgeCell],
     cols: u16,
     out: &mut CompactVec<EdgeCell>,
-    work: &mut usize,
-    alloc: Alloc<'_>,
+    work: &mut usize
 ) -> Result<(), SctFailure> {
     let r_len = usize::from(rows);
     let m_len = usize::from(mid);
@@ -477,7 +471,7 @@ fn compose_into(
                 }
                 m += 1;
             }
-            out.try_push(acc, alloc).map_err(|_| SctFailure::AllocFailure)?;
+            out.try_push(acc).map_err(|_| SctFailure::AllocFailure)?;
             c += 1;
         }
         r += 1;

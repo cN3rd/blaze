@@ -442,9 +442,9 @@ fn shell_escaping_prevents_injection_across_bash_zsh_and_fish() {
     // Verify `render_shell_delta` emits clean shell commands for all 3 shells.
     let mut exports = ArenaGuard::new();
     let mut unsets = ArenaGuard::new();
-    { let alloc = arena.alloc();
-        exports.append(EnvVar { key: "SAFE_KEY", value: hostile }, alloc).expect("export");
-        unsets.append("OLD_KEY", alloc).expect("unset");
+    { 
+        exports.append(EnvVar { key: "SAFE_KEY", value: hostile }).expect("export");
+        unsets.append("OLD_KEY").expect("unset");
     }
     let delta = crate::ShellDelta {
         cache_key: crate::EnvCacheKey::from_bytes([0x11; 32]),
@@ -645,9 +645,9 @@ fn update_planner_verifies_sha256_blake3_slsa_and_refuses_tampering() {
     // Valid update plan: Install -> Upgrade + Remove!
     let mut m1 = RepoEnv::new()
         .with_blaze("0.20261203.0")
-        .with_pkg(arena, PkgSpec::attested("ripgrep", "14.0.0", HostPlatform::DarwinAarch64))
+        .with_pkg(PkgSpec::attested("ripgrep", "14.0.0", HostPlatform::DarwinAarch64))
         .expect("pkg")
-        .with_pkg(arena, PkgSpec::attested("fd", "9.0.0", HostPlatform::DarwinAarch64))
+        .with_pkg(PkgSpec::attested("fd", "9.0.0", HostPlatform::DarwinAarch64))
         .expect("pkg");
     m1.canonicalize();
 
@@ -663,7 +663,7 @@ fn update_planner_verifies_sha256_blake3_slsa_and_refuses_tampering() {
     // Second update: keep `ripgrep`, upgrade `blaze`, remove `fd`.
     let mut m2 = RepoEnv::new()
         .with_blaze("0.20261204.0")
-        .with_pkg(arena, PkgSpec::attested("ripgrep", "14.0.0", HostPlatform::DarwinAarch64))
+        .with_pkg(PkgSpec::attested("ripgrep", "14.0.0", HostPlatform::DarwinAarch64))
         .expect("pkg");
     m2.canonicalize();
 
@@ -895,7 +895,7 @@ fn switch_rejects_each_changed_identity_field_before_lock_validation() {
     changed.bare_metal_changed = true;
     reject(changed);
     let other = SystemSpec::new(platform)
-        .with_firewall_port(arena, FirewallPortSpec { port: 443, proto_udp: false, allow_ixtp: false })
+        .with_firewall_port(FirewallPortSpec { port: 443, proto_udp: false, allow_ixtp: false })
         .expect("firewall rule");
     let mut changed = plan();
     changed.firewall = diff_system_specs(None, &other, arena).expect("other plan").firewall;
@@ -909,23 +909,23 @@ fn package_sharing_cannot_hide_duplicates_or_conflicting_requirements() {
     let platform = HostPlatform::DarwinAarch64;
     let pkg = PkgSpec::attested("fd", "9", platform);
     let system = SystemSpec::new(platform)
-        .with_pkg(arena, pkg).expect("system package")
-        .with_pkg(arena, pkg).expect("duplicate system package");
+        .with_pkg(pkg).expect("system package")
+        .with_pkg(pkg).expect("duplicate system package");
     assert!(matches!(diff_system_specs(None, &system, arena), Err(EnvError::InvalidLedger { .. })));
     let system = system.with_home(crate::HomeSpec::new());
     assert!(matches!(diff_system_specs(None, &system, arena), Err(EnvError::InvalidLedger { .. })));
 
     let home = crate::HomeSpec::new()
-        .with_pkg(arena, pkg).expect("home package")
-        .with_pkg(arena, pkg).expect("duplicate home package");
+        .with_pkg(pkg).expect("home package")
+        .with_pkg(pkg).expect("duplicate home package");
     assert!(matches!(diff_home_specs(platform, None, &home, arena), Err(EnvError::InvalidLedger { .. })));
     let system = SystemSpec::new(platform).with_home(home);
     assert!(matches!(diff_system_specs(None, &system, arena), Err(EnvError::InvalidLedger { .. })));
 
     let home = crate::HomeSpec::new()
-        .with_pkg(arena, PkgSpec::attested("fd", "10", platform)).expect("different home version");
+        .with_pkg(PkgSpec::attested("fd", "10", platform)).expect("different home version");
     let system = SystemSpec::new(platform).with_blaze("1")
-        .with_pkg(arena, pkg).expect("system package")
+        .with_pkg(pkg).expect("system package")
         .with_home(home);
     let fd = make_verified("fd", "9", platform, b"fd", CapProfile::Workspace, arena).as_locked();
     let lock = make_lock_for_manifest(
@@ -946,8 +946,8 @@ fn switch_checks_lock_rows_even_when_the_manifest_digest_matches() {
     let pkg = PkgSpec::attested("fd", "9", platform);
     let home = crate::HomeSpec::new()
         .with_blaze("1")
-        .with_pkg(arena, pkg).expect("home package")
-        .with_var(arena, "EDITOR", "zed").expect("home variable");
+        .with_pkg(pkg).expect("home package")
+        .with_var("EDITOR", "zed").expect("home variable");
     let fd = make_verified("fd", "9", platform, b"fd", CapProfile::Workspace, arena).as_locked();
     let vars = home.vars.as_slice();
     let wrong = [EnvVar { key: "EDITOR", value: "vim" }];
@@ -965,7 +965,7 @@ fn switch_checks_lock_rows_even_when_the_manifest_digest_matches() {
         assert!(VerifiedSwitch::verify(plan, &lock).is_err());
     }
     let system = SystemSpec::new(platform)
-        .with_pkg(arena, pkg).expect("system package")
+        .with_pkg(pkg).expect("system package")
         .with_home(home);
     let lock = make_lock_for_manifest(
         LayerKind::System, platform, system.manifest_digest(), "1", b"blaze",
@@ -984,12 +984,10 @@ fn atomic_generation_switch_and_o1_rollback_with_unverified_abort() {
         .with_hostname("dev-mac")
         .with_blaze("0.20261203.0")
         .with_darwin_default(
-            arena,
             DarwinDefaultSpec { domain: "com.apple.dock", key: "autohide", value: "true" },
         )
         .expect("default")
         .with_service(
-            arena,
             ServiceSpec {
                 name: "blaze-store",
                 exec_path: "/opt/blaze/store-v1",
@@ -1015,7 +1013,7 @@ fn atomic_generation_switch_and_o1_rollback_with_unverified_abort() {
     let verified1 = VerifiedSwitch::verify(plan1, &lock1).expect("verify gen 1");
 
     let mut ledger = GenerationLedger::new();
-    let gen1 = ledger.commit_switch(arena, &verified1).expect("commit gen 1");
+    let gen1 = ledger.commit_switch(&verified1).expect("commit gen 1");
     assert_eq!(gen1.gen_id, GenerationId(1));
     assert_eq!(gen1.parent_gen, None);
     assert_eq!(ledger.current_id(), Some(GenerationId(1)));
@@ -1026,7 +1024,7 @@ fn atomic_generation_switch_and_o1_rollback_with_unverified_abort() {
     );
     let home_plan = diff_home_specs(s1.platform, None, &home, arena).expect("home plan");
     let home_switch = VerifiedSwitch::verify(home_plan, &home_lock).expect("home switch");
-    assert!(ledger.commit_switch(arena, &home_switch).is_err());
+    assert!(ledger.commit_switch(&home_switch).is_err());
     assert_eq!(ledger.current_record(), Some(gen1));
     assert_eq!(ledger.records().len(), 1);
 
@@ -1035,12 +1033,10 @@ fn atomic_generation_switch_and_o1_rollback_with_unverified_abort() {
         .with_hostname("dev-mac")
         .with_blaze("0.20261204.0")
         .with_darwin_default(
-            arena,
             DarwinDefaultSpec { domain: "com.apple.dock", key: "autohide", value: "false" },
         )
         .expect("default")
         .with_service(
-            arena,
             ServiceSpec {
                 name: "blaze-store",
                 exec_path: "/opt/blaze/store-v2",
@@ -1085,7 +1081,7 @@ fn atomic_generation_switch_and_o1_rollback_with_unverified_abort() {
         exec_path: "/opt/blaze/store-v2"
     }));
     let verified2 = VerifiedSwitch::verify(plan2, &lock2).expect("verify gen 2");
-    let gen2 = ledger.commit_switch(arena, &verified2).expect("commit gen 2");
+    let gen2 = ledger.commit_switch(&verified2).expect("commit gen 2");
     assert_eq!(gen2.gen_id, GenerationId(2));
     assert_eq!(gen2.parent_gen, Some(GenerationId(1)));
     assert_eq!(ledger.current_id(), Some(GenerationId(2)));
@@ -1097,7 +1093,7 @@ fn atomic_generation_switch_and_o1_rollback_with_unverified_abort() {
 
     // Persisted `BLZGEN01` ledger round-trip + tamper refusal.
     let encoded = encode_ledger(&ledger, arena).expect("encode ledger");
-    let decoded = decode_ledger(encoded.as_str(), arena).expect("decode ledger");
+    let decoded = decode_ledger(encoded.as_str()).expect("decode ledger");
     assert_eq!(decoded, ledger);
 
     let raw = encoded.as_str();
@@ -1109,7 +1105,7 @@ fn atomic_generation_switch_and_o1_rollback_with_unverified_abort() {
         bad_ledger.push_str(&raw[idx + 9..]);
     }
     assert!(matches!(
-        decode_ledger(bad_ledger.as_str(), arena),
+        decode_ledger(bad_ledger.as_str()),
         Err(EnvError::InvalidLedger { .. })
     ));
 }
@@ -1149,7 +1145,6 @@ fn run_env_dst_case(tape: &Tape) -> Result<(), Broke> {
                 if plat.is_linux() {
                     sys = sys
                         .with_sysctl(
-                            arena,
                             SysctlSpec { key: "net.core.rmem_max", value: "67108864" },
                         )
                         .map_err(|error| failure("sysctl alloc failed", error))?;
@@ -1180,7 +1175,7 @@ fn run_env_dst_case(tape: &Tape) -> Result<(), Broke> {
                 let verified = VerifiedSwitch::verify(plan, &decoded_lock)
                     .map_err(|error| failure("VerifiedSwitch rejected matching lock", error))?;
                 let rec = ledger
-                    .commit_switch(arena, &verified)
+                    .commit_switch(&verified)
                     .map_err(|error| failure("commit_switch failed", error))?;
                 if ledger.current_id() != Some(rec.gen_id) {
                     return Err(Broke::oracle("current_id did not flip atomically"));
@@ -1205,7 +1200,7 @@ fn run_env_dst_case(tape: &Tape) -> Result<(), Broke> {
             _ => {
                 let wire = encode_ledger(&ledger, arena)
                     .map_err(|error| failure("encode_ledger failed", error))?;
-                let decoded = decode_ledger(wire.as_str(), arena)
+                let decoded = decode_ledger(wire.as_str())
                     .map_err(|error| failure("decode_ledger failed", error))?;
                 if decoded != ledger {
                     return Err(Broke::oracle("ledger round-trip mismatch"));

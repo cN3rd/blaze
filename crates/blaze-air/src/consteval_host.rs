@@ -672,7 +672,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                 (false, false) => {}
             }
         }
-        self.active.try_push(key, alloc).map_err(|_| Error::Alloc)?;
+        self.active.try_push(key).map_err(|_| Error::Alloc)?;
         let initial_fuel = self.limits.fuel;
         // Measure this subtree independently of earlier, possibly deeper siblings.
         let parent_peak = core::mem::replace(&mut self.peak_depth, depth);
@@ -752,7 +752,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                 let mut values = LinearGuard::new(Vec::new(), move |v: Vec<Value<'h>>| v.drop_with(alloc));
                 for &input in inputs {
                     let value = self.expr(instance, args, input, next, alloc)?;
-                    values.try_push(value, alloc).map_err(|_| Error::Alloc)?;
+                    values.try_push(value).map_err(|_| Error::Alloc)?;
                 }
                 let (value, _) = self.call(function, values.as_slice(), next, alloc)?;
                 Ok(value)
@@ -766,7 +766,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                 let mut rows = LinearGuard::new(Vec::new(), move |v: Vec<FieldDesc<'h>>| v.drop_with(alloc));
                 for &(name, field, vis) in fields {
                     let ty = self.expr(instance, args, field, next, alloc)?.ty(field.arg_index())?;
-                    rows.try_push(FieldDesc::new(name, ty, vis), alloc).map_err(|_| Error::Alloc)?;
+                    rows.try_push(FieldDesc::new(name, ty, vis)).map_err(|_| Error::Alloc)?;
                 }
                 let desc = StructDesc::with_repr(rows.as_slice(), repr);
                 let ty = self.arena.struct_from(instance, &[], desc, alloc)?;
@@ -793,7 +793,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                     if tag > repr.max_discriminant() {
                         return Err(invalid);
                     }
-                    rows.try_push(EnumVariantDesc::unit(name, tag), alloc).map_err(|_| Error::Alloc)?;
+                    rows.try_push(EnumVariantDesc::unit(name, tag)).map_err(|_| Error::Alloc)?;
                     implicit = i128::from(tag) + 1;
                 }
                 let desc = EnumDesc::with_repr("ComptimeEnum", repr, rows.as_slice());

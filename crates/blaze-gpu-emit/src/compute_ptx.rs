@@ -1311,7 +1311,7 @@ use super::*;
                 ty: ScalarTy::F32,
                 policy,
             });
-            graph.set_output(out, alloc);
+            graph.set_output(out);
             let mut src = String::new();
             assert!(emit_compute_ptx(
                 &graph, None, "bad\n.entry", ComputePtxOpts::HOPPER, &mut Sink(&mut src, alloc),
@@ -1328,15 +1328,15 @@ use super::*;
             src.clear();
             let tensor = graph.input(1, Shape::d3(2, 3, 4), ScalarTy::F32, policy);
             let reduced = graph.reduce(tensor, MonoidOp::Min, 1, policy);
-            graph.set_output(reduced, alloc);
+            graph.set_output(reduced);
             assert_eq!(emit_compute_ptx(&graph, None, "minimum", ComputePtxOpts::HOPPER, &mut Sink(&mut src, alloc)), Ok(()));
             assert!(src.as_str().contains("%p_oob, %r_row, 8;"));
             assert!(src.as_str().contains("%r_idx, %r_idx, 4, %r_inner;"));
             assert!(src.as_str().contains("setp.lt.f32     %p_mask, %f_acc, %f_mapped;"));
             assert!(src.as_str().contains("setp.nan.f32    %p_done, %f_acc, %f_mapped;"));
             assert!(src.as_str().contains("@%p_done mov.f32 %f_acc, 0f7FC00000;"));
-            src.free(alloc);
-            graph.free(alloc);
+            src.free();
+            graph.free();
         }
         counting.assert_empty();
     }
@@ -1352,7 +1352,7 @@ use super::*;
             let mut src = String::new();
             for policy in [NumericPolicy::STRICT, NumericPolicy::RELAXED] {
                 let softmax = graph.softmax(input, 1, policy);
-                graph.set_output(softmax, alloc);
+                graph.set_output(softmax);
                 let result = emit_compute_ptx(
                     &graph, None, "softmax", ComputePtxOpts::HOPPER, &mut Sink(&mut src, alloc),
                 );
@@ -1367,8 +1367,8 @@ use super::*;
                     assert!(!src.as_str().contains(".ftz."));
                 }
             }
-            src.free(alloc);
-            graph.free(alloc);
+            src.free();
+            graph.free();
         }
         counting.assert_empty();
     }
@@ -1393,7 +1393,7 @@ use super::*;
                 (softmax, "cvt.sat.u32.u64 %r_row"),
                 (stencil, "cvt.sat.u32.u64 %r_x"),
             ] {
-                graph.set_output(node, alloc);
+                graph.set_output(node);
                 src.clear();
                 assert_eq!(emit_compute_ptx(
                     &graph, None, "wide", ComputePtxOpts::HOPPER, &mut Sink(&mut src, alloc),
@@ -1403,8 +1403,8 @@ use super::*;
             }
             assert!(src.as_str().contains("rem.s64         %s_mod, %s_coord, 2147483648;"));
             assert!(src.as_str().contains("cvt.u32.s64     %r_sx, %s_mod;"));
-            src.free(alloc);
-            graph.free(alloc);
+            src.free();
+            graph.free();
         }
         counting.assert_empty();
     }
@@ -1420,7 +1420,7 @@ use super::*;
             let a = graph.input(0, Shape::d2(2, 17), ScalarTy::F32, policy);
             let b = graph.input(1, Shape::d2(65, 17), ScalarTy::F32, policy);
             let product = graph.matmul(a, b, true, policy);
-            graph.set_output(product, alloc);
+            graph.set_output(product);
             let mut src = String::new();
             assert_eq!(emit_compute_ptx(&graph, None, "mm", ComputePtxOpts::HOPPER, &mut Sink(&mut src, alloc)), Ok(()));
             assert!(src.as_str().contains("@%p_out_ok bra  MM_SHARED;"));
@@ -1446,15 +1446,15 @@ use super::*;
             let packed = graph.input(4, Shape::d1(3), ScalarTy::F16, policy);
             let widen = graph.cast(packed, ScalarTy::F32, policy);
             for output in [cast, huge, attention, exp, packed, widen] {
-                graph.set_output(output, alloc);
+                graph.set_output(output);
                 assert!(graph.verify().is_ok());
                 assert!(emit_compute_ptx(
                     &graph, None, "bad", ComputePtxOpts::HOPPER, &mut Sink(&mut src, alloc),
                 ).is_err());
                 assert!(src.as_str().is_empty());
             }
-            src.free(alloc);
-            graph.free(alloc);
+            src.free();
+            graph.free();
         }
         counting.assert_empty();
     }

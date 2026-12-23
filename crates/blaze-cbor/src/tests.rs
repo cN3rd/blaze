@@ -16,9 +16,9 @@ use crate::{
     must_err, must_ok, read_in, to_vec_in, why, write_into_planted,
 };
 
-fn hex(text: &str, alloc: Alloc<'_>) -> cap::Vec<u8> {
+fn hex(text: &str) -> cap::Vec<u8> {
     let mut digits = cap::Vec::with_capacity(text.len());
-    digits.extend_from_iter(text.bytes().filter(|b| !b.is_ascii_whitespace()), alloc);
+    digits.extend_from_iter(text.bytes().filter(|b| !b.is_ascii_whitespace()));
     let len = digits.len() / 2;
     let mut bytes = cap::Vec::from_iter(core::iter::repeat_n(0, len));
     assert_eq!(blaze_hex::decode_into(&digits, &mut bytes), Ok(len));
@@ -34,7 +34,7 @@ fn read<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Value<Alloc<'a>> {
 
 fn refused(text: &str, alloc: Alloc<'_>) -> Error {
     {
-        let bytes = hex(text, alloc);
+        let bytes = hex(text);
         match read_in(&bytes, Limits::DEFAULT, alloc) {
             Ok(value) => panic!("{text} read as {value:?}"),
             Err(error) => error,
@@ -115,7 +115,7 @@ fn appendix_a_reads_and_writes_back() {
         ("a56161614161626142616361436164614461656145", map_value(alloc, [("a", "A"), ("b", "B"), ("c", "C"), ("d", "D"), ("e", "E")].map(|(k, v)| (k, v.to_value(alloc))))),
     ];
     for (text, value) in ints {
-        let bytes = hex(text, alloc);
+        let bytes = hex(text);
         assert_eq!(read(&bytes, alloc), *value, "{text}");
         assert_eq!(to_vec_in(value, alloc).as_slice(), bytes.as_slice(), "{text}");
     }
@@ -260,7 +260,7 @@ fn check_agrees_with_the_reader() {
     {
         for limits in [Limits::DEFAULT, Limits { most_depth: 1, most_bytes: 4 }] {
             for text in inputs {
-                let bytes = hex(text, alloc);
+                let bytes = hex(text);
                 let read = read_in(&bytes, limits, alloc).map(drop);
                 assert_eq!(crate::check(&bytes, limits, alloc), read, "{text} within {limits:?}");
             }
@@ -446,7 +446,7 @@ fn rejected_values_do_not_advance_the_stream() {
         ("82 58 18 0001020304050607 08090a0b0c0d0e0f 1011121314151617", 1, 1, why::BYTES_PAST_INPUT),
     ] {
         {
-            let bytes = hex(text, alloc);
+            let bytes = hex(text);
             let error = Error { at, why };
             assert_eq!(crate::check(&bytes, Limits::DEFAULT, alloc), Err(error));
             assert_eq!(read_in(&bytes, Limits::DEFAULT, alloc).map(drop), Err(error));

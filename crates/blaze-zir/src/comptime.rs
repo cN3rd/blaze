@@ -58,7 +58,7 @@ pub fn synthesize_struct_slab(
 ) -> Result<ZirSlab, ParseError> {
     let empty = ZirFile::empty(edition, extensions, parser::VerificationEnabled::Disabled);
     let file = crate::lower::fill_file(empty, |file| {
-        file.line_starts.try_push(0, alloc).map_err(ParseError::refused)?;
+        file.line_starts.try_push(0).map_err(ParseError::refused)?;
 
         let fields = arena.synthesized_fields(entry);
         let field_count = u32::try_from(fields.len()).map_err(ParseError::size_limit)?;
@@ -68,13 +68,13 @@ pub fn synthesize_struct_slab(
         topology.open().map_err(ParseError::topology)?;
 
         // Struct item (item 0, instruction 0).
-        let struct_name_ptr = push_zir_name_with_detail(file, struct_name, entry.repr.as_str(), alloc)?;
+        let struct_name_ptr = push_zir_name_with_detail(file, struct_name, entry.repr.as_str())?;
         let struct_meta = ItemMetadata {
             repr: struct_repr_to_zir_metadata(entry.repr),
             blaze: blaze_flags::REFLECT,
         };
         let struct_data = u64::from(u16::from(K::STRUCT)) | (u64::from(total_insts) << 32);
-        push_synth_inst(file, ZirTag::AdtSig, inst_flags::PUBLIC, struct_data, 0, alloc)?;
+        push_synth_inst(file, ZirTag::AdtSig, inst_flags::PUBLIC, struct_data, 0)?;
         push_synth_item(
             file,
             ItemKind::Struct,
@@ -83,7 +83,6 @@ pub fn synthesize_struct_slab(
             struct_name_ptr,
             RangeU32 { start: 0, end: total_insts },
             entry.key.0,
-            alloc,
         )?;
 
         // Child fields (items 1..=field_count, instructions 1..=field_count).
@@ -99,10 +98,10 @@ pub fn synthesize_struct_slab(
                 .map_err(ParseError::allocation)?;
             let ty_spelling = core::str::from_utf8(ty_buf.as_slice()).map_err(ParseError::Utf8)?;
             let fname = arena.str_at(field.name);
-            let fname_ptr = push_zir_name_with_detail(file, fname, ty_spelling, alloc)?;
+            let fname_ptr = push_zir_name_with_detail(file, fname, ty_spelling)?;
             let fflags = if field.vis.is_pub() { inst_flags::PUBLIC } else { 0 };
             let fdata = u64::from(u16::from(K::RECORD_FIELD)) | (1u64 << 32);
-            push_synth_inst(file, ZirTag::Item, fflags, fdata, field_item, alloc)?;
+            push_synth_inst(file, ZirTag::Item, fflags, fdata, field_item)?;
 
             let fhash = derive_child_hash(
                 SYNTH_FIELD_HASH_DOMAIN,
@@ -119,13 +118,12 @@ pub fn synthesize_struct_slab(
                 fname_ptr,
                 RangeU32 { start: field_item, end: field_item.checked_add(1).ok_or(ParseError::TooLarge)? },
                 fhash,
-                alloc,
             )?;
         }
 
         topology.close().map_err(ParseError::topology)?;
         let tree = topology.finish().map_err(ParseError::topology)?;
-        file.item_bp_bytes.try_extend_from_slice(tree.as_bytes(), alloc).map_err(ParseError::allocation)?;
+        file.item_bp_bytes.try_extend_from_slice(tree.as_bytes()).map_err(ParseError::allocation)?;
 
         file.view().validate().map_err(ParseError::record)
     },
@@ -174,7 +172,7 @@ pub fn expand_impl_for_to_slab_with_verification(
     alloc: Alloc<'_>,
 ) -> Result<ZirSlab, ParseError> {
     let file = crate::lower::fill_file(ZirFile::empty(edition, extensions, verification), |file| {
-        file.line_starts.try_push(0, alloc).map_err(ParseError::refused)?;
+        file.line_starts.try_push(0).map_err(ParseError::refused)?;
 
         let items = expanded.items();
         let count = u32::try_from(items.len()).map_err(ParseError::size_limit)?;
@@ -183,9 +181,9 @@ pub fn expand_impl_for_to_slab_with_verification(
         let mut topology = BpTreeBuilder::new(alloc);
         topology.open().map_err(ParseError::topology)?;
 
-        let impl_name_ptr = push_zir_name_with_detail(file, impl_target_name, "", alloc)?;
+        let impl_name_ptr = push_zir_name_with_detail(file, impl_target_name, "")?;
         let impl_data = u64::from(u16::from(K::IMPL)) | (u64::from(total_insts) << 32);
-        push_synth_inst(file, ZirTag::ImplHead, 0, impl_data, 0, alloc)?;
+        push_synth_inst(file, ZirTag::ImplHead, 0, impl_data, 0)?;
         // The field expansion alone is shared by impls on different receivers.
         // Commit to the full receiver spelling, including its generic arguments.
         let mut key = Hasher::new_derive_key(SYNTH_IMPL_HASH_DOMAIN);
@@ -206,7 +204,6 @@ pub fn expand_impl_for_to_slab_with_verification(
             impl_name_ptr,
             RangeU32 { start: 0, end: total_insts },
             digest,
-            alloc,
         )?;
 
         // Expansion visits each block field-first. The first field introduces
@@ -219,7 +216,7 @@ pub fn expand_impl_for_to_slab_with_verification(
 
             let name = expanded.item_name(item);
             let body_snippet = expanded.str_at(item.body_snippet);
-            let name_ptr = push_zir_name_with_detail(file, name, body_snippet, alloc)?;
+            let name_ptr = push_zir_name_with_detail(file, name, body_snippet)?;
             let (kind, syntax, tag, mut flags) = match item.kind {
                 AssocItemKind::Fn => {
                     let span = (item.body_snippet.start, item.body_snippet.len);
@@ -229,7 +226,7 @@ pub fn expand_impl_for_to_slab_with_verification(
                             let flags = template_fn_modifiers(
                                 body_snippet, file.edition, file.extensions, file.verification, alloc,
                             ).ok_or(ParseError::BadExpansion("invalid function template header"))?;
-                            modifiers.try_push((span, flags), alloc).map_err(ParseError::refused)?;
+                            modifiers.try_push((span, flags)).map_err(ParseError::refused)?;
                             flags
                         }
                         Err(_) => return Err(ParseError::BadExpansion("out-of-order function template span")),
@@ -243,7 +240,7 @@ pub fn expand_impl_for_to_slab_with_verification(
                 flags |= inst_flags::PUBLIC;
             }
             let data = u64::from(u16::from(syntax)) | (1u64 << 32);
-            push_synth_inst(file, tag, flags, data, child_idx, alloc)?;
+            push_synth_inst(file, tag, flags, data, child_idx)?;
 
             let hash = derive_child_hash(
                 SYNTH_ASSOC_HASH_DOMAIN,
@@ -260,13 +257,12 @@ pub fn expand_impl_for_to_slab_with_verification(
                 name_ptr,
                 RangeU32 { start: child_idx, end: child_idx.checked_add(1).ok_or(ParseError::TooLarge)? },
                 hash,
-                alloc,
             )?;
         }
 
         topology.close().map_err(ParseError::topology)?;
         let tree = topology.finish().map_err(ParseError::topology)?;
-        file.item_bp_bytes.try_extend_from_slice(tree.as_bytes(), alloc).map_err(ParseError::allocation)?;
+        file.item_bp_bytes.try_extend_from_slice(tree.as_bytes()).map_err(ParseError::allocation)?;
 
         file.view().validate().map_err(ParseError::record)
     },
@@ -507,8 +503,7 @@ pub fn extract_comptime_for_blocks<'a>(
             loop_var,
             iter_target: iter_target.trim(),
             token_range: toks,
-        },
-        alloc).is_err() {
+        }).is_err() {
             return CapVec::new();
         }
     }
@@ -651,8 +646,7 @@ pub fn extract_comptime_for_template_items<'a>(
             vis,
             name_template,
             body_snippet,
-        },
-        alloc).is_err() {
+        }).is_err() {
             return CapVec::new();
         }
     }
@@ -741,7 +735,7 @@ pub fn extract_explicit_impl_items<'a>(
     };
     let mut ranges = crate::scratch::guard(storage, alloc);
     for block in for_blocks {
-        if ranges.try_push(block.token_range, alloc).is_err() {
+        if ranges.try_push(block.token_range).is_err() {
             return CapVec::new();
         }
     }
@@ -778,7 +772,7 @@ pub fn extract_explicit_impl_items<'a>(
         }
         let Some(kind) = view.item_kind.get(i).copied().and_then(assoc_kind) else { continue };
         let name = view.item_name_text(i);
-        if !name.is_empty() && out.try_push(ExistingAssocItem { kind, name }, alloc).is_err() {
+        if !name.is_empty() && out.try_push(ExistingAssocItem { kind, name }).is_err() {
             return CapVec::new();
         }
     }
@@ -789,8 +783,7 @@ pub fn extract_explicit_impl_items<'a>(
 fn push_zir_name_with_detail(
     file: &mut ZirFile,
     name: &str,
-    detail: &str,
-    alloc: Alloc<'_>,
+    detail: &str
 ) -> Result<u32, ParseError> {
     let name_start = u32::try_from(file.strings.len()).map_err(ParseError::size_limit)?;
     let name_len = u32::try_from(name.len()).map_err(ParseError::size_limit)?;
@@ -799,22 +792,22 @@ fn push_zir_name_with_detail(
     detail_start.checked_add(detail_len).ok_or(ParseError::TooLarge)?;
     let ptr = u32::try_from(file.extra.len()).map_err(ParseError::size_limit)?;
     ptr.checked_add(4).ok_or(ParseError::TooLarge)?;
-    file.strings.try_extend_from_slice(name.as_bytes(), alloc).map_err(ParseError::allocation)?;
-    file.strings.try_extend_from_slice(detail.as_bytes(), alloc).map_err(ParseError::allocation)?;
-    file.extra.try_extend_from_slice(&[name_start, name_len, detail_start, detail_len], alloc)
+    file.strings.try_extend_from_slice(name.as_bytes()).map_err(ParseError::allocation)?;
+    file.strings.try_extend_from_slice(detail.as_bytes()).map_err(ParseError::allocation)?;
+    file.extra.try_extend_from_slice(&[name_start, name_len, detail_start, detail_len])
         .map_err(ParseError::allocation)?;
     Ok(ptr)
 }
 
-fn push_synth_inst(file: &mut ZirFile, tag: ZirTag, flag: u8, data: u64, item: u32, alloc: Alloc<'_>) -> Result<(), ParseError>
+fn push_synth_inst(file: &mut ZirFile, tag: ZirTag, flag: u8, data: u64, item: u32) -> Result<(), ParseError>
 {
-    file.tags.try_push(tag.byte(), alloc).map_err(ParseError::refused)?;
-    file.flags.try_push(flag, alloc).map_err(ParseError::refused)?;
-    file.data.try_push(data, alloc).map_err(ParseError::refused)?;
-    file.inst_tokens.try_push(RangeU32 { start: 0, end: 0 }, alloc).map_err(ParseError::refused)?;
-    file.inst_item.try_push(item, alloc).map_err(ParseError::refused)?;
-    file.inst_span_delta.try_push(0, alloc).map_err(ParseError::refused)?;
-    file.inst_span_delta.try_push(0, alloc).map_err(ParseError::refused)?;
+    file.tags.try_push(tag.byte()).map_err(ParseError::refused)?;
+    file.flags.try_push(flag).map_err(ParseError::refused)?;
+    file.data.try_push(data).map_err(ParseError::refused)?;
+    file.inst_tokens.try_push(RangeU32 { start: 0, end: 0 }).map_err(ParseError::refused)?;
+    file.inst_item.try_push(item).map_err(ParseError::refused)?;
+    file.inst_span_delta.try_push(0).map_err(ParseError::refused)?;
+    file.inst_span_delta.try_push(0).map_err(ParseError::refused)?;
     Ok(())
 }
 
@@ -827,23 +820,22 @@ fn push_synth_item(
     parent: u32,
     name_ptr: u32,
     insts: RangeU32,
-    hash: [u8; 32],
-    alloc: Alloc<'_>,
+    hash: [u8; 32]
 ) -> Result<(), ParseError> {
-    file.item_kind.try_push(kind.byte(), alloc).map_err(ParseError::refused)?;
-    file.item_flags.try_push(0, alloc).map_err(ParseError::refused)?;
-    file.item_metadata.try_push(metadata, alloc).map_err(ParseError::refused)?;
-    file.item_parent.try_push(parent, alloc).map_err(ParseError::refused)?;
-    file.item_name.try_push(name_ptr, alloc).map_err(ParseError::refused)?;
-    file.item_disambig.try_push(0, alloc).map_err(ParseError::refused)?;
+    file.item_kind.try_push(kind.byte()).map_err(ParseError::refused)?;
+    file.item_flags.try_push(0).map_err(ParseError::refused)?;
+    file.item_metadata.try_push(metadata).map_err(ParseError::refused)?;
+    file.item_parent.try_push(parent).map_err(ParseError::refused)?;
+    file.item_name.try_push(name_ptr).map_err(ParseError::refused)?;
+    file.item_disambig.try_push(0).map_err(ParseError::refused)?;
     let body = insts.start.checked_add(1).ok_or(ParseError::TooLarge)?;
-    file.item_sig_range.try_push(RangeU32 { start: insts.start, end: body }, alloc).map_err(ParseError::refused)?;
-    file.item_body_range.try_push(RangeU32 { start: body, end: insts.end }, alloc).map_err(ParseError::refused)?;
-    file.item_sig_hash.try_push(hash, alloc).map_err(ParseError::refused)?;
-    file.item_body_hash.try_push(hash, alloc).map_err(ParseError::refused)?;
-    file.item_file_starts.try_push(file.source_len, alloc).map_err(ParseError::refused)?;
-    file.item_tokens.try_push(RangeU32 { start: 0, end: 0 }, alloc).map_err(ParseError::refused)?;
-    file.item_sig_tokens.try_push(RangeU32 { start: 0, end: 0 }, alloc).map_err(ParseError::refused)?;
+    file.item_sig_range.try_push(RangeU32 { start: insts.start, end: body }).map_err(ParseError::refused)?;
+    file.item_body_range.try_push(RangeU32 { start: body, end: insts.end }).map_err(ParseError::refused)?;
+    file.item_sig_hash.try_push(hash).map_err(ParseError::refused)?;
+    file.item_body_hash.try_push(hash).map_err(ParseError::refused)?;
+    file.item_file_starts.try_push(file.source_len).map_err(ParseError::refused)?;
+    file.item_tokens.try_push(RangeU32 { start: 0, end: 0 }).map_err(ParseError::refused)?;
+    file.item_sig_tokens.try_push(RangeU32 { start: 0, end: 0 }).map_err(ParseError::refused)?;
     Ok(())
 }
 

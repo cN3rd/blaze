@@ -105,7 +105,7 @@ pub(crate) fn push_linear_in<'a, T: DropWith<Alloc<'a>>>(
     alloc: Alloc<'a>,
 ) -> Result<(), EcsError>
 {
-    if let Err(refused) = vec.try_push(value, alloc) {
+    if let Err(refused) = vec.try_push(value) {
         refused.value.drop_with(alloc);
         return Err(EcsError::Alloc(refused.why));
     }
@@ -128,7 +128,7 @@ pub(crate) fn insert_linear_key<'a, K: Ord + DropWith<Alloc<'a>>, V>(
         key.drop_with(alloc);
         return Ok(Some(prev));
     }
-    match map.try_insert(key, value, alloc) {
+    match map.try_insert(key, value) {
         Ok(prev) => Ok(prev),
         Err(refused) => {
             refused.value.0.drop_with(alloc);
@@ -148,7 +148,7 @@ pub(crate) fn insert_linear_val<'a, K: Ord, V: DropWith<Alloc<'a>>>(
     alloc: Alloc<'a>,
 ) -> Result<(), EcsError>
 {
-    match map.try_insert(key, value, alloc) {
+    match map.try_insert(key, value) {
         Ok(Some(prev)) => {
             prev.drop_with(alloc);
             Ok(())
@@ -277,7 +277,7 @@ impl Release for Alloc<'_> {
     #[inline]
     #[blaze::consumes]
     fn drain<T>(self, items: cap::Vec<T>, release: impl FnMut(T)) {
-        items.drop_with_fn(self, release);
+        items.drop_with_fn(release);
     }
 
     #[inline]

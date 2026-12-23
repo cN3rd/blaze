@@ -249,9 +249,9 @@ impl<'a> Columns<'a> {
         Columns { columns: core::array::from_fn(|_| guard(Vec::new(), alloc)) }
     }
 
-    fn leb(&mut self, column: RecordColumn, value: u64, alloc: Alloc<'_>) {
+    fn leb(&mut self, column: RecordColumn, value: u64) {
         let (bytes, len) = blaze_leb128::encode_u64(value);
-        column.select(&mut self.columns).0.extend_from_iter(bytes.into_iter().take(len), alloc);
+        column.select(&mut self.columns).0.extend_from_iter(bytes.into_iter().take(len));
     }
 
     fn put(&mut self, column: RecordColumn, bytes: &[u8]) {
@@ -259,14 +259,14 @@ impl<'a> Columns<'a> {
     }
 
     /// A text of the notes: its start and length.
-    fn note(&mut self, text: Text, alloc: Alloc<'_>) {
-        self.leb(RecordColumn::Diagnostics, u64::from(text.at), alloc);
-        self.leb(RecordColumn::Diagnostics, u64::from(text.len), alloc);
+    fn note(&mut self, text: Text) {
+        self.leb(RecordColumn::Diagnostics, u64::from(text.at));
+        self.leb(RecordColumn::Diagnostics, u64::from(text.len));
     }
 
-    fn range(&mut self, column: RecordColumn, range: Range, alloc: Alloc<'_>) {
-        self.leb(column, u64::from(range.start), alloc);
-        self.leb(column, u64::from(range.end), alloc);
+    fn range(&mut self, column: RecordColumn, range: Range) {
+        self.leb(column, u64::from(range.start));
+        self.leb(column, u64::from(range.end));
     }
 }
 
@@ -293,9 +293,9 @@ impl Expansion<'_> {
     /// [`Expansion::read_columns`].
     pub(crate) fn write_columns<'b>(&self, alloc: Alloc<'b>) -> [Guarded<'b, Vec<u8>>; COLUMNS] {
         let mut c = Columns::new(alloc);
-        write_stream(&mut c, &self.tokens, alloc);
+        write_stream(&mut c, &self.tokens);
         for origin in self.origins.iter() {
-            c.leb(RecordColumn::Origins, origin.to_word(), alloc);
+            c.leb(RecordColumn::Origins, origin.to_word());
         }
         for nested in self.nested.iter() {
             let kind = match nested.kind {
@@ -308,19 +308,19 @@ impl Expansion<'_> {
                 PathScope::DefCrate => 1,
             };
             c.put(RecordColumn::Nested, &[kind, scope]);
-            c.range(RecordColumn::Nested, nested.path, alloc);
-            c.leb(RecordColumn::Nested, nested.name.map_or(0, |name| u64::from(name) + 1), alloc);
-            c.range(RecordColumn::Nested, nested.args, alloc);
+            c.range(RecordColumn::Nested, nested.path);
+            c.leb(RecordColumn::Nested, nested.name.map_or(0, |name| u64::from(name) + 1));
+            c.range(RecordColumn::Nested, nested.args);
             match nested.params {
                 None => c.put(RecordColumn::Nested, &[0]),
                 Some(params) => {
                     c.put(RecordColumn::Nested, &[1]);
-                    c.range(RecordColumn::Nested, params, alloc);
+                    c.range(RecordColumn::Nested, params);
                 }
             }
         }
         for hole in self.holes.iter() {
-            c.leb(RecordColumn::Holes, u64::from(hole.token), alloc);
+            c.leb(RecordColumn::Holes, u64::from(hole.token));
             c.put(RecordColumn::Holes, &[hole.of.byte()]);
         }
         for read in self.reads.list() {
@@ -338,7 +338,7 @@ impl Expansion<'_> {
             };
             let subject = self.reads.subject(read);
             c.put(RecordColumn::Reads, &[kind]);
-            c.leb(RecordColumn::Reads, size64(subject.len()), alloc);
+            c.leb(RecordColumn::Reads, size64(subject.len()));
             c.put(RecordColumn::ReadText, subject.as_bytes());
             match read.answer {
                 ReadAnswer::Absent => c.put(RecordColumn::Reads, &[0]),
@@ -349,15 +349,15 @@ impl Expansion<'_> {
                 ReadAnswer::Bool(value) => c.put(RecordColumn::Reads, &[2, u8::from(value)]),
                 ReadAnswer::Number(value) => {
                     c.put(RecordColumn::Reads, &[3]);
-                    c.leb(RecordColumn::Reads, u64::from(value), alloc);
+                    c.leb(RecordColumn::Reads, u64::from(value));
                 }
             }
         }
         for diagnostic in self.diagnostics.iter() {
-            write_diagnostic(&mut c, *diagnostic, alloc);
+            write_diagnostic(&mut c, *diagnostic);
         }
         c.put(RecordColumn::Notes, &self.notes);
-        c.leb(RecordColumn::Arm, self.arm.map_or(0, |arm| u64::from(arm) + 1), alloc);
+        c.leb(RecordColumn::Arm, self.arm.map_or(0, |arm| u64::from(arm) + 1));
         c.columns
     }
 }
@@ -371,7 +371,7 @@ impl<'a> TokenStream<'a> {
     pub fn write_record<'b>(&self, alloc: Alloc<'b>) -> RecordBytes<'b> {
         {
             let mut c = Columns::new(alloc);
-            write_stream(&mut c, self, alloc);
+            write_stream(&mut c, self);
             finish_columns(&c, STREAM_SCHEMA, alloc)
         }
     }
@@ -407,20 +407,20 @@ pub use blaze_surface::RecordBytes;
 
 /// The stream's columns: each token's entry, text, length, context and suffix, then the
 /// context table.
-fn write_stream(c: &mut Columns<'_>, tokens: &TokenStream<'_>, alloc: Alloc<'_>) {
+fn write_stream(c: &mut Columns<'_>, tokens: &TokenStream<'_>) {
     for token in tokens.tokens() {
         c.put(RecordColumn::Tokens, &token_word(token.kind).to_le_bytes());
         let text = tokens.text_of(token);
         c.put(RecordColumn::Text, text.as_bytes());
-        c.leb(RecordColumn::TextLens, size64(text.len()), alloc);
-        c.leb(RecordColumn::Ctxs, u64::from(token.ctx.raw()), alloc);
+        c.leb(RecordColumn::TextLens, size64(text.len()));
+        c.leb(RecordColumn::Ctxs, u64::from(token.ctx.raw()));
         if let TokenKind::Literal { suffix_len, .. } = token.kind {
-            c.leb(RecordColumn::Suffixes, u64::from(suffix_len), alloc);
+            c.leb(RecordColumn::Suffixes, u64::from(suffix_len));
         }
     }
     for node in tokens.contexts() {
         let Mark { of, transparency, edition, site, local_inner } = node.mark;
-        c.leb(RecordColumn::Contexts, u64::from(node.parent.raw()), alloc);
+        c.leb(RecordColumn::Contexts, u64::from(node.parent.raw()));
         let outer = u8::from(matches!(of, MarkOf::Outer(_)));
         let module = u8::from(site.module.is_some());
         let flags = outer | transparency.byte() << 1 | edition.byte() << 3 | module << 5 | u8::from(local_inner) << 6;
@@ -535,29 +535,29 @@ pub fn expansion_tokens(buffer: &[u8]) -> Result<Tokens<'_>, RecordError> {
     Tokens::open(tokens).map_err(|error| RecordError::Tokens { error })
 }
 
-fn write_diagnostic(c: &mut Columns<'_>, diagnostic: Diagnostic, alloc: Alloc<'_>) {
+fn write_diagnostic(c: &mut Columns<'_>, diagnostic: Diagnostic) {
     let column = RecordColumn::Diagnostics;
     let tag = |c: &mut Columns<'_>, tag: u8| c.put(column, &[tag]);
-    let origin = |c: &mut Columns<'_>, at: Option<TokenOrigin>| c.leb(column, origin_option(at), alloc);
+    let origin = |c: &mut Columns<'_>, at: Option<TokenOrigin>| c.leb(column, origin_option(at));
     match diagnostic {
         Diagnostic::NoRuleMatched { rules, closest, token, expected, at } => {
             tag(c, 0);
-            c.leb(column, u64::from(rules), alloc);
+            c.leb(column, u64::from(rules));
             // 0: no tracker ran; else the rule's index plus one.
-            c.leb(column, closest.map_or(0, |arm| u64::from(arm) + 1), alloc);
+            c.leb(column, closest.map_or(0, |arm| u64::from(arm) + 1));
             match token {
                 None => c.put(column, &[0]),
                 Some(token) => {
                     c.put(column, &[1]);
-                    c.note(token, alloc);
+                    c.note(token);
                 }
             }
-            c.note(expected, alloc);
+            c.note(expected);
             origin(c, at);
         }
         Diagnostic::Binding { message, at } => {
             tag(c, 1);
-            c.note(message, alloc);
+            c.note(message);
             origin(c, at);
         }
         Diagnostic::LeftoverTokens { at } => {
@@ -571,20 +571,20 @@ fn write_diagnostic(c: &mut Columns<'_>, diagnostic: Diagnostic, alloc: Alloc<'_
         }
         Diagnostic::BadDefinition { message } => {
             tag(c, 5);
-            c.note(message, alloc);
+            c.note(message);
         }
         Diagnostic::CompileError { message } => {
             tag(c, 6);
-            c.note(message, alloc);
+            c.note(message);
         }
         Diagnostic::EnvNotDefined { name, message } => {
             tag(c, 7);
-            c.note(name, alloc);
+            c.note(name);
             match message {
                 None => c.put(column, &[0]),
                 Some(message) => {
                     c.put(column, &[1]);
-                    c.note(message, alloc);
+                    c.note(message);
                 }
             }
         }
@@ -596,25 +596,25 @@ fn write_diagnostic(c: &mut Columns<'_>, diagnostic: Diagnostic, alloc: Alloc<'_
                 IncludeFailure::Outside => 3,
             };
             c.put(column, &[8, why]);
-            c.note(path, alloc);
+            c.note(path);
         }
         Diagnostic::Derive { message } => {
             tag(c, 9);
-            c.note(message, alloc);
+            c.note(message);
         }
         Diagnostic::Builtin { message, at } => {
             tag(c, 10);
-            c.note(message, alloc);
+            c.note(message);
             origin(c, at);
         }
         Diagnostic::ProcMacro { level, message, at } => {
             c.put(column, &[11, level.byte()]);
-            c.note(message, alloc);
+            c.note(message);
             origin(c, at);
         }
         Diagnostic::ProcMacroPanicked { message } => {
             tag(c, 12);
-            c.note(message, alloc);
+            c.note(message);
         }
     }
 }
@@ -991,7 +991,7 @@ fn read_tokens_in<'a>(
                 what: "a context the table already holds",
             });
         }
-        nodes.try_push(ctx, alloc).map_err(|failure| RecordError::Allocation {
+        nodes.try_push(ctx).map_err(|failure| RecordError::Allocation {
             column: RecordColumn::Contexts, at, error: failure.why,
         })?;
     }

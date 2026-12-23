@@ -1028,8 +1028,8 @@ fn ended<'a, 'r>(
     asks.clear();
     digests.clear();
     if !killed && matches!(end.how, How::Reported(_)) {
-        asks.extend_from_iter(end.entered.iter().copied().map(Ask::Fn), alloc);
-        asks.extend_from_iter(end.reads.iter().copied().map(Ask::Read), alloc);
+        asks.extend_from_iter(end.entered.iter().copied().map(Ask::Fn));
+        asks.extend_from_iter(end.reads.iter().copied().map(Ask::Read));
         let (address, held) = {
             answers.answer(suite, end.test, end.entered, end.reads, digests, alloc)?
         };

@@ -89,8 +89,8 @@ fn uleb128(value: u64, buf: &mut [u8; 10]) -> Result<&[u8], AllocFailure> {
 }
 
 /// Appends `value` as LEB128; refused with nothing written.
-pub fn write_uleb128(value: u64, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-    out.try_extend_from_slice(uleb128(value, &mut [0; 10])?, alloc)
+pub fn write_uleb128(value: u64, out: &mut cap::Vec<u8>) -> Result<(), AllocFailure> {
+    out.try_extend_from_slice(uleb128(value, &mut [0; 10])?)
 }
 
 /// The LEB128 value at `*at` in `bytes`, moving `*at` past it; `index` names the value in an

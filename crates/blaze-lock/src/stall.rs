@@ -218,8 +218,7 @@ pub fn analyze_in<A: Allocator + Clone>(
     }
     let old = |row: &WaitRow| now_ns.saturating_sub(row.since_ns) >= threshold_ns;
     let output = alloc;
-    let scratch = Erased::new(&output);
-    { let alloc = scratch.handle();
+    { 
         let mut path = <cap::Vec::<&(Cell<Visit<'_>>, &WaitRow)> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from)
             .map_err(refused)?;
         for row in waits {
@@ -257,7 +256,7 @@ pub fn analyze_in<A: Allocator + Clone>(
                     }
                     Visit::Fresh(holder) => {
                         current.0.set(Visit::Walking(path.len()));
-                        path.try_push(current, alloc).map_err(|err| refused(err.why))?;
+                        path.try_push(current).map_err(|err| refused(err.why))?;
                         match by_thread.get(&holder) {
                             Some(Some(next)) if next.1.holder.is_some() => current = next,
                             Some(_) | None => break Some((current.1, holder)),

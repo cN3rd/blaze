@@ -269,7 +269,6 @@ fn gnu_lookup(file: &[u8], ph: &[Phdr], dynamic: &[(u64, u64)], name: &[u8]) -> 
 /// Prints: `native_so: DT_NEEDED [libc.so.6, libm.so.6], PT_TLS 8+8 at 0x30080, 6 relocations (2 relative), __blaze_native_v1 at 0x30000 by DT_GNU_HASH`
 #[test]
 fn so_shape() {
-    let alloc = alloc();
     let file = written(&image(true));
     assert_eq!(&file[..7], &[0x7F, b'E', b'L', b'F', 2, 1, 1], "ELF64 little-endian, version 1");
     assert_eq!((u16_at(&file, 16), u16_at(&file, 18)), (3, 183), "ET_DYN for EM_AARCH64");
@@ -321,8 +320,8 @@ fn so_shape() {
             n,
             tag(&d, DT_RELACOUNT)
         );
-        d.free(alloc);
-        ph.free(alloc);
+        d.free();
+        ph.free();
     }
 }
 
@@ -333,12 +332,12 @@ fn so_shape() {
 fn static_tls_flag_follows_tp_rel() {
     let flags = |tp_rel: bool| {
         let file = written(&image(tp_rel));
-        { let alloc = alloc();
+        { 
             let ph = phdrs(&file);
             let entries = dynamic(&file, &ph);
             let flags = tag(&entries, DT_FLAGS);
-            entries.free(alloc);
-            ph.free(alloc);
+            entries.free();
+            ph.free();
             flags
         }
     };
@@ -379,14 +378,14 @@ fn bare_linux_so_links_libm_for_rtld_local_dlsym() -> TestResult<()> {
     let mut img = image(false);
     img.libraries.clear();
     let file = written(&img);
-    { let alloc = alloc();
+    { 
         let ph = phdrs(&file);
         let entries = dynamic(&file, &ph);
         let strtab = offset_of(&ph, tag(&entries, DT_STRTAB));
         let needed = entries.iter().filter(|e| e.0 == DT_NEEDED).map(|e| cstr(&file, strtab + offset(e.1)));
         assert!(needed.eq([&b"libc.so.6"[..], &b"libm.so.6"[..]]));
-        entries.free(alloc);
-        ph.free(alloc);
+        entries.free();
+        ph.free();
     }
 
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]

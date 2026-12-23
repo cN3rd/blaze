@@ -334,8 +334,8 @@ impl<'a> Emitter<'a> {
                 }
             }
             if let Err(at) = self.memo.as_slice().binary_search_by(|(p, _)| p.cmp(&top.goal)) {
-                { let alloc = self.alloc;
-                    self.memo.get_mut().insert_shift(at, (top.goal, s), alloc);
+                { 
+                    self.memo.get_mut().insert_shift(at, (top.goal, s));
                     self.ids.get_mut().push(s);
                 }
             }

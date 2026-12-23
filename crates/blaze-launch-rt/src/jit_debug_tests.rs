@@ -207,7 +207,7 @@ fn an_inline_chain_names_spliced_bodies() {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let mut out = guard(cap::Vec::new(), alloc);
-        chain(&code, 9, &mut out.get_mut().0, alloc).expect("the chain");
+        chain(&code, 9, &mut out.get_mut().0).expect("the chain");
         let want = [
             Located { instance: C, span_lo: 50, span_hi: 60, inlined: true },
             Located { instance: B, span_lo: 40, span_hi: 44, inlined: true },
@@ -215,15 +215,15 @@ fn an_inline_chain_names_spliced_bodies() {
         ];
         assert_eq!(out.as_slice(), &want[..]);
         out.get_mut().0.clear();
-        chain(&code, 3, &mut out.get_mut().0, alloc).expect("the outer body");
+        chain(&code, 3, &mut out.get_mut().0).expect("the outer body");
         assert_eq!(out.as_slice(), &[Located { instance: A, span_lo: 0, span_hi: 5, inlined: false }][..]);
 
         let cycle = [InlineFrame { parent: 0, instance: B, call_lo: 1, call_hi: 2 }];
         let looped = Code { frames: &cycle, positions: &[Position { at: 0, frame: 0, span_lo: 0, span_hi: 1 }], ..code };
         out.get_mut().0.clear();
-        assert_eq!(chain(&looped, 0, &mut out.get_mut().0, alloc), Err(JitError::ParentAfterChild { at: 0x4000, frame: 0, parent: 0 }));
+        assert_eq!(chain(&looped, 0, &mut out.get_mut().0), Err(JitError::ParentAfterChild { at: 0x4000, frame: 0, parent: 0 }));
         let late = Code { positions: &[Position { at: 4, frame: OUTERMOST, span_lo: 0, span_hi: 1 }], ..code };
-        assert_eq!(chain(&late, 2, &mut out.get_mut().0, alloc), Err(JitError::NoPosition { at: 0x4000, offset: 2 }));
+        assert_eq!(chain(&late, 2, &mut out.get_mut().0), Err(JitError::NoPosition { at: 0x4000, offset: 2 }));
     }
     println!("jit_debug: an inline chain names spliced bodies");
 }

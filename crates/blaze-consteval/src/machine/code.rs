@@ -1055,9 +1055,8 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 if i == u32::MAX {
                     return Err(malformed("the code table is full"));
                 }
-                let storage = Erased::new(codes.alloc);
                 codes.by.try_reserve(1)?;
-                { let alloc = storage.handle(); codes.list.try_push(code, alloc)?; }
+                {  codes.list.try_push(code)?; }
                 let previous = codes.by.insert(key, i);
                 if previous.is_some() {
                     return Err(malformed("a duplicate code table entry"));
@@ -1146,7 +1145,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let rows = [body.exprs.len(), body.expr_lists.len(), body.stmt_lists.len(), body.arms.len(),
                     body.field_inits.len(), typed.adjusts.0.len()];
         let mut remaining = rows.iter().fold(1usize, |total, &n| total.saturating_add(n)).saturating_mul(32);
-        { let alloc = self.alloc; cc.tasks.try_push(C::Eval(body.root, Mode::Value), alloc)?; }
+        {  cc.tasks.try_push(C::Eval(body.root, Mode::Value))?; }
         while let Some(task) = cc.tasks.pop() {
             remaining = remaining.checked_sub(1).ok_or(malformed("cyclic or excessively expanded expression graph"))?;
             if cc.tasks.len() > remaining {
@@ -1167,7 +1166,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 self.late(code, cc, s)?;
                 if produces {
                     let d = self.reg(cc, Kind::V)?;
-                    { let alloc = self.alloc; cc.rs.try_push(d, alloc)?; }
+                    {  cc.rs.try_push(d)?; }
                 }
             }
         }
@@ -1188,16 +1187,16 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
 
     fn reg(&self, cc: &mut Cc<'w, '_>, k: Kind) -> R<'a, Reg> {
         let i = code_index(cc.kinds.len())?;
-        { let alloc = self.alloc; cc.kinds.try_push(k, alloc)?; }
+        {  cc.kinds.try_push(k)?; }
         Ok(i)
     }
 
     fn emit<A: Allocator + Clone>(&self, code: &mut Code<A>, cc: &mut Cc<'w, '_>, op: Op) -> R<'a, u32> {
         let i = code_index(code.ops.len())?;
-        { let alloc = code.alloc.handle();
+        { 
             code.at.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-            code.ops.try_push(op, alloc)?;
-            code.at.try_push(cc.at, alloc)?;
+            code.ops.try_push(op)?;
+            code.at.try_push(cc.at)?;
         }
         if matches!(op, Op::Spill { .. } | Op::Discr { .. } | Op::Load { .. } | Op::Build { .. } | Op::Update { .. } | Op::Repeat { .. } | Op::Call { .. } | Op::Intrinsic { .. } | Op::Borrow { .. } | Op::RawBorrow { .. }) {
             cc.temps += 1;
@@ -1222,7 +1221,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             Ok(off) => Op::Field { dst, src, off, tail },
             Err(_) => {
                 let k = code_index(code.u64s.len())?;
-                { let alloc = code.alloc.handle(); code.u64s.try_push(off, alloc)?; }
+                {  code.u64s.try_push(off)?; }
                 Op::FieldWide { dst, src, k, tail }
             }
         };
@@ -1234,7 +1233,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             Ok(n) => Op::Unsize { dst, src, n },
             Err(_) => {
                 let k = code_index(code.u64s.len())?;
-                { let alloc = code.alloc.handle(); code.u64s.try_push(n, alloc)?; }
+                {  code.u64s.try_push(n)?; }
                 Op::UnsizeWide { dst, src, k }
             }
         };
@@ -1329,14 +1328,14 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 } else if let (PNode::Dynamic(_), PNode::Dynamic(_)) = tails {
                     let src = self.as_value(cc, code, out, ty)?;
                     let k = u32::from_usize(code.dyn_upcasts.len()).ok_or(malformed("more trait-object upcasts than fit u32"))?;
-                    { let alloc = code.alloc.handle(); code.dyn_upcasts.try_push((from, to), alloc)?; }
+                    {  code.dyn_upcasts.try_push((from, to))?; }
                     let dst = self.reg(cc, Kind::V)?;
                     self.emit(code, cc, Op::UnsizeDynUpcast { dst, src, k })?;
                     dst
                 } else if matches!(tails.1, PNode::Dynamic(_)) {
                     let src = self.as_value(cc, code, out, ty)?;
                     let k = u32::from_usize(code.vtables.len()).ok_or(malformed("more trait-object vtables than fit u32"))?;
-                    { let alloc = code.alloc.handle(); code.vtables.try_push(self.const_vtable(from, to)?, alloc)?; }
+                    {  code.vtables.try_push(self.const_vtable(from, to)?)?; }
                     let dst = self.reg(cc, Kind::V)?;
                     self.emit(code, cc, Op::UnsizeDyn { dst, src, k })?;
                     dst
@@ -1355,7 +1354,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     return Err(unsupported("an unsizing between two pattern types of different patterns"));
                 }
                 out = self.as_place(cc, code, out, ty)?;
-                { let alloc = self.alloc; wraps.try_push(Wrap::Pat(bt), alloc)?; }
+                {  wraps.try_push(Wrap::Pat(bt))?; }
                 ty = bs;
                 next = bt;
             } else if let (PNode::Adt(k, _), PNode::Adt(k2, _)) = pair {
@@ -1381,7 +1380,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         let soff = self.field_offset(ty, 0, fi)?;
                         let fpl = self.reg(cc, Kind::P)?;
                         self.emit_field(code, cc, fpl, src_pl, soff, false)?;
-                        { let alloc = self.alloc; parts.try_push((fi, fpl, fty_t), alloc)?; }
+                        {  parts.try_push((fi, fpl, fty_t))?; }
                     } else if self.size_align(fty_s)?.0 == 0 && self.size_align(fty_t)?.0 == 0 {
                         continue;
                     } else {
@@ -1397,7 +1396,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let Some((coerced_fi, fpl, fty_s, fty_t)) = next_step else {
                     return Err(unsupported("an unsizing coercion through a struct where no field holding bytes differs"));
                 };
-                { let alloc = self.alloc; wraps.try_push(Wrap::Adt { next, coerced_fi, coerced_ty: fty_t, start }, alloc)?; }
+                {  wraps.try_push(Wrap::Adt { next, coerced_fi, coerced_ty: fty_t, start })?; }
                 out = fpl;
                 ty = fty_s;
                 next = fty_t;
@@ -1412,7 +1411,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             cur = match wrap {
                 Wrap::Pat(bt) => self.as_place(cc, code, cur, bt)?,
                 Wrap::Adt { next, coerced_fi, coerced_ty, start } => {
-                    { let alloc = self.alloc; parts.try_push((coerced_fi, cur, coerced_ty), alloc)?; }
+                    {  parts.try_push((coerced_fi, cur, coerced_ty))?; }
                     let fields = parts.get(start..).ok_or(malformed("unsize fields past scratch storage"))?;
                     let built = self.build(cc, code, next, 0, fields, false)?;
                     parts.truncate(start);
@@ -1431,7 +1430,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let (item, args) = self.resolve(item, args)?;
         let key = self.instance(item, args)?;
         let k = u32::from_usize(code.fns.len()).ok_or(malformed("too many reified functions"))?;
-        { let alloc = code.alloc.handle(); code.fns.try_push(ConstFn { key, instance: blaze_build::Instance { item, args } }, alloc)?; }
+        {  code.fns.try_push(ConstFn { key, instance: blaze_build::Instance { item, args } })?; }
         let dst = self.reg(cc, Kind::V)?;
         self.emit(code, cc, Op::FnPtr { dst, k })?;
         Ok(dst)
@@ -1456,7 +1455,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         if l.makes_incomplete(self.plant) {
             code.complete = false;
         }
-        { let alloc = code.alloc.handle(); code.lates.try_push(l, alloc)?; }
+        {  code.lates.try_push(l)?; }
         Ok(i)
     }
 
@@ -1472,7 +1471,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
 
     /// Adds jump `op` to fixup list `list`.
     fn to_list(&self, cc: &mut Cc<'w, '_>, list: u32, op: u32) -> R<'a, ()> {
-        { let alloc = self.alloc; cc.fix.try_push((list, op), alloc)?; }
+        {  cc.fix.try_push((list, op))?; }
         Ok(())
     }
 
@@ -1512,7 +1511,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         })?;
         if cc.tys.len() <= host_index(t.0) {
             let len = host_index(t.0).checked_add(1).ok_or(malformed("type index overflows host size"))?;
-            { let alloc = self.alloc; cc.tys.try_resize(len, u32::MAX, alloc)?; }
+            {  cc.tys.try_resize(len, u32::MAX)?; }
         }
         *cc.tys.get_mut(host_index(t.0)).ok_or(malformed("a type past the ground cache"))? = out.0;
         Ok(out)
@@ -1574,13 +1573,11 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         };
         let no_ground = "a qualified constant path `<T as Trait>::NAME` whose type has no ground form (a hole `_`, an alias, an opaque type)";
         let mut all = scratch_vec::<PTy>(self.alloc);
-        { let alloc = self.alloc; all.try_push(blaze_build::ground(body.types, anchor.ty, cc.args, self.ground, self.alloc, self.world)
-            .map_err(|e| Stop::Refused(layout::ground_refusal(&e, None, Refusal::Unsupported { what: no_ground })))?,
-            alloc)?; }
+        {  all.try_push(blaze_build::ground(body.types, anchor.ty, cc.args, self.ground, self.alloc, self.world)
+            .map_err(|e| Stop::Refused(layout::ground_refusal(&e, None, Refusal::Unsupported { what: no_ground })))?)?; }
         for &t in written {
-            { let alloc = self.alloc; all.try_push(blaze_build::ground(body.types, t, cc.args, self.ground, self.alloc, self.world)
-                .map_err(|e| Stop::Refused(layout::ground_refusal(&e, None, Refusal::Unsupported { what: no_ground })))?,
-                alloc)?; }
+            {  all.try_push(blaze_build::ground(body.types, t, cc.args, self.ground, self.alloc, self.world)
+                .map_err(|e| Stop::Refused(layout::ground_refusal(&e, None, Refusal::Unsupported { what: no_ground })))?)?; }
         }
         self.ground.intern_list(&all).map_err(|error| Stop::Refused(super::ground_failure(error)))
     }
@@ -1599,16 +1596,15 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             let no_ground = "a constant path's recorded arguments with no ground form (a hole `_`, an alias, an opaque type)";
             let mut all = scratch_vec::<PTy>(self.alloc);
             for &arg in recorded {
-                { let alloc = self.alloc; all.try_push(blaze_build::ground(types, arg, cc.args, self.ground, self.alloc, self.world)
-                    .map_err(|e| Stop::Refused(layout::ground_refusal(&e, None, Refusal::Unsupported { what: no_ground })))?,
-                    alloc)?; }
+                {  all.try_push(blaze_build::ground(types, arg, cc.args, self.ground, self.alloc, self.world)
+                    .map_err(|e| Stop::Refused(layout::ground_refusal(&e, None, Refusal::Unsupported { what: no_ground })))?)?; }
             }
             self.ground.intern_list(&all).map_err(super::ground_failure)?
         };
         let (item, args) = if args.len == 0 { (item, List::EMPTY) } else { self.resolve(item, args)? };
         let key = RecordKey::for_target_layout(self.instance(item, args)?, self.target);
         let k = code_index(code.consts.len())?;
-        { let alloc = code.alloc.handle(); code.consts.try_push((item, args, key), alloc)?; }
+        {  code.consts.try_push((item, args, key))?; }
         let dst = self.reg(cc, Kind::P)?;
         self.emit(code, cc, Op::Const { dst, k, ty })?;
         Ok(dst)
@@ -1863,7 +1859,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             return code_index(i);
         }
         let index = code_index(code.tys.len())?;
-        { let alloc = code.alloc.handle(); code.tys.try_push(info, alloc)?; }
+        {  code.tys.try_push(info)?; }
         Ok(index)
     }
 
@@ -1888,21 +1884,21 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     fn record_or_bindings(&self, cc: &mut Cc<'w, '_>, top: PatId) -> R<'a, ()> {
         let body = cc.typed.body;
         let mut todo = scratch_vec::<PatId>(self.alloc);
-        { let alloc = self.alloc; todo.try_push(top, alloc)?; }
+        {  todo.try_push(top)?; }
         let push_children = |pat: Pat, out: &mut cap::Vec<PatId>| -> R<'a, ()> {
             match pat {
-                Pat::Bind { sub: Some(s), .. } => { let alloc = self.alloc; out.try_push(s, alloc)?; },
-                Pat::Ref { inner, .. } => { let alloc = self.alloc; out.try_push(inner, alloc)?; },
+                Pat::Bind { sub: Some(s), .. } => {  out.try_push(s)?; },
+                Pat::Ref { inner, .. } => {  out.try_push(inner)?; },
                 Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. } | Pat::Slice { elems, .. } | Pat::Or { alts: elems } => {
                     let ps = body.pat_lists.get(checked_range(elems)?).ok_or(malformed("patterns past their column"))?;
                     for &s in ps.iter().rev() {
-                        { let alloc = self.alloc; out.try_push(s, alloc)?; }
+                        {  out.try_push(s)?; }
                     }
                 }
                 Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                     let fps = body.field_pats.get(checked_range(fields)?).ok_or(malformed("field patterns past their column"))?;
                     for fp in fps.iter().rev() {
-                        { let alloc = self.alloc; out.try_push(fp.pat, alloc)?; }
+                        {  out.try_push(fp.pat)?; }
                     }
                 }
                 Pat::Bind { sub: None, .. } | Pat::Missing | Pat::Wild | Pat::Lit(_)
@@ -1921,12 +1917,12 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 if cc.or_canon.is_empty() {
                     {  cc.or_canon.try_reserve(body.pats.len()).map_err(blaze_own::AllocFailure::from)?; }
                     for i in 0..body.pats.len() {
-                        { let alloc = self.alloc; cc.or_canon.try_push(PatId(u32::from_usize(i).ok_or(malformed("pattern count past u32"))?), alloc)?; }
+                        {  cc.or_canon.try_push(PatId(u32::from_usize(i).ok_or(malformed("pattern count past u32"))?))?; }
                     }
                 }
                 let mut firsts = scratch_vec::<(Name, PatId)>(self.alloc);
                 let mut or_todo = scratch_vec::<PatId>(self.alloc);
-                { let alloc = self.alloc; or_todo.try_push(q, alloc)?; }
+                {  or_todo.try_push(q)?; }
                 let mut or_steps = 0usize;
                 while let Some(oq) = or_todo.pop() {
                     or_steps += 1;
@@ -1941,7 +1937,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                                     *slot = first;
                                 }
                             }
-                            None => { let alloc = self.alloc; firsts.try_push((name, oq), alloc)?; },
+                            None => {  firsts.try_push((name, oq))?; },
                         }
                     }
                     push_children(opat, &mut or_todo)?;
@@ -2061,7 +2057,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         }
         let body = cc.typed.body;
         let mut work = scratch_vec::<ExprId>(self.alloc);
-        { let alloc = self.alloc; work.try_push(operand, alloc)?; }
+        {  work.try_push(operand)?; }
         let mut fuel = body.exprs.len();
         while let Some(e) = work.pop() {
             fuel = fuel.checked_sub(1).ok_or(malformed("cyclic promotion operand"))?;
@@ -2076,7 +2072,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     return Ok(BorrowKind::Shared);
                 }
             }
-            { let alloc = self.alloc;
+            { 
                 match expr {
                     Expr::Lit(_) | Expr::ConstBlock { .. } => {}
                     Expr::Path(_) => {
@@ -2085,12 +2081,12 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         }
                     }
                     Expr::Paren(x) | Expr::Unary { operand: x, .. } | Expr::Cast { operand: x, .. }
-                    | Expr::Field { base: x, .. } | Expr::TupleField { base: x, .. } => work.try_push(x, alloc)?,
+                    | Expr::Field { base: x, .. } | Expr::TupleField { base: x, .. } => work.try_push(x)?,
                     // The count is a separate constant context, already part of the ground type.
-                    Expr::Repeat { elem, .. } => work.try_push(elem, alloc)?,
+                    Expr::Repeat { elem, .. } => work.try_push(elem)?,
                     Expr::Binary { lhs, rhs, .. } | Expr::Index { base: lhs, index: rhs } => {
-                        work.try_push(lhs, alloc)?;
-                        work.try_push(rhs, alloc)?;
+                        work.try_push(lhs)?;
+                        work.try_push(rhs)?;
                     }
                     Expr::Tuple { elems } | Expr::Array { elems } | Expr::Call { args: elems, .. } | Expr::MethodCall { args: elems, .. } => {
                         if let Expr::Call { mut callee, .. } = expr {
@@ -2102,16 +2098,16 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                                 return Ok(BorrowKind::Shared);
                             }
                         } else if let Expr::MethodCall { receiver, .. } = expr {
-                            work.try_push(receiver, alloc)?;
+                            work.try_push(receiver)?;
                         }
-                        work.try_extend_from_slice(body.expr_lists.get(checked_range(elems)?).ok_or(malformed("a list past `expr_lists`"))?, alloc)?;
+                        work.try_extend_from_slice(body.expr_lists.get(checked_range(elems)?).ok_or(malformed("a list past `expr_lists`"))?)?;
                     }
                     Expr::Struct { fields, base, .. } | Expr::Record { fields, base } => {
                         if let Some(b) = base.expr() {
-                            work.try_push(b, alloc)?;
+                            work.try_push(b)?;
                         }
                         for fi in body.field_inits.get(checked_range(fields)?).ok_or(malformed("field inits past their column"))? {
-                            work.try_push(fi.expr, alloc)?;
+                            work.try_push(fi.expr)?;
                         }
                     }
                     Expr::Ref { mutbl: Mutbl::Not, .. } if cc.promotion.get(e.ix()) == Some(&true) => {}
@@ -2230,7 +2226,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             };
             let fty = self.ty(code, ft)?;
             let src = self.as_value(cc, code, src, ft)?;
-            { let alloc = code.alloc.handle(); code.parts.try_push(Part { src, off, ty: fty }, alloc)?; }
+            {  code.parts.try_push(Part { src, off, ty: fty })?; }
         }
         let node = self.node(t)?;
         let tag = if array || matches!(node, PNode::Tuple(_) | PNode::Record(..)) {
@@ -2276,7 +2272,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             None
         };
         let k = u32::from_usize(code.builds.len()).ok_or(malformed("an aggregate index past u32"))?;
-        { let alloc = code.alloc.handle(); code.builds.try_push(Build { ty, value, parts: (first, count), tag }, alloc)?; }
+        {  code.builds.try_push(Build { ty, value, parts: (first, count), tag })?; }
         self.emit(code, cc, Op::Build { dst, k })?;
         Ok(dst)
     }
@@ -2288,7 +2284,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         first.checked_add(count).ok_or(malformed("argument register range overflow"))?;
         for &(r, t) in regs {
             let v = self.as_value(cc, code, r, t)?;
-            { let alloc = code.alloc.handle(); code.regs_of.try_push((v, t), alloc)?; }
+            {  code.regs_of.try_push((v, t))?; }
         }
         Ok((first, count))
     }
@@ -2300,7 +2296,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let body = typed.body;
         match task {
             C::Eval(e, mode) => {
-                { let alloc = self.alloc; cc.tasks.try_push(C::Adjust(e, mode), alloc)?; }
+                {  cc.tasks.try_push(C::Adjust(e, mode))?; }
                 self.raw(cc, code, e)?;
             }
             C::Adjust(e, mode) => self.adjust(cc, code, e, mode)?,
@@ -2311,7 +2307,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let num = numeric_node(self.node(t)?, self.target);
                 let dst = self.reg(cc, Kind::V)?;
                 self.emit(code, cc, Op::Unary { dst, src, op, num })?;
-                { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                {  cc.rs.try_push(dst)?; }
             }
             C::Binary(e) => {
                 let Expr::Binary { op, lhs, rhs } = self.expr_c(cc, e)? else { return Err(malformed("a binary task")) };
@@ -2321,7 +2317,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let (num, rnum) = (numeric_node(self.node(lt)?, self.target), numeric_node(self.node(rt)?, self.target));
                 let dst = self.reg(cc, Kind::V)?;
                 self.emit(code, cc, Op::Binary { dst, l, r, op, num, rnum })?;
-                { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                {  cc.rs.try_push(dst)?; }
             }
             C::Logic(e) => {
                 let Expr::Binary { op, rhs, .. } = self.expr_c(cc, e)? else { return Err(malformed("a logic task")) };
@@ -2329,16 +2325,16 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let dst = self.reg(cc, Kind::V)?;
                 self.emit(code, cc, Op::Move { dst, src: l })?;
                 let jump = self.emit(code, cc, Op::Branch { cond: dst, when: op == BinOp::Or, to: u32::MAX })?;
-                { let alloc = self.alloc;
-                    cc.tasks.try_push(C::LogicEnd { e, dst, jump }, alloc)?;
-                    cc.tasks.try_push(C::Eval(rhs, Mode::Value), alloc)?;
+                { 
+                    cc.tasks.try_push(C::LogicEnd { e, dst, jump })?;
+                    cc.tasks.try_push(C::Eval(rhs, Mode::Value))?;
                 }
             }
             C::LogicEnd { dst, jump, .. } => {
                 let r = self.pop_r(cc)?;
                 self.emit(code, cc, Op::Move { dst, src: r })?;
                 self.patch_one(code, jump)?;
-                { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                {  cc.rs.try_push(dst)?; }
             }
             C::Cast(e) => {
                 let Expr::Cast { operand, .. } = self.expr_c(cc, e)? else { return Err(malformed("a cast task")) };
@@ -2353,14 +2349,14 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 // pointer keeps its value (`Machine::cast`).
                 if let (PNode::FnDef(..), PNode::FnPtr(..) | PNode::Ptr(..)) = cast {
                     let dst = self.reify(code, cc, from)?;
-                    { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                    {  cc.rs.try_push(dst)?; }
                     return Ok(());
                 }
                 // A fn pointer to a fn pointer type (the operand already reified by its
                 // adjustment): the same word, which names its instance in the record. Never
                 // a numeric cast (`Machine::cast` would read the pointer as an integer).
                 if let (PNode::FnPtr(..), PNode::FnPtr(..)) = cast {
-                    { let alloc = self.alloc; cc.rs.try_push(src, alloc)?; }
+                    {  cc.rs.try_push(src)?; }
                     return Ok(());
                 }
                 let dst = self.reg(cc, Kind::V)?;
@@ -2370,14 +2366,14 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     let e = self.enum_facts(code, from)?;
                     let ty = self.ty(code, from)?;
                     let k = code_index(code.discr_ops.len())?;
-                    { let alloc = code.alloc.handle(); code.discr_ops.try_push(DiscrOp { e, ty, bits }, alloc)?; }
+                    {  code.discr_ops.try_push(DiscrOp { e, ty, bits })?; }
                     self.emit(code, cc, Op::Discr { dst, src, k })?;
                 } else {
                     let k = code_index(code.casts.len())?;
-                    { let alloc = code.alloc.handle(); code.casts.try_push((from, to), alloc)?; }
+                    {  code.casts.try_push((from, to))?; }
                     self.emit(code, cc, Op::Cast { dst, src, k })?;
                 }
-                { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                {  cc.rs.try_push(dst)?; }
             }
             C::Ref(e, operand, mutbl) => {
                 let pointee = self.final_ty_c(cc, operand)?;
@@ -2388,13 +2384,13 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 if matches!(kind, BorrowKind::SharedPromoted) && matches!(self.expr_c(cc, e)?, Expr::Ref { .. }) {
                     *cc.promotion.get_mut(e.ix()).ok_or(malformed("a reference past the body"))? = true;
                 }
-                { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                {  cc.rs.try_push(dst)?; }
             }
             C::RawRef(_) => {
                 let src = self.pop_r(cc)?;
                 let dst = self.reg(cc, Kind::V)?;
                 self.emit(code, cc, Op::RawBorrow { dst, src })?;
-                { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                {  cc.rs.try_push(dst)?; }
             }
             C::Deref(e) => {
                 let Expr::Unary { operand, .. } = self.expr_c(cc, e)? else { return Err(malformed("a deref task")) };
@@ -2405,7 +2401,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let src = self.pop_r(cc)?;
                 let dst = self.reg(cc, Kind::P)?;
                 self.emit_deref(code, cc, dst, src, pointee)?;
-                { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                {  cc.rs.try_push(dst)?; }
             }
             C::Field(e) => {
                 let src = self.pop_r(cc)?;
@@ -2434,7 +2430,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let tail = layout::is_unsized(self.world, self.ground, ft, self.alloc)?;
                 let dst = self.reg(cc, Kind::P)?;
                 self.emit_field(code, cc, dst, src, off, tail)?;
-                { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                {  cc.rs.try_push(dst)?; }
             }
             C::Index(e) => {
                 let Expr::Index { base, .. } = self.expr_c(cc, e)? else { return Err(malformed("an index task")) };
@@ -2455,9 +2451,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let (size, _) = self.size_align(elem)?;
                 let dst = self.reg(cc, Kind::P)?;
                 let k = code_index(code.indexes.len())?;
-                { let alloc = code.alloc.handle(); code.indexes.try_push(IndexOp { base: b, index, size, len }, alloc)?; }
+                {  code.indexes.try_push(IndexOp { base: b, index, size, len })?; }
                 self.emit(code, cc, Op::Index { dst, k })?;
-                { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                {  cc.rs.try_push(dst)?; }
             }
             C::Aggregate(e) => {
                 let (Expr::Tuple { elems } | Expr::Array { elems }) = self.expr_c(cc, e)? else {
@@ -2470,11 +2466,11 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let array = matches!(self.node(t)?, PNode::Array(..));
                 let regs = cc.rs.get(at..).ok_or(malformed("the value stack ran out"))?;
                 for (k, &r) in regs.iter().enumerate() {
-                    { let alloc = self.alloc; fields.try_push((code_index(k)?, r, PTy(0)), alloc)?; }
+                    {  fields.try_push((code_index(k)?, r, PTy(0)))?; }
                 }
                 cc.rs.truncate(at);
                 let dst = self.build(cc, code, t, 0, &fields, array)?;
-                { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                {  cc.rs.try_push(dst)?; }
             }
             C::Repeat(e) => {
                 let t = self.ety_c(cc, e)?;
@@ -2487,11 +2483,11 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 if code.tys.get(host_index(ty)).ok_or(malformed("a type past the code"))?.repr == Repr::Zst {
                     self.emit_imm(code, cc, dst, t, Constant::Zst)?;
                 } else {
-                    { let alloc = code.alloc.handle(); code.repeats.try_push(Repeat { ty, elem, n }, alloc)?; }
+                    {  code.repeats.try_push(Repeat { ty, elem, n })?; }
                     let k = code_index(code.repeats.len() - 1)?;
                     self.emit(code, cc, Op::Repeat { dst, src, k })?;
                 }
-                { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                {  cc.rs.try_push(dst)?; }
             }
             C::Struct(e) => {
                 let (Expr::Struct { fields, base, .. } | Expr::Record { fields, base }) = self.expr_c(cc, e)? else {
@@ -2517,7 +2513,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         let slice = cc.rs.get(at..).ok_or(malformed("the value stack ran out"))?;
                         for (fi, &r) in inits.iter().zip(slice.iter()) {
                             let idx = self.record_field_index_c(cc, schema, fi.name)?;
-                            { let alloc = self.alloc; vals.try_push((idx, r, PTy(0)), alloc)?; }
+                            {  vals.try_push((idx, r, PTy(0)))?; }
                         }
                         let count = host_index(flist.len);
                         (0u32, count, List::EMPTY)
@@ -2538,7 +2534,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         for (fi, &r) in inits.iter().zip(slice.iter()) {
                             let idx = names.iter().position(|f| f.name == fi.name).ok_or(malformed("a field name its variant lacks"))?;
                             let idx = u32::from_usize(idx).ok_or(malformed("a field index past `u32`"))?;
-                            { let alloc = self.alloc; vals.try_push((idx, r, PTy(0)), alloc)?; }
+                            {  vals.try_push((idx, r, PTy(0)))?; }
                         }
                         (variant, names.len(), args)
                     }
@@ -2565,12 +2561,12 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                             return Err(malformed("a field default past its variant, or of a field the expression writes"));
                         }
                         let key = RecordKey::for_target_layout(self.instance(k, default_args)?, self.target);
-                        { let alloc = code.alloc.handle(); code.consts.try_push((k, default_args, key), alloc)?; }
+                        {  code.consts.try_push((k, default_args, key))?; }
                         let dst = self.reg(cc, Kind::P)?;
                         let ck = u32::from_usize(code.consts.len() - 1).ok_or(malformed("const table past `u32`"))?;
                         let ty = self.field_ty(t, variant, idx)?;
                         self.emit(code, cc, Op::Const { dst, k: ck, ty })?;
-                        { let alloc = self.alloc; vals.try_push((idx, dst, PTy(0)), alloc)?; }
+                        {  vals.try_push((idx, dst, PTy(0)))?; }
                     }
                 }
                 let dst = match base_r {
@@ -2582,9 +2578,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                             let off = self.field_offset(t, variant, f)?;
                             let fty = self.ty(code, ft)?;
                             let src = self.as_value(cc, code, src, ft)?;
-                            { let alloc = code.alloc.handle(); code.parts.try_push(Part { src, off, ty: fty }, alloc)?; }
+                            {  code.parts.try_push(Part { src, off, ty: fty })?; }
                         }
-                        { let alloc = code.alloc.handle(); code.builds.try_push(Build { ty, value: None, parts: (first, code_index(code.parts.len())? - first), tag: None }, alloc)?; }
+                        {  code.builds.try_push(Build { ty, value: None, parts: (first, code_index(code.parts.len())? - first), tag: None })?; }
                         let k = code_index(code.builds.len() - 1)?;
                         let dst = self.reg(cc, Kind::V)?;
                         self.emit(code, cc, Op::Update { dst, base: b, k })?;
@@ -2592,16 +2588,16 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     }
                     None => self.build(cc, code, t, variant, &vals, false)?,
                 };
-                { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                {  cc.rs.try_push(dst)?; }
             }
             C::IfCond(e) => {
                 let Expr::If { then, .. } = self.expr_c(cc, e)? else { return Err(malformed("an if task")) };
                 let cond = self.pop_r(cc)?;
                 let dst = self.reg(cc, Kind::V)?;
                 let jump = self.emit(code, cc, Op::Branch { cond, when: false, to: u32::MAX })?;
-                { let alloc = self.alloc;
-                    cc.tasks.try_push(C::IfThen { e, dst, jump }, alloc)?;
-                    cc.tasks.try_push(C::Eval(then, Mode::Value), alloc)?;
+                { 
+                    cc.tasks.try_push(C::IfThen { e, dst, jump })?;
+                    cc.tasks.try_push(C::Eval(then, Mode::Value))?;
                 }
             }
             C::IfThen { e, dst, jump } => {
@@ -2612,15 +2608,15 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 self.patch_one(code, jump)?;
                 match else_ {
                     Some(x) => {
-                        { let alloc = self.alloc;
-                            cc.tasks.try_push(C::IfElse { e, dst, jump: end }, alloc)?;
-                            cc.tasks.try_push(C::Eval(x, Mode::Value), alloc)?;
+                        { 
+                            cc.tasks.try_push(C::IfElse { e, dst, jump: end })?;
+                            cc.tasks.try_push(C::Eval(x, Mode::Value))?;
                         }
                     }
                     None => {
                         self.emit_unit(code, cc, dst)?;
                         self.patch_one(code, end)?;
-                        { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                        {  cc.rs.try_push(dst)?; }
                     }
                 }
             }
@@ -2628,17 +2624,17 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let x = self.pop_r(cc)?;
                 self.emit(code, cc, Op::Move { dst, src: x })?;
                 self.patch_one(code, jump)?;
-                { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                {  cc.rs.try_push(dst)?; }
             }
             C::Block { e, next } => {
                 let (Expr::Block { stmts, tail, .. } | Expr::ConstBlock { stmts, tail, .. }) = self.expr_c(cc, e)? else { return Err(malformed("a block task")) };
                 let l = body.stmt_lists.get(checked_range(stmts)?).ok_or(malformed("statements past their column"))?;
                 match l.get(host_index(next)) {
                     Some(&s) => {
-                        { let alloc = self.alloc; cc.tasks.try_push(C::Block { e, next: next + 1 }, alloc)?; }
+                        {  cc.tasks.try_push(C::Block { e, next: next + 1 })?; }
                         match body.stmts.get(s.ix()).copied().ok_or(malformed("a statement past the body"))? {
                             Stmt::Let { init: Some(init), pat, .. } => {
-                                { let alloc = self.alloc; cc.tasks.try_push(C::Let { e, s }, alloc)?; }
+                                {  cc.tasks.try_push(C::Let { e, s })?; }
                                 // A plain binding into a register takes the value; any other
                                 // pattern matches the place.
                                 let simple = matches!(body.pats.get(pat.ix()), Some(Pat::Bind { ann: blaze_typeck::BindAnn { by_ref: None, .. }, sub: None, .. }))
@@ -2647,26 +2643,26 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                                     let t = self.cg(cc, *typed.pat_ty.get(pat.ix()).ok_or(malformed("a pattern with no type"))?)?;
                                     self.reg_home(cc, pat, t)?
                                 };
-                                { let alloc = self.alloc; cc.tasks.try_push(C::Eval(init, if reg { Mode::Value } else { Mode::Place }), alloc)?; }
+                                {  cc.tasks.try_push(C::Eval(init, if reg { Mode::Value } else { Mode::Place }))?; }
                             }
                             Stmt::Let { init: None, .. } | Stmt::Item => {}
                             Stmt::Expr { expr, .. } => {
                                 let mark = self.reg(cc, Kind::V)?;
                                 let at = self.emit(code, cc, Op::Mark { dst: mark })?;
                                 cc.temps = 0;
-                                { let alloc = self.alloc;
-                                    cc.tasks.try_push(C::StmtEnd { e, mark, at }, alloc)?;
-                                    cc.tasks.try_push(C::Eval(expr, Mode::Value), alloc)?;
+                                { 
+                                    cc.tasks.try_push(C::StmtEnd { e, mark, at })?;
+                                    cc.tasks.try_push(C::Eval(expr, Mode::Value))?;
                                 }
                             }
                         }
                     }
                     None => match tail {
-                        Some(t) => { let alloc = self.alloc; cc.tasks.try_push(C::Eval(t, Mode::Value), alloc)?; },
+                        Some(t) => {  cc.tasks.try_push(C::Eval(t, Mode::Value))?; },
                         None => {
                             let d = self.reg(cc, Kind::V)?;
                             self.emit_unit(code, cc, d)?;
-                            { let alloc = self.alloc; cc.rs.try_push(d, alloc)?; }
+                            {  cc.rs.try_push(d)?; }
                         }
                     },
                 }
@@ -2690,7 +2686,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 }
                 self.emit(code, cc, Op::Move { dst: t.dst, src: v })?;
                 self.patch(code, cc, t.ends)?;
-                { let alloc = self.alloc; cc.rs.try_push(t.dst, alloc)?; }
+                {  cc.rs.try_push(t.dst)?; }
             }
             C::Let { s, e } => {
                 let Stmt::Let { pat, init: Some(init_expr), else_, .. } = body.stmts.get(s.ix()).copied().ok_or(malformed("a statement past the body"))? else {
@@ -2713,9 +2709,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     Some(x) => {
                         let ok = self.jump(code, cc)?;
                         self.patch(code, cc, fail)?;
-                        { let alloc = self.alloc;
-                            cc.tasks.try_push(C::LetElse { e, jump: ok }, alloc)?;
-                            cc.tasks.try_push(C::Eval(x, Mode::Value), alloc)?;
+                        { 
+                            cc.tasks.try_push(C::LetElse { e, jump: ok })?;
+                            cc.tasks.try_push(C::Eval(x, Mode::Value))?;
                         }
                     }
                     None => {
@@ -2742,7 +2738,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     return Err(malformed("targets out of order"));
                 }
                 self.patch(code, cc, t.ends)?;
-                { let alloc = self.alloc; cc.rs.try_push(t.dst, alloc)?; }
+                {  cc.rs.try_push(t.dst)?; }
             }
             C::Break(e) => {
                 let Expr::Break { target, .. } = self.expr_c(cc, e)? else { return Err(malformed("a break task")) };
@@ -2752,13 +2748,13 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let j = self.jump(code, cc)?;
                 self.to_list(cc, t.ends, j)?;
                 let d = self.reg(cc, Kind::V)?;
-                { let alloc = self.alloc; cc.rs.try_push(d, alloc)?; }
+                {  cc.rs.try_push(d)?; }
             }
             C::Return(_) => {
                 let v = self.pop_r(cc)?;
                 self.emit(code, cc, Op::Ret { src: v })?;
                 let d = self.reg(cc, Kind::V)?;
-                { let alloc = self.alloc; cc.rs.try_push(d, alloc)?; }
+                {  cc.rs.try_push(d)?; }
             }
             C::Call(e) => self.call_c(cc, code, e)?,
             C::CondLink { .. } | C::CondLet { .. } | C::CondBool { .. } | C::IfLetEnd { .. } => self.let_c(cc, code, task)?,
@@ -2769,7 +2765,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 self.emit(code, cc, Op::ConstTryFail { place, ty, expr: e })?;
                 // Like Return, leave a dead result for the enclosing arm.
                 let d = self.reg(cc, Kind::V)?;
-                { let alloc = self.alloc; cc.rs.try_push(d, alloc)?; }
+                {  cc.rs.try_push(d)?; }
             }
             C::Match(e) => {
                 let Expr::Match { scrutinee, .. } = self.expr_c(cc, e)? else { return Err(malformed("a match task")) };
@@ -2778,7 +2774,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let place = self.as_place(cc, code, s, ty)?;
                 let dst = self.reg(cc, Kind::V)?;
                 let ends = self.list(cc);
-                { let alloc = self.alloc; cc.tasks.try_push(C::Arm { e, arm: 0, place, ty, dst, ends }, alloc)?; }
+                {  cc.tasks.try_push(C::Arm { e, arm: 0, place, ty, dst, ends })?; }
             }
             C::Arm { e, arm, place, ty, dst, ends } => {
                 let Expr::Match { arms, .. } = self.expr_c(cc, e)? else { return Err(malformed("an arm task")) };
@@ -2788,21 +2784,21 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         let k = self.keep_late(code, Late::Final(Refusal::Unreachable))?;
                         self.emit(code, cc, Op::Late { k })?;
                         self.patch(code, cc, ends)?;
-                        { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                        {  cc.rs.try_push(dst)?; }
                     }
                     Some(a) => {
                         let fail = self.list(cc);
                         self.pattern(cc, code, a.pat, place, ty, fail)?;
                         match a.guard {
                             Some(g) => {
-                                { let alloc = self.alloc;
-                                    cc.tasks.try_push(C::Guard { e, arm, place, ty, dst, ends, fail }, alloc)?;
-                                    cc.tasks.try_push(C::Eval(g, Mode::Value), alloc)?;
+                                { 
+                                    cc.tasks.try_push(C::Guard { e, arm, place, ty, dst, ends, fail })?;
+                                    cc.tasks.try_push(C::Eval(g, Mode::Value))?;
                                 }
                             }
                             None => {
-                                { let alloc = self.alloc;
-                                    cc.tasks.try_push(C::ArmBody { e, arm, place, ty, dst, ends, fail }, alloc)?;
+                                { 
+                                    cc.tasks.try_push(C::ArmBody { e, arm, place, ty, dst, ends, fail })?;
                                     // Ordinary propagation still has a FromResidual callee.
                                     let discharged = blaze_typeck::const_try::detect_desugared_try_match(&body, e)
                                         .filter(|site| site.break_arm == arm
@@ -2816,12 +2812,12 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                                         }
                                         let residual = site.residual_operand(&body)
                                             .ok_or(malformed("a const try without a residual operand"))?;
-                                        cc.tasks.try_push(C::ConstTryFail { e, residual }, alloc)?;
+                                        cc.tasks.try_push(C::ConstTryFail { e, residual })?;
                                         // Spill register locals only on failure, without restarting compilation.
                                         let mode = if self.reg_local(cc, residual).is_some() { Mode::Value } else { Mode::Place };
-                                        cc.tasks.try_push(C::Eval(residual, mode), alloc)?;
+                                        cc.tasks.try_push(C::Eval(residual, mode))?;
                                     } else {
-                                        cc.tasks.try_push(C::Eval(a.body, Mode::Value), alloc)?;
+                                        cc.tasks.try_push(C::Eval(a.body, Mode::Value))?;
                                     }
                                 }
                             }
@@ -2835,9 +2831,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let g = self.pop_r(cc)?;
                 let j = self.emit(code, cc, Op::Branch { cond: g, when: false, to: u32::MAX })?;
                 self.to_list(cc, fail, j)?;
-                { let alloc = self.alloc;
-                    cc.tasks.try_push(C::ArmBody { e, arm, place, ty, dst, ends, fail }, alloc)?;
-                    cc.tasks.try_push(C::Eval(a.body, Mode::Value), alloc)?;
+                { 
+                    cc.tasks.try_push(C::ArmBody { e, arm, place, ty, dst, ends, fail })?;
+                    cc.tasks.try_push(C::Eval(a.body, Mode::Value))?;
                 }
             }
             C::ArmBody { e, arm, place, ty, dst, ends, fail } => {
@@ -2846,7 +2842,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let j = self.jump(code, cc)?;
                 self.to_list(cc, ends, j)?;
                 self.patch(code, cc, fail)?;
-                { let alloc = self.alloc; cc.tasks.try_push(C::Arm { e, arm: arm + 1, place, ty, dst, ends }, alloc)?; }
+                {  cc.tasks.try_push(C::Arm { e, arm: arm + 1, place, ty, dst, ends })?; }
             }
             C::Assign(e) => {
                 let Expr::Assign { lhs, .. } = self.expr_c(cc, e)? else { return Err(malformed("an assign task")) };
@@ -2867,7 +2863,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 }
                 let d = self.reg(cc, Kind::V)?;
                 self.emit_unit(code, cc, d)?;
-                { let alloc = self.alloc; cc.rs.try_push(d, alloc)?; }
+                {  cc.rs.try_push(d)?; }
             }
             C::AssignOp(e) => {
                 let Expr::AssignOp { op, lhs, rhs } = self.expr_c(cc, e)? else { return Err(malformed("an assign-op task")) };
@@ -2889,7 +2885,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 }
                 let d = self.reg(cc, Kind::V)?;
                 self.emit_unit(code, cc, d)?;
-                { let alloc = self.alloc; cc.rs.try_push(d, alloc)?; }
+                {  cc.rs.try_push(d)?; }
             }
         }
         Ok(())
@@ -2906,13 +2902,13 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let t = self.ety_c(cc, e)?;
                 let src = typed.lits.expr(e).ok_or(malformed("a literal expression with no written text"))?;
                 let r = self.lit_op(cc, code, l, src, t, false)?;
-                { let alloc = self.alloc; cc.rs.try_push(r, alloc)?; }
+                {  cc.rs.try_push(r)?; }
             }
             Expr::Local(p) => match self.home(cc, &mut code.slots, p)? {
-                Home::Reg(r) => { let alloc = self.alloc; cc.rs.try_push(r, alloc)?; },
+                Home::Reg(r) => {  cc.rs.try_push(r)?; },
                 Home::None | Home::Slot(_) => {
                     let r = self.local_place(cc, code, p)?;
-                    { let alloc = self.alloc; cc.rs.try_push(r, alloc)?; }
+                    {  cc.rs.try_push(r)?; }
                 }
             },
             Expr::Path(p) => {
@@ -2925,18 +2921,18 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                             None => List::EMPTY,
                         };
                         let dst = self.const_path(cc, code, k, p, recorded, t)?;
-                        { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                        {  cc.rs.try_push(dst)?; }
                     }
                     Some(Def::Static(k, m)) => {
                         let sk = code_index(code.statics.len())?;
-                        { let alloc = code.alloc.handle(); code.statics.try_push((k, m == Mutbl::Mut, t), alloc)?; }
+                        {  code.statics.try_push((k, m == Mutbl::Mut, t))?; }
                         let dst = self.reg(cc, Kind::P)?;
                         self.emit(code, cc, Op::Static { dst, k: sk })?;
-                        { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                        {  cc.rs.try_push(dst)?; }
                     }
                     Some(Def::Ctor { variant, kind: blaze_typeck::CtorKind::Unit, .. }) => {
                         let r = self.build(cc, code, t, variant, &[], false)?;
-                        { let alloc = self.alloc; cc.rs.try_push(r, alloc)?; }
+                        {  cc.rs.try_push(r)?; }
                     }
                     // A const generic parameter as a value (the Reference, "Const generics":
                     // "const parameters may be used ... as a standalone expression"): its
@@ -2948,14 +2944,14 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         let v = self.const_param_value(cc, i)?;
                         let dst = self.reg(cc, Kind::V)?;
                         self.emit_imm(code, cc, dst, t, Constant::Bits(v))?;
-                        { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                        {  cc.rs.try_push(dst)?; }
                     }
                     None | Some(Def::Fn(_) | Def::Adt(_) | Def::Trait(_) | Def::Prim(_) | Def::SelfTy | Def::Alias(_)
                       | Def::Ctor { kind: blaze_typeck::CtorKind::Tuple | blaze_typeck::CtorKind::Braces, .. }) => match self.node(t)? {
                         PNode::FnDef(..) => {
                             let dst = self.reg(cc, Kind::V)?;
                             self.emit_imm(code, cc, dst, t, Constant::Zst)?;
-                            { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                            {  cc.rs.try_push(dst)?; }
                         }
                         PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..)
                         | PNode::Str | PNode::Never | PNode::Tuple(..) | PNode::Record(..) | PNode::Union(..)
@@ -2970,7 +2966,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             }
             Expr::Paren(i) => {
                 let mode = self.natural_c(cc, i)?;
-                { let alloc = self.alloc; cc.tasks.try_push(C::Eval(i, mode), alloc)?; }
+                {  cc.tasks.try_push(C::Eval(i, mode))?; }
             }
             // The Reference, "Block expressions", "Const blocks": "A const block is a variant of a
             // block expression whose body evaluates at compile-time instead of at runtime", with
@@ -2980,46 +2976,46 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             Expr::Block { .. } | Expr::ConstBlock { .. } => {
                 let dst = self.reg(cc, Kind::V)?;
                 let ends = self.list(cc);
-                { let alloc = self.alloc; cc.targets.try_push(Target { e, dst, ends, start: None }, alloc)?; }
-                { let alloc = self.alloc;
-                    cc.tasks.try_push(C::BlockEnd(e), alloc)?;
-                    cc.tasks.try_push(C::Block { e, next: 0 }, alloc)?;
+                {  cc.targets.try_push(Target { e, dst, ends, start: None })?; }
+                { 
+                    cc.tasks.try_push(C::BlockEnd(e))?;
+                    cc.tasks.try_push(C::Block { e, next: 0 })?;
                 }
             }
             Expr::If { cond, .. } if self.cond_by_links(cc, cond)? => self.if_let(cc, e, cond)?,
             Expr::If { cond, .. } => {
-                { let alloc = self.alloc;
-                    cc.tasks.try_push(C::IfCond(e), alloc)?;
-                    cc.tasks.try_push(C::Eval(cond, Mode::Value), alloc)?;
+                { 
+                    cc.tasks.try_push(C::IfCond(e))?;
+                    cc.tasks.try_push(C::Eval(cond, Mode::Value))?;
                 }
             }
             Expr::Match { scrutinee, arms } => {
-                { let alloc = self.alloc; cc.tasks.try_push(C::Match(e), alloc)?; }
+                {  cc.tasks.try_push(C::Match(e))?; }
                 // A scrutinee kept in a register is matched through a copy unless an arm binds
                 // by reference.
                 let by_ref = body.arms.get(checked_range(arms)?).is_some_and(|l| l.iter().any(|a| self.binds_by_ref(cc, a.pat)));
                 let mode = if !by_ref && self.reg_local(cc, scrutinee).is_some() { Mode::Value } else { Mode::Place };
-                { let alloc = self.alloc; cc.tasks.try_push(C::Eval(scrutinee, mode), alloc)?; }
+                {  cc.tasks.try_push(C::Eval(scrutinee, mode))?; }
             }
             Expr::Loop { body: b } => {
                 let dst = self.reg(cc, Kind::V)?;
                 let ends = self.list(cc);
                 let start = code_index(code.ops.len())?;
-                { let alloc = self.alloc; cc.targets.try_push(Target { e, dst, ends, start: Some(start) }, alloc)?; }
-                { let alloc = self.alloc;
-                    cc.tasks.try_push(C::LoopEnd(e), alloc)?;
-                    cc.tasks.try_push(C::LoopBody(e), alloc)?;
-                    cc.tasks.try_push(C::Eval(b, Mode::Value), alloc)?;
+                {  cc.targets.try_push(Target { e, dst, ends, start: Some(start) })?; }
+                { 
+                    cc.tasks.try_push(C::LoopEnd(e))?;
+                    cc.tasks.try_push(C::LoopBody(e))?;
+                    cc.tasks.try_push(C::Eval(b, Mode::Value))?;
                 }
             }
             Expr::Break { value, .. } => {
-                { let alloc = self.alloc; cc.tasks.try_push(C::Break(e), alloc)?; }
+                {  cc.tasks.try_push(C::Break(e))?; }
                 match value {
-                    Some(v) => { let alloc = self.alloc; cc.tasks.try_push(C::Eval(v, Mode::Value), alloc)?; },
+                    Some(v) => {  cc.tasks.try_push(C::Eval(v, Mode::Value))?; },
                     None => {
                         let d = self.reg(cc, Kind::V)?;
                         self.emit_unit(code, cc, d)?;
-                        { let alloc = self.alloc; cc.rs.try_push(d, alloc)?; }
+                        {  cc.rs.try_push(d)?; }
                     }
                 }
             }
@@ -3027,47 +3023,47 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let t = *cc.targets.iter().rev().find(|t| t.e == target).ok_or(malformed("a `continue` with no target"))?;
                 self.emit(code, cc, Op::Jump { to: t.start.ok_or(malformed("a `continue` whose target is no loop"))? })?;
                 let d = self.reg(cc, Kind::V)?;
-                { let alloc = self.alloc; cc.rs.try_push(d, alloc)?; }
+                {  cc.rs.try_push(d)?; }
             }
             Expr::Return { value } => {
-                { let alloc = self.alloc; cc.tasks.try_push(C::Return(e), alloc)?; }
+                {  cc.tasks.try_push(C::Return(e))?; }
                 match value {
-                    Some(v) => { let alloc = self.alloc; cc.tasks.try_push(C::Eval(v, Mode::Value), alloc)?; },
+                    Some(v) => {  cc.tasks.try_push(C::Eval(v, Mode::Value))?; },
                     None => {
                         let d = self.reg(cc, Kind::V)?;
                         self.emit_unit(code, cc, d)?;
-                        { let alloc = self.alloc; cc.rs.try_push(d, alloc)?; }
+                        {  cc.rs.try_push(d)?; }
                     }
                 }
             }
             Expr::Call { args, .. } => {
-                { let alloc = self.alloc; cc.tasks.try_push(C::Call(e), alloc)?; }
+                {  cc.tasks.try_push(C::Call(e))?; }
                 for &a in list(args)?.iter().rev() {
-                    { let alloc = self.alloc; cc.tasks.try_push(C::Eval(a, Mode::Value), alloc)?; }
+                    {  cc.tasks.try_push(C::Eval(a, Mode::Value))?; }
                 }
             }
             Expr::MethodCall { receiver, args, .. } => {
-                { let alloc = self.alloc; cc.tasks.try_push(C::Call(e), alloc)?; }
+                {  cc.tasks.try_push(C::Call(e))?; }
                 for &a in list(args)?.iter().rev() {
-                    { let alloc = self.alloc; cc.tasks.try_push(C::Eval(a, Mode::Value), alloc)?; }
+                    {  cc.tasks.try_push(C::Eval(a, Mode::Value))?; }
                 }
-                { let alloc = self.alloc; cc.tasks.try_push(C::Eval(receiver, Mode::Value), alloc)?; }
+                {  cc.tasks.try_push(C::Eval(receiver, Mode::Value))?; }
             }
             Expr::Field { base, .. } | Expr::TupleField { base, .. } => {
-                { let alloc = self.alloc;
-                    cc.tasks.try_push(C::Field(e), alloc)?;
-                    cc.tasks.try_push(C::Eval(base, Mode::Place), alloc)?;
+                { 
+                    cc.tasks.try_push(C::Field(e))?;
+                    cc.tasks.try_push(C::Eval(base, Mode::Place))?;
                 }
             }
             // `*x` overloaded: the dereference is `x`'s own last adjustment (rules/op.rs), so
             // `*x`'s place is `x`'s adjusted place, never dereferenced a second time.
             Expr::Unary { op: UnOp::Deref, operand } if self.deref_on_operand(cc, operand) => {
-                { let alloc = self.alloc; cc.tasks.try_push(C::Eval(operand, Mode::Place), alloc)?; }
+                {  cc.tasks.try_push(C::Eval(operand, Mode::Place))?; }
             }
             Expr::Unary { op: UnOp::Deref, operand } => {
-                { let alloc = self.alloc;
-                    cc.tasks.try_push(C::Deref(e), alloc)?;
-                    cc.tasks.try_push(C::Eval(operand, Mode::Value), alloc)?;
+                { 
+                    cc.tasks.try_push(C::Deref(e))?;
+                    cc.tasks.try_push(C::Eval(operand, Mode::Value))?;
                 }
             }
             Expr::Unary { op: UnOp::Neg, operand } if matches!(self.expr_c(cc, operand)?, Expr::Lit(Lit::Int(_) | Lit::Float(_))) => {
@@ -3075,101 +3071,101 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let t = self.ety_c(cc, e)?;
                 let src = typed.lits.expr(operand).ok_or(malformed("a literal expression with no written text"))?;
                 let r = self.lit_op(cc, code, l, src, t, true)?;
-                { let alloc = self.alloc; cc.rs.try_push(r, alloc)?; }
+                {  cc.rs.try_push(r)?; }
             }
             Expr::Unary { operand, .. } => {
                 if rows(typed.callees.0, e).next().is_some() {
-                    { let alloc = self.alloc; cc.tasks.try_push(C::Call(e), alloc)?; }
+                    {  cc.tasks.try_push(C::Call(e))?; }
                 } else {
-                    { let alloc = self.alloc; cc.tasks.try_push(C::Unary(e), alloc)?; }
+                    {  cc.tasks.try_push(C::Unary(e))?; }
                 }
-                { let alloc = self.alloc; cc.tasks.try_push(C::Eval(operand, Mode::Value), alloc)?; }
+                {  cc.tasks.try_push(C::Eval(operand, Mode::Value))?; }
             }
             Expr::Binary { op: BinOp::And | BinOp::Or, lhs, .. } => {
-                { let alloc = self.alloc;
-                    cc.tasks.try_push(C::Logic(e), alloc)?;
-                    cc.tasks.try_push(C::Eval(lhs, Mode::Value), alloc)?;
+                { 
+                    cc.tasks.try_push(C::Logic(e))?;
+                    cc.tasks.try_push(C::Eval(lhs, Mode::Value))?;
                 }
             }
             Expr::Binary { op, lhs, rhs } => {
                 if rows(typed.callees.0, e).next().is_some() {
-                    { let alloc = self.alloc; cc.tasks.try_push(C::Call(e), alloc)?; }
+                    {  cc.tasks.try_push(C::Call(e))?; }
                     if matches!(op, BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge) {
                         // [expr.cmp.place]: comparison operators implicitly borrow both operands.
-                        { let alloc = self.alloc;
-                            cc.tasks.try_push(C::Ref(e, rhs, Mutbl::Not), alloc)?;
-                            cc.tasks.try_push(C::Eval(rhs, Mode::Place), alloc)?;
-                            cc.tasks.try_push(C::Ref(e, lhs, Mutbl::Not), alloc)?;
-                            cc.tasks.try_push(C::Eval(lhs, Mode::Place), alloc)?;
+                        { 
+                            cc.tasks.try_push(C::Ref(e, rhs, Mutbl::Not))?;
+                            cc.tasks.try_push(C::Eval(rhs, Mode::Place))?;
+                            cc.tasks.try_push(C::Ref(e, lhs, Mutbl::Not))?;
+                            cc.tasks.try_push(C::Eval(lhs, Mode::Place))?;
                         }
                     } else {
-                        { let alloc = self.alloc;
-                            cc.tasks.try_push(C::Eval(rhs, Mode::Value), alloc)?;
-                            cc.tasks.try_push(C::Eval(lhs, Mode::Value), alloc)?;
+                        { 
+                            cc.tasks.try_push(C::Eval(rhs, Mode::Value))?;
+                            cc.tasks.try_push(C::Eval(lhs, Mode::Value))?;
                         }
                     }
                 } else {
-                    { let alloc = self.alloc;
-                        cc.tasks.try_push(C::Binary(e), alloc)?;
-                        cc.tasks.try_push(C::Eval(rhs, Mode::Value), alloc)?;
-                        cc.tasks.try_push(C::Eval(lhs, Mode::Value), alloc)?;
+                    { 
+                        cc.tasks.try_push(C::Binary(e))?;
+                        cc.tasks.try_push(C::Eval(rhs, Mode::Value))?;
+                        cc.tasks.try_push(C::Eval(lhs, Mode::Value))?;
                     }
                 }
             }
             Expr::Assign { lhs, rhs } => {
                 // The right operand first, then the place (the Reference, "Assignment expressions").
-                { let alloc = self.alloc; cc.tasks.try_push(C::Assign(e), alloc)?; }
+                {  cc.tasks.try_push(C::Assign(e))?; }
                 if self.reg_local(cc, lhs).is_none() {
-                    { let alloc = self.alloc; cc.tasks.try_push(C::Eval(lhs, Mode::Place), alloc)?; }
+                    {  cc.tasks.try_push(C::Eval(lhs, Mode::Place))?; }
                 }
-                { let alloc = self.alloc; cc.tasks.try_push(C::Eval(rhs, Mode::Value), alloc)?; }
+                {  cc.tasks.try_push(C::Eval(rhs, Mode::Value))?; }
             }
             Expr::AssignOp { lhs, rhs, .. } => {
                 if rows(typed.callees.0, e).next().is_some() {
                     // [expr.compound-assign.trait]: `a += b` is `AddAssign::add_assign(&mut a, b)`.
-                    { let alloc = self.alloc;
-                        cc.tasks.try_push(C::Call(e), alloc)?;
-                        cc.tasks.try_push(C::Eval(rhs, Mode::Value), alloc)?;
-                        cc.tasks.try_push(C::Ref(e, lhs, Mutbl::Mut), alloc)?;
-                        cc.tasks.try_push(C::Eval(lhs, Mode::Place), alloc)?;
+                    { 
+                        cc.tasks.try_push(C::Call(e))?;
+                        cc.tasks.try_push(C::Eval(rhs, Mode::Value))?;
+                        cc.tasks.try_push(C::Ref(e, lhs, Mutbl::Mut))?;
+                        cc.tasks.try_push(C::Eval(lhs, Mode::Place))?;
                     }
                 } else {
                     // Both primitive: the modifying operand first (the Reference, "Compound assignment").
-                    { let alloc = self.alloc; cc.tasks.try_push(C::AssignOp(e), alloc)?; }
+                    {  cc.tasks.try_push(C::AssignOp(e))?; }
                     if self.reg_local(cc, lhs).is_none() {
-                        { let alloc = self.alloc; cc.tasks.try_push(C::Eval(lhs, Mode::Place), alloc)?; }
+                        {  cc.tasks.try_push(C::Eval(lhs, Mode::Place))?; }
                     }
-                    { let alloc = self.alloc; cc.tasks.try_push(C::Eval(rhs, Mode::Value), alloc)?; }
+                    {  cc.tasks.try_push(C::Eval(rhs, Mode::Value))?; }
                 }
             }
             Expr::Ref { operand, mutbl } => {
-                { let alloc = self.alloc;
-                    cc.tasks.try_push(C::Ref(e, operand, mutbl), alloc)?;
-                    cc.tasks.try_push(C::Eval(operand, Mode::Place), alloc)?;
+                { 
+                    cc.tasks.try_push(C::Ref(e, operand, mutbl))?;
+                    cc.tasks.try_push(C::Eval(operand, Mode::Place))?;
                 }
             }
             Expr::OutRef { operand } => {
-                { let alloc = self.alloc;
-                    cc.tasks.try_push(C::Ref(e, operand, Mutbl::Mut), alloc)?;
-                    cc.tasks.try_push(C::Eval(operand, Mode::Place), alloc)?;
+                { 
+                    cc.tasks.try_push(C::Ref(e, operand, Mutbl::Mut))?;
+                    cc.tasks.try_push(C::Eval(operand, Mode::Place))?;
                 }
             }
             Expr::Cast { operand, .. } => {
-                { let alloc = self.alloc;
-                    cc.tasks.try_push(C::Cast(e), alloc)?;
-                    cc.tasks.try_push(C::Eval(operand, Mode::Value), alloc)?;
+                { 
+                    cc.tasks.try_push(C::Cast(e))?;
+                    cc.tasks.try_push(C::Eval(operand, Mode::Value))?;
                 }
             }
             Expr::Tuple { elems } | Expr::Array { elems } => {
-                { let alloc = self.alloc; cc.tasks.try_push(C::Aggregate(e), alloc)?; }
+                {  cc.tasks.try_push(C::Aggregate(e))?; }
                 for &a in list(elems)?.iter().rev() {
-                    { let alloc = self.alloc; cc.tasks.try_push(C::Eval(a, Mode::Value), alloc)?; }
+                    {  cc.tasks.try_push(C::Eval(a, Mode::Value))?; }
                 }
             }
             Expr::Repeat { elem, .. } => {
-                { let alloc = self.alloc;
-                    cc.tasks.try_push(C::Repeat(e), alloc)?;
-                    cc.tasks.try_push(C::Eval(elem, Mode::Value), alloc)?;
+                { 
+                    cc.tasks.try_push(C::Repeat(e))?;
+                    cc.tasks.try_push(C::Eval(elem, Mode::Value))?;
                 }
             }
             Expr::Struct { fields, base, .. } | Expr::Record { fields, base } => {
@@ -3178,20 +3174,20 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         what: "multi-spread record literals in const evaluation",
                     }));
                 }
-                { let alloc = self.alloc; cc.tasks.try_push(C::Struct(e), alloc)?; }
+                {  cc.tasks.try_push(C::Struct(e))?; }
                 if let Some(b) = base.expr() {
-                    { let alloc = self.alloc; cc.tasks.try_push(C::Eval(b, Mode::Place), alloc)?; }
+                    {  cc.tasks.try_push(C::Eval(b, Mode::Place))?; }
                 }
                 let inits = body.field_inits.get(checked_range(fields)?).ok_or(malformed("field inits past their column"))?;
                 for fi in inits.iter().rev() {
-                    { let alloc = self.alloc; cc.tasks.try_push(C::Eval(fi.expr, Mode::Value), alloc)?; }
+                    {  cc.tasks.try_push(C::Eval(fi.expr, Mode::Value))?; }
                 }
             }
             Expr::Index { base, index } => {
-                { let alloc = self.alloc;
-                    cc.tasks.try_push(C::Index(e), alloc)?;
-                    cc.tasks.try_push(C::Eval(index, Mode::Value), alloc)?;
-                    cc.tasks.try_push(C::Eval(base, Mode::Place), alloc)?;
+                { 
+                    cc.tasks.try_push(C::Index(e))?;
+                    cc.tasks.try_push(C::Eval(index, Mode::Value))?;
+                    cc.tasks.try_push(C::Eval(base, Mode::Place))?;
                 }
             }
             // A closure's value is its environment, one field per capture (codegen.md,
@@ -3218,7 +3214,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 }
                 let dst = self.reg(cc, Kind::V)?;
                 self.emit_imm(code, cc, dst, t, Constant::Zst)?;
-                { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                {  cc.rs.try_push(dst)?; }
             }
             // An `if` condition's `let` links are compiled by machine/lets.rs; a `let` reached
             // here is not a condition operand (inside parentheses, under `||`).
@@ -3232,9 +3228,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             Expr::Asm { .. } => return Err(unsupported("inline assembly in a constant")),
             Expr::Become { .. } => return Err(unsupported("`become` in a constant")),
             Expr::RawRef { operand, .. } => {
-                { let alloc = self.alloc;
-                    cc.tasks.try_push(C::RawRef(e), alloc)?;
-                    cc.tasks.try_push(C::Eval(operand, Mode::Place), alloc)?;
+                { 
+                    cc.tasks.try_push(C::RawRef(e))?;
+                    cc.tasks.try_push(C::Eval(operand, Mode::Place))?;
                 }
             }
             // `offset_of!(T, a.0.b)`: a `usize`, the sum of each step's offset in the layout
@@ -3245,7 +3241,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let dst = self.reg(cc, Kind::V)?;
                 let t = self.ety_c(cc, e)?;
                 self.emit_imm(code, cc, dst, t, Constant::Bits(u128::from(off)))?;
-                { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+                {  cc.rs.try_push(dst)?; }
             }
         }
         Ok(())
@@ -3414,18 +3410,18 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let k = u32::from_usize(code.calls.len()).ok_or(malformed("too many calls in a constant"))?;
         let ret_ref = match call_kind {
             DerefCall::Const => {
-                { let alloc = code.alloc.handle(); code.calls.try_push(Call { item, args, regs, link: Cell::new(u32::MAX), intrinsic: None, ret: ret_ref_ty }, alloc)?; }
+                {  code.calls.try_push(Call { item, args, regs, link: Cell::new(u32::MAX), intrinsic: None, ret: ret_ref_ty })?; }
                 let dst = self.reg(cc, Kind::V)?;
                 self.emit(code, cc, Op::Call { dst, k })?;
                 dst
             }
             DerefCall::Panic => {
-                { let alloc = code.alloc.handle(); code.calls.try_push(Call { item, args, regs, link: Cell::new(u32::MAX), intrinsic: None, ret: ret_ref_ty }, alloc)?; }
+                {  code.calls.try_push(Call { item, args, regs, link: Cell::new(u32::MAX), intrinsic: None, ret: ret_ref_ty })?; }
                 self.emit(code, cc, Op::Panic { k })?;
                 self.reg(cc, Kind::V)?
             }
             DerefCall::Intrinsic(i) => {
-                { let alloc = code.alloc.handle(); code.calls.try_push(Call { item, args, regs, link: Cell::new(u32::MAX), intrinsic: Some(i), ret: ret_ref_ty }, alloc)?; }
+                {  code.calls.try_push(Call { item, args, regs, link: Cell::new(u32::MAX), intrinsic: Some(i), ret: ret_ref_ty })?; }
                 let dst = self.reg(cc, Kind::V)?;
                 self.emit(code, cc, Op::Intrinsic { dst, k })?;
                 dst
@@ -3529,7 +3525,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     let key = self.instance(owner, args)?;
                     // The record names the method instance the build calls, under the key the
                     // run's slot of it has.
-                    { let alloc = code.alloc.handle(); code.fns.try_push(ConstFn { key, instance: method }, alloc)?; }
+                    {  code.fns.try_push(ConstFn { key, instance: method })?; }
                     let dst = self.reg(cc, Kind::V)?;
                     let k = code_index(code.fns.len() - 1)?;
                     self.emit(code, cc, Op::FnPtr { dst, k })?;
@@ -3590,7 +3586,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                                 let soff = self.field_offset(ty, 0, si)?;
                                 let fpl = self.reg(cc, Kind::P)?;
                                 self.emit_field(code, cc, fpl, src_pl, soff, false)?;
-                                { let alloc = self.alloc; parts.try_push((di, fpl, ft), alloc)?; }
+                                {  parts.try_push((di, fpl, ft))?; }
                             }
                             self.build(cc, code, next, 0, &parts, false)?
                         }
@@ -3603,7 +3599,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             Mode::Value => self.as_value(cc, code, out, ty)?,
             Mode::Place => self.as_place(cc, code, out, ty)?,
         };
-        { let alloc = self.alloc; cc.rs.try_push(out, alloc)?; }
+        {  cc.rs.try_push(out)?; }
         Ok(())
     }
 
@@ -3615,32 +3611,32 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let mut vals = scratch_vec::<(Reg, PTy)>(self.alloc);
         match self.expr_c(cc, e)? {
             Expr::Call { args, .. } => {
-                { let alloc = self.alloc; exprs.try_extend_from_slice(body.expr_lists.get(checked_range(args)?).ok_or(malformed("a list past `expr_lists`"))?, alloc)?; }
+                {  exprs.try_extend_from_slice(body.expr_lists.get(checked_range(args)?).ok_or(malformed("a list past `expr_lists`"))?)?; }
                 let at = cc.rs.len().checked_sub(exprs.len()).ok_or(malformed("the value stack ran out"))?;
                 for (k, &x) in exprs.iter().enumerate() {
                     let r = *cc.rs.get(at + k).ok_or(malformed("the value stack ran out"))?;
-                    { let alloc = self.alloc; vals.try_push((r, self.final_ty_c(cc, x)?), alloc)?; }
+                    {  vals.try_push((r, self.final_ty_c(cc, x)?))?; }
                 }
                 cc.rs.truncate(at);
             }
             Expr::MethodCall { receiver, args, .. } => {
-                { let alloc = self.alloc; exprs.try_push(receiver, alloc)?; }
-                { let alloc = self.alloc; exprs.try_extend_from_slice(body.expr_lists.get(checked_range(args)?).ok_or(malformed("a list past `expr_lists`"))?, alloc)?; }
+                {  exprs.try_push(receiver)?; }
+                {  exprs.try_extend_from_slice(body.expr_lists.get(checked_range(args)?).ok_or(malformed("a list past `expr_lists`"))?)?; }
                 let at = cc.rs.len().checked_sub(exprs.len()).ok_or(malformed("the value stack ran out"))?;
                 for (k, &x) in exprs.iter().enumerate() {
                     let r = *cc.rs.get(at + k).ok_or(malformed("the value stack ran out"))?;
-                    { let alloc = self.alloc; vals.try_push((r, self.final_ty_c(cc, x)?), alloc)?; }
+                    {  vals.try_push((r, self.final_ty_c(cc, x)?))?; }
                 }
                 cc.rs.truncate(at);
             }
             Expr::Unary { operand, .. } => {
-                { let alloc = self.alloc; exprs.try_push(operand, alloc)?; }
+                {  exprs.try_push(operand)?; }
                 let r = cc.rs.pop().ok_or(malformed("the value stack ran out"))?;
-                { let alloc = self.alloc; vals.try_push((r, self.final_ty_c(cc, operand)?), alloc)?; }
+                {  vals.try_push((r, self.final_ty_c(cc, operand)?))?; }
             }
             Expr::Binary { op, lhs, rhs } => {
-                { let alloc = self.alloc; exprs.try_push(lhs, alloc)?; }
-                { let alloc = self.alloc; exprs.try_push(rhs, alloc)?; }
+                {  exprs.try_push(lhs)?; }
+                {  exprs.try_push(rhs)?; }
                 let rr = cc.rs.pop().ok_or(malformed("the value stack ran out"))?;
                 let lr = cc.rs.pop().ok_or(malformed("the value stack ran out"))?;
                 let (mut lt, mut rt) = (self.final_ty_c(cc, lhs)?, self.final_ty_c(cc, rhs)?);
@@ -3648,19 +3644,19 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     lt = self.ground.intern(PNode::Ref(Mutbl::Not, lt)).map_err(super::ground_failure)?;
                     rt = self.ground.intern(PNode::Ref(Mutbl::Not, rt)).map_err(super::ground_failure)?;
                 }
-                { let alloc = self.alloc; vals.try_push((lr, lt), alloc)?; }
-                { let alloc = self.alloc; vals.try_push((rr, rt), alloc)?; }
+                {  vals.try_push((lr, lt))?; }
+                {  vals.try_push((rr, rt))?; }
             }
             Expr::AssignOp { lhs, rhs, .. } => {
-                { let alloc = self.alloc; exprs.try_push(lhs, alloc)?; }
-                { let alloc = self.alloc; exprs.try_push(rhs, alloc)?; }
+                {  exprs.try_push(lhs)?; }
+                {  exprs.try_push(rhs)?; }
                 let rr = cc.rs.pop().ok_or(malformed("the value stack ran out"))?;
                 let lr = cc.rs.pop().ok_or(malformed("the value stack ran out"))?;
                 let lt = self.final_ty_c(cc, lhs)?;
                 let lt = self.ground.intern(PNode::Ref(Mutbl::Mut, lt)).map_err(super::ground_failure)?;
                 let rt = self.final_ty_c(cc, rhs)?;
-                { let alloc = self.alloc; vals.try_push((lr, lt), alloc)?; }
-                { let alloc = self.alloc; vals.try_push((rr, rt), alloc)?; }
+                {  vals.try_push((lr, lt))?; }
+                {  vals.try_push((rr, rt))?; }
             }
             Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Path(..) | Expr::Paren(..)
             | Expr::Block { .. } | Expr::If { .. } | Expr::Let { .. } | Expr::Match { .. } | Expr::Loop { .. }
@@ -3679,7 +3675,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let src = type_list(typed.types, args).ok_or(malformed("a list past the body's types"))?;
                 let mut out = scratch_vec::<PTy>(self.alloc);
                 for &t in src {
-                    { let alloc = self.alloc; out.try_push(self.cg(cc, t)?, alloc)?; }
+                    {  out.try_push(self.cg(cc, t)?)?; }
                 }
                 let l = self.ground.intern_list(&out).map_err(super::ground_failure)?;
                 (*typed.callees.1.get(i).ok_or(malformed("a missing callee item"))?, l)
@@ -3712,7 +3708,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     return Err(Stop::Refused(Refusal::UnstableConstFn { item, feature }));
                 }
                 let regs = self.arg_regs(cc, code, &vals)?;
-                { let alloc = code.alloc.handle(); code.calls.try_push(Call { item, args, regs, link: Cell::new(u32::MAX), intrinsic: None, ret }, alloc)?; }
+                {  code.calls.try_push(Call { item, args, regs, link: Cell::new(u32::MAX), intrinsic: None, ret })?; }
                 let dst = self.reg(cc, Kind::V)?;
                 let k = code_index(code.calls.len() - 1)?;
                 self.emit(code, cc, Op::Call { dst, k })?;
@@ -3724,13 +3720,13 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             FnKind::Ctor { variant, .. } => {
                 let mut fields = scratch_vec::<(u32, Reg, PTy)>(self.alloc);
                 for (k, &(r, t)) in vals.iter().enumerate() {
-                    { let alloc = self.alloc; fields.try_push((code_index(k)?, r, t), alloc)?; }
+                    {  fields.try_push((code_index(k)?, r, t))?; }
                 }
                 self.build(cc, code, ret, variant, &fields, false)?
             }
             FnKind::Panic => {
                 let regs = self.arg_regs(cc, code, &vals)?;
-                { let alloc = code.alloc.handle(); code.calls.try_push(Call { item, args, regs, link: Cell::new(u32::MAX), intrinsic: None, ret }, alloc)?; }
+                {  code.calls.try_push(Call { item, args, regs, link: Cell::new(u32::MAX), intrinsic: None, ret })?; }
                 let k = code_index(code.calls.len() - 1)?;
                 self.emit(code, cc, Op::Panic { k })?;
                 self.reg(cc, Kind::V)?
@@ -3753,14 +3749,14 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     let tail = layout::is_unsized(self.world, self.ground, ft, self.alloc)?;
                     let fp = self.reg(cc, Kind::P)?;
                     self.emit_field(code, cc, fp, place, off, tail)?;
-                    { let alloc = self.alloc; inner.try_push((fp, ft), alloc)?; }
+                    {  inner.try_push((fp, ft))?; }
                 }
                 let (k, l) = self.resolve(k, l)?;
                 if let Some(feature) = self.world.const_unstable_denied(code.item, k) {
                     return Err(Stop::Refused(Refusal::UnstableConstFn { item: k, feature }));
                 }
                 let regs = self.arg_regs(cc, code, &inner)?;
-                { let alloc = code.alloc.handle(); code.calls.try_push(Call { item: k, args: l, regs, link: Cell::new(u32::MAX), intrinsic: None, ret }, alloc)?; }
+                {  code.calls.try_push(Call { item: k, args: l, regs, link: Cell::new(u32::MAX), intrinsic: None, ret })?; }
                 let dst = self.reg(cc, Kind::V)?;
                 let k = code_index(code.calls.len() - 1)?;
                 self.emit(code, cc, Op::Call { dst, k })?;
@@ -3781,7 +3777,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 self.emit_deref(code, cc, place, v, et)?;
                 let dst = self.reg(cc, Kind::V)?;
                 let k = code_index(code.discr_ops.len())?;
-                { let alloc = code.alloc.handle(); code.discr_ops.try_push(DiscrOp { e, ty, bits }, alloc)?; }
+                {  code.discr_ops.try_push(DiscrOp { e, ty, bits })?; }
                 self.emit(code, cc, Op::Discr { dst, src: place, k })?;
                 dst
             }
@@ -3790,7 +3786,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     return Err(Stop::Refused(Refusal::UnstableConstFn { item, feature }));
                 }
                 let regs = self.arg_regs(cc, code, &vals)?;
-                { let alloc = code.alloc.handle(); code.calls.try_push(Call { item, args, regs, link: Cell::new(u32::MAX), intrinsic: Some(i), ret }, alloc)?; }
+                {  code.calls.try_push(Call { item, args, regs, link: Cell::new(u32::MAX), intrinsic: Some(i), ret })?; }
                 let dst = self.reg(cc, Kind::V)?;
                 let k = code_index(code.calls.len() - 1)?;
                 self.emit(code, cc, Op::Intrinsic { dst, k })?;
@@ -3800,7 +3796,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         if matches!(kind, FnKind::Const | FnKind::Ctor { .. }) {
             *cc.promotion.get_mut(e.ix()).ok_or(malformed("a call past the body"))? = true;
         }
-        { let alloc = self.alloc; cc.rs.try_push(dst, alloc)?; }
+        {  cc.rs.try_push(dst)?; }
         Ok(())
     }
 
@@ -3814,7 +3810,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let typed = cc.typed;
         let body = typed.body;
         let mut work = scratch_vec::<P>(self.alloc);
-        { let alloc = self.alloc; work.try_push(P::Pat { p: top, place, ty, fail }, alloc)?; }
+        {  work.try_push(P::Pat { p: top, place, ty, fail })?; }
         // Allow alternative fixups. The budget
         // belongs to compilation, independent of whether a body is cached.
         let mut fuel = body.pats.len().saturating_mul(8).saturating_add(256);
@@ -3829,11 +3825,11 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     let alt = *body.pat_lists.get(checked_range(alts)?).and_then(|ps| ps.get(host_index(i))).ok_or(malformed("an or-pattern's alternative past its column"))?;
                     if i + 1 < alts.len {
                         let next = self.list(cc);
-                        { let alloc = self.alloc; work.try_push(P::AltEnd { alts, i, place, ty, fail, join, next }, alloc)?; }
-                        { let alloc = self.alloc; work.try_push(P::Pat { p: alt, place, ty, fail: next }, alloc)?; }
+                        {  work.try_push(P::AltEnd { alts, i, place, ty, fail, join, next })?; }
+                        {  work.try_push(P::Pat { p: alt, place, ty, fail: next })?; }
                     } else {
-                        { let alloc = self.alloc; work.try_push(P::Join { join }, alloc)?; }
-                        { let alloc = self.alloc; work.try_push(P::Pat { p: alt, place, ty, fail }, alloc)?; }
+                        {  work.try_push(P::Join { join })?; }
+                        {  work.try_push(P::Pat { p: alt, place, ty, fail })?; }
                     }
                     continue;
                 }
@@ -3841,7 +3837,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     let j = self.jump(code, cc)?;
                     self.to_list(cc, join, j)?;
                     self.patch(code, cc, next)?;
-                    { let alloc = self.alloc; work.try_push(P::Alt { alts, i: i + 1, place, ty, fail, join }, alloc)?; }
+                    {  work.try_push(P::Alt { alts, i: i + 1, place, ty, fail, join })?; }
                     continue;
                 }
                 P::Join { join } => {
@@ -3883,7 +3879,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                             let by_ref = ann.by_ref.is_some() || (lt != t && matches!(self.node(lt)?, PNode::Ref(_, i) if i == t));
                             self.bind_at(cc, code, p, pl, lt, by_ref)?;
                             if let Some(s) = sub {
-                                { let alloc = self.alloc; work.try_push(P::Pat { p: s, place: pl, ty: t, fail }, alloc)?; }
+                                {  work.try_push(P::Pat { p: s, place: pl, ty: t, fail })?; }
                             }
                         }
                         Some(UnionPat::Variant(v)) => {
@@ -3903,7 +3899,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                             let by_ref = ann.by_ref.is_some() || (lt != ft && matches!(self.node(lt)?, PNode::Ref(_, i) if i == ft));
                             self.bind_at(cc, code, p, fpl, lt, by_ref)?;
                             if let Some(s) = sub {
-                                { let alloc = self.alloc; work.try_push(P::Pat { p: s, place: fpl, ty: ft, fail }, alloc)?; }
+                                {  work.try_push(P::Pat { p: s, place: fpl, ty: ft, fail })?; }
                             }
                         }
                         Some(UnionPat::Residual) => {
@@ -3924,7 +3920,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                             let npl = self.as_place(cc, code, narrowed, dst_ty)?;
                             self.bind_at(cc, code, p, npl, lt, by_ref)?;
                             if let Some(s) = sub {
-                                { let alloc = self.alloc; work.try_push(P::Pat { p: s, place: npl, ty: dst_ty, fail }, alloc)?; }
+                                {  work.try_push(P::Pat { p: s, place: npl, ty: dst_ty, fail })?; }
                             }
                         }
                     }
@@ -3934,13 +3930,13 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     let v = self.as_value(cc, code, pl, t)?;
                     let q = self.reg(cc, Kind::P)?;
                     self.emit_deref(code, cc, q, v, it)?;
-                    { let alloc = self.alloc; work.try_push(P::Pat { p: inner, place: q, ty: it, fail }, alloc)?; }
+                    {  work.try_push(P::Pat { p: inner, place: q, ty: it, fail })?; }
                 }
                 Pat::Lit(_) | Pat::NegLit(_) => {
                     let want = self.pat_value(cc, code, p, t)?;
                     let have = self.as_value(cc, code, pl, t)?;
                     let k = code_index(code.if_sames.len())?;
-                    { let alloc = code.alloc.handle(); code.if_sames.try_push(IfSameOp { a: want, b: have, ty: t, konst: false }, alloc)?; }
+                    {  code.if_sames.try_push(IfSameOp { a: want, b: have, ty: t, konst: false })?; }
                     let j = self.emit(code, cc, Op::IfSame { k, fail: u32::MAX })?;
                     self.to_list(cc, fail, j)?;
                 }
@@ -3950,7 +3946,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         let want = self.pat_value(cc, code, p, t)?;
                         let have = self.as_value(cc, code, pl, t)?;
                         let k = code_index(code.if_sames.len())?;
-                        { let alloc = code.alloc.handle(); code.if_sames.try_push(IfSameOp { a: want, b: have, ty: t, konst: true }, alloc)?; }
+                        {  code.if_sames.try_push(IfSameOp { a: want, b: have, ty: t, konst: true })?; }
                         let j = self.emit(code, cc, Op::IfSame { k, fail: u32::MAX })?;
                         self.to_list(cc, fail, j)?;
                     }
@@ -4005,7 +4001,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         let tail = layout::is_unsized(self.world, self.ground, ft, self.alloc)?;
                         let fpl = self.reg(cc, Kind::P)?;
                         self.emit_field(code, cc, fpl, pl, off, tail)?;
-                        { let alloc = self.alloc; work.try_push(P::Pat { p: fp.pat, place: fpl, ty: ft, fail }, alloc)?; }
+                        {  work.try_push(P::Pat { p: fp.pat, place: fpl, ty: ft, fail })?; }
                     }
                 }
                 Pat::Record { fields, .. } => {
@@ -4020,7 +4016,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         let tail = layout::is_unsized(self.world, self.ground, ft, self.alloc)?;
                         let fpl = self.reg(cc, Kind::P)?;
                         self.emit_field(code, cc, fpl, pl, off, tail)?;
-                        { let alloc = self.alloc; work.try_push(P::Pat { p: fp.pat, place: fpl, ty: ft, fail }, alloc)?; }
+                        {  work.try_push(P::Pat { p: fp.pat, place: fpl, ty: ft, fail })?; }
                     }
                 }
                 // The Reference, "Slice patterns": the elements before a `..` at their index,
@@ -4056,7 +4052,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         Some(_) => {}
                         None => {
                             let k = code_index(code.if_lens.len())?;
-                            { let alloc = code.alloc.handle(); code.if_lens.try_push((fixed, rest.is_some()), alloc)?; }
+                            {  code.if_lens.try_push((fixed, rest.is_some()))?; }
                             let j = self.emit(code, cc, Op::IfLen { place: pl, k, fail: u32::MAX })?;
                             self.to_list(cc, fail, j)?;
                         }
@@ -4075,7 +4071,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                                     Some(_) => { self.emit_field(code, cc, q, pl, offset(k)?, false)?; }
                                     None => {
                                         let sk = code_index(code.slice_ops.len())?;
-                                        { let alloc = code.alloc.handle(); code.slice_ops.try_push(SliceOp { size, from: k, back }, alloc)?; }
+                                        {  code.slice_ops.try_push(SliceOp { size, from: k, back })?; }
                                         self.emit(code, cc, Op::Subslice { dst: q, src: pl, k: sk })?;
                                     }
                                 };
@@ -4087,7 +4083,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                                     Some(n) => { self.emit_field(code, cc, q, pl, offset(n - back)?, false)?; }
                                     None => {
                                         let sk = code_index(code.slice_ops.len())?;
-                                        { let alloc = code.alloc.handle(); code.slice_ops.try_push(SliceOp { size, from: 0, back }, alloc)?; }
+                                        {  code.slice_ops.try_push(SliceOp { size, from: 0, back })?; }
                                         self.emit(code, cc, Op::FromEnd { dst: q, src: pl, k: sk })?;
                                     }
                                 };
@@ -4098,7 +4094,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                                 el
                             }
                         };
-                        { let alloc = self.alloc; work.try_push(P::Pat { p: sp, place: q, ty, fail }, alloc)?; }
+                        {  work.try_push(P::Pat { p: sp, place: q, ty, fail })?; }
                     }
                 }
                 Pat::Or { alts } => {
@@ -4106,7 +4102,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         return Err(malformed("an or-pattern with no alternatives"));
                     }
                     let join = self.list(cc);
-                    { let alloc = self.alloc; work.try_push(P::Alt { alts, i: 0, place: pl, ty: t, fail, join }, alloc)?; }
+                    {  work.try_push(P::Alt { alts, i: 0, place: pl, ty: t, fail, join })?; }
                 }
             }
         }
@@ -4149,7 +4145,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let j = match facts.tag_at() {
             Some(_) => {
                 let k = code_index(code.if_variants.len())?;
-                { let alloc = code.alloc.handle(); code.if_variants.try_push((e, variant), alloc)?; }
+                {  code.if_variants.try_push((e, variant))?; }
                 self.emit(code, cc, Op::IfVariant { place, k, fail: u32::MAX })?
             }
             // No tag: the one variant the layout names, known now.
@@ -4179,10 +4175,10 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     let n = code_index(def.variants.len())?;
                     let mut reads = scratch_vec::<ContentId>(self.alloc);
                     super::discriminants_planted(self.world, self.target, adt, n, |d| {
-                        { let alloc = code.alloc.handle(); code.discrs.try_push(d, alloc)?; }
+                        {  code.discrs.try_push(d)?; }
                         Ok(())
                     }, &mut reads, self.alloc, self.plant)?;
-                    { let alloc = code.alloc.handle(); code.reads.try_extend_from_slice(&reads, alloc)?; }
+                    {  code.reads.try_extend_from_slice(&reads)?; }
                     n
                 } else {
                     0
@@ -4191,7 +4187,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             PNode::Union(l) => {
                 type_list(self.ground.view(), l).ok_or(malformed("union variants past their type table"))?;
                 for v in 0..l.len {
-                    { let alloc = code.alloc.handle(); code.discrs.try_push(i128::from(v), alloc)?; }
+                    {  code.discrs.try_push(i128::from(v))?; }
                 }
                 l.len
             }
@@ -4203,7 +4199,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             | PNode::ConstValue { .. } | PNode::ConstParam(..) | PNode::Dynamic(..) | PNode::ExTrait(..)
             | PNode::ExProj { .. } | PNode::ExAuto(..) | PNode::Foreign(..) => 0,
         };
-        { let alloc = code.alloc.handle(); code.enums.try_push(EnumFacts { ty: t, tag, at, n }, alloc)?; }
+        {  code.enums.try_push(EnumFacts { ty: t, tag, at, n })?; }
         code_index(code.enums.len() - 1)
     }
 
@@ -4236,7 +4232,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             let tail = layout::is_unsized(self.world, self.ground, ft, self.alloc)?;
             let q = self.reg(cc, Kind::P)?;
             self.emit_field(code, cc, q, pl, off, tail)?;
-            { let alloc = self.alloc; work.try_push(P::Pat { p: sp, place: q, ty: ft, fail }, alloc)?; }
+            {  work.try_push(P::Pat { p: sp, place: q, ty: ft, fail })?; }
         }
         Ok(())
     }

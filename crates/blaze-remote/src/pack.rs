@@ -840,7 +840,7 @@ impl Drop for PackFetchMachine<'_> {
     fn drop(&mut self) {
         let alloc = self.alloc;
         replace_linear(&mut self.segments, CapVec::new())
-            .drop_with_fn(alloc, |seg| seg.records.drop_with(alloc));
+            .drop_with_fn(|seg| seg.records.drop_with(alloc));
         replace_linear(&mut self.range_records, CapVec::new()).drop_with(alloc);
         replace_linear(&mut self.ranges, CapVec::new()).drop_with(alloc);
         replace_linear(&mut self.probe_digests, CapVec::new()).drop_with(alloc);
@@ -929,7 +929,7 @@ impl<'a> PackFetchMachine<'a> {
                 if self.record_slots.len().saturating_add(additions.len()) >= crate::index(PACK_RECORDS_MOST) {
                     return Err(PackFetchError::Misuse { what: "combined pack record limit exceeded" });
                 }
-                ({ additions.try_push((rec.seg_idx, row), alloc) })
+                ({ additions.try_push((rec.seg_idx, row)) })
                     .map_err(|error| PackFetchError::Allocation(error.why))?;
             }
             Ok(())
@@ -1054,7 +1054,7 @@ impl<'a> PackFetchMachine<'a> {
                 .saturating_add(u32::try_from(seg.records.len()).unwrap_or(u32::MAX));
 
             by_off.clear();
-            ({ by_off.try_extend_from_slice(seg.records.as_slice(), alloc) })
+            ({ by_off.try_extend_from_slice(seg.records.as_slice()) })
                 .map_err(PackFetchError::Allocation)?;
             by_off.sort_unstable_by_key(|r| (r.offset, r.key));
             // Distinct keys cannot claim the same payload bytes. Otherwise a
@@ -1100,14 +1100,13 @@ impl<'a> PackFetchMachine<'a> {
                     } else {
                         let span = cur_end.saturating_sub(cur_start);
                         coalesced_bytes = coalesced_bytes.saturating_add(span);
-                        { let alloc = self.alloc;
+                        { 
                             seg_ranges.try_push((
                                 cur_start,
                                 u32::try_from(span).unwrap_or(u32::MAX),
                                 cur_rec_lo,
                                 i - cur_rec_lo,
-                            ),
-                            alloc).map_err(|error| PackFetchError::Allocation(error.why))?;
+                            )).map_err(|error| PackFetchError::Allocation(error.why))?;
                         }
                         cur_start = rec.offset;
                         cur_end = rec_end;
@@ -1118,14 +1117,13 @@ impl<'a> PackFetchMachine<'a> {
             if has_cur {
                 let span = cur_end.saturating_sub(cur_start);
                 coalesced_bytes = coalesced_bytes.saturating_add(span);
-                { let alloc = self.alloc;
+                { 
                     seg_ranges.try_push((
                         cur_start,
                         u32::try_from(span).unwrap_or(u32::MAX),
                         cur_rec_lo,
                         by_off.len() - cur_rec_lo,
-                    ),
-                    alloc).map_err(|error| PackFetchError::Allocation(error.why))?;
+                    )).map_err(|error| PackFetchError::Allocation(error.why))?;
                 }
             }
 
@@ -1157,7 +1155,7 @@ impl<'a> PackFetchMachine<'a> {
                 summary.planned_wire_bytes =
                     summary.planned_wire_bytes.saturating_add(coalesced_bytes);
                 let rec_base = self.range_records.len();
-                self.range_records.try_extend_from_slice(by_off.as_slice(), alloc).map_err(PackFetchError::Allocation)?;
+                self.range_records.try_extend_from_slice(by_off.as_slice()).map_err(PackFetchError::Allocation)?;
                 self.ranges.try_reserve(seg_ranges.len()).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
                 for &(at, len, rel_lo, count) in seg_ranges.iter() {
                     if u64::from(len) > range_most {

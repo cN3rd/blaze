@@ -56,7 +56,7 @@ fn parse_grants_reader<'a>(
             source: trunc_fixed(source),
             detail: trunc_fixed("grants reader reported more bytes than requested"),
         })?;
-        buf.try_extend_from_slice(read, alloc).map_err(|_| GrantSpecError::Alloc)?;
+        buf.try_extend_from_slice(read).map_err(|_| GrantSpecError::Alloc)?;
     }
     let text = core::str::from_utf8(buf.as_slice()).map_err(|_| GrantSpecError::Io {
         source: trunc_fixed(source),

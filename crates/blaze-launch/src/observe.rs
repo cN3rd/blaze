@@ -177,9 +177,9 @@ pub struct Observe<A: Allocator + Copy, P: Planted<ObservePlant> = NoPlant> {
 
 impl<A: Allocator + Copy, P: Planted<ObservePlant>> Drop for Observe<A, P> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.handle();
-            self.funcs.clear_and_free(alloc);
-            self.inlined.clear_and_free(alloc);
+        { 
+            self.funcs.clear_and_free();
+            self.inlined.clear_and_free();
         }
     }
 }

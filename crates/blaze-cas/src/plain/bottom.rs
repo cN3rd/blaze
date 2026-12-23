@@ -582,14 +582,13 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
             Done::Read(bytes) => bytes,
             other => return Err(it.inner_error("reading the superblocks", &other)),
         };
-        let owner = Erased::new(alloc);
         if slots.len() < both {
             if slots.iter().any(|b| *b != 0) {
                 return Err(BottomError::Short { device, len: slots.len().widen_to::<u64>() });
             }
             it.make()?;
             if it.plant.has(BottomPlant::FreeMapTrusted) {
-                { let alloc = owner.handle(); it.snapshot_free(alloc).free(alloc); }
+                {  it.snapshot_free().free(); }
             }
             return Ok(it);
         }
@@ -610,7 +609,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
         it.next = head.generation.next();
         it.rows = head.rows;
         if it.plant.has(BottomPlant::FreeMapTrusted) {
-            { let alloc = owner.handle(); it.snapshot_free(alloc).free(alloc); }
+            {  it.snapshot_free().free(); }
         }
         it.mark();
         Ok(it)
@@ -754,9 +753,8 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
             }
             Err(at) => {
                 self.add_dirs(&file);
-                let owner = Erased::new(self.rows.alloc);
-                { let alloc = owner.handle();
-                    self.rows.files.insert_shift(at, Placed { name: file, run, len, modified_ns, mapped: false }, alloc);
+                { 
+                    self.rows.files.insert_shift(at, Placed { name: file, run, len, modified_ns, mapped: false });
                 }
             }
         }
@@ -808,11 +806,11 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
     }
 
     /// Every run no live, reserved or dropped extent covers, in order.
-    fn free_runs(&self, alloc: Alloc<'_>) -> cap::Vec<Run> {
+    fn free_runs(&self) -> cap::Vec<Run> {
         let mut used = cap::Vec::with_capacity(self.rows.files.len() + self.rows.reserved.len() + self.rows.dropped.len());
-        used.extend_from_iter(self.rows.files.iter().map(|it| it.run), alloc);
+        used.extend_from_iter(self.rows.files.iter().map(|it| it.run));
         used.extend_from_slice(&self.rows.reserved);
-        used.extend_from_iter(self.rows.dropped.iter().map(|it| it.run), alloc);
+        used.extend_from_iter(self.rows.dropped.iter().map(|it| it.run));
         used.sort_unstable_by_key(|it| it.at);
         let mut free = cap::Vec::new();
         let mut at = self.limits.data_start();
@@ -830,16 +828,15 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
     }
 
     fn first_fit(&self, cap: u64) -> Option<Run> {
-        let owner = Erased::new(self.rows.alloc);
-        { let alloc = owner.handle();
-            let free = self.free_runs(alloc);
+        { 
+            let free = self.free_runs();
             free.iter().find(|it| it.cap >= cap).map(|it| Run { at: it.at, cap })
         }
     }
 
     /// The plant writes the preceding snapshot, retaining this one for the next flip.
-    fn snapshot_free(&mut self, alloc: Alloc<'_>) -> cap::Vec<Run> {
-        let now = self.free_runs(alloc);
+    fn snapshot_free(&mut self) -> cap::Vec<Run> {
+        let now = self.free_runs();
         replace_linear(&mut self.rows.stale_free, now)
     }
 
@@ -850,10 +847,10 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
     }
 
     /// The table as `generation`'s slot.
-    fn encode(&mut self, generation: Generation, alloc: Alloc<'_>) -> Result<Vec<u8>, BottomError> {
+    fn encode(&mut self, generation: Generation) -> Result<Vec<u8>, BottomError> {
         let size = self.limits.super_bytes.widen_to::<usize>();
         let free = match self.plant.has(BottomPlant::FreeMapTrusted) {
-            true => self.snapshot_free(alloc),
+            true => self.snapshot_free(),
             false => cap::Vec::new(),
         };
         // Bound the complete table before any append can grow past the slot.
@@ -1263,8 +1260,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
         moved.name = to;
         moved.modified_ns = self.inner.wall_ns();
         if let Err(slot) = self.find(&moved.name) {
-            let owner = Erased::new(self.rows.alloc);
-            { let alloc = owner.handle(); self.rows.files.insert_shift(slot, moved, alloc); }
+            {  self.rows.files.insert_shift(slot, moved); }
         }
         match durable {
             true => self.flip(tag, Done::Renamed),
@@ -1338,8 +1334,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
         // Snapshot and encode the live table BEFORE emitting `Effect::Sync`: any write that lands
         // while `SyncData` is in flight is not covered by this sync and must wait for the next
         // flip instead of slipping into this superblock.
-        let owner = Erased::new(self.rows.alloc);
-        let encoded = { let alloc = owner.handle(); self.encode(generation, alloc) };
+        let encoded = {  self.encode(generation) };
         let slot = match encoded {
             Ok(slot) => slot,
             // The refusal handed on whole (`BottomError::into_io` consumes it), not dropped

@@ -1620,14 +1620,13 @@ pub struct Layouts<A: Allocator + Clone> {
 
 impl<A: Allocator + Clone> Drop for Layouts<A> {
     fn drop(&mut self) {
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle();
-            self.rows.clear_and_free(alloc);
-            self.offsets.clear_and_free(alloc);
-            self.bit_fields.clear_and_free(alloc);
-            self.variant_rows.clear_and_free(alloc);
-            self.discrs.clear_and_free(alloc);
-            self.dyn_inner.clear_and_free(alloc);
+        { 
+            self.rows.clear_and_free();
+            self.offsets.clear_and_free();
+            self.bit_fields.clear_and_free();
+            self.variant_rows.clear_and_free();
+            self.discrs.clear_and_free();
+            self.dyn_inner.clear_and_free();
         }
     }
 }

@@ -39,7 +39,7 @@ pub(crate) fn command(
     let frame = cx.frame();
     let argv = { let alloc = frame.arena().alloc();
         let mut argv = Scratch::with_capacity(args.len(), alloc);
-        argv.extend_from_iter(args.each().skip(1), alloc);
+        argv.extend_from_iter(args.each().skip(1));
         argv
     };
     let parsed = match bstd::cli::parse_in(

@@ -247,12 +247,12 @@ impl<'a, P: Planted<HermeticPlant>> HermeticMachine<'a, P> {
         })
     }
 
-    fn push_env(&mut self, key: &str, value: &str, alloc: Alloc<'_>) -> Result<(), Fault> {
+    fn push_env(&mut self, key: &str, value: &str) -> Result<(), Fault> {
         let k = self.env_text.len();
-        self.env_text.try_extend_from_slice(key.as_bytes(), alloc).map_err(|_| Fault::OutOfMemory)?;
+        self.env_text.try_extend_from_slice(key.as_bytes()).map_err(|_| Fault::OutOfMemory)?;
         let v = self.env_text.len();
-        self.env_text.try_extend_from_slice(value.as_bytes(), alloc).map_err(|_| Fault::OutOfMemory)?;
-        self.env_rows.try_push((k, v, self.env_text.len()), alloc).map_err(|_| Fault::OutOfMemory)?;
+        self.env_text.try_extend_from_slice(value.as_bytes()).map_err(|_| Fault::OutOfMemory)?;
+        self.env_rows.try_push((k, v, self.env_text.len())).map_err(|_| Fault::OutOfMemory)?;
         Ok(())
     }
 
@@ -261,7 +261,7 @@ impl<'a, P: Planted<HermeticPlant>> HermeticMachine<'a, P> {
         if self.state != State::Prepared {
             return self.end(Fault::Machine { state: self.state, event: "start" });
         }
-        let result = { let alloc = self.alloc; self.build_env(now, alloc) };
+        let result = {  self.build_env(now) };
         if let Err(fault) = result {
             return self.end(fault);
         }
@@ -271,18 +271,18 @@ impl<'a, P: Planted<HermeticPlant>> HermeticMachine<'a, P> {
         Ok(())
     }
 
-    fn build_env(&mut self, now: Duration, alloc: Alloc<'_>) -> Result<(), Fault> {
+    fn build_env(&mut self, now: Duration) -> Result<(), Fault> {
         let mut digits = [0u8; 20];
         for &(key, value) in self.spec.env() {
             if key == "SOURCE_DATE_EPOCH" && self.plant.has(HermeticPlant::ClockLeaks) {
                 let text = decimal(now.as_secs(), &mut digits);
-                self.push_env(key, text, alloc)?;
+                self.push_env(key, text)?;
                 continue;
             }
-            self.push_env(key, value, alloc)?;
+            self.push_env(key, value)?;
         }
         if self.plant.has(HermeticPlant::EnvInherited) {
-            self.push_env("PATH", "/usr/bin:/bin", alloc)?;
+            self.push_env("PATH", "/usr/bin:/bin")?;
         }
         Ok(())
     }
@@ -292,7 +292,7 @@ impl<'a, P: Planted<HermeticPlant>> HermeticMachine<'a, P> {
         if let Some(fault) = &self.fault {
             return Err(fault.clone());
         }
-        let result = { let alloc = self.alloc; self.step_inner(now, event, alloc) };
+        let result = {  self.step_inner(now, event) };
         match result {
             Ok(()) => Ok(()),
             Err(fault) => self.end(fault),
@@ -310,7 +310,7 @@ impl<'a, P: Planted<HermeticPlant>> HermeticMachine<'a, P> {
         Fault::Machine { state: self.state, event: event.name() }
     }
 
-    fn step_inner(&mut self, now: Duration, event: Event<'_>, alloc: Alloc<'_>) -> Result<(), Fault> {
+    fn step_inner(&mut self, now: Duration, event: Event<'_>) -> Result<(), Fault> {
         match (self.state, event) {
             (State::Started, Event::Started) => {
                 self.state = State::Running;
@@ -328,7 +328,7 @@ impl<'a, P: Planted<HermeticPlant>> HermeticMachine<'a, P> {
                     if buffer.len().checked_add(bytes.len()).map_or(true, |len| len > crate::int::idx(most)) {
                         over = Some(Stop::Stream { stream, most });
                     } else {
-                        buffer.try_extend_from_slice(bytes, alloc).map_err(|_| Fault::OutOfMemory)?;
+                        buffer.try_extend_from_slice(bytes).map_err(|_| Fault::OutOfMemory)?;
                     }
                 }
                 if let Some(stop) = over {
@@ -410,7 +410,7 @@ impl<'a, P: Planted<HermeticPlant>> HermeticMachine<'a, P> {
                 Ok(())
             }
             (State::Collecting, Event::Output { path, digest, len }) if self.phase == Phase::Outputs => {
-                self.outputs.push(path, digest, len, Limits::SHIPPED.most_entries, alloc)
+                self.outputs.push(path, digest, len, Limits::SHIPPED.most_entries)
             }
             (State::Collecting, Event::OutputsEnd) if self.phase == Phase::Outputs => {
                 self.outputs.sort();

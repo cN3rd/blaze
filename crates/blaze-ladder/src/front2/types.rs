@@ -2948,8 +2948,8 @@ pub(super) fn type_children_into(tys: tc::PTys<'_>, node: PNode, out: &mut CapVe
 
     impl Extend<PTy> for Children<'_, '_> {
         fn extend<I: IntoIterator<Item = PTy>>(&mut self, iter: I) {
-            { let alloc = self.1;
-                self.0.extend_from_iter(iter, alloc);
+            { 
+                self.0.extend_from_iter(iter);
             }
         }
     }
@@ -4839,7 +4839,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     Ok(value) => value,
                     Err(why) => return Ok(Err(RegionRefusal::from(why))),
                 } == want {
-                    s.scratch.extend_from_iter(lifetimes.iter().map(|&k| Slot::written(k)), alloc);
+                    s.scratch.extend_from_iter(lifetimes.iter().map(|&k| Slot::written(k)));
                 } else {
                     return Ok(Err(RegionRefusal::LifetimeArgs { at: r, want, got: match region_index(lifetimes.len(), r) {
                         Ok(value) => value,

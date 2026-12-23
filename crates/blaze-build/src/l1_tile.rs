@@ -102,9 +102,8 @@ impl L1TileArena {
         )?;
         let block = slab.take(layout).ok_or(AllocError)?;
         // Metadata must live outside the arena it describes, even across resets.
-        let heap = Erased::new(Global);
-        { let alloc = heap.handle();
-            slabs.try_push(slab, alloc).map_err(|_| AllocError)?;
+        { 
+            slabs.try_push(slab).map_err(|_| AllocError)?;
         }
         Ok(block)
     }
@@ -121,9 +120,8 @@ impl L1TileArena {
 
 impl Drop for L1TileArena {
     fn drop(&mut self) {
-        let heap = Erased::new(Global);
-        { let alloc = heap.handle();
-            self.overflow.get_mut().clear_and_free(alloc);
+        { 
+            self.overflow.get_mut().clear_and_free();
         }
     }
 }

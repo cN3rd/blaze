@@ -318,30 +318,30 @@ impl PolyMesh {
     }
 
     /// Deep-clones this mesh into `alloc`.
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Result<Self, PolyError> {
+    pub fn clone_in(&self) -> Result<Self, PolyError> {
         {
             let vertices = blaze_own::cap::try_to_vec(self.vertices.as_slice())?;
             let face_verts = match blaze_own::cap::try_to_vec(self.face_verts.as_slice()) {
                 Ok(v) => v,
                 Err(e) => {
-                    vertices.free(alloc);
+                    vertices.free();
                     return Err(PolyError::Alloc(e));
                 }
             };
             let face_ends = match blaze_own::cap::try_to_vec(self.face_ends.as_slice()) {
                 Ok(v) => v,
                 Err(e) => {
-                    vertices.free(alloc);
-                    face_verts.free(alloc);
+                    vertices.free();
+                    face_verts.free();
                     return Err(PolyError::Alloc(e));
                 }
             };
             let face_meta = match blaze_own::cap::try_to_vec(self.face_meta.as_slice()) {
                 Ok(v) => v,
                 Err(e) => {
-                    vertices.free(alloc);
-                    face_verts.free(alloc);
-                    face_ends.free(alloc);
+                    vertices.free();
+                    face_verts.free();
+                    face_ends.free();
                     return Err(PolyError::Alloc(e));
                 }
             };
@@ -447,7 +447,7 @@ impl PolyMesh {
     }
 
     /// Appends a vertex and returns its index.
-    pub fn add_vertex(&mut self, p: [f64; 3], alloc: Alloc<'_>) -> Result<u32, PolyError> {
+    pub fn add_vertex(&mut self, p: [f64; 3]) -> Result<u32, PolyError> {
         if !is_finite_p3(p) {
             return Err(PolyError::NonFiniteCoordinate);
         }
@@ -455,12 +455,12 @@ impl PolyMesh {
             return Err(PolyError::InvalidParameter);
         }
         let id = u32_len(self.vertices.len());
-        push_cap(&mut self.vertices, plus_zero_p3(p), alloc)?;
+        push_cap(&mut self.vertices, plus_zero_p3(p))?;
         Ok(id)
     }
 
     /// Appends an n-gon face (`verts.len() >= 3`) with its topological metadata.
-    pub fn add_face(&mut self, verts: &[u32], meta: FaceMeta, alloc: Alloc<'_>) -> Result<u32, PolyError> {
+    pub fn add_face(&mut self, verts: &[u32], meta: FaceMeta) -> Result<u32, PolyError> {
         if verts.len() < 3 {
             return Err(PolyError::DegenerateFace);
         }
@@ -480,17 +480,17 @@ impl PolyMesh {
                 return Err(PolyError::Alloc(blaze_own::AllocFailure::from(e)));
             }
             for &v in verts {
-                if let Err(e) = push_cap(&mut self.face_verts, v, alloc) {
+                if let Err(e) = push_cap(&mut self.face_verts, v) {
                     self.face_verts.truncate(old_len);
                     return Err(PolyError::Alloc(e));
                 }
             }
             let new_end = u32_len(self.face_verts.len());
-            if let Err(e) = push_cap(&mut self.face_ends, new_end, alloc) {
+            if let Err(e) = push_cap(&mut self.face_ends, new_end) {
                 self.face_verts.truncate(old_len);
                 return Err(PolyError::Alloc(e));
             }
-            if let Err(e) = push_cap(&mut self.face_meta, meta, alloc) {
+            if let Err(e) = push_cap(&mut self.face_meta, meta) {
                 self.face_ends.truncate(old_faces);
                 self.face_verts.truncate(old_len);
                 return Err(PolyError::Alloc(e));
@@ -533,7 +533,7 @@ impl PolyMesh {
         if !is_finite_p3(delta) {
             return Err(PolyError::NonFiniteCoordinate);
         }
-        let mut out = self.clone_in(alloc)?;
+        let mut out = self.clone_in()?;
         for p in out.vertices.as_mut_slice().iter_mut() {
             let translated = add(*p, delta);
             if !is_finite_p3(translated) {
@@ -573,7 +573,7 @@ impl PolyMesh {
     }
 
     /// Builds deterministic on-demand half-edge / undirected edge adjacency in O(E log E).
-    pub fn build_adjacency(&self, alloc: Alloc<'_>) -> Result<EdgeAdjacency, PolyError> {
+    pub fn build_adjacency(&self) -> Result<EdgeAdjacency, PolyError> {
         let total_corners = self.face_verts.len();
         {
             let mut halves: CompactVec<HalfEdge> = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_corners).map_err(blaze_own::AllocFailure::from)?;
@@ -582,7 +582,7 @@ impl PolyMesh {
                 let targets = fv.iter().cycle().skip(1);
                 for (slot, (&a, &b)) in fv.iter().zip(targets).enumerate() {
                     if a == b {
-                        halves.free(alloc);
+                        halves.free();
                         return Err(PolyError::DegenerateFace);
                     }
                     let forward = a < b;
@@ -594,8 +594,8 @@ impl PolyMesh {
                         edge: 0,
                         forward,
                     };
-                    if let Err(e) = push_cap(&mut halves, he, alloc) {
-                        halves.free(alloc);
+                    if let Err(e) = push_cap(&mut halves, he) {
+                        halves.free();
                         return Err(PolyError::Alloc(e));
                     }
                 }
@@ -610,7 +610,7 @@ impl PolyMesh {
             let mut edges: CompactVec<PolyEdge> = match <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(halves.len() / 2 + 1) {
                 Ok(v) => v,
                 Err(e) => {
-                    halves.free(alloc);
+                    halves.free();
                     return Err(PolyError::Alloc(blaze_own::AllocFailure::from(e)));
                 }
             };
@@ -631,9 +631,9 @@ impl PolyMesh {
                     half_start: u32_len(start),
                     half_count: count,
                 };
-                if let Err(e) = push_cap(&mut edges, pe, alloc) {
-                    edges.free(alloc);
-                    halves.free(alloc);
+                if let Err(e) = push_cap(&mut edges, pe) {
+                    edges.free();
+                    halves.free();
                     return Err(PolyError::Alloc(e));
                 }
             }
@@ -644,14 +644,14 @@ impl PolyMesh {
 
     /// Computes exact topological and geometric [`PolyInvariants`].
     pub fn invariants(&self, scratch: Alloc<'_>) -> Result<PolyInvariants, PolyError> {
-        let adj = self.build_adjacency(scratch)?;
-        let res = self.invariants_with_adjacency(&adj, scratch);
+        let adj = self.build_adjacency()?;
+        let res = self.invariants_with_adjacency(&adj);
         adj.drop_with(scratch);
         res
     }
 
     /// Computes exact [`PolyInvariants`] reusing an already-built [`EdgeAdjacency`].
-    pub fn invariants_with_adjacency(&self, adj: &EdgeAdjacency, scratch: Alloc<'_>) -> Result<PolyInvariants, PolyError> {
+    pub fn invariants_with_adjacency(&self, adj: &EdgeAdjacency) -> Result<PolyInvariants, PolyError> {
         adj.validate_for(self)?;
         let vc = self.vertex_count();
         let fc = self.face_count();
@@ -678,22 +678,22 @@ impl PolyMesh {
             e += 1;
         }
 
-        { let alloc = scratch;
+        { 
             let mut v_used = CompactVec::new();
             let mut parent = CompactVec::new();
             let mut links = CompactVec::new();
             let topology = (|| -> Result<(u32, u32, u32), PolyError> {
                 v_used.try_reserve_exact(idx(vc)).map_err(blaze_own::AllocFailure::from)?;
                 for _ in 0..vc {
-                    push_cap(&mut v_used, 0u8, alloc)?;
+                    push_cap(&mut v_used, 0u8)?;
                 }
                 parent.try_reserve_exact(idx(fc)).map_err(blaze_own::AllocFailure::from)?;
                 for face in 0..fc {
-                    push_cap(&mut parent, face, alloc)?;
+                    push_cap(&mut parent, face)?;
                 }
                 links.try_reserve_exact(self.face_verts.len()).map_err(blaze_own::AllocFailure::from)?;
                 for corner in 0..u32_len(self.face_verts.len()) {
-                    push_cap(&mut links, corner, alloc)?;
+                    push_cap(&mut links, corner)?;
                 }
 
                 // Match either endpoint to its corner in the cyclic face boundary.
@@ -739,12 +739,12 @@ impl PolyMesh {
                 }
                 Ok((components, used, non_manifold))
             })();
-            links.free(alloc);
-            v_used.free(alloc);
+            links.free();
+            v_used.free();
             let (connected_components, used_vertex_count, non_manifold_vertices) = match topology {
                 Ok(counts) => counts,
                 Err(err) => {
-                    parent.free(alloc);
+                    parent.free();
                     return Err(err);
                 }
             };
@@ -758,9 +758,9 @@ impl PolyMesh {
             let is_watertight = fc > 0 && boundary_edges == 0 && non_manifold_edges == 0 && inconsistent_edges == 0;
             for f in 0..fc {
                 tris.clear();
-                if let Err(err) = triangulate_face_3d(verts, self.face_vertices(f), &mut tris, scratch) {
-                    tris.free(alloc);
-                    parent.free(alloc);
+                if let Err(err) = triangulate_face_3d(verts, self.face_vertices(f), &mut tris) {
+                    tris.free();
+                    parent.free();
                     return Err(err);
                 }
                 // Each face contributes n - 2 triangles, bounded by the total corner count.
@@ -771,14 +771,14 @@ impl PolyMesh {
                     let root = match dsu_find(parent.as_mut_slice(), f) {
                         Ok(root) => root,
                         Err(err) => {
-                            tris.free(alloc);
-                            parent.free(alloc);
+                            tris.free();
+                            parent.free();
                             return Err(err);
                         }
                     };
                     let Some(&point) = self.face_vertices(root).first().and_then(|&v| verts.get(idx(v))) else {
-                        tris.free(alloc);
-                        parent.free(alloc);
+                        tris.free();
+                        parent.free();
                         return Err(PolyError::InvalidVertexIndex);
                     };
                     point
@@ -789,8 +789,8 @@ impl PolyMesh {
                     let [a, b, c] = match self.triangle_points(t) {
                         Ok(points) => points,
                         Err(err) => {
-                            tris.free(alloc);
-                            parent.free(alloc);
+                            tris.free();
+                            parent.free();
                             return Err(err);
                         }
                     };
@@ -799,8 +799,8 @@ impl PolyMesh {
                     area2 += len(normal);
                 }
             }
-            tris.free(alloc);
-            parent.free(alloc);
+            tris.free();
+            parent.free();
             if !area2.is_finite() || !signed_vol6.is_finite() {
                 return Err(PolyError::NonFiniteCoordinate);
             }
@@ -861,7 +861,7 @@ impl PolyMesh {
             let mut f_tris = LinearGuard::new(CompactVec::<[u32; 3]>::new(), |v| v.drop_with(scratch));
             for (f, &meta) in (0..fc).zip(self.face_metas()) {
                 f_tris.clear();
-                triangulate_face_3d(self.vertices.as_slice(), self.face_vertices(f), &mut f_tris, scratch)?;
+                triangulate_face_3d(self.vertices.as_slice(), self.face_vertices(f), &mut f_tris)?;
                 for &t in f_tris.as_slice() {
                     let points = self.triangle_points(t)?;
                     let tri_f32 = points.map(narrow);
@@ -876,9 +876,9 @@ impl PolyMesh {
                     if dot(rounded, original) <= 0.0 {
                         return Err(PolyError::DegenerateFace);
                     }
-                    push_cap(&mut soup.corners, tri_f32, alloc)?;
-                    push_cap(&mut soup.parts, PartId(meta.tag.0), alloc)?;
-                    push_cap(&mut soup.roles, MaterialRole(u32::from(meta.mat.0)), alloc)?;
+                    push_cap(&mut soup.corners, tri_f32)?;
+                    push_cap(&mut soup.parts, PartId(meta.tag.0))?;
+                    push_cap(&mut soup.roles, MaterialRole(u32::from(meta.mat.0)))?;
                 }
             }
             Ok(LinearGuard::dismiss(soup))
@@ -993,7 +993,7 @@ pub fn box_poly(sx: Length, sy: Length, sz: Length, alloc: Alloc<'_>) -> Result<
         [-hx, hy, hz],   // 7
     ];
     for p in pts {
-        mesh.add_vertex(p, alloc)?;
+        mesh.add_vertex(p)?;
     }
 
     let faces: [([u32; 4], FaceTag); 6] = [
@@ -1012,36 +1012,36 @@ pub fn box_poly(sx: Length, sy: Length, sz: Length, alloc: Alloc<'_>) -> Result<
             op,
             mat: MatId(0),
         };
-        mesh.add_face(&verts, meta, alloc)?;
+        mesh.add_face(&verts, meta)?;
     }
     Ok(LinearGuard::dismiss(mesh))
 }
 
 impl PolyMesh {
-    fn add_caps(&mut self, bottom: &[u32], top: &[u32], op: OpId, alloc: Alloc<'_>) -> Result<(), PolyError> {
+    fn add_caps(&mut self, bottom: &[u32], top: &[u32], op: OpId) -> Result<(), PolyError> {
         let bot = FaceMeta { lineage: self.alloc_lineage()?, tag: FaceTag::BOTTOM, op, mat: MatId(0) };
         let upper = FaceMeta { lineage: self.alloc_lineage()?, tag: FaceTag::TOP, op, mat: MatId(0) };
-        self.add_face(bottom, bot, alloc)?;
-        self.add_face(top, upper, alloc)?;
+        self.add_face(bottom, bot)?;
+        self.add_face(top, upper)?;
         Ok(())
     }
 
-    fn add_regular_ring(&mut self, radius: f64, z: f64, sides: u32, alloc: Alloc<'_>) -> Result<(), PolyError> {
+    fn add_regular_ring(&mut self, radius: f64, z: f64, sides: u32) -> Result<(), PolyError> {
         let tau = 2.0 * core::f64::consts::PI;
         for i in 0..sides {
             let ang = tau * f64::from(i) / f64::from(sides);
-            self.add_vertex([radius * cos(ang), radius * sin(ang), z], alloc)?;
+            self.add_vertex([radius * cos(ang), radius * sin(ang), z])?;
         }
         Ok(())
     }
 
-    fn add_regular_walls(&mut self, sides: u32, apex: Option<u32>, op: OpId, alloc: Alloc<'_>) -> Result<(), PolyError> {
+    fn add_regular_walls(&mut self, sides: u32, apex: Option<u32>, op: OpId) -> Result<(), PolyError> {
         for k in 0..sides {
             let next = (k + 1) % sides;
             let meta = FaceMeta { lineage: self.alloc_lineage()?, tag: FaceTag::SIDE, op, mat: MatId(0) };
             match apex {
-                Some(tip) => self.add_face(&[k, next, tip], meta, alloc)?,
-                None => self.add_face(&[k, next, sides + next, sides + k], meta, alloc)?,
+                Some(tip) => self.add_face(&[k, next, tip], meta)?,
+                None => self.add_face(&[k, next, sides + next, sides + k], meta)?,
             };
         }
         Ok(())
@@ -1062,20 +1062,20 @@ pub fn prism_poly(radius: Length, height: Length, sides: u32, alloc: Alloc<'_>) 
         let mut bottom = CompactVec::new();
         let mut top = CompactVec::new();
         let result = (|| -> Result<(), PolyError> {
-            mesh.add_regular_ring(r, -hz, sides, alloc)?;
-            mesh.add_regular_ring(r, hz, sides, alloc)?;
+            mesh.add_regular_ring(r, -hz, sides)?;
+            mesh.add_regular_ring(r, hz, sides)?;
             bottom.try_reserve_exact(idx(sides)).map_err(blaze_own::AllocFailure::from)?;
             top.try_reserve_exact(idx(sides)).map_err(blaze_own::AllocFailure::from)?;
             for k in 0..sides {
-                push_cap(&mut bottom, sides - 1 - k, alloc)?;
-                push_cap(&mut top, sides + k, alloc)?;
+                push_cap(&mut bottom, sides - 1 - k)?;
+                push_cap(&mut top, sides + k)?;
             }
-            mesh.add_caps(bottom.as_slice(), top.as_slice(), op, alloc)
+            mesh.add_caps(bottom.as_slice(), top.as_slice(), op)
         })();
-        bottom.free(alloc);
-        top.free(alloc);
+        bottom.free();
+        top.free();
         result?;
-        mesh.add_regular_walls(sides, None, op, alloc)?;
+        mesh.add_regular_walls(sides, None, op)?;
     }
     Ok(LinearGuard::dismiss(mesh))
 }
@@ -1109,20 +1109,20 @@ pub fn cone_poly(
 
     // Finish each cap before allocating the next ring.
     let mut add_cap = |radius, z, tag| -> Result<(), PolyError> {
-        mesh.add_regular_ring(radius, z, segments, alloc)?;
+        mesh.add_regular_ring(radius, z, segments)?;
         let lineage = mesh.alloc_lineage()?;
         {
             let mut ring = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(idx(segments)).map_err(blaze_own::AllocFailure::from)?;
             for k in 0..segments {
                 let id = if tag == FaceTag::BOTTOM { segments - 1 - k } else { segments + k };
-                if let Err(e) = push_cap(&mut ring, id, alloc) {
-                    ring.free(alloc);
+                if let Err(e) = push_cap(&mut ring, id) {
+                    ring.free();
                     return Err(PolyError::Alloc(e));
                 }
             }
             let meta = FaceMeta { lineage, tag, op, mat: MatId(0) };
-            let result = mesh.add_face(ring.as_slice(), meta, alloc);
-            ring.free(alloc);
+            let result = mesh.add_face(ring.as_slice(), meta);
+            ring.free();
             result?;
         }
         Ok(())
@@ -1132,8 +1132,8 @@ pub fn cone_poly(
         if pointed { Ok(()) } else { add_cap(rt, hz, FaceTag::TOP) }
     });
     let result = caps.and_then(|()| {
-        let apex = if pointed { Some(mesh.add_vertex([0.0, 0.0, hz], alloc)?) } else { None };
-        mesh.add_regular_walls(segments, apex, op, alloc)
+        let apex = if pointed { Some(mesh.add_vertex([0.0, 0.0, hz])?) } else { None };
+        mesh.add_regular_walls(segments, apex, op)
     });
     result?;
     Ok(LinearGuard::dismiss(mesh))
@@ -1184,11 +1184,11 @@ pub fn extrude_polygon_2d(
             let mut append_loop = |points: &[[f64; 2]], forward: bool| -> Result<(), PolyError> {
                 let mut remaining = points.iter();
                 while let Some(&[x, y]) = if forward { remaining.next() } else { remaining.next_back() } {
-                    let vb = mesh.add_vertex([x, y, 0.0], alloc)?;
-                    let vt = mesh.add_vertex([x, y, h], alloc)?;
-                    push_cap(&mut all_pts2, [x, y], alloc)?;
-                    push_cap(&mut bot_ids, vb, alloc)?;
-                    push_cap(&mut top_ids, vt, alloc)?;
+                    let vb = mesh.add_vertex([x, y, 0.0])?;
+                    let vt = mesh.add_vertex([x, y, h])?;
+                    push_cap(&mut all_pts2, [x, y])?;
+                    push_cap(&mut bot_ids, vb)?;
+                    push_cap(&mut top_ids, vt)?;
                 }
                 Ok(())
             };
@@ -1201,7 +1201,7 @@ pub fn extrude_polygon_2d(
                     return Err(PolyError::DegenerateFace);
                 }
                 append_loop(hole, area < 0.0)?;
-                push_cap(&mut hole_ranges, (start, hole.len()), alloc)?;
+                push_cap(&mut hole_ranges, (start, hole.len()))?;
                 start += hole.len();
             }
 
@@ -1216,28 +1216,28 @@ pub fn extrude_polygon_2d(
                         item(top_ids.as_slice(), cur)?,
                     ];
                     let meta = FaceMeta { lineage: mesh.alloc_lineage()?, tag: FaceTag::SIDE, op, mat: MatId(0) };
-                    mesh.add_face(&quad, meta, alloc)?;
+                    mesh.add_face(&quad, meta)?;
                 }
             }
 
             if holes.is_empty() {
                 let mut bot_face = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(outer_len).map_err(blaze_own::AllocFailure::from)?;
                 for &id in bot_ids.as_slice().iter().rev() {
-                    if let Err(e) = push_cap(&mut bot_face, id, alloc) {
-                        bot_face.free(alloc);
+                    if let Err(e) = push_cap(&mut bot_face, id) {
+                        bot_face.free();
                         return Err(PolyError::Alloc(e));
                     }
                 }
-                let result = mesh.add_caps(bot_face.as_slice(), top_ids.as_slice(), op, alloc);
-                bot_face.free(alloc);
+                let result = mesh.add_caps(bot_face.as_slice(), top_ids.as_slice(), op);
+                bot_face.free();
                 return result;
             }
 
             // Use local point IDs to mirror one triangulation across both caps.
             let mut local_indices = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_pts).map_err(blaze_own::AllocFailure::from)?;
             for k in 0..total_pts {
-                if let Err(e) = push_cap(&mut local_indices, k, alloc) {
-                    local_indices.free(alloc);
+                if let Err(e) = push_cap(&mut local_indices, k) {
+                    local_indices.free();
                     return Err(PolyError::Alloc(e));
                 }
             }
@@ -1248,12 +1248,12 @@ pub fn extrude_polygon_2d(
                 hole_slices.try_reserve_exact(holes.len()).map_err(blaze_own::AllocFailure::from)?;
                 for &(start, len) in hole_ranges.as_slice() {
                     let ring = indices.get(start..start + len).ok_or(PolyError::InvalidVertexIndex)?;
-                    push_cap(&mut hole_slices, ring, alloc)?;
+                    push_cap(&mut hole_slices, ring)?;
                 }
                 local_tris.try_reserve_exact(cap_triangles).map_err(blaze_own::AllocFailure::from)?;
                 self_u32.try_reserve_exact(total_pts).map_err(blaze_own::AllocFailure::from)?;
                 for i in 0..total_pts {
-                    push_cap(&mut self_u32, u32_len(i), alloc)?;
+                    push_cap(&mut self_u32, u32_len(i))?;
                 }
                 triangulate_polygon_with_holes(
                     all_pts2.as_slice(),
@@ -1261,17 +1261,16 @@ pub fn extrude_polygon_2d(
                     hole_slices.as_slice(),
                     self_u32.as_slice(),
                     &mut local_tris,
-                    alloc,
                 )?;
                 Ok(())
             })();
-            self_u32.free(alloc);
-            hole_slices.free(alloc);
-            local_indices.free(alloc);
+            self_u32.free();
+            hole_slices.free();
+            local_indices.free();
             result
         })();
-        hole_ranges.free(alloc);
-        all_pts2.free(alloc);
+        hole_ranges.free();
+        all_pts2.free();
 
         let result = prepared.and_then(|()| {
             if !holes.is_empty() {
@@ -1281,15 +1280,15 @@ pub fn extrude_polygon_2d(
                     Ok([item(ids, idx(a))?, item(ids, idx(b))?, item(ids, idx(c))?])
                 };
                 for &[a, b, c] in local_tris.as_slice() {
-                    mesh.add_face(&tri(top_ids.as_slice(), a, b, c)?, top, alloc)?;
-                    mesh.add_face(&tri(bot_ids.as_slice(), a, c, b)?, bot, alloc)?;
+                    mesh.add_face(&tri(top_ids.as_slice(), a, b, c)?, top)?;
+                    mesh.add_face(&tri(bot_ids.as_slice(), a, c, b)?, bot)?;
                 }
             }
             Ok(())
         });
-        local_tris.free(alloc);
-        bot_ids.free(alloc);
-        top_ids.free(alloc);
+        local_tris.free();
+        bot_ids.free();
+        top_ids.free();
         result?;
     }
     Ok(LinearGuard::dismiss(mesh))

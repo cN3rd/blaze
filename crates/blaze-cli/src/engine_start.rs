@@ -2371,7 +2371,7 @@ pub(crate) fn native_image_for_cached<'r>(
         let scratch = erased.handle();
         let mut handed = { let alloc = scratch;
             let mut handed = crate::guarded::Scratch::with_capacity(closure.len(), alloc);
-            handed.extend_from_iter(closure.iter().map(|c| c.key.0.0), alloc);
+            handed.extend_from_iter(closure.iter().map(|c| c.key.0.0));
             handed
         };
         handed.sort_unstable();
@@ -3119,7 +3119,7 @@ fn suite_closure<'a>(list: &blaze_world::crate_list::CrateList<'_>, test: usize,
     {
         let mut closure = crate::guarded::Scratch::with_capacity(list.len(), alloc);
         closure.push(at_of(test));
-        closure.extend_from_iter((0..list.len()).filter(|at| *at != test).map(at_of), alloc);
+        closure.extend_from_iter((0..list.len()).filter(|at| *at != test).map(at_of));
         closure
     }
 }
@@ -4382,10 +4382,10 @@ mod tests {
                 source: PgoSourceBucket::CiShard(1),
                 count: 128,
             }];
-            let Ok(pgo_raw) = PortablePgo::from_observations(&obs, &[], &[], &[], ba) else {
+            let Ok(pgo_raw) = PortablePgo::from_observations(&obs, &[], &[], &[]) else {
                 panic!("portable pgo");
             };
-            let pgo = blaze_own::LinearGuard::new(pgo_raw, |p: PortablePgo<'_>| p.free(ba));
+            let pgo = blaze_own::LinearGuard::new(pgo_raw, |p: PortablePgo<'_>| p.free());
             let alloc = heap.alloc();
             let Ok(bytes) = ({ encode_blzpgo(&pgo, alloc) }) else {
                 panic!("encode BLZPGO");

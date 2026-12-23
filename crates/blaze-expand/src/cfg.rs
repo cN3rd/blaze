@@ -639,7 +639,7 @@ fn cfg_attr_metas_in<E>(
             return Err(CfgAttrError::NoPredicate { token: index(meta.start) });
         }
         if cfg_predicate_at_with_version(attr, predicate.clone(), cfg_version, alloc, atom).map_err(CfgAttrError::Predicate)? {
-            left.extend_from_iter(rest.iter().rev().filter(|p| !p.is_empty()).cloned(), alloc);
+            left.extend_from_iter(rest.iter().rev().filter(|p| !p.is_empty()).cloned());
         }
     }
     Ok(())

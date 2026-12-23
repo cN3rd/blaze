@@ -156,8 +156,8 @@ impl<K: Copy + Ord> ZSet<K> {
     }
 
     /// Clones this Z-set in the active allocator.
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
-        Self { entries: self.entries.clone_in(alloc) }
+    pub fn clone_in(&self) -> Self {
+        Self { entries: self.entries.clone_in() }
     }
 
     /// Exact Z-set addition `self + other` in `O(|self| + |other|)` linear merge time.

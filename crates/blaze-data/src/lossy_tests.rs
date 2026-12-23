@@ -774,23 +774,23 @@ fn lossy_agrees(tape: &Tape, plant: impl Planted<LossyPlant>) -> Result<(), Brok
         want_unknown.insert(text(k), val);
     }
     if decoded.unknown != want_unknown {
-        { let alloc = heap();
+        { 
             let mut got_keys = cap::Vec::new();
-            got_keys.extend_from_iter(decoded.unknown.sorted().map(|(k, _)| k), alloc);
+            got_keys.extend_from_iter(decoded.unknown.sorted().map(|(k, _)| k));
             let mut want_keys = cap::Vec::new();
-            want_keys.extend_from_iter(want_unknown.sorted().map(|(k, _)| k), alloc);
+            want_keys.extend_from_iter(want_unknown.sorted().map(|(k, _)| k));
             let mismatch = LossyBroken::UnknownMismatch {
                 got_keys: format(heap(), format_args!("{got_keys:?}")),
                 want_keys: format(heap(), format_args!("{want_keys:?}")),
             };
-            got_keys.free(alloc);
-            want_keys.free(alloc);
+            got_keys.free();
+            want_keys.free();
             return Err(Broken::Oracle(mismatch));
         }
     }
 
     // Oracle 2: Exact dotted paths in `defaulted`.
-    let want_has_defaulted = { let alloc = heap();
+    let want_has_defaulted = { 
         let mut want_defaulted = cap::Vec::new();
         for (state, path) in [
             (top_opt_x, "opt_x"),
@@ -807,11 +807,11 @@ fn lossy_agrees(tape: &Tape, plant: impl Planted<LossyPlant>) -> Result<(), Brok
                 got: format(heap(), format_args!("{:?}", decoded.defaulted)),
                 want: format(heap(), format_args!("{want_defaulted:?}")),
             };
-            want_defaulted.free(alloc);
+            want_defaulted.free();
             return Err(Broken::Oracle(mismatch));
         }
         let any = !want_defaulted.is_empty();
-        want_defaulted.free(alloc);
+        want_defaulted.free();
         any
     };
 

@@ -1167,7 +1167,7 @@ fn finish_with_scratch<'n, 'a, N: NamesSource<'n>>(
     crate::guarded::dedup_sorted(&mut reads);
     let mut consts = {
         let mut consts = Covariant::new(CapVec::with_capacity(store.maps.const_bits.len()), alloc);
-        consts.extend_from_iter(store.maps.const_bits.iter().map(|(k, b)| (*k, *b)), alloc);
+        consts.extend_from_iter(store.maps.const_bits.iter().map(|(k, b)| (*k, *b)));
         consts
     };
     consts.sort_unstable_by_key(|(k, _)| *k);
@@ -2353,13 +2353,13 @@ fn head_task_made<'a, H: HeadCells>(
     let (wants, values) = {
         let wants = Covariant::new(<[_]>::to_vec(read.heads), alloc);
         let mut values = Covariant::new(CapVec::with_capacity(read.consts.len()), alloc);
-        values.extend_from_iter(read.consts.iter().map(|(c, bits)| (const_value_cell(*c), const_value_digest(*bits))), alloc);
+        values.extend_from_iter(read.consts.iter().map(|(c, bits)| (const_value_cell(*c), const_value_digest(*bits))));
         (wants, values)
     };
     let seen = reads_seen(&wants, source, alloc)?;
     let mut reads = {
         let mut reads = Covariant::new(CapVec::with_capacity(seen.len() + values.len()), alloc);
-        reads.extend_from_iter(seen.iter().map(|(w, c)| (cell_id(*w), *c)), alloc);
+        reads.extend_from_iter(seen.iter().map(|(w, c)| (cell_id(*w), *c)));
         reads.extend_from_slice(&values);
         reads
     };

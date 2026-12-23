@@ -387,7 +387,7 @@ impl<'a> ContextEnv<'a> {
         };
         let mut raw_params = crate::scratch_vec::<ContextParam>(alloc);
         for &req in using_params {
-            ({ raw_params.try_push(req.to_context_param(), alloc) }).map_err(|r| allocation(r.why))?;
+            ({ raw_params.try_push(req.to_context_param()) }).map_err(|r| allocation(r.why))?;
         }
         let clause = ContextClause::from_params_in(raw_params.as_slice(), alloc).map_err(|err| {
             ContextDiagnostic {
@@ -405,7 +405,7 @@ impl<'a> ContextEnv<'a> {
                 kind: ContextDiagKind::from_context_error(err, None),
             })?;
             let origin = ContextBindingOrigin::FnUsingParam { owner, param_index };
-            ({ env.origins.try_push(origin, alloc) }).map_err(|r| allocation(r.why))?;
+            ({ env.origins.try_push(origin) }).map_err(|r| allocation(r.why))?;
         }
         Ok(LinearGuard::dismiss(env))
     }
@@ -438,8 +438,7 @@ impl<'a> ContextEnv<'a> {
     pub fn bind_in_current_frame(
         &mut self,
         with_expr: ExprId,
-        binding: WithBinding,
-        alloc: Alloc<'a>,
+        binding: WithBinding
     ) -> Result<BindingId, ContextDiagnostic> {
         let allocation = |cause: blaze_own::AllocFailure| ContextDiagnostic {
             at: with_expr,
@@ -455,7 +454,7 @@ impl<'a> ContextEnv<'a> {
         })?;
         // ContextScope issues monotonically increasing IDs, even across frame pops.
         let origin = ContextBindingOrigin::WithExpr { with_expr, value_expr: binding.value_expr };
-        ({ self.origins.try_push(origin, alloc) }).map_err(|r| allocation(r.why))?;
+        ({ self.origins.try_push(origin) }).map_err(|r| allocation(r.why))?;
         Ok(id)
     }
 
@@ -493,7 +492,6 @@ pub fn check_with_block<'a, T>(
     env: &mut ContextEnv<'a>,
     with_expr: ExprId,
     bindings: &[WithBinding],
-    alloc: Alloc<'a>,
     body: impl FnOnce(&mut ContextEnv<'a>) -> Result<T, ContextDiagnostic>,
 ) -> Result<T, ContextDiagnostic> {
     // Validate intra-header invariants before mutating `env`.
@@ -525,7 +523,7 @@ pub fn check_with_block<'a, T>(
     })?;
 
     for &binding in bindings {
-        if let Err(diag) = env.bind_in_current_frame(with_expr, binding, alloc) {
+        if let Err(diag) = env.bind_in_current_frame(with_expr, binding) {
             let _ = env.scope.pop_frame();
             return Err(diag);
         }
@@ -543,10 +541,9 @@ pub fn check_with_block_returning<'a>(
     env: &mut ContextEnv<'a>,
     with_expr: ExprId,
     bindings: &[WithBinding],
-    alloc: Alloc<'a>,
     body: impl FnOnce(&mut ContextEnv<'a>) -> Result<Ty, ContextDiagnostic>,
 ) -> Result<Ty, ContextDiagnostic> {
-    let body_ty = check_with_block(env, with_expr, bindings, alloc, body)?;
+    let body_ty = check_with_block(env, with_expr, bindings, body)?;
     for &binding in bindings {
         if binding.non_escaping && binding.ty == body_ty {
             return Err(ContextDiagnostic {
@@ -611,7 +608,7 @@ pub fn resolve_call_contexts<'a>(
     };
     let mut raw_params = crate::scratch_vec::<ContextParam>(alloc);
     for &req in callee_using {
-        ({ raw_params.try_push(req.to_context_param(), alloc) }).map_err(|r| allocation(r.why))?;
+        ({ raw_params.try_push(req.to_context_param()) }).map_err(|r| allocation(r.why))?;
     }
     let clause = ContextClause::from_params_in(raw_params.as_slice(), alloc).map_err(|err| {
         ContextDiagnostic {
@@ -691,7 +688,7 @@ pub fn resolve_call_contexts<'a>(
             abi_param_index: slot.abi_param_index,
             passing_mode: slot.passing_mode,
         };
-        ({ args.try_push(arg, alloc) }).map_err(|r| allocation(r.why))?;
+        ({ args.try_push(arg) }).map_err(|r| allocation(r.why))?;
     }
 
     Ok(CallContextResolution {
@@ -747,7 +744,6 @@ mod tests {
                 &mut env,
                 outer_with,
                 &[WithBinding::named_shared(alloc_name, alloc_ty, outer_frame_expr)],
-                alloc,
                 |env| {
                     let before = resolve_call_contexts(
                         env,
@@ -766,7 +762,6 @@ mod tests {
                         env,
                         inner_with,
                         &[WithBinding::named_shared(alloc_name, alloc_ty, inner_frame_expr)],
-                        alloc,
                         |inner_env| {
                             let res = resolve_call_contexts(
                                 inner_env,
@@ -841,7 +836,6 @@ mod tests {
                     WithBinding::named_shared(Name::of("alloc"), alloc_ty, ExprId(12)),
                     WithBinding::named_shared(Name::of("clock"), clock_ty, ExprId(13)),
                 ],
-                alloc,
                 |env| {
                     resolve_call_contexts(
                         env,
@@ -1105,7 +1099,6 @@ mod tests {
                 WithBinding::named_shared(Name::of("primary"), db_ty, ExprId(11)),
                 WithBinding::named_shared(Name::of("replica"), db_ty, ExprId(12)),
             ],
-            alloc,
             |env| {
                 resolve_call_contexts(
                     env,
@@ -1133,7 +1126,6 @@ mod tests {
             &mut env,
             ExprId(20),
             &[WithBinding::named_shared(Name::of("frame"), frame_ty, ExprId(21))],
-            alloc,
             |_env| Ok(frame_ty),
         );
         assert_eq!(

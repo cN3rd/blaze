@@ -1094,7 +1094,7 @@ fn apply_proofs<A: Allocator + Copy>(
     }
     let mut effective_block = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(len) },
-        move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<_>| {  v.free() },
     );
     for v in 0..len {
         {  effective_block.push(def_block_of(&view, &block_of, v)) };

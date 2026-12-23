@@ -2058,7 +2058,7 @@ pub fn synthesize_verified_impl<'a, S: SynthSpec>(
 
     let param_names = {
         let mut names = guard(Vec::with_capacity(num_params.min(1024)), alloc);
-        names.get_mut().extend_from_iter(params.iter().map(|&(name, _)| name), alloc);
+        names.get_mut().extend_from_iter(params.iter().map(|&(name, _)| name));
         names
     };
 

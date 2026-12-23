@@ -296,8 +296,8 @@ impl SpawnAnswer {
             },
             |value| value.drop_with(alloc),
         );
-        answer.stdout.try_extend_from_slice(stdout, alloc).map_err(Malformed::Allocation)?;
-        answer.stderr.try_extend_from_slice(stderr, alloc).map_err(Malformed::Allocation)?;
+        answer.stdout.try_extend_from_slice(stdout).map_err(Malformed::Allocation)?;
+        answer.stderr.try_extend_from_slice(stderr).map_err(Malformed::Allocation)?;
         take.record_list(&mut answer.written, |take| {
             let path = take.str("written")?;
             let bytes = match take.u8()? {

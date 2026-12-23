@@ -158,9 +158,9 @@ impl<'u> Stream<'u> {
             let gpu = fn_has_gpu_attr(view, i, &["kernel", "fragment", "vertex"]);
             let mut vars = [""; MAX_DYN_VARS];
             let vars_len = if gpu { 0 } else { collect_dyn_params(view, params_open + 1, params_close, &mut vars) };
-            { let alloc = sink.alloc;
+            { 
                 let frame = Frame { sig_from: params_open + 1, open, close, skip_to: 0, gpu, vars, vars_len };
-                let _recorded = sink.record(self.frames.try_push(frame, alloc));
+                let _recorded = sink.record(self.frames.try_push(frame));
             }
         }
     }

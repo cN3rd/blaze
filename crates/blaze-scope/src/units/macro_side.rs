@@ -132,7 +132,7 @@ pub(super) fn add_macro_side<'a>(
     let mut reached = guard(Vec::from_iter(core::iter::repeat_n(false, units.len())), alloc);
     let mut todo = guard(Vec::<usize>::new(), alloc);
     for &at in macros.iter() {
-        todo.0.extend_from_iter(units[at].deps.iter().map(|d| d.unit.index()), alloc);
+        todo.0.extend_from_iter(units[at].deps.iter().map(|d| d.unit.index()));
     }
     while let Some(at) = todo.0.pop() {
         if reached.0[at] {
@@ -140,7 +140,7 @@ pub(super) fn add_macro_side<'a>(
         }
         reached.0[at] = true;
         if units[at].kind != UnitKind::ProcMacro {
-            todo.0.extend_from_iter(units[at].deps.iter().map(|d| d.unit.index()), alloc);
+            todo.0.extend_from_iter(units[at].deps.iter().map(|d| d.unit.index()));
         }
     }
     let mut side_at = guard(Vec::from_iter(core::iter::repeat_n(usize::MAX, units.len())), alloc);
@@ -283,10 +283,10 @@ fn side_toolchain<'a>(
 ) -> Result<Option<(SideSysroot, Guarded<'a, Vec<(&'a str, Option<&'a str>)>>)>, UnitsError<'a>> {
     let (Some(rows), Some(target_cfg)) = (view.units(MACRO_TARGET), view.cfg(MACRO_TARGET)) else { return Ok(None) };
     let mut cfg_base = guard(Vec::new(), alloc);
-    cfg_base.0.extend_from_iter(target_cfg, alloc);
+    cfg_base.0.extend_from_iter(target_cfg);
     cfg_base.0.extend_from_slice(PROFILE);
     let mut all = guard(Vec::new(), alloc);
-    all.0.extend_from_iter(rows, alloc);
+    all.0.extend_from_iter(rows);
     let all = all.0.as_slice();
     // core, alloc, std, proc_macro: the first target-side library unit of each role.
     let mut found = [None; 4];
@@ -307,14 +307,14 @@ fn side_toolchain<'a>(
 
     let mut keep = guard(Vec::from_iter(core::iter::repeat_n(false, all.len())), alloc);
     let mut todo = guard(Vec::new(), alloc);
-    todo.0.extend_from_iter([core, alloc_unit, std, proc_macro], alloc);
+    todo.0.extend_from_iter([core, alloc_unit, std, proc_macro]);
     while let Some(u) = todo.0.pop() {
         if keep.0[u] {
             continue;
         }
         keep.0[u] = true;
         if all[u].kind != ToolchainKind::ProcMacro {
-            todo.0.extend_from_iter(all[u].deps().map(|(_, d)| idx(d)), alloc);
+            todo.0.extend_from_iter(all[u].deps().map(|(_, d)| idx(d)));
         }
     }
     let kept = |row: &UnitRow<'_>| row.kind == ToolchainKind::ProcMacro || (row.kind == ToolchainKind::Lib && !row.for_host);

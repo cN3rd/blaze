@@ -693,7 +693,7 @@ pub(crate) fn encode_base64<'a>(input: &[u8], alloc: Alloc<'a>) -> Result<Scratc
     let len = STANDARD.encoded_len(input.len())
         .ok_or(SshKeyError::Encoding(OutputTooSmall { need: usize::MAX, have: 0 }))?;
     let mut out = Scratch::new(alloc);
-    out.try_resize(len, 0, alloc).map_err(SshKeyError::Allocation)?;
+    out.try_resize(len, 0).map_err(SshKeyError::Allocation)?;
     let written = STANDARD.encode_into(input, out.as_mut_slice()).map_err(SshKeyError::Encoding)?;
     out.truncate(written);
     Ok(out)
@@ -742,7 +742,7 @@ fn decode_pem_block<'a>(
         }
     }
     let mut decoded = Scratch::new(alloc);
-    decoded.try_resize(STANDARD.decoded_len_most(clean.len()), 0, alloc).map_err(SshKeyError::Allocation)?;
+    decoded.try_resize(STANDARD.decoded_len_most(clean.len()), 0).map_err(SshKeyError::Allocation)?;
     let len = STANDARD.decode_into(clean.as_slice(), decoded.as_mut_slice())
         .map_err(|error| match error {
             DecodeError::NotASymbol { .. } | DecodeError::Length { .. }
@@ -959,7 +959,7 @@ fn verify_git_commit(signed_commit: &[u8], alloc: Alloc<'_>) -> Result<[u8; 32],
                 return Err(SshKeyError::Malformed);
             }
             signature = Some((pos, next));
-            armored.try_extend_from_slice(first, alloc).map_err(SshKeyError::Allocation)?;
+            armored.try_extend_from_slice(first).map_err(SshKeyError::Allocation)?;
         }
         pos = next;
     }

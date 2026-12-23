@@ -329,7 +329,7 @@ fn orphan_walk_inner<T: Tys, F: Facts, L: Log + ?Sized>(
             // Fundamental types: look inside.
             TyKind::Ref(_, pointee, _) | TyKind::OutRef(_, pointee) => {
                 fuel.charge(1)?;
-                stack.try_push(pointee, alloc).map_err(|e| SolveError::Allocation(e.why))?;
+                stack.try_push(pointee).map_err(|e| SolveError::Allocation(e.why))?;
             }
             TyKind::Adt(d, l) => {
                 if local(reads, d)? {
@@ -341,7 +341,7 @@ fn orphan_walk_inner<T: Tys, F: Facts, L: Log + ?Sized>(
                         // `Box<T, A>`: only `T` (the `OwnedBox` lang item's special case).
                         if l.len > 0 {
                             fuel.charge(1)?;
-                            stack.try_push(tys.list_get(l, 0), alloc).map_err(|e| SolveError::Allocation(e.why))?;
+                            stack.try_push(tys.list_get(l, 0)).map_err(|e| SolveError::Allocation(e.why))?;
                         }
                     } else {
                         fuel.charge(crate::index(l.len))?;
@@ -464,7 +464,7 @@ pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, rule: 
             let mut queue = guard(cap::Vec::new(), cx.alloc);
             { let alloc = cx.alloc;
                 seen.0.try_insert(root, alloc).map_err(|e| SolveError::Allocation(e.why))?;
-                queue.0.try_push(root, alloc).map_err(|e| SolveError::Allocation(e.why))?;
+                queue.0.try_push(root).map_err(|e| SolveError::Allocation(e.why))?;
             }
             let mut i = 0;
             while let Some(&p) = queue.0.get(i) {
@@ -482,7 +482,7 @@ pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, rule: 
                     if queue.0.len() >= MAX_ELABORATED {
                         return Err(Stop::Error(SolveError::Limit(Limit::Table)));
                     }
-                    { let alloc = cx.alloc; queue.0.try_push(q, alloc).map_err(|e| SolveError::Allocation(e.why))?; }
+                    {  queue.0.try_push(q).map_err(|e| SolveError::Allocation(e.why))?; }
                 }
             }
             for &q in queue.0.iter().skip(1) {
@@ -605,7 +605,7 @@ fn impl_params<'a>(s: &mut Scratch<'_>, h: &ImplHeader<'_>, alloc: Alloc<'a>) ->
         });
         let end = l.start.checked_add(l.len).ok_or_else(bad)?;
         let slice = p.lists.get(crate::index(l.start)..crate::index(end)).ok_or_else(bad)?;
-        { let alloc = scratch_alloc; roots.try_extend_from_slice(slice, alloc).map_err(SolveError::Allocation)?; }
+        {  roots.try_extend_from_slice(slice).map_err(SolveError::Allocation)?; }
         Ok(())
     };
     list(h.args, roots)?;
@@ -615,7 +615,7 @@ fn impl_params<'a>(s: &mut Scratch<'_>, h: &ImplHeader<'_>, alloc: Alloc<'a>) ->
             Pred::Trait { args, .. } | Pred::HostEffect { args, .. } | Pred::ConstHolds { args, .. } => list(args, roots)?,
             Pred::ForFields { container, args_after_self, .. } => {
                 room(roots.len(), 1)?;
-                { let alloc = scratch_alloc; roots.try_push(container, alloc).map_err(|e| SolveError::Allocation(e.why))?; }
+                {  roots.try_push(container).map_err(|e| SolveError::Allocation(e.why))?; }
                 list(args_after_self, roots)?;
             }
             Pred::Projection { alias: a, term: b }
@@ -626,20 +626,20 @@ fn impl_params<'a>(s: &mut Scratch<'_>, h: &ImplHeader<'_>, alloc: Alloc<'a>) ->
             | Pred::Coerce { a, b }
             | Pred::ConstArgHasType { ct: a, ty: b } => {
                 room(roots.len(), 2)?;
-                { let alloc = scratch_alloc; roots.try_extend_from_slice(&[a, b], alloc).map_err(SolveError::Allocation)?; }
+                {  roots.try_extend_from_slice(&[a, b]).map_err(SolveError::Allocation)?; }
             }
             Pred::WellFormed(a) | Pred::ConstEvaluatable(a) => {
                 room(roots.len(), 1)?;
-                { let alloc = scratch_alloc; roots.try_push(a, alloc).map_err(|e| SolveError::Allocation(e.why))?; }
+                {  roots.try_push(a).map_err(|e| SolveError::Allocation(e.why))?; }
             }
             Pred::DynCompatible(_) => {}
             Pred::Eq { .. } => return Err(SolveError::Malformed(crate::error::bad_pred())),
         }
     }
     room(roots.len(), h.assoc.len())?;
-    { let alloc = scratch_alloc;
+    { 
         for item in h.assoc.iter().filter(|a| a.own_generics == 0) {
-            roots.try_push(item.value, alloc).map_err(|e| SolveError::Allocation(e.why))?;
+            roots.try_push(item.value).map_err(|e| SolveError::Allocation(e.why))?;
         }
     }
     let mut is_const = {
@@ -686,7 +686,7 @@ fn impl_params<'a>(s: &mut Scratch<'_>, h: &ImplHeader<'_>, alloc: Alloc<'a>) ->
         }
         let arity = crate::index(h.generics + item.own_generics);
         if arity > is_const.0.len() {
-            is_const.0.try_resize(arity, false, alloc).map_err(SolveError::Allocation)?;
+            is_const.0.try_resize(arity, false).map_err(SolveError::Allocation)?;
         }
         let marks = is_const.0.get_mut(..arity).ok_or(SolveError::Limit(Limit::Arena))?;
         scan(&[item.value], item.own_generics, marks)?;
@@ -871,7 +871,7 @@ fn overlap_inner<'a, T: Tys, F: Facts>(
                 VarKind::Ty
             };
             let fresh = tys.fresh(kind)?;
-            goals.0.try_push((Pred::Projection { alias, term: fresh }, 0), alloc)
+            goals.0.try_push((Pred::Projection { alias, term: fresh }, 0))
                 .map_err(|e| SolveError::Allocation(e.why))?;
             if !tys.unify(fresh, other, Relate::Lazy, &mut deferred)? {
                 return Ok(Overlap::Disjoint);
@@ -881,12 +881,12 @@ fn overlap_inner<'a, T: Tys, F: Facts>(
     for (i, &wc) in ha.where_clauses.iter().enumerate() {
         let bound = ha.where_clause_bounds.get(i).copied().unwrap_or(0);
         let pred = crate::assembly::import_pred(tys, &mut s, ha.portable, wc, va.as_slice())?;
-        goals.0.try_push((pred, bound), alloc).map_err(|e| SolveError::Allocation(e.why))?;
+        goals.0.try_push((pred, bound)).map_err(|e| SolveError::Allocation(e.why))?;
     }
     for (i, &wc) in hb.where_clauses.iter().enumerate() {
         let bound = hb.where_clause_bounds.get(i).copied().unwrap_or(0);
         let pred = crate::assembly::import_pred(tys, &mut s, hb.portable, wc, vb.as_slice())?;
-        goals.0.try_push((pred, bound), alloc).map_err(|e| SolveError::Allocation(e.why))?;
+        goals.0.try_push((pred, bound)).map_err(|e| SolveError::Allocation(e.why))?;
     }
     let env = solver.env(tys, facts, &[], reads)?;
     let mut pending = goals;
@@ -899,7 +899,7 @@ fn overlap_inner<'a, T: Tys, F: Facts>(
                 Answer::No => return Ok(Overlap::Disjoint),
                 Answer::Yes => {}
                 Answer::Maybe(_) => {
-                    next.0.try_push((pred, bound), alloc).map_err(|e| SolveError::Allocation(e.why))?;
+                    next.0.try_push((pred, bound)).map_err(|e| SolveError::Allocation(e.why))?;
                 },
             }
         }

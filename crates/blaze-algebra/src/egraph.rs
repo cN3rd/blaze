@@ -164,7 +164,7 @@ pub struct EGraph<A: Allocator + Copy> {
 impl<A: Allocator + Copy> Drop for EGraph<A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle();
+        { 
             let _constants = replace_linear(&mut self.const_val, Vec::new());
             let _parents = replace_linear(&mut self.parent, Vec::new());
             // Unvisited classes still need per-list cleanup if deallocation unwinds.
@@ -172,7 +172,7 @@ impl<A: Allocator + Copy> Drop for EGraph<A> {
                 v.drop_with_alloc_elems(storage.handle());
             });
             while let Some(nodes) = classes.pop() {
-                nodes.free(alloc);
+                nodes.free();
             }
         }
     }
@@ -916,10 +916,10 @@ impl<A: Allocator + Copy> EGraph<A> {
     }
 
     /// Compute minimum tree-cost e-node for every live e-class via Bellman-Ford relaxation.
-    fn compute_best(&self, model: CostModel, best: &mut [Option<ENode>], alloc: Alloc<'_>) -> Result<(), AlgebraError> {
+    fn compute_best(&self, model: CostModel, best: &mut [Option<ENode>]) -> Result<(), AlgebraError> {
         let n = self.classes.len();
         let inf = u32::MAX / 4;
-        let mut costs = crate::filled_table(n, inf, alloc)?;
+        let mut costs = crate::filled_table(n, inf)?;
         let cost_of = |costs: &[u32], id: EClassId| -> u32 {
             costs.get(u32_to_usize(self.find(id).0)).copied().unwrap_or(inf)
         };
@@ -1143,9 +1143,8 @@ pub fn expr_cost_with<A: Allocator + Copy>(
     model: CostModel,
 ) -> Result<u32, AlgebraError> {
     let n = g.root_len(root)?;
-    let storage = Erased::new(g.alloc());
-    { let alloc = storage.handle();
-        let mut memo = crate::filled_table(n, None, alloc)?;
+    { 
+        let mut memo = crate::filled_table(n, None)?;
         let dummy = EClassId(0);
         let get_c = |memo: &[Option<u32>], e: ExprId| -> u32 {
             memo.get(u32_to_usize(e.0)).copied().flatten().unwrap_or(0)
@@ -1624,8 +1623,7 @@ impl<A: Allocator + Copy> EGraph<A> {
         &mut self,
         rules: &[RewriteRule<'_>],
         max_enodes: usize,
-        budget: &mut RewriteBudget,
-        alloc: Alloc<'_>,
+        budget: &mut RewriteBudget
     ) -> Result<bool, AlgebraError> {
         if rules.is_empty() || self.total_enodes >= max_enodes {
             return Ok(false);
@@ -1645,7 +1643,7 @@ impl<A: Allocator + Copy> EGraph<A> {
             }
             let lhs_root = rule.lhs.len() - 1;
             let rhs_root = rule.rhs.len() - 1;
-            let mut results = crate::filled_table(rule.rhs.len(), None, alloc)?;
+            let mut results = crate::filled_table(rule.rhs.len(), None)?;
             let mut matches = Vec::new();
             budget.charge(nclasses)?;
             for cid in 0..nclasses {
@@ -1715,9 +1713,8 @@ pub fn simplify_with_rules<A: Allocator + Copy>(
     let cost_before = expr_cost_with(g, root, opts.cost_model)?;
     let n = g.root_len(root)?;
     let mut eg = EGraph::new_in(g.alloc());
-    let storage = Erased::new(g.alloc());
-    { let alloc = storage.handle();
-        let mut memo = crate::filled_table(n, None, alloc)?;
+    { 
+        let mut memo = crate::filled_table(n, None)?;
         let root_cid = insert_expr(g, root, &mut eg, &mut memo)?;
 
         let mut budget = RewriteBudget::new(eg.total_enodes);
@@ -1725,7 +1722,7 @@ pub fn simplify_with_rules<A: Allocator + Copy>(
         for _ in 0..opts.max_iters {
             iterations += 1;
             let builtin_changed = eg.saturate_once(opts, &mut budget)?;
-            let custom_changed = eg.apply_custom_rules(custom_rules, opts.max_enodes, &mut budget, alloc)?;
+            let custom_changed = eg.apply_custom_rules(custom_rules, opts.max_enodes, &mut budget)?;
             if !builtin_changed && !custom_changed {
                 break;
             }
@@ -1751,9 +1748,9 @@ pub fn simplify_with_rules<A: Allocator + Copy>(
         let extracted = if invalid {
             root
         } else {
-            let mut best = crate::filled_table(eg.classes.len(), None, alloc)?;
-            eg.compute_best(opts.cost_model, best.as_mut_slice(), alloc)?;
-            let mut extracted_ids = crate::filled_table(best.len(), None, alloc)?;
+            let mut best = crate::filled_table(eg.classes.len(), None)?;
+            eg.compute_best(opts.cost_model, best.as_mut_slice())?;
+            let mut extracted_ids = crate::filled_table(best.len(), None)?;
             eg.extract_into(root_cid, best.as_slice(), g, extracted_ids.as_mut_slice()).unwrap_or(root)
         };
         let cost_after = expr_cost_with(g, extracted, opts.cost_model)?;

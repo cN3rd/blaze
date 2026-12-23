@@ -1552,8 +1552,8 @@ fn compact_bep7_dst(tape: &Tape, bug: CompactBug) -> Result<(), Broke> {
         let delta = crate::CellDelta::masked(mod_cell, crate::ModBloom::bit_for_hash(sym_hashes[mutated_sym]).0)
             .with_plant(engine_plant);
         let mut woken = crate::last::guard_column(blaze_own::cap::Vec::new(), a.local());
-        { let alloc = a.local();
-            rpage.wake_with_mask(delta, Some(&decoded_tasks), &mut woken, alloc)
+        { 
+            rpage.wake_with_mask(delta, Some(&decoded_tasks), &mut woken)
                 .map_err(|why| Broke::Harness(format!("collect matching readers: {why}")))?;
         }
         let woken_set: BTreeSet<Name> = woken.iter().copied().collect();

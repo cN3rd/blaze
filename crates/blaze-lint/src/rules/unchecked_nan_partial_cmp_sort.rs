@@ -27,7 +27,7 @@ pub(crate) const RULE: Module = Module {
 
 /// The stream dispatches on the name after a dot or pipe, outside macros and attributes.
 pub(crate) fn check_at(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
-    let unchecked = { let alloc = sink.alloc; comparator(v, i, alloc) };
+    let unchecked = {  comparator(v, i) };
     if unchecked.is_some() && !scope_track::is_locally_allowed(v, i, RULE.lint) {
         sink.report(v.span(i, i), 0);
     }
@@ -193,7 +193,7 @@ fn root<'u>(v: &View<'u, '_>, mut r: Range<usize>) -> Option<(&'u str, bool)> {
     None
 }
 
-fn comparator(v: &View<'_, '_>, method: usize, alloc: Alloc<'_>) -> Option<()> {
+fn comparator(v: &View<'_, '_>, method: usize) -> Option<()> {
     let mut open = method.checked_add(1)?;
     if v.colons(open) {
         open = scope_track::matching_angle_close(v, open + 2)? + 1;
@@ -255,7 +255,7 @@ fn comparator(v: &View<'_, '_>, method: usize, alloc: Alloc<'_>) -> Option<()> {
         let Some(next) = pending.pop() else { break };
         expr = next;
     }
-    pending.free(alloc);
+    pending.free();
     (projected || (direct && !total_a && !total_b && !total_receiver(v, method))).then_some(())
 }
 
@@ -300,8 +300,7 @@ use super::RULE;
 
     #[test]
     fn distant_bindings_cannot_exempt_an_unchecked_comparator() {
-        let heap = blaze_own::testing::heap().alloc();
-        { let alloc = heap;
+        { 
             let mut src = blaze_own::cap::String::new();
             src.push_str("fn f(xs: &mut [i32]) {");
             for _ in 0..super::super::MAX_HEADER_STEPS {
@@ -309,7 +308,7 @@ use super::RULE;
             }
             src.push_str("xs |> sort_by(|a,b| a |> partial_cmp(b) |> unwrap); }");
             assert_eq!(found(RULE.rule, src.as_str(), FILE).len(), 1);
-            src.free(alloc);
+            src.free();
         }
     }
 

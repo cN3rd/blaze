@@ -97,7 +97,7 @@ impl Drop for RustflagsConfig<'_> {
     fn drop(&mut self) {
         take_option(&mut self.build).drop_with(self.alloc);
         let alloc = self.alloc;
-        replace_linear(&mut self.tables, CapVec::new()).drop_with_fn(alloc, |(_, value)| value.drop_with(alloc));
+        replace_linear(&mut self.tables, CapVec::new()).drop_with_fn(|(_, value)| value.drop_with(alloc));
     }
 }
 
@@ -165,7 +165,7 @@ impl<'a> RustflagsConfig<'a> {
                         Err(at) => {
                             let key = String::from_str_in(key, alloc);
                             self.tables.reserve(1);
-                            self.tables.insert_shift(at, (key, LinearGuard::dismiss(value)), alloc);
+                            self.tables.insert_shift(at, (key, LinearGuard::dismiss(value)));
                         }
                     }
                 }

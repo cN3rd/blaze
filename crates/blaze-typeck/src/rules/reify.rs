@@ -74,7 +74,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             return Ok(Reify::NoSig);
         };
         let mut all = self.list(inputs)?;
-        ({ let alloc = self.alloc; all.value_mut().try_push(output, alloc) })
+        ({  all.value_mut().try_push(output) })
             .map_err(|r| crate::error::table_alloc(r.why))?;
         let list = self.mk_list(&all)?;
         let ty = self.mk(TyView::FnPtr(list, header))?;

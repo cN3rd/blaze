@@ -732,8 +732,8 @@ impl<'a> DirectFsBackend for InMemoryDirectFs<'a> {
             return Err(FsError::NotFound { path: path.share() });
         };
         if end > entry.live_bytes.len() {
-            { let alloc = self.alloc;
-                entry.live_bytes.try_resize(end, 0, alloc).map_err(|error| FsError::Io {
+            { 
+                entry.live_bytes.try_resize(end, 0).map_err(|error| FsError::Io {
                     path: Some(path.share()),
                     message: fmt_into(format_args!("growing in-memory file to {end} bytes: {error}")),
                 })?;

@@ -35,8 +35,7 @@ impl<'a> PureBlazeEval<'a> {
     pub fn new(
         source: &'a str,
         host: Target,
-        budget: PureEvalBudget,
-        arena: Arena<'a>,
+        budget: PureEvalBudget
     ) -> Result<PureBlazeEval<'a>, EnvError> {
         let mut tokens = ArenaGuard::new();
         let mut offset: usize = 0;
@@ -92,8 +91,8 @@ impl<'a> PureBlazeEval<'a> {
                     limit: budget.max_tokens,
                 });
             }
-            { let alloc = arena.alloc();
-                tokens.append(LexTok { kind: tok.kind, text: slice, line: tok_line }, alloc)?;
+            { 
+                tokens.append(LexTok { kind: tok.kind, text: slice, line: tok_line })?;
             }
         }
 
@@ -151,7 +150,7 @@ impl<'a> PureBlazeEval<'a> {
         }
     }
 
-    fn bind_str(&mut self, arena: Arena<'a>, name: &'a str, value: &'a str) -> Result<(), EnvError> {
+    fn bind_str(&mut self, name: &'a str, value: &'a str) -> Result<(), EnvError> {
         // Append shadowing bindings so a completed branch can restore the outer scope.
         if self.bindings.len() >= self.budget.max_bindings {
             return Err(EnvError::BoundsExceeded {
@@ -159,7 +158,7 @@ impl<'a> PureBlazeEval<'a> {
                 limit: self.budget.max_bindings,
             });
         }
-        { let alloc = arena.alloc(); self.bindings.append(StrBinding { name, value }, alloc) }
+        {  self.bindings.append(StrBinding { name, value }) }
     }
 
     fn lookup_str(&self, name: &str) -> Option<&'a str> {
@@ -338,7 +337,7 @@ impl<'a> PureBlazeEval<'a> {
     pub(super) fn bind_value(&mut self, arena: Arena<'a>, name: &'a str) -> Result<(), EnvError> {
         let value = self.parse_str_value(arena)?;
         self.expect_kind(TokenKind::Semi, "expected `;` after string binding")?;
-        self.bind_str(arena, name, value)
+        self.bind_str(name, value)
     }
 
     pub(super) fn parse_pkg_arg(&mut self, arena: Arena<'a>) -> Result<PkgSpec<'a>, EnvError> {
@@ -454,7 +453,7 @@ fn unescape_str_literal<'a>(
         } else {
             ch
         };
-        ({ let alloc = arena.alloc(); out.try_push(decoded, alloc) })?;
+        ({  out.try_push(decoded) })?;
     }
     arena.try_put_str(out.as_str()).map_err(EnvError::from)
 }

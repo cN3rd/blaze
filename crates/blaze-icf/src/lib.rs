@@ -43,9 +43,9 @@ pub struct DataDedupPlan {
 }
 
 impl DataDedupPlan {
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.rep.free(alloc);
-        self.effective_align.free(alloc);
+    pub fn free(self) {
+        self.rep.free();
+        self.effective_align.free();
     }
 }
 
@@ -119,7 +119,7 @@ pub fn dedup_readonly_data<D: Datum>(
             }
             previous = Some(symbol);
             if !*at(is_init, idx(i))? && !*at(is_custom, idx(i))? && pinned_symbols.binary_search(&symbol).is_err() {
-                entries.try_push((datum.digest(), rank, i), alloc)
+                entries.try_push((datum.digest(), rank, i))
                     .map_err(|failure| FoldError::Allocation { what: "ICF datum hashes", cause: failure.why })?;
             }
         }
@@ -190,7 +190,7 @@ mod datum_tests {
                 (second, [0, 1], reversed.as_slice()),
             ] {
                 let result = dedup_readonly_data(&[first, item], &order, &[false; 2], &[false; 2], pins, alloc);
-                assert!(result.map(|plan| plan.free(alloc)).is_err());
+                assert!(result.map(|plan| plan.free()).is_err());
             }
         }
     }
@@ -216,7 +216,7 @@ mod datum_tests {
             assert_eq!(plan.rep.as_slice(), &[3, 1, 2, 3]);
             assert_eq!(plan.effective_align.as_slice(), &[1 << 31, 4, 4, 1 << 31]);
             assert_eq!((plan.deduped_items, plan.deduped_bytes), (1, 1));
-            plan.free(alloc);
+            plan.free();
         }
     }
 }
@@ -229,9 +229,9 @@ pub struct IcfPlan {
 }
 
 impl IcfPlan {
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.rep.free(alloc);
-        self.param_groups.free(alloc);
+    pub fn free(self) {
+        self.rep.free();
+        self.param_groups.free();
     }
 }
 
@@ -869,8 +869,7 @@ fn discover_param_groups(
                 .ok_or(FoldError::Limit("ICF group bytes", u64::MAX))?;
             groups.try_push(ParamMergeGroup {
                 canonical_pos: pos, member_count, diff_reloc_idx, saved_bytes,
-            },
-            alloc).map_err(|error| FoldError::allocation(error.why))?;
+            }).map_err(|error| FoldError::allocation(error.why))?;
             stats.icf_param_merged_fns += merged;
             stats.icf_param_bytes_saved = stats.icf_param_bytes_saved.checked_add(saved_bytes)
                 .ok_or(FoldError::Limit("ICF saved bytes", u64::MAX))?;
@@ -916,7 +915,7 @@ fn discover_param_groups(
                         records.resolve_target_norm(member, target, class_of).mix(&mut hash);
                     }
                 }
-                signatures.try_push((slot, hash, entry.pos), alloc).map_err(|error| FoldError::allocation(error.why))?;
+                signatures.try_push((slot, hash, entry.pos)).map_err(|error| FoldError::allocation(error.why))?;
             }
         }
         signatures.as_mut_slice().sort_unstable();
@@ -1012,8 +1011,7 @@ impl Signature {
 fn sort_words<T: Copy, const N: usize>(
     rows: &mut [T],
     scratch: &mut CapVec<T>,
-    key: impl Fn(T) -> Result<[u32; N], FoldError>,
-    alloc: Alloc<'_>,
+    key: impl Fn(T) -> Result<[u32; N], FoldError>
 ) -> Result<(), FoldError> {
     if rows.len() <= 32 {
         // Stable insertion keeps the lower-order sites sorted across passes.
@@ -1030,7 +1028,7 @@ fn sort_words<T: Copy, const N: usize>(
         }
         return Ok(());
     }
-    scratch.try_resize(rows.len(), *at(rows, 0)?, alloc).map_err(FoldError::allocation)?;
+    scratch.try_resize(rows.len(), *at(rows, 0)?).map_err(FoldError::allocation)?;
     for word in (0..N).rev() {
         for byte in 0usize..4 {
             let digit = |row| -> Result<usize, FoldError> {
@@ -1064,8 +1062,7 @@ fn sort_words<T: Copy, const N: usize>(
 fn group_signatures(
     touches: &[Touch],
     signatures: &mut CapVec<Signature>,
-    scratch: &mut CapVec<Signature>,
-    alloc: Alloc<'_>,
+    scratch: &mut CapVec<Signature>
 ) -> Result<(), FoldError> {
     signatures.clear();
     let mut start = 0;
@@ -1074,11 +1071,11 @@ fn group_signatures(
             let h = (h ^ site.2).wrapping_mul(0x9e37_79b9);
             (h ^ site.3).wrapping_mul(0x9e37_79b9)
         });
-        signatures.try_push(Signature { hash, start, len: sites.len() }, alloc).map_err(|error| FoldError::allocation(error.why))?;
+        signatures.try_push(Signature { hash, start, len: sites.len() }).map_err(|error| FoldError::allocation(error.why))?;
         start += sites.len();
     }
     let sigs = signatures.as_mut_slice();
-    sort_words(sigs, scratch, |s| Ok([index(s.len), s.hash]), alloc)?;
+    sort_words(sigs, scratch, |s| Ok([index(s.len), s.hash]))?;
     let mut run_start = 0;
     while run_start < sigs.len() {
         let first = *at(sigs, run_start)?;
@@ -1097,8 +1094,7 @@ fn group_signatures(
                     let site = s.sites(touches).and_then(|sites| sites.get(i))
                         .ok_or(FoldError::Incomplete("ICF signature site"))?;
                     Ok([site.2, site.3])
-                },
-                alloc)?;
+                })?;
             }
         }
         run_start = run_end;
@@ -1306,15 +1302,15 @@ fn refine_splits(
                     }
                     let cid = *at(part.class_of, idx(edge.caller))?;
                     if at(part.classes.as_slice(), idx(cid))?.len > 1 {
-                        touches.try_push((cid, edge.caller, edge.use_idx, splitter), alloc).map_err(|error| FoldError::allocation(error.why))?;
+                        touches.try_push((cid, edge.caller, edge.use_idx, splitter)).map_err(|error| FoldError::allocation(error.why))?;
                     }
                 }
             }
         }
         wl_head = wave_end;
-        sort_words(touches.as_mut_slice(), &mut touch_scratch, |(c, p, i, s)| Ok([c, p, i, s]), alloc)?;
+        sort_words(touches.as_mut_slice(), &mut touch_scratch, |(c, p, i, s)| Ok([c, p, i, s]))?;
         for class in runs(touches.as_slice(), |a, b| a.0 == b.0) {
-            group_signatures(class, &mut signatures, &mut sig_scratch, alloc)?;
+            group_signatures(class, &mut signatures, &mut sig_scratch)?;
             part.split(idx(at(class, 0)?.0), class, signatures.as_slice())?;
         }
         stats.icf_rounds += 1;
@@ -1555,7 +1551,7 @@ fn colliding_site_hashes_still_group_by_exact_positions() {
             touches.push((0, caller, 1, prefix));
         }
         let touches = touches.as_slice();
-        assert!(group_signatures(touches, &mut signatures, &mut scratch, alloc).is_ok());
+        assert!(group_signatures(touches, &mut signatures, &mut scratch).is_ok());
         assert_eq!(signatures[0].hash, signatures[32].hash);
         let mut groups = runs(signatures.as_slice(), |a, b| a.same(*b, touches));
         assert_eq!(groups.next().map(|group| group.len()), Some(32));

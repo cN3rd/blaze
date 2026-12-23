@@ -124,7 +124,7 @@ impl StartupImage {
     }
 
     /// The image `bytes` hold for the program `manifest` names, its rows in `alloc`.
-    pub fn decode_in(bytes: &[u8], manifest: &ContentId, alloc: Alloc<'_>) -> Result<Self, ImageError> {
+    pub fn decode_in(bytes: &[u8], manifest: &ContentId) -> Result<Self, ImageError> {
         let short = || ImageError::Short { len: bytes.len().widen_to::<u64>(), wanted: HEADER.widen_to::<u64>() };
         let u32_at = |at: usize| {
             bytes.get(at..).and_then(crate::prefix::<4>).copied().map(u32::from_le_bytes).ok_or_else(short)
@@ -162,7 +162,7 @@ impl StartupImage {
                 return Err(ImageError::NotZero { at: (at + 4).widen_to::<u64>() });
             }
             let row = Placement { slot: u32_at(at)?, code: id_at(at + 8)? };
-            placed.try_push(row, alloc).map_err(|err| ImageError::Alloc { rows: n, why: err.why })?;
+            placed.try_push(row).map_err(|err| ImageError::Alloc { rows: n, why: err.why })?;
         }
         Ok(StartupImage { manifest: *manifest, placed })
     }
@@ -173,14 +173,14 @@ impl StartupImage {
     /// beside each. Rows the store does not hold are left out: the child asks for them as it
     /// would with no image. Into `out`, cleared first (the caller's frame).
     /// An unencodable row count yields no hint.
-    pub fn read_order(&self, mut locate: impl FnMut(&Key) -> Option<Placed>, out: &mut Vec<(u32, Placed)>, alloc: Alloc<'_>)
+    pub fn read_order(&self, mut locate: impl FnMut(&Key) -> Option<Placed>, out: &mut Vec<(u32, Placed)>)
         -> Result<(), AllocFailure>
     {
         out.clear();
         let Ok(count) = u32::try_from(self.placed.len()) else { return Ok(()) };
         for (i, it) in (0..count).zip(self.placed.iter()) {
             if let Some(placed) = locate(&Key(it.code)) {
-                if let Err(err) = out.try_push((i, placed), alloc) {
+                if let Err(err) = out.try_push((i, placed)) {
                     out.clear();
                     return Err(err.why);
                 }

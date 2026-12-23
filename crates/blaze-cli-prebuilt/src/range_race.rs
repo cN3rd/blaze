@@ -175,7 +175,7 @@ mod live {
             |race: SpeculativeRaceCoordinator| race.drop_with(alloc),
         );
         let mut by_id = blaze_own::BTreeMap::new_in(shared);
-        race.register_source(ORIGIN, RaceTransport::CloudflareR2Http3, PeerStats::default_origin_cdn(), alloc)
+        race.register_source(ORIGIN, RaceTransport::CloudflareR2Http3, PeerStats::default_origin_cdn())
             .map_err(race_error)?;
         for peer in peers.iter().filter(|peer| eligible_lan_peer(peer)) {
             by_id.entry(peer.id.0).or_insert(peer);
@@ -183,7 +183,6 @@ mod live {
                 SourceId(peer.id.0),
                 RaceTransport::LanIxtp01UdpFec,
                 peer.initial_stats,
-                alloc,
             )
             .map_err(race_error)?;
         }
@@ -197,8 +196,7 @@ mod live {
             byte_offset: entry.wire_offset,
             byte_len,
             now_us: now_us(),
-        },
-        alloc)
+        })
         .map_err(race_error)?;
 
         let mut last_error = StreamDriverError::TransportFailed;
@@ -260,7 +258,7 @@ mod live {
                 Ok(bytes) => bytes,
                 Err(err) => {
                     last_error = err;
-                    race.on_leg_failed(source, req, now_us(), true, alloc).map_err(race_error)?;
+                    race.on_leg_failed(source, req, now_us(), true).map_err(race_error)?;
                     continue;
                 }
             };
@@ -276,7 +274,6 @@ mod live {
                         }
                         entry.decode_raw(bytes.as_slice(), shared).map_err(segment_verification_error)
                     },
-                    alloc,
                 )
             }
             .map_err(race_error)?;

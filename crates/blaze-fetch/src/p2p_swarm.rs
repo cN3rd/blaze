@@ -718,31 +718,28 @@ impl<'id> SwarmPeerScheduler<'id> {
     }
 
     /// Registers a peer that holds all chunks of the target bundle (e.g. full LAN mirror).
-    pub fn register_peer_full<A: Allocator>(
+    pub fn register_peer_full(
         &mut self,
         id: PeerId,
         is_lan: bool,
         endpoint: &str,
-        stats: PeerStats,
-        alloc: &BrandedAlloc<'id, A>,
+        stats: PeerStats
     ) -> Result<(), StreamExecError> {
-        let erased = Erased::new(alloc.alloc());
-        { let alloc = erased.handle();
-            self.register_peer_span(id, is_lan, endpoint, stats, AvailabilitySpan::All, alloc)
+        { 
+            self.register_peer_span(id, is_lan, endpoint, stats, AvailabilitySpan::All)
         }
     }
 
     /// Registers a peer with a compact per-bundle chunk bitset (`bit (chunk_id % 64)` in
     /// `words[chunk_id / 64]` indicates possession).
-    pub fn register_peer_bitset<A: Allocator>(
+    pub fn register_peer_bitset(
         &mut self,
         id: PeerId,
         is_lan: bool,
         endpoint: &str,
         stats: PeerStats,
         words: &[u64],
-        chunk_count: u32,
-        alloc: &BrandedAlloc<'id, A>,
+        chunk_count: u32
     ) -> Result<(), StreamExecError> {
         let word_len = chunk_count / 64 + u32::from(chunk_count % 64 != 0);
         if chunk_count != self.machine.header().chunk_count()
@@ -755,8 +752,7 @@ impl<'id> SwarmPeerScheduler<'id> {
             return Err(StreamExecError::AllocFailure);
         }
         let word_offset = Self::span_size(self.bitset_words.len())?;
-        let erased = Erased::new(alloc.alloc());
-        { let alloc = erased.handle();
+        { 
             self.bitset_words
                 .try_reserve(words.len()).map_err(blaze_own::AllocFailure::from)
                 .map_err(StreamExecError::allocation)?;
@@ -766,7 +762,6 @@ impl<'id> SwarmPeerScheduler<'id> {
                 endpoint,
                 stats,
                 AvailabilitySpan::Bitset { word_offset, word_len, chunk_count },
-                alloc,
             )?;
             self.bitset_words.extend_from_slice(words);
             Ok(())
@@ -774,14 +769,13 @@ impl<'id> SwarmPeerScheduler<'id> {
     }
 
     /// Registers a peer advertising chunk availability via a `BLZBLM01` [`BloomHaveIndex`].
-    pub fn register_peer_bloom<A: Allocator>(
+    pub fn register_peer_bloom(
         &mut self,
         id: PeerId,
         is_lan: bool,
         endpoint: &str,
         stats: PeerStats,
-        bloom: &BloomHaveIndex,
-        alloc: &BrandedAlloc<'id, A>,
+        bloom: &BloomHaveIndex
     ) -> Result<(), StreamExecError> {
         let blocks = bloom.blocks();
         if self.bloom_blocks.len().saturating_add(blocks.len())
@@ -791,8 +785,7 @@ impl<'id> SwarmPeerScheduler<'id> {
         }
         let block_offset = Self::span_size(self.bloom_blocks.len())?;
         let block_count = Self::span_size(blocks.len())?;
-        let erased = Erased::new(alloc.alloc());
-        { let alloc = erased.handle();
+        { 
             self.bloom_blocks
                 .try_reserve(blocks.len()).map_err(blaze_own::AllocFailure::from)
                 .map_err(StreamExecError::allocation)?;
@@ -802,7 +795,6 @@ impl<'id> SwarmPeerScheduler<'id> {
                 endpoint,
                 stats,
                 AvailabilitySpan::Bloom { block_offset, block_count },
-                alloc,
             )?;
             self.bloom_blocks.extend_from_slice(blocks);
             Ok(())
@@ -821,8 +813,7 @@ impl<'id> SwarmPeerScheduler<'id> {
         is_lan: bool,
         endpoint: &str,
         stats: PeerStats,
-        availability: AvailabilitySpan,
-        alloc: Alloc<'_>,
+        availability: AvailabilitySpan
     ) -> Result<(), StreamExecError> {
         if self.peers.len() >= MAX_SWARM_PEERS {
             return Err(StreamExecError::AllocFailure);
@@ -838,7 +829,7 @@ impl<'id> SwarmPeerScheduler<'id> {
             }
         }
         self.peers
-            .try_push(PeerEntry { id, is_lan, endpoint: ep, stats, availability }, alloc)
+            .try_push(PeerEntry { id, is_lan, endpoint: ep, stats, availability })
             .map_err(StreamExecError::push_refused)
     }
 
@@ -1201,7 +1192,7 @@ impl<'id> SwarmPeerScheduler<'id> {
         #[blaze::consumes] out_actions: &mut impl ActionSink<'id, A>,
         alloc: &BrandedAlloc<'id, A>,
     ) -> Result<FaultResolution, StreamExecError> {
-        let resolution = self.machine.on_lazy_slot_fault(slot_id, alloc)?;
+        let resolution = self.machine.on_lazy_slot_fault(slot_id)?;
         if let FaultResolution::PreemptAndPark { action } = resolution {
             if let StreamAction::PriorityRangeFetch { chunk_id, .. } = action {
                 let ci = usize::try_from(chunk_id).unwrap_or(usize::MAX);
@@ -1967,8 +1958,7 @@ impl SpeculativeRaceCoordinator {
         &mut self,
         source_id: SourceId,
         transport: RaceTransport,
-        stats: PeerStats,
-        alloc: Alloc<'_>,
+        stats: PeerStats
     ) -> Result<(), RaceError> {
         for existing in self.sources.as_mut_slice() {
             if existing.source_id == source_id {
@@ -1990,13 +1980,13 @@ impl SpeculativeRaceCoordinator {
             return Err(RaceError::SourceLimitExceeded);
         }
         self.sources
-            .try_push(RaceSourceEntry { source_id, transport, stats }, alloc)
+            .try_push(RaceSourceEntry { source_id, transport, stats })
             .map_err(RaceError::push_refused)
     }
 
     /// Launches a 0-RTT speculative race across the fastest healthy LAN `IXTP01` peer AND
     /// Cloudflare R2 (`BZWC01`/HTTP/3) edge simultaneously (zero sequential LAN-probe barrier).
-    pub fn race_fetch(&mut self, spec: RaceFetchSpec, alloc: Alloc<'_>) -> Result<RaceStartStatus, RaceError>
+    pub fn race_fetch(&mut self, spec: RaceFetchSpec) -> Result<RaceStartStatus, RaceError>
 {
         let max_bytes = match spec.kind {
             RaceTargetKind::StartupSpine { .. } => u64::from(STREAM_CHUNK_SIZE),
@@ -2021,7 +2011,7 @@ impl SpeculativeRaceCoordinator {
             if existing.active_legs != 0 {
                 return Ok(RaceStartStatus::CoalescedInFlight);
             }
-            let legs = self.dispatch_race_legs(existing_idx, spec.now_us, alloc)?;
+            let legs = self.dispatch_race_legs(existing_idx, spec.now_us)?;
             return Ok(RaceStartStatus::Dispatched { legs });
         }
 
@@ -2040,11 +2030,10 @@ impl SpeculativeRaceCoordinator {
                 active_legs: 0,
                 verified: false,
                 winner_latency_us: None,
-            },
-            alloc)
+            })
             .map_err(RaceError::push_refused)?;
         self.stats.races_started = self.stats.races_started.saturating_add(1);
-        let legs = match self.dispatch_race_legs(target_idx, spec.now_us, alloc) {
+        let legs = match self.dispatch_race_legs(target_idx, spec.now_us) {
             Ok(legs) => legs,
             Err(err) => {
                 let _ = self.targets.pop();
@@ -2057,7 +2046,7 @@ impl SpeculativeRaceCoordinator {
 
     /// Periodic sans-IO timer tick: revives expired `DeadTransient` sources and dispatches any
     /// unverified target that currently has zero active legs.
-    pub fn on_tick(&mut self, now_us: u64, alloc: Alloc<'_>) -> Result<usize, RaceError> {
+    pub fn on_tick(&mut self, now_us: u64) -> Result<usize, RaceError> {
         for src in self.sources.as_mut_slice() {
             let _ = src.stats.maybe_revive(now_us);
         }
@@ -2067,7 +2056,7 @@ impl SpeculativeRaceCoordinator {
         while idx < target_count {
             let target = self.target_at(idx)?;
             if !target.verified && target.active_legs == 0 {
-                match self.dispatch_race_legs(idx, now_us, alloc) {
+                match self.dispatch_race_legs(idx, now_us) {
                     Ok(legs) if legs > 0 => dispatched = dispatched.saturating_add(1),
                     Ok(_) | Err(RaceError::NoHealthySource) => {}
                     Err(err) => return Err(err),
@@ -2081,7 +2070,7 @@ impl SpeculativeRaceCoordinator {
     /// Verifies an arriving payload against BLAKE3 (and CAS namespace trust for `CodeRecord`s),
     /// commits the FIRST verified winner, and IMMEDIATELY emits `RaceAction::CancelInFlight` for
     /// every slower losing leg.
-    pub fn on_payload_received(&mut self, delivery: RaceDelivery<'_>, alloc: Alloc<'_>) -> Result<bool, RaceError>
+    pub fn on_payload_received(&mut self, delivery: RaceDelivery<'_>) -> Result<bool, RaceError>
 {
         let (idx, target_idx) = self.delivery_leg(delivery.source_id, delivery.req_id)?;
         if self.target_at(target_idx)?.kind == RaceTargetKind::StoreBundleSegment {
@@ -2132,7 +2121,7 @@ impl SpeculativeRaceCoordinator {
                 let rejected = u64::try_from(delivery.payload.len()).unwrap_or(u64::MAX);
                 self.stats.unverified_bytes_rejected =
                     self.stats.unverified_bytes_rejected.saturating_add(rejected);
-                return self.handle_tampered_leg(leg, reason, delivery.now_us, alloc);
+                return self.handle_tampered_leg(leg, reason, delivery.now_us);
             }
             if let RaceTargetKind::CodeRecord { namespace } = target.kind {
                 // Enforce strict tenant trust: PublicOss requires Ed25519 (when required) and
@@ -2158,7 +2147,6 @@ impl SpeculativeRaceCoordinator {
                             leg,
                             BanReason::ChunkDigestMismatch,
                             delivery.now_us,
-                            alloc,
                         ),
                         RaceTransport::CloudflareR2Http3 => match err {
                             DeltaSyncError::InvalidNamespace => Err(RaceError::InvalidNamespace),
@@ -2190,7 +2178,7 @@ impl SpeculativeRaceCoordinator {
             }
         }
 
-        self.commit_winner(leg, target, delivery.now_us, alloc)
+        self.commit_winner(leg, target, delivery.now_us)
     }
 
     /// Verifies a BZEX01 wire delivery with the canonical segment decoder. The decoder compares
@@ -2202,8 +2190,7 @@ impl SpeculativeRaceCoordinator {
         req_id: ReqId,
         payload: &[u8],
         now_us: u64,
-        verify: impl FnOnce([u8; 32]) -> Result<T, StoreBundleVerificationError>,
-        alloc: Alloc<'_>,
+        verify: impl FnOnce([u8; 32]) -> Result<T, StoreBundleVerificationError>
     ) -> Result<Option<T>, RaceError> {
         let (idx, target_idx) = self.delivery_leg(source_id, req_id)?;
         let target = self.target_at(target_idx)?;
@@ -2229,7 +2216,7 @@ impl SpeculativeRaceCoordinator {
                         self.stats.verified_bytes_wasted_after_win.saturating_add(byte_count);
                     return Ok(None);
                 }
-                self.commit_winner(leg, target, now_us, alloc)?;
+                self.commit_winner(leg, target, now_us)?;
                 Ok(Some(segment))
             }
             Err(StoreBundleVerificationError::AllocFailure) => Err(RaceError::AllocFailure),
@@ -2240,7 +2227,7 @@ impl SpeculativeRaceCoordinator {
                     && (leg.transport != RaceTransport::CloudflareR2Http3
                         || target.active_legs == 0)
                 {
-                    self.handle_tampered_leg(leg, reason, now_us, alloc)?;
+                    self.handle_tampered_leg(leg, reason, now_us)?;
                 }
                 Ok(None)
             }
@@ -2277,8 +2264,7 @@ impl SpeculativeRaceCoordinator {
         &mut self,
         leg: RaceInFlightLeg,
         target: RaceTargetState,
-        now_us: u64,
-        alloc: Alloc<'_>,
+        now_us: u64
     ) -> Result<bool, RaceError> {
         let expected_bytes = u64::from(target.byte_len);
         // Reserve space for ALL CancelInFlight + CommitVerifiedPayload actions BEFORE mutating
@@ -2318,8 +2304,7 @@ impl SpeculativeRaceCoordinator {
                         .try_push(RaceAction::CancelInFlight {
                             source_id: other.source_id,
                             req_id: other.req_id,
-                        },
-                        alloc)
+                        })
                         .map_err(RaceError::push_refused)?;
                     self.stats.cancels_emitted = self.stats.cancels_emitted.saturating_add(1);
                 } else {
@@ -2335,8 +2320,7 @@ impl SpeculativeRaceCoordinator {
                 digest: target.digest,
                 kind: target.kind,
                 byte_len: target.byte_len,
-            },
-            alloc)
+            })
             .map_err(RaceError::push_refused)?;
         Ok(true)
     }
@@ -2350,8 +2334,7 @@ impl SpeculativeRaceCoordinator {
         source_id: SourceId,
         req_id: ReqId,
         now_us: u64,
-        is_connection_reset: bool,
-        alloc: Alloc<'_>,
+        is_connection_reset: bool
     ) -> Result<(), RaceError> {
         let (leg_idx, _) = self.delivery_leg(source_id, req_id)?;
         let (leg, target) = self.take_leg(leg_idx)?;
@@ -2366,7 +2349,7 @@ impl SpeculativeRaceCoordinator {
             }
         }
         if !target.verified && target.active_legs == 0 {
-            match self.dispatch_race_legs(leg.target_idx, now_us, alloc) {
+            match self.dispatch_race_legs(leg.target_idx, now_us) {
                 Ok(_) | Err(RaceError::NoHealthySource) => {}
                 Err(err) => return Err(err),
             }
@@ -2378,8 +2361,7 @@ impl SpeculativeRaceCoordinator {
         &mut self,
         leg: RaceInFlightLeg,
         reason: BanReason,
-        now_us: u64,
-        alloc: Alloc<'_>,
+        now_us: u64
     ) -> Result<bool, RaceError> {
         match leg.transport {
             RaceTransport::LanIxtp01UdpFec => {
@@ -2398,7 +2380,7 @@ impl SpeculativeRaceCoordinator {
                     }
                 }
                 self.actions
-                    .try_push(RaceAction::BanTamperedSource { source_id: leg.source_id, reason }, alloc)
+                    .try_push(RaceAction::BanTamperedSource { source_id: leg.source_id, reason })
                     .map_err(RaceError::push_refused)?;
 
                 // Immediately cancel & prune ALL other outstanding legs on this banned peer.
@@ -2411,8 +2393,7 @@ impl SpeculativeRaceCoordinator {
                             .try_push(RaceAction::CancelInFlight {
                                 source_id: other.source_id,
                                 req_id: other.req_id,
-                            },
-                            alloc)
+                            })
                             .map_err(RaceError::push_refused)?;
                         self.stats.cancels_emitted = self.stats.cancels_emitted.saturating_add(1);
                     } else {
@@ -2426,7 +2407,7 @@ impl SpeculativeRaceCoordinator {
                 while ti < target_count {
                     let target = self.target_at(ti)?;
                     if !target.verified && target.active_legs == 0 {
-                        match self.dispatch_race_legs(ti, now_us, alloc) {
+                        match self.dispatch_race_legs(ti, now_us) {
                             Ok(_) | Err(RaceError::NoHealthySource) => {}
                             Err(err) => return Err(err),
                         }
@@ -2441,7 +2422,7 @@ impl SpeculativeRaceCoordinator {
         }
     }
 
-    fn dispatch_race_legs(&mut self, target_idx: usize, now_us: u64, alloc: Alloc<'_>) -> Result<u8, RaceError>
+    fn dispatch_race_legs(&mut self, target_idx: usize, now_us: u64) -> Result<u8, RaceError>
 {
         for src in self.sources.as_mut_slice() {
             let _ = src.stats.maybe_revive(now_us);
@@ -2467,10 +2448,10 @@ impl SpeculativeRaceCoordinator {
         self.in_flight.try_reserve(usize::from(legs)).map_err(blaze_own::AllocFailure::from).map_err(RaceError::allocation)?;
         self.reserve_actions(usize::from(legs))?;
         if let Some(lan_id) = best_lan {
-            self.emit_leg(target_idx, lan_id, RaceTransport::LanIxtp01UdpFec, now_us, alloc)?;
+            self.emit_leg(target_idx, lan_id, RaceTransport::LanIxtp01UdpFec, now_us)?;
         }
         if let Some(r2_id) = best_r2 {
-            self.emit_leg(target_idx, r2_id, RaceTransport::CloudflareR2Http3, now_us, alloc)?;
+            self.emit_leg(target_idx, r2_id, RaceTransport::CloudflareR2Http3, now_us)?;
         }
         Ok(legs)
     }
@@ -2480,8 +2461,7 @@ impl SpeculativeRaceCoordinator {
         target_idx: usize,
         source_id: SourceId,
         transport: RaceTransport,
-        now_us: u64,
-        alloc: Alloc<'_>,
+        now_us: u64
     ) -> Result<(), RaceError> {
         let state = self.targets.as_mut_slice().get_mut(target_idx).ok_or(RaceError::UntrustedPayload)?;
         let target = *state;
@@ -2495,8 +2475,7 @@ impl SpeculativeRaceCoordinator {
                 req_id,
                 transport,
                 dispatched_us: now_us,
-            },
-            alloc)
+            })
             .map_err(RaceError::push_refused)?;
         // Dispatch reserves both queues and adds at most one leg per transport.
         state.active_legs = active_legs;
@@ -2510,8 +2489,7 @@ impl SpeculativeRaceCoordinator {
                 kind: target.kind,
                 byte_offset: target.byte_offset,
                 byte_len: target.byte_len,
-            },
-            alloc)
+            })
             .map_err(RaceError::push_refused)
     }
 
@@ -2754,7 +2732,7 @@ use blaze_own::testing::{Counting, TestHeap};
             let scheduler = &mut started.scheduler;
             must_ok(
                 scheduler.register_peer_full(
-                    PeerId(1), true, "http://10.0.0.5:41729", PeerStats::default_lan_peer(), alloc,
+                    PeerId(1), true, "http://10.0.0.5:41729", PeerStats::default_lan_peer(),
                 ),
                 "register",
             );
@@ -2841,7 +2819,6 @@ use blaze_own::testing::{Counting, TestHeap};
                     true,
                     "http://10.0.0.5:41729",
                     fast_lan,
-                    alloc,
                 ),
                 "register fast lan",
             );
@@ -2967,7 +2944,6 @@ use blaze_own::testing::{Counting, TestHeap};
                     true,
                     "http://10.0.0.10:41729",
                     peer1_stats,
-                    alloc,
                 ),
                 "peer 1",
             );
@@ -3099,7 +3075,6 @@ use blaze_own::testing::{Counting, TestHeap};
                     true,
                     "http://10.0.0.99:41729",
                     evil_stats,
-                    alloc,
                 ),
                 "evil",
             );
@@ -3109,7 +3084,6 @@ use blaze_own::testing::{Counting, TestHeap};
                     true,
                     "http://10.0.0.2:41729",
                     PeerStats::default_lan_peer(),
-                    alloc,
                 ),
                 "honest",
             );
@@ -3255,13 +3229,13 @@ use blaze_own::testing::{Counting, TestHeap};
             peer_bloom.insert(&bundle.chunks()[0].digest);
             assert!(matches!(
                 started.scheduler.register_peer_bloom(
-                    PeerId(5), true, "", PeerStats::default_lan_peer(), &peer_bloom, alloc,
+                    PeerId(5), true, "", PeerStats::default_lan_peer(), &peer_bloom,
                 ),
                 Err(StreamExecError::InvalidUrl)
             ));
             assert!(matches!(
                 started.scheduler.register_peer_bitset(
-                    PeerId(5), true, "", PeerStats::default_lan_peer(), &[1], 4, alloc,
+                    PeerId(5), true, "", PeerStats::default_lan_peer(), &[1], 4,
                 ),
                 Err(StreamExecError::InvalidUrl)
             ));
@@ -3274,7 +3248,6 @@ use blaze_own::testing::{Counting, TestHeap};
                     "http://10.0.0.5:41729",
                     PeerStats::default_lan_peer(),
                     &peer_bloom,
-                    alloc,
                 ),
                 "reg bloom peer",
             );
@@ -3352,7 +3325,7 @@ use blaze_own::testing::{Counting, TestHeap};
             let fast_lan = PeerStats::new(1_000_000_000, lan_rtt, 8);
             started
                 .scheduler
-                .register_peer_full(PeerId(1), true, "http://10.0.0.1:41729", fast_lan, alloc)
+                .register_peer_full(PeerId(1), true, "http://10.0.0.1:41729", fast_lan)
                 .map_err(|cause| Broke::Oracle(format!("reg lan because {}", blaze_text::Shown(cause))))?;
 
             // Scenario selector: sudden silent LAN peer death mid-stream vs malicious peer vs normal race.
@@ -3367,7 +3340,6 @@ use blaze_own::testing::{Counting, TestHeap};
                         true,
                         "http://10.0.0.2:41729",
                         evil_stats,
-                        alloc,
                     )
                     .map_err(|cause| Broke::Oracle(format!("reg evil because {}", blaze_text::Shown(cause))))?;
             }
@@ -3409,7 +3381,7 @@ use blaze_own::testing::{Counting, TestHeap};
                                 ChunkSource::WanPeer(_) => 15_000,
                                 ChunkSource::OriginCdn => origin_rtt,
                             });
-                            ({ let alloc = grant; pending.try_push((source, chunk_id, arrival), alloc) })
+                            ({  pending.try_push((source, chunk_id, arrival)) })
                                 .map_err(|cause| Broke::Oracle(format!("push pending failed because {}", cause.why)))?;
                         }
                         StreamAction::CancelTransfer { source, chunk_id } => {
@@ -3478,7 +3450,7 @@ use blaze_own::testing::{Counting, TestHeap};
                                     ChunkSource::WanPeer(_) => 15_000,
                                     ChunkSource::OriginCdn => origin_rtt,
                                 });
-                                ({ let alloc = grant; pending.try_push((source, chunk_id, arrival), alloc) })
+                                ({  pending.try_push((source, chunk_id, arrival)) })
                                     .map_err(|cause| Broke::Oracle(format!("push stolen failed because {}", cause.why)))?;
                             }
                             StreamAction::StartSequentialStream { .. }
@@ -3575,7 +3547,7 @@ use blaze_own::testing::{Counting, TestHeap};
                                 ChunkSource::WanPeer(_) => 15_000,
                                 ChunkSource::OriginCdn => origin_rtt,
                             });
-                            ({ let alloc = grant; pending.try_push((source, chunk_id, arrival), alloc) })
+                            ({  pending.try_push((source, chunk_id, arrival)) })
                                 .map_err(|cause| Broke::Oracle(format!("push redispatch failed because {}", cause.why)))?;
                         }
                         StreamAction::StartSequentialStream { .. }
@@ -3741,7 +3713,6 @@ use blaze_own::testing::{Counting, TestHeap};
                     lan_src,
                     RaceTransport::LanIxtp01UdpFec,
                     PeerStats::new(1_000_000_000, 400, 16),
-                    alloc,
                 )
                 .map_err(|cause| Broke::Oracle(format!("register lan because {}", blaze_text::Shown(cause))))?;
             coord
@@ -3749,7 +3720,6 @@ use blaze_own::testing::{Counting, TestHeap};
                     r2_src,
                     RaceTransport::CloudflareR2Http3,
                     PeerStats::new(100_000_000, 20_000, 16),
-                    alloc,
                 )
                 .map_err(|cause| Broke::Oracle(format!("register r2 because {}", blaze_text::Shown(cause))))?;
 
@@ -3762,7 +3732,6 @@ use blaze_own::testing::{Counting, TestHeap};
                         evil_lan_src,
                         RaceTransport::LanIxtp01UdpFec,
                         PeerStats::new(2_000_000_000, 100, 16),
-                        alloc,
                     )
                     .map_err(|cause| Broke::Oracle(format!("register evil lan because {}", blaze_text::Shown(cause))))?;
             }
@@ -3816,8 +3785,7 @@ use blaze_own::testing::{Counting, TestHeap};
                         byte_offset: u64::try_from(fi * 64).unwrap_or(0),
                         byte_len: 64,
                         now_us: base_t,
-                    },
-                    alloc)
+                    })
                     .map_err(|cause| Broke::Oracle(format!("race_fetch failed because {}", blaze_text::Shown(cause))))?;
                 if !matches!(status, RaceStartStatus::Dispatched { .. }) {
                     return Err(oracle("expected dispatched race"));
@@ -3872,7 +3840,7 @@ use blaze_own::testing::{Counting, TestHeap};
                             // Advance past DeadTransient backoff if both legs dropped simultaneously.
                             clock_us = clock_us.saturating_add(DEAD_BACKOFF_INITIAL_US);
                             let _ = coord
-                                .on_tick(clock_us, alloc)
+                                .on_tick(clock_us)
                                 .map_err(|cause| Broke::Oracle(format!("on_tick failed because {}", blaze_text::Shown(cause))))?;
                             let retry_acts = LinearGuard::new(
                                 coord.drain_actions(),
@@ -3925,7 +3893,7 @@ use blaze_own::testing::{Counting, TestHeap};
                     if ev.dropped {
                         tape.reached("asymmetric_packet_loss");
                         coord
-                            .on_leg_failed(ev.source_id, ev.req_id, ev.arrive_us, false, alloc)
+                            .on_leg_failed(ev.source_id, ev.req_id, ev.arrive_us, false)
                             .map_err(|cause| Broke::Oracle(format!("on_leg_failed failed because {}", blaze_text::Shown(cause))))?;
                     } else {
                         let mut bytes = slot.buf;
@@ -3942,8 +3910,7 @@ use blaze_own::testing::{Counting, TestHeap};
                                 trusted_pubkeys: &[],
                                 require_signed_public: false,
                                 now_us: ev.arrive_us,
-                            },
-                            alloc)
+                            })
                             .map_err(|cause| Broke::Oracle(format!("on_payload_received failed because {}", blaze_text::Shown(cause))))?;
                         if ev.tampered && committed {
                             unverified_bytes_mapped = unverified_bytes_mapped.saturating_add(64);

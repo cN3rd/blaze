@@ -1012,7 +1012,6 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
     fn malformed_imports_stop_at_the_next_keyword_even_inside_groups() {
         let expected = super::top_level_battery_bound("use serde_json;");
         assert_eq!(super::top_level_battery_bound("use local::Thing use serde_json::Value;"), expected);
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let mut src = blaze_own::cap::String::new();
             for _ in 0..2048 {
@@ -1024,7 +1023,7 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
             }
             assert_eq!(found(R, src.as_str(), FILE), [("prefer-bstd-battery", "serde_json")]);
             assert_eq!(super::top_level_battery_bound(src.as_str()), expected);
-            src.free(alloc);
+            src.free();
         }
     }
 
@@ -1403,7 +1402,7 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
                     hits.push(range.of(&src[crate::index(plan.base)..crate::index(plan.end)]));
                 }
             }
-            { scopes.free(alloc) };
+            { scopes.free() };
             hits
         }
 

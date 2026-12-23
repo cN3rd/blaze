@@ -512,7 +512,7 @@ impl<'a, R: Ring> Pump<'a, R> {
     /// file read half-written is not kept, and is read again at the next change (the writer,
     /// `own_process.rs`, publishes by rename, so a reader sees all or nothing).
     pub(super) fn build_read(&mut self, name: &str, modified: u64, bytes: &[u8]) {
-        { let alloc = self.alloc;
+        { 
             let Ok(text) = core::str::from_utf8(bytes) else {
                 return;
             };
@@ -536,7 +536,7 @@ impl<'a, R: Ring> Pump<'a, R> {
                         self.actions.get_mut().0.push(Action::Report { error: PumpError::TooManyBuilds { name } });
                         return;
                     }
-                    self.builds.get_mut().0.insert_shift(at, Build { name, modified, json }, alloc);
+                    self.builds.get_mut().0.insert_shift(at, Build { name, modified, json });
                 }
             }
             self.builds_changed = true;
@@ -556,7 +556,7 @@ impl<'a, R: Ring> Pump<'a, R> {
                 self.actions.get_mut().0.push(Action::WatchExit { pid: meta.pid });
             }
             let id = guard(String::from(stem), self.alloc);
-            self.runs.get_mut().0.insert_shift(at, Run { id, meta, ring, alive: true, ended: false, dead_since: None }, alloc);
+            self.runs.get_mut().0.insert_shift(at, Run { id, meta, ring, alive: true, ended: false, dead_since: None });
             let mut text = guard(String::new(), self.alloc);
             text.get_mut().0.push_str(r#"{"type":"run_started","run":"#);
             if let Some(run) = self.runs.get().0.get(at) {

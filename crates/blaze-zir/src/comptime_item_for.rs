@@ -427,8 +427,7 @@ fn try_extract_item_for_blocks<'a>(
             outer_attrs,
             full_byte_range,
             token_range: toks,
-        },
-        alloc).map_err(|refused| refused.why)?;
+        }).map_err(|refused| refused.why)?;
     }
     Ok(out.into_inner())
 }

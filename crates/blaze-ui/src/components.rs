@@ -238,9 +238,8 @@ pub struct ShapedText<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for ShapedText<A> {
     fn drop(&mut self) {
-        let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle();
-            self.glyphs.clear_and_free(alloc);
+        { 
+            self.glyphs.clear_and_free();
         }
     }
 }
@@ -354,10 +353,9 @@ pub struct CanvasBatch<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for CanvasBatch<A> {
     fn drop(&mut self) {
-        let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle();
-            self.rects.clear_and_free(alloc);
-            self.glyphs.clear_and_free(alloc);
+        { 
+            self.rects.clear_and_free();
+            self.glyphs.clear_and_free();
         }
     }
 }
@@ -383,13 +381,12 @@ impl<A: Allocator + Copy> CanvasBatch<A> {
     }
 
     pub fn replace(&mut self, rects: &[RectInst], glyphs: &[GlyphInst]) -> Result<(), UiError> {
-        let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle();
+        { 
             self.rects.try_reserve(rects.len().saturating_sub(self.rects.len())).map_err(blaze_own::AllocFailure::from)?;
             self.glyphs.try_reserve(glyphs.len().saturating_sub(self.glyphs.len())).map_err(blaze_own::AllocFailure::from)?;
             self.clear();
-            self.rects.try_extend_from_slice(rects, alloc)?;
-            self.glyphs.try_extend_from_slice(glyphs, alloc)?;
+            self.rects.try_extend_from_slice(rects)?;
+            self.glyphs.try_extend_from_slice(glyphs)?;
         }
         Ok(())
     }

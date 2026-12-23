@@ -157,7 +157,7 @@ impl<'a> Encoded<'a> {
 
     fn append(&mut self, chunk: &[u8]) {
         if self.error.is_none() {
-            let result = { self.bytes.try_extend_from_slice(chunk, self.alloc) };
+            let result = { self.bytes.try_extend_from_slice(chunk) };
             if let Err(cause) = result {
                 self.error = Some(EncodeError::Alloc(cause));
             }

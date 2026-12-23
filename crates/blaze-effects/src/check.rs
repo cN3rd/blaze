@@ -500,7 +500,7 @@ fn collect_chain<'s, I: Copy + Ord + 's, T: Copy>(
     let mut steps = guard(Vec::<T>::new(), alloc);
     let mut seen = guard(BTreeSet::new(), alloc);
     while seen.try_insert(step.body, alloc)? {
-        steps.try_push(project(step), alloc)?;
+        steps.try_push(project(step))?;
         let Some(next) = step.next(word, &summary) else { break };
         step = next;
     }
@@ -785,7 +785,7 @@ pub fn try_check_bound_args<'s, I: Copy + Ord + 's>(
             (Some(ws), Some(i)) => ws.get(i).copied().flatten(),
             (None, _) | (Some(_), None) => None,
         };
-        out.try_push(ArgViolation { arg: *a, extra, witness: w }, alloc)
+        out.try_push(ArgViolation { arg: *a, extra, witness: w })
             .map_err(|refused| BoundArgError::Allocation(refused.why))?;
     }
     Ok(LinearGuard::dismiss(out))

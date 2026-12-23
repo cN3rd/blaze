@@ -93,7 +93,7 @@ pub(crate) fn walked<'f, #[blaze::linear] P: bstd::fs::Rights>(cx: &Cx, root: &D
             crate::source_tree::Lookup::Hit(Some(entries)) => {
                 for (name, is_dir) in entries {
                     if in_package(name.as_bytes(), is_dir, place) {
-                        listing.try_push(&arena, &name, is_dir)?;
+                        listing.try_push(&name, is_dir)?;
                     }
                 }
                 return Ok(Some(listing));
@@ -120,7 +120,7 @@ pub(crate) fn walked<'f, #[blaze::linear] P: bstd::fs::Rights>(cx: &Cx, root: &D
         if !in_package(name.as_bytes(), is_dir, place) {
             continue;
         }
-        listing.try_push(&arena, name, is_dir)?;
+        listing.try_push(name, is_dir)?;
     }
     Ok(Some(listing))
 }

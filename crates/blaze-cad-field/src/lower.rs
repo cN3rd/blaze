@@ -57,7 +57,7 @@ pub fn compile<'a, P: Planted<CadPlant>>(g: &Graph<'_, P>, root: NodeId, o: Comp
     let alloc = o.alloc;
     let mut memo = LinearGuard::new(Map::new(), move |m: Map<(NodeId, [u32; 3]), u32>| m.drop_with(alloc));
     let mut stack = { crate::work_vec::<Frame>(0, o.alloc).map_err(CompileError::Alloc)? };
-    { let alloc = o.alloc; stack.try_push(Frame::new(root, [x, y, z]), alloc).map_err(|err| CompileError::Alloc(err.why))? };
+    {  stack.try_push(Frame::new(root, [x, y, z])).map_err(|err| CompileError::Alloc(err.why))? };
     // Charge reachable (node, frame) pairs even if every emitted op folds away.
     let mut expansions = o.limits.most_instrs;
     while let Some(top) = stack.last().copied() {
@@ -75,7 +75,7 @@ pub fn compile<'a, P: Planted<CadPlant>>(g: &Graph<'_, P>, root: NodeId, o: Comp
             let kids = f.kids().ok_or(CompileError::StorageOverflow)?;
             for &kid in kids.iter().rev() {
                 if memo.get(&kid).is_none() {
-                    { let alloc = o.alloc; stack.try_push(Frame::new(kid.0, kid.1), alloc).map_err(|err| CompileError::Alloc(err.why))? };
+                    {  stack.try_push(Frame::new(kid.0, kid.1)).map_err(|err| CompileError::Alloc(err.why))? };
                 }
             }
             continue;

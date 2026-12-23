@@ -1692,7 +1692,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         let scratch = storage.handle();
         let mut matches = guard_in(Vec::new(), scratch);
         visit_matches(&self.layout, self.find_query.as_str(), self.alloc, |range| {
-            ({ matches.0.try_push(range, scratch) }).map_err(|r| SiteError::Alloc(r.why))
+            ({ matches.0.try_push(range) }).map_err(|r| SiteError::Alloc(r.why))
         })?;
         // Keep the old matches intact on failure.
         replace_linear(&mut self.find_matches, dismiss_in(matches)).drop_with(scratch);
@@ -1864,7 +1864,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
                     }
                     if !merged {
                         ({
-                            rows.0.try_push(Row { left: lx, top: ty, right: rx, bottom: by }, scratch)
+                            rows.0.try_push(Row { left: lx, top: ty, right: rx, bottom: by })
                         })
                         .map_err(|e| SiteError::Alloc(e.why))?;
                     }
@@ -1898,8 +1898,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
                         top: gpu::math::round(p2d_y(c.top)),
                         right: p2d_x(c.x1),
                         bottom: gpu::math::round(p2d_y(c.bottom)),
-                    },
-                    scratch)
+                    })
                 })
                 .map_err(|e| SiteError::Alloc(e.why))?;
             }
@@ -2154,8 +2153,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
 
     #[inline]
     fn push_inst(&mut self, inst: SiteInst) -> Result<(), SiteError> {
-        let storage = Erased::new(self.alloc);
-        ({ let alloc = storage.handle(); self.insts.try_push(inst, alloc) }).map_err(|r| SiteError::Alloc(r.why))
+        ({  self.insts.try_push(inst) }).map_err(|r| SiteError::Alloc(r.why))
     }
 
     fn emit_shape(

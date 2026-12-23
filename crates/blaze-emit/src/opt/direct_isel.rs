@@ -575,27 +575,27 @@ struct DirectColumns<'a> {
 
 impl Drop for DirectColumns<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc;
-            self.data_relro_off.clear_and_free(alloc);
-            self.trap_kinds.clear_and_free(alloc);
-            self.vals.clear_and_free(alloc);
-            self.call_ret_vregs.clear_and_free(alloc);
-            self.block_mblocks.clear_and_free(alloc);
-            self.block_kinds.clear_and_free(alloc);
-            self.block_param_ranges.clear_and_free(alloc);
-            self.param_vregs.clear_and_free(alloc);
-            self.entry_reg_copies.clear_and_free(alloc);
-            self.entry_post_narrow.clear_and_free(alloc);
-            self.entry_stack_loads.clear_and_free(alloc);
-            self.incoming_stack_params.clear_and_free(alloc);
-            self.slot_rel_offs.clear_and_free(alloc);
-            self.slot_recs.clear_and_free(alloc);
-            self.block_first_param.clear_and_free(alloc);
-            self.slot_never_kill.clear_and_free(alloc);
-            self.slot_mem_fixups.clear_and_free(alloc);
-            self.deferred_defs.clear_and_free(alloc);
-            self.deferred_splits.clear_and_free(alloc);
-            self.deferred_split_pairs.clear_and_free(alloc);
+        { 
+            self.data_relro_off.clear_and_free();
+            self.trap_kinds.clear_and_free();
+            self.vals.clear_and_free();
+            self.call_ret_vregs.clear_and_free();
+            self.block_mblocks.clear_and_free();
+            self.block_kinds.clear_and_free();
+            self.block_param_ranges.clear_and_free();
+            self.param_vregs.clear_and_free();
+            self.entry_reg_copies.clear_and_free();
+            self.entry_post_narrow.clear_and_free();
+            self.entry_stack_loads.clear_and_free();
+            self.incoming_stack_params.clear_and_free();
+            self.slot_rel_offs.clear_and_free();
+            self.slot_recs.clear_and_free();
+            self.block_first_param.clear_and_free();
+            self.slot_never_kill.clear_and_free();
+            self.slot_mem_fixups.clear_and_free();
+            self.deferred_defs.clear_and_free();
+            self.deferred_splits.clear_and_free();
+            self.deferred_split_pairs.clear_and_free();
         }
     }
 }

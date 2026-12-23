@@ -251,13 +251,13 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
             bytes: Vec::new(),
         };
         let OpenRows { all, keep_unit, todo, at, crates, cfg_target, raw_deps, features, cfg, deps, state, path, bytes, .. } = &mut rows;
-        all.extend_from_iter(view.units(triple).ok_or(WorldError::NoTarget { triple })?, alloc);
+        all.extend_from_iter(view.units(triple).ok_or(WorldError::NoTarget { triple })?);
         keep_unit.reserve_exact(all.len());
         keep_unit.resize(all.len(), false);
         // core and alloc; std for the program's own need. Every other toolchain crate comes in
         // by an edge: a row's deps hold the sysroot crates its root names (the cutter's
         // implied edges), so std is opened iff a crate of the closure names it.
-        todo.extend_from_iter([sys.core.0, sys.alloc.0], alloc);
+        todo.extend_from_iter([sys.core.0, sys.alloc.0]);
         if needs.std {
             todo.push(sys.std.0);
         }
@@ -283,7 +283,6 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
                         .deps()
                         .filter(|(dep_name, _)| !drop_bt_deps || !STD_BACKTRACE_DEPS.contains(dep_name))
                         .map(|(_, d)| d),
-                        alloc,
                 );
             }
         }
@@ -338,14 +337,13 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
                 row.features()
                     .filter(|f| !strip_bt || !STD_BACKTRACE_FEATURES.contains(f))
                     .map(|f| &*bump.alloc_str(f)),
-                    alloc,
             );
             features.as_mut_slice().sort_unstable();
             features.dedup();
             cfg.clear();
             cfg.extend_from_slice(cfg_target.as_slice());
             cfg.extend_from_slice(PROFILE);
-            cfg.extend_from_iter(features.iter().map(|f| ("feature", Some(*f))), alloc);
+            cfg.extend_from_iter(features.iter().map(|f| ("feature", Some(*f))));
             let script: &[&str] = if krate.role == Role::Std {
                 std_script_cfg(triple)?
             } else if krate.role == Role::Library && krate.lib == "test" {
@@ -354,7 +352,7 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
             } else {
                 &[]
             };
-            cfg.extend_from_iter(script.iter().map(|atom| (*atom, None)), alloc);
+            cfg.extend_from_iter(script.iter().map(|atom| (*atom, None)));
             let mut key = toolchain_unit_hasher(&krate.pack, row.kind, krate.edition, features.iter().copied());
             key.part(triple.as_bytes())
                 .part(krate.name.as_bytes())
@@ -372,7 +370,6 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
                     row.deps()
                         .filter(|(n, _)| !strip_bt || !STD_BACKTRACE_DEPS.contains(n))
                         .map(|(n, d)| (&*bump.alloc_str(n), crate::index(d))),
-                        alloc,
                 );
             }
             raw_deps.push(bump.alloc_slice_copy(deps.as_slice()));

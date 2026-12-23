@@ -46,7 +46,7 @@ impl TestBytes {
 
 impl Drop for TestBytes {
     fn drop(&mut self) {
-        { let alloc = heap().alloc(); self.0.clear_and_free(alloc) }
+        {  self.0.clear_and_free() }
     }
 }
 

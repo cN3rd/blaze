@@ -924,7 +924,7 @@ impl DepLinuxNativeRun {
     fn verify_unchanged(&self, host: &str, alloc: Alloc<'_>) -> Result<(), SelfCompileError> {
         let rpaths = {
             let mut paths = crate::guarded::Scratch::with_capacity(self.raw_rpaths.len(), alloc);
-            paths.extend_from_iter(self.raw_rpaths.iter().map(|path| path.as_str()), alloc);
+            paths.extend_from_iter(self.raw_rpaths.iter().map(|path| path.as_str()));
             paths
         };
         let link = blaze_proc_macro::native_setting::LinuxLinkInputs {
@@ -5017,7 +5017,7 @@ fn compile_unit_in<'a, 'tc: 'a>(
     let tc_feature_rows = || {
         let cfg_refs = {
             let mut cfg = crate::guarded::Scratch::with_capacity(tc_cfg_owned.len(), alloc);
-            cfg.extend_from_iter(tc_cfg_owned.iter().map(|(n, v)| (n.as_str(), v.as_deref())), alloc);
+            cfg.extend_from_iter(tc_cfg_owned.iter().map(|(n, v)| (n.as_str(), v.as_deref())));
             cfg
         };
         dep_probes.wave.host_feature_rows_once(
@@ -7941,7 +7941,7 @@ fn emit_native_from_records<'a, 'p>(
                     outside: d.outside.as_slice(),
                     place: d.place,
                 };
-                ({ data.try_push(datum, alloc) })
+                ({ data.try_push(datum) })
                     .map_err(|err| SelfCompileError::StoreError(std::format!("allocating native data: {:?}", err.why)))?;
             }
         }

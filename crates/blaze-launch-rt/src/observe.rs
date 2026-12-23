@@ -1389,7 +1389,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
         }
 
         fn record_op(&mut self, op: Op<'_>) -> Allowed {
-            let recorded = { let alloc = PROCESS_ALLOC.handle(); self.try_record_op(op, alloc) };
+            let recorded = {  self.try_record_op(op) };
             match recorded {
                 Ok(allowed) => allowed,
                 Err(error) => {
@@ -1406,11 +1406,11 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
             }
         }
 
-        fn try_record_op(&mut self, op: Op<'_>, alloc: Alloc<'_>) -> Result<Allowed, AllocFailure> {
+        fn try_record_op(&mut self, op: Op<'_>) -> Result<Allowed, AllocFailure> {
             // Release the temporary table of borrows before mutating recorder state.
             let class = {
                 let mut refs = keep(Vec::new());
-                refs.try_extend_from_iter(self.bins.iter().map(|(stub, name)| (stub.as_str(), name.as_str())), alloc)?;
+                refs.try_extend_from_iter(self.bins.iter().map(|(stub, name)| (stub.as_str(), name.as_str())))?;
                 classify_checkout_op(&op, refs.as_slice())
             };
             Ok(match class {
@@ -1426,8 +1426,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
                             self.reads.try_push(RecordedRead {
                                 kind: spec.kind,
                                 name: keep(blaze_own::cap::try_to_owned(spec.name)?),
-                            },
-                            alloc).map_err(|failure| failure.why)?;
+                            }).map_err(|failure| failure.why)?;
                         }
                     }
                     Allowed::Go
@@ -1497,11 +1496,11 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
 
     /// Installs the per-process sandboxed test read recorder for the current test run.
     pub fn install_test_recorder(checkout_root: &str, temp_dir: &str, bins: &[(&str, &str)]) -> Result<(), AllocFailure> {
-        let rec = { let alloc = PROCESS_ALLOC.handle();
+        let rec = { 
             let mut owned_bins = keep(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(bins.len())?);
             for &(stub, name) in bins {
                 let pair = (keep(blaze_own::cap::try_to_owned(stub)?), keep(blaze_own::cap::try_to_owned(name)?));
-                owned_bins.try_push(pair, alloc).map_err(|failure| failure.why)?;
+                owned_bins.try_push(pair).map_err(|failure| failure.why)?;
             }
             TestRecorder {
                 checkout_root: keep(blaze_own::cap::try_to_owned(checkout_root)?),

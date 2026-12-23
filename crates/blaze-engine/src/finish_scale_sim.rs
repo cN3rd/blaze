@@ -297,11 +297,11 @@ impl<'s> LastAnswer for &'s ScaleLast {
     fn readers(&self, cell: u32, alloc: Alloc<'_>) -> Result<cap::Vec<u32>, LastError> {
         let mut out = guarded_column(0, alloc);
         match cell < self.shape.owed_cells {
-            true => out.extend_from_iter((0..self.shape.readers_of_owed()).map(|i| cell % self.shape.classes + self.shape.classes * i), alloc),
+            true => out.extend_from_iter((0..self.shape.readers_of_owed()).map(|i| cell % self.shape.classes + self.shape.classes * i)),
             false => {
                 let [lo, hi, ..] = cell.to_le_bytes();
                 let cell = u16::from_le_bytes([lo, hi]);
-                out.extend_from_iter((0..self.shape.rows).filter(|r| self.row_sorted(*r).binary_search(&cell).is_ok()), alloc);
+                out.extend_from_iter((0..self.shape.rows).filter(|r| self.row_sorted(*r).binary_search(&cell).is_ok()));
             }
         }
         Ok(LinearGuard::dismiss(out))

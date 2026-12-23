@@ -1117,7 +1117,7 @@ pub fn status_after<'a, F: GitFiles>(
             } else {
                 None
             };
-            rebased.extend_from_iter(rel, alloc)
+            rebased.extend_from_iter(rel)
         }
         // The ignored folder (if any) is rebased with the paths: a proof made anew here would
         // drop it, and the walk under blaze's own folder would run every command.

@@ -890,7 +890,7 @@ impl<'a> LazyVfs<'a> {
         };
         let child_ino = self.alloc_node(dir_ino, name.len(), now_sec, body)?;
         if let NodeBody::Dir(ref mut d) = self.nodes.get_mut(dir_idx).ok_or(VfsError::NoEnt)?.body {
-            { let alloc = self.alloc; d.children.insert_shift(pos, (guard(CapString::from(name), self.alloc), child_ino), alloc); }
+            {  d.children.insert_shift(pos, (guard(CapString::from(name), self.alloc), child_ino)); }
             d.dir_dirty = true;
         }
         let dir = self.nodes.get_mut(dir_idx).ok_or(VfsError::NoEnt)?;
@@ -1109,7 +1109,7 @@ impl<'a> LazyVfs<'a> {
             {
                 Ok(pos) => d.children.get_mut(pos).ok_or(VfsError::Inval)?.1 = src_ino,
                 Err(pos) => {
-                    { let alloc = self.alloc; d.children.insert_shift(pos, (guard(CapString::from(to_name), self.alloc), src_ino), alloc); }
+                    {  d.children.insert_shift(pos, (guard(CapString::from(to_name), self.alloc), src_ino)); }
                 }
             }
             d.dir_dirty = true;

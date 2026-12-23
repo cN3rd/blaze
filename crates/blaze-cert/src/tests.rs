@@ -60,11 +60,11 @@ pub(crate) fn fixture_with<E: Emit>(text: &str, extra: &str, emit: E) -> Fx<E> {
     let alloc = alloc();
     let world = {
         let mut decls = guard(CapVec::<(u32, &DeclA)>::new(), alloc);
-        decls.get_mut().extend_from_iter(prelude.decls.iter().map(|(l, d)| (*l, d)), alloc);
-        decls.get_mut().extend_from_iter(f.decls.iter().map(|(l, d)| (*l, d)), alloc);
-        decls.get_mut().extend_from_iter(case.decls.iter().map(|(l, d)| (*l, d)), alloc);
+        decls.get_mut().extend_from_iter(prelude.decls.iter().map(|(l, d)| (*l, d)));
+        decls.get_mut().extend_from_iter(f.decls.iter().map(|(l, d)| (*l, d)));
+        decls.get_mut().extend_from_iter(case.decls.iter().map(|(l, d)| (*l, d)));
         // Last, so every declaration before keeps its place.
-        decls.get_mut().extend_from_iter(x.decls.iter().map(|(l, d)| (*l, d)), alloc);
+        decls.get_mut().extend_from_iter(x.decls.iter().map(|(l, d)| (*l, d)));
         World::build(decls.as_slice()).unwrap_or_else(|e| panic!("the world: {e}"))
     };
     let mut tys = TestTys::new();
@@ -175,9 +175,9 @@ pub(crate) fn bytes<E: Emit>(fx: &mut Fx<E>, rows: &[(usize, Row)], closes: &[(u
         let id = match row {
             Row::By(by, nested) => {
                 let mut children = guard(CapVec::with_capacity(nested.len()), alloc);
-                children.get_mut().extend_from_iter(nested.iter().copied().map(StepId), alloc);
+                children.get_mut().extend_from_iter(nested.iter().copied().map(StepId));
                 let mut args = guard(CapVec::with_capacity(by.args.len()), alloc);
-                args.get_mut().extend_from_iter(by.args.iter().map(|&u| fx.uint(u)), alloc);
+                args.get_mut().extend_from_iter(by.args.iter().map(|&u| fx.uint(u)));
                 let by = match by.kind {
                     K::Impl(l) => By::Impl { impl_: imp(l), args: args.as_slice() },
                     K::Normalize(l) => By::Normalize { impl_: imp(l), args: args.as_slice() },

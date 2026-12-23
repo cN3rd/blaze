@@ -676,7 +676,7 @@ use super::{Coefficients, Decoder, Encoder, Error, Packet, PacketBuffer, Progres
         encode_batch(&source, &mut batch).unwrap();
         assert_eq!(batch.len(), batch_len(symbols).unwrap());
         let mut encoded = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
-        encode_frame(&batch, |chunk| { encoded.try_extend_from_slice(chunk, alloc) }).unwrap();
+        encode_frame(&batch, |chunk| { encoded.try_extend_from_slice(chunk) }).unwrap();
         assert_eq!(encoded.len(), frame_len(symbols).unwrap());
         // This frame spans multiple generations. Damage an interior packet of the first.
         let damaged = encoded.len() / 4;

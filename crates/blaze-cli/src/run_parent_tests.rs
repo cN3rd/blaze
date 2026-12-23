@@ -70,7 +70,7 @@ pub(super) fn today_rows<'b>(bytes: &'b [u8], alloc: Alloc<'_>) -> TodayRows<'b>
 /// The groups of the list in `bytes`, under its own certificate.
 fn today_groups<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Covariant<'a, CapVec<TodayGroup<'b>>> {
     let mut out = Covariant::new(CapVec::new(), alloc);
-    out.extend_from_iter(today_rows(bytes, alloc).groups(), alloc);
+    out.extend_from_iter(today_rows(bytes, alloc).groups());
     out
 }
 
@@ -210,7 +210,7 @@ fn a_symbol_is_resolved_once_and_declared_before_published() {
     counting.asks.sort_unstable();
     assert_eq!(counting.asks.as_slice(), [(1, 1), (2, 1), (9, 1)], "a symbol was resolved more than once, or 3 (never needed) was resolved");
     let mut first = Covariant::new(CapVec::new(), alloc);
-    first.extend_from_iter(first_lines(&needs).iter().filter_map(Line::code).map(|row| (row.symbol.0[0], row.key.0.0[0], row.record.0[0])), alloc);
+    first.extend_from_iter(first_lines(&needs).iter().filter_map(Line::code).map(|row| (row.symbol.0[0], row.key.0.0[0], row.record.0[0])));
     assert_eq!(first.as_slice(), [(1, 1, 10), (2, 2, 20)], "the first-answer order");
 
     let rows = [
@@ -843,7 +843,7 @@ fn a_list_under_todays_certificate_starts_cold() {
     let entry = ahead_of(Some(placed), &mut lazy, &mut needs, &mut kept, &mut out).expect("placed");
     assert_eq!(entry, line, "the list's head is not the one written");
     let mut kept_lines = Covariant::new(CapVec::new(), alloc);
-    kept_lines.extend_from_iter(kept.iter().flat_map(|group| group.view().lines()), alloc);
+    kept_lines.extend_from_iter(kept.iter().flat_map(|group| group.view().lines()));
     assert_eq!(kept_lines.as_slice(), &rows[..1], "a row whose record's file is gone was placed");
     // The routine named from the list's head, first: its slot declared, then `Personality`,
     // before the placed row's `Publish`.
@@ -940,7 +940,7 @@ fn a_records_statics_are_told_once_before_its_publish() {
     };
     assert_eq!(declares, [symbol_of(LEAF)], "a static was declared as a slot");
     let mut told = Covariant::new(CapVec::new(), alloc);
-    told.extend_from_iter(data.iter().map(|d| d.symbol), alloc);
+    told.extend_from_iter(data.iter().map(|d| d.symbol));
     assert_eq!(told.as_slice(), [static_of(S), static_of(T)], "the record's statics, its own first, the cycle once");
     assert_eq!(calls.get(), 3, "shout, S and T each made once");
     assert_eq!(lazy.tally(), Tally { reached: 3, found: 0, made: 3, unkeyed: 0, ..Tally::default() });
@@ -964,18 +964,17 @@ fn a_records_statics_are_told_once_before_its_publish() {
     needs.serve(&mut again, &need(Needed::Symbol(symbol_of(SHOUT))), &mut out).expect("served");
     let said = frames(&out);
     let mut kinds = Covariant::new(CapVec::new(), alloc);
-    kinds.extend_from_iter(said.iter().map(|frame| frame.split(' ').next().unwrap_or("")), alloc);
+    kinds.extend_from_iter(said.iter().map(|frame| frame.split(' ').next().unwrap_or("")));
     assert_eq!(kinds.as_slice(), ["Declare", "Data", "Publish"], "{said:?}");
     let datum = |s: u128| data.iter().find(|d| d.symbol == static_of(s)).map(|d| (d.symbol.0[0], d.record.0[0])).expect("told");
     assert_eq!(said[1], format!("Data {:?}", [datum(S), datum(T)]), "the found data are the made data");
     let mut codes = Covariant::new(CapVec::new(), alloc);
-    codes.extend_from_iter(first_lines(&needs).iter().filter_map(Line::code).map(|row| row.symbol), alloc);
+    codes.extend_from_iter(first_lines(&needs).iter().filter_map(Line::code).map(|row| row.symbol));
     let mut kept = Covariant::new(CapVec::new(), alloc);
     kept.extend_from_iter(first_lines(&needs).iter().filter_map(|line| match line {
         Line::Datum(datum) => Some(datum.symbol),
         Line::Code(_) | Line::Named(_) | Line::Values(_) => None,
-    }),
-    alloc);
+    }));
     assert_eq!((codes.as_slice(), kept.as_slice()), (&[symbol_of(SHOUT)][..], &[static_of(S), static_of(T)][..]), "the record that brought data is not a start-list group with its data before it");
     assert_eq!(again.tally(), Tally { reached: 3, found: 3, made: 0, unkeyed: 0, need_rpcs: 1, ..Tally::default() });
     assert_eq!(calls.get(), 4, "the second run made a static or an instance its store holds");
@@ -1028,7 +1027,7 @@ fn a_record_naming_a_static_told_before_is_a_group_after_its_datum() {
     needs.serve(&mut namers, &inbox, &mut out).expect("served");
     let said = frames(&out);
     let mut kinds = Covariant::new(CapVec::new(), alloc);
-    kinds.extend_from_iter(said.iter().map(|frame| frame.split(' ').next().unwrap_or("")), alloc);
+    kinds.extend_from_iter(said.iter().map(|frame| frame.split(' ').next().unwrap_or("")));
     assert_eq!(kinds.as_slice(), ["Declare", "Data", "Publish", "Declare", "Publish", "Declare", "Publish"], "{said:?}");
     let (one, two, three) = (Symbol([1; 32]), Symbol([2; 32]), Symbol([3; 32]));
     let row = |symbol: Symbol| {
@@ -1182,7 +1181,7 @@ fn every_publish_stands_on_its_statics_on_the_wire() {
     assert!(said.iter().any(|frame| frame.starts_with("Personality")) && said.iter().any(|frame| frame.starts_with("Failed")), "{said:?}");
     assert_eq!(statics_before_publish(&out, &folder), Ok(5), "run 1: {said:?}");
     let mut rows = Covariant::new(CapVec::new(), alloc);
-    rows.extend_from_iter(first.iter().filter_map(Line::code).map(|row| row.symbol), alloc);
+    rows.extend_from_iter(first.iter().filter_map(Line::code).map(|row| row.symbol));
     assert_eq!(rows.as_slice(), [symbol_of(HUB), symbol_of(ECHO), symbol_of(SHOUT), symbol_of(LEAF)], "the start list lost a first answer, a namer of a static or not");
 
     let mut again = wire_out(alloc);
@@ -1210,7 +1209,7 @@ fn every_publish_stands_on_its_statics_on_the_wire() {
     }
     let said = frames(&thready);
     let mut kinds = Covariant::new(CapVec::new(), alloc);
-    kinds.extend_from_iter(said.iter().map(|frame| frame.split(' ').next().unwrap_or("")), alloc);
+    kinds.extend_from_iter(said.iter().map(|frame| frame.split(' ').next().unwrap_or("")));
     assert_eq!(kinds.as_slice(), ["Declare", "Data", "ThreadLocals", "Publish"], "run 3: {said:?}");
     assert_eq!(statics_before_publish(&thready, &folder), Ok(1), "run 3: {said:?}");
     // The control: the same messages with the `ThreadLocals` cut out.
@@ -1258,13 +1257,12 @@ fn a_record_naming_a_vtable_stands_on_its_datum() {
             Line::Named(symbol) => ('n', *symbol),
             Line::Code(row) => ('c', row.symbol),
             Line::Values(_) => ('v', Symbol([0; 32])),
-        }),
-        alloc);
+        }));
         rows
     };
     let said = frames(&out);
     let mut kinds = Covariant::new(CapVec::new(), alloc);
-    kinds.extend_from_iter(said.iter().map(|frame| frame.split(' ').next().unwrap_or("")), alloc);
+    kinds.extend_from_iter(said.iter().map(|frame| frame.split(' ').next().unwrap_or("")));
     assert_eq!(kinds.as_slice(), ["Declare", "Data", "Publish", "Publish"], "{said:?}");
     assert_eq!(first.as_slice(), [('d', vtable_of(W)), ('n', vtable_of(W)), ('c', symbol_of(DYN))], "a record naming a vtable is not a group with the vtable's datum before its row");
     let mut sent = Covariant::new(CapVec::new(), alloc);
@@ -1272,7 +1270,7 @@ fn a_record_naming_a_vtable_stands_on_its_datum() {
     while let Some((item, len)) = split(&out[at..]).expect("the frames") {
         match Down::decode(item).expect("a message").1 {
             Down::Declare { pairs } => assert!(pairs.iter().any(|it| it.symbol == symbol_of(LEAF)), "the method word's instance was not declared: {said:?}"),
-            Down::Data { data } => { sent.extend_from_iter(data.iter().map(|it| (it.symbol, it.record)), alloc) },
+            Down::Data { data } => { sent.extend_from_iter(data.iter().map(|it| (it.symbol, it.record))) },
             Down::Publish { .. }
             | Down::Positioned { .. }
             | Down::Failed { .. }
@@ -1549,7 +1547,7 @@ fn a_recorded_run_emits_each_first_call_and_how_it_was_answered() {
     let r_a = resolving(A);
     let first_seen = first.seen.borrow();
     let mut first_strs = Covariant::new(CapVec::new(), alloc);
-    first_strs.extend_from_iter(first_seen.iter().map(|s| s.as_str()), alloc);
+    first_strs.extend_from_iter(first_seen.iter().map(|s| s.as_str()));
     assert_eq!(first_strs.as_slice(), [r_main.as_str(), "Answered(Made)", r_a.as_str(), "Answered(Made)", "Answers"]);
     assert_eq!(named.get(), 2, "each fn stepped is named once");
 
@@ -1559,7 +1557,7 @@ fn a_recorded_run_emits_each_first_call_and_how_it_was_answered() {
     drop(again);
     let second_seen = second.seen.borrow();
     let mut second_strs = Covariant::new(CapVec::new(), alloc);
-    second_strs.extend_from_iter(second_seen.iter().map(|s| s.as_str()), alloc);
+    second_strs.extend_from_iter(second_seen.iter().map(|s| s.as_str()));
     assert_eq!(second_strs.as_slice(), ["Resolving { path: None }", "Answered(Found)"]);
     assert_eq!(named.get(), 2, "a sink that wants no paths had one named");
     println!("run events: first run {:?}; second run {:?}", first_strs.as_slice(), second_strs.as_slice());
@@ -1585,7 +1583,7 @@ fn the_native_library_is_the_first_frame() {
     let (_, first) = Down::decode(split(&out).expect("a frame").expect("one frame").0).expect("a run wire message");
     let Down::Native { words: told, .. } = first else { panic!("the first frame is no Native") };
     let mut pairs = Covariant::new(CapVec::new(), alloc);
-    pairs.extend_from_iter(told.iter().map(|it| (it.symbol, it.slot.0)), alloc);
+    pairs.extend_from_iter(told.iter().map(|it| (it.symbol, it.slot.0)));
     assert_eq!(pairs.as_slice(), [(words[0], 0), (words[1], 1)], "the words were not numbered in word order");
 
     let mut late = Needs::new(alloc);

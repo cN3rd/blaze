@@ -107,8 +107,7 @@ pub struct Spans<A: Allocator> {
 impl<A: Allocator> Drop for Spans<A> {
     fn drop(&mut self) {
         // Keep the vector paired with the allocator that grew it through teardown.
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.spans.clear_and_free(alloc) }
+        {  self.spans.clear_and_free() }
     }
 }
 
@@ -141,9 +140,8 @@ impl<A: Allocator> Spans<A> {
     /// Leaves the table unchanged on index overflow or allocation failure.
     pub fn push(&mut self, start: u32, len: u32) -> Result<SpanRef, SpanError> {
         let index = u32::try_from(self.spans.len()).map_err(SpanError::Index)?;
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle();
-            self.spans.try_push(RelSpan { start, len }, alloc).map_err(|r| SpanError::Allocation(r.why))?;
+        { 
+            self.spans.try_push(RelSpan { start, len }).map_err(|r| SpanError::Allocation(r.why))?;
         }
         Ok(SpanRef { anchor: self.anchor, index })
     }

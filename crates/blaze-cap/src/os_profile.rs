@@ -436,7 +436,7 @@ fn collect_rules<T: Copy + Ord>(
     for rule in rules {
         let rule = rule?;
         if seen.try_insert(rule, alloc).map_err(|r| CapError::Alloc(r.why))? {
-            out.try_push(rule, alloc).map_err(|r| CapError::Alloc(r.why))?;
+            out.try_push(rule).map_err(|r| CapError::Alloc(r.why))?;
         }
     }
     Ok(())
@@ -483,16 +483,15 @@ fn os_profiles_preserve_denials_and_require_host_filtering() {
     run_leak_checked(|alloc| {
         let policy = ok(CapabilityPolicy::pure_dependency().try_populate(alloc, |policy| {
             let exe = ProcRule::new("/bin/tool")?;
-            policy.allow_proc(exe, alloc)?;
-            policy.deny_proc(exe, alloc)?;
+            policy.allow_proc(exe)?;
+            policy.deny_proc(exe)?;
             policy.allow_net(
                 NetRule::new(NetKind::Listen, HostPattern::LoopbackOnly, PortRange::any()),
-                alloc,
             )?;
             let suffix = HostPattern::SuffixDomain(FixedHost::from_suffix_domain("example.org")?);
             let host = HostPattern::ExactHost(FixedHost::from_host("::1")?);
-            policy.allow_net(NetRule::new(NetKind::Connect, suffix, PortRange::single(80)), alloc)?;
-            policy.allow_net(NetRule::new(NetKind::Connect, host, PortRange::single(80)), alloc)
+            policy.allow_net(NetRule::new(NetKind::Connect, suffix, PortRange::single(80)))?;
+            policy.allow_net(NetRule::new(NetKind::Connect, host, PortRange::single(80)))
         }));
         let mut policy = crate::Scoped::new(policy, alloc);
         let mut sbpl = FixedString::<2048>::new();

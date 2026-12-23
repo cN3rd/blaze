@@ -1041,14 +1041,14 @@ impl TpdeLivenessPlan<'_> {
 
 impl Drop for TpdeLivenessPlan<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc;
-            self.rpo_order.clear_and_free(alloc);
-            self.block_preds.clear_and_free(alloc);
-            self.block_loop_depth.clear_and_free(alloc);
-            self.first_rpo.clear_and_free(alloc);
-            self.last_rpo.clear_and_free(alloc);
-            self.use_count.clear_and_free(alloc);
-            self.pinned_reg.clear_and_free(alloc);
+        { 
+            self.rpo_order.clear_and_free();
+            self.block_preds.clear_and_free();
+            self.block_loop_depth.clear_and_free();
+            self.first_rpo.clear_and_free();
+            self.last_rpo.clear_and_free();
+            self.use_count.clear_and_free();
+            self.pinned_reg.clear_and_free();
         }
     }
 }

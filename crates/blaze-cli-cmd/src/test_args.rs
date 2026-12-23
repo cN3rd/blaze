@@ -133,8 +133,8 @@ pub fn parse_pre_dash_selection(
     }
     let erased = blaze_own::Erased::new(frame);
     let mut argv = { let alloc = erased.handle(); Scratch::new(alloc) };
-    { let alloc = erased.handle();
-        argv.try_extend_from_iter(args.each().skip(1).take_while(|word| *word != "--"), alloc)
+    { 
+        argv.try_extend_from_iter(args.each().skip(1).take_while(|word| *word != "--"))
             .map_err(|why| TestArgsError::Text {
                 what: match why {
                     blaze_own::AllocFailure::CapacityOverflow { .. } => "the test selection argument count exceeds the address space",

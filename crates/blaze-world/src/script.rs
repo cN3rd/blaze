@@ -24,9 +24,9 @@ use blaze_unit_graph::UnitId;
 /// never part of a crate's key. The cfg lives in `alloc`.
 pub fn joined<'w>(input: &CrateInput<'w>, outputs: OutputsRef<'w>, alloc: Bump<'w>) -> CrateInput<'w> {
     let mut cfg = crate::Scoped::new(Vec::new(), alloc.alloc());
-    { let alloc = alloc.alloc();
+    { 
         cfg.extend_from_slice(input.cfg);
-        cfg.extend_from_iter(outputs.cfgs(), alloc);
+        cfg.extend_from_iter(outputs.cfgs());
     }
     cfg.sort_unstable();
     cfg.dedup();

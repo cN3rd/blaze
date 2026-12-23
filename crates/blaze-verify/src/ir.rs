@@ -744,14 +744,13 @@ impl<'id> VerifyIr<'id> {
 
     pub(crate) fn intern_name(
         &mut self,
-        name: &str,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        name: &str
     ) -> Result<(u32, u16), VerifyError> {
         let bytes = name.as_bytes();
         let len = u16::try_from(bytes.len())
             .map_err(|_| VerifyError::NameTooLong { len: bytes.len() })?;
         let offset = u32::try_from(self.names.len()).map_err(|_| VerifyError::AllocFailure)?;
-        ({ let alloc = *alloc.alloc(); self.names.try_extend_from_slice(bytes, alloc) })
+        ({  self.names.try_extend_from_slice(bytes) })
             .map_err(|_| VerifyError::AllocFailure)?;
         Ok((offset, len))
     }
@@ -769,31 +768,28 @@ impl<'id> VerifyIr<'id> {
     pub fn add_var(
         &mut self,
         name: &str,
-        sort: IntSort,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        sort: IntSort
     ) -> Result<VarId, VerifyError> {
-        self.declare_var(name, sort, false, alloc)
+        self.declare_var(name, sort, false)
     }
 
     /// A synthetic variable with its own source identity.
     pub fn fresh_var(
         &mut self,
-        sort: IntSort,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        sort: IntSort
     ) -> Result<VarId, VerifyError> {
         let mut digits = [0u8; 12];
         let len = format_u32_decimal(self.var_count(), &mut digits);
         let bytes = digits.get(..len).ok_or(VerifyError::AllocFailure)?;
         let name = core::str::from_utf8(bytes).map_err(|_| VerifyError::AllocFailure)?;
-        self.declare_var(name, sort, true, alloc)
+        self.declare_var(name, sort, true)
     }
 
     fn declare_var(
         &mut self,
         name: &str,
         sort: IntSort,
-        synthetic: bool,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        synthetic: bool
     ) -> Result<VarId, VerifyError> {
         let count = self.var_count();
         // An empty sort would add contradictory background edges to every query.
@@ -803,17 +799,16 @@ impl<'id> VerifyIr<'id> {
         if count >= self.limits.max_vars {
             return Err(VerifyError::TooManyVars { count, limit: self.limits.max_vars });
         }
-        let (name_offset, name_len) = self.intern_name(name, alloc)?;
+        let (name_offset, name_len) = self.intern_name(name)?;
         let id = VarId(count);
-        { let alloc = *alloc.alloc();
+        { 
             self.vars.try_push(VarInfo {
                 name_offset,
                 name_len,
                 sort,
                 synthetic,
                 source_var: id,
-            },
-            alloc).map_err(|_| VerifyError::AllocFailure)?;
+            }).map_err(|_| VerifyError::AllocFailure)?;
         }
         Ok(id)
     }
@@ -823,8 +818,7 @@ impl<'id> VerifyIr<'id> {
         &mut self,
         base: VarId,
         sort: IntSort,
-        suffix: &str,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        suffix: &str
     ) -> Result<VarId, VerifyError> {
         let info = self.var_info(base)?;
         let count = self.var_count();
@@ -843,16 +837,16 @@ impl<'id> VerifyIr<'id> {
         let name_len = u16::try_from(total_len)
             .map_err(|_| VerifyError::NameTooLong { len: total_len })?;
         let id = VarId(count);
-        { let alloc = *alloc.alloc();
+        { 
             self.vars.try_reserve(1).map_err(|_| VerifyError::AllocFailure)?;
             self.names.try_reserve(total_len).map_err(|_| VerifyError::AllocFailure)?;
             for i in 0..base_len {
                 let index = base_start.checked_add(i).ok_or(VerifyError::AllocFailure)?;
                 let b = *self.names.as_slice().get(index).ok_or(VerifyError::AllocFailure)?;
-                self.names.try_push(b, alloc).map_err(|_| VerifyError::AllocFailure)?;
+                self.names.try_push(b).map_err(|_| VerifyError::AllocFailure)?;
             }
-            self.names.try_extend_from_slice(suffix_bytes, alloc).map_err(|_| VerifyError::AllocFailure)?;
-            self.names.try_extend_from_slice(digits, alloc)
+            self.names.try_extend_from_slice(suffix_bytes).map_err(|_| VerifyError::AllocFailure)?;
+            self.names.try_extend_from_slice(digits)
                 .map_err(|_| VerifyError::AllocFailure)?;
             self.vars.try_push(VarInfo {
                 name_offset: offset,
@@ -860,8 +854,7 @@ impl<'id> VerifyIr<'id> {
                 sort,
                 synthetic: true,
                 source_var: base,
-            },
-            alloc).map_err(|_| VerifyError::AllocFailure)?;
+            }).map_err(|_| VerifyError::AllocFailure)?;
         }
         Ok(id)
     }
@@ -870,17 +863,16 @@ impl<'id> VerifyIr<'id> {
     pub fn add_func(
         &mut self,
         name: &str,
-        arity: FuncArity,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        arity: FuncArity
     ) -> Result<FuncSymId, VerifyError> {
         let count = self.func_count();
         if count == u32::MAX {
             return Err(VerifyError::AllocFailure);
         }
-        let (name_offset, name_len) = self.intern_name(name, alloc)?;
+        let (name_offset, name_len) = self.intern_name(name)?;
         let id = FuncSymId(count);
-        ({ let alloc = *alloc.alloc();
-            self.funcs.try_push(FuncSymInfo { name_offset, name_len, arity }, alloc)
+        ({ 
+            self.funcs.try_push(FuncSymInfo { name_offset, name_len, arity })
         })
             .map_err(|_| VerifyError::AllocFailure)?;
         Ok(id)
@@ -892,10 +884,9 @@ impl<'id> VerifyIr<'id> {
         name: &str,
         requires: PredId,
         ensures: PredId,
-        body: StmtId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        body: StmtId
     ) -> Result<FnContract, VerifyError> {
-        self.make_contract_full(name, FnMode::Exec, &[], requires, ensures, body, None, None, alloc)
+        self.make_contract_full(name, FnMode::Exec, &[], requires, ensures, body, None, None)
     }
 
     pub fn make_contract_full(
@@ -907,8 +898,7 @@ impl<'id> VerifyIr<'id> {
         ensures: PredId,
         body: StmtId,
         decreases: Option<ExprId>,
-        self_symbol: Option<FuncSymId>,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        self_symbol: Option<FuncSymId>
     ) -> Result<FnContract, VerifyError> {
         self.pred(requires)?;
         self.pred(ensures)?;
@@ -927,8 +917,8 @@ impl<'id> VerifyIr<'id> {
         let params_len = u16::try_from(params.len()).map_err(|_| VerifyError::AllocFailure)?;
         ({  self.contract_params.try_reserve(params.len()) })
             .map_err(|_| VerifyError::AllocFailure)?;
-        let (name_offset, name_len) = self.intern_name(name, alloc)?;
-        ({ let alloc = *alloc.alloc(); self.contract_params.try_extend_from_slice(params, alloc) })
+        let (name_offset, name_len) = self.intern_name(name)?;
+        ({  self.contract_params.try_extend_from_slice(params) })
             .map_err(|_| VerifyError::AllocFailure)?;
         Ok(FnContract {
             name_offset, name_len, mode, params_start, params_len, requires, ensures, body,
@@ -1048,101 +1038,91 @@ impl<'id> VerifyIr<'id> {
 
     fn push_expr(
         &mut self,
-        node: Expr,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        node: Expr
     ) -> Result<ExprId, VerifyError> {
         self.check_node_cap()?;
         let id = ExprId(self.expr_count());
-        ({ let alloc = *alloc.alloc(); self.exprs.try_push(node, alloc) })
+        ({  self.exprs.try_push(node) })
             .map_err(|_| VerifyError::AllocFailure)?;
         Ok(id)
     }
 
     pub fn const_int(
         &mut self,
-        value: i128,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        value: i128
     ) -> Result<ExprId, VerifyError> {
-        self.push_expr(Expr::Const(value), alloc)
+        self.push_expr(Expr::Const(value))
     }
 
     pub fn var(
         &mut self,
-        var: VarId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        var: VarId
     ) -> Result<ExprId, VerifyError> {
         self.var_info(var)?;
-        self.push_expr(Expr::Var(var), alloc)
+        self.push_expr(Expr::Var(var))
     }
 
     pub fn len(
         &mut self,
-        arr: VarId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        arr: VarId
     ) -> Result<ExprId, VerifyError> {
         self.var_info(arr)?;
-        self.push_expr(Expr::Len(arr), alloc)
+        self.push_expr(Expr::Len(arr))
     }
 
     pub fn add(
         &mut self,
         lhs: ExprId,
-        rhs: ExprId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        rhs: ExprId
     ) -> Result<ExprId, VerifyError> {
         self.expr(lhs)?;
         self.expr(rhs)?;
-        self.push_expr(Expr::Add(lhs, rhs), alloc)
+        self.push_expr(Expr::Add(lhs, rhs))
     }
 
     pub fn sub(
         &mut self,
         lhs: ExprId,
-        rhs: ExprId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        rhs: ExprId
     ) -> Result<ExprId, VerifyError> {
         self.expr(lhs)?;
         self.expr(rhs)?;
-        self.push_expr(Expr::Sub(lhs, rhs), alloc)
+        self.push_expr(Expr::Sub(lhs, rhs))
     }
 
     pub fn neg(
         &mut self,
-        arg: ExprId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        arg: ExprId
     ) -> Result<ExprId, VerifyError> {
         self.expr(arg)?;
-        self.push_expr(Expr::Neg(arg), alloc)
+        self.push_expr(Expr::Neg(arg))
     }
 
     pub fn mul(
         &mut self,
         lhs: ExprId,
-        rhs: ExprId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        rhs: ExprId
     ) -> Result<ExprId, VerifyError> {
         self.expr(lhs)?;
         self.expr(rhs)?;
-        self.push_expr(Expr::Mul(lhs, rhs), alloc)
+        self.push_expr(Expr::Mul(lhs, rhs))
     }
 
     pub fn app(
         &mut self,
         func: FuncSymId,
-        arg: ExprId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        arg: ExprId
     ) -> Result<ExprId, VerifyError> {
-        self.app_n(func, &[arg], alloc)
+        self.app_n(func, &[arg])
     }
 
     pub fn app2(
         &mut self,
         func: FuncSymId,
         lhs: ExprId,
-        rhs: ExprId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        rhs: ExprId
     ) -> Result<ExprId, VerifyError> {
-        self.app_n(func, &[lhs, rhs], alloc)
+        self.app_n(func, &[lhs, rhs])
     }
 
     pub fn app_args(&self, start: u32, len: u16) -> &[ExprId] {
@@ -1162,8 +1142,7 @@ impl<'id> VerifyIr<'id> {
     fn store_args(
         &mut self,
         func: FuncSymId,
-        args: &[ExprId],
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        args: &[ExprId]
     ) -> Result<(u32, u16), VerifyError> {
         let len = self.check_arity(func, args.len())?;
         for &expr in args {
@@ -1172,7 +1151,7 @@ impl<'id> VerifyIr<'id> {
         let start = u32::try_from(self.app_args.len()).map_err(|_| VerifyError::AllocFailure)?;
         // Every cursor into the list, including resumed argument walks, is a u32.
         start.checked_add(u32::from(len)).ok_or(VerifyError::AllocFailure)?;
-        ({ let alloc = *alloc.alloc(); self.app_args.try_extend_from_slice(args, alloc) })
+        ({  self.app_args.try_extend_from_slice(args) })
             .map_err(|_| VerifyError::AllocFailure)?;
         Ok((start, len))
     }
@@ -1180,146 +1159,131 @@ impl<'id> VerifyIr<'id> {
     pub fn app_n(
         &mut self,
         func: FuncSymId,
-        args: &[ExprId],
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        args: &[ExprId]
     ) -> Result<ExprId, VerifyError> {
         self.check_node_cap()?;
         ({  self.exprs.try_reserve(1) })
             .map_err(|_| VerifyError::AllocFailure)?;
-        let (args_start, args_len) = self.store_args(func, args, alloc)?;
-        self.push_expr(Expr::App { func, args_start, args_len }, alloc)
+        let (args_start, args_len) = self.store_args(func, args)?;
+        self.push_expr(Expr::App { func, args_start, args_len })
     }
 
     pub fn ite(
         &mut self,
         cond: PredId,
         then_expr: ExprId,
-        else_expr: ExprId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        else_expr: ExprId
     ) -> Result<ExprId, VerifyError> {
         self.pred(cond)?;
         self.expr(then_expr)?;
         self.expr(else_expr)?;
-        self.push_expr(Expr::Ite { cond, then_expr, else_expr }, alloc)
+        self.push_expr(Expr::Ite { cond, then_expr, else_expr })
     }
 
     pub fn bool_expr(
         &mut self,
-        pred: PredId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        pred: PredId
     ) -> Result<ExprId, VerifyError> {
         self.pred(pred)?;
-        self.push_expr(Expr::Bool(pred), alloc)
+        self.push_expr(Expr::Bool(pred))
     }
 
     // ---- Predicate constructors ----
 
     fn push_pred(
         &mut self,
-        node: Pred,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        node: Pred
     ) -> Result<PredId, VerifyError> {
         self.check_node_cap()?;
         let id = PredId(self.pred_count());
-        ({ let alloc = *alloc.alloc(); self.preds.try_push(node, alloc) })
+        ({  self.preds.try_push(node) })
             .map_err(|_| VerifyError::AllocFailure)?;
         Ok(id)
     }
 
     pub fn pred_true(
-        &mut self,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        &mut self
     ) -> Result<PredId, VerifyError> {
-        self.push_pred(Pred::True, alloc)
+        self.push_pred(Pred::True)
     }
 
     pub fn pred_false(
-        &mut self,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        &mut self
     ) -> Result<PredId, VerifyError> {
-        self.push_pred(Pred::False, alloc)
+        self.push_pred(Pred::False)
     }
 
     pub fn cmp(
         &mut self,
         op: CmpOp,
         lhs: ExprId,
-        rhs: ExprId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        rhs: ExprId
     ) -> Result<PredId, VerifyError> {
         self.expr(lhs)?;
         self.expr(rhs)?;
-        self.push_pred(Pred::Cmp { op, lhs, rhs }, alloc)
+        self.push_pred(Pred::Cmp { op, lhs, rhs })
     }
 
     pub fn lt(
         &mut self,
         lhs: ExprId,
-        rhs: ExprId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        rhs: ExprId
     ) -> Result<PredId, VerifyError> {
-        self.cmp(CmpOp::Lt, lhs, rhs, alloc)
+        self.cmp(CmpOp::Lt, lhs, rhs)
     }
 
     pub fn le(
         &mut self,
         lhs: ExprId,
-        rhs: ExprId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        rhs: ExprId
     ) -> Result<PredId, VerifyError> {
-        self.cmp(CmpOp::Le, lhs, rhs, alloc)
+        self.cmp(CmpOp::Le, lhs, rhs)
     }
 
     pub fn eq(
         &mut self,
         lhs: ExprId,
-        rhs: ExprId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        rhs: ExprId
     ) -> Result<PredId, VerifyError> {
-        self.cmp(CmpOp::Eq, lhs, rhs, alloc)
+        self.cmp(CmpOp::Eq, lhs, rhs)
     }
 
     pub fn ne(
         &mut self,
         lhs: ExprId,
-        rhs: ExprId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        rhs: ExprId
     ) -> Result<PredId, VerifyError> {
-        self.cmp(CmpOp::Ne, lhs, rhs, alloc)
+        self.cmp(CmpOp::Ne, lhs, rhs)
     }
 
     pub fn gt(
         &mut self,
         lhs: ExprId,
-        rhs: ExprId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        rhs: ExprId
     ) -> Result<PredId, VerifyError> {
-        self.cmp(CmpOp::Gt, lhs, rhs, alloc)
+        self.cmp(CmpOp::Gt, lhs, rhs)
     }
 
     pub fn ge(
         &mut self,
         lhs: ExprId,
-        rhs: ExprId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        rhs: ExprId
     ) -> Result<PredId, VerifyError> {
-        self.cmp(CmpOp::Ge, lhs, rhs, alloc)
+        self.cmp(CmpOp::Ge, lhs, rhs)
     }
 
     pub fn not(
         &mut self,
-        inner: PredId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        inner: PredId
     ) -> Result<PredId, VerifyError> {
         self.pred(inner)?;
-        self.push_pred(Pred::Not(inner), alloc)
+        self.push_pred(Pred::Not(inner))
     }
 
     pub fn and(
         &mut self,
         lhs: PredId,
-        rhs: PredId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        rhs: PredId
     ) -> Result<PredId, VerifyError> {
         let l = self.pred(lhs)?;
         let r = self.pred(rhs)?;
@@ -1330,16 +1294,15 @@ impl<'id> VerifyIr<'id> {
             return Ok(lhs);
         }
         if matches!(l, Pred::False) || matches!(r, Pred::False) {
-            return self.pred_false(alloc);
+            return self.pred_false();
         }
-        self.push_pred(Pred::And(lhs, rhs), alloc)
+        self.push_pred(Pred::And(lhs, rhs))
     }
 
     pub fn or(
         &mut self,
         lhs: PredId,
-        rhs: PredId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        rhs: PredId
     ) -> Result<PredId, VerifyError> {
         let l = self.pred(lhs)?;
         let r = self.pred(rhs)?;
@@ -1350,16 +1313,15 @@ impl<'id> VerifyIr<'id> {
             return Ok(lhs);
         }
         if matches!(l, Pred::True) || matches!(r, Pred::True) {
-            return self.pred_true(alloc);
+            return self.pred_true();
         }
-        self.push_pred(Pred::Or(lhs, rhs), alloc)
+        self.push_pred(Pred::Or(lhs, rhs))
     }
 
     pub fn implies(
         &mut self,
         premise: PredId,
-        conclusion: PredId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        conclusion: PredId
     ) -> Result<PredId, VerifyError> {
         let p = self.pred(premise)?;
         let c = self.pred(conclusion)?;
@@ -1367,103 +1329,96 @@ impl<'id> VerifyIr<'id> {
             return Ok(conclusion);
         }
         if matches!(p, Pred::False) || matches!(c, Pred::True) {
-            return self.pred_true(alloc);
+            return self.pred_true();
         }
-        self.push_pred(Pred::Implies(premise, conclusion), alloc)
+        self.push_pred(Pred::Implies(premise, conclusion))
     }
 
     // ---- Statement constructors ----
 
     fn push_stmt(
         &mut self,
-        node: Stmt,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        node: Stmt
     ) -> Result<StmtId, VerifyError> {
         self.check_node_cap()?;
         let id = StmtId(self.stmt_count());
-        ({ let alloc = *alloc.alloc(); self.stmts.try_push(node, alloc) })
+        ({  self.stmts.try_push(node) })
             .map_err(|_| VerifyError::AllocFailure)?;
         Ok(id)
     }
 
-    pub fn nop(&mut self, alloc: &BrandedAlloc<'id, Alloc<'_>>) -> Result<StmtId, VerifyError> {
-        self.push_stmt(Stmt::Nop, alloc)
+    pub fn nop(&mut self) -> Result<StmtId, VerifyError> {
+        self.push_stmt(Stmt::Nop)
     }
 
     pub fn seq(
         &mut self,
-        stmts: &[StmtId],
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        stmts: &[StmtId]
     ) -> Result<StmtId, VerifyError> {
         for &s in stmts {
             self.stmt(s)?;
         }
         let start = u32::try_from(self.stmt_items.len()).map_err(|_| VerifyError::AllocFailure)?;
         let len = u32::try_from(stmts.len()).map_err(|_| VerifyError::AllocFailure)?;
-        ({ let alloc = *alloc.alloc(); self.stmt_items.try_extend_from_slice(stmts, alloc) })
+        ({  self.stmt_items.try_extend_from_slice(stmts) })
             .map_err(|_| VerifyError::AllocFailure)?;
-        self.push_stmt(Stmt::Seq { start, len }, alloc)
+        self.push_stmt(Stmt::Seq { start, len })
     }
 
     pub fn assign(
         &mut self,
         var: VarId,
-        expr: ExprId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        expr: ExprId
     ) -> Result<StmtId, VerifyError> {
         self.var_info(var)?;
         self.expr(expr)?;
-        self.push_stmt(Stmt::Assign { var, expr }, alloc)
+        self.push_stmt(Stmt::Assign { var, expr })
     }
 
     pub fn if_stmt(
         &mut self,
         cond: PredId,
         then_branch: StmtId,
-        else_branch: StmtId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        else_branch: StmtId
     ) -> Result<StmtId, VerifyError> {
         self.pred(cond)?;
         self.stmt(then_branch)?;
         self.stmt(else_branch)?;
-        self.push_stmt(Stmt::If { cond, then_branch, else_branch }, alloc)
+        self.push_stmt(Stmt::If { cond, then_branch, else_branch })
     }
 
     pub fn while_loop(
         &mut self,
         invariant: PredId,
         cond: PredId,
-        body: StmtId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        body: StmtId
     ) -> Result<StmtId, VerifyError> {
         self.pred(invariant)?;
         self.pred(cond)?;
         self.stmt(body)?;
-        self.push_stmt(Stmt::While { invariant, cond, body }, alloc)
+        self.push_stmt(Stmt::While { invariant, cond, body })
     }
 
     pub fn index_check(
         &mut self,
         idx: ExprId,
         len: ExprId,
-        label: u32,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        label: u32
     ) -> Result<StmtId, VerifyError> {
         self.expr(idx)?;
         self.expr(len)?;
-        self.push_stmt(Stmt::IndexCheck { idx, len, label }, alloc)
+        self.push_stmt(Stmt::IndexCheck { idx, len, label })
     }
 
     pub fn disjoint_check(
         &mut self,
         i: ExprId,
         j: ExprId,
-        label: u32,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        label: u32
     ) -> Result<StmtId, VerifyError> {
         self.expr(i)?;
         self.expr(j)?;
-        self.push_stmt(Stmt::DisjointCheck { i, j, label }, alloc)
+        self.push_stmt(Stmt::DisjointCheck { i, j, label })
     }
 
     pub fn non_overflow_check(
@@ -1471,30 +1426,27 @@ impl<'id> VerifyIr<'id> {
         expr: ExprId,
         min: i128,
         max: i128,
-        label: u32,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        label: u32
     ) -> Result<StmtId, VerifyError> {
         self.expr(expr)?;
-        self.push_stmt(Stmt::NonOverflowCheck { expr, min, max, label }, alloc)
+        self.push_stmt(Stmt::NonOverflowCheck { expr, min, max, label })
     }
 
     pub fn assert_stmt(
         &mut self,
         pred: PredId,
-        label: u32,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        label: u32
     ) -> Result<StmtId, VerifyError> {
         self.pred(pred)?;
-        self.push_stmt(Stmt::Assert { pred, label }, alloc)
+        self.push_stmt(Stmt::Assert { pred, label })
     }
 
     pub fn assume_stmt(
         &mut self,
-        pred: PredId,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        pred: PredId
     ) -> Result<StmtId, VerifyError> {
         self.pred(pred)?;
-        self.push_stmt(Stmt::Assume { pred }, alloc)
+        self.push_stmt(Stmt::Assume { pred })
     }
 
     pub fn proof_call(
@@ -1503,10 +1455,9 @@ impl<'id> VerifyIr<'id> {
         args: &[ExprId],
         requires: PredId,
         ensures: PredId,
-        label: u32,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        label: u32
     ) -> Result<StmtId, VerifyError> {
-        self.push_call(callee, args, requires, ensures, false, None, label, alloc)
+        self.push_call(callee, args, requires, ensures, false, None, label)
     }
 
     pub fn recursive_call(
@@ -1516,10 +1467,9 @@ impl<'id> VerifyIr<'id> {
         requires: PredId,
         ensures: PredId,
         measure: Option<ExprId>,
-        label: u32,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        label: u32
     ) -> Result<StmtId, VerifyError> {
-        self.push_call(callee, args, requires, ensures, true, measure, label, alloc)
+        self.push_call(callee, args, requires, ensures, true, measure, label)
     }
 
     fn push_call(
@@ -1530,8 +1480,7 @@ impl<'id> VerifyIr<'id> {
         ensures: PredId,
         is_recursive: bool,
         measure: Option<ExprId>,
-        label: u32,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        label: u32
     ) -> Result<StmtId, VerifyError> {
         self.pred(requires)?;
         self.pred(ensures)?;
@@ -1541,10 +1490,10 @@ impl<'id> VerifyIr<'id> {
         self.check_node_cap()?;
         ({  self.stmts.try_reserve(1) })
             .map_err(|_| VerifyError::AllocFailure)?;
-        let (args_start, args_len) = self.store_args(callee, args, alloc)?;
+        let (args_start, args_len) = self.store_args(callee, args)?;
         self.push_stmt(Stmt::Call {
             callee, args_start, args_len, requires, ensures, is_recursive, measure, label,
-        }, alloc)
+        })
     }
 
     // ---- Direct Concrete Model Evaluation (for counterexample self-check & oracles) ----

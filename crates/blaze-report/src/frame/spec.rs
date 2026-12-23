@@ -94,7 +94,7 @@ fn caller_owned_output_appends_the_same_frame() {
         let mut out = blaze_own::cap::String::from("before\n");
         let result = super::render(&mut out, &input, ansi(80), alloc);
         let appended = out.as_str().strip_prefix("before\n") == Some(expected.as_str());
-        out.free(alloc);
+        out.free();
         must_ok(result, "valid finding");
         assert!(appended, "render must append the frame after the existing prefix");
     }

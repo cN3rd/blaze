@@ -104,7 +104,6 @@ impl<'a> IgnoreStack<'a> {
                             base_dir: guard(String::from(base_dir), alloc),
                             rules,
                         },
-                        alloc,
                     );
                 }
             }

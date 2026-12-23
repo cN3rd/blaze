@@ -395,7 +395,7 @@ const NOT_AN_OBJECT: &[&str] = &["-E", "-S", "-M", "-MM", "-?", "--version", "-d
 pub fn read<'a, 'b>(request: u32, state: u32, text: &'b str, roots: &GuestRoots<'_>, alloc: Alloc<'a>) -> Result<Request<'a, 'b>, RequestError> {
     let argv = {
         let mut argv = Scratch::new(alloc);
-        argv.extend_from_iter(text.split('\0'), alloc);
+        argv.extend_from_iter(text.split('\0'));
         argv
     };
     let Some(program) = argv.first().copied().filter(|p| !p.is_empty()) else {
@@ -951,7 +951,7 @@ pub fn plan<'a, 'b>(outputs: &OutputsRef<'b>, roots: &GuestRoots<'_>, demand: &[
         // The assumptions: compiles no `ar` request names, in spawn order.
         let mut named = Scratch::new(alloc);
         for (_, append) in appends.iter() {
-            named.extend_from_iter(append.members.iter().copied(), alloc);
+            named.extend_from_iter(append.members.iter().copied());
         }
         named.sort_unstable();
         for (output, _, compile) in compiles.iter_mut() {
@@ -1934,7 +1934,7 @@ pub fn built<'a>(outputs: &OutputsRef<'_>, made: &[Made<'_>], tree: &[crate::out
                 retained.push((file.name.as_str(), file.len, file.mode, file.sha256));
             }
         }
-        stored.extend_from_iter(retained.iter().copied(), alloc);
+        stored.extend_from_iter(retained.iter().copied());
         for one in made {
             stored.push((one.name, one.file.len, crate::outputs::FileMode::Plain, one.file.sha256));
         }

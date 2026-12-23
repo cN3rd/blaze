@@ -169,12 +169,12 @@ pub fn find(spans: &[Span], pc: u64) -> Option<Span> {
 
 /// Puts `span` in `spans` at its place: refused when it is empty, overlaps a neighbour, or the
 /// array is at its capacity (it never grows: the reader's side must not move).
-pub fn insert(spans: &mut cap::Vec<Span>, span: Span, alloc: Alloc<'_>) -> Result<(), RegError> {
+pub fn insert(spans: &mut cap::Vec<Span>, span: Span) -> Result<(), RegError> {
     let at = insertion_at(spans.as_slice(), spans.capacity(), span)?;
     if at == spans.len() {
         spans.push(span);
     } else {
-        spans.insert_shift(at, span, alloc);
+        spans.insert_shift(at, span);
     }
     Ok(())
 }
@@ -430,7 +430,7 @@ impl<'r> Writer<'r> {
         change: impl FnOnce(&mut cap::Vec<Span>, Alloc<'static>) -> Result<T, RegError>,
     ) -> Result<T, RegError> {
         let registry = self.owner.registry();
-        { let alloc = registry.alloc.local();
+        { 
         let live = registry.current.load(Ordering::SeqCst) & 1;
         let spare = live ^ 1;
         for spin in 0..DRAIN_SPINS {
@@ -455,7 +455,7 @@ impl<'r> Writer<'r> {
             // last edit, and that edit succeeded on `live`, so replaying it here cannot be
             // refused; a refusal means the two sides drifted apart, a registry bug.
             SpareState::Behind(PendingEdit::Add(span)) => {
-                insert(next, span, alloc)?;
+                insert(next, span)?;
             }
             SpareState::Behind(PendingEdit::Remove(prev_lo)) => {
                 remove(next, prev_lo)?;
@@ -475,7 +475,7 @@ impl<'r> Writer<'r> {
 
     /// Internal table-only add (without calling OS unwinder registration).
     fn add_table(&mut self, span: Span) -> Result<(), RegError> {
-        self.run_edit(span.code_lo, SpareState::Behind(PendingEdit::Add(span)), |spans, alloc| { insert(spans, span, alloc) })
+        self.run_edit(span.code_lo, SpareState::Behind(PendingEdit::Add(span)), |spans, alloc| { insert(spans, span) })
     }
 
     /// Internal table-only remove (without calling OS unwinder deregistration).

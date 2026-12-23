@@ -246,7 +246,7 @@ struct Scratch<'a, T>(Vec<T>, Alloc<'a>);
 
 impl<T> Drop for Scratch<'_, T> {
     fn drop(&mut self) {
-        { let alloc = self.1; self.0.clear_and_free(alloc); }
+        {  self.0.clear_and_free(); }
     }
 }
 
@@ -281,7 +281,7 @@ fn write_manifest(policy: &CapabilityPolicy<'_>, out: &mut Vec<u8>, alloc: Alloc
         if out.len().saturating_add(bytes.len()) > MAX_MANIFEST_BYTES {
             return Err(ManifestError::TooLarge);
         }
-        out.try_extend_from_slice(bytes, alloc)?;
+        out.try_extend_from_slice(bytes)?;
         Ok(())
     };
     emit(&BLZCAP_MAGIC)?;
@@ -320,7 +320,7 @@ fn write_manifest(policy: &CapabilityPolicy<'_>, out: &mut Vec<u8>, alloc: Alloc
         return Err(ManifestError::TooLarge);
     }
     let digest = blaze_blake3::hash(out.as_slice());
-    out.try_extend_from_slice(&digest, alloc)?;
+    out.try_extend_from_slice(&digest)?;
     Ok(())
 }
 
@@ -379,14 +379,13 @@ pub fn decode_blzcap_planted<'id, A: Allocator>(
         limits: ResourceLimits { max_memory_bytes, max_fuel, max_open_fds },
         ..CapabilityPolicy::pure_dependency()
     };
-    let policy = policy.try_populate(alloc, |policy| decode_sections(cur, policy, alloc))?;
+    let policy = policy.try_populate(alloc, |policy| decode_sections(cur, policy))?;
     Ok(VerifiedCapManifest { policy, digest: computed })
 }
 
-fn decode_sections<'id, A: Allocator>(
+fn decode_sections<'id>(
     mut cur: Reader<'_>,
-    policy: &mut CapabilityPolicy<'id>,
-    alloc: &BrandedAlloc<'id, A>,
+    policy: &mut CapabilityPolicy<'id>
 ) -> Result<(), ManifestError> {
     let fs_allow_n = cur.read_section_count()?;
     let fs_deny_n = cur.read_section_count()?;
@@ -401,35 +400,35 @@ fn decode_sections<'id, A: Allocator>(
     // ordering below, avoiding a linear duplicate search for every insertion.
     for _ in 0..fs_allow_n {
         let rule = decode_fs_rule(&mut cur)?;
-        policy.fs_allow.try_extend_from_slice(alloc, &[rule])?;
+        policy.fs_allow.try_extend_from_slice(&[rule])?;
     }
     for _ in 0..fs_deny_n {
         let rule = decode_fs_rule(&mut cur)?;
-        policy.fs_deny.try_extend_from_slice(alloc, &[rule])?;
+        policy.fs_deny.try_extend_from_slice(&[rule])?;
     }
     for _ in 0..net_allow_n {
         let rule = decode_net_rule(&mut cur)?;
-        policy.net_allow.try_extend_from_slice(alloc, &[rule])?;
+        policy.net_allow.try_extend_from_slice(&[rule])?;
     }
     for _ in 0..net_deny_n {
         let rule = decode_net_rule(&mut cur)?;
-        policy.net_deny.try_extend_from_slice(alloc, &[rule])?;
+        policy.net_deny.try_extend_from_slice(&[rule])?;
     }
     for _ in 0..env_allow_n {
         let s = cur.read_str()?;
-        policy.env_allow.try_extend_from_slice(alloc, &[EnvRule::new(s)?])?;
+        policy.env_allow.try_extend_from_slice(&[EnvRule::new(s)?])?;
     }
     for _ in 0..env_deny_n {
         let s = cur.read_str()?;
-        policy.env_deny.try_extend_from_slice(alloc, &[EnvRule::new(s)?])?;
+        policy.env_deny.try_extend_from_slice(&[EnvRule::new(s)?])?;
     }
     for _ in 0..proc_allow_n {
         let s = cur.read_str()?;
-        policy.proc_allow.try_extend_from_slice(alloc, &[ProcRule::new(s)?])?;
+        policy.proc_allow.try_extend_from_slice(&[ProcRule::new(s)?])?;
     }
     for _ in 0..proc_deny_n {
         let s = cur.read_str()?;
-        policy.proc_deny.try_extend_from_slice(alloc, &[ProcRule::new(s)?])?;
+        policy.proc_deny.try_extend_from_slice(&[ProcRule::new(s)?])?;
     }
     if !cur.bytes.is_empty() {
         return Err(ManifestError::TrailingBytes);
@@ -634,7 +633,7 @@ fn reject_noncanonical_network_grants_and_section_order() {
         let mut p = crate::Scoped::new(CapabilityPolicy::pure_dependency(), alloc);
         let cidr = CidrV4 { addr: [10, 1, 2, 3], prefix_len: 8 };
         let rule = NetRule::new(NetKind::Connect, HostPattern::CidrV4(cidr), PortRange::single(80));
-        ok(p.net_allow.try_extend_from_slice(alloc, &[rule]));
+        ok(p.net_allow.try_extend_from_slice(&[rule]));
         match encode_blzcap(&p, alloc) {
             Err(e) => assert!(e == ManifestError::InvalidRule(PathError::InvalidHost)),
             Ok(bytes) => {

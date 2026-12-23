@@ -472,7 +472,7 @@ impl RemoteCasTransport for HttpRemoteCasTransport {
                 Ok(Some((got_key, fetched))) if got_key == key => match fetched {
                     Fetched::Answered { status: 200, body, .. } => {
                         out_buf
-                            .try_extend_from_slice(body.as_slice(), alloc)
+                            .try_extend_from_slice(body.as_slice())
                             .map_err(|_| RemoteCasClientError::AllocFailure)?;
                         Ok(true)
                     }
@@ -509,7 +509,7 @@ impl RemoteCasTransport for HttpRemoteCasTransport {
             self.submit_post(url, auth_header, req_body, max_resp_bytes, 0, &tx)?;
             drop(tx);
             let (_, body) = receive_post(&rx)?;
-            out_buf.try_extend_from_slice(body.as_slice(), alloc)
+            out_buf.try_extend_from_slice(body.as_slice())
                 .map_err(|_| RemoteCasClientError::AllocFailure)
         }
         #[cfg(not(feature = "fetch"))]
@@ -680,7 +680,7 @@ fn sync_peer_seed_pack<'id, A: Allocator>(
         { let alloc = erased.handle();
             let _ = payloads.0.try_insert(item.key, item.payload, alloc)
                 .map_err(|_| RemoteCasClientError::AllocFailure)?;
-            peer_keys.0.try_push(item.key, alloc).map_err(|_| RemoteCasClientError::AllocFailure)?;
+            peer_keys.0.try_push(item.key).map_err(|_| RemoteCasClientError::AllocFailure)?;
         }
         if sink.contains(&item.key)? {
             shared_keys.try_push(item.key).map_err(|_| RemoteCasClientError::AllocFailure)?;
@@ -803,7 +803,7 @@ impl<D: Driver> LocalCasRecordSink for LentCasRecordSink<'_, D> {
         };
         match opt {
             Some(held) => {
-                out.try_extend_from_slice(held.bytes, alloc)
+                out.try_extend_from_slice(held.bytes)
                     .map_err(|_| RemoteCasClientError::AllocFailure)?;
                 Ok(true)
             }
@@ -943,8 +943,7 @@ impl BootRibbonPrefetch {
     /// (`Ok(true)` if 200 OK, `Ok(false)` if 404 or offline).
     fn collect_into(
         &self,
-        out_buf: &mut Vec<u8>,
-        alloc: blaze_own::Alloc<'_>,
+        out_buf: &mut Vec<u8>
     ) -> Result<bool, RemoteCasClientError> {
         #[cfg(feature = "fetch")]
         {
@@ -955,7 +954,7 @@ impl BootRibbonPrefetch {
             match blaze_http::mailbox::answer("remote CAS boot BLZRIB01 prefetch", &request.rx, wait) {
                 Ok(Some((_, blaze_http::driver::Fetched::Answered { status: 200, body, .. }))) => {
                     out_buf
-                        .try_extend_from_slice(body.as_slice(), alloc)
+                        .try_extend_from_slice(body.as_slice())
                         .map_err(|_| RemoteCasClientError::AllocFailure)?;
                     Ok(true)
                 }
@@ -1498,8 +1497,8 @@ impl RemoteCasClient {
                     return Err(RemoteCasClientError::MissingBatchRecord);
                 }
                 let end = flat_payloads.len();
-                { let alloc = scratch;
-                    spans.0.try_push((rec.key, start, end), alloc).map_err(|_| RemoteCasClientError::AllocFailure)?;
+                { 
+                    spans.0.try_push((rec.key, start, end)).map_err(|_| RemoteCasClientError::AllocFailure)?;
                 }
             }
 
@@ -1512,8 +1511,8 @@ impl RemoteCasClient {
                     let payload = flat_slice
                         .get(start..end)
                         .ok_or(RemoteCasClientError::MissingBatchRecord)?;
-                    { let alloc = scratch;
-                        items.0.try_push(BatchPushItem { key, payload }, alloc).map_err(|_| RemoteCasClientError::AllocFailure)?;
+                    { 
+                        items.0.try_push(BatchPushItem { key, payload }).map_err(|_| RemoteCasClientError::AllocFailure)?;
                     }
                 }
                 LinearGuard::new(
@@ -1608,8 +1607,8 @@ fn encode_branch_seed_pack<'id, S: LocalCasRecordSink, A: Allocator, R>(
             flat_payloads.truncate(start);
             continue;
         }
-        { let alloc = scratch;
-            spans.0.try_push((key, start, end), alloc).map_err(|_| RemoteCasClientError::AllocFailure)?;
+        { 
+            spans.0.try_push((key, start, end)).map_err(|_| RemoteCasClientError::AllocFailure)?;
         }
     }
 
@@ -1621,7 +1620,7 @@ fn encode_branch_seed_pack<'id, S: LocalCasRecordSink, A: Allocator, R>(
         let payload = flat_slice
             .get(start..end)
             .ok_or(RemoteCasClientError::MissingBatchRecord)?;
-        { let alloc = scratch;
+        { 
             items.0.try_push(
                 BatchRespItem {
                     key,
@@ -1629,7 +1628,6 @@ fn encode_branch_seed_pack<'id, S: LocalCasRecordSink, A: Allocator, R>(
                     signature_verified,
                     payload,
                 },
-                alloc,
             ).map_err(|_| RemoteCasClientError::AllocFailure)?;
         }
     }
@@ -1851,7 +1849,7 @@ impl RemoteCasSession {
         };
         let erased = Erased::new(alloc.alloc());
         let mut raw = { let alloc = erased.handle(); Scratch::new(alloc) };
-        let collected = { let alloc = erased.handle(); pending.collect_into(&mut raw, alloc) };
+        let collected = {  pending.collect_into(&mut raw) };
         let result = match collected {
             Ok(found) => self.client.on_boot_ribbon_bytes(
                 found.then_some(raw.as_slice()),
@@ -2471,7 +2469,7 @@ use super::{
         ) -> Result<bool, RemoteCasClientError> {
             for e in self.entries.as_slice() {
                 if &e.key == key {
-                    out.try_extend_from_slice(e.as_slice(), alloc)
+                    out.try_extend_from_slice(e.as_slice())
                         .map_err(|_| RemoteCasClientError::AllocFailure)?;
                     return Ok(true);
                 }
@@ -2549,13 +2547,13 @@ use super::{
             }
             if !self.oidc_json.is_empty() && url.contains("audience=") {
                 out_buf
-                    .try_extend_from_slice(self.oidc_json, alloc)
+                    .try_extend_from_slice(self.oidc_json)
                     .map_err(|_| RemoteCasClientError::AllocFailure)?;
                 return Ok(true);
             }
             if url.ends_with(RIBBON_PATH_SUFFIX) {
                 out_buf
-                    .try_extend_from_slice(self.ribbon_wire, alloc)
+                    .try_extend_from_slice(self.ribbon_wire)
                     .map_err(|_| RemoteCasClientError::AllocFailure)?;
                 return Ok(true);
             }
@@ -2570,7 +2568,7 @@ use super::{
                 if rhex == hex {
                     let start = out_buf.len();
                     out_buf
-                        .try_extend_from_slice(rec.as_slice(), alloc)
+                        .try_extend_from_slice(rec.as_slice())
                         .map_err(|_| RemoteCasClientError::AllocFailure)?;
                     if self.tamper_key == Some(rec.key) {
                         if let Some(first) = out_buf.as_mut_slice().get_mut(start) {
@@ -2642,7 +2640,7 @@ use super::{
                     encode_iblt_message(&response, alloc).map_err(delta_error)?,
                     |bytes: Vec<u8>| bytes.drop_with(alloc),
                 );
-                return out_buf.try_extend_from_slice(wire.as_slice(), alloc)
+                return out_buf.try_extend_from_slice(wire.as_slice())
                     .map_err(|_| RemoteCasClientError::AllocFailure);
             }
             if let Ok(pull_req) = decode_pull_batch_req(req_body) {
@@ -2689,7 +2687,7 @@ use super::{
                         .map_err(RemoteCasClientError::Cas)?,
                     |v| v.drop_with(alloc),
                 );
-                return out_buf.try_extend_from_slice(encoded.as_slice(), alloc)
+                return out_buf.try_extend_from_slice(encoded.as_slice())
                     .map_err(|_| RemoteCasClientError::AllocFailure);
             }
 
@@ -2710,7 +2708,7 @@ use super::{
                     deduplicated_count: 0,
                     rejected_count: 0,
                 });
-                ({ out_buf.try_extend_from_slice(&ack, alloc) })
+                ({ out_buf.try_extend_from_slice(&ack) })
                     .map_err(|_| RemoteCasClientError::AllocFailure)
             })
         }
@@ -2741,7 +2739,7 @@ use super::{
         );
         { let alloc = heap.alloc();
             let mut raw = Scratch::new(alloc);
-            assert!(!must_ok(ribbon.collect_into(&mut raw, alloc), "offline ribbon collection"));
+            assert!(!must_ok(ribbon.collect_into(&mut raw), "offline ribbon collection"));
         }
         BrandedAlloc::scope(heap.alloc(), |alloc| {
             let mut sink = InMemoryCasSink::new();

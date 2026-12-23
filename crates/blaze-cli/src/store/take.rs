@@ -2936,7 +2936,7 @@ fn fetch_wave_from_lan_peer<'w>(
             Err(_) => wave.add(LanWave::failed(PeerStep::Worker, None, PeerWhy::WorkerFailed)),
         }
     }
-    { tasks.free(alloc); }
+    { tasks.free(); }
     if scope.join(cx).is_err() {
         wave.add(LanWave::failed(PeerStep::Worker, None, PeerWhy::WorkerFailed));
     }

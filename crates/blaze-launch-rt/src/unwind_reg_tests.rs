@@ -156,9 +156,9 @@ fn the_finder_finds_a_pcs_row() {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let mut spans = crate::guarded::guard(cap::Vec::with_capacity(3), alloc);
-        insert(&mut spans.get_mut().0, span(0x2000, 0x2040), alloc).expect("first");
-        insert(&mut spans.get_mut().0, span(0x1000, 0x1100), alloc).expect("second, before the first");
-        insert(&mut spans.get_mut().0, span(0x3000, 0x3004), alloc).expect("third");
+        insert(&mut spans.get_mut().0, span(0x2000, 0x2040)).expect("first");
+        insert(&mut spans.get_mut().0, span(0x1000, 0x1100)).expect("second, before the first");
+        insert(&mut spans.get_mut().0, span(0x3000, 0x3004)).expect("third");
         assert_eq!(find(spans.as_slice(), 0x1000).map(|s| s.code_lo), Some(0x1000));
         assert_eq!(find(spans.as_slice(), 0x10ff).map(|s| s.code_lo), Some(0x1000));
         assert_eq!(find(spans.as_slice(), 0x1100), None, "a record's end is not in it");
@@ -168,10 +168,10 @@ fn the_finder_finds_a_pcs_row() {
         assert_eq!(find(spans.as_slice(), 0x3003).map(|s| s.code_lo), Some(0x3000));
         assert_eq!(find(spans.as_slice(), u64::MAX), None);
         // Planted: an overlap with either neighbour, and an empty span.
-        assert_eq!(insert(&mut spans.get_mut().0, span(0x10f0, 0x1200), alloc), Err(RegError::Overlaps { code_lo: 0x10f0, other_lo: 0x1000 }));
-        assert_eq!(insert(&mut spans.get_mut().0, span(0x1f00, 0x2001), alloc), Err(RegError::Overlaps { code_lo: 0x1f00, other_lo: 0x2000 }));
-        assert_eq!(insert(&mut spans.get_mut().0, span(0x5000, 0x5000), alloc), Err(RegError::Empty { code_lo: 0x5000, code_hi: 0x5000 }));
-        assert_eq!(insert(&mut spans.get_mut().0, span(0x6000, 0x6010), alloc), Err(RegError::Full { cap: 3 }));
+        assert_eq!(insert(&mut spans.get_mut().0, span(0x10f0, 0x1200)), Err(RegError::Overlaps { code_lo: 0x10f0, other_lo: 0x1000 }));
+        assert_eq!(insert(&mut spans.get_mut().0, span(0x1f00, 0x2001)), Err(RegError::Overlaps { code_lo: 0x1f00, other_lo: 0x2000 }));
+        assert_eq!(insert(&mut spans.get_mut().0, span(0x5000, 0x5000)), Err(RegError::Empty { code_lo: 0x5000, code_hi: 0x5000 }));
+        assert_eq!(insert(&mut spans.get_mut().0, span(0x6000, 0x6010)), Err(RegError::Full { cap: 3 }));
         assert_eq!(remove(&mut spans.get_mut().0, 0x2000).map(|s| s.code_hi), Ok(0x2040));
         assert_eq!(find(spans.as_slice(), 0x2020), None);
         assert_eq!(remove(&mut spans.get_mut().0, 0x2000), Err(RegError::NotRegistered { code_lo: 0x2000 }));

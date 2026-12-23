@@ -1929,8 +1929,7 @@ impl Buckets {
         b.crate_state.extend_from_iter(names.crates().iter().map(|c| CrateState {
             incoherent: blaze_scope::items_record::root_may_write_incoherent(c),
             linked: None,
-        }),
-        alloc);
+        }));
         b.file_all(names, &index.impls);
         // Each refused derive's gap (D193 point 5), as the items record writes it: the solve's
         // values give the same rows (blaze-scope `each_refused_impl_row`, the one home).

@@ -112,7 +112,7 @@ impl BodyDigest {
         let mut work = LinearGuard::new(CompactVec::new(), move |v: CompactVec<StmtId>| {
             v.drop_with(*alloc.alloc());
         });
-        ({ let alloc = *alloc.alloc(); work.try_push(root, alloc) })
+        ({  work.try_push(root) })
             .map_err(|_| VerifyError::AllocFailure)?;
 
         let mut steps = StepBudget::new(limits.max_steps);
@@ -130,7 +130,7 @@ impl BodyDigest {
                         return Err(VerifyError::InvalidStmt { stmt: stmt_id, count: ir.stmt_count() });
                     }
                     for &child in children.iter().rev() {
-                        ({ let alloc = *alloc.alloc(); work.try_push(child, alloc) })
+                        ({  work.try_push(child) })
                             .map_err(|_| VerifyError::AllocFailure)?;
                     }
                 }
@@ -142,16 +142,16 @@ impl BodyDigest {
                 Stmt::If { cond, then_branch, else_branch } => {
                     w.write_u8(4);
                     w.write_pred(ir, cond)?;
-                    ({ let alloc = *alloc.alloc(); work.try_push(else_branch, alloc) })
+                    ({  work.try_push(else_branch) })
                         .map_err(|_| VerifyError::AllocFailure)?;
-                    ({ let alloc = *alloc.alloc(); work.try_push(then_branch, alloc) })
+                    ({  work.try_push(then_branch) })
                         .map_err(|_| VerifyError::AllocFailure)?;
                 }
                 Stmt::While { invariant, cond, body } => {
                     w.write_u8(5);
                     w.write_pred(ir, invariant)?;
                     w.write_pred(ir, cond)?;
-                    ({ let alloc = *alloc.alloc(); work.try_push(body, alloc) })
+                    ({  work.try_push(body) })
                         .map_err(|_| VerifyError::AllocFailure)?;
                 }
                 Stmt::IndexCheck { idx, len, label } => {
@@ -1171,8 +1171,7 @@ impl<'id> ProofDb<'id> {
     /// Inserts a verified [`ProofCert`], refusing key collisions with differing certificates.
     pub fn insert(
         &mut self,
-        cert: ProofCert,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        cert: ProofCert
     ) -> Result<InsertOutcome, ProofDbError> {
         if !cert.replayed {
             return Err(ProofDbError::InvalidCertRecord);
@@ -1202,7 +1201,7 @@ impl<'id> ProofDb<'id> {
                         limit: self.limits.max_entries,
                     });
                 }
-                ({ let alloc = *alloc.alloc(); self.entries.try_insert_shift(insert_pos, cert, alloc) })
+                ({  self.entries.try_insert_shift(insert_pos, cert) })
                     .map_err(|_| ProofDbError::AllocFailure)?;
                 Ok(InsertOutcome::Inserted)
             }
@@ -1229,8 +1228,7 @@ impl<'id> ProofDb<'id> {
     /// format (`BLZPRF01` header + sorted entries + trailing 32-byte BLAKE3 checksum).
     pub fn encode(
         &self,
-        out: &mut CompactVec<u8>,
-        alloc: Alloc<'_>,
+        out: &mut CompactVec<u8>
     ) -> Result<usize, ProofDbError> {
         let start_len = out.len();
         let entry_count = u32::try_from(self.entries.len()).map_err(|_| ProofDbError::InvalidCertRecord)?;
@@ -1245,19 +1243,19 @@ impl<'id> ProofDb<'id> {
             .ok_or(ProofDbError::InvalidCertRecord)?;
 
         out.try_reserve(total_len).map_err(|_| ProofDbError::AllocFailure)?;
-        out.try_extend_from_slice(&PROOF_DB_MAGIC, alloc).map_err(|_| ProofDbError::AllocFailure)?;
+        out.try_extend_from_slice(&PROOF_DB_MAGIC).map_err(|_| ProofDbError::AllocFailure)?;
         let count_bytes = entry_count.to_le_bytes();
-        out.try_extend_from_slice(&count_bytes, alloc).map_err(|_| ProofDbError::AllocFailure)?;
+        out.try_extend_from_slice(&count_bytes).map_err(|_| ProofDbError::AllocFailure)?;
 
         for cert in self.entries.as_slice() {
-            out.try_extend_from_slice(&cert.proof_key.0, alloc)
+            out.try_extend_from_slice(&cert.proof_key.0)
                 .map_err(|_| ProofDbError::AllocFailure)?;
-            out.try_extend_from_slice(&cert.cert_digest.0, alloc)
+            out.try_extend_from_slice(&cert.cert_digest.0)
                 .map_err(|_| ProofDbError::AllocFailure)?;
             let mask_bytes = cert.checked_rules_mask.to_le_bytes();
-            out.try_extend_from_slice(&mask_bytes, alloc)
+            out.try_extend_from_slice(&mask_bytes)
                 .map_err(|_| ProofDbError::AllocFailure)?;
-            out.try_push(cert.witness_kind_tag, alloc)
+            out.try_push(cert.witness_kind_tag)
                 .map_err(|_| ProofDbError::AllocFailure)?;
         }
 
@@ -1266,7 +1264,7 @@ impl<'id> ProofDb<'id> {
             .get(start_len..)
             .ok_or(ProofDbError::InvalidCertRecord)?;
         let checksum = compute_proof_db_checksum(payload);
-        out.try_extend_from_slice(&checksum, alloc).map_err(|_| ProofDbError::AllocFailure)?;
+        out.try_extend_from_slice(&checksum).map_err(|_| ProofDbError::AllocFailure)?;
         Ok(total_len)
     }
 
@@ -1388,7 +1386,7 @@ impl<'id> ProofDb<'id> {
                 checked_rules_mask: mask,
                 witness_kind_tag: tag,
             };
-            ({ let alloc = *alloc.alloc(); entries.try_push(cert, alloc) })
+            ({  entries.try_push(cert) })
                 .map_err(|_| ProofDbError::AllocFailure)?;
             offset = tag_end;
             idx += 1;

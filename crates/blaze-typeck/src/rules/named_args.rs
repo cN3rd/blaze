@@ -100,7 +100,7 @@ fn bind_explicit_args(
         }
     }
     let mut inverse = crate::scratch_vec(alloc);
-    inverse.try_resize(arity, usize::MAX, alloc).map_err(ArgBindingError::Alloc)?;
+    inverse.try_resize(arity, usize::MAX).map_err(ArgBindingError::Alloc)?;
     let mut slots = crate::scratch_vec(alloc);
     let mut named = false;
     for (source_index, arg) in args.iter().enumerate() {
@@ -118,7 +118,7 @@ fn bind_explicit_args(
             return Err(DuplicateLabel(arg.label.ok_or(ArityMismatch)?));
         }
         *previous = source_index;
-        slots.try_push(ArgSlotMapping { source_index, param_index, expr: arg.expr, labeled: arg.label.is_some() }, alloc)
+        slots.try_push(ArgSlotMapping { source_index, param_index, expr: arg.expr, labeled: arg.label.is_some() })
             .map_err(|r| ArgBindingError::Alloc(r.why))?;
     }
     let missing = match defaults {
@@ -271,7 +271,7 @@ fn positional_edits<'s>(
     });
     if let Some(first) = current {
         let mut post_fix_specs = crate::scratch_vec(alloc);
-        post_fix_specs.try_extend_from_slice(args, alloc)?;
+        post_fix_specs.try_extend_from_slice(args)?;
         for (index, spec) in post_fix_specs.iter_mut().enumerate().skip(first.start_param) {
             if spec.label.is_none() {
                 spec.label = params.get(index).copied().and_then(param_label);

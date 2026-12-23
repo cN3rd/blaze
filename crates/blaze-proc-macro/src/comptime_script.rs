@@ -1378,7 +1378,7 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
                         op: "read(byte count)",
                         errno: i32::from(blaze_sys::Errno::Overflow.raw()),
                     })?;
-                    incoming.0.try_extend_from_slice(chunk, alloc).map_err(|error| ComptimeScriptError::FrameAllocation {
+                    incoming.0.try_extend_from_slice(chunk).map_err(|error| ComptimeScriptError::FrameAllocation {
                         package: script.package.to_owned(),
                         error,
                     })?;
@@ -1746,7 +1746,7 @@ impl<P: Planted<ComptimePlant>> InprocFrameHandler for InprocScriptContext<'_, '
         let alloc = self.alloc;
         let package = self.driver.package;
         match self.driver.drain_effects(self.host, now_ns, alloc, |frame| {
-            reply.try_extend_from_slice(frame, alloc).map_err(|error| ComptimeScriptError::Inproc {
+            reply.try_extend_from_slice(frame).map_err(|error| ComptimeScriptError::Inproc {
                 package: package.to_owned(),
                 why: format!("buffer reply frame: {error}"),
             })?;

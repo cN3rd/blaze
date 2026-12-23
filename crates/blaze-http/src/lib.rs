@@ -104,7 +104,7 @@ use core::fmt;
         #[cfg(all(test, feature = "h3"))]
         pub(super) fn from_iter_in(iter: impl IntoIterator<Item = T>, grant: SharedAlloc<'a>) -> Self {
             let mut result = Self::new(grant);
-            { let alloc = grant.local(); result.values.extend_from_iter(iter, alloc) };
+            {  result.values.extend_from_iter(iter) };
             result
         }
 
@@ -133,11 +133,11 @@ use core::fmt;
         }
 
         pub(crate) fn try_push(&mut self, value: T) -> Result<(), AllocFailure> {
-            { let alloc = self.grant.local(); self.values.try_push(value, alloc).map_err(|refused| refused.why) }
+            {  self.values.try_push(value).map_err(|refused| refused.why) }
         }
 
         pub(super) fn try_extend_from_iter(&mut self, iter: impl IntoIterator<Item = T>) -> Result<(), AllocFailure> {
-            { let alloc = self.grant.local(); self.values.try_extend_from_iter(iter, alloc) }
+            {  self.values.try_extend_from_iter(iter) }
         }
 
         /// Removes the last value, retaining the allocation.
@@ -178,11 +178,11 @@ use core::fmt;
         }
 
         pub(super) fn try_extend_from_slice(&mut self, slice: &[T]) -> Result<(), AllocFailure> {
-            { let alloc = self.grant.local(); self.values.try_extend_from_slice(slice, alloc) }
+            {  self.values.try_extend_from_slice(slice) }
         }
 
         pub(super) fn try_resize(&mut self, len: usize, value: T) -> Result<(), AllocFailure> {
-            { let alloc = self.grant.local(); self.values.try_resize(len, value, alloc) }
+            {  self.values.try_resize(len, value) }
         }
     }
 

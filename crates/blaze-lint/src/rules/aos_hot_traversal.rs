@@ -106,13 +106,13 @@ impl<'u> Stream<'u> {
                 if is_locally_allowed(view, i, "aos_hot_traversal") {
                     return;
                 }
-                { let alloc = sink.alloc;
+                { 
                     let traversal = Traversal {
                         at: i, open, close, next: open + 1, name,
                         field: None, invalid: false, saw_debug_print: false,
                         top_semis: 0, brace_depth: 0,
                     };
-                    let _recorded = sink.record(self.loops.try_push(traversal, alloc));
+                    let _recorded = sink.record(self.loops.try_push(traversal));
                 }
             }
         }

@@ -299,7 +299,7 @@ pub struct UniformLayoutSpec<'a> {
 impl UniformLayoutSpec<'_> {
     // Field types are opaque hashes. The producer supplies target-specific alignments
     // and strides. Check the resulting byte ranges independently of declaration order.
-    fn validate(&self, expected: UniformSchemaHash, alloc: Alloc<'_>) -> Result<(), EmitError> {
+    fn validate(&self, expected: UniformSchemaHash) -> Result<(), EmitError> {
         if self.schema_hash == UniformSchemaHash::NONE || self.schema_hash != expected {
             return Err(EmitError::InvalidUniformLayout { what: "uniform binding schema mismatch" });
         }
@@ -315,13 +315,13 @@ impl UniformLayoutSpec<'_> {
                 || field.offset % field.align != 0
                 || field.size == 0
             {
-                ranges.free(alloc);
+                ranges.free();
                 return Err(EmitError::InvalidUniformLayout {
                     what: "invalid uniform field size or alignment",
                 });
             }
             let Some(end) = field.offset.checked_add(field.size).filter(|&end| end <= self.size) else {
-                ranges.free(alloc);
+                ranges.free();
                 return Err(EmitError::InvalidUniformLayout {
                     what: "uniform field exceeds struct size",
                 });
@@ -332,7 +332,7 @@ impl UniformLayoutSpec<'_> {
         let sorted = ranges.as_slice();
         let overlap = sorted.iter().zip(sorted.iter().skip(1)).any(|(a, b)| a.1 > b.0);
         if overlap {
-            ranges.free(alloc);
+            ranges.free();
             return Err(EmitError::InvalidUniformLayout { what: "overlapping uniform fields" });
         }
         // Snapshot diffs identify fields by name, so two disjoint ranges must
@@ -340,7 +340,7 @@ impl UniformLayoutSpec<'_> {
         ranges.as_mut_slice().sort_unstable_by_key(|range| range.2);
         let sorted = ranges.as_slice();
         let duplicate = sorted.iter().zip(sorted.iter().skip(1)).any(|(a, b)| a.2 == b.2);
-        ranges.free(alloc);
+        ranges.free();
         if duplicate {
             return Err(EmitError::InvalidUniformLayout { what: "duplicate uniform field name" });
         }
@@ -532,7 +532,7 @@ pub fn compile_shader_blob(
     alloc: Alloc<'_>,
 ) -> Result<CompiledShaderBlob, EmitError> {
     if let Some(layout) = opts.uniform_layout {
-        layout.validate(opts.uniform_schema_hash, alloc)?;
+        layout.validate(opts.uniform_schema_hash)?;
     }
     let safe = verify_safe_gpu_air(module, verified, func_idx, opts.safety_policy, alloc)?;
     let safety_cert = *safe.cert();
@@ -983,8 +983,7 @@ pub fn diff_shader_and_const_blobs(
             new_content_hash: new_index.map(|_| shader.content_hash),
             new_index,
             kind,
-        },
-        alloc) {
+        }) {
             refused.value.drop_with(alloc);
             return Err(refused.why);
         }
@@ -1021,8 +1020,7 @@ pub fn diff_shader_and_const_blobs(
             new_content_hash: new_index.map(|_| table.content_hash),
             new_index,
             schema_compatible,
-        },
-        alloc).map_err(|refused| refused.why)?;
+        }).map_err(|refused| refused.why)?;
     }
 
     Ok(ShaderDelta {
@@ -1056,8 +1054,7 @@ use crate::{GpuSafetyPolicy, PtxTarget, verify_module};
     #[test]
     fn uniform_layout_checks_offsets_padding_and_schema() {
         let counting = Counting::new(TestHeap);
-        let erased = Erased::new(&counting);
-        { let alloc = erased.handle();
+        { 
             let hash = super::UniformSchemaHash(1);
             let vector = UniformFieldSpec {
                 name: "v", field_type_hash: 1, offset: 0, size: 12, align: 16,
@@ -1067,9 +1064,9 @@ use crate::{GpuSafetyPolicy, PtxTarget, verify_module};
             };
             let fields = [scalar, vector];
             let layout = UniformLayoutSpec { schema_hash: hash, size: 16, align: 16, fields: &fields };
-            assert_eq!(layout.validate(hash, alloc), Ok(()));
-            assert!(layout.validate(super::UniformSchemaHash(2), alloc).is_err());
-            assert!(UniformLayoutSpec { size: 20, ..layout }.validate(hash, alloc).is_err());
+            assert_eq!(layout.validate(hash), Ok(()));
+            assert!(layout.validate(super::UniformSchemaHash(2)).is_err());
+            assert!(UniformLayoutSpec { size: 20, ..layout }.validate(hash).is_err());
             for bad in [
                 UniformFieldSpec { name: "v", ..scalar },
                 UniformFieldSpec { offset: 8, ..scalar },
@@ -1079,7 +1076,7 @@ use crate::{GpuSafetyPolicy, PtxTarget, verify_module};
                 UniformFieldSpec { align: 3, ..scalar },
             ] {
                 let invalid = [vector, bad];
-                assert!(UniformLayoutSpec { fields: &invalid, ..layout }.validate(hash, alloc).is_err());
+                assert!(UniformLayoutSpec { fields: &invalid, ..layout }.validate(hash).is_err());
             }
         }
         counting.assert_empty();
@@ -1098,7 +1095,7 @@ use crate::{GpuSafetyPolicy, PtxTarget, verify_module};
                 SnapshotPair::Present { old: Some((0, &3)), new: (2, &3) },
                 SnapshotPair::Removed((3, &4)),
             ]);
-            pairs.free(alloc);
+            pairs.free();
         }
         counting.assert_empty();
         Ok(())
@@ -1187,7 +1184,7 @@ use crate::{GpuSafetyPolicy, PtxTarget, verify_module};
             alloc,
         );
         let s2 = m.node_outputs(st)[0];
-        m.seal_region(root, &[gid, idx0, u_ld, k, sum, st], &[s2], alloc);
+        m.seal_region(root, &[gid, idx0, u_ld, k, sum, st], &[s2]);
         m.push_func("compute_main", root, true, [64, 1, 1]);
         m
     }

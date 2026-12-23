@@ -47,8 +47,7 @@ fn record<'a>(n: u8, len: usize, alloc: Alloc<'a>) -> Guarded<'a, cap::Vec<u8>> 
     let mut bytes = guard(cap::Vec::with_capacity(len), alloc);
     bytes.get_mut().0.extend_from_iter((0..len).map(|i| {
         blaze_own::blaze_int::Cast::<usize, u8>::truncate(i).wrapping_mul(31).wrapping_add(n)
-    }),
-    alloc);
+    }));
     bytes
 }
 

@@ -799,11 +799,11 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         let mut kept: Scratch<'_, Kept> = { Scratch::new(alloc) };
         if let Some(heads) = current.suite_heads {
             for head in heads {
-                kept.extend_from_iter(head.rows().map(|row| row.kept), alloc);
+                kept.extend_from_iter(head.rows().map(|row| row.kept));
             }
             kept.sort_unstable_by_key(|row| row.test);
         } else {
-            kept.extend_from_iter(current.head.rows().map(|row| row.kept), alloc);
+            kept.extend_from_iter(current.head.rows().map(|row| row.kept));
         }
         // A remote receipt can carry the head alone for a local output-bearing pass.
         // An output request needs the result record before the plan can serve a hit.
@@ -1046,8 +1046,8 @@ impl<'a, 'r> TestLoop<'a, 'r> {
             let mut decided = { let alloc = self.alloc;
                 let mut ids = Scratch::new(alloc);
                 let entries = self.entries.get(current.first_entry..).ok_or(LoopError::SummaryShape)?;
-                ids.extend_from_iter(entries.iter().map(|entry| entry.test), alloc);
-                ids.extend_from_iter(current.changes.iter().map(|change| change.test), alloc);
+                ids.extend_from_iter(entries.iter().map(|entry| entry.test));
+                ids.extend_from_iter(current.changes.iter().map(|change| change.test));
                 ids
             };
             decided.sort_unstable();
@@ -1064,7 +1064,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         if current.owners.is_some() {
             let mut changes = { let alloc = self.alloc;
                 let mut changes = Scratch::with_capacity(current.changes.len(), alloc);
-                changes.extend_from_iter(current.changes.iter().map(|change| (change.suite, *change)), alloc);
+                changes.extend_from_iter(current.changes.iter().map(|change| (change.suite, *change)));
                 changes
             };
             changes.sort_unstable_by_key(|(suite, change)| (*suite, change.test));
@@ -1073,8 +1073,8 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                 current.suite = owner;
                 current.head = current.head_of(owner);
                 current.changes.clear();
-                { let alloc = self.alloc;
-                    current.changes.extend_from_iter(group.iter().map(|(_, change)| *change), alloc);
+                { 
+                    current.changes.extend_from_iter(group.iter().map(|(_, change)| *change));
                 }
                 write_records(&mut current, self.alloc, out)?;
             }
@@ -1192,7 +1192,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
             }
         }
         let mut findings = { let alloc = self.alloc; Scratch::with_capacity(self.flaky.len(), alloc) };
-        { let alloc = self.alloc; findings.extend_from_iter(self.flaky.iter().map(|finding| finding.flaky.test), alloc); }
+        {  findings.extend_from_iter(self.flaky.iter().map(|finding| finding.flaky.test)); }
         findings.sort_unstable();
         let mut flaky_lines = { let alloc = self.alloc; Scratch::with_capacity(findings.len(), alloc) };
         for test in findings.iter().copied() {

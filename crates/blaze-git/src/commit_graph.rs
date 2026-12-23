@@ -535,7 +535,7 @@ impl<'b, 'a> CommitGraph<'b, 'a> {
     }
 
     /// Append parent global graph positions for commit at `(layer_idx, commit)` into `out`.
-    pub fn parents_into(&self, layer_idx: usize, commit: &GraphCommit, out: &mut Vec<u32>, alloc: Alloc<'_>)
+    pub fn parents_into(&self, layer_idx: usize, commit: &GraphCommit, out: &mut Vec<u32>)
         -> Result<(), GitError>
     {
         let layer = self.layers.0.get(layer_idx).ok_or_else(|| err(layer_idx, ErrorKind::Malformed))?;
@@ -543,7 +543,7 @@ impl<'b, 'a> CommitGraph<'b, 'a> {
         let mut result = Ok(());
         layer.visit_parents(commit, |pos| {
             if result.is_ok() {
-                result = { out.try_push(pos, alloc) }
+                result = { out.try_push(pos) }
                     .map_err(|failure| GitError::allocation(GitFile::CommitGraph, out.len(), failure.why));
             }
         });

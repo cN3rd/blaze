@@ -139,7 +139,7 @@ const _: () = assert!(core::mem::size_of::<GuardedVec<'static, u8>>() <= 4 * cor
 impl<T> Drop for GuardedVec<'_, T> {
     #[inline]
     fn drop(&mut self) {
-        { let alloc = self.1; self.0.clear_and_free(alloc); }
+        {  self.0.clear_and_free(); }
     }
 }
 
@@ -173,7 +173,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
     #[inline]
     pub(crate) fn insert_shift(&mut self, index: usize, value: T) {
-        { let alloc = self.1; self.0.insert_shift(index, value, alloc) }
+        {  self.0.insert_shift(index, value) }
     }
 
     #[inline]
@@ -332,7 +332,7 @@ impl<T: Clone> Clone for GuardedVec<'_, T> {
 impl<T> Extend<T> for GuardedVec<'_, T> {
     #[inline]
     fn extend<I: IntoIterator<Item = T>>(&mut self, items: I) {
-        { let alloc = self.1; self.0.extend_from_iter(items, alloc) }
+        {  self.0.extend_from_iter(items) }
     }
 }
 

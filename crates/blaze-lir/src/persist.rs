@@ -298,10 +298,9 @@ pub fn read(buffer: &[u8]) -> Result<View<'_>, ReadError> {
 /// Encodes a function as BZLP01 in the caller's allocator.
 /// Release the returned vector with the same allocation capability.
 pub fn encode_packed(
-    view: &View<'_>,
-    alloc: blaze_own::Alloc<'_>,
+    view: &View<'_>
 ) -> Result<blaze_own::cap::Vec<u8>, ReadError> {
-    pack_wire::pack_lir(view, alloc).map_err(ReadError::Packed)
+    pack_wire::pack_lir(view).map_err(ReadError::Packed)
 }
 
 /// Decodes only BZLP01, with no input alignment requirement.
@@ -522,11 +521,10 @@ impl<const N: usize> SectionTableWriter<N> {
     /// Reserves the zero-filled header and writes its magic and section count.
     pub fn try_begin(
         out: &mut blaze_own::cap::Vec<u8>,
-        magic: &[u8; 8],
-        arena: blaze_own::Alloc<'_>,
+        magic: &[u8; 8]
     ) -> Result<Self, SectionWriteError> {
         Self::begin_with(out.len(), out, magic, |out, end| {
-            ({ let alloc = arena; out.try_resize(end, 0, alloc) })?;
+            ({  out.try_resize(end, 0) })?;
             Ok(out.as_mut_slice())
         })
     }
@@ -559,11 +557,10 @@ impl<const N: usize> SectionTableWriter<N> {
     pub fn try_start_section(
         &mut self,
         out: &mut blaze_own::cap::Vec<u8>,
-        index: usize,
-        arena: blaze_own::Alloc<'_>,
+        index: usize
     ) -> Result<usize, SectionWriteError> {
         self.start_with(out.len(), index, |start| {
-            { let alloc = arena; out.try_resize(start, 0, alloc) }
+            {  out.try_resize(start, 0) }
         })
     }
 
@@ -679,20 +676,19 @@ use super::{
 
     #[test]
     fn section_writer_requires_ordered_complete_sections() {
-        let arena = blaze_own::testing::heap().alloc();
         let mut bytes = blaze_own::LinearGuard::new(blaze_own::cap::Vec::new(), |v: blaze_own::cap::Vec<u8>| {
-            { let alloc = arena; v.free(alloc) }
+            {  v.free() }
         });
         let magic = b"sections";
-        let mut writer = must_ok(SectionTableWriter::<2>::try_begin(&mut bytes, magic, arena));
+        let mut writer = must_ok(SectionTableWriter::<2>::try_begin(&mut bytes, magic));
         assert!(writer.try_end_section(&bytes, 0).is_err());
-        assert!(writer.try_start_section(&mut bytes, 1, arena).is_err());
-        must_ok(writer.try_start_section(&mut bytes, 0, arena));
-        assert!(writer.try_start_section(&mut bytes, 0, arena).is_err());
+        assert!(writer.try_start_section(&mut bytes, 1).is_err());
+        must_ok(writer.try_start_section(&mut bytes, 0));
+        assert!(writer.try_start_section(&mut bytes, 0).is_err());
         {  bytes.push(42) };
         assert!(writer.try_end_section(&bytes, 1).is_err());
         must_ok(writer.try_end_section(&bytes, 0));
-        must_ok(writer.try_start_section(&mut bytes, 1, arena));
+        must_ok(writer.try_start_section(&mut bytes, 1));
         must_ok(writer.try_end_section(&bytes, 1));
         must_ok(writer.try_finish(&mut bytes));
         let view = must_ok(SectionTableView::<2>::open(&bytes, magic));
@@ -705,11 +701,11 @@ use super::{
     fn failed_section_finish_leaves_descriptors_unmodified() {
         let arena = blaze_own::testing::heap().alloc();
         let mut bytes = crate::scratch_vec(0, arena);
-        let mut writer = must_ok(SectionTableWriter::<2>::try_begin(&mut bytes, b"sections", arena));
-        must_ok(writer.try_start_section(&mut bytes, 0, arena));
+        let mut writer = must_ok(SectionTableWriter::<2>::try_begin(&mut bytes, b"sections"));
+        must_ok(writer.try_start_section(&mut bytes, 0));
         bytes.push(42);
         must_ok(writer.try_end_section(&bytes, 0));
-        must_ok(writer.try_start_section(&mut bytes, 1, arena));
+        must_ok(writer.try_start_section(&mut bytes, 1));
         must_ok(writer.try_end_section(&bytes, 1));
         *must_some(bytes.as_mut_slice().last_mut()) = 1;
         assert!(matches!(
@@ -721,14 +717,13 @@ use super::{
 
     #[test]
     fn section_writer_refuses_missing_payload_and_truncated_header() {
-        let arena = blaze_own::testing::heap().alloc();
         let mut bytes = blaze_own::LinearGuard::new(blaze_own::cap::Vec::new(), |v: blaze_own::cap::Vec<u8>| {
-            { let alloc = arena; v.free(alloc) }
+            {  v.free() }
         });
-        let writer = must_ok(SectionTableWriter::<1>::try_begin(&mut bytes, b"sections", arena));
+        let writer = must_ok(SectionTableWriter::<1>::try_begin(&mut bytes, b"sections"));
         assert_eq!(writer.try_finish(&mut bytes), Err(SectionWriteError::Incomplete { completed: 0, required: 1 }));
         bytes.clear();
-        let writer = must_ok(SectionTableWriter::<0>::try_begin(&mut bytes, b"sections", arena));
+        let writer = must_ok(SectionTableWriter::<0>::try_begin(&mut bytes, b"sections"));
         bytes.truncate(8);
         assert_eq!(writer.try_finish(&mut bytes), Err(SectionWriteError::BufferLength { expected: 16, actual: 8 }));
     }
@@ -744,9 +739,8 @@ use super::{
         let func = must_ok(builder.finish_checked());
         let view = func.view();
         let raw = to_bytes_in(&view, TestHeap);
-        let arena = blaze_own::testing::heap().alloc();
-        let packed = blaze_own::LinearGuard::new(must_ok(encode_packed(&view, arena)), |bytes: blaze_own::cap::Vec<u8>| {
-            { let alloc = arena; bytes.free(alloc) }
+        let packed = blaze_own::LinearGuard::new(must_ok(encode_packed(&view)), |bytes: blaze_own::cap::Vec<u8>| {
+            {  bytes.free() }
         });
         assert!(packed.starts_with(b"BZLP01"));
         assert_eq!(must_ok(decode_packed(&packed, TestHeap)).view(), view);
@@ -754,7 +748,7 @@ use super::{
             assert_eq!(must_ok(read_to_func_in(bytes, TestHeap)).view(), view);
             let mut shifted = blaze_own::LinearGuard::new(
                 {  blaze_own::cap::Vec::<u8>::with_capacity(bytes.len() + 1) },
-                |v: blaze_own::cap::Vec<u8>| { let alloc = arena; v.free(alloc) },
+                |v: blaze_own::cap::Vec<u8>| {  v.free() },
             );
             let offset =
                 usize::from(shifted.as_ptr().addr() % blaze_format::ALIGN == 0);

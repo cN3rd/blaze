@@ -87,7 +87,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     pub fn each_from<'a, T>(&mut self, roots: &[Listed<'n>], alloc: Alloc<'a>, mut check: impl FnMut(&mut ProjectWorld<'n, S>, BodyRef<'n>) -> T) -> Covariant<'a, Vec<Reached<'n, T>>> {
         let mut work = {
             let mut work = guard(Vec::with_capacity(roots.len()), alloc);
-            work.0.extend_from_iter(roots.iter().map(|&listed| (listed, None)), alloc);
+            work.0.extend_from_iter(roots.iter().map(|&listed| (listed, None)));
             work
         };
         let mut out = { Covariant::new(Vec::with_capacity(work.0.len()), alloc) };

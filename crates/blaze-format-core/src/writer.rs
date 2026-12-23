@@ -377,8 +377,7 @@ impl<A: Allocator + Clone> Clone for AlignedIn<A> {
 impl<A: Allocator> Drop for AlignedIn<A> {
     fn drop(&mut self) {
         // Erased forwards to the same owned allocator used at construction.
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.blocks.clear_and_free(alloc) }
+        {  self.blocks.clear_and_free() }
     }
 }
 

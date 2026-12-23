@@ -70,11 +70,10 @@ fn deliver(
     max_events: usize,
     dropped: &mut usize,
     callback: &mut Option<ObserverCallback<'_>>,
-    event: Event,
-    alloc: Alloc<'_>,
+    event: Event
 ) -> Result<(), EcsError> {
     if records.len() < max_events {
-        records.try_push(event, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        records.try_push(event).map_err(|r| EcsError::Alloc(r.why))?;
     } else {
         *dropped = dropped.saturating_add(1);
     }
@@ -117,8 +116,7 @@ impl<'a> Observer<'a> {
         &mut self,
         event: Event,
         wildcard: Entity,
-        any: Entity,
-        alloc: Alloc<'_>,
+        any: Entity
     ) -> Result<(), EcsError>
 {
         if self.kind != event.kind
@@ -132,7 +130,6 @@ impl<'a> Observer<'a> {
             &mut self.dropped_events,
             &mut self.callback,
             event,
-            alloc,
         )
     }
 }
@@ -206,7 +203,6 @@ impl<'a> Monitor<'a> {
             &mut self.dropped_events,
             &mut self.callback,
             Event { kind, entity, id: Id::Tag(entity) },
-            alloc,
         )
     }
 }

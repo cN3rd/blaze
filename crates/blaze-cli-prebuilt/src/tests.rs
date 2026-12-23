@@ -309,7 +309,7 @@ impl StreamChunkStore for InMemoryChunkStore {
     ) -> Result<bool, StreamDriverError> {
         for c in self.items.as_slice() {
             if &c.digest == digest {
-                ({ out_buf.try_extend_from_slice(&c.buf[..c.len], alloc) })
+                ({ out_buf.try_extend_from_slice(&c.buf[..c.len]) })
                     .map_err(|_| StreamDriverError::AllocFailure)?;
                 return Ok(true);
             }
@@ -406,7 +406,7 @@ impl StreamTransport for InMemoryStreamTransport<'_> {
         let _ = self.fetched_header_urls.try_push(u);
         for h in self.headers.as_slice() {
             if h.url == url {
-                ({ out_buf.try_extend_from_slice(h.bytes, alloc) })
+                ({ out_buf.try_extend_from_slice(h.bytes) })
                     .map_err(|_| StreamDriverError::AllocFailure)?;
                 self.network_bytes = self
                     .network_bytes
@@ -442,7 +442,7 @@ impl StreamTransport for InMemoryStreamTransport<'_> {
         let end = start.checked_add(len).ok_or(StreamDriverError::TransportFailed)?;
         let slice = self.payload.get(start..end).ok_or(StreamDriverError::HttpStatus { status: 416 })?;
         let out_start = out_buf.len();
-        ({ out_buf.try_extend_from_slice(slice, alloc) })
+        ({ out_buf.try_extend_from_slice(slice) })
             .map_err(|_| StreamDriverError::AllocFailure)?;
         self.network_bytes = self.network_bytes.saturating_add(range.len);
 
@@ -886,16 +886,15 @@ fn stream_exec_driver_ten_binary_monorepo_fetches_zero_sibling_bytes_and_reuses_
                     bin_names[i].as_str(),
                     SAMPLE_TARGET,
                     bref,
-                    alloc,
                 ),
                 "reg mono",
             );
             if i == 7 {
-                must_ok({ let alloc = erased.handle(); target7_hdr.try_extend_from_slice(b.header_bytes(), alloc) }, "h7");
-                must_ok({ let alloc = erased.handle(); target7_payload.try_extend_from_slice(b.payload_bytes(), alloc) }, "p7");
+                must_ok({  target7_hdr.try_extend_from_slice(b.header_bytes()) }, "h7");
+                must_ok({  target7_payload.try_extend_from_slice(b.payload_bytes()) }, "p7");
             } else if i == 3 {
-                must_ok({ let alloc = erased.handle(); target3_hdr.try_extend_from_slice(b.header_bytes(), alloc) }, "h3");
-                must_ok({ let alloc = erased.handle(); target3_payload.try_extend_from_slice(b.payload_bytes(), alloc) }, "p3");
+                must_ok({  target3_hdr.try_extend_from_slice(b.header_bytes()) }, "h3");
+                must_ok({  target3_payload.try_extend_from_slice(b.payload_bytes()) }, "p3");
             }
         }
 
@@ -1297,8 +1296,8 @@ fn stream_exec_driver_bzbt01_single_flight_incremental_launch_and_tamper_refusal
 
         // 2. Flip 1 bit in the last payload byte -> MUST abort with SecurityRefusal!
         let mut bad_wire = { let alloc = erased.handle(); Scratch::new(alloc) };
-        must_ok({ let alloc = erased.handle();
-            bad_wire.try_extend_from_slice(boot_wire.as_slice(), alloc)
+        must_ok({ 
+            bad_wire.try_extend_from_slice(boot_wire.as_slice())
         }, "copy");
         // 4 bytes before EOF terminator (u32::MAX) sits the final payload byte.
         let flip_at = bad_wire.len() - 5;

@@ -1572,7 +1572,7 @@ fn merge_trees_rec<'a>(
     let mut entries = Scratch::new(alloc);
     for (side, slice) in [&b_entries, &o_entries, &t_entries].into_iter().enumerate() {
         *remaining = remaining.checked_sub(slice.len()).ok_or(VfsError::NoSpc)?;
-        entries.extend_from_iter(slice.iter().map(|e| (side, e)), alloc);
+        entries.extend_from_iter(slice.iter().map(|e| (side, e)));
     }
     entries.sort_unstable_by(|a, b| a.1.name.as_slice().cmp(b.1.name.as_slice()));
 

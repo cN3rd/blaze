@@ -90,10 +90,10 @@ impl Tables {
         let alloc = Alloc::global();
         let mut made = guard(CapVec::new(), alloc);
         for c in coerced {
-            made.0.extend_from_iter(c.tables.iter().map(|&(p, s)| (p, Some(s))), alloc);
-            made.0.extend_from_iter(c.open.iter().map(|&p| (p, None)), alloc);
+            made.0.extend_from_iter(c.tables.iter().map(|&(p, s)| (p, Some(s))));
+            made.0.extend_from_iter(c.open.iter().map(|&p| (p, None)));
             if open_all {
-                made.0.extend_from_iter(c.named.keys().map(|&p| (p, None)), alloc);
+                made.0.extend_from_iter(c.named.keys().map(|&p| (p, None)));
             }
         }
         made.0.sort_unstable();

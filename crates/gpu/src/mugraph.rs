@@ -347,11 +347,11 @@ impl MuGraph {
 
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Result<Self, MuGraphError> {
         let mut copy = Self::new();
-        let Ok(()) = copy.ops.try_extend_from_slice(self.ops.as_slice(), alloc)
-            .and_then(|()| copy.shapes.try_extend_from_slice(self.shapes.as_slice(), alloc))
-            .and_then(|()| copy.levels.try_extend_from_slice(self.levels.as_slice(), alloc))
-            .and_then(|()| copy.layouts.try_extend_from_slice(self.layouts.as_slice(), alloc))
-            .and_then(|()| copy.degrees.try_extend_from_slice(self.degrees.as_slice(), alloc))
+        let Ok(()) = copy.ops.try_extend_from_slice(self.ops.as_slice())
+            .and_then(|()| copy.shapes.try_extend_from_slice(self.shapes.as_slice()))
+            .and_then(|()| copy.levels.try_extend_from_slice(self.levels.as_slice()))
+            .and_then(|()| copy.layouts.try_extend_from_slice(self.layouts.as_slice()))
+            .and_then(|()| copy.degrees.try_extend_from_slice(self.degrees.as_slice()))
         else {
             copy.drop_with(alloc);
             return Err(MuGraphError::Allocation);

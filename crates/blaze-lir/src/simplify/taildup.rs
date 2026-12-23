@@ -392,11 +392,11 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
     // Build flat CSR `back_jump_off`/`back_jump_data` (arms per header, ascending order).
     let mut back_jump_off = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(blocks.saturating_add(1)) },
-        move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<u32>| {  v.free() },
     );
     let mut back_jump_cur = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(blocks) },
-        move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<u32>| {  v.free() },
     );
     let mut bj_acc = 0u32;
     {  back_jump_off.push(0) };
@@ -458,11 +458,11 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
 
     let mut ext_use_off = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(blocks.saturating_add(1)) },
-        move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<u32>| {  v.free() },
     );
     let mut ext_use_cur = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(blocks) },
-        move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<u32>| {  v.free() },
     );
     let mut eu_acc = 0u32;
     {  ext_use_off.push(0) };
@@ -498,7 +498,7 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
     let mut sw_stamp: u32 = 0;
     let mut prom_pairs = blaze_own::LinearGuard::new(
         { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(u32, u32)>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<(u32, u32)>| {  v.free() },
     );
     let mut plan: Option<DispatchPlan<'_>> = None;
 
@@ -834,15 +834,15 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
     let mut val_map = super::scratch_filled(len, NONE, wave_alloc);
     let mut undo = blaze_own::LinearGuard::new(
         { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(usize, u32)>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<(usize, u32)>| {  v.free() },
     );
     let mut arg_buf = blaze_own::LinearGuard::new(
         { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<EmitVal>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<EmitVal>| {  v.free() },
     );
     let mut pending_aliases = blaze_own::LinearGuard::new(
         { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(u32, u32)>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<(u32, u32)>| {  v.free() },
     );
     let mut fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
     let mut local_fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
@@ -1281,7 +1281,7 @@ use blaze_own::testing::TestHeap;
         let wave_alloc_decoys = wave_allocator_decoys.handle();
         let mut decoys = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(32) },
-            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_decoys; v.free(alloc) },
+            move |v: blaze_own::cap::Vec<Block>| {  v.free() },
         );
         for _ in 0..32 {
             {  decoys.push(b.create_block(BlockKind::Normal)) };

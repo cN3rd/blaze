@@ -216,7 +216,7 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
         .ok_or(ReadError::Truncated { at: at32(shoff) })?;
 
     let mut headers = LinearGuard::new(<Vec::<Shdr> as blaze_own::cap::TryAlloc>::try_reserved(shnum).map_err(blaze_own::AllocFailure::from).map_err(ReadError::Alloc)?, move |v| v.drop_with(alloc));
-    push(&mut headers, first, alloc)?;
+    push(&mut headers, first)?;
     for n in 1..shnum {
         let at = shoff + n * SHDR_LEN;
         let h = shdr_at(bytes, at)?;
@@ -227,7 +227,7 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
         } else {
             h
         };
-        push(&mut headers, header, alloc)?;
+        push(&mut headers, header)?;
     }
     let names_header = *headers.get(shstrndx).ok_or(ReadError::Malformed { what: "e_shstrndx names no section", at: 62 })?;
     if names_header.kind != SHT_STRTAB {
@@ -245,10 +245,10 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
     let Object { sections, symbols, relocs, groups, .. } = &mut *object;
     let mut symtab: Option<usize> = None;
     let mut ranges = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
-    push(&mut ranges, (0, 64, 0), alloc)?;
+    push(&mut ranges, (0, 64, 0))?;
     let table_end = u64::try_from(table_end)
         .map_err(|cause| ReadError::Integer { what: "section table end", at: 40, cause })?;
-    push(&mut ranges, (table_start, table_end, 40), alloc)?;
+    push(&mut ranges, (table_start, table_end, 40))?;
     for (n, h) in headers.iter().enumerate() {
         let name = names.at(index(u64::from(h.name), h.at)?, h.at)?;
         let kind = kind_of(name, h)?;
@@ -283,7 +283,7 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
         if !section_bytes.is_empty() {
             // contents checked this sum. Overlapping tables can otherwise expand
             // one set of RELA or GROUP bytes once per section header.
-            push(&mut ranges, (h.offset, h.offset + h.size, h.at), alloc)?;
+            push(&mut ranges, (h.offset, h.offset + h.size, h.at))?;
         }
         if h.kind == SHT_SYMTAB {
             if symtab.is_some() {
@@ -291,7 +291,7 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
             }
             symtab = Some(n);
         }
-        push(sections, Section { segment: &[], name, kind, align_log2, bytes: section_bytes, size: h.size, relocs: 0..0 }, alloc)?;
+        push(sections, Section { segment: &[], name, kind, align_log2, bytes: section_bytes, size: h.size, relocs: 0..0 })?;
     }
 
     ranges.sort_unstable();
@@ -333,8 +333,8 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
         let base = index(h.offset, h.at + 24)?;
         for n in 0..entries.len() / SYM_LEN {
             let (symbol, section) = read_symbol(bytes, base + n * SYM_LEN, n, &strings, extended, sections)?;
-            push(symbols, symbol, alloc)?;
-            push(&mut section_of, section, alloc)?;
+            push(symbols, symbol)?;
+            push(&mut section_of, section)?;
         }
     }
 
@@ -342,12 +342,12 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
         match h.kind {
             SHT_GROUP => {
                 let group = read_group(bytes, h, symtab, symbols, &section_of, sections, alloc)?;
-                groups.try_push(group, alloc).map_err(|refused| {
+                groups.try_push(group).map_err(|refused| {
                     refused.value.drop_with(alloc);
                     ReadError::Alloc(refused.why)
                 })?;
             }
-            SHT_RELA => read_relas(platform, bytes, h, symtab, symbols, &section_of, sections, &headers, relocs, alloc)?,
+            SHT_RELA => read_relas(platform, bytes, h, symtab, symbols, &section_of, sections, &headers, relocs)?,
             _ => {}
         }
     }
@@ -551,7 +551,7 @@ fn read_group<'a>(
         if number == 0 || index(u64::from(number), h.at + 24)? >= sections.len() {
             return Err(ReadError::Malformed { what: "an SHT_GROUP member names no section", at: at32(h.at + 24) });
         }
-        push(&mut members, number, alloc)?;
+        push(&mut members, number)?;
     }
     Ok(Group { signature, sections: LinearGuard::dismiss(members) })
 }
@@ -601,7 +601,7 @@ fn reloc_kind_for(platform: Platform, code: u32) -> Option<RelocKind> {
 }
 
 /// Validate every `SHT_RELA` entry, lowering only those whose target is kept.
-fn read_relas(platform: Platform, bytes: &[u8], h: &Shdr, symtab: Option<usize>, symbols: &[Symbol<'_>], section_of: &[Option<u32>], sections: &[Section<'_>], headers: &[Shdr], relocs: &mut Vec<Reloc>, alloc: Alloc<'_>) -> Result<(), ReadError> {
+fn read_relas(platform: Platform, bytes: &[u8], h: &Shdr, symtab: Option<usize>, symbols: &[Symbol<'_>], section_of: &[Option<u32>], sections: &[Section<'_>], headers: &[Shdr], relocs: &mut Vec<Reloc>) -> Result<(), ReadError> {
     let target = index(u64::from(h.info), h.at + 44)?;
     if target == 0 {
         return Err(ReadError::Malformed { what: "SHT_RELA targets the null section", at: at32(h.at + 44) });
@@ -664,7 +664,7 @@ fn read_relas(platform: Platform, bytes: &[u8], h: &Shdr, symtab: Option<usize>,
             }
             None => (RelocTo::Symbol(symbol), addend),
         };
-        push(relocs, Reloc { section: h.info, offset, kind, to, addend }, alloc)?;
+        push(relocs, Reloc { section: h.info, offset, kind, to, addend })?;
     }
     Ok(())
 }

@@ -288,7 +288,7 @@ use super::{
             vars.push(("BLAZE_LAUNCH_FD", "3"));
             vars.push(("BLAZE_LAUNCH_STORE", MOCK_STORE));
             vars.push(("BLAZE_LAUNCH_WORKSPACE", "/workspace"));
-            vars.extend_from_iter(plan.env(), alloc);
+            vars.extend_from_iter(plan.env());
             vars
         };
 

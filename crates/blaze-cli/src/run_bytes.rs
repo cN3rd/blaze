@@ -287,7 +287,7 @@ pub(crate) fn admit_record<F: Front>(
                 let held = siblings.records.try_get_or_insert_with(&digest, |id| (*id, { Scratch::new(alloc) }))
                     .map_err(|_| no_room(bytes.len()))?;
                 if held.is_empty() {
-                    held.try_extend_from_slice(bytes, alloc).map_err(|_| no_room(bytes.len()))?;
+                    held.try_extend_from_slice(bytes).map_err(|_| no_room(bytes.len()))?;
                 } else if held.as_slice() != bytes {
                     return Err(mismatch(under));
                 }

@@ -137,8 +137,7 @@ fn bishop_frames<'a>(
             normal: n.to_array(),
             width,
             depth,
-        },
-        alloc).map_err(|refused| refused.why)? };
+        }).map_err(|refused| refused.why)? };
     }
     Ok(LinearGuard::dismiss(out))
 }
@@ -290,7 +289,7 @@ pub fn clamped_uniform_knots<'a>(
     let values = (0..=degree).map(|_| 0.0)
         .chain((1..interior).map(|step| f64::from(step) / f64::from(interior)))
         .chain((0..=degree).map(|_| 1.0));
-    let result = { knots.try_extend_from_iter(values, alloc) };
+    let result = { knots.try_extend_from_iter(values) };
     if let Err(error) = result {
         knots.drop_with(alloc);
         return Err(error.into());
@@ -572,8 +571,7 @@ impl<'s> NurbsCurve3<'s> {
                 z: z_len,
                 value: Length::nm(snap_nm(val_m)),
                 tangent,
-            },
-            alloc).map_err(|refused| refused.why)? };
+            }).map_err(|refused| refused.why)? };
         }
         Ok(LinearGuard::dismiss(out))
     }

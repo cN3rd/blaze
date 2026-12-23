@@ -460,8 +460,7 @@ fn append_span<'b>(
     batch: &'b mut PatchWrites<'_>,
     at: u64,
     len: u64,
-    limit: usize,
-    alloc: Alloc<'_>,
+    limit: usize
 ) -> Result<&'b mut [u8], PlanError> {
     let (spans, bytes) = batch.buffers_mut();
     let start = bytes.len();
@@ -479,8 +478,8 @@ fn append_span<'b>(
     }
     let end = usize::try_from(end)
         .map_err(|error| Refusal::Integer { what: "patch data end", error })?;
-    bytes.try_resize(end, 0, alloc).map_err(|cause| ExportError::Allocation { what: "patch data", cause })?;
-    spans.try_push(PatchSpan { file_offset: at, data_offset, data_len }, alloc)
+    bytes.try_resize(end, 0).map_err(|cause| ExportError::Allocation { what: "patch data", cause })?;
+    spans.try_push(PatchSpan { file_offset: at, data_offset, data_len })
         .map_err(|err| ExportError::Allocation { what: "patch spans", cause: err.why })?;
     bytes.as_mut_slice().get_mut(start..end).ok_or(PlanError::from(Refusal::ImageMismatch))
 }
@@ -771,7 +770,7 @@ fn plan<'a, R: ExportRunner>(
                 {
                     move_count += 1;
                     if old.at != old.home_at {
-                        holes.try_push((old.at, FreeHole { at: old.at, cap: 0 }), alloc)
+                        holes.try_push((old.at, FreeHole { at: old.at, cap: 0 }))
                             .map_err(|err| ExportError::Allocation { what: "retired slots", cause: err.why })?;
                     }
                 }
@@ -920,7 +919,7 @@ fn plan<'a, R: ExportRunner>(
             return Err(Refusal::RelocLayoutChanged { symbol }.into());
         }
         let write_len = if fixed || previous.is_incremental_padded() { cap } else { old.code_len.max(len) };
-        append_span(batch, at, write_len, limit, alloc)?;
+        append_span(batch, at, write_len, limit)?;
         splits.push(batch.bytes().len());
         placements.push((idx, at, cap));
     }
@@ -1000,7 +999,7 @@ fn plan<'a, R: ExportRunner>(
     // Trap only the intersection of each retired slot with the final free list.
     for &(old, at) in moves.iter() {
         if old.at == old.home_at {
-            let out = append_span(batch, old.home_at, old.home_cap, limit, alloc)?;
+            let out = append_span(batch, old.home_at, old.home_cap, limit)?;
             fill_traps(out, x86);
             emit_got_stub(out, 0, old.home_at, old.got_at, old.symbol, x86)
                 .map_err(|error| Refusal::GotStub { symbol: old.symbol, error })?;
@@ -1012,7 +1011,7 @@ fn plan<'a, R: ExportRunner>(
                 let start = hole.at.max(old.at);
                 let len = hole.at.checked_add(hole.cap).and_then(|end| end.min(old_end).checked_sub(start))
                     .ok_or(Refusal::ImageMismatch)?;
-                fill_traps(append_span(batch, start, len, limit, alloc)?, x86);
+                fill_traps(append_span(batch, start, len, limit)?, x86);
             }
         }
         let (offset, value) = if signature.is_some() {
@@ -1034,7 +1033,7 @@ fn plan<'a, R: ExportRunner>(
             }
             (old.rela_at.checked_add(16).ok_or(Refusal::ImageMismatch)?, at)
         };
-        crate::bytes::put64(append_span(batch, offset, 8, limit, alloc)?, 0, value)
+        crate::bytes::put64(append_span(batch, offset, 8, limit)?, 0, value)
             .ok_or(Refusal::ImageMismatch)?;
     }
     sort_spans(batch)?;
@@ -1046,7 +1045,7 @@ fn plan<'a, R: ExportRunner>(
             let last = range.end.checked_sub(1).ok_or(Refusal::ImageMismatch)? / sign::PAGE;
             for page in range.start / sign::PAGE..=last {
                 if pages.last() != Some(&page) {
-                    pages.try_push(page, alloc)
+                    pages.try_push(page)
                         .map_err(|err| ExportError::Allocation { what: "patch pages", cause: err.why })?;
                 }
             }
@@ -1061,7 +1060,7 @@ fn plan<'a, R: ExportRunner>(
             let hash = digest.ok_or(ExportError::IncompleteWorker { what: "hash patched code pages" })?;
             let offset = usize_to_u64(page).checked_mul(usize_to_u64(sign::HASH))
                 .and_then(|delta| sig.hash_table_offset.checked_add(delta)).ok_or(Refusal::ImageMismatch)?;
-            let dst = append_span(batch, offset, usize_to_u64(sign::HASH), image.len(), alloc)?;
+            let dst = append_span(batch, offset, usize_to_u64(sign::HASH), image.len())?;
             dst.copy_from_slice(&hash);
         }
         ops.rehashed_pages = pages.len();

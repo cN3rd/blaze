@@ -231,10 +231,10 @@ pub(super) fn frames(
             }
             at = end;
         }
-        classes.free(alloc);
+        classes.free();
     }
     shown_fixes.free(alloc);
-    lines.starts.free(alloc);
+    lines.starts.free();
 }
 
 fn group(
@@ -291,7 +291,7 @@ fn group(
     for &(_, from, to) in fixes.iter() {
         let first = through.map_or(from, |last: u32| from.max(last.saturating_add(1)));
         if first <= to {
-            shown.extend_from_iter(first..=to, alloc);
+            shown.extend_from_iter(first..=to);
             through = Some(to);
         }
     }
@@ -316,12 +316,12 @@ fn group(
         }
         filled.push(line);
     }
-    shown.free(alloc);
+    shown.free();
     let shown = filled;
     let Some(&bottom) = shown.last() else {
-        marks.free(alloc);
-        fixes.free(alloc);
-        shown.free(alloc);
+        marks.free();
+        fixes.free();
+        shown.free();
         return;
     };
 
@@ -334,7 +334,7 @@ fn group(
         let mut said = BTreeSet::new();
         for &(_, finding) in group {
             if said.insert((finding.severity.label(), finding.message), alloc) {
-                headline(pen, finding, alloc);
+                headline(pen, finding);
             }
         }
         said.free(alloc);
@@ -462,7 +462,7 @@ fn group(
         hung.retain_mut(|label| seen.insert((label.text, label.ink), alloc));
         seen.free(alloc);
         hung.reverse();
-        label_rows(pen, &frame, &hung, alloc);
+        label_rows(pen, &frame, &hung);
         while let Some(&(at, _, last)) = fixes.get(next_fix) {
             if last != line {
                 break;
@@ -474,17 +474,17 @@ fn group(
         }
     }
     footer(pen, &frame, input, group, single_fix, alloc);
-    hung.free(alloc);
+    hung.free();
     covering.free(alloc);
-    edges.free(alloc);
-    visible.free(alloc);
+    edges.free();
+    visible.free();
     strength.free(alloc);
     active.free(alloc);
-    events.free(alloc);
-    cells.free(alloc);
-    shown.free(alloc);
-    fixes.free(alloc);
-    marks.free(alloc);
+    events.free();
+    cells.free();
+    shown.free();
+    fixes.free();
+    marks.free();
 }
 
 /// The cells of `line`, its width returned.
@@ -772,7 +772,7 @@ fn hang(at: u32, width: u32, budget: u32) -> Hang {
 
 /// The labels of one line, rightmost first, each hung from its span; on each row, a dim `│`
 /// above each label still to come whose column the row leaves free.
-fn label_rows(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, labels: &[Label<'_>], alloc: Alloc<'_>) {
+fn label_rows(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, labels: &[Label<'_>]) {
     let unicode = frame.caps.unicode;
     let glyphs = frame.glyphs;
     let budget = frame.budget;
@@ -817,15 +817,15 @@ fn label_rows(pen: &mut Pen<'_, '_>, frame: &Frame<'_>, labels: &[Label<'_>], al
             }
             pen.end();
         }
-        rows.free(alloc);
-        words_of.free(alloc);
+        rows.free();
+        words_of.free();
     }
-    cells.free(alloc);
+    cells.free();
 }
 
 /// `error  the message`, wrapped at words under the message's first column, never leaving one
 /// word alone on its last row.
-fn headline(pen: &mut Pen<'_, '_>, finding: &Finding<'_>, alloc: Alloc<'_>) {
+fn headline(pen: &mut Pen<'_, '_>, finding: &Finding<'_>) {
     let caps = pen.caps;
     let word = finding.severity.label();
     let ink = ink(finding.severity);
@@ -851,9 +851,9 @@ fn headline(pen: &mut Pen<'_, '_>, finding: &Finding<'_>, alloc: Alloc<'_>) {
         wrapped_row(pen, &cells, &words_of, range, &style);
     }
     pen.end();
-    rows.free(alloc);
-    words_of.free(alloc);
-    cells.free(alloc);
+    rows.free();
+    words_of.free();
+    cells.free();
 }
 
 /// `╭─ src/main.rs:2:18`: the path in the normal ink (a link where the terminal has them),
@@ -1177,7 +1177,7 @@ fn draw_callout(out: &mut dyn Output<'_>, fix: &FixBox<'_>, caps: Caps, alloc: A
     let mut head = Pen::new(&mut heading, caps);
     head.field(title, title_style, Some(title_style));
     head.style(Style::PLAIN);
-    let heading_width = super::text::columns(heading.as_str(), alloc);
+    let heading_width = super::text::columns(heading.as_str());
     let on_border = boxed && heading_width + 4 <= max_inner;
     let mut inner = if on_border { heading_width + 4 } else { 0 };
 
@@ -1186,15 +1186,14 @@ fn draw_callout(out: &mut dyn Output<'_>, fix: &FixBox<'_>, caps: Caps, alloc: A
     let mut body = String::new();
     let mut rows = Vec::new();
     let mut add = |lead: usize, text: &str| {
-        let room = super::text::word_room(text, max_inner.saturating_sub(lead + pad), max_inner, alloc);
+        let room = super::text::word_room(text, max_inner.saturating_sub(lead + pad), max_inner);
         super::text::styled_rows(text, room, room, |line, cols| {
             let start = body.len();
             body.push_str(line);
             let lead = lead.min(max_inner.saturating_sub(cols));
             rows.push((start..body.len(), lead, cols));
             inner = inner.max((lead + cols + pad).min(max_inner));
-        },
-        alloc);
+        });
     };
     if !on_border {
         add(pad, heading.as_str());
@@ -1265,6 +1264,6 @@ fn draw_callout(out: &mut dyn Output<'_>, fix: &FixBox<'_>, caps: Caps, alloc: A
     if boxed {
         rule(&mut pen, box_ch.bl, box_ch.br, false);
     }
-    rows.free(alloc);
-    body.free(alloc);
+    rows.free();
+    body.free();
 }

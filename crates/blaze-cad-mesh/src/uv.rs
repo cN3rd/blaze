@@ -555,11 +555,11 @@ pub fn unwrap_uvs_planted<'a>(
             let (px, py) = if overlap_plant { (0.0, 0.0) } else { item(pack_pos.as_slice(), at(cid))? };
             let u_f32 = narrow_f32(((px + margin + lu * best_scale) / atlas).clamp(0.0, 1.0));
             let v_f32 = narrow_f32(((py + margin + lv * best_scale) / atlas).clamp(0.0, 1.0));
-            crate::vecs::append(out.alloc, &mut out.data.positions, p_raw)?;
-            crate::vecs::append(out.alloc, &mut out.data.normals, item(view.normals(), at(orig_v))?)?;
-            crate::vecs::append(out.alloc, &mut out.data.uvs, [plus_zero(u_f32), plus_zero(v_f32)])?;
+            crate::vecs::append(&mut out.data.positions, p_raw)?;
+            crate::vecs::append(&mut out.data.normals, item(view.normals(), at(orig_v))?)?;
+            crate::vecs::append(&mut out.data.uvs, [plus_zero(u_f32), plus_zero(v_f32)])?;
             if let Some(colours) = view.colours() {
-                crate::vecs::append(out.alloc, &mut out.data.colours, item(colours, at(orig_v))?)?;
+                crate::vecs::append(&mut out.data.colours, item(colours, at(orig_v))?)?;
             }
         }
         *slot(new_index.as_mut_slice(), at(corner))? = len32(out.data.positions.len()) - 1;
@@ -603,19 +603,19 @@ pub(crate) fn remap_uv_faces(
         let x = item(indices, base)?;
         let y = item(indices, base + 1)?;
         let z = item(indices, base + 2)?;
-        crate::vecs::append(out.alloc, &mut out.data.triangles, [x, y, z])?;
+        crate::vecs::append(&mut out.data.triangles, [x, y, z])?;
         if !creases.is_empty() {
             for (i, j, u, v) in [(a, b, x, y), (b, c, y, z), (c, a, z, x)] {
                 if i != j && u != v && creases.binary_search(&VertexPair::new(VertexId(i), VertexId(j))).is_ok() {
-                    crate::vecs::append(out.alloc, &mut out.data.creases, VertexPair::new(VertexId(u), VertexId(v)))?;
+                    crate::vecs::append(&mut out.data.creases, VertexPair::new(VertexId(u), VertexId(v)))?;
                 }
             }
         }
     }
     out.data.creases.sort_unstable();
     out.data.creases.dedup();
-    ({ out.data.parts.try_extend_from_slice(view.parts(), out.alloc) })?;
-    out.data.roles.try_extend_from_slice(view.roles(), out.alloc)
+    ({ out.data.parts.try_extend_from_slice(view.parts()) })?;
+    out.data.roles.try_extend_from_slice(view.roles())
 }
 
 /// Compute MikkTSpace-compatible orthonormal vertex tangents `[Tx, Ty, Tz, w]` for `view`,

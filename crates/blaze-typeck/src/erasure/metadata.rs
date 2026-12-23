@@ -50,20 +50,20 @@ struct Types<'a, 's> {
 }
 
 impl Types<'_, '_> {
-    fn ty(&mut self, root: PTy, alloc: Alloc<'_>) -> Result<PTy, CheckError> {
-        self.stack.try_push((root, false), alloc).map_err(|r| table_alloc(r.why))?;
+    fn ty(&mut self, root: PTy) -> Result<PTy, CheckError> {
+        self.stack.try_push((root, false)).map_err(|r| table_alloc(r.why))?;
         while let Some((at, expanded)) = self.stack.pop() {
             let mut node = self.src.node(at)?;
             if !self.mapped.contains_key(&at) {
                 self.children.clear();
-                self.src.collect_children(node, self.children, alloc)?;
+                self.src.collect_children(node, self.children)?;
                 if !expanded && !self.children.is_empty() {
-                    self.stack.try_push((at, true), alloc).map_err(|r| table_alloc(r.why))?;
+                    self.stack.try_push((at, true)).map_err(|r| table_alloc(r.why))?;
                     for &child in self.children.iter().rev() {
                         if child.0 >= at.0 {
                             return Err(CheckError::Malformed(Malformed::TypeOrder { node: at.0, child: child.0 }));
                         }
-                        self.stack.try_push((child, false), alloc).map_err(|r| table_alloc(r.why))?;
+                        self.stack.try_push((child, false)).map_err(|r| table_alloc(r.why))?;
                     }
                 } else {
                     for child in self.children.iter_mut() {
@@ -107,22 +107,22 @@ impl Types<'_, '_> {
             .ok_or(CheckError::Malformed(Malformed::UnseenBodyType { node: root.0 }))
     }
 
-    fn list(&mut self, old: List, alloc: Alloc<'_>) -> Result<List, CheckError> {
+    fn list(&mut self, old: List) -> Result<List, CheckError> {
         self.args.clear();
         let src = self.src;
         for &ty in src.list(old)? {
-            let new = self.ty(ty, alloc)?;
-            self.args.try_push(new, alloc).map_err(|r| table_alloc(r.why))?;
+            let new = self.ty(ty)?;
+            self.args.try_push(new).map_err(|r| table_alloc(r.why))?;
         }
         self.dst.intern_list(self.args)
     }
 
-    fn goal(&mut self, goal: &mut UnmetGoal, alloc: Alloc<'_>) -> Result<(), CheckError> {
+    fn goal(&mut self, goal: &mut UnmetGoal) -> Result<(), CheckError> {
         match goal {
-            UnmetGoal::Trait { args, .. } => *args = self.list(*args, alloc)?,
+            UnmetGoal::Trait { args, .. } => *args = self.list(*args)?,
             UnmetGoal::Projection { args, term, .. } => {
-                *args = self.list(*args, alloc)?;
-                *term = self.ty(*term, alloc)?;
+                *args = self.list(*args)?;
+                *term = self.ty(*term)?;
             }
         }
         Ok(())
@@ -158,11 +158,11 @@ pub(super) fn compact<'a>(
     for (expr, mapped) in body.exprs.iter().zip(map.exprs.iter()) {
         let kept = mapped.is_some();
         if matches!(expr, Expr::Closure { .. }) {
-            types.closures.try_push(kept.then_some(closures), alloc).map_err(|r| table_alloc(r.why))?;
+            types.closures.try_push(kept.then_some(closures)).map_err(|r| table_alloc(r.why))?;
             closures += u32::from(kept);
         }
         if matches!(expr, Expr::AsyncBlock { .. }) {
-            types.blocks.try_push(kept.then_some(blocks), alloc).map_err(|r| table_alloc(r.why))?;
+            types.blocks.try_push(kept.then_some(blocks)).map_err(|r| table_alloc(r.why))?;
             blocks += u32::from(kept);
         }
         suspends |= kept && matches!(expr, Expr::Do(_));
@@ -207,7 +207,7 @@ pub(super) fn compact<'a>(
         // Owned publication must not silence lints or unresolved safety checks.
         findings: checked.findings.try_clone_in(alloc).map_err(table_alloc)?,
         undecided: checked.undecided.try_clone_in(alloc).map_err(table_alloc)?,
-        inferred_output: checked.inferred_output.map(|t: PTy| types.ty(t, alloc)).transpose()?,
+        inferred_output: checked.inferred_output.map(|t: PTy| types.ty(t)).transpose()?,
         suspends,
     };
     for (i, &expr) in map.exprs.iter().enumerate() {
@@ -221,10 +221,10 @@ pub(super) fn compact<'a>(
                 if matches!(body.expr(old)?, Expr::Match { .. })
                     && let Some((kind, target)) = checked.try_adjustment_of(old)
                 {
-                    let target = types.ty(target, alloc)?;
+                    let target = types.ty(target)?;
                     types.dst.try_adjusts.try_push((e, kind, target)).map_err(|r| table_alloc(r.why))?;
                 }
-                types.ty(*checked.expr_ty.get(i).ok_or(CheckError::Malformed(Malformed::Expr(old)))?, alloc)?
+                types.ty(*checked.expr_ty.get(i).ok_or(CheckError::Malformed(Malformed::Expr(old)))?)?
             };
             out.expr_ty.try_push(ty).map_err(|r| table_alloc(r.why))?;
         }
@@ -232,18 +232,18 @@ pub(super) fn compact<'a>(
     for (i, pat) in map.pats.iter().enumerate() {
         if pat.is_some() {
             let old = PatId(crate::table_index(i)?);
-            out.pat_ty.try_push(types.ty(*checked.pat_ty.get(i).ok_or(CheckError::Malformed(Malformed::Pat(old)))?, alloc)?).map_err(|r| table_alloc(r.why))?;
-            out.local_ty.try_push(types.ty(*checked.local_ty.get(i).ok_or(CheckError::Malformed(Malformed::Pat(old)))?, alloc)?).map_err(|r| table_alloc(r.why))?;
+            out.pat_ty.try_push(types.ty(*checked.pat_ty.get(i).ok_or(CheckError::Malformed(Malformed::Pat(old)))?)?).map_err(|r| table_alloc(r.why))?;
+            out.local_ty.try_push(types.ty(*checked.local_ty.get(i).ok_or(CheckError::Malformed(Malformed::Pat(old)))?)?).map_err(|r| table_alloc(r.why))?;
         }
     }
     for (&old, &kind, &ty) in checked.adjusts.iter() {
         if let Some(e) = map.operation(old)? {
-            out.adjusts.try_push((e, kind, types.ty(ty, alloc)?)).map_err(|r| table_alloc(r.why))?;
+            out.adjusts.try_push((e, kind, types.ty(ty)?)).map_err(|r| table_alloc(r.why))?;
         }
     }
     for (&old, &key, &args) in checked.callees.iter() {
         if let Some(e) = map.operation(old)? {
-            out.callees.try_push((e, key, types.list(args, alloc)?)).map_err(|r| table_alloc(r.why))?;
+            out.callees.try_push((e, key, types.list(args)?)).map_err(|r| table_alloc(r.why))?;
         }
     }
     for (&old, &def) in checked.expr_defs.iter() {
@@ -253,12 +253,12 @@ pub(super) fn compact<'a>(
     }
     for (&old, &args) in checked.const_args.iter() {
         if let Some(e) = map.operation(old)? {
-            out.const_args.try_push((e, types.list(args, alloc)?)).map_err(|r| table_alloc(r.why))?;
+            out.const_args.try_push((e, types.list(args)?)).map_err(|r| table_alloc(r.why))?;
         }
     }
     for (&old, &args) in checked.pat_const_args.iter() {
         if let Some(p) = map.pat(old)? {
-            out.pat_const_args.try_push((p, types.list(args, alloc)?)).map_err(|r| table_alloc(r.why))?;
+            out.pat_const_args.try_push((p, types.list(args)?)).map_err(|r| table_alloc(r.why))?;
         }
     }
     for (&old, &def) in checked.pat_defs.iter() {
@@ -289,19 +289,19 @@ pub(super) fn compact<'a>(
             let end = start.checked_add(len).ok_or(bad)?;
             for i in start..end {
                 let (&proj, &variant, &field, &after) = checked.capture_projs.get(idx(i)).ok_or(bad)?;
-                out.capture_projs.try_push((proj, variant, field, types.ty(after, alloc)?)).map_err(|r| table_alloc(r.why))?;
+                out.capture_projs.try_push((proj, variant, field, types.ty(after)?)).map_err(|r| table_alloc(r.why))?;
             }
-            out.capture_places.try_push((e, p, new_start, len, kind, types.ty(ty, alloc)?)).map_err(|r| table_alloc(r.why))?;
+            out.capture_places.try_push((e, p, new_start, len, kind, types.ty(ty)?)).map_err(|r| table_alloc(r.why))?;
         }
     }
     for (&old, &kind, &sig, &env, &from) in checked.closures.iter() {
         if let Some(e) = map.operation(old)? {
-            let env = env.map(|t: PTy| types.ty(t, alloc)).transpose()?;
-            out.closures.try_push((e, kind, types.ty(sig, alloc)?, env, signature(map, from)?)).map_err(|r| table_alloc(r.why))?;
+            let env = env.map(|t: PTy| types.ty(t)).transpose()?;
+            out.closures.try_push((e, kind, types.ty(sig)?, env, signature(map, from)?)).map_err(|r| table_alloc(r.why))?;
         }
     }
     for &(key, ty) in checked.hidden.iter() {
-        out.hidden.try_push((key, types.ty(ty, alloc)?)).map_err(|r| table_alloc(r.why))?;
+        out.hidden.try_push((key, types.ty(ty)?)).map_err(|r| table_alloc(r.why))?;
     }
     for &old in checked.promoted.iter() {
         if let Some(e) = map.operation(old)? {
@@ -321,13 +321,13 @@ pub(super) fn compact<'a>(
             None => true,
         };
         if keep {
-            row.ty = types.ty(row.ty, alloc)?;
-            row.diag.expected = row.diag.expected.map(|t: PTy| types.ty(t, alloc)).transpose()?;
-            row.diag.found = row.diag.found.map(|t: PTy| types.ty(t, alloc)).transpose()?;
+            row.ty = types.ty(row.ty)?;
+            row.diag.expected = row.diag.expected.map(|t: PTy| types.ty(t)).transpose()?;
+            row.diag.found = row.diag.found.map(|t: PTy| types.ty(t)).transpose()?;
             if let Some(Because::Unmet { goal, leaf }) = &mut row.diag.because {
-                types.goal(goal, alloc)?;
+                types.goal(goal)?;
                 if let Some(term) = leaf {
-                    types.goal(term, alloc)?;
+                    types.goal(term)?;
                 }
             }
             out.stalled.try_push(row).map_err(|r| table_alloc(r.why))?;
@@ -340,22 +340,22 @@ pub(super) fn compact<'a>(
     }
     for &(old, ty) in checked.awaited.iter() {
         if let Some(e) = map.operation(old)? {
-            out.awaited.try_push((e, types.ty(ty, alloc)?)).map_err(|r| table_alloc(r.why))?;
+            out.awaited.try_push((e, types.ty(ty)?)).map_err(|r| table_alloc(r.why))?;
         }
     }
     for mut row in checked.selected.iter().copied() {
         if let Some(e) = map.operation(row.expr)? {
             row.expr = e;
-            row.args = types.list(row.args, alloc)?;
+            row.args = types.list(row.args)?;
             if let Selected::Impl { args, .. } = &mut row.selected {
-                *args = types.list(*args, alloc)?;
+                *args = types.list(*args)?;
             }
             out.selected.try_push(row).map_err(|r| table_alloc(r.why))?;
         }
     }
     for (&old, &field, &ty) in checked.fru_fields.iter() {
         if let Some(e) = map.operation(old)? {
-            out.fru_fields.try_push((e, field, types.ty(ty, alloc)?)).map_err(|r| table_alloc(r.why))?;
+            out.fru_fields.try_push((e, field, types.ty(ty)?)).map_err(|r| table_alloc(r.why))?;
         }
     }
     for (&old, &field, &key) in checked.default_fields.iter() {
@@ -379,7 +379,7 @@ pub(super) fn compact<'a>(
             if !matches!(arg.pass, UsingPassMode::CanonicalDefault { .. }) {
                 arg.binding = map.pat(arg.binding)?.ok_or(CheckError::Malformed(Malformed::Pat(arg.binding)))?;
             }
-            arg.target_ty = types.ty(arg.target_ty, alloc)?;
+            arg.target_ty = types.ty(arg.target_ty)?;
             out.call_using_args.try_push(arg).map_err(|r| table_alloc(r.why))?;
         }
     }

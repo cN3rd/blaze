@@ -190,8 +190,8 @@ pub fn walk_confined<E>(
                     return Err(Limit("checkout depth limit exceeded"));
                 }
                 folders = folders.checked_sub(1).ok_or(Limit("checkout folder limit exceeded"))?;
-                { let alloc = erased.handle();
-                    pending.try_push((Some(path), depth + 1), alloc).map_err(|error| match error.why {
+                { 
+                    pending.try_push((Some(path), depth + 1)).map_err(|error| match error.why {
                         AllocFailure::CapacityOverflow { .. } => Limit("checkout pending folder count overflowed"),
                         AllocFailure::Refused { .. } => Limit("checkout walk exhausted its frame"),
                     })?;

@@ -859,7 +859,7 @@ impl<'a> ReadLog<'a> {
             row.drop_with(self.alloc);
             return Err(SentryErrno::ENOSPC);
         }
-        let pushed = { let alloc = self.alloc; self.entries.try_push(row, alloc) };
+        let pushed = {  self.entries.try_push(row) };
         if let Err(refused) = pushed {
             refused.value.drop_with(self.alloc);
             return Err(SentryErrno::ENOSPC);

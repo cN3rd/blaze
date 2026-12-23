@@ -204,14 +204,14 @@ fn project<'a>(
     b.origins = view.origins;
     b.lir.head = view.lir.head;
     for &id in view.tys.list_words() {
-        b.tys.push_list(&[AirTy(id)], alloc);
+        b.tys.push_list(&[AirTy(id)]);
     }
     for (index, _) in (0u32..).zip(view.tys.words()) {
         let ty = view.tys.get(AirTy(index)).ok_or_else(invalid)?;
         let copy = if let PortableTy::ConstValue { ty, bits } = ty {
-            b.tys.push_const(ty, view.tys.const_bits(bits).ok_or_else(invalid)?, alloc)
+            b.tys.push_const(ty, view.tys.const_bits(bits).ok_or_else(invalid)?)
         } else {
-            b.tys.push(ty, alloc)
+            b.tys.push(ty)
         };
         if copy.0 != index { return Err(invalid()); }
     }

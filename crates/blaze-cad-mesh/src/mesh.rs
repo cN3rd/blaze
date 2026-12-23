@@ -272,7 +272,7 @@ impl<T: Copy> MeshColumnMut<'_, T> {
     }
 
     pub fn try_push(&mut self, value: T) -> Result<(), AllocFailure> {
-        append(self.alloc, self.data, value)
+        append(self.data, value)
     }
 }
 
@@ -356,15 +356,15 @@ impl<'m> MeshVecs<'m> {
     /// Copy borrowed columns into a single guarded owner.
     pub fn copy_from(c: Columns<'_>, alloc: Alloc<'m>) -> Result<Self, AllocFailure> {
         let mut out = Self::new(alloc);
-        out.data.positions.try_extend_from_slice(c.positions, alloc)?;
-        out.data.normals.try_extend_from_slice(c.normals, alloc)?;
-        out.data.tangents.try_extend_from_slice(c.tangents, alloc)?;
-        out.data.uvs.try_extend_from_slice(c.uvs, alloc)?;
-        out.data.colours.try_extend_from_slice(c.colours, alloc)?;
-        out.data.triangles.try_extend_from_slice(c.triangles, alloc)?;
-        out.data.parts.try_extend_from_slice(c.parts, alloc)?;
-        out.data.roles.try_extend_from_slice(c.roles, alloc)?;
-        out.data.creases.try_extend_from_slice(c.creases, alloc)?;
+        out.data.positions.try_extend_from_slice(c.positions)?;
+        out.data.normals.try_extend_from_slice(c.normals)?;
+        out.data.tangents.try_extend_from_slice(c.tangents)?;
+        out.data.uvs.try_extend_from_slice(c.uvs)?;
+        out.data.colours.try_extend_from_slice(c.colours)?;
+        out.data.triangles.try_extend_from_slice(c.triangles)?;
+        out.data.parts.try_extend_from_slice(c.parts)?;
+        out.data.roles.try_extend_from_slice(c.roles)?;
+        out.data.creases.try_extend_from_slice(c.creases)?;
         Ok(out)
     }
 
@@ -390,16 +390,16 @@ impl<'m> MeshVecs<'m> {
     /// Append one complete vertex when reordering or coalescing vertices.
     pub(crate) fn copy_vertex(&mut self, view: &MeshView<'_>, vertex: VertexId) -> Result<(), AllocFailure> {
         let i = vertex.index();
-        append(self.alloc, &mut self.data.positions, item(view.positions(), i)?)?;
-        append(self.alloc, &mut self.data.normals, item(view.normals(), i)?)?;
+        append(&mut self.data.positions, item(view.positions(), i)?)?;
+        append(&mut self.data.normals, item(view.normals(), i)?)?;
         if let Some(t) = view.tangents() {
-            append(self.alloc, &mut self.data.tangents, item(t, i)?)?;
+            append(&mut self.data.tangents, item(t, i)?)?;
         }
         if let Some(uv) = view.uvs() {
-            append(self.alloc, &mut self.data.uvs, item(uv, i)?)?;
+            append(&mut self.data.uvs, item(uv, i)?)?;
         }
         if let Some(c) = view.colours() {
-            append(self.alloc, &mut self.data.colours, item(c, i)?)?;
+            append(&mut self.data.colours, item(c, i)?)?;
         }
         Ok(())
     }

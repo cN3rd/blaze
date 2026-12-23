@@ -194,10 +194,10 @@ fn release_names(#[blaze::consumes] names: Names<'_>) {
 
 impl Drop for Datum<'_> {
     fn drop(&mut self) {
-        { let alloc = self.names.alloc;
-            self.bytes.clear_and_free(alloc);
-            self.targets.clear_and_free(alloc);
-            self.words.clear_and_free(alloc);
+        { 
+            self.bytes.clear_and_free();
+            self.targets.clear_and_free();
+            self.words.clear_and_free();
         }
     }
 }

@@ -1807,8 +1807,8 @@ def own_failure(path):
     return "crate::AllocFailure" if str(path).startswith("crates/blaze-own/src") else "blaze_own::AllocFailure"
 
 
-ALLOC_TYPE = re.compile(r"\b(?:Alloc|SharedAlloc|Bump|Arena|Global|Erased|Scratch|Frame|Heap|Stretch|Region|BrandedAlloc|TestHeap)\b")
-ALLOC_WORD = re.compile(r"(?i)alloc|arena|bump|heap|scratch|frame|handle|stretch|region|global|shared|^a$|^cx$")
+ALLOC_TYPE = re.compile(r"\b(?:Alloc|SharedAlloc|Bump|Arena|Global|Erased|Scratch|Frame|Heap|Stretch|Region|Branded\w+|TestHeap|\w*Allocator)\b")
+ALLOC_WORD = re.compile(r"(?i)alloc|arena|bump|heap|scratch|frame|handle|stretch|region|global|shared|storage|owner|^a$|^cx$")
 PLACE_CHAIN = re.compile(r"[&*]*\s*(?:[A-Za-z_]\w*(?:\(\))?(?:::|\.))*[A-Za-z_]\w*(?:\(\))?")
 
 
@@ -1824,6 +1824,34 @@ def surplus_allocator(msg, removed):
     if typed and all(typed):
         return True
     return bool(PLACE_CHAIN.fullmatch(text)) and bool(ALLOC_WORD.search(text.split("::")[-1] if "::" in text and "." not in text else text))
+
+
+def surplus_by_name(msg):
+    """(path, edit) removing the one allocator-named argument of a call with one argument too
+    many, when rustc's own pick is not an allocator: next to a closure or a plant, rustc may
+    call the closure surplus once the allocator parameter is gone. None unless exactly one
+    argument is a place or empty-call chain naming an allocator."""
+    counts = re.match(r"this (?:method|function|enum variant|struct) takes (\d+) arguments? but (\d+) arguments? (?:was|were) supplied", msg.get("message", ""))
+    span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
+    if counts is None or int(counts[2]) != int(counts[1]) + 1 or span is None or span.get("expansion"):
+        return None
+    path = Path(os.path.normpath(span["file_name"]))
+    source = path.read_bytes()
+    call = innermost_call(source, span["byte_start"], span["byte_end"])
+    if call is None:
+        return None
+    args = [a for a in call.child_by_field_name("arguments").named_children if a.type not in ("line_comment", "block_comment", "attribute_item")]
+    if len(args) != int(counts[2]):
+        return None
+    hits = [i for i, a in enumerate(args) if surplus_allocator({}, source[a.start_byte:a.end_byte].decode(errors="replace"))]
+    if len(hits) != 1:
+        return None
+    i = hits[0]
+    if i + 1 < len(args):
+        return path, (args[i].start_byte, args[i + 1].start_byte, "")
+    if i > 0:
+        return path, (args[i - 1].end_byte, args[i].end_byte, "")
+    return path, (args[i].start_byte, args[i].end_byte, "")
 
 
 def own_edits(diagnostics):
@@ -1866,7 +1894,8 @@ def own_edits(diagnostics):
                     head = source[fn.start_byte:fn.end_byte - len(b"from_str")].decode()
                     first = source[parts[0][0]:parts[0][1]].decode()
                     add(path, (call.start_byte, call.end_byte, f"core::convert::identity::<&str>({first}).into()"))
-        elif code == "E0061":
+        elif code in ("E0061", "E0057"):
+            taken = False
             for child in msg.get("children", []):
                 if child.get("message") != "remove the extra argument":
                     continue
@@ -1877,7 +1906,12 @@ def own_edits(diagnostics):
                     removed = path.read_bytes()[span["byte_start"]:span["byte_end"]].decode(errors="replace")
                     if not surplus_allocator(msg, removed):
                         continue
+                    taken = True
                     add(path, (span["byte_start"], span["byte_end"], span["suggested_replacement"]))
+            if not taken:
+                found = surplus_by_name(msg)
+                if found is not None:
+                    add(*found)
         elif code in ("E0277", "E0658"):
             span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
             question = msg.get("message", "").startswith("`?` couldn't convert the error")
@@ -2102,6 +2136,98 @@ def own_unparam_edits(diagnostics):
         site = unparam_site(node, source) if node is not None else None
         if site is not None:
             edits.setdefault(path, []).append((site[0], site[1], ""))
+            orphan = orphan_generic(node, source, site)
+            if orphan is not None:
+                edits[path].append((orphan[0], orphan[1], ""))
+    return edits
+
+
+def orphan_generic(node, source, site):
+    """The (start, end) bytes of a function's type parameter that only the removed parameter
+    (at `site`) named, so callers are not left with one they cannot infer (E0283)."""
+    fn = node
+    while fn is not None and fn.type != "function_item":
+        fn = fn.parent
+    if fn is None or not (fn.start_byte <= site[0] < site[1] <= fn.end_byte):
+        return None
+    generics = fn.child_by_field_name("type_parameters")
+    if generics is None:
+        return None
+    removed = source[site[0]:site[1]].decode()
+    rest = (source[fn.start_byte:site[0]] + source[site[1]:fn.end_byte]).decode()
+    params = [c for c in generics.named_children if c.type in ("type_parameter", "constrained_type_parameter", "optional_type_parameter")]
+    for param in params:
+        name_node = param.child_by_field_name("name") or (param.child_by_field_name("left") if param.type == "constrained_type_parameter" else None)
+        if name_node is None and param.named_child_count:
+            name_node = param.named_children[0]
+        if name_node is None:
+            continue
+        name = source[name_node.start_byte:name_node.end_byte].decode()
+        word = re.compile(rf"\b{re.escape(name)}\b")
+        own = source[param.start_byte:param.end_byte].decode()
+        if not word.search(removed) or len(word.findall(rest)) != len(word.findall(own)):
+            continue
+        if len(generics.named_children) == 1:
+            return generics.start_byte, generics.end_byte
+        nxt, prev = param.next_sibling, param.prev_sibling
+        if nxt is not None and nxt.type == ",":
+            end = nxt.end_byte
+            while end < len(source) and source[end:end + 1] in b" \t\r\n":
+                end += 1
+            return param.start_byte, end
+        if prev is not None and prev.type == ",":
+            return prev.start_byte, param.end_byte
+    return None
+
+
+STD_NAMES = {"get_mut_at": "get_mut", "remove_shift": "remove", "remove_swap": "swap_remove",
+             "insert_shift": "insert", "extend_from_iter": "extend", "clone_in": "clone"}
+
+
+def own_std_edits(diagnostics):
+    """{path: [(start, end, text)]}: calls of compat methods deleted from `VecCompat` /
+    `StringCompat`, as rustc reports them (E0599), rewritten to std: a rename (`STD_NAMES`),
+    `x.free()` → `drop(x)`, `x.drop_with_fn(drop)` → `drop(x)`, `x.drop_with_fn(f)` →
+    `x.into_iter().rev().for_each(f)` (last to first, as the arena vector tore down), and a
+    `x.clear_and_free();` statement → `x.clear(); x.shrink_to_fit();`."""
+    edits, seen = {}, set()
+    for line in diagnostics.read_text().splitlines():
+        if not line.startswith("{"):
+            continue
+        record = json.loads(line)
+        msg = record.get("message") if record.get("reason") == "compiler-message" else None
+        if not msg or msg.get("level") != "error" or (msg.get("code") or {}).get("code") != "E0599":
+            continue
+        named = re.match(r"no method named `(\w+)` found", msg.get("message", ""))
+        span = next((s for s in msg["spans"] if s.get("is_primary")), None)
+        if named is None or span is None or span.get("expansion") or not span_fresh(span):
+            continue
+        name = named[1]
+        path = Path(os.path.normpath(span["file_name"]))
+        if (path, span["byte_start"]) in seen:
+            continue
+        seen.add((path, span["byte_start"]))
+        source = path.read_bytes()
+        if name in STD_NAMES:
+            if source[span["byte_start"]:span["byte_end"]].decode() == name:
+                edits.setdefault(path, []).append((span["byte_start"], span["byte_end"], STD_NAMES[name]))
+            continue
+        call = innermost_call(source, span["byte_start"], span["byte_end"])
+        fn = call and call.child_by_field_name("function")
+        if fn is None or fn.type != "field_expression":
+            continue
+        recv = fn.child_by_field_name("value")
+        recv_text = source[recv.start_byte:recv.end_byte].decode()
+        args = [a for a in call.child_by_field_name("arguments").named_children if a.type not in ("line_comment", "block_comment")]
+        if name == "free" and not args:
+            edits.setdefault(path, []).append((call.start_byte, call.end_byte, f"drop({recv_text})"))
+        elif name == "drop_with_fn" and len(args) == 1:
+            arg = source[args[0].start_byte:args[0].end_byte].decode()
+            text = f"drop({recv_text})" if arg in ("drop", "core::mem::drop", "std::mem::drop") else f"{recv_text}.into_iter().rev().for_each({arg})"
+            edits.setdefault(path, []).append((call.start_byte, call.end_byte, text))
+        elif name == "clear_and_free" and not args and call.parent is not None and call.parent.type == "expression_statement" and PLACE_CHAIN.fullmatch(recv_text):
+            stmt = call.parent
+            edits.setdefault(path, []).append((stmt.start_byte, stmt.end_byte, f"{recv_text}.clear(); {recv_text}.shrink_to_fit();"))
     return edits
 
 
@@ -2145,7 +2271,7 @@ def own_refallible(source):
     return apply_edits(source, edits), []
 
 
-RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None, "own-diags": None, "own-refallible": own_refallible, "own-unparam": None}
+RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None, "own-diags": None, "own-refallible": own_refallible, "own-unparam": None, "own-std": None}
 
 
 def rust_files(paths):
@@ -2173,10 +2299,10 @@ def main():
         names += [n for n in args.files_from.read_bytes().decode().split("\0") if n]
     if not names:
         ap.error("no paths given")
-    if args.rule in ("rustc-args", "retired-calls", "own-diags", "own-unparam"):
+    if args.rule in ("rustc-args", "retired-calls", "own-diags", "own-unparam", "own-std"):
         total = 0
         for diag in names:
-            found = {"rustc-args": rustc_edits, "retired-calls": retired_edits, "own-diags": own_edits, "own-unparam": own_unparam_edits}[args.rule](Path(diag))
+            found = {"rustc-args": rustc_edits, "retired-calls": retired_edits, "own-diags": own_edits, "own-unparam": own_unparam_edits, "own-std": own_std_edits}[args.rule](Path(diag))
             for path, path_edits in found.items():
                 source = path.read_bytes()
                 # Two diagnostics may touch one span (two names of one list); the later edit

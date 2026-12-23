@@ -1253,7 +1253,7 @@ impl<'f> NamesStage<'f> {
                     // The first visit maps this branch for the entire wave. A worker starts
                     // only after every slot reachable from its crate has been published.
                     let current = crates.get(at).ok_or_else(|| CliError::Text { what: "invalid Names crate index" })?;
-                    if gate.is_ok() { { let alloc = wave; stack.extend_from_iter(edges_of(current, all, at), alloc); } }
+                    if gate.is_ok() { {  stack.extend_from_iter(edges_of(current, all, at)); } }
                     while let Some(g) = stack.pop() {
                         let invalid = || CliError::Text { what: "invalid Names dependency index" };
                         let slot = slots.get(g).ok_or_else(invalid)?;
@@ -1286,7 +1286,7 @@ impl<'f> NamesStage<'f> {
                             }
                         };
                         slot.set(bytes).map_err(|_| EngineCheckError::Twice { task: input.name })?;
-                        { let alloc = wave; stack.extend_from_iter(edges_of(dependency, all, g), alloc); }
+                        {  stack.extend_from_iter(edges_of(dependency, all, g)); }
                     }
                     let label = crate::engine_status::Label::of(current.input.name);
                     let env = world.texts.crate_env(at).map(EnvLent::new);

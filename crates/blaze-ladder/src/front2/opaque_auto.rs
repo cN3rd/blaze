@@ -322,7 +322,7 @@ impl<'a> HiddenTable<'a> {
         // superset, one root, or the exact interior's parts, one root each).
         let mut roots = Covariant::new(CapVec::with_capacity(done.hidden.len()), alloc);
         let mut blocks = Covariant::new(CapVec::new(), alloc);
-        roots.extend_from_iter(done.hidden.iter().map(|&(_, t)| t), alloc);
+        roots.extend_from_iter(done.hidden.iter().map(|&(_, t)| t));
         for i in 0..body.exprs.len() {
             let e = tc::ExprId(u32::try_from(i).map_err(|_| HiddenFail::Copy { owner, why: "too many expressions in the defining body" })?);
             if let Some((at, output, interior)) = done.coroutine_at(body, e).map_err(HiddenFail::Coroutine)? {
@@ -425,7 +425,7 @@ impl<'a> HiddenTable<'a> {
                 return Err(HiddenFail::Copy { owner, why: "distinct coroutine interior types have one content digest" });
             }
             elems.clear();
-            elems.extend_from_iter(ordered.iter().map(|&(_, ty)| ty), alloc);
+            elems.extend_from_iter(ordered.iter().map(|&(_, ty)| ty));
         }
         let list = self.tys.intern_list(elems).map_err(|_| full())?;
         self.tys.intern(PNode::Tuple(list)).map_err(|_| full())

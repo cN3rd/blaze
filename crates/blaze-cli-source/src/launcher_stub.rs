@@ -289,8 +289,7 @@ pub fn inspect_macho_fast_resign(
 pub fn resign_macho_after_patch(
     bytes: &mut blaze_own::cap::Vec<u8>,
     slot_offset: usize,
-    slot_len: usize,
-    alloc: Alloc<'_>,
+    slot_len: usize
 ) -> Result<(), &'static str> {
     const MH_MAGIC_64: u32 = 0xFEED_FACF;
     const LC_SEGMENT_64: u32 = 0x19;
@@ -388,7 +387,7 @@ pub fn resign_macho_after_patch(
     bytes.get_mut(linkedit_off + 48..linkedit_off + 56).ok_or("truncated __LINKEDIT filesize")?
         .copy_from_slice(&new_linkedit_filesize.to_le_bytes());
     bytes.truncate(sig_off);
-    if !blaze_export::sign::sign(bytes, "blaze-launcher", text_len, true, alloc) {
+    if !blaze_export::sign::sign(bytes, "blaze-launcher", text_len, true) {
         return Err("could not append launcher Mach-O signature");
     }
     Ok(())

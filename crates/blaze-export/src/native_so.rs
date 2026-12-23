@@ -437,7 +437,7 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
     }
     let mut dynsym = LinearGuard::new(<Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(symbol_capacity).map_err(blaze_own::AllocFailure::from)
         .map_err(SoError::Alloc)?, move |v| v.drop_with(alloc));
-    dynsym.try_resize(index_of(SYM)?, 0, alloc).map_err(SoError::Alloc)?;
+    dynsym.try_resize(index_of(SYM)?, 0).map_err(SoError::Alloc)?;
     for import in image.imports.iter() {
         let name = intern(&mut dynstr, import.name)?;
         let bind = if import.weak { STB_WEAK } else { STB_GLOBAL };
@@ -498,7 +498,7 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
 
     // `.gnu.hash`: header, bloom words, buckets, chains (glibc's `_dl_setup_hash` reads it so).
     let mut bloom = LinearGuard::new(Vec::<u64>::new(), move |v| v.drop_with(alloc));
-    bloom.try_resize(index_of(u64::from(mask_words))?, 0, alloc).map_err(SoError::Alloc)?;
+    bloom.try_resize(index_of(u64::from(mask_words))?, 0).map_err(SoError::Alloc)?;
     let mut symbols = order.iter().zip(symoffset..=last_symbol).peekable();
     while let Some((&(b, _, h), index)) = symbols.next() {
         let word = u64::from((h / 64) % mask_words);
@@ -529,8 +529,7 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
     let rela_len = usize_to_u64(meta.len());
     let invalid = shape("ELF metadata alignment", usize_to_u64(meta.len()));
     bytes::pad(&mut meta, 8, invalid,
-        SoError::Alloc,
-        alloc)?;
+        SoError::Alloc)?;
     let hash_at = usize_to_u64(meta.len());
     bytes::u32(&mut meta, nbuckets);
     bytes::u32(&mut meta, symoffset);
@@ -550,8 +549,7 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
     drop(chains);
     let invalid = shape("ELF metadata alignment", usize_to_u64(meta.len()));
     bytes::pad(&mut meta, 8, invalid,
-        SoError::Alloc,
-        alloc)?;
+        SoError::Alloc)?;
     let dynsym_at = usize_to_u64(meta.len());
     meta.extend_from_slice(&dynsym);
     let dynstr_at = usize_to_u64(meta.len());

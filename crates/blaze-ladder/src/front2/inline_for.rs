@@ -246,8 +246,8 @@ struct TypeChildren<'s, 'a> {
 
 impl Extend<PTy> for TypeChildren<'_, '_> {
     fn extend<I: IntoIterator<Item = PTy>>(&mut self, iter: I) {
-        { let alloc = self.alloc;
-            self.out.extend_from_iter(iter, alloc);
+        { 
+            self.out.extend_from_iter(iter);
         }
     }
 }
@@ -5034,7 +5034,7 @@ pub extern "C" fn main() -> i32 {
                 (8, 15, 17),  // Disjoint.
             ];
             let mut sites = Covariant::new(Vec::new(), alloc);
-            sites.extend_from_iter(spans, alloc);
+            sites.extend_from_iter(spans);
             retain_outermost_sites(&mut sites, alloc);
             let expected = spans.iter().copied().filter(|&(_, start, end)| {
                 !spans.iter().any(|&(_, other_start, other_end)| {

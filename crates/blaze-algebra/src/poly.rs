@@ -384,7 +384,7 @@ pub struct Monomial<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for Monomial<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.powers, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
+        replace_linear(&mut self.powers, cap::Vec::new()).drop_with_fn(drop);
     }
 }
 
@@ -542,7 +542,7 @@ pub struct Poly<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for Poly<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.terms, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
+        replace_linear(&mut self.terms, cap::Vec::new()).drop_with_fn(drop);
     }
 }
 
@@ -551,11 +551,10 @@ impl<A: Allocator + Copy, B: Allocator + Copy> CloneIn<B> for Poly<A> {
 
     fn try_clone_in(&self, alloc: B) -> Result<Poly<B>, AllocFailure> {
         let mut out = Poly::zero_in(alloc);
-        let storage = Erased::new(alloc);
-        { let alloc = storage.handle();
+        { 
             out.terms.try_reserve_exact(self.terms.len())?;
             for (m, c) in self.terms.iter() {
-                out.terms.try_push((m.try_clone_in(out.alloc)?, *c), alloc).map_err(|r| r.why)?;
+                out.terms.try_push((m.try_clone_in(out.alloc)?, *c)).map_err(|r| r.why)?;
             }
         }
         Ok(out)
@@ -672,8 +671,7 @@ impl<A: Allocator + Copy> Poly<A> {
                 limit: MAX_POLY_TERMS,
             });
         }
-        let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle(); self.terms.insert_shift(pos, (mono, coeff), alloc); }
+        {  self.terms.insert_shift(pos, (mono, coeff)); }
         Ok(())
     }
 
@@ -954,18 +952,17 @@ pub fn expr_to_poly<A: Allocator + Copy>(
 ) -> Result<Option<Poly<A>>, AlgebraError> {
     let n = g.root_len(root)?;
     let limit = crate::table_limit::<Option<Option<Poly<A>>>>(n)?;
-    let storage = Erased::new(g.alloc());
-    { let alloc = storage.handle();
+    { 
         // Poly owns allocations. Preserve the cache's reverse teardown order.
         let mut cache = LinearGuard::new(cap::Vec::<Option<Option<Poly<A>>>>::new(), |v| {
-            v.drop_with_fn(storage.handle(), drop);
+            v.drop_with_fn(drop);
         });
         let mut stack = cap::Vec::<(ExprId, bool)>::new();
         let Ok(()) = cache.try_reserve_exact(n.min(crate::INITIAL_CAPACITY)) else {
             return Err(AlgebraError::SaturationBoundHit { limit });
         };
         for _ in 0..n {
-            let Ok(()) = cache.try_push(None, alloc) else {
+            let Ok(()) = cache.try_push(None) else {
                 return Err(AlgebraError::SaturationBoundHit { limit });
             };
         }

@@ -152,9 +152,9 @@ impl<'d> Words<'d> {
     }
 
     /// Appends every word to `out` (the decoder takes `&[u32]`; the bytes need not be aligned).
-    pub fn copy_into(&self, out: &mut CapVec<u32>, alloc: Alloc<'_>) {
+    pub fn copy_into(&self, out: &mut CapVec<u32>) {
         // The view's offsets are in whole words, even for an empty range.
-        out.extend_from_iter(self.bytes.chunks_exact(4).map_while(|b| le32(b, 0)), alloc);
+        out.extend_from_iter(self.bytes.chunks_exact(4).map_while(|b| le32(b, 0)));
     }
 }
 

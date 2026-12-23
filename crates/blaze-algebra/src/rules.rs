@@ -298,13 +298,12 @@ pub const DERIV_RULES: &[DerivRule] = &[
 /// Filter [`STANDARD_REWRITE_RULES`] by [`RewriteMode`] into a `cap::Vec<RewriteRule>`
 /// ready to pass directly to [`crate::simplify_with_rules`].
 pub fn standard_rewrite_rules(
-    mode: RewriteMode,
-    alloc: Alloc<'_>,
+    mode: RewriteMode
 ) -> Result<cap::Vec<RewriteRule<'static>>, AllocFailure> {
     let mut out = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(STANDARD_REWRITE_RULES.len())?;
     for rule in STANDARD_REWRITE_RULES {
         if mode == RewriteMode::FastMath || rule.mode == RewriteMode::IeeeExact {
-            out.try_push(rule.as_rewrite(), alloc).map_err(|refused| refused.why)?;
+            out.try_push(rule.as_rewrite()).map_err(|refused| refused.why)?;
         }
     }
     Ok(out)

@@ -48,7 +48,7 @@ const _: () = assert!(core::mem::size_of::<GuardedVec<'static, u8>>() <= 4 * cor
 impl<T> Drop for GuardedVec<'_, T> {
     #[inline]
     fn drop(&mut self) {
-        { let alloc = self.1; self.0.clear_and_free(alloc); }
+        {  self.0.clear_and_free(); }
     }
 }
 
@@ -104,7 +104,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
     #[inline]
     pub(crate) fn try_push(&mut self, value: T) -> Result<(), blaze_own::Refused<T>> {
-        { let alloc = self.1; self.0.try_push(value, alloc) }
+        {  self.0.try_push(value) }
     }
 
     #[inline]

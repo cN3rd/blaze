@@ -64,7 +64,7 @@ impl TextBuffer for OwnedBuf<'_> {
     fn replace_range(&mut self, start: usize, end: usize, insert: &str) {
         let s = clamp_boundary(self.storage.0.as_str(), start);
         let e = clamp_boundary(self.storage.0.as_str(), end).max(s);
-        { let alloc = self.storage.1;
+        { 
             if e == self.storage.0.len() {
                 self.storage.0.truncate(s);
                 self.storage.0.push_str(insert);
@@ -78,7 +78,7 @@ impl TextBuffer for OwnedBuf<'_> {
             next.push_str(head);
             next.push_str(insert);
             next.push_str(tail);
-            replace_linear(&mut self.storage.0, next).free(alloc);
+            replace_linear(&mut self.storage.0, next).free();
         }
     }
 }

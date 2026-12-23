@@ -542,17 +542,17 @@ struct Buffers<'a> {
 impl Drop for Buffers<'_> {
     fn drop(&mut self) {
         { let alloc = self.alloc;
-            self.states.clear_and_free(alloc);
-            self.outcomes.clear_and_free(alloc);
-            self.crate_origins.clear_and_free(alloc);
-            self.unauthorized.clear_and_free(alloc);
-            self.tried.clear_and_free(alloc);
-            self.wan_deferred.clear_and_free(alloc);
-            self.asked.clear_and_free(alloc);
-            self.peer_asked.clear_and_free(alloc);
-            self.probes.clear_and_free(alloc);
-            self.banned_peers.clear_and_free(alloc);
-            self.probe_units.clear_and_free(alloc);
+            self.states.clear_and_free();
+            self.outcomes.clear_and_free();
+            self.crate_origins.clear_and_free();
+            self.unauthorized.clear_and_free();
+            self.tried.clear_and_free();
+            self.wan_deferred.clear_and_free();
+            self.asked.clear_and_free();
+            self.peer_asked.clear_and_free();
+            self.probes.clear_and_free();
+            self.banned_peers.clear_and_free();
+            self.probe_units.clear_and_free();
             blaze_own::replace_linear(&mut self.lookups, VecDeque::new()).free(alloc);
             blaze_own::replace_linear(&mut self.locals, VecDeque::new()).free(alloc);
             blaze_own::replace_linear(&mut self.ready, VecDeque::new()).free(alloc);

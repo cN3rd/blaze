@@ -510,7 +510,7 @@ fn chained_fixups_par<'n, F: Sync, R: ExportRunner>(
     for &entry in encoded.iter() {
         slots.push(entry.ok_or(ChainError::Incomplete { what: "Mach-O chained pointers" })??);
     }
-    LinearGuard::dismiss(encoded).free(alloc);
+    LinearGuard::dismiss(encoded).free();
 
     let alignment = ChainTooLarge { cause: None, what: "chained fixups alignment", len: u64::MAX, at: None };
     let mut blob = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
@@ -519,8 +519,7 @@ fn chained_fixups_par<'n, F: Sync, R: ExportRunner>(
         bytes::u32(&mut blob, 0);
     }
     bytes::pad(&mut blob, 8, ChainError::Format(alignment),
-        |cause| ChainError::Allocation { what: "chained fixups padding", cause },
-        alloc)?;
+        |cause| ChainError::Allocation { what: "chained fixups padding", cause })?;
     let starts_at = blob.len();
     let segs_len = u32::try_from(segs.len()).map_err(|cause| ChainTooLarge { cause: Some(cause), what: "chained segment count", len: usize_to_u64(segs.len()), at: None })?;
     bytes::u32(&mut blob, segs_len);
@@ -595,7 +594,7 @@ fn chained_fixups_par<'n, F: Sync, R: ExportRunner>(
     if usize_to_u64(cursor) > u64::from(u32::MAX) {
         return Err(ChainTooLarge { what: "chained starts size", len: usize_to_u64(cursor), ..alignment }.into());
     }
-    blob.try_resize(cursor, 0, alloc)
+    blob.try_resize(cursor, 0)
         .map_err(|cause| ChainError::Allocation { what: "chained page starts", cause })?;
     if !seg_plans.is_empty() {
         let mut seg_done = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(None, seg_plans.len())), move |v| v.drop_with(alloc));
@@ -638,17 +637,15 @@ fn chained_fixups_par<'n, F: Sync, R: ExportRunner>(
             return Err(ChainError::Incomplete { what: "Mach-O chained page starts" });
         }
     }
-    LinearGuard::dismiss(seg_plans).free(alloc);
-    LinearGuard::dismiss(seg_splits).free(alloc);
+    LinearGuard::dismiss(seg_plans).free();
+    LinearGuard::dismiss(seg_splits).free();
 
     match rows {
         ImportRows::Plain => bytes::pad(&mut blob, 4, ChainError::Format(alignment),
-            |cause| ChainError::Allocation { what: "chained fixups padding", cause },
-            alloc)?,
+            |cause| ChainError::Allocation { what: "chained fixups padding", cause })?,
         #[cfg(feature = "native")]
         ImportRows::Addend64 => bytes::pad(&mut blob, 8, ChainError::Format(alignment),
-            |cause| ChainError::Allocation { what: "chained fixups padding", cause },
-            alloc)?,
+            |cause| ChainError::Allocation { what: "chained fixups padding", cause })?,
     }
     let imports_at = blob.len();
     let mut name_at = 0u64;
@@ -935,7 +932,7 @@ fn chained_par<'n, R: ExportRunner>(
             };
         }
     }).map_err(|error| ExportError::Runner { what: "Mach-O program fixups", error })?;
-    LinearGuard::dismiss(direct_of).free(alloc);
+    LinearGuard::dismiss(direct_of).free();
     #[cfg(feature = "native")]
     let native_fixups = native.map_or(0, |m| m.fixups.len());
     #[cfg(not(feature = "native"))]
@@ -947,7 +944,7 @@ fn chained_par<'n, R: ExportRunner>(
     for &entry in prog_chains.iter() {
         all.push(entry?);
     }
-    LinearGuard::dismiss(prog_chains).free(alloc);
+    LinearGuard::dismiss(prog_chains).free();
     #[cfg(feature = "native")]
     if let Some(m) = native {
         // Rebase native import ordinals when synthetic program imports left `kept` (so `m.fixups`'s
@@ -1570,7 +1567,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
         runner,
         alloc,
     )?;
-    LinearGuard::dismiss(chain_segments).free(alloc);
+    LinearGuard::dismiss(chain_segments).free();
     let fixups_blob = LinearGuard::new(fixups_blob, move |v| v.drop_with(alloc));
     let mut slots = LinearGuard::new(slots, move |v| v.drop_with(alloc));
     if plant.has(Plant::CorruptRelocAddend) {
@@ -1587,8 +1584,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     let fixups_at = u64_of(link.len(), "fixups offset")?;
     link.extend_from_slice(&fixups_blob);
     bytes::pad(&mut link, 8, ExportError::TooLarge { what: "__LINKEDIT alignment", len: u64::MAX },
-        |cause| ExportError::Allocation { what: "__LINKEDIT padding", cause },
-        alloc)?;
+        |cause| ExportError::Allocation { what: "__LINKEDIT padding", cause })?;
     let (trie_at, trie_len) = if is_dylib {
         let mut trie_entries = LinearGuard::new(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(dylib_exports.len()).map_err(|cause| ExportError::Allocation { what: "Mach-O tables", cause: cause.into() })?, move |v| v.drop_with(alloc));
         for exp in dylib_exports {
@@ -1605,8 +1601,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
         let len = u64_of(trie.len(), "exports trie length")?;
         link.extend_from_slice(&trie);
         bytes::pad(&mut link, 8, ExportError::TooLarge { what: "__LINKEDIT alignment", len: u64::MAX },
-            |cause| ExportError::Allocation { what: "__LINKEDIT padding", cause },
-            alloc)?;
+            |cause| ExportError::Allocation { what: "__LINKEDIT padding", cause })?;
         (at, len)
     } else {
         (0u64, 0u64)
@@ -1620,13 +1615,12 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     dedup_by(&mut homes, |a, b| a == b);
     let mut last = 0u64;
     for &home in homes.iter() {
-        bytes::uleb(&mut link, home - last, alloc);
+        bytes::uleb(&mut link, home - last);
         last = home;
     }
     link.push(0);
     bytes::pad(&mut link, 8, ExportError::TooLarge { what: "__LINKEDIT alignment", len: u64::MAX },
-        |cause| ExportError::Allocation { what: "__LINKEDIT padding", cause },
-        alloc)?;
+        |cause| ExportError::Allocation { what: "__LINKEDIT padding", cause })?;
     let starts_len = u64_of(link.len(), "function starts end")? - starts_at;
     let symtab_at = u64_of(link.len(), "the Mach-O symbol table offset")?;
     // Parallelize `sanitized_info` scans over `symbol_names`, then build a deterministic O(1)
@@ -1890,12 +1884,10 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
         return Err(bad_table);
     }
     bytes::pad(&mut link, 8, ExportError::TooLarge { what: "__LINKEDIT alignment", len: u64::MAX },
-        |cause| ExportError::Allocation { what: "__LINKEDIT padding", cause },
-        alloc)?;
+        |cause| ExportError::Allocation { what: "__LINKEDIT padding", cause })?;
     let strtab_len = u64_of(link.len(), "the Mach-O string table size")? - strtab_at;
     bytes::pad(&mut link, sign::ALIGNMENT, ExportError::TooLarge { what: "__LINKEDIT alignment", len: u64::MAX },
-        |cause| ExportError::Allocation { what: "__LINKEDIT padding", cause },
-        alloc)?;
+        |cause| ExportError::Allocation { what: "__LINKEDIT padding", cause })?;
     let link_pre_sig = u64_of(link.len(), "__LINKEDIT")?;
     let code_limit = link_off.checked_add(link_pre_sig).ok_or(ExportError::TooLarge {
         what: "the Mach-O pre-signature size", len: u64::MAX,
@@ -1925,16 +1917,15 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     // The header and load commands, built first as a list (commands.rs): `ncmds` and
     // `sizeofcmds` are the list's, and the room `plan_for` / `plan_for_dylib` kept before the
     // code (`text_at`) is checked against it in every build.
-    let mut cmds = LinearGuard::new(Commands::new(), |cmds| cmds.free(alloc));
+    let mut cmds = LinearGuard::new(Commands::new(), |cmds| cmds.free());
     for seg in segs.iter() {
         match seg.name {
-            "__TEXT" => cmds.segment(segment(seg, base), text_sections, alloc),
-            "__DATA_CONST" => cmds.segment(segment(seg, base), const_sections.iter().copied(), alloc),
-            "__DATA" => cmds.segment(segment(seg, base), data_sections.iter().copied(), alloc),
+            "__TEXT" => cmds.segment(segment(seg, base), text_sections),
+            "__DATA_CONST" => cmds.segment(segment(seg, base), const_sections.iter().copied()),
+            "__DATA" => cmds.segment(segment(seg, base), data_sections.iter().copied()),
             "__DWARF" => cmds.segment(segment(seg, base), [
                 section("__debug_line", seg.name, base, seg.vm, debug_len, seg.file, 0, S_ATTR_DEBUG),
-            ],
-            alloc),
+            ]),
             #[cfg(feature = "native")]
             NATIVE_TEXT | NATIVE_DATA => {
                 let sects: &[Sect] = match native {
@@ -1946,9 +1937,9 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
                     let offset = if s.zero { 0 } else { s.at - seg.vm + seg.file };
                     section(s.name, seg.name, base, s.at, s.len, offset, s.align_log2, s.flags)
                 });
-                cmds.segment(segment(seg, base), sections, alloc);
+                cmds.segment(segment(seg, base), sections);
             }
-            _ => cmds.segment(segment(seg, base), [], alloc),
+            _ => cmds.segment(segment(seg, base), []),
         }
     }
     let n_local_u64 = u64_of(n_local, "the Mach-O local symbol count")?;
@@ -1991,7 +1982,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
 
     let mut header_bytes = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
     let written = cmds.write(&mut header_bytes, header, laid.text_at);
-    LinearGuard::dismiss(cmds).free(alloc);
+    LinearGuard::dismiss(cmds).free();
     let uuid_at = match written {
         Ok(written) => written.uuid_at,
         Err(CommandsError::Room { need, room }) => return Err(ExportError::HeaderRoom { what: what_header, need, room }),
@@ -2075,8 +2066,7 @@ const MACHO_AUX_DIGEST_DOMAIN: &str = "blaze-export macho aux digest 1";
 pub fn macho_aux_digest(
     eh: &EhSections,
     symbol_names: &[(Symbol, &str)],
-    identifier: &str,
-    alloc: Alloc<'_>,
+    identifier: &str
 ) -> [u8; 32] {
     let mut h = Hasher::new(MACHO_AUX_DIGEST_DOMAIN);
     h.update(&eh.eh_frame_at.to_le_bytes());
@@ -2107,7 +2097,7 @@ pub fn macho_aux_digest(
             h.update(&u64::try_from(name.len()).unwrap_or(u64::MAX).to_le_bytes());
             h.update(name.as_bytes());
         }
-        canon.free(alloc);
+        canon.free();
     }
     h.finish().0
 }
@@ -2534,8 +2524,8 @@ use core::fmt::Write as _;
             let offsets = [PAGE + 8, PAGE + 20, 3 * PAGE];
             let (blob, words) = chained_fixups(&offsets, slot, &segs, ImportRows::Plain, &[], alloc)
                 .map_err(|error| crate::test_alloc::format!("chained fixups: {error:?}"))?;
-            let blob = LinearGuard::new(blob, |v| v.free(alloc));
-            let words = LinearGuard::new(words, |v| v.free(alloc));
+            let blob = LinearGuard::new(blob, |v| v.free());
+            let words = LinearGuard::new(words, |v| v.free());
             let starts = usize::try_from(bytes::get32(&blob, 4))?;
             let info = starts + usize::try_from(bytes::get32(&blob, starts + 4))?;
             assert_eq!(bytes::get32(&blob, starts + 8), 0);
@@ -2549,8 +2539,8 @@ use core::fmt::Write as _;
                 Err(ChainError::Format(error)) => assert_eq!(error.what, "a segment's 16-bit page count"),
                 Err(error) => panic!("unexpected chained fixup failure: {error:?}"),
                 Ok((blob, words)) => {
-                    words.free(alloc);
-                    blob.free(alloc);
+                    words.free();
+                    blob.free();
                     panic!("page index 65535 needs 65536 starts");
                 }
             }
@@ -2570,8 +2560,8 @@ use core::fmt::Write as _;
         let ro_sym = Symbol::of_name("ro_table");
         let rw_sym = Symbol::of_name("rw_table");
 
-        let mut records = LinearGuard::new(CapVec::new(), |v| v.free(alloc));
-        let mut owned_names = LinearGuard::new(CapVec::new(), |v| v.free(alloc));
+        let mut records = LinearGuard::new(CapVec::new(), |v| v.free());
+        let mut owned_names = LinearGuard::new(CapVec::new(), |v| v.free());
 
         // Personality (no frame)
         {
@@ -2628,8 +2618,8 @@ use core::fmt::Write as _;
 
         // Data items in BOTH `__DATA_CONST` (ReadOnly) and `__DATA` (Writable) with pointer fixups
         // across multiple 16 KiB pages so per-segment chained fixups run across multiple segments.
-        let ro_bytes = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0u8, 32 * 1024)), |v| v.free(alloc));
-        let rw_bytes = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0u8, 32 * 1024)), |v| v.free(alloc));
+        let ro_bytes = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0u8, 32 * 1024)), |v| v.free());
+        let rw_bytes = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0u8, 32 * 1024)), |v| v.free());
         let ro_words: [DataWord; 4] = [0, 8192, 16384, 24576].map(|at| DataWord {
             at,
             target: Some(Target { space: Space::Func, symbol: main_sym }),
@@ -2659,11 +2649,11 @@ use core::fmt::Write as _;
             },
         ];
 
-        let mut funcs = LinearGuard::new(CapVec::with_capacity(records.len()), |v| v.free(alloc));
+        let mut funcs = LinearGuard::new(CapVec::with_capacity(records.len()), |v| v.free());
         for (s, b) in records.iter() {
             funcs.push(RecordFunction { symbol: *s, record: read_v2(b.as_slice())?, tier: Tier::Fast });
         }
-        let mut sym_names = LinearGuard::new(CapVec::with_capacity(owned_names.len()), |v| v.free(alloc));
+        let mut sym_names = LinearGuard::new(CapVec::with_capacity(owned_names.len()), |v| v.free());
         for (s, n) in owned_names.iter() {
             sym_names.push((*s, n.as_str()));
         }
@@ -2754,7 +2744,7 @@ use core::fmt::Write as _;
             seed: &[u8; 32],
             alloc: Alloc<'a>,
         ) -> crate::TestResult<(Laid<'a, 'r>, [u8; 32], CapVec<u8>)> {
-            let mut members = LinearGuard::new(CapVec::with_capacity(recs.len()), |v| v.free(alloc));
+            let mut members = LinearGuard::new(CapVec::with_capacity(recs.len()), |v| v.free());
             for (s, b) in syms.iter().zip(recs.iter()) {
                 members.push(Member {
                     symbol: *s,
@@ -2762,11 +2752,11 @@ use core::fmt::Write as _;
                     tier: Some(Tier::Fast),
                 });
             }
-            let tail = eh_room(&members, None, Platform::MacosArm64, alloc)?;
-            let laid = LinearGuard::new(lay_out(&members, data_items, main_sym, None, plan(), tail, alloc)?, |v| v.free(alloc));
-            let eh = LinearGuard::new(eh_sections(&laid, &members, None, Platform::MacosArm64, alloc)?, |v| v.free(alloc));
-            let aux = macho_aux_digest(&eh, names, "delta_test", alloc);
-            let mut img = LinearGuard::new(CapVec::new(), |v| v.free(alloc));
+            let tail = eh_room(&members, None, Platform::MacosArm64)?;
+            let laid = LinearGuard::new(lay_out(&members, data_items, main_sym, None, plan(), tail, alloc)?, |v| v.free());
+            let eh = LinearGuard::new(eh_sections(&laid, &members, None, Platform::MacosArm64)?, |v| v.free());
+            let aux = macho_aux_digest(&eh, names, "delta_test");
+            let mut img = LinearGuard::new(CapVec::new(), |v| v.free());
             write_native(&laid, &eh, None, names, "delta_test", seed, &mut img, alloc)?;
             Ok((LinearGuard::dismiss(laid), aux, LinearGuard::dismiss(img)))
         }
@@ -2778,9 +2768,9 @@ use core::fmt::Write as _;
         // 200 distinct functions (~200+ KiB binary -> > 50 4 KiB CodeDirectory pages).
         let num_fns = 200usize;
         let target_idx = 100usize;
-        let mut syms = LinearGuard::new(CapVec::with_capacity(num_fns), |v| v.free(alloc));
-        let mut records = LinearGuard::new(CapVec::with_capacity(num_fns), |v| v.free(alloc));
-        let mut owned_names = LinearGuard::new(CapVec::with_capacity(num_fns), |v| v.free(alloc));
+        let mut syms = LinearGuard::new(CapVec::with_capacity(num_fns), |v| v.free());
+        let mut records = LinearGuard::new(CapVec::with_capacity(num_fns), |v| v.free());
+        let mut owned_names = LinearGuard::new(CapVec::with_capacity(num_fns), |v| v.free());
 
         for idx in 0..num_fns {
             let sym = if idx == 0 {
@@ -2811,21 +2801,21 @@ use core::fmt::Write as _;
             outside: &[],
             place: DataPlace::ReadOnly,
         }];
-        let mut sym_names = LinearGuard::new(CapVec::with_capacity(owned_names.len()), |v| v.free(alloc));
+        let mut sym_names = LinearGuard::new(CapVec::with_capacity(owned_names.len()), |v| v.free());
         for (s, n) in owned_names.iter() {
             sym_names.push((*s, n.as_str()));
         }
 
         let seed = [0x3Cu8; 32];
         let (base_laid, base_aux, base_img) = build_full(&syms, &records, &data_items, main_sym, &sym_names, &seed, alloc)?;
-        let base_laid = LinearGuard::new(base_laid, |v| v.free(alloc));
-        let base_img = LinearGuard::new(base_img, |v| v.free(alloc));
+        let base_laid = LinearGuard::new(base_laid, |v| v.free());
+        let base_img = LinearGuard::new(base_img, |v| v.free());
         let base_facts = check::macho(&base_img)?;
         assert!(base_facts.pages >= 10, "expected >= 10 4 KiB code-signature pages (got {})", base_facts.pages);
 
         // Repoint the function-starts table into the signature. A patch must
         // refuse this image even though the CodeDirectory itself is unchanged.
-        let mut overlap = LinearGuard::new(<[_]>::to_vec(base_img.as_slice()), |v| v.free(alloc));
+        let mut overlap = LinearGuard::new(<[_]>::to_vec(base_img.as_slice()), |v| v.free());
         let parsed = inspect_macho_for_patch(&overlap, base_laid.text_at, base_laid.text_len_bytes())?;
         let mut dylib = 32usize;
         for _ in 0..bytes::get32(&overlap, 16) {
@@ -2863,15 +2853,15 @@ use core::fmt::Write as _;
         // 1. Edit ONE function (`target_idx`, same size, different immediate): full rebuild vs delta patch!
         *records.get_mut_at(target_idx).ok_or("missing edit target")? = make_fn_record(0xBEEF, 32, Some(callee_sym), alloc)?;
         let (edited_laid, edited_aux, full_rebuild_img) = build_full(&syms, &records, &data_items, main_sym, &sym_names, &seed, alloc)?;
-        let edited_laid = LinearGuard::new(edited_laid, |v| v.free(alloc));
-        let full_rebuild_img = LinearGuard::new(full_rebuild_img, |v| v.free(alloc));
+        let edited_laid = LinearGuard::new(edited_laid, |v| v.free());
+        let full_rebuild_img = LinearGuard::new(full_rebuild_img, |v| v.free());
         assert_ne!(base_img.as_slice(), full_rebuild_img.as_slice());
 
         let delta_plan = DeltaPlan::plan_from_laid(&prev_slots, &edited_laid, edited_aux, alloc)?;
-        let delta_plan = LinearGuard::new(delta_plan, |v| v.free(alloc));
+        let delta_plan = LinearGuard::new(delta_plan, |v| v.free());
         assert_eq!(delta_plan.patches_len(), 1, "only the 1 edited function should be patched");
 
-        let mut patched_img = LinearGuard::new(<[_]>::to_vec(base_img.as_slice()), |v| v.free(alloc));
+        let mut patched_img = LinearGuard::new(<[_]>::to_vec(base_img.as_slice()), |v| v.free());
         let outcome = try_patch_macho_in_place(patched_img.as_mut_slice(), &delta_plan, Some(&seed), alloc)?;
         match outcome {
             PatchOutcome::Patched { patched_fns, rehashed_pages } => {
@@ -2907,7 +2897,7 @@ use core::fmt::Write as _;
             |_| None,
             alloc,
         )?;
-        let shrunk_plan = LinearGuard::new(shrunk_plan, |v| v.free(alloc));
+        let shrunk_plan = LinearGuard::new(shrunk_plan, |v| v.free());
         assert_eq!(shrunk_plan.patches_len(), 1);
         let (pslot, pbytes) = shrunk_plan.patch(0).ok_or("missing shrunk patch")?;
         let orig_slot = prev_slots.slot_of(syms[target_idx]).ok_or("missing original slot")?;
@@ -2917,7 +2907,7 @@ use core::fmt::Write as _;
         for chunk in pbytes[usize::try_from(pslot.code_len)?..].chunks_exact(4) {
             assert_eq!(chunk, &0xD503_201Fu32.to_le_bytes());
         }
-        let mut shrunk_img = LinearGuard::new(<[_]>::to_vec(base_img.as_slice()), |v| v.free(alloc));
+        let mut shrunk_img = LinearGuard::new(<[_]>::to_vec(base_img.as_slice()), |v| v.free());
         let shrunk_outcome = try_patch_macho_in_place(shrunk_img.as_mut_slice(), &shrunk_plan, None, alloc)?;
         match shrunk_outcome {
             PatchOutcome::Patched { patched_fns, rehashed_pages } => {
@@ -2935,7 +2925,7 @@ use core::fmt::Write as _;
             PatchOutcome::NeedFullLink { reason: PatchSkipReason::MissingExistingImage }
         );
         // 3b. Bad magic -> HeaderOrLoadCommandMismatch
-        let mut bad_hdr = LinearGuard::new(<[_]>::to_vec(base_img.as_slice()), |v| v.free(alloc));
+        let mut bad_hdr = LinearGuard::new(<[_]>::to_vec(base_img.as_slice()), |v| v.free());
         bad_hdr[0] ^= 0xFF;
         assert_eq!(
             try_patch_macho_in_place(bad_hdr.as_mut_slice(), &delta_plan, None, alloc)?,
@@ -2948,7 +2938,7 @@ use core::fmt::Write as _;
             record: read_v2(grown_rec.as_slice())?,
             tier: Some(Tier::Fast),
         }];
-        let grown_err = expect_patch_skip(DeltaPlan::plan_changed_members(&prev_slots, &grown_member, |_| None, |_| None, |_| None, alloc), alloc);
+        let grown_err = expect_patch_skip(DeltaPlan::plan_changed_members(&prev_slots, &grown_member, |_| None, |_| None, |_| None, alloc));
         assert!(matches!(
             grown_err,
             PatchSkipReason::FunctionGrewPastSlot { symbol, need, have }
@@ -2961,18 +2951,18 @@ use core::fmt::Write as _;
             tier: Some(Tier::Fast),
         }];
         assert_eq!(
-            expect_patch_skip(DeltaPlan::plan_changed_members(&prev_slots, &unknown_member, |_| None, |_| None, |_| None, alloc), alloc),
+            expect_patch_skip(DeltaPlan::plan_changed_members(&prev_slots, &unknown_member, |_| None, |_| None, |_| None, alloc)),
             PatchSkipReason::FunctionSetChanged
         );
         // 3e. Aux/symtab digest changed -> DataOrSymtabChanged
         let mut diff_aux = edited_aux;
         diff_aux[0] ^= 0x01;
         assert_eq!(
-            expect_patch_skip(DeltaPlan::plan_from_laid(&prev_slots, &edited_laid, diff_aux, alloc), alloc),
+            expect_patch_skip(DeltaPlan::plan_from_laid(&prev_slots, &edited_laid, diff_aux, alloc)),
             PatchSkipReason::DataOrSymtabChanged
         );
         // 3f. Corrupted CodeDirectory magic -> SignatureMissing
-        let mut bad_sig = LinearGuard::new(<[_]>::to_vec(base_img.as_slice()), |v| v.free(alloc));
+        let mut bad_sig = LinearGuard::new(<[_]>::to_vec(base_img.as_slice()), |v| v.free());
         // Locate SuperBlob magic `0xFADE_0CC0` at the tail and corrupt it.
         let sb_magic = sign::SUPER_BLOB.to_be_bytes();
         let sb_pos = bad_sig
@@ -2987,11 +2977,11 @@ use core::fmt::Write as _;
         Ok(())
     }
 
-    fn expect_patch_skip(result: Result<DeltaPlan<'_>, PatchSkipReason>, alloc: Alloc<'_>) -> PatchSkipReason {
+    fn expect_patch_skip(result: Result<DeltaPlan<'_>, PatchSkipReason>) -> PatchSkipReason {
         match result {
             Err(reason) => reason,
             Ok(plan) => {
-                plan.free(alloc);
+                plan.free();
                 panic!("unexpected delta plan");
             }
         }

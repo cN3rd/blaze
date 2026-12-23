@@ -62,7 +62,7 @@ fn stage_ok(
     match session.stage(snippet, RenderOpts::default(), alloc) {
         Ok(staged) => staged,
         Err(err) => {
-            err.free(alloc);
+            err.free();
             panic!("expected stage Ok for `{snippet}`");
         }
     }
@@ -324,7 +324,7 @@ fn struct_redefinition_evicts_direct_and_transitive_stale_vars() {
         match session.state_table().check_slot("p", old_point_hash) {
             Ok(_) => {}
             Err(err) => {
-                err.free(alloc);
+                err.free();
                 panic!("expected check_slot Ok");
             }
         }
@@ -443,13 +443,13 @@ fn meta_commands_and_unknown_refusal() {
             s.drop_with(alloc)
         });
 
-        let s_help = classify_snippet(":help", alloc);
+        let s_help = classify_snippet(":help");
         let expected_help = Snippet::Meta(MetaCommand::Help);
         assert_eq!(s_help, expected_help);
         expected_help.free(alloc);
         s_help.drop_with(alloc);
 
-        let s_ed = classify_snippet(":edition 2024", alloc);
+        let s_ed = classify_snippet(":edition 2024");
         let expected_ed = Snippet::Meta(MetaCommand::Edition(ReplEdition::Rust2024));
         assert_eq!(s_ed, expected_ed);
         expected_ed.free(alloc);
@@ -558,7 +558,7 @@ fn eval_response_json_round_trip_and_strict_refusal() {
                 .map(|response| response.drop_with(alloc)),
             "unknown response field must be refused",
         );
-        bad.free(alloc);
+        bad.free();
 
         let mut frame = CompactString::from(r#"{"kind":"eval","response":"#);
         frame.push_str(json.as_str());
@@ -572,8 +572,8 @@ fn eval_response_json_round_trip_and_strict_refusal() {
             crate::decode_session_reply(frame.as_bytes(), alloc)
                 .map(|reply| reply.free(alloc)),
             "unknown outer field must tear down the nested reply",
-        ).free(alloc);
-        frame.free(alloc);
+        ).free();
+        frame.free();
     }
     counting.assert_empty();
 }
@@ -665,7 +665,7 @@ fn property_multi_turn_session_invariants_across_500_random_ops() {
             };
 
             let staged = stage_ok(&session, snippet.as_str(), alloc);
-            snippet.free(alloc);
+            snippet.free();
 
             let simulate_failure = op != 6 && rng.range(4) == 0;
             if simulate_failure {
@@ -730,13 +730,12 @@ fn comptime_functions_wait_for_bodies_and_invalidate_dependent_slots_on_commit()
         ] {
             let err = stage_err(&session, raw, alloc);
             assert!(matches!(&err, ReplError::Incomplete), "{raw}");
-            err.free(alloc);
+            err.free();
         }
         assert!(!needs_continuation("fn view<'a>(x: &'a str) {}"));
         assert!(!needs_continuation("let c = '!';"));
         let units = split_snippet_units(
             "pub comptime fn Id(T: type) -> type { T }\nx |> f.match { _ => 0 }",
-            alloc,
         );
         assert_eq!(units.len(), 2);
         let item = stage_ok(&session, some(units.first(), "definition").as_str(), alloc);
@@ -789,7 +788,7 @@ fn split_snippet_units_and_session_main_helpers() {
     let alloc = erased.handle();
     {
 
-        let u1 = split_snippet_units("let x: i64 = 40 + 2;\nx", alloc);
+        let u1 = split_snippet_units("let x: i64 = 40 + 2;\nx");
         assert_eq!(u1.len(), 2);
         assert_eq!(u1[0].as_str(), "let x: i64 = 40 + 2;");
         assert_eq!(u1[1].as_str(), "x");
@@ -797,7 +796,6 @@ fn split_snippet_units_and_session_main_helpers() {
 
         let u2 = split_snippet_units(
             "pub struct Pair { pub a: i64 }\nlet p = Pair { a: 7 };\nif p.a > 0 { p.a } else { 0 }",
-            alloc,
         );
         assert_eq!(u2.len(), 3);
         assert_eq!(u2[0].as_str(), "pub struct Pair { pub a: i64 }");
@@ -805,7 +803,7 @@ fn split_snippet_units_and_session_main_helpers() {
         assert_eq!(u2[2].as_str(), "if p.a > 0 { p.a } else { 0 }");
         u2.drop_with_alloc_elems(alloc);
 
-        let u_meta = split_snippet_units("  :reset  ", alloc);
+        let u_meta = split_snippet_units("  :reset  ");
         assert_eq!(u_meta.len(), 1);
         assert_eq!(u_meta[0].as_str(), ":reset");
         u_meta.drop_with_alloc_elems(alloc);
@@ -814,7 +812,7 @@ fn split_snippet_units_and_session_main_helpers() {
         for raw in ["x |>", "x.match", "let y = x.match {"] {
             let error = stage_err(&session, raw, alloc);
             assert!(matches!(&error, ReplError::Incomplete));
-            error.free(alloc);
+            error.free();
         }
         for raw in [
             "x |> f", "x |> f(_, 2)", "x |> f |> g", "x\n  |> f\n  |> g",
@@ -822,7 +820,7 @@ fn split_snippet_units_and_session_main_helpers() {
             "(x |> f).match { Some(v) => v, None => 0 }", "x.match { a => a } |> g",
             "x |> match { _ => 1 }", "x |> f // done",
         ] {
-            let units = split_snippet_units(raw, alloc);
+            let units = split_snippet_units(raw);
             assert_eq!(units.len(), 1, "{raw}");
             units.drop_with_alloc_elems(alloc);
             let staged = stage_ok(&session, raw, alloc);
@@ -851,13 +849,13 @@ fn split_snippet_units_and_session_main_helpers() {
         }
         session.free(alloc);
 
-        let hint_int = infer_rhs_type_hint("40 + 2", &[], alloc);
+        let hint_int = infer_rhs_type_hint("40 + 2", &[]);
         assert_eq!(hint_int.as_str(), "i64");
-        hint_int.free(alloc);
+        hint_int.free();
 
-        let hint_float = infer_rhs_type_hint("1.5 * 2.0", &[], alloc);
+        let hint_float = infer_rhs_type_hint("1.5 * 2.0", &[]);
         assert_eq!(hint_float.as_str(), "f64");
-        hint_float.free(alloc);
+        hint_float.free();
 
         for (rhs, expected) in [
             ("1.25f32", "f32"),
@@ -872,12 +870,12 @@ fn split_snippet_units_and_session_main_helpers() {
             ("Thing::new() |> f", "_"),
             ("Thing(x |> f)", "Thing"),
         ] {
-            let hint = infer_rhs_type_hint(rhs, &[], alloc);
+            let hint = infer_rhs_type_hint(rhs, &[]);
             assert_eq!(hint.as_str(), expected);
-            hint.free(alloc);
+            hint.free();
         }
 
-        let units = split_snippet_units("#[cfg(test)] fn f() {} let x=π; x==東京", alloc);
+        let units = split_snippet_units("#[cfg(test)] fn f() {} let x=π; x==東京");
         assert_eq!(units.len(), 3);
         assert_eq!(units[1].as_str(), "let x=π;");
         assert_eq!(units[2].as_str(), "x==東京");
@@ -896,7 +894,7 @@ fn split_snippet_units_and_session_main_helpers() {
         assert!(tail.ends_with("    use ::core::concat as print;\n    return ..\n"));
         assert!(tail.contains("Bound::Excluded(text) => emit(text)?"));
         assert!(!main_rs.as_str().contains("macro_rules!"));
-        main_rs.free(alloc);
+        main_rs.free();
 
         assert_eq!(
             split_repl_output("old noise<<TURN>>hello\n<<VAL>>84", "<<TURN>>", "<<VAL>>"),
@@ -934,7 +932,7 @@ fn user_prelude_names_do_not_shadow_generated_cell_results() {
         assert!(cell.contains("::core::option::Option::Some(::alloc::fmt::format(::core::format_args!("));
         let main = render_session_main_rs(&[], &[5], "TURN", "VALUE", alloc);
         assert!(main.as_str().contains("core::option::Option<::alloc::string::String> = ::core::option::Option::None"));
-        main.free(alloc);
+        main.free();
         session.rollback(expr, alloc);
         session.free(alloc);
     }
@@ -960,7 +958,7 @@ fn staged_definitions_reserve_cell_module_names_for_both_harnesses() {
             assert!(source.contains("::core::include!(\"defs.rs\");\n    const _: () = {"));
             assert!(source.contains("impl crate::Runner {"));
         }
-        main.free(alloc);
+        main.free();
         session.rollback(second, alloc);
         session.free(alloc);
     }
@@ -990,7 +988,7 @@ fn private_definitions_are_ancestors_of_isolated_replayed_and_active_cells() {
         assert!(main.as_str().contains(mount));
         assert!(main.as_str().contains("#[path = \"cell_2.rs\"] mod cell_2;"));
         assert!(main.as_str().contains("#[path = \"cell_3.rs\"] mod cell_3;"));
-        main.free(alloc);
+        main.free();
         session.rollback(read, alloc);
         session.free(alloc);
     }
@@ -1062,7 +1060,7 @@ impl RecordingHost {
         self.profile_txt.drop_with(alloc);
         self.start_txt.drop_with(alloc);
         self.kpis_tab.drop_with(alloc);
-        self.ab_obs.free(alloc);
+        self.ab_obs.free();
     }
 }
 
@@ -1097,7 +1095,7 @@ impl crate::PipelineHost for RecordingHost {
     ) -> crate::ActionExecution {
         self.build_calls += 1;
         while let Some(s) = self.last_build_packages.pop() {
-            s.free(alloc);
+            s.free();
         }
         for p in spec.packages.iter() {
             self.last_build_packages.push(CompactString::from(p.as_str()));
@@ -1118,7 +1116,7 @@ impl crate::PipelineHost for RecordingHost {
     ) -> crate::ActionExecution {
         self.test_calls += 1;
         while let Some(s) = self.last_test_packages.pop() {
-            s.free(alloc);
+            s.free();
         }
         for p in spec.packages.iter() {
             self.last_test_packages.push(CompactString::from(p.as_str()));
@@ -1437,7 +1435,7 @@ fn pipeline_rdeps_where_build_test_dispatches_single_parallel_batch() {
             "invalid lto string must be refused",
         );
         assert!(bad_lto.message.as_str().contains("invalid `lto` mode"), "{}", bad_lto.message.as_str());
-        bad_lto.free(alloc);
+        bad_lto.free();
 
         let bad_qual = require_err(
             crate::eval_pipeline(
@@ -1456,7 +1454,7 @@ fn pipeline_rdeps_where_build_test_dispatches_single_parallel_batch() {
             "{}",
             bad_qual.message.as_str()
         );
-        bad_qual.free(alloc);
+        bad_qual.free();
 
         host.free(alloc);
         env.free(alloc);
@@ -1576,7 +1574,7 @@ fn datalog_fixpoint_reachable_from_sccs_and_dual_tab_vs_tty_rendering() {
             "unknown BuildSpec field must be refused",
         );
         assert!(bad.message.as_str().contains("bogus"), "{}", bad.message.as_str());
-        bad.free(alloc);
+        bad.free();
 
         cyc_cat.free(alloc);
         host.free(alloc);
@@ -1683,7 +1681,7 @@ fn blzrepl_orthogonal_persistence_round_trip_reloads_bindings_closures_and_skips
         let mut restored =
             crate::decode_session_snapshot_json(snapshot_text.as_str(), &catalog, alloc)
                 .unwrap_or_else(|err| unexpected(err.message, "decode snapshot into fresh session", alloc));
-        snapshot_text.free(alloc);
+        snapshot_text.free();
 
         assert_eq!(restored.edition, ReplEdition::Rust2024);
         assert_eq!(restored.turn, 4);
@@ -1745,16 +1743,16 @@ fn session_wire_validates_names_paths_and_round_trips_frames() {
         assert!(snap_rel.as_str().starts_with("repl/"));
         assert!(snap_rel.as_str().ends_with("-dev.blzrepl"));
         assert!(sock_rel.as_str().ends_with("-dev.sock"));
-        snap_rel.free(alloc);
-        sock_rel.free(alloc);
+        snap_rel.free();
+        sock_rel.free();
         require_err(
             crate::session_snapshot_rel(&ws, "../bad")
-                .map(|path| path.free(alloc)),
+                .map(|path| path.free()),
             "invalid session path must be refused",
         );
         require_err(
             crate::session_socket_rel(b"NOTHEX123456", "dev")
-                .map(|path| path.free(alloc)),
+                .map(|path| path.free()),
             "invalid session path must be refused",
         );
 
@@ -1766,21 +1764,21 @@ fn session_wire_validates_names_paths_and_round_trips_frames() {
         };
         let encoded = crate::encode_session_request(&req, alloc)
             .unwrap_or_else(|err| unexpected(err, "encode req", alloc));
-        req.free(alloc);
+        req.free();
         let decoded = crate::decode_session_request(encoded.as_bytes(), alloc)
             .unwrap_or_else(|err| unexpected(err, "decode req", alloc));
-        encoded.free(alloc);
+        encoded.free();
         match decoded {
             crate::SessionRequest::Eval { code, reset, edition, format } => {
                 assert_eq!(code.as_str(), "crates.count()");
                 assert!(!reset);
                 assert_eq!(edition, Some(ReplEdition::Rust2024));
                 assert_eq!(format, crate::OutputFormat::Tab);
-                code.free(alloc);
+                code.free();
             }
             other @ (crate::SessionRequest::Reset | crate::SessionRequest::Close
                 | crate::SessionRequest::Ping) => {
-                other.free(alloc);
+                other.free();
                 panic!("expected Eval");
             }
         }
@@ -1794,7 +1792,7 @@ fn session_wire_validates_names_paths_and_round_trips_frames() {
             .map(|value| value.drop_with(alloc)),
             "unknown field in session request must be refused",
         );
-        bad_req.free(alloc);
+        bad_req.free();
 
         let pong = crate::SessionReply::Pong { turn: 3, bindings: 2, items: 1, idle_secs: 42 };
         let enc_pong = crate::encode_session_reply(&pong, alloc)
@@ -1802,7 +1800,7 @@ fn session_wire_validates_names_paths_and_round_trips_frames() {
         pong.free(alloc);
         let dec_pong = crate::decode_session_reply(enc_pong.as_bytes(), alloc)
             .unwrap_or_else(|err| unexpected(err, "decode pong", alloc));
-        enc_pong.free(alloc);
+        enc_pong.free();
         assert!(matches!(
             dec_pong,
             crate::SessionReply::Pong { turn: 3, bindings: 2, items: 1, idle_secs: 42 }
@@ -1921,7 +1919,7 @@ fn pipeline_store_usage_options_filter_sort_and_dual_rendering() {
             "unknown option key must fail",
         );
         assert!(bad_key.message.as_str().contains("bogus"));
-        bad_key.free(alloc);
+        bad_key.free();
 
         let bad_by = require_err(
             crate::eval_pipeline(
@@ -1936,7 +1934,7 @@ fn pipeline_store_usage_options_filter_sort_and_dual_rendering() {
             "invalid by mode must fail",
         );
         assert!(bad_by.message.as_str().contains("by"));
-        bad_by.free(alloc);
+        bad_by.free();
 
         host.free(alloc);
         env.free(alloc);
@@ -2030,7 +2028,7 @@ fn pipeline_check_certify_and_cfg_matrix_options_default_zero_overhead() {
             "invalid matrix variant must fail",
         );
         assert!(bad_matrix.message.as_str().contains("matrix"));
-        bad_matrix.free(alloc);
+        bad_matrix.free();
 
         let bad_certify = require_err(
             crate::eval_pipeline(
@@ -2045,7 +2043,7 @@ fn pipeline_check_certify_and_cfg_matrix_options_default_zero_overhead() {
             "non-bool certify must fail",
         );
         assert!(bad_certify.message.as_str().contains("certify"));
-        bad_certify.free(alloc);
+        bad_certify.free();
 
         host.free(alloc);
         env.free(alloc);
@@ -2267,7 +2265,7 @@ fn pipeline_runs_kpis_bocpd_changepoints_and_ab_bayes_factor() {
             "unknown ab option must fail",
         );
         assert!(bad_ab.message.as_str().contains("bogus"));
-        bad_ab.free(alloc);
+        bad_ab.free();
 
         host.free(alloc);
         env.free(alloc);
@@ -2299,7 +2297,7 @@ fn pipeline_rejects_reinterpreted_cli_arguments_before_dispatch() {
                 "invalid arguments reached the host",
             );
             assert!(err.message.as_str().contains(reason), "{err}");
-            err.free(alloc);
+            err.free();
         }
         assert_eq!((host.check_calls, host.build_calls, host.test_calls), (0, 0, 0));
         env.free(alloc);
@@ -2340,7 +2338,7 @@ fn pipeline_tab_preserves_scalar_types_and_empty_table_keys() {
         assert_eq!(list[2].as_str(), Some("a] [b"));
         assert_eq!(list[3].as_str(), Some("λ\n\x1b"));
         assert!(matches!(&list[4], blaze_data::Value::Float(f) if *f == 1.0));
-        text.free(alloc);
+        text.free();
         record.free(alloc);
         catalog.free(alloc);
 
@@ -2357,7 +2355,7 @@ fn pipeline_tab_preserves_scalar_types_and_empty_table_keys() {
             );
             assert!(some(rows.as_list(), "empty table rows").is_empty());
             assert_eq!(text.as_str().starts_with("[["), !keys.is_empty());
-            text.free(alloc);
+            text.free();
             table.free(alloc);
         }
     }
@@ -2415,7 +2413,7 @@ fn snapshot_never_substitutes_zero_for_nonfinite_values() {
             crate::encode_session_snapshot_json(&env, &catalog, ReplEdition::Rust2024, 1, alloc);
         assert_eq!(stats.persisted_bindings, 0);
         assert_eq!(stats.skipped_ephemeral, 2);
-        json.free(alloc);
+        json.free();
         env.free(alloc);
         catalog.free(alloc);
     }
@@ -2438,7 +2436,7 @@ fn snapshot_reports_duplicate_json_key_at_its_byte_offset() {
             err.message.as_str(),
             "corrupt `.blzrepl` snapshot: a key the object already has at byte 8",
         );
-        err.free(alloc);
+        err.free();
         catalog.free(alloc);
     }
     counting.assert_empty();
@@ -2469,8 +2467,8 @@ fn snapshot_refuses_ambiguous_tables_and_partial_crate_sets() {
                 "ambiguous snapshot",
             );
             assert!(err.message.as_str().contains(cause), "{}", err.message.as_str());
-            err.free(alloc);
-            json.free(alloc);
+            err.free();
+            json.free();
         }
         catalog.free(alloc);
     }
@@ -2496,7 +2494,7 @@ fn session_json_entry_points_refuse_oversized_valid_input() {
             crate::decode_session_snapshot_json(json.as_str(), &catalog, alloc)
                 .map(|snapshot| snapshot.free(alloc)),
             "oversized snapshot",
-        ).free(alloc);
+        ).free();
         json.truncate(0);
         json.push_str(r#"{"ok":true,"turn":1,"stdout":"","stderr":"","wall_ms":0}"#);
         while json.len() <= crate::MAX_SESSION_FRAME_BYTES {
@@ -2515,10 +2513,10 @@ fn session_json_entry_points_refuse_oversized_valid_input() {
         };
         require_err(
             crate::encode_session_request(&req, alloc)
-                .map(|s| s.free(alloc)),
+                .map(|s| s.free()),
             "oversized code",
-        ).free(alloc);
-        req.free(alloc);
+        ).free();
+        req.free();
         env.free(alloc);
         catalog.free(alloc);
     }
@@ -2542,7 +2540,7 @@ fn pipeline_detection_walks_nested_let_prefixes_iteratively() {
         }
         src.push_str("crates");
         assert!(crate::is_pipeline_snippet(src.as_str(), &env, alloc));
-        src.free(alloc);
+        src.free();
         env.free(alloc);
     }
     counting.assert_empty();
@@ -2558,13 +2556,13 @@ fn stale_crate_set_never_dispatches_an_empty_package_list() {
         let empty = crate::WorkspaceCatalog::from_crates(CompactVec::new(), alloc);
         let mut env = crate::PipelineEnv::new();
         let mut host = RecordingHost::new();
-        env.set("old", crate::PipelineValue::CrateSet(crate::CrateSet::all(&catalog, alloc)), alloc);
+        env.set("old", crate::PipelineValue::CrateSet(crate::CrateSet::all(&catalog)), alloc);
         for src in ["old.check()", "old.build()", "old.test()"] {
             require_err(
                 crate::eval_pipeline(src, &empty, &mut env, &mut host, crate::OutputFormat::Tab, alloc)
                     .map(|out| out.free(alloc)),
                 "missing package must stop dispatch",
-            ).free(alloc);
+            ).free();
         }
         assert_eq!((host.check_calls, host.build_calls, host.test_calls), (0, 0, 0));
         env.set("keep", crate::PipelineValue::Int(7), alloc);
@@ -2577,7 +2575,7 @@ fn stale_crate_set_never_dispatches_an_empty_package_list() {
         assert!(restored.env.get("old").is_none());
         assert!(matches!(restored.env.get("keep"), Some(crate::PipelineValue::Int(7))));
         restored.free(alloc);
-        json.free(alloc);
+        json.free();
         host.free(alloc);
         env.free(alloc);
         empty.free(alloc);
@@ -2624,7 +2622,7 @@ fn runs_ab_skips_dead_branches_and_refuses_invalid_observations() {
                 )
                 .map(|out| out.free(alloc)),
                 "invalid observation",
-            ).free(alloc);
+            ).free();
             let _ = host.ab_obs.pop();
         }
         assert_eq!(host.ab_calls, 2);
@@ -2652,7 +2650,7 @@ fn invalid_metrics_never_become_zero_or_rounded_samples() {
                 crate::parse_kpis_table(&ledger, None, alloc)
                     .map(|table| table.free(alloc)),
                 "invalid KPI ledger",
-            ).free(alloc);
+            ).free();
             ledger.free(alloc);
         }
         let ledger = crate::KpiLedger {
@@ -2685,12 +2683,12 @@ fn invalid_metrics_never_become_zero_or_rounded_samples() {
             crate::rank_bottlenecks_table(&table, alloc)
                 .map(|out| out.free(alloc)),
             "lossy bottleneck metric",
-        ).free(alloc);
+        ).free();
         require_err(
             crate::detect_changepoints_table(&table, Some("wall_ms"), alloc)
                 .map(|out| out.free(alloc)),
             "lossy change point metric",
-        ).free(alloc);
+        ).free();
         table.free(alloc);
     }
     counting.assert_empty();
@@ -2718,10 +2716,10 @@ fn rejected_stage_preserves_bindings_and_reset_drops_newest_first() {
         }
         stage_ok(&session, oversized.as_str(), alloc).free(alloc);
         oversized.push('x');
-        stage_err(&session, oversized.as_str(), alloc).free(alloc);
-        oversized.free(alloc);
+        stage_err(&session, oversized.as_str(), alloc).free();
+        oversized.free();
         assert_eq!(session.turn(), 3);
-        let slots = session.reset(alloc);
+        let slots = session.reset();
         assert_eq!(slots.len(), 2);
         assert_eq!(slots[0].name.as_str(), "a");
         assert_eq!(slots[1].name.as_str(), "b");
@@ -2730,11 +2728,11 @@ fn rejected_stage_preserves_bindings_and_reset_drops_newest_first() {
         let mut staged = stage_ok(&session, "let a = 1;", alloc);
         staged.next_turn = 4096;
         session.commit(staged, alloc).free(alloc);
-        stage_err(&session, "let b = 2;", alloc).free(alloc);
+        stage_err(&session, "let b = 2;", alloc).free();
         let mut staged = stage_ok(&session, "1 + 1", alloc);
         staged.next_turn = u64::MAX;
         session.commit(staged, alloc).free(alloc);
-        stage_err(&session, "1 + 1", alloc).free(alloc);
+        stage_err(&session, "1 + 1", alloc).free();
         let reset = stage_ok(&session, ":reset", alloc);
         session.commit(reset, alloc).free(alloc);
         assert_eq!(session.turn(), 0);
@@ -2761,7 +2759,7 @@ fn malformed_pipeline_input_cannot_dispatch_or_replace_a_binding() {
                 crate::eval_pipeline(src, &catalog, &mut env, &mut host, crate::OutputFormat::Tab, alloc)
                     .map(|out| out.free(alloc)),
                 "malformed input",
-            ).free(alloc);
+            ).free();
             assert!(matches!(env.get("x"), Some(crate::PipelineValue::Int(7))));
         }
         assert_eq!(host.check_calls, 0);
@@ -2797,15 +2795,15 @@ fn pipeline_limits_refuse_nested_expressions_and_rebinding_growth() {
             crate::eval_pipeline(src.as_str(), &catalog, &mut env, &mut host, crate::OutputFormat::Tab, alloc)
                 .map(|out| out.free(alloc)),
             "expression depth",
-        ).free(alloc);
-        src.free(alloc);
+        ).free();
+        src.free();
         env.set("x", crate::PipelineValue::Int(1), alloc);
         let mut refused = false;
         for _ in 0..64 {
             match crate::eval_pipeline("let x = [x]", &catalog, &mut env, &mut host, crate::OutputFormat::Tab, alloc) {
                 Ok(out) => out.free(alloc),
                 Err(err) => {
-                    err.free(alloc);
+                    err.free();
                     refused = true;
                     break;
                 }
@@ -2825,7 +2823,7 @@ fn pipeline_limits_refuse_nested_expressions_and_rebinding_growth() {
             crate::eval_pipeline("let copy = source", &catalog, &mut env, &mut host, crate::OutputFormat::Tab, alloc)
                 .map(|out| out.free(alloc)),
             "oversized persistent JSON",
-        ).free(alloc);
+        ).free();
         assert!(env.get("copy").is_none());
         env.clear(alloc);
         env.set("min_integer", crate::PipelineValue::Int(i64::MIN), alloc);
@@ -2839,9 +2837,9 @@ fn pipeline_limits_refuse_nested_expressions_and_rebinding_growth() {
                 crate::eval_pipeline(input, &catalog, &mut env, &mut host, crate::OutputFormat::Tab, alloc)
                     .map(|out| out.free(alloc)),
                 "numeric overflow",
-            ).free(alloc);
+            ).free();
         }
-        huge.free(alloc);
+        huge.free();
         let mut unary = CompactString::new();
         for _ in 0..8192 {
             unary.push('!');
@@ -2860,8 +2858,8 @@ fn pipeline_limits_refuse_nested_expressions_and_rebinding_growth() {
             "token budget",
         );
         assert!(err.message.as_str().contains("token limit"));
-        err.free(alloc);
-        unary.free(alloc);
+        err.free();
+        unary.free();
         host.free(alloc);
         env.free(alloc);
         catalog.free(alloc);
@@ -2881,14 +2879,14 @@ fn session_frames_reject_prefixes_and_excess_diagnostics() {
         line.push(b'\r');
         require_err(
             crate::decode_session_request(line.as_slice(), alloc)
-                .map(|req| req.free(alloc)),
+                .map(|req| req.free()),
             "a lone CR cannot extend the frame budget",
-        ).free(alloc);
+        ).free();
         line.push(b'\n');
         crate::decode_session_request(line.as_slice(), alloc)
             .unwrap_or_else(|err| unexpected(err, "exact cap plus CRLF", alloc))
-            .free(alloc);
-        line.free(alloc);
+            .free();
+        line.free();
         for bad in [
             br#"{"op":"eval","code":"x\u0000","reset":true}"#.as_slice(),
             br#"{"op":"ping","o\u0070":"reset"}"#,
@@ -2899,23 +2897,23 @@ fn session_frames_reject_prefixes_and_excess_diagnostics() {
         ] {
             require_err(
                 crate::decode_session_request(bad, alloc)
-                    .map(|req| req.free(alloc)),
+                    .map(|req| req.free()),
                 "malformed request must not reach dispatch",
-            ).free(alloc);
+            ).free();
         }
         crate::decode_session_request(br#"{"op":"eval","code":"x\r\n\ty"}"#, alloc)
             .unwrap_or_else(|err| unexpected(err, "escaped source whitespace", alloc))
-            .free(alloc);
+            .free();
         let frame = br#"{"op":"eval","code":"x"}"#;
         crate::decode_session_request(frame, alloc)
             .unwrap_or_else(|err| unexpected(err, "complete frame", alloc))
-            .free(alloc);
+            .free();
         for end in 0..frame.len() {
             require_err(
                 crate::decode_session_request(&frame[..end], alloc)
-                    .map(|req| req.free(alloc)),
+                    .map(|req| req.free()),
                 "incomplete frame",
-            ).free(alloc);
+            ).free();
         }
         let mut reply = CompactString::from(r#"{"kind":"eval","response":"#);
         let start = reply.len();
@@ -2941,8 +2939,8 @@ fn session_frames_reject_prefixes_and_excess_diagnostics() {
             "too many diagnostics",
         );
         assert!(err.as_str().contains("too many session diagnostics"));
-        err.free(alloc);
-        reply.free(alloc);
+        err.free();
+        reply.free();
     }
     counting.assert_empty();
 }
@@ -2985,17 +2983,17 @@ fn join_refuses_products_that_amplify_duplicated_text() {
         let tty = wide.render_tty_table_in(alloc);
         assert!(tty.as_str().contains(text));
         assert!(tty.len() < 5000);
-        tty.free(alloc);
+        tty.free();
         wide.free(alloc);
 
         let mut plan = crate::TableValue::new(CompactVec::new(), CompactVec::new());
         for _ in 0..512 {
             plan.push_plan_step("Limit(1)");
         }
-        let explanation = plan.explain_in(alloc);
+        let explanation = plan.explain_in();
         assert_eq!(explanation.as_str().matches("Limit(1)").count(), 1024);
         assert!(explanation.len() < 80 * 1024);
-        explanation.free(alloc);
+        explanation.free();
         plan.free(alloc);
 
         let mut columns = CompactVec::new();
@@ -3019,7 +3017,7 @@ fn table_numbers_keep_small_fractions_and_nonfinite_values() {
         let mut text = CompactString::new();
         small.format_plain_in(&mut text, alloc);
         assert_eq!(text.as_str(), "0.00125");
-        text.free(alloc);
+        text.free();
         small.free(alloc);
         let infinite = crate::CellValue::Float(f64::INFINITY);
         assert!(matches!(infinite.to_data_value(alloc), blaze_data::Value::Float(n) if n == f64::INFINITY));

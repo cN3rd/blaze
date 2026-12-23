@@ -129,7 +129,7 @@ impl<'a> FrozenCrateBitset<'a> {
         } else {
             {
                 let mut words = crate::guarded::Scratch::with_capacity(words_needed, alloc);
-                words.extend_from_iter((0..words_needed).map(|_| core::cell::Cell::new(0)), alloc);
+                words.extend_from_iter((0..words_needed).map(|_| core::cell::Cell::new(0)));
                 FrozenWords::Spilled(words)
             }
         };

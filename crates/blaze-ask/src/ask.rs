@@ -186,10 +186,9 @@ pub struct Board<A: Allocator> {
 
 impl<A: Allocator> Drop for Board<A> {
     fn drop(&mut self) {
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle();
-            self.slots.clear_and_free(alloc);
-            self.tops.clear_and_free(alloc);
+        { 
+            self.slots.clear_and_free();
+            self.tops.clear_and_free();
         }
     }
 }
@@ -218,17 +217,16 @@ impl<A: Allocator + Clone> Board<A> {
         let memory = ClaimError::Memory { slots: capacity, tasks };
         // Own both buffers before reserving so a failed second reserve releases the first.
         let mut board = Board { table, slots: cap::Vec::new(), tops: cap::Vec::new(), alloc };
-        let erased = Erased::new(&board.alloc);
-        { let alloc = erased.handle();
+        { 
             let rows = (0..capacity).map(|_| SlotRow {
                 name: core::array::from_fn(|_| AtomicU64::new(0)),
                 sealed: AtomicU64::new(0),
                 parent: AtomicU64::new(0),
             });
-            if board.slots.try_extend_from_iter(rows, alloc).is_err() {
+            if board.slots.try_extend_from_iter(rows).is_err() {
                 return Err(memory);
             }
-            if board.tops.try_extend_from_iter((0..tasks).map(|_| AtomicU64::new(0)), alloc).is_err() {
+            if board.tops.try_extend_from_iter((0..tasks).map(|_| AtomicU64::new(0))).is_err() {
                 return Err(memory);
             }
         }

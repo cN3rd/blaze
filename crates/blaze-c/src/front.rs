@@ -100,7 +100,7 @@ pub struct SearchList<'a> {
 impl Drop for SearchList<'_> {
     fn drop(&mut self) {
         replace_linear(&mut self.text, String::new()).drop_with(self.alloc);
-        self.dirs.clear_and_free(self.alloc);
+        self.dirs.clear_and_free();
     }
 }
 

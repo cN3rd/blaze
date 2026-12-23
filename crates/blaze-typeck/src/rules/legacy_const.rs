@@ -95,7 +95,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
             return Ok(None);
         }
         // Const parameters follow argument order, independent of attribute order.
-        ({ let alloc = self.alloc; positions.try_extend_from_slice(listed, alloc) }).map_err(table_alloc)?;
+        ({  positions.try_extend_from_slice(listed) }).map_err(table_alloc)?;
         positions.sort_unstable();
         if positions.iter().zip(positions.iter().skip(1)).any(|(a, b)| a == b) {
             return Ok(None);
@@ -144,7 +144,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                 }
                 self.ty.list_get(inputs, index)
             };
-            ({ let alloc = self.alloc; all.try_push(t, alloc) }).map_err(|r| table_alloc(r.why))?;
+            ({  all.try_push(t) }).map_err(|r| table_alloc(r.why))?;
         }
         self.mk_list(&all)
     }

@@ -360,8 +360,8 @@ impl DropWith<Alloc<'_>> for CapturePlaces<'_> {
     }
 }
 
-fn append<T: Copy>(out: &mut Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), CheckError> {
-    ({ out.try_push(value, alloc) }).map_err(|r| table_alloc(r.why))
+fn append<T: Copy>(out: &mut Vec<T>, value: T) -> Result<(), CheckError> {
+    ({ out.try_push(value) }).map_err(|r| table_alloc(r.why))
 }
 
 fn projections(arena: &[Proj], start: u32, len: u32) -> Option<&[Proj]> {
@@ -419,7 +419,7 @@ impl<'a> CapturePlaces<'a> {
 
     /// `place` with one more projection. The run is copied when another place was made after
     /// it, so every place stays one contiguous run.
-    fn extend(&mut self, place: PlaceRef, kind: ProjKind, ty: Ty, limit: usize, alloc: Alloc<'_>) -> Result<PlaceRef, Halt> {
+    fn extend(&mut self, place: PlaceRef, kind: ProjKind, ty: Ty, limit: usize) -> Result<PlaceRef, Halt> {
         if self.arena.len().saturating_add(idx(place.len)) >= limit {
             return Err(CheckError::Limit(Limit::Steps).into());
         }
@@ -429,11 +429,11 @@ impl<'a> CapturePlaces<'a> {
             let start = crate::table_index(self.arena.len())?;
             for i in 0..place.len {
                 let p = self.proj(place, i)?;
-                append(&mut self.arena, p, alloc)?;
+                append(&mut self.arena, p)?;
             }
             start
         };
-        append(&mut self.arena, Proj { kind, ty }, alloc)?;
+        append(&mut self.arena, Proj { kind, ty })?;
         Ok(PlaceRef { base: place.base, base_ty: place.base_ty, start, len: place.len.checked_add(1).ok_or(CheckError::Limit(Limit::Steps))? })
     }
 
@@ -540,24 +540,24 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         let cp = owner.value_mut();
         cp.adjust_ix.try_reserve_exact(rows.len()).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for (row, &e) in rows.iter().enumerate() {
-            append(&mut cp.adjust_ix, (e, crate::table_index(row)?), alloc)?;
+            append(&mut cp.adjust_ix, (e, crate::table_index(row)?))?;
         }
         cp.adjust_ix.sort_unstable();
-        cp.field_ix.try_extend_from_slice(&self.fields, alloc).map_err(table_alloc)?;
+        cp.field_ix.try_extend_from_slice(&self.fields).map_err(table_alloc)?;
         cp.field_ix.sort_unstable_by_key(|r| r.0);
         for &(at, def) in self.defs.iter() {
             if let At::Pat(p) = at {
-                append(&mut cp.pat_defs, (p, def), alloc)?;
+                append(&mut cp.pat_defs, (p, def))?;
             }
         }
         cp.pat_defs.sort_unstable_by_key(|r| r.0);
-        cp.fru_ix.try_extend_from_slice(&self.fru_fields, alloc).map_err(table_alloc)?;
+        cp.fru_ix.try_extend_from_slice(&self.fru_fields).map_err(table_alloc)?;
         // Within one struct update, by field index in declaration order.
         cp.fru_ix.sort_unstable_by_key(|r| (r.0, r.1));
-        cp.calls.try_extend_from_iter(self.callees.iter().map(|r| r.0), alloc).map_err(table_alloc)?;
+        cp.calls.try_extend_from_iter(self.callees.iter().map(|r| r.0)).map_err(table_alloc)?;
         cp.calls.sort_unstable();
-        cp.root_slot_epoch.try_resize(self.body.pats.len(), 0, alloc).map_err(table_alloc)?;
-        cp.root_slot.try_resize(self.body.pats.len(), 0, alloc).map_err(table_alloc)?;
+        cp.root_slot_epoch.try_resize(self.body.pats.len(), 0).map_err(table_alloc)?;
+        cp.root_slot.try_resize(self.body.pats.len(), 0).map_err(table_alloc)?;
         Ok(owner)
     }
 
@@ -649,7 +649,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         let alloc = self.alloc;
         let mut whole_moves = LinearGuard::new(Set::<PatId>::new(), |s| s.drop_with(alloc));
         for c in places {
-            append(&mut tys, c.stored, self.alloc)?;
+            append(&mut tys, c.stored)?;
             if c.len == 0 && c.mode == PlaceMode::ByValue {
                 let _ = { whole_moves.try_insert(c.base, alloc) }.map_err(|r| table_alloc(r.why))?;
             }
@@ -659,7 +659,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 continue;
             }
             if !whole_moves.contains(&base) {
-                append(&mut tys, *self.local_ty.get(base.ix()).ok_or(CheckError::Malformed(Malformed::Pat(base)))?, self.alloc)?;
+                append(&mut tys, *self.local_ty.get(base.ix()).ok_or(CheckError::Malformed(Malformed::Pat(base)))?)?;
             }
         }
         let list = self.mk_list(&tys)?;
@@ -718,7 +718,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             }
         } else {
             // `consume_body`: the parameters are the owner's own; its value is consumed.
-            append(&mut cp.tasks, Task::Consume(body), self.alloc)?;
+            append(&mut cp.tasks, Task::Consume(body))?;
             self.run_tasks(cp)?;
             kind = self.settle_uses(cp, is_move)?;
             if whole {
@@ -735,7 +735,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     fn mark_owner_bound(&mut self, cp: &mut CapturePlaces<'a>, owner: ExprId, whole: bool) -> Result<bool, Halt> {
         cp.bound.clear();
         cp.sweep.clear();
-        append(&mut cp.sweep, (owner, false), self.alloc)?;
+        append(&mut cp.sweep, (owner, false))?;
         let mut suspends = false;
         let mut steps = 0usize;
         while let Some((e, nested)) = cp.sweep.pop() {
@@ -756,7 +756,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             self.expr_children(e, &mut cp.exprs, &mut cp.pats)?;
             self.mark_bound(&mut cp.pats, &mut cp.bound)?;
             for &c in cp.exprs.iter().rev() {
-                append(&mut cp.sweep, (c, inner), self.alloc)?;
+                append(&mut cp.sweep, (c, inner))?;
             }
         }
         Ok(suspends)
@@ -768,7 +768,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     fn whole_bindings(&mut self, cp: &mut CapturePlaces<'a>, owner: ExprId, is_move: bool) -> Result<(), Halt> {
         cp.mentioned.clear();
         cp.sweep.clear();
-        append(&mut cp.sweep, (owner, false), self.alloc)?;
+        append(&mut cp.sweep, (owner, false))?;
         let mode = if is_move { PlaceMode::ByValue } else { PlaceMode::ImmBorrow };
         let mut steps = 0usize;
         while let Some((e, _)) = cp.sweep.pop() {
@@ -790,7 +790,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             cp.pats.clear();
             self.expr_children(e, &mut cp.exprs, &mut cp.pats)?;
             for &c in cp.exprs.iter().rev() {
-                append(&mut cp.sweep, (c, false), self.alloc)?;
+                append(&mut cp.sweep, (c, false))?;
             }
         }
         Ok(())
@@ -833,7 +833,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 }
                 Task::Pat { pat, init, guard, plain_let } => {
                     if let Some(place) = self.cat(cp, init, true)? {
-                        append(&mut cp.scrutinees, place, self.alloc)?;
+                        append(&mut cp.scrutinees, place)?;
                         cp.pat_ctx = Some(init);
                         let res = self.walk_pat(cp, pat, place, guard, plain_let);
                         cp.pat_ctx = None;
@@ -859,80 +859,80 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             Expr::Lit(_) | Expr::Local(_) | Expr::Path(_) | Expr::Continue { .. } | Expr::Underscore | Expr::OffsetOf { .. } => {}
             // An inline constant sees no local of the body.
             Expr::ConstBlock { .. } => {}
-            Expr::Paren(i) => append(&mut cp.tasks, Task::Walk(i, need), self.alloc)?,
-            Expr::Field { base, .. } | Expr::TupleField { base, .. } => append(&mut cp.tasks, Task::Walk(base, need), self.alloc)?,
+            Expr::Paren(i) => append(&mut cp.tasks, Task::Walk(i, need))?,
+            Expr::Field { base, .. } | Expr::TupleField { base, .. } => append(&mut cp.tasks, Task::Walk(base, need))?,
             Expr::Unary { op: UnOp::Deref, operand } => {
                 // Writing through a raw pointer only reads the pointer, including
                 // when the pointer is itself obtained by overloaded indexing.
                 let &operand_ty = self.expr_ty.get(operand.ix()).ok_or(CheckError::Malformed(Malformed::Expr(operand)))?;
                 let ty = self.try_structurally_resolve(operand_ty)?;
                 let operand_need = if matches!(self.view(ty), TyView::Ptr(..)) { Mutbl::Not } else { need };
-                append(&mut cp.tasks, Task::Walk(operand, operand_need), self.alloc)?;
+                append(&mut cp.tasks, Task::Walk(operand, operand_need))?;
             }
             Expr::Unary { operand, .. } | Expr::Cast { operand, .. } | Expr::Await(operand) | Expr::Do(operand) | Expr::Defer(operand) | Expr::Loop { body: operand } => {
-                append(&mut cp.tasks, Task::Consume(operand), self.alloc)?;
+                append(&mut cp.tasks, Task::Consume(operand))?;
             }
-            Expr::Repeat { elem, .. } => append(&mut cp.tasks, Task::Consume(elem), self.alloc)?,
-            Expr::Break { value, .. } | Expr::Return { value } => { cp.tasks.try_extend_from_iter(value.map(Task::Consume), self.alloc) }.map_err(table_alloc)?,
-            Expr::Become { value } => append(&mut cp.tasks, Task::Consume(value), self.alloc)?,
+            Expr::Repeat { elem, .. } => append(&mut cp.tasks, Task::Consume(elem))?,
+            Expr::Break { value, .. } | Expr::Return { value } => { cp.tasks.try_extend_from_iter(value.map(Task::Consume)) }.map_err(table_alloc)?,
+            Expr::Become { value } => append(&mut cp.tasks, Task::Consume(value))?,
             // A comparison takes its operands by reference (rustc's autoref of `PartialEq` and
             // `PartialOrd`, present when the closure is analysed); the others by value.
             Expr::Binary { op, lhs, rhs } => {
                 if matches!(op, BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge) {
-                    append(&mut cp.tasks, Task::Borrow(rhs, PlaceMode::ImmBorrow), self.alloc)?;
-                    append(&mut cp.tasks, Task::Borrow(lhs, PlaceMode::ImmBorrow), self.alloc)?;
+                    append(&mut cp.tasks, Task::Borrow(rhs, PlaceMode::ImmBorrow))?;
+                    append(&mut cp.tasks, Task::Borrow(lhs, PlaceMode::ImmBorrow))?;
                 } else {
-                    append(&mut cp.tasks, Task::Consume(rhs), self.alloc)?;
-                    append(&mut cp.tasks, Task::Consume(lhs), self.alloc)?;
+                    append(&mut cp.tasks, Task::Consume(rhs))?;
+                    append(&mut cp.tasks, Task::Consume(lhs))?;
                 }
             }
             Expr::Assign { lhs, rhs } => {
                 // `_ = rhs` is `let _ = rhs;`: the right side is walked, not consumed.
                 let dest = b.expr(lhs)?;
                 if matches!(dest, Expr::Underscore) {
-                    append(&mut cp.tasks, Task::Walk(rhs, Mutbl::Not), self.alloc)?;
+                    append(&mut cp.tasks, Task::Walk(rhs, Mutbl::Not))?;
                 } else if matches!(dest, Expr::Tuple { .. } | Expr::Array { .. } | Expr::Struct { .. } | Expr::Record { .. } | Expr::Call { .. }) {
                     return Err(gap(At::Expr(e), CaptureGapKind::DestructuringAssign));
                 } else {
-                    append(&mut cp.tasks, Task::Consume(rhs), self.alloc)?;
-                    append(&mut cp.tasks, Task::Borrow(lhs, PlaceMode::MutBorrow), self.alloc)?;
+                    append(&mut cp.tasks, Task::Consume(rhs))?;
+                    append(&mut cp.tasks, Task::Borrow(lhs, PlaceMode::MutBorrow))?;
                 }
             },
             // Builtin: the place is mutated; overloaded: borrowed `&mut` by the operator's autoref.
             Expr::AssignOp { lhs, rhs, .. } => {
-                append(&mut cp.tasks, Task::Consume(rhs), self.alloc)?;
-                append(&mut cp.tasks, Task::Borrow(lhs, PlaceMode::MutBorrow), self.alloc)?;
+                append(&mut cp.tasks, Task::Consume(rhs))?;
+                append(&mut cp.tasks, Task::Borrow(lhs, PlaceMode::MutBorrow))?;
             }
-            Expr::Ref { mutbl, operand } | Expr::RawRef { mutbl, operand } => append(&mut cp.tasks, Task::Borrow(operand, PlaceMode::of(mutbl)), self.alloc)?,
-            Expr::OutRef { operand } => append(&mut cp.tasks, Task::Borrow(operand, PlaceMode::MutBorrow), self.alloc)?,
+            Expr::Ref { mutbl, operand } | Expr::RawRef { mutbl, operand } => append(&mut cp.tasks, Task::Borrow(operand, PlaceMode::of(mutbl)))?,
+            Expr::OutRef { operand } => append(&mut cp.tasks, Task::Borrow(operand, PlaceMode::MutBorrow))?,
             Expr::Tuple { elems } | Expr::Array { elems } => {
                 for &x in b.expr_list(elems)?.iter().rev() {
-                    append(&mut cp.tasks, Task::Consume(x), self.alloc)?;
+                    append(&mut cp.tasks, Task::Consume(x))?;
                 }
             }
             Expr::Struct { fields, base, .. } | Expr::Record { fields, base } => {
                 if let Some(base) = base.expr() {
-                    append(&mut cp.tasks, Task::Walk(base, Mutbl::Not), self.alloc)?;
-                    append(&mut cp.tasks, Task::Fru { expr: e, base }, self.alloc)?;
+                    append(&mut cp.tasks, Task::Walk(base, Mutbl::Not))?;
+                    append(&mut cp.tasks, Task::Fru { expr: e, base })?;
                 }
                 for fi in b.field_init_list(fields)?.iter().rev() {
-                    append(&mut cp.tasks, Task::Consume(fi.expr), self.alloc)?;
+                    append(&mut cp.tasks, Task::Consume(fi.expr))?;
                 }
             }
             Expr::Index { base, index } => {
-                append(&mut cp.tasks, Task::Consume(index), self.alloc)?;
+                append(&mut cp.tasks, Task::Consume(index))?;
                 if self.place_index_is_builtin(cp, base, index)? {
-                    append(&mut cp.tasks, Task::Walk(base, need), self.alloc)?;
+                    append(&mut cp.tasks, Task::Walk(base, need))?;
                 } else {
                     // `Index::index(&base, i)`: the base is borrowed, mutably where the place is
                     // used mutably (`IndexMut`).
-                    append(&mut cp.tasks, Task::Borrow(base, PlaceMode::of(need)), self.alloc)?;
+                    append(&mut cp.tasks, Task::Borrow(base, PlaceMode::of(need)))?;
                 }
             }
             Expr::Call { callee, args } => {
                 self.capture_using_args_places(cp, e)?;
                 for &x in b.expr_list(args)?.iter().rev() {
-                    append(&mut cp.tasks, Task::Consume(x), self.alloc)?;
+                    append(&mut cp.tasks, Task::Consume(x))?;
                 }
                 let t = self.ty.resolve(*self.expr_ty.get(callee.ix()).ok_or(CheckError::Malformed(Malformed::Expr(callee)))?)?;
                 let task = if cp.calls.binary_search(&e).is_ok() || matches!(self.view(t), TyView::FnDef(..) | TyView::FnPtr(..)) {
@@ -946,17 +946,17 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                         None => return Err(gap(At::Expr(e), CaptureGapKind::CallMode)),
                     }
                 };
-                append(&mut cp.tasks, task, self.alloc)?;
+                append(&mut cp.tasks, task)?;
             }
             Expr::MethodCall { receiver, args, .. } => {
                 self.capture_using_args_places(cp, e)?;
                 for &x in b.expr_list(args)?.iter().rev() {
-                    append(&mut cp.tasks, Task::Consume(x), self.alloc)?;
+                    append(&mut cp.tasks, Task::Consume(x))?;
                 }
-                append(&mut cp.tasks, Task::Consume(receiver), self.alloc)?;
+                append(&mut cp.tasks, Task::Consume(receiver))?;
             }
             Expr::Block { stmts, tail, .. } => {
-                ({ cp.tasks.try_extend_from_iter(tail.map(Task::Consume), self.alloc) }).map_err(table_alloc)?;
+                ({ cp.tasks.try_extend_from_iter(tail.map(Task::Consume)) }).map_err(table_alloc)?;
                 for &s in b.stmt_list(stmts)?.iter().rev() {
                     if b.ghost_let(s) {
                         continue;
@@ -965,25 +965,25 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                         // `walk_local`: the initializer is walked, its place matched, then the
                         // `else` block.
                         Stmt::Let { pat, init: Some(init), else_, .. } => {
-                            ({ cp.tasks.try_extend_from_iter(else_.map(Task::Consume), self.alloc) }).map_err(table_alloc)?;
-                            append(&mut cp.tasks, Task::Pat { pat, init, guard: false, plain_let: true }, self.alloc)?;
+                            ({ cp.tasks.try_extend_from_iter(else_.map(Task::Consume)) }).map_err(table_alloc)?;
+                            append(&mut cp.tasks, Task::Pat { pat, init, guard: false, plain_let: true })?;
                             let need = if self.binds_ref_mut(pat, &mut cp.pats)? { Mutbl::Mut } else { Mutbl::Not };
-                            append(&mut cp.tasks, Task::Walk(init, need), self.alloc)?;
+                            append(&mut cp.tasks, Task::Walk(init, need))?;
                         }
                         Stmt::Let { init: None, .. } | Stmt::Item => {}
-                        Stmt::Expr { expr, .. } => append(&mut cp.tasks, Task::Consume(expr), self.alloc)?,
+                        Stmt::Expr { expr, .. } => append(&mut cp.tasks, Task::Consume(expr))?,
                     }
                 }
             }
             Expr::If { cond, then, else_ } => {
-                ({ cp.tasks.try_extend_from_iter(else_.map(Task::Consume), self.alloc) }).map_err(table_alloc)?;
-                append(&mut cp.tasks, Task::Consume(then), self.alloc)?;
-                append(&mut cp.tasks, Task::Consume(cond), self.alloc)?;
+                ({ cp.tasks.try_extend_from_iter(else_.map(Task::Consume)) }).map_err(table_alloc)?;
+                append(&mut cp.tasks, Task::Consume(then))?;
+                append(&mut cp.tasks, Task::Consume(cond))?;
             }
             Expr::Let { pat, init } => {
-                append(&mut cp.tasks, Task::Pat { pat, init, guard: false, plain_let: false }, self.alloc)?;
+                append(&mut cp.tasks, Task::Pat { pat, init, guard: false, plain_let: false })?;
                 let need = if self.binds_ref_mut(pat, &mut cp.pats)? { Mutbl::Mut } else { Mutbl::Not };
-                append(&mut cp.tasks, Task::Walk(init, need), self.alloc)?;
+                append(&mut cp.tasks, Task::Walk(init, need))?;
             }
             Expr::Match { scrutinee, arms } => {
                 let mut need = Mutbl::Not;
@@ -991,28 +991,28 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                     if need == Mutbl::Not && self.binds_ref_mut(arm.pat, &mut cp.pats)? {
                         need = Mutbl::Mut;
                     }
-                    append(&mut cp.tasks, Task::Consume(arm.body), self.alloc)?;
-                    ({ cp.tasks.try_extend_from_iter(arm.guard.map(Task::Consume), self.alloc) }).map_err(table_alloc)?;
-                    append(&mut cp.tasks, Task::Pat { pat: arm.pat, init: scrutinee, guard: arm.guard.is_some(), plain_let: false }, self.alloc)?;
+                    append(&mut cp.tasks, Task::Consume(arm.body))?;
+                    ({ cp.tasks.try_extend_from_iter(arm.guard.map(Task::Consume)) }).map_err(table_alloc)?;
+                    append(&mut cp.tasks, Task::Pat { pat: arm.pat, init: scrutinee, guard: arm.guard.is_some(), plain_let: false })?;
                 }
-                append(&mut cp.tasks, Task::Walk(scrutinee, need), self.alloc)?;
+                append(&mut cp.tasks, Task::Walk(scrutinee, need))?;
             }
             // `format_args!` takes each argument by shared reference.
             Expr::FormatArgs { args, .. } => {
                 for &x in b.expr_list(args)?.iter().rev() {
-                    append(&mut cp.tasks, Task::Borrow(x, PlaceMode::ImmBorrow), self.alloc)?;
+                    append(&mut cp.tasks, Task::Borrow(x, PlaceMode::ImmBorrow))?;
                 }
             }
             Expr::Asm { operands, .. } => {
                 for o in b.asm_operand_list(operands)?.iter().rev() {
                     match (o.kind, o.out_expr) {
-                        (AsmKind::In | AsmKind::Label, _) => append(&mut cp.tasks, Task::Consume(o.expr), self.alloc)?,
+                        (AsmKind::In | AsmKind::Label, _) => append(&mut cp.tasks, Task::Consume(o.expr))?,
                         (AsmKind::InOut | AsmKind::InLateOut, Some(out)) => {
-                            append(&mut cp.tasks, Task::Borrow(out, PlaceMode::MutBorrow), self.alloc)?;
-                            append(&mut cp.tasks, Task::Consume(o.expr), self.alloc)?;
+                            append(&mut cp.tasks, Task::Borrow(out, PlaceMode::MutBorrow))?;
+                            append(&mut cp.tasks, Task::Consume(o.expr))?;
                         }
                         (AsmKind::Out | AsmKind::LateOut | AsmKind::InOut | AsmKind::InLateOut, _) => {
-                            append(&mut cp.tasks, Task::Borrow(o.expr, PlaceMode::MutBorrow), self.alloc)?;
+                            append(&mut cp.tasks, Task::Borrow(o.expr, PlaceMode::MutBorrow))?;
                         }
                         (AsmKind::Sym | AsmKind::Const, _) => {}
                     }
@@ -1081,7 +1081,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             let start = crate::table_index(cp.arena.len())?;
             let run = projections(&cp.done_arena, c.start, c.len)
                 .ok_or(CheckError::Malformed(Malformed::Expr(child)))?;
-            ({ cp.arena.try_extend_from_slice(run, self.alloc) }).map_err(table_alloc)?;
+            ({ cp.arena.try_extend_from_slice(run) }).map_err(table_alloc)?;
             let place = PlaceRef { base: c.base, base_ty: c.base_ty, start, len: c.len };
             match c.mode {
                 PlaceMode::ByValue => self.consume_or_copy(cp, Some(place), At::Expr(child))?,
@@ -1124,7 +1124,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             if cp.chain.len() > self.body.exprs.len() {
                 return Err(CheckError::Limit(Limit::Steps).into());
             }
-            append(&mut cp.chain, x, self.alloc)?;
+            append(&mut cp.chain, x)?;
             let node = self.body.expr(x)?;
             if let Expr::Local(p) = node {
                 break p;
@@ -1152,7 +1152,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                         return Err(gap(At::Expr(x), CaptureGapKind::FieldRow));
                     };
                     let ty = self.ty.resolve(*self.expr_ty.get(x.ix()).ok_or(CheckError::Malformed(Malformed::Expr(x)))?)?;
-                    place = cp.extend(place, ProjKind::Field { variant, field }, ty, limit, self.alloc)?;
+                    place = cp.extend(place, ProjKind::Field { variant, field }, ty, limit)?;
                 } else if matches!(node, Expr::Unary { op: UnOp::Deref, .. }) {
                     // An overloaded `*` is already applied as the operand's last row.
                     let rows = cp.rows(child);
@@ -1160,14 +1160,14 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                         && matches!(self.capture_adjustment(cp, child, rows.end - 1)?.0, AdjustKind::Deref { overloaded: Some(_) });
                     if !overloaded {
                         let ty = self.ty.resolve(*self.expr_ty.get(x.ix()).ok_or(CheckError::Malformed(Malformed::Expr(x)))?)?;
-                        place = cp.extend(place, ProjKind::Deref, ty, limit, self.alloc)?;
+                        place = cp.extend(place, ProjKind::Deref, ty, limit)?;
                     }
                 } else if let Expr::Index { index, .. } = node {
                     if !self.place_index_is_builtin(cp, child, index)? {
                         return Ok(None);
                     }
                     let ty = self.ty.resolve(*self.expr_ty.get(x.ix()).ok_or(CheckError::Malformed(Malformed::Expr(x)))?)?;
-                    place = cp.extend(place, ProjKind::Index, ty, limit, self.alloc)?;
+                    place = cp.extend(place, ProjKind::Index, ty, limit)?;
                 } else if !matches!(node, Expr::Paren(_)) {
                     return Err(CheckError::Malformed(Malformed::Expr(x)).into());
                 }
@@ -1194,10 +1194,10 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 AdjustKind::Deref { overloaded } => match (self.view(before), self.view(target), overloaded) {
                     // The slice step of an array (rules/field.rs): the same place, unsized.
                     (TyView::Array(..), TyView::Slice(_), None) => {}
-                    (TyView::Ref(..) | TyView::OutRef(_) | TyView::Ptr(..), _, None) => place = cp.extend(place, ProjKind::Deref, target, limit, self.alloc)?,
+                    (TyView::Ref(..) | TyView::OutRef(_) | TyView::Ptr(..), _, None) => place = cp.extend(place, ProjKind::Deref, target, limit)?,
                     // `Box`'s deref is builtin (the place `*b`), whatever the row says.
                     (TyView::Adt(k, _), _, Some(_)) if Some(k) == cp.owned_box => {
-                        place = cp.extend(place, ProjKind::Deref, target, limit, self.alloc)?;
+                        place = cp.extend(place, ProjKind::Deref, target, limit)?;
                     }
                     (_, _, Some(_)) => return Ok(None),
                     (_, _, None) => return Err(CheckError::Malformed(Malformed::Expr(x)).into()),
@@ -1234,7 +1234,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         cp.needs.clear();
         let mut cur = need;
         for r in rows.clone().rev() {
-            append(&mut cp.needs, cur, self.alloc)?;
+            append(&mut cp.needs, cur)?;
             cur = match self.capture_adjustment(cp, e, r)?.0 {
                 AdjustKind::Borrow { mutbl, .. } => mutbl,
                 AdjustKind::Deref { .. } => cur,
@@ -1275,7 +1275,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                     };
                     match (builtin, place) {
                         (None, _) | (_, None) => {}
-                        (Some(true), Some(p)) => place = Some(cp.extend(p, ProjKind::Deref, target, limit, self.alloc)?),
+                        (Some(true), Some(p)) => place = Some(cp.extend(p, ProjKind::Deref, target, limit)?),
                         (Some(false), Some(p)) => {
                             // `Deref::deref(&place)` (or `deref_mut` where the result is used
                             // mutably): an autoref of the place.
@@ -1303,7 +1303,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         let t = cp.place_ty(place)?;
         match self.copy_of(cp, t)? {
             Copyness::Copy => self.borrow(cp, place, PlaceMode::ImmBorrow)?,
-            Copyness::NotCopy => append(&mut cp.uses, (place, PlaceMode::ByValue, cp.pat_ctx), self.alloc)?,
+            Copyness::NotCopy => append(&mut cp.uses, (place, PlaceMode::ByValue, cp.pat_ctx))?,
             Copyness::Undecided => return Err(gap(at, CaptureGapKind::CopyUndecided)),
         }
         Ok(())
@@ -1319,7 +1319,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 break;
             }
         }
-        append(&mut cp.uses, (place, mode, cp.pat_ctx), self.alloc)?;
+        append(&mut cp.uses, (place, mode, cp.pat_ctx))?;
         Ok(())
     }
 
@@ -1388,7 +1388,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         for i in start..end {
             let (_, field, ty) = *cp.fru_ix.get(i).ok_or(CheckError::Malformed(Malformed::Expr(expr)))?;
             let ty = self.ty.resolve(ty)?;
-            let p = cp.extend(place, ProjKind::Field { variant: 0, field }, ty, limit, self.alloc)?;
+            let p = cp.extend(place, ProjKind::Field { variant: 0, field }, ty, limit)?;
             self.consume_or_copy(cp, Some(p), At::Expr(base))?;
         }
         Ok(())
@@ -1437,7 +1437,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     fn walk_pat(&mut self, cp: &mut CapturePlaces<'a>, pat: PatId, place: PlaceRef, guard: bool, plain_let: bool) -> Result<(), Halt> {
         let limit = self.arena_cap();
         cp.pat_stack.clear();
-        append(&mut cp.pat_stack, (pat, place, 0), self.alloc)?;
+        append(&mut cp.pat_stack, (pat, place, 0))?;
         let mut steps = 0usize;
         while let Some((p, mut place, mut mode)) = cp.pat_stack.pop() {
             steps += 1;
@@ -1455,7 +1455,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                     return Err(gap(At::Pat(p), CaptureGapKind::PatternType));
                 }
                 let inner = self.ty.resolve(inner)?;
-                place = cp.extend(place, ProjKind::Deref, inner, limit, self.alloc)?;
+                place = cp.extend(place, ProjKind::Deref, inner, limit)?;
                 mode = peeled_mode(mode, m);
                 t = inner;
             }
@@ -1479,7 +1479,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                     };
                     match by_ref {
                         Some(m) => {
-                            append(&mut cp.pat_ref_borrows, place, self.alloc)?;
+                            append(&mut cp.pat_ref_borrows, place)?;
                             self.borrow(cp, place, PlaceMode::of(m))?;
                         }
                         None => {
@@ -1487,19 +1487,19 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                             self.consume_or_copy(cp, Some(place), At::Pat(p))?;
                             let moved = cp.uses.len() > before && cp.uses.last().is_some_and(|u| u.1 == PlaceMode::ByValue);
                             if moved && !(plain_let && p == pat && sub.is_none()) {
-                                append(&mut cp.pat_moves, place, self.alloc)?;
+                                append(&mut cp.pat_moves, place)?;
                             }
                         }
                     }
                     if let Some(s) = sub {
-                        append(&mut cp.pat_stack, (s, place, mode), self.alloc)?;
+                        append(&mut cp.pat_stack, (s, place, mode))?;
                     }
                 }
                 Pat::Ref { inner, .. } => {
                     let TyView::Ref(_, it) = self.view(t) else { return Err(gap(At::Pat(p), CaptureGapKind::PatternType)) };
                     let it = self.ty.resolve(it)?;
-                    let sub = cp.extend(place, ProjKind::Deref, it, limit, self.alloc)?;
-                    append(&mut cp.pat_stack, (inner, sub, 0), self.alloc)?;
+                    let sub = cp.extend(place, ProjKind::Deref, it, limit)?;
+                    append(&mut cp.pat_stack, (inner, sub, 0))?;
                 }
                 Pat::Tuple { elems, rest } => {
                     let TyView::Tuple(l) = self.view(t) else { return Err(gap(At::Pat(p), CaptureGapKind::PatternType)) };
@@ -1511,8 +1511,8 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                         };
                         let field = crate::table_index(at)?;
                         let ty = self.ty.resolve(self.ty.list_get(l, field))?;
-                        let sub = cp.extend(place, ProjKind::Field { variant: 0, field }, ty, limit, self.alloc)?;
-                        append(&mut cp.pat_stack, (c, sub, mode), self.alloc)?;
+                        let sub = cp.extend(place, ProjKind::Field { variant: 0, field }, ty, limit)?;
+                        append(&mut cp.pat_stack, (c, sub, mode))?;
                     }
                 }
                 Pat::TupleStruct { elems, rest, .. } => {
@@ -1527,8 +1527,8 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                             return Err(gap(At::Pat(c), CaptureGapKind::PatternType));
                         };
                         let ty = self.variant_field_ty(adt, declared, at, args, c)?;
-                        let sub = cp.extend(place, ProjKind::Field { variant, field: crate::table_index(at)? }, ty, limit, self.alloc)?;
-                        append(&mut cp.pat_stack, (c, sub, mode), self.alloc)?;
+                        let sub = cp.extend(place, ProjKind::Field { variant, field: crate::table_index(at)? }, ty, limit)?;
+                        append(&mut cp.pat_stack, (c, sub, mode))?;
                     }
                 }
                 Pat::Struct { fields, .. } => {
@@ -1544,8 +1544,8 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                             return Err(gap(At::Pat(fp.pat), CaptureGapKind::PatternField));
                         };
                         let ty = self.variant_field_ty(adt, declared, idx(field), args, fp.pat)?;
-                        let sub = cp.extend(place, ProjKind::Field { variant, field }, ty, limit, self.alloc)?;
-                        append(&mut cp.pat_stack, (fp.pat, sub, mode), self.alloc)?;
+                        let sub = cp.extend(place, ProjKind::Field { variant, field }, ty, limit)?;
+                        append(&mut cp.pat_stack, (fp.pat, sub, mode))?;
                     }
                 }
                 Pat::Record { fields, .. } => {
@@ -1558,13 +1558,13 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                             return Err(gap(At::Pat(fp.pat), CaptureGapKind::PatternField));
                         };
                         let ty = self.ty.resolve(self.ty.list_get(field_tys, at))?;
-                        let sub = cp.extend(place, ProjKind::Field { variant: 0, field: at }, ty, limit, self.alloc)?;
-                        append(&mut cp.pat_stack, (fp.pat, sub, mode), self.alloc)?;
+                        let sub = cp.extend(place, ProjKind::Field { variant: 0, field: at }, ty, limit)?;
+                        append(&mut cp.pat_stack, (fp.pat, sub, mode))?;
                     }
                 }
                 Pat::Or { alts } => {
                     for &a in self.body.pat_list(alts)?.iter().rev() {
-                        append(&mut cp.pat_stack, (a, place, mode), self.alloc)?;
+                        append(&mut cp.pat_stack, (a, place, mode))?;
                     }
                 }
                 Pat::Slice { elems, rest } => {
@@ -1586,8 +1586,8 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                         } else {
                             elem
                         };
-                        let sub = cp.extend(place, ProjKind::Index, ty, limit, self.alloc)?;
-                        append(&mut cp.pat_stack, (c, sub, mode), self.alloc)?;
+                        let sub = cp.extend(place, ProjKind::Index, ty, limit)?;
+                        append(&mut cp.pat_stack, (c, sub, mode))?;
                     }
                 }
                 // A literal, range, or regex is compared with the place: a read.
@@ -1740,7 +1740,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             *epoch = cp.root_gen;
             *cp.root_slot.get_mut(pix).ok_or(bad)? = crate::table_index(cp.caps.len())?;
         }
-        append(&mut cp.caps, Cap { place, mode }, self.alloc)?;
+        append(&mut cp.caps, Cap { place, mode })?;
         Ok(())
     }
 
@@ -1792,7 +1792,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                     }
                     *cp.caps.get_mut(first).ok_or(bad)? = Cap { place: PlaceRef { len: 0, ..cap.place }, mode };
                     written = first + 1;
-                    append(&mut cp.widened, (owner, root, why), self.alloc)?;
+                    append(&mut cp.widened, (owner, root, why))?;
                     break;
                 }
             }
@@ -1875,7 +1875,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             start.checked_add(cap.place.len).ok_or(CheckError::Limit(Limit::Table))?;
             for j in 0..cap.place.len {
                 let proj = cp.proj(cap.place, j)?;
-                append(&mut cp.done_arena, proj, self.alloc)?;
+                append(&mut cp.done_arena, proj)?;
             }
             append(&mut cp.done_places, CapturedPlace {
                 base: cap.place.base,
@@ -1884,7 +1884,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 len: cap.place.len,
                 mode: cap.mode,
                 stored,
-            }, self.alloc)?;
+            })?;
         }
         Ok(Precise { first, end: crate::table_index(cp.done_places.len())?, kind, suspends })
     }

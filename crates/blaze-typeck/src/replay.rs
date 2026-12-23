@@ -46,7 +46,7 @@ pub fn replay<'a, W: World>(world: &W, body: &BodyView<'_>, kept: &ReadList<'_>,
     let digests = kept.rows.column::<1>();
     for (&q, &was) in questions.iter().zip(digests.iter()) {
         let holes = reads.hole_count();
-        let answer = { ask(&mut reads, body, q, &mut names, alloc) };
+        let answer = { ask(&mut reads, body, q, &mut names) };
         match answer {
             Ok(Asked::Answered) => {}
             Ok(Asked::Unaskable) => return Ok(Replay::Unaskable(q)),
@@ -72,7 +72,7 @@ enum Asked {
 }
 
 /// Puts `q` to the world through the recorder, as the check did: the recorder files its digest.
-fn ask<'w, 'a, W: World>(reads: &mut Reads<'w, 'a, W>, body: &BodyView<'_>, q: Question, names: &mut Vec<Name>, alloc: Alloc<'_>) -> Result<Asked, Stop> {
+fn ask<'w, 'a, W: World>(reads: &mut Reads<'w, 'a, W>, body: &BodyView<'_>, q: Question, names: &mut Vec<Name>) -> Result<Asked, Stop> {
     match q {
         Question::FnSig(item) => {
             reads.fn_sig(item)?;
@@ -109,7 +109,7 @@ fn ask<'w, 'a, W: World>(reads: &mut Reads<'w, 'a, W>, body: &BodyView<'_>, q: Q
             }
             names.clear();
             for segment in body.segment_list(written.segments)? {
-                names.try_push(segment.name, alloc).map_err(|r| crate::error::table_alloc(r.why))?;
+                names.try_push(segment.name).map_err(|r| crate::error::table_alloc(r.why))?;
             }
             // Asked again for its read (and its digest): the answer itself is not used here.
             let _answer = reads.resolve_path(scope, path, names)?;

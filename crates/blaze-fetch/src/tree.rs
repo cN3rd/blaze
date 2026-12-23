@@ -220,8 +220,7 @@ pub fn listing(entries: &mut [Entry]) -> Result<Vec<u8>, TreeRefused> {
             kind: entry.kind,
             blake3: entry.blake3,
             len: entry.len,
-        },
-        alloc).map_err(|refused| TreeRefused::Alloc(refused.why))?;
+        }).map_err(|refused| TreeRefused::Alloc(refused.why))?;
     }
     let out = tree::listing_in(borrowed.as_mut_slice(), alloc)?;
     let mut bytes = tree_buffer("tree listing", out.len())?;

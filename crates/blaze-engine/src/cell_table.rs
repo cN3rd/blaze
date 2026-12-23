@@ -88,10 +88,10 @@ pub struct CellTable<'a, V> {
 
 impl<V> Drop for CellTable<'_, V> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.local();
-            self.order.clear_and_free(alloc);
-            self.slots.clear_and_free(alloc);
-            self.rows.clear_and_free(alloc);
+        { 
+            self.order.clear_and_free();
+            self.slots.clear_and_free();
+            self.rows.clear_and_free();
         }
     }
 }
@@ -259,7 +259,7 @@ impl<'a, V> CellTable<'a, V> {
     fn sorted_index(&self) -> Vec<usize> {
         let cap = self.alloc.local();
         let mut order = {  Vec::with_capacity(self.len()) };
-        { let alloc = cap; order.extend_from_iter(0..self.len(), alloc) };
+        {  order.extend_from_iter(0..self.len()) };
         order.sort_unstable_by_key(|&at| self.rows.get(at).map(|row| &row.0));
         order
     }
@@ -267,7 +267,7 @@ impl<'a, V> CellTable<'a, V> {
     pub(crate) fn finish_order(&mut self) {
         if self.order.len() != self.len() {
             let order = self.sorted_index();
-            { let alloc = self.alloc.local(); replace_linear(&mut self.order, order).free(alloc) };
+            {  replace_linear(&mut self.order, order).free() };
         }
     }
 
@@ -368,10 +368,10 @@ impl<'a, V> CellTable<'a, Option<V>> {
             size /= 2;
         }
         let mut remap = guard_column(Vec::new(), cap);
-        { let alloc = cap;
-            dense.slots.try_resize(size, Slot::EMPTY, alloc)?;
+        { 
+            dense.slots.try_resize(size, Slot::EMPTY)?;
             if keep_order {
-                remap.try_resize(old_len, usize::MAX, alloc)?;
+                remap.try_resize(old_len, usize::MAX)?;
                 dense.order.try_reserve_exact(present)?;
             }
         }

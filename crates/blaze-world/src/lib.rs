@@ -118,7 +118,7 @@ impl<T> core::ops::DerefMut for Scoped<'_, T> {
 
 impl<T> Drop for Scoped<'_, T> {
     fn drop(&mut self) {
-        { let alloc = self.1; self.0.clear_and_free(alloc); }
+        {  self.0.clear_and_free(); }
     }
 }
 
@@ -476,7 +476,7 @@ pub struct Texts<'w> {
 
 impl Drop for Texts<'_> {
     fn drop(&mut self) {
-        { let alloc = self.bump.alloc(); self.envs.clear_and_free(alloc); }
+        {  self.envs.clear_and_free(); }
     }
 }
 
@@ -571,7 +571,7 @@ impl<'w> ModuleFiles<'w> {
         if path != entry && path.ends_with(".rs") {
             { let alloc = self.bump.alloc();
                 let name: &'w str = self.bump.alloc_str(&join("src", path, alloc));
-                self.files.try_push(name, alloc).map_err(|_| Unread {
+                self.files.try_push(name).map_err(|_| Unread {
                     path: name, why: &"module inventory allocation refused",
                 })?;
             }

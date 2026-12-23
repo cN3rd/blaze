@@ -346,7 +346,7 @@ fn collect_selection<T: Copy>(
         let mut out = LinearGuard::new(values, |v| v.drop_with(alloc));
         for i in 0..count {
             if let Some(value) = emit(i, matches(i)?) {
-                push_cap(&mut out, value, alloc)?;
+                push_cap(&mut out, value)?;
             }
         }
         Ok(LinearGuard::dismiss(out))
@@ -422,6 +422,6 @@ pub(crate) fn edge_mask(
 pub fn count_selected_faces(mesh: &PolyMesh, selector: &FaceSelector<'_>, scratch: Alloc<'_>) -> Result<u32, PolyError> {
     let sel = select_faces(mesh, selector, scratch)?;
     let n = u32_len(sel.len());
-    sel.free(scratch);
+    sel.free();
     Ok(n)
 }

@@ -229,7 +229,7 @@ pub fn is_help_invocation(cmd_source: &str) -> bool {
 
 /// Extract clean base command name from the user's invocation
 /// (e.g. `"git switch --help"` -> `"git switch"`).
-fn extract_command_name_in(cmd_source: &str, usage: &[String], alloc: Alloc<'_>) -> String {
+fn extract_command_name_in(cmd_source: &str, usage: &[String]) -> String {
     let mut toks = cmd_source.split_whitespace();
     if let Some(first) = toks.next() {
         let mut out = String::new();
@@ -263,7 +263,7 @@ fn extract_command_name_in(cmd_source: &str, usage: &[String], alloc: Alloc<'_>)
         if count > 0 {
             return out;
         }
-        out.free(alloc);
+        out.free();
     }
     if let Some(word) = usage.first().and_then(|line| line.as_str().split_whitespace().next()) {
         return String::from(word);
@@ -555,7 +555,7 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) ->
                             item.desc.truncate(clean_len);
                         } else {
                             let clean_owned = String::from(clean_d);
-                            replace_linear(&mut item.desc, clean_owned).free(alloc);
+                            replace_linear(&mut item.desc, clean_owned).free();
                         }
                         replace_linear(&mut item.badge, Some(badge_owned)).drop_with(alloc);
                     }
@@ -601,11 +601,11 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) ->
         return None;
     }
 
-    let command = extract_command_name_in(cmd_source, usage.as_slice(), alloc);
+    let command = extract_command_name_in(cmd_source, usage.as_slice());
     if examples.is_empty() {
         replace_linear(examples, curated_examples_for_in(command.as_str())).drop_with_alloc_elems(alloc);
     }
-    replace_linear(&mut doc.command, command).free(alloc);
+    replace_linear(&mut doc.command, command).free();
     Some(doc)
 }
 

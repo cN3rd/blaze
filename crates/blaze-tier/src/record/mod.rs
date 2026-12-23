@@ -263,23 +263,23 @@ impl Drop for Emitted<'_> {
     fn drop(&mut self) {
         { let alloc = self.alloc;
             self.name_index.clear(alloc);
-            self.relro.clear_and_free(alloc);
-            self.targets.clear_and_free(alloc);
-            self.relocs.clear_and_free(alloc);
-            self.words.clear_and_free(alloc);
-            self.pads.clear_and_free(alloc);
-            self.unwind.clear_and_free(alloc);
-            self.loops.clear_and_free(alloc);
-            self.live.clear_and_free(alloc);
-            self.polls.clear_and_free(alloc);
-            self.frames.clear_and_free(alloc);
-            self.positions.clear_and_free(alloc);
-            self.reads.clear_and_free(alloc);
-            self.names.clear_and_free(alloc);
-            self.declared.clear_and_free(alloc);
-            self.text.clear_and_free(alloc);
-            self.traps.clear_and_free(alloc);
-            self.position_slots.clear_and_free(alloc);
+            self.relro.clear_and_free();
+            self.targets.clear_and_free();
+            self.relocs.clear_and_free();
+            self.words.clear_and_free();
+            self.pads.clear_and_free();
+            self.unwind.clear_and_free();
+            self.loops.clear_and_free();
+            self.live.clear_and_free();
+            self.polls.clear_and_free();
+            self.frames.clear_and_free();
+            self.positions.clear_and_free();
+            self.reads.clear_and_free();
+            self.names.clear_and_free();
+            self.declared.clear_and_free();
+            self.text.clear_and_free();
+            self.traps.clear_and_free();
+            self.position_slots.clear_and_free();
         }
     }
 }

@@ -113,10 +113,10 @@ pub struct LibFeatures<'t, 'a> {
 
 impl Drop for LibFeatures<'_, '_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc;
-            self.declared.clear_and_free(alloc);
-            self.mentioned.clear_and_free(alloc);
-            self.pending.clear_and_free(alloc);
+        { 
+            self.declared.clear_and_free();
+            self.mentioned.clear_and_free();
+            self.pending.clear_and_free();
         }
     }
 }

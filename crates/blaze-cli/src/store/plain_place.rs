@@ -655,7 +655,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
         }
         let alloc = *self.lent.alloc();
         let mut cas = { Scratch::with_capacity(keys.len(), alloc) };
-        cas.extend_from_iter(keys.iter().map(|key| CasKey(key.0)), alloc);
+        cas.extend_from_iter(keys.iter().map(|key| CasKey(key.0)));
         Ok(Rooted::new(self.lent.root_for(name, cas.as_slice(), ROOT_LIFE_NS)?))
     }
 
@@ -670,7 +670,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
         }
         let alloc = *self.lent.alloc();
         let mut cas = { Scratch::with_capacity(keys.len(), alloc) };
-        cas.extend_from_iter(keys.iter().map(|key| CasKey(key.0)), alloc);
+        cas.extend_from_iter(keys.iter().map(|key| CasKey(key.0)));
         let mut indexes = { Scratch::with_capacity(owners.len().saturating_add(1), alloc) };
         indexes.push(self.lent.index(cas.as_slice())?);
         for owner in owners {
@@ -703,7 +703,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
     pub(crate) fn index_beside(&self, owner: Key, keys: &[Key]) -> Result<CasKey, PlaceError> {
         let alloc = *self.lent.alloc();
         let mut cas = { Scratch::with_capacity(keys.len(), alloc) };
-        cas.extend_from_iter(keys.iter().map(|key| CasKey(key.0)), alloc);
+        cas.extend_from_iter(keys.iter().map(|key| CasKey(key.0)));
         Ok(self.lent.index_beside(CasKey(owner.0), cas.as_slice())?)
     }
 

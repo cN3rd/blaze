@@ -106,7 +106,7 @@ impl<'a> Store<'a> {
                 dirs.push(dir);
             }
         }
-        dirs.insert_shift(0, objects, alloc);
+        dirs.insert_shift(0, objects);
         for dir in dirs.iter() {
             if files.stat(&crate::git::join(&dir.0, "pack/multi-pack-index", alloc).0).is_some() {
                 return Err(Refused::MultiPackIndex);
@@ -1610,8 +1610,8 @@ pub(crate) fn status_after<'a, F: GitFiles>(
         out.0.push_str(&line.0);
     }
     let mut lines = Scratch::new(alloc);
-    lines.extend_from_iter(kept_untracked.iter().copied().map(line_path), alloc);
-    lines.extend_from_iter(found.iter().map(|path| path.0.as_str()), alloc);
+    lines.extend_from_iter(kept_untracked.iter().copied().map(line_path));
+    lines.extend_from_iter(found.iter().map(|path| path.0.as_str()));
     lines.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
     dedup_sorted(&mut lines);
     for path in lines.iter() {

@@ -97,9 +97,9 @@ pub struct Pool<A: Allocator> {
 
 impl<A: Allocator> Drop for Pool<A> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.handle();
-            self.entries.clear_and_free(alloc);
-            self.indices.clear_and_free(alloc);
+        { 
+            self.entries.clear_and_free();
+            self.indices.clear_and_free();
         }
     }
 }
@@ -163,7 +163,7 @@ fn intern(
             return Ok(i);
         }
         if next < TINY {
-            ({ entries.try_push(entry, handle) })
+            ({ entries.try_push(entry) })
                 .map_err(|failure| pool_allocation(failure.why))?;
             return Ok(next);
         }
@@ -185,7 +185,7 @@ fn intern(
     let slot = bucket(entries, slots, entry.through, entry.to);
     let index = slots.get_mut(slot).ok_or(invalid_slot)?;
     if *index == NO_ENTRY {
-        ({ entries.try_push(entry, handle) })
+        ({ entries.try_push(entry) })
             .map_err(|failure| pool_allocation(failure.why))?;
         *index = next;
     }
@@ -238,7 +238,7 @@ pub fn pool<A: Allocator + Clone>(record: &Record<'_>, alloc: A) -> Result<Pool<
             <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(record.places.len()).map_err(blaze_own::AllocFailure::from).map_err(pool_allocation)?,
             |table| table.drop_with(handle),
         );
-        functions.extend_from_iter(record.places.iter().map(|it| it == Place::Function), handle);
+        functions.extend_from_iter(record.places.iter().map(|it| it == Place::Function));
         let mut slots = LinearGuard::new(CapVec::new(), |table| table.drop_with(handle));
         for (ordinal, fixup) in record.fixups.iter().enumerate() {
             let through = fixup.kind.through();

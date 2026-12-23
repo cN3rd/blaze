@@ -82,8 +82,8 @@ impl<'a> Names<'a> {
 
     fn clone_in<'b>(&self, alloc: Alloc<'b>) -> Names<'b> {
         Names {
-            bytes: guard(self.bytes.0.clone_in(alloc), alloc),
-            helpers: guard(self.helpers.0.clone_in(alloc), alloc),
+            bytes: guard(self.bytes.0.clone_in(), alloc),
+            helpers: guard(self.helpers.0.clone_in(), alloc),
         }
     }
 }
@@ -253,15 +253,15 @@ impl<'a> MacroDefinition<'a> {
     ) -> Result<MacroDefinition<'a>, StreamError> {
         let mut names = Names::empty(alloc);
         let proc_name = {
-            let name = push_text(&mut names.bytes.0, proc_name, Table::Text, alloc)?;
+            let name = push_text(&mut names.bytes.0, proc_name, Table::Text)?;
             let count = helpers.size_hint().0;
             crate::limit::check_table::<Text>(0, count, Table::Text)?;
             let too_large = StreamError::TooLarge { table: Table::Text };
             names.helpers.0.try_reserve(count).map_err(|_| too_large)?;
             for helper in helpers {
                 crate::limit::check_table::<Text>(names.helpers.0.len(), 1, Table::Text)?;
-                let range = push_text(&mut names.bytes.0, helper, Table::Text, alloc)?;
-                names.helpers.0.try_push(range, alloc).map_err(|_| too_large)?;
+                let range = push_text(&mut names.bytes.0, helper, Table::Text)?;
+                names.helpers.0.try_push(range).map_err(|_| too_large)?;
             }
             name
         };

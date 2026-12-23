@@ -69,7 +69,7 @@ fn report_error(why: &str) {
     let alloc = SharedAlloc::global().local();
     let caps = if std::io::stderr().is_terminal() {
         let mut vars = LinearGuard::new(blaze_own::cap::Vec::new(), |vars| vars.drop_with(alloc));
-        vars.extend_from_iter(std::env::vars_os(), alloc);
+        vars.extend_from_iter(std::env::vars_os());
         let var = |key: &str| vars.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.to_str());
         let width = blaze_sys::tty::get_winsize(STDERR).ok().map(|size| size.cols);
         if var("BLAZE_UI") == Some("plain") || var("TF_BUILD").is_some() {
@@ -533,7 +533,7 @@ fn exec_jit_built(blaze: &Path, exe: &Path, raw_manifest: &str) -> ! {
     for (idx, arg) in raw_args.enumerate() {
         args.push(to_cstr(&format!("argument {}", idx.saturating_add(1)), arg.into_vec()));
     }
-    argv.extend_from_iter(args.iter().map(|s| s.as_ptr()), alloc);
+    argv.extend_from_iter(args.iter().map(|s| s.as_ptr()));
     argv.push(core::ptr::null());
     // SAFETY: `blaze_c` and every element of `argv` are valid NUL-terminated C strings alive across
     // the call, `argv` is NULL-terminated, and the process is still single-threaded with no

@@ -538,13 +538,13 @@ impl<A: Allocator> Drop for PutBuffers<A> {
     fn drop(&mut self) {
         let alloc = self.alloc.handle();
         replace_linear(&mut self.chunks, CapVec::new()).drop_with_alloc_elems(alloc);
-        replace_linear(&mut self.kept_held, CapVec::new()).drop_with_fn(alloc, |held| held.blocks.drop_with(alloc));
-        self.lent.clear_and_free(alloc);
-        self.order.clear_and_free(alloc);
-        self.shared.clear_and_free(alloc);
-        self.shared_lent.clear_and_free(alloc);
-        self.shared_pending.clear_and_free(alloc);
-        self.kept_arenas.clear_and_free(alloc);
+        replace_linear(&mut self.kept_held, CapVec::new()).drop_with_fn(|held| held.blocks.drop_with(alloc));
+        self.lent.clear_and_free();
+        self.order.clear_and_free();
+        self.shared.clear_and_free();
+        self.shared_lent.clear_and_free();
+        self.shared_pending.clear_and_free();
+        self.kept_arenas.clear_and_free();
     }
 }
 
@@ -989,14 +989,12 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
             }
         }
         let empty_store = inner.store.core().is_empty_for_reads();
-        let scratch = Erased::new(&self.alloc);
-        let alloc = scratch.handle();
         {
             let par_hits = if !empty_store && inner.store.core().whole() && items.len() >= 32 && par.workers() > 1 {
                 let mut keys = CapVec::new();
                 keys.try_reserve_exact(items.len()).map_err(|why| (0, allocation(why.into())))?;
-                keys.extend_from_iter(items.iter().map(|row| row.0), alloc);
-                match inner.store.core().probe_reads_batch_par(&keys, par, alloc) {
+                keys.extend_from_iter(items.iter().map(|row| row.0));
+                match inner.store.core().probe_reads_batch_par(&keys, par) {
                     Ok(hits) => hits,
                     Err(why) => return Err((0, stopped("probing committed segments for a put batch")(why))),
                 }
@@ -1432,7 +1430,7 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
                 counts.freed_chunks = counts.freed_chunks.saturating_add(1);
                 // FreesLent simulates premature release in the counters only.
                 if !was_lent {
-                    { chunk.clear_and_free(alloc); }
+                    { chunk.clear_and_free(); }
                 }
             }
             index += 1;
@@ -1499,7 +1497,7 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
                 // The planted bug: the pointers laid apart, for a commit before their targets'.
                 let mut first = CapVec::new();
                 first.try_reserve_exact(records.len()).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
-                first.extend_from_iter(records.iter().filter(|it| it.tag == ReservedTag::Pointer.tag()).copied(), alloc);
+                first.extend_from_iter(records.iter().filter(|it| it.tag == ReservedTag::Pointer.tag()).copied());
                 records.retain_mut(|it| it.tag != ReservedTag::Pointer.tag());
                 store.commit_records_par(&[], &first, par).map_err(stopped("committing the pointers first (planted)"))?;
             }
@@ -1920,7 +1918,7 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
             reclaimed += 1;
         }
         if inner.buffers.kept_held.capacity() > 16 {
-            inner.buffers.kept_held.clear_and_free(alloc);
+            inner.buffers.kept_held.clear_and_free();
         }
         while let Some(chunk) = inner.buffers.chunks.pop() {
             inner.buffers.lent.truncate(inner.buffers.chunks.len());
@@ -1933,12 +1931,12 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
             chunk.drop_with(alloc);
         }
         if inner.buffers.chunks.capacity() > 16 {
-            inner.buffers.chunks.clear_and_free(alloc);
-            inner.buffers.lent.clear_and_free(alloc);
+            inner.buffers.chunks.clear_and_free();
+            inner.buffers.lent.clear_and_free();
         }
         inner.buffers.order.clear();
         if inner.buffers.order.capacity() > 1024 {
-            inner.buffers.order.clear_and_free(alloc);
+            inner.buffers.order.clear_and_free();
         }
         inner.committed = 0;
         inner.sealed = 0;

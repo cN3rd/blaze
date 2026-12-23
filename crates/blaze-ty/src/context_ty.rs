@@ -217,8 +217,8 @@ pub struct ContextClause<A: Allocator> {
 
 impl<A: Allocator> Drop for ContextClause<A> {
     fn drop(&mut self) {
-        { let alloc = self.storage.handle();
-            self.params.clear_and_free(alloc);
+        { 
+            self.params.clear_and_free();
         }
     }
 }
@@ -293,7 +293,7 @@ impl<A: Allocator> ContextClause<A> {
                         limit: MAX_CONTEXT_PARAMS,
                     });
                 }
-                { let alloc = self.storage.handle(); self.params.insert_shift(idx, param, alloc); }
+                {  self.params.insert_shift(idx, param); }
                 Ok(())
             }
         }
@@ -517,8 +517,8 @@ pub struct ContextLoweringPlan<A: Allocator> {
 
 impl<A: Allocator> Drop for ContextLoweringPlan<A> {
     fn drop(&mut self) {
-        { let alloc = self.storage.handle();
-            self.slots.clear_and_free(alloc);
+        { 
+            self.slots.clear_and_free();
         }
     }
 }

@@ -80,8 +80,8 @@ pub fn add(base: usize, mapping: usize, offset: u64, len: u64, name: &str) -> Re
         // A backtrace sees only the first launcher's image.
         return Ok(());
     }
-    { let alloc = table.bodies.alloc();
-        table.bodies.get_mut().try_push((offset, len, name.into()), alloc).map_err(|err| SymbolsError::Allocation(err.why))?;
+    { 
+        table.bodies.get_mut().try_push((offset, len, name.into())).map_err(|err| SymbolsError::Allocation(err.why))?;
     }
     table.len = table.len.max(end);
     Ok(())

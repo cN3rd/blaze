@@ -149,11 +149,11 @@ impl<'s> Far<'s> {
 impl Far<'_> {
     #[blaze::consumes]
     pub(super) fn free(self) {
-        { let alloc = self.scratch;
-            self.pending.free(alloc);
-            self.fixups.free(alloc);
-            self.literal_copies.free(alloc);
-            self.word_copies.free(alloc);
+        { 
+            self.pending.free();
+            self.fixups.free();
+            self.literal_copies.free();
+            self.word_copies.free();
         }
     }
 }

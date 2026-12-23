@@ -33,8 +33,8 @@ impl Sort {
     }
 }
 
-pub(super) fn push<T: Copy>(dst: &mut CompactVec<T>, item: T, alloc: Alloc<'_>) -> Result<(), Error> {
-    ({ dst.try_push(item, alloc) }).map_err(|_| VerifyError::AllocFailure)?;
+pub(super) fn push<T: Copy>(dst: &mut CompactVec<T>, item: T) -> Result<(), Error> {
+    ({ dst.try_push(item) }).map_err(|_| VerifyError::AllocFailure)?;
     Ok(())
 }
 
@@ -60,7 +60,7 @@ pub(super) fn declare<'id, 'src>(
     for (index, (name, params, width)) in declarations.clone().enumerate() {
         let count = params.len();
         let arity = u8::try_from(count).map_err(|_| VerifyError::TooManyArguments { count })?;
-        let func = ir.add_func(name, FuncArity::new(arity), alloc)?;
+        let func = ir.add_func(name, FuncArity::new(arity))?;
         let binding = match index.checked_sub(module.specs.len()) {
             Some(i) => Binding::Body(i, width?),
             None => Binding::Function(func, width?),
@@ -76,8 +76,8 @@ pub(super) fn declare<'id, 'src>(
             if params.iter().take(i).any(|p| p.name == param.name) {
                 return Err(Error::DuplicateName(TextHead::of(param.name)));
             }
-            let var = ir.add_var(param.name, param.sort.lower()?, alloc)?;
-            push(&mut vars.0, var, *alloc.alloc())?;
+            let var = ir.add_var(param.name, param.sort.lower()?)?;
+            push(&mut vars.0, var)?;
         }
         let mut calls = guard(CompactVec::new(), *alloc.alloc());
         let mut cx = Lower {
@@ -87,7 +87,7 @@ pub(super) fn declare<'id, 'src>(
         if let Some(spec) = module.specs.get(index) {
             let body = cx.expr(&spec.body, 0)?;
             let measure = spec.decreases.as_ref().map(|e| cx.expr(e, 0)).transpose()?;
-            env.add_spec_def(ir, owner, vars.0.as_slice(), spec.result_sort.lower()?, body, measure, alloc)?;
+            env.add_spec_def(ir, owner, vars.0.as_slice(), spec.result_sort.lower()?, body, measure)?;
         } else {
             let body = module.bodies.get(index - module.specs.len())
                 .ok_or_else(|| Error::InvalidCall(TextHead::of(name)))?;
@@ -95,7 +95,7 @@ pub(super) fn declare<'id, 'src>(
             let pre = cx.pred(&body.requires, 0)?;
             let post = cx.pred(&body.ensures, 0)?;
             let measure = body.decreases.as_ref().map(|e| cx.expr(e, 0)).transpose()?;
-            env.add_lemma_contract(ir, owner, vars.0.as_slice(), pre, post, measure, alloc)?;
+            env.add_lemma_contract(ir, owner, vars.0.as_slice(), pre, post, measure)?;
         }
     }
     env.check_no_mutual_recursion(ir, alloc)?;
@@ -130,7 +130,7 @@ impl<'src, 'id, 'a> Lower<'_, '_, 'src, 'id, 'a> {
     fn args(&mut self, args: &[Expr<'src>], depth: u32) -> Result<Guarded<'a, CompactVec<ExprId>>, Error> {
         let a = *self.alloc.alloc();
         let mut values = guard(CompactVec::new(), a);
-        for arg in args { push(&mut values.0, self.expr(arg, depth)?, a)?; }
+        for arg in args { push(&mut values.0, self.expr(arg, depth)?)?; }
         Ok(values)
     }
 
@@ -145,30 +145,30 @@ impl<'src, 'id, 'a> Lower<'_, '_, 'src, 'id, 'a> {
                         return Err(VerifyError::InvalidSpecDef { func: self.owner }.into());
                     }
                 }
-                self.ir.const_int(value, a)?
+                self.ir.const_int(value)?
             }
-            Expr::Var(name) => self.ir.var(self.var(name)?, a)?,
+            Expr::Var(name) => self.ir.var(self.var(name)?)?,
             Expr::Len(name) => {
                 if self.width.is_some() {
                     return Err(VerifyError::InvalidSpecDef { func: self.owner }.into());
                 }
-                self.ir.len(self.var(name)?, a)?
+                self.ir.len(self.var(name)?)?
             }
             Expr::Add(x, y) => {
                 let (x, y) = (self.expr(x, d)?, self.expr(y, d)?);
-                self.ir.add(x, y, a)?
+                self.ir.add(x, y)?
             }
             Expr::Sub(x, y) => {
                 let (x, y) = (self.expr(x, d)?, self.expr(y, d)?);
-                self.ir.sub(x, y, a)?
+                self.ir.sub(x, y)?
             }
             Expr::Neg(x) => {
                 let x = self.expr(x, d)?;
-                self.ir.neg(x, a)?
+                self.ir.neg(x)?
             }
             Expr::Mul(x, y) => {
                 let (x, y) = (self.expr(x, d)?, self.expr(y, d)?);
-                self.ir.mul(x, y, a)?
+                self.ir.mul(x, y)?
             }
             Expr::App { callee, args } => {
                 // This boundary accepts resolved declarations. Inventing an
@@ -179,17 +179,17 @@ impl<'src, 'id, 'a> Lower<'_, '_, 'src, 'id, 'a> {
                         return Err(Error::InvalidCall(TextHead::of(callee))),
                 };
                 let args = self.args(args, d)?;
-                self.ir.app_n(sym, args.0.as_slice(), a)?
+                self.ir.app_n(sym, args.0.as_slice())?
             }
             Expr::Ite { cond, then_expr, else_expr } => {
                 let cond = self.pred(cond, d)?;
                 let yes = self.expr(then_expr, d)?;
                 let no = self.expr(else_expr, d)?;
-                self.ir.ite(cond, yes, no, a)?
+                self.ir.ite(cond, yes, no)?
             }
             Expr::Bool(p) => {
                 let p = self.pred(p, d)?;
-                self.ir.bool_expr(p, a)?
+                self.ir.bool_expr(p)?
             }
         })
     }
@@ -198,27 +198,27 @@ impl<'src, 'id, 'a> Lower<'_, '_, 'src, 'id, 'a> {
         let d = self.descend(depth)?;
         let a = self.alloc;
         Ok(match *pred {
-            Pred::True => self.ir.pred_true(a)?,
-            Pred::False => self.ir.pred_false(a)?,
+            Pred::True => self.ir.pred_true()?,
+            Pred::False => self.ir.pred_false()?,
             Pred::Cmp { op, lhs, rhs } => {
                 let (x, y) = (self.expr(&lhs, d)?, self.expr(&rhs, d)?);
-                self.ir.cmp(op, x, y, a)?
+                self.ir.cmp(op, x, y)?
             }
             Pred::Not(p) => {
                 let p = self.pred(p, d)?;
-                self.ir.not(p, a)?
+                self.ir.not(p)?
             }
             Pred::And(x, y) => {
                 let (x, y) = (self.pred(x, d)?, self.pred(y, d)?);
-                self.ir.and(x, y, a)?
+                self.ir.and(x, y)?
             }
             Pred::Or(x, y) => {
                 let (x, y) = (self.pred(x, d)?, self.pred(y, d)?);
-                self.ir.or(x, y, a)?
+                self.ir.or(x, y)?
             }
             Pred::Implies(x, y) => {
                 let (x, y) = (self.pred(x, d)?, self.pred(y, d)?);
-                self.ir.implies(x, y, a)?
+                self.ir.implies(x, y)?
             }
         })
     }
@@ -227,11 +227,11 @@ impl<'src, 'id, 'a> Lower<'_, '_, 'src, 'id, 'a> {
         let d = self.descend(depth)?;
         let a = self.alloc;
         Ok(match *stmt {
-            Stmt::Nop => self.ir.nop(a)?,
+            Stmt::Nop => self.ir.nop()?,
             Stmt::Seq(items) => {
                 let mut ids = guard(CompactVec::new(), *a.alloc());
-                for item in items { push(&mut ids.0, self.stmt(mode, item, d)?, *a.alloc())?; }
-                self.ir.seq(ids.0.as_slice(), a)?
+                for item in items { push(&mut ids.0, self.stmt(mode, item, d)?)?; }
+                self.ir.seq(ids.0.as_slice())?
             }
             Stmt::Assign { var, expr } => {
                 // A lemma postcondition is instantiated at the original argument.
@@ -239,13 +239,13 @@ impl<'src, 'id, 'a> Lower<'_, '_, 'src, 'id, 'a> {
                     return Err(Error::MutableProofParameter(TextHead::of(var)));
                 }
                 let value = self.expr(&expr, d)?;
-                self.ir.assign(self.var(var)?, value, a)?
+                self.ir.assign(self.var(var)?, value)?
             }
             Stmt::If { cond, then_branch, else_branch } => {
                 let cond = self.pred(&cond, d)?;
                 let yes = self.stmt(mode, then_branch, d)?;
                 let no = self.stmt(mode, else_branch, d)?;
-                self.ir.if_stmt(cond, yes, no, a)?
+                self.ir.if_stmt(cond, yes, no)?
             }
             Stmt::While { invariant, cond, body } => {
                 // Invariance alone admits a diverging proof of any proposition.
@@ -255,15 +255,15 @@ impl<'src, 'id, 'a> Lower<'_, '_, 'src, 'id, 'a> {
                 let invariant = self.pred(&invariant, d)?;
                 let cond = self.pred(&cond, d)?;
                 let body = self.stmt(mode, body, d)?;
-                self.ir.while_loop(invariant, cond, body, a)?
+                self.ir.while_loop(invariant, cond, body)?
             }
             Stmt::Assert { pred, label } => {
                 let pred = self.pred(&pred, d)?;
-                self.ir.assert_stmt(pred, label, a)?
+                self.ir.assert_stmt(pred, label)?
             }
             Stmt::Assume { pred } => {
                 let pred = self.pred(&pred, d)?;
-                self.ir.assume_stmt(pred, a)?
+                self.ir.assume_stmt(pred)?
             }
             Stmt::ProofCall { callee, args, is_recursive, label } => {
                 let missing = || Error::InvalidCall(TextHead::of(callee));
@@ -281,15 +281,15 @@ impl<'src, 'id, 'a> Lower<'_, '_, 'src, 'id, 'a> {
                 if params.len() != args.len() {
                     return Err(VerifyError::SubstitutionArity { params: params.len(), args: args.len() }.into());
                 }
-                push(self.calls, index, *a.alloc())?;
+                push(self.calls, index)?;
                 let values = self.args(args, d)?;
                 let args = values.0.as_slice();
                 // VC generation instantiates the registered template, including argument domains.
                 let (pre, post) = (lemma.requires, lemma.ensures);
                 if is_recursive {
-                    self.ir.recursive_call(sym, args, pre, post, None, label, a)?
+                    self.ir.recursive_call(sym, args, pre, post, None, label)?
                 } else {
-                    self.ir.proof_call(sym, args, pre, post, label, a)?
+                    self.ir.proof_call(sym, args, pre, post, label)?
                 }
             }
         })

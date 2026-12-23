@@ -42,7 +42,7 @@ fn push_text_file<'a>(
     alloc: Alloc<'a>,
 ) -> Result<(), SiteGenError> {
     let file = GeneratedFile { rel_path, bytes: content.into_bytes()?, is_gen_meta };
-    let pushed = { files.try_push(file, alloc) };
+    let pushed = { files.try_push(file) };
     if let Err(refused) = pushed {
         refused.value.drop_with(alloc);
         return Err(SiteGenError::Alloc(refused.why));

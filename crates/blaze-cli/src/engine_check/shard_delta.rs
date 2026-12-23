@@ -35,7 +35,7 @@ pub(super) fn build<'a>(
         .map_err(|error| super::EngineCheckError::Shard { what: "invalid standing Names/Heads shard partition", error })?;
     let hashes = {
         let mut hashes = Scratch::with_capacity(updated.len(), alloc);
-        hashes.extend_from_iter(updated.iter().map(|&(key, hash, _)| (key, hash)), alloc);
+        hashes.extend_from_iter(updated.iter().map(|&(key, hash, _)| (key, hash)));
         hashes
     };
     let plan = set.manifest().diff(&hashes)

@@ -427,8 +427,8 @@ pub(super) fn load_opt_cas_for_machine_with_deps<'m, D: Driver>(
                 match load_opt_cas(lent, ptr, isa)? {
                     hit @ OptLookup::Hit(_) => {
                         if let Some(selected) = selected_deps {
-                            { let alloc = selected.get().1;
-                                selected.extend_from_iter(deps.iter().map(|d| (d.callee_sym, d.callee_base_key)), alloc);
+                            { 
+                                selected.extend_from_iter(deps.iter().map(|d| (d.callee_sym, d.callee_base_key)));
                             }
                         }
                         {  opt_cas_keys.push((deps_ptr, deps_rec)); }
@@ -705,7 +705,7 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
     let alloc = roots.get().1;
     let mut complete = true;
     let mut pending = { Scratch::new(alloc) };
-    pending.extend_from_iter(probes, alloc);
+    pending.extend_from_iter(probes);
     let mut selected = Covariant::new(CapVec::new(), alloc);
     let mut required = { Scratch::new(alloc) };
     let mut next = 0;
@@ -740,7 +740,7 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
         };
         if let Some(needs) = live.as_deref_mut() {
             required.clear();
-            required.extend_from_iter(selected.iter().map(|pair| pair.0), alloc);
+            required.extend_from_iter(selected.iter().map(|pair| pair.0));
             // Only the selected manifest contributes inline dependencies.
             // Direct calls may also reference a speculative publication.
             for index in 0..view.targets() {

@@ -221,7 +221,7 @@ pub fn unreaped(alloc: Alloc<'_>) -> Result<cap::Vec<Unreaped>, AllocFailure> {
             Err(error) if error.raw_os_error() == Some(i32::from(Errno::Child.raw())) => State::Gone,
             Err(error) => State::Unknown(error.raw_os_error().unwrap_or(0)),
         };
-        if let Err(refused) = report.try_push(Unreaped { pid, program, waiter, age, state }, alloc) {
+        if let Err(refused) = report.try_push(Unreaped { pid, program, waiter, age, state }) {
             report.drop_with(alloc);
             return Err(refused.why);
         }

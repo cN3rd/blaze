@@ -18,11 +18,11 @@ fn a_cap_vec_writes_what_a_slice_writes() {
             drop(new);
             let compact = <[_]>::to_vec(&items);
             assert_eq!(ToValue::to_value(&compact, alloc), expected);
-            compact.free(alloc);
+            compact.free();
             let empty = cap::CompactVec::<u32>::new();
             let no_items: [u32; 0] = [];
             assert_eq!(ToValue::to_value(&empty, alloc), no_items.as_slice().to_value(alloc));
-            empty.free(alloc);
+            empty.free();
         }
     });
 }
@@ -38,7 +38,7 @@ fn a_cap_string_writes_what_a_str_writes() {
             drop(new);
             let compact = cap::CompactString::from(text);
             assert_eq!(ToValue::to_value(&compact, alloc), expected, "{text:?}");
-            compact.free(alloc);
+            compact.free();
         }
     });
 }
@@ -77,7 +77,7 @@ fn a_flat_set_writes_its_sorted_values() {
             }
 
             assert_eq!(ToValue::to_value(&set, alloc), [1u8, 3, 5, 9].to_value(alloc));
-            set.free(alloc);
+            set.free();
         }
     });
 }
@@ -95,7 +95,7 @@ fn a_flat_map_writes_a_map_in_key_order() {
             assert_eq!(map.insert("b", 2, alloc), Some(0));
 
             let new = ToValue::to_value(&map, alloc);
-            map.free(alloc);
+            map.free();
             let expected = [("a", 1u32), ("b", 2), ("c", 3)].map(|(k, v)| (k, v.to_value(alloc)));
             assert!(new.as_map().is_some_and(|m| m.iter().eq(expected.iter().map(|(k, v)| (*k, v)))));
             let value = {
@@ -103,7 +103,7 @@ fn a_flat_map_writes_a_map_in_key_order() {
                 let mut keyed = cap::FlatMap::new();
                 assert_eq!(keyed.insert(key.as_str(), true, alloc), None);
                 let value = ToValue::to_value(&keyed, alloc);
-                keyed.free(alloc);
+                keyed.free();
                 drop(key);
                 value
             };

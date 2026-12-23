@@ -1938,10 +1938,10 @@ mod unmarked_tests {
         let alloc = Alloc::global();
         {
             let mut types = PortableTys::new();
-            let unit = types.push(PortableTy::Unit, alloc);
-            let signed = types.push(PortableTy::Isize, alloc);
-            let unsigned = types.push(PortableTy::Usize, alloc);
-            let fixed = types.push(PortableTy::U64, alloc);
+            let unit = types.push(PortableTy::Unit);
+            let signed = types.push(PortableTy::Isize);
+            let unsigned = types.push(PortableTy::Usize);
+            let fixed = types.push(PortableTy::U64);
             let mut builder = AirBodyBuilder::new(types);
             builder.locals.push(LocalDecl {
                 ty: unit, kind: LocalKind::Return, mutable: false, drop_context: None, region_alloc: false,
@@ -1979,7 +1979,7 @@ mod unmarked_tests {
         let alloc = Alloc::global();
         {
             let mut types = PortableTys::new();
-            let unit = types.push(PortableTy::Unit, alloc);
+            let unit = types.push(PortableTy::Unit);
             let mut builder = AirBodyBuilder::new(types);
             builder.locals.push(LocalDecl {
                 ty: unit, kind: LocalKind::Return, mutable: false, drop_context: None, region_alloc: false,

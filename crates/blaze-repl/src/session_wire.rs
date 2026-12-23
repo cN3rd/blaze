@@ -207,9 +207,9 @@ pub enum SessionRequest {
 
 impl SessionRequest {
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
+    pub fn free(self) {
         if let Self::Eval { code, .. } = self {
-            code.free(alloc);
+            code.free();
         }
     }
 }
@@ -218,7 +218,7 @@ impl<'a> DropWith<Alloc<'a>> for SessionRequest {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        {  self.free() }
     }
 }
 
@@ -259,7 +259,7 @@ impl SessionReply {
         match self {
             Self::Eval(resp) => resp.drop_with(alloc),
             Self::Pong { .. } | Self::Closed => {}
-            Self::Error(msg) => msg.free(alloc),
+            Self::Error(msg) => msg.free(),
         }
     }
 }
@@ -355,7 +355,7 @@ pub fn decode_session_request(
             _ => return Err(cursor.invalid("op", &"unknown session operation")),
         };
         if let Some(old) = replace_linear(&mut built, Some(req)) {
-            old.free(alloc);
+            old.free();
         }
         Ok(())
     });
@@ -363,7 +363,7 @@ pub fn decode_session_request(
         Ok(()) => built.ok_or_else(|| CompactString::from("session request was not decoded")),
         Err(err) => {
             if let Some(req) = built {
-                req.free(alloc);
+                req.free();
             }
             let rendered = blaze_own::text::format(alloc, core::format_args!("{err}"));
             Err(CompactString::from(rendered.as_str()))

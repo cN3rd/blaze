@@ -387,7 +387,7 @@ fn parse_prove_args<'a, 'f>(
     let mut argv: Scratch<'f, &'a str> = { let alloc = Alloc::of(frame);
         Scratch::with_capacity(args.len().min(MAX_INITIAL_ITEMS), alloc)
     };
-    { let alloc = Alloc::of(frame); argv.extend_from_iter(args.each(), alloc) };
+    {  argv.extend_from_iter(args.each()) };
     let erased = Erased::new(frame);
     let parsed = match bstd::cli::parse_in(
         &blaze_cli_spec::blaze_app::BLAZE_APP,
@@ -431,7 +431,7 @@ fn parse_prove_args<'a, 'f>(
     let positionals = parsed.positionals();
     let mut paths: Scratch<'f, &'a str> =
         { let alloc = Alloc::of(frame); Scratch::with_capacity(positionals.len().min(MAX_INITIAL_ITEMS), alloc) };
-    { let alloc = Alloc::of(frame); paths.extend_from_iter(positionals.iter().copied(), alloc) };
+    {  paths.extend_from_iter(positionals.iter().copied()) };
 
     Ok(ProveCliArgs {
         paths,
@@ -4201,7 +4201,7 @@ fn build_fn_verify_params<'id, 's, 'a>(
             match kind {
                 EntryParamKind::Scalar => {
                     let sort = opt_sort?;
-                    let val_var = ir.add_var(pname, sort, branded).ok()?;
+                    let val_var = ir.add_var(pname, sort).ok()?;
                     models.push(FnParamModel {
                         name: pname,
                         node: c,
@@ -4222,16 +4222,16 @@ fn build_fn_verify_params<'id, 's, 'a>(
                         {  s.0.push_str(suffix) };
                         s
                     };
-                    let nn = ir.add_var(mk_name("_non_null").0.as_str(), bool_sort, branded).ok()?;
-                    let al = ir.add_var(mk_name("_aligned").0.as_str(), bool_sort, branded).ok()?;
-                    let lv = ir.add_var(mk_name("_live").0.as_str(), bool_sort, branded).ok()?;
-                    let vb = ir.add_var(mk_name("_valid_bits").0.as_str(), bool_sort, branded).ok()?;
-                    let nma = ir.add_var(mk_name("_no_mut_alias").0.as_str(), bool_sort, branded).ok()?;
+                    let nn = ir.add_var(mk_name("_non_null").0.as_str(), bool_sort).ok()?;
+                    let al = ir.add_var(mk_name("_aligned").0.as_str(), bool_sort).ok()?;
+                    let lv = ir.add_var(mk_name("_live").0.as_str(), bool_sort).ok()?;
+                    let vb = ir.add_var(mk_name("_valid_bits").0.as_str(), bool_sort).ok()?;
+                    let nma = ir.add_var(mk_name("_no_mut_alias").0.as_str(), bool_sort).ok()?;
                     let slen = if matches!(
                         kind,
                         EntryParamKind::SharedSlice { .. } | EntryParamKind::MutSlice { .. }
                     ) {
-                        Some(ir.add_var(mk_name("_len").0.as_str(), IntSort::Nat, branded).ok()?)
+                        Some(ir.add_var(mk_name("_len").0.as_str(), IntSort::Nat).ok()?)
                     } else {
                         None
                     };
@@ -4257,7 +4257,7 @@ fn build_fn_verify_params<'id, 's, 'a>(
     }
 
     models.sort_unstable_by_key(|model| (model.name, model.node));
-    let entry_pred = synthesize_valid_entry_assumptions(ir, facts.as_slice(), branded).ok()?;
+    let entry_pred = synthesize_valid_entry_assumptions(ir, facts.as_slice()).ok()?;
     Some((models, entry_pred))
 }
 
@@ -4352,7 +4352,7 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
         if let Some(&var) = self.vars.0.get(name) {
             return Some(var);
         }
-        let v = self.ir.add_var(name, IntSort::Int, self.branded).ok()?;
+        let v = self.ir.add_var(name, IntSort::Int).ok()?;
         { let alloc = self.alloc; let _ = self.vars.0.insert(name, v, alloc); };
         Some(v)
     }
@@ -4404,11 +4404,11 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
             let tok = tree.get(tok_id)?;
             if tok.kind == SyntaxKind::INT_NUMBER {
                 let (val, _) = parse_int_literal(tok.text, self.alloc).ok()?;
-                self.ir.const_int(i128::from(val), self.branded).ok()
+                self.ir.const_int(i128::from(val)).ok()
             } else if tok.kind == SyntaxKind::TRUE_KW {
-                self.ir.const_int(1, self.branded).ok()
+                self.ir.const_int(1).ok()
             } else if tok.kind == SyntaxKind::FALSE_KW {
-                self.ir.const_int(0, self.branded).ok()
+                self.ir.const_int(0).ok()
             } else {
                 None
             }
@@ -4421,7 +4421,7 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
                 return self.lower_expr_src(arg_src, None, depth + 1);
             }
             let var = self.lookup_var(name)?;
-            self.ir.var(var, self.branded).ok()
+            self.ir.var(var).ok()
         } else if nd.kind == SyntaxKind::METHOD_CALL_EXPR {
             let recv = tree.first_expr(node)?;
             let method = tree
@@ -4434,7 +4434,7 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
                     None => recv_raw,
                 };
                 let len_var = self.resolve_ptr_param(resolved_recv, 0)?.entry_facts?.slice_len?;
-                return self.ir.var(len_var, self.branded).ok();
+                return self.ir.var(len_var).ok();
             }
             None
         } else if nd.kind == SyntaxKind::PREFIX_EXPR {
@@ -4447,7 +4447,7 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
                 return None;
             }
             let inner_e = self.lower_expr_node(tree, inner, subst, depth + 1)?;
-            self.ir.neg(inner_e, self.branded).ok()
+            self.ir.neg(inner_e).ok()
         } else {
             // No operand widths or overflow evidence here. For example, i + 1 > i
             // holds over integers but fails at a wrapping maximum.
@@ -4473,9 +4473,9 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
             let tok_id = tree.children(node).next()?;
             let tok = tree.get(tok_id)?;
             if tok.kind == SyntaxKind::TRUE_KW {
-                self.ir.pred_true(self.branded).ok()
+                self.ir.pred_true().ok()
             } else if tok.kind == SyntaxKind::FALSE_KW {
-                self.ir.pred_false(self.branded).ok()
+                self.ir.pred_false().ok()
             } else {
                 None
             }
@@ -4483,7 +4483,7 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
             if tree.first_child_of_kind(node, SyntaxKind::BANG).is_some() {
                 let inner = tree.first_expr(node)?;
                 let inner_p = self.lower_pred_node(tree, inner, subst, depth + 1)?;
-                return self.ir.not(inner_p, self.branded).ok();
+                return self.ir.not(inner_p).ok();
             }
             None
         } else if nd.kind == SyntaxKind::METHOD_CALL_EXPR {
@@ -4500,15 +4500,15 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
             match method {
                 "is_null" => {
                     let nn = param.non_null?;
-                    let lhs = self.ir.var(nn, self.branded).ok()?;
-                    let zero = self.ir.const_int(0, self.branded).ok()?;
-                    self.ir.eq(lhs, zero, self.branded).ok()
+                    let lhs = self.ir.var(nn).ok()?;
+                    let zero = self.ir.const_int(0).ok()?;
+                    self.ir.eq(lhs, zero).ok()
                 }
                 "is_aligned" => {
                     let al = param.aligned?;
-                    let lhs = self.ir.var(al, self.branded).ok()?;
-                    let one = self.ir.const_int(1, self.branded).ok()?;
-                    self.ir.eq(lhs, one, self.branded).ok()
+                    let lhs = self.ir.var(al).ok()?;
+                    let one = self.ir.const_int(1).ok()?;
+                    self.ir.eq(lhs, one).ok()
                 }
                 _ => None,
             }
@@ -4529,9 +4529,9 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
                 let l = self.lower_pred_node(tree, left, subst, depth + 1)?;
                 let r = self.lower_pred_node(tree, right, subst, depth + 1)?;
                 return if op == SyntaxKind::AMP2 {
-                    self.ir.and(l, r, self.branded).ok()
+                    self.ir.and(l, r).ok()
                 } else {
-                    self.ir.or(l, r, self.branded).ok()
+                    self.ir.or(l, r).ok()
                 };
             } else if op == SyntaxKind::L_ANGLE {
                 CmpOp::Lt
@@ -4550,7 +4550,7 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
             };
             let lhs = self.lower_expr_node(tree, left, subst, depth + 1)?;
             let rhs = self.lower_expr_node(tree, right, subst, depth + 1)?;
-            self.ir.cmp(cmp, lhs, rhs, self.branded).ok()
+            self.ir.cmp(cmp, lhs, rhs).ok()
         } else {
             None
         }
@@ -4623,9 +4623,9 @@ struct PendingObligation<'a> {
 
 impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
     fn flag_is_set(&mut self, var: VarId) -> Option<VerifyPredId> {
-        let lhs = self.ir.var(var, self.branded).ok()?;
-        let one = self.ir.const_int(1, self.branded).ok()?;
-        self.ir.eq(lhs, one, self.branded).ok()
+        let lhs = self.ir.var(var).ok()?;
+        let one = self.ir.const_int(1).ok()?;
+        self.ir.eq(lhs, one).ok()
     }
 
     fn pointer_flag(
@@ -4665,24 +4665,24 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
         let facts = self.resolve_ptr_param(ptr, 0).and_then(|param| param.entry_facts);
         let built = facts.and_then(|base| {
             Some(match access {
-                PointerAccess::Element => DerefAccess::zero_offset_element(self.ir, base, self.branded),
+                PointerAccess::Element => DerefAccess::zero_offset_element(self.ir, base),
                 PointerAccess::Indexed(index) => {
                     let offset = self.lower_expr_src(index, None, 0)?;
-                    DerefAccess::single_element(self.ir, base, offset, self.branded)
+                    DerefAccess::single_element(self.ir, base, offset)
                 }
                 PointerAccess::Extent(count) => {
                     let width = self.lower_expr_src(count, None, 0)?;
-                    DerefAccess::extent(self.ir, base, width, self.branded)
+                    DerefAccess::extent(self.ir, base, width)
                 }
                 PointerAccess::OnePastEnd(expr) => {
                     let offset = self.lower_expr_src(expr, None, 0)?;
-                    DerefAccess::one_past_end(self.ir, base, offset, self.branded)
+                    DerefAccess::one_past_end(self.ir, base, offset)
                 }
                 PointerAccess::Sub(expr) => {
                     // sub(n) displaces the pointer by -n from its allocation base.
                     let amount = self.lower_expr_src(expr, None, 0)?;
-                    self.ir.neg(amount, self.branded).and_then(|offset| {
-                        DerefAccess::one_past_end(self.ir, base, offset, self.branded)
+                    self.ir.neg(amount).and_then(|offset| {
+                        DerefAccess::one_past_end(self.ir, base, offset)
                     })
                 }
             })
@@ -4775,7 +4775,7 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
         for expr_node in tree.children(clause) {
             if tree.get(expr_node).is_some_and(|nd| is_expr_kind(nd.kind)) {
                 let p = lower.lower_pred_src(node_source(tree, expr_node), None, 0)?;
-                caller_ctx = lower.ir.and(caller_ctx, p, branded).ok()?;
+                caller_ctx = lower.ir.and(caller_ctx, p).ok()?;
                 found = true;
             }
         }
@@ -4815,11 +4815,11 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
             continue;
         }
         if let Some(rhs) = lower.lower_expr_src(lb.init_src, None, 0) {
-            if let Ok(var) = lower.ir.add_var(lb.name, IntSort::Int, branded) {
+            if let Ok(var) = lower.ir.add_var(lb.name, IntSort::Int) {
                 { let _ = lower.vars.0.insert(lb.name, var, alloc); };
-                let next = lower.ir.var(var, branded)
-                    .and_then(|lhs| lower.ir.eq(lhs, rhs, branded))
-                    .and_then(|eq| lower.ir.and(caller_ctx, eq, branded));
+                let next = lower.ir.var(var)
+                    .and_then(|lhs| lower.ir.eq(lhs, rhs))
+                    .and_then(|eq| lower.ir.and(caller_ctx, eq));
                 if let Ok(next) = next {
                     caller_ctx = next;
                     continue;
@@ -4834,10 +4834,10 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
             return unsupported_context();
         };
         if g.negated {
-            let Ok(negated) = lower.ir.not(p, branded) else { return unsupported_context() };
+            let Ok(negated) = lower.ir.not(p) else { return unsupported_context() };
             p = negated;
         }
-        let Ok(next) = lower.ir.and(caller_ctx, p, branded) else { return unsupported_context() };
+        let Ok(next) = lower.ir.and(caller_ctx, p) else { return unsupported_context() };
         caller_ctx = next;
     }
 
@@ -5022,7 +5022,7 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
                 push(PendingObligation {
                     kind: UnsafeObligationKind::ValidBitPattern,
                     span_offset: *span_offset,
-                    goal: lower.ir.pred_false(branded).ok(),
+                    goal: lower.ir.pred_false().ok(),
                     label: copy_text("transmute requires proved bit-pattern validity or #[blaze::trust(unsafe, reason = \"..\")]", alloc),
                     callee_spec: None,
                 });
@@ -5034,7 +5034,7 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
                         format_scratch(alloc, format_args!("assume(`{cond}`)")),
                     ),
                     None => (
-                        lower.ir.pred_false(branded).ok(),
+                        lower.ir.pred_false().ok(),
                         copy_text("unreachable_unchecked() path must be provably unreachable", alloc),
                     ),
                 };
@@ -5076,7 +5076,7 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
         let Some(goal_pred) = pend.goal else {
             return report_refused(item_name, ObligationKind::UnsafeProof, reason("unproven"), alloc);
         };
-        let Ok(implication) = lower.ir.implies(caller_ctx, goal_pred, branded) else {
+        let Ok(implication) = lower.ir.implies(caller_ctx, goal_pred) else {
             return report_refused(
                 item_name,
                 ObligationKind::UnsafeProof,

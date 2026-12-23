@@ -74,9 +74,9 @@ impl FetchIds {
     }
 }
 
-fn push_unique_id(vec: &mut cap::Vec<Id>, id: Id, alloc: Alloc<'_>) -> Result<(), EcsError> {
+fn push_unique_id(vec: &mut cap::Vec<Id>, id: Id) -> Result<(), EcsError> {
     if !vec.as_slice().contains(&id) {
-        vec.try_push(id, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        vec.try_push(id).map_err(|r| EcsError::Alloc(r.why))?;
     }
     Ok(())
 }
@@ -286,15 +286,14 @@ fn visit_runs<const N: usize>(
 fn register_ids<const N: usize>(
     access: &[(ComponentId, bool); N],
     reads: &mut cap::Vec<Id>,
-    writes: &mut cap::Vec<Id>,
-    alloc: Alloc<'_>,
+    writes: &mut cap::Vec<Id>
 ) -> Result<(), EcsError> {
     check_ids(access)?;
     for &(cid, write) in access {
         if write {
-            push_unique_id(writes, Id::Component(cid), alloc)?;
+            push_unique_id(writes, Id::Component(cid))?;
         } else {
-            push_unique_id(reads, Id::Component(cid), alloc)?;
+            push_unique_id(reads, Id::Component(cid))?;
         }
     }
     Ok(())
@@ -361,7 +360,7 @@ where
         alloc: Alloc<'a>,
     ) -> Result<(), EcsError> {
         let access = [(world.component::<A::Component>(alloc)?, A::WRITE)];
-        register_ids(&access, reads, writes, alloc)
+        register_ids(&access, reads, writes)
     }
 
     fn build_spec<'a>(world: &mut World<'a>, alloc: Alloc<'a>) -> Result<QuerySpec, EcsError> {
@@ -435,7 +434,7 @@ where
             (world.component::<A::Component>(alloc)?, A::WRITE),
             (world.component::<B::Component>(alloc)?, B::WRITE),
         ];
-        register_ids(&access, reads, writes, alloc)
+        register_ids(&access, reads, writes)
     }
 
     fn build_spec<'a>(world: &mut World<'a>, alloc: Alloc<'a>) -> Result<QuerySpec, EcsError> {
@@ -532,7 +531,7 @@ where
             (world.component::<B::Component>(alloc)?, B::WRITE),
             (world.component::<C::Component>(alloc)?, C::WRITE),
         ];
-        register_ids(&access, reads, writes, alloc)
+        register_ids(&access, reads, writes)
     }
 
     fn build_spec<'a>(world: &mut World<'a>, alloc: Alloc<'a>) -> Result<QuerySpec, EcsError> {
@@ -628,7 +627,7 @@ where
             (world.component::<C::Component>(alloc)?, C::WRITE),
             (world.component::<D::Component>(alloc)?, D::WRITE),
         ];
-        register_ids(&access, reads, writes, alloc)
+        register_ids(&access, reads, writes)
     }
 
     fn build_spec<'a>(world: &mut World<'a>, alloc: Alloc<'a>) -> Result<QuerySpec, EcsError> {

@@ -3217,9 +3217,9 @@ use std::panic;
 
         let frame = ok(Frame::new(Tag::Other));
         let arena = frame.arena();
-        { let alloc = arena.alloc();
+        { 
             let mut v = cap::Vec::<u64>::new();
-            let pushed = v.try_extend_from_iter(0..64, alloc);
+            let pushed = v.try_extend_from_iter(0..64);
             let ordered = v.iter().copied().eq(0..64);
             v.drop_with(arena);
             ok(pushed);

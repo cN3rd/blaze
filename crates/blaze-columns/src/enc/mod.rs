@@ -114,7 +114,7 @@ pub(crate) trait Output {
 
 impl Output for Vec<u8> {
     fn put(#[blaze::consumes] &mut self, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), EncError> {
-        Ok(self.try_extend_from_slice(bytes, alloc)?)
+        Ok(self.try_extend_from_slice(bytes)?)
     }
 
     fn zeros(#[blaze::consumes] &mut self, n: usize, alloc: Alloc<'_>) -> Result<&mut [u8], EncError> {

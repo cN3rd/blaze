@@ -545,10 +545,9 @@ pub fn lower_lir_to_cic<'a>(
     let mut cic = CicFn::new_in(name, ret_ty, alloc);
     check_lower_scratch(view)?;
     let mut val_env = {
-        let scratch_alloc = alloc;
         LinearGuard::new(
             {  Vec::with_capacity(view.len()) },
-            move |v: Vec<Option<CicExprId>>| { let alloc = scratch_alloc; v.free(alloc) },
+            move |v: Vec<Option<CicExprId>>| {  v.free() },
         )
     };
     for _ in 0..view.len() {
@@ -565,20 +564,18 @@ pub fn lower_lir_to_cic<'a>(
     }
 
     let mut tails = {
-        let scratch_alloc = alloc;
         LinearGuard::new(
             {  Vec::with_capacity(view.blocks()) },
-            move |v: Vec<Tail<CicExprId>>| { let alloc = scratch_alloc; v.free(alloc) },
+            move |v: Vec<Tail<CicExprId>>| {  v.free() },
         )
     };
     for _ in 0..view.blocks() {
         tails.push(Tail::Fresh);
     }
     let mut undo = {
-        let scratch_alloc = alloc;
         LinearGuard::new(
             { Vec::new() },
-            move |v: Vec<(usize, Option<CicExprId>)>| { let alloc = scratch_alloc; v.free(alloc) },
+            move |v: Vec<(usize, Option<CicExprId>)>| {  v.free() },
         )
     };
 
@@ -616,10 +613,9 @@ fn lower_target<'a>(
     }
     // Evaluate all incoming arguments in the predecessor environment before binding target params.
     let mut arg_exprs = {
-        let scratch_alloc = ctx.alloc;
         LinearGuard::new(
             {  Vec::with_capacity(target.args.len()) },
-            move |v: Vec<CicExprId>| { let alloc = scratch_alloc; v.free(alloc) },
+            move |v: Vec<CicExprId>| {  v.free() },
         )
     };
     for arg in target.args.iter() {
@@ -676,10 +672,9 @@ fn lower_block_inner<'a>(
     ctx: &mut LowerCtx<'a, '_>,
 ) -> Result<CicExprId, CertLowerError> {
     let mut assumes = {
-        let scratch_alloc = ctx.alloc;
         LinearGuard::new(
             { Vec::new() },
-            move |v: Vec<CicExprId>| { let alloc = scratch_alloc; v.free(alloc) },
+            move |v: Vec<CicExprId>| {  v.free() },
         )
     };
     for inst in view.block(block) {
@@ -799,10 +794,9 @@ fn lower_block_inner<'a>(
                 let default_target = ops.target();
                 let cases = ops.cases(scrut_val);
                 let mut case_list = {
-        let scratch_alloc = ctx.alloc;
         LinearGuard::new(
             { Vec::new() },
-            move |v: Vec<(u64, Target<'_>)>| { let alloc = scratch_alloc; v.free(alloc) },
+            move |v: Vec<(u64, Target<'_>)>| {  v.free() },
         )
     };
                 for (words, tgt) in cases {
@@ -1588,10 +1582,9 @@ fn lower_view_into_bv<'a>(
 ) -> Result<BvOutcome, CertLowerError> {
     check_lower_scratch(view)?;
     let mut val_env = {
-        let scratch_alloc = alloc;
         LinearGuard::new(
             {  Vec::with_capacity(view.len()) },
-            move |v: Vec<Option<BvVal>>| { let alloc = scratch_alloc; v.free(alloc) },
+            move |v: Vec<Option<BvVal>>| {  v.free() },
         )
     };
     for _ in 0..view.len() {
@@ -1604,20 +1597,18 @@ fn lower_view_into_bv<'a>(
         })? = Some(param_val);
     }
     let mut tails = {
-        let scratch_alloc = alloc;
         LinearGuard::new(
             {  Vec::with_capacity(view.blocks()) },
-            move |v: Vec<Tail<BvOutcome>>| { let alloc = scratch_alloc; v.free(alloc) },
+            move |v: Vec<Tail<BvOutcome>>| {  v.free() },
         )
     };
     for _ in 0..view.blocks() {
         tails.push(Tail::Fresh);
     }
     let mut undo = {
-        let scratch_alloc = alloc;
         LinearGuard::new(
             { Vec::new() },
-            move |v: Vec<(usize, Option<BvVal>)>| { let alloc = scratch_alloc; v.free(alloc) },
+            move |v: Vec<(usize, Option<BvVal>)>| {  v.free() },
         )
     };
     let mut ctx = BvLowerCtx {
@@ -1652,10 +1643,9 @@ fn lower_bv_target<'a, 'b>(
         });
     }
     let mut arg_vals = {
-        let scratch_alloc = ctx.alloc;
         LinearGuard::new(
             {  Vec::with_capacity(target.args.len()) },
-            move |v: Vec<BvVal>| { let alloc = scratch_alloc; v.free(alloc) },
+            move |v: Vec<BvVal>| {  v.free() },
         )
     };
     for arg in target.args.iter() {
@@ -1919,10 +1909,9 @@ fn lower_bv_block_inner<'a, 'b>(
             let default_target = ops.target();
             let cases = ops.cases(scrut_val);
             let mut case_list = {
-        let scratch_alloc = ctx.alloc;
         LinearGuard::new(
             { Vec::new() },
-            move |v: Vec<(u64, Target<'_>)>| { let alloc = scratch_alloc; v.free(alloc) },
+            move |v: Vec<(u64, Target<'_>)>| {  v.free() },
         )
     };
             for (words, tgt) in cases {
@@ -2984,10 +2973,9 @@ fn validate_canonical_loop_bv_lrat<'a>(
     };
 
     let mut phi_tys = {
-        let scratch_alloc = alloc;
         LinearGuard::new(
             {  Vec::with_capacity(k) },
-            move |v: Vec<BvScalarTy>| { let alloc = scratch_alloc; v.free(alloc) },
+            move |v: Vec<BvScalarTy>| {  v.free() },
         )
     };
     for (idx, (b_pi, a_pi)) in b_hdr_params.zip(a_hdr_params.take(k)).enumerate() {
@@ -3050,10 +3038,9 @@ fn validate_canonical_loop_bv_lrat<'a>(
     };
 
     let mut init_eqs = {
-        let scratch_alloc = alloc;
         LinearGuard::new(
             {  Vec::with_capacity(k) },
-            move |v: Vec<PredId>| { let alloc = scratch_alloc; v.free(alloc) },
+            move |v: Vec<PredId>| {  v.free() },
         )
     };
     for j in 0..k {
@@ -3099,10 +3086,9 @@ fn validate_canonical_loop_bv_lrat<'a>(
     }
 
     let mut sym_phis = {
-        let scratch_alloc = alloc;
         LinearGuard::new(
             {  Vec::with_capacity(k) },
-            move |v: Vec<BvVal>| { let alloc = scratch_alloc; v.free(alloc) },
+            move |v: Vec<BvVal>| {  v.free() },
         )
     };
     for (j, &ty) in phi_tys.as_slice().iter().enumerate() {
@@ -3128,10 +3114,9 @@ fn validate_canonical_loop_bv_lrat<'a>(
     }
 
     let mut after_sym_phis = {
-        let scratch_alloc = alloc;
         LinearGuard::new(
             {  Vec::with_capacity(k + 1) },
-            move |v: Vec<BvVal>| { let alloc = scratch_alloc; v.free(alloc) },
+            move |v: Vec<BvVal>| {  v.free() },
         )
     };
     for &p in sym_phis.as_slice() {
@@ -3203,10 +3188,9 @@ fn validate_canonical_loop_bv_lrat<'a>(
     }
 
     let mut next_eqs = {
-        let scratch_alloc = alloc;
         LinearGuard::new(
             {  Vec::with_capacity(k + 1) },
-            move |v: Vec<PredId>| { let alloc = scratch_alloc; v.free(alloc) },
+            move |v: Vec<PredId>| {  v.free() },
         )
     };
     for j in 0..k {

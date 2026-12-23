@@ -465,10 +465,10 @@ fn fingerprint_file_into(
         i = close + 1;
     }
 
-    norm_ids.free(alloc);
+    norm_ids.free();
     active.free(alloc);
-    locals.free(alloc);
-    toks.free(alloc);
+    locals.free();
+    toks.free();
 }
 
 /// Finds exact alpha-equivalent clones and near-duplicate functions (`>= 87.5%` MinHash overlap)
@@ -477,7 +477,7 @@ pub fn find_duplicates<'a>(fingerprints: &[FnFingerprint], alloc: Alloc<'a>) -> 
     {
         // scripts/dups returns this buffer directly to its caller.
         let mut out = LintOutput::keep(Vec::new(), alloc);
-        find_duplicates_into(fingerprints, |finding| out.columns_mut().push(finding), alloc);
+        find_duplicates_into(fingerprints, |finding| out.columns_mut().push(finding));
         out.columns_mut().sort_unstable_by(|a, b| {
             b.wasted_tokens
                 .cmp(&a.wasted_tokens)
@@ -492,7 +492,7 @@ pub fn find_duplicates<'a>(fingerprints: &[FnFingerprint], alloc: Alloc<'a>) -> 
     }
 }
 
-fn find_duplicates_into(fingerprints: &[FnFingerprint], mut emit: impl FnMut(DuplicateFinding), alloc: Alloc<'_>) {
+fn find_duplicates_into(fingerprints: &[FnFingerprint], mut emit: impl FnMut(DuplicateFinding)) {
     if fingerprints.len() < 2 {
         return;
     }
@@ -537,7 +537,7 @@ fn find_duplicates_into(fingerprints: &[FnFingerprint], mut emit: impl FnMut(Dup
         }
         i = j;
     }
-    by_hash.free(alloc);
+    by_hash.free();
 
     // 2. Stop each bucket scan as soon as the size ratio exceeds 5:4.
     let subset = |omit: u64, idx: usize| {
@@ -574,7 +574,7 @@ fn find_duplicates_into(fingerprints: &[FnFingerprint], mut emit: impl FnMut(Dup
             }
         }
     }
-    by_sig.free(alloc);
+    by_sig.free();
 }
 
 // At expression start, && borrows twice and || opens a closure.
@@ -600,7 +600,7 @@ struct HealthBlock {
 /// For input larger than `u32::MAX` bytes, findings cover only the longest
 /// UTF-8 prefix fitting that byte limit.
 /// Free the returned vector with the same allocator.
-pub fn analyze_health(text: &str, limits: HealthLimits, alloc: Alloc<'_>) -> Vec<HealthFinding> {
+pub fn analyze_health(text: &str, limits: HealthLimits) -> Vec<HealthFinding> {
     let mut out = Vec::new();
 
     let toks = lex(text);
@@ -688,10 +688,10 @@ pub fn analyze_health(text: &str, limits: HealthLimits, alloc: Alloc<'_>) -> Vec
             }
         }
     }
-    conditions.free(alloc);
-    blocks.free(alloc);
+    conditions.free();
+    blocks.free();
 
-    toks.free(alloc);
+    toks.free();
     out.sort_unstable_by(|a, b| a.range.start.cmp(&b.range.start).then_with(|| a.kind.cmp(&b.kind)));
     out
 }
@@ -712,11 +712,11 @@ fn span_limit_keeps_complete_functions_and_health_findings() {
         let fps = fingerprint_file(0, prefix, 1, alloc);
         assert_eq!(fps.len(), 1);
         assert_eq!(fps[0].range.of(src), first);
-        let health = analyze_health(prefix, HealthLimits::DEFAULT, alloc);
+        let health = analyze_health(prefix, HealthLimits::DEFAULT);
         assert_eq!(health.len(), 1);
         assert_eq!(health[0].kind, HealthKind::RedundantBoolIf);
         assert_eq!(health[0].range.of(src), "{ true } else { false }");
-        health.free(alloc);
+        health.free();
     }
 }
 
@@ -727,10 +727,10 @@ fn braced_using_is_not_the_function_body() {
         let src = "pub comptime fn f(x: T) -> type using { io: Io } { x.match { A => U, B => V } }";
         let fps = fingerprint_file(0, src, 1, alloc);
         assert_eq!(fps.first().map(|fp| fp.range.of(src)), src.strip_prefix("pub comptime "));
-        let health = analyze_health(src, HealthLimits { max_branches: 1, ..HealthLimits::DEFAULT }, alloc);
+        let health = analyze_health(src, HealthLimits { max_branches: 1, ..HealthLimits::DEFAULT });
         assert_eq!(health.len(), 1);
         assert_eq!(health.first().map(|f| f.metric), Some(1));
-        health.free(alloc);
+        health.free();
     }
 }
 
@@ -747,9 +747,9 @@ fn signature_comparisons_leave_the_function_body_visible() {
     ] {
         let fps = fingerprint_file(0, src, 1, alloc);
         assert_eq!(fps.first().map(|fp| fp.range.of(src)), Some(src));
-        let health = analyze_health(src, HealthLimits { max_branches: 1, ..HealthLimits::DEFAULT }, alloc);
+        let health = analyze_health(src, HealthLimits { max_branches: 1, ..HealthLimits::DEFAULT });
         assert_eq!(health.first().map(|f| f.metric), Some(1));
-        health.free(alloc);
+        health.free();
     }
 }
 
@@ -767,11 +767,10 @@ fn deep_functions_and_truncated_headers_have_bounded_walks() {
         }
         let health = analyze_health(src.as_str(), HealthLimits {
             max_nesting: 1, max_fn_tokens: u32::MAX, ..HealthLimits::DEFAULT
-        },
-        alloc);
+        });
         assert_eq!(health.iter().filter(|h| h.kind == HealthKind::DeepNesting).count(), 2048);
         assert_eq!(health.iter().filter(|h| h.kind == HealthKind::RedundantBoolIf).count(), 1);
-        health.free(alloc);
+        health.free();
         src.truncate(0);
         src.push_str("fn f() { let ");
         for _ in 0..2048 {
@@ -784,10 +783,10 @@ fn deep_functions_and_truncated_headers_have_bounded_walks() {
             src.push_str("fn f<");
         }
         assert!(fingerprint_file(0, src.as_str(), 1, alloc).is_empty());
-        let health = analyze_health(src.as_str(), HealthLimits::DEFAULT, alloc);
+        let health = analyze_health(src.as_str(), HealthLimits::DEFAULT);
         assert!(health.is_empty());
-        health.free(alloc);
-        src.free(alloc);
+        health.free();
+        src.free();
     }
 }
 
@@ -805,6 +804,6 @@ fn shared_minima_alone_do_not_make_near_clones() {
             });
         }
         assert!(find_duplicates(&fps, alloc).is_empty());
-        fps.free(alloc);
+        fps.free();
     }
 }

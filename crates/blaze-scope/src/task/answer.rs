@@ -99,7 +99,7 @@ fn empty<N: Name>(read: Read<N>, krate: CrateItemKey, chain: Option<&[ItemKey]>,
 /// A `Globs` answer's digest covers the edges, crate and chain to the crate root.
 fn globs(edges: Globs<'_>, krate: CrateItemKey, chain: Option<&[ItemKey]>, module: ItemKey, alloc: Alloc<'_>) -> Own {
     let mut edges_buf = guard(Vec::new(), alloc);
-    edges_buf.0.extend_from_iter(edges.iter(), alloc);
+    edges_buf.0.extend_from_iter(edges.iter());
     Own::Digest(globs_digest(&edges_buf.0, krate, chain.unwrap_or(&[module]), alloc))
 }
 

@@ -192,8 +192,8 @@ fn the_ordered_maps_say_which_they_are() {
         let mut tree_set = BTreeSet::new_in(cx.frame());
         tree_set.insert(8u32);
         assert!(flat_set.contains(&3) && tree_set.contains(&8));
-        flat.free(alloc);
-        flat_set.free(alloc);
+        flat.free();
+        flat_set.free();
     }
 }
 
@@ -247,8 +247,8 @@ fn canonical_containers_round_trip_with_an_allocator_capability() {
         bits.push(true, alloc);
         tags.push(3, alloc);
         assert_eq!((bits.count_ones(), tags.get(0)), (1, Some(3)));
-        bits.free(alloc);
-        tags.free(alloc);
+        bits.free();
+        tags.free();
 
         let mut flat_map = FlatMap::new();
         let mut flat_set = FlatSet::new();
@@ -256,8 +256,8 @@ fn canonical_containers_round_trip_with_an_allocator_capability() {
         assert!(flat_set.insert(3u32, alloc));
         assert_eq!(flat_map.get(&7), Some(&"seven"));
         assert!(flat_set.contains(&3));
-        flat_map.free(alloc);
-        flat_set.free(alloc);
+        flat_map.free();
+        flat_set.free();
 
         let mut soa = Soa::<(u32, u8)>::new();
         let mut vec = Vec::new();
@@ -268,8 +268,8 @@ fn canonical_containers_round_trip_with_an_allocator_capability() {
         assert_eq!(vec.as_slice(), &[7]);
         assert_eq!(string.as_str(), "seven");
         soa.free(alloc);
-        vec.free(alloc);
-        string.free(alloc);
+        vec.free();
+        string.free();
 
         let mut map = Map::new();
         let mut set = Set::new();
@@ -607,8 +607,8 @@ fn batteries_are_exposed_and_work_in_a_frame() {
     }
 
     let mut dns_pkt = LinearGuard::new(crate::cap::Vec::<u8>::new(), move |v| v.drop_with(scratch));
-    ({ let alloc = scratch;
-        crate::dns::encode_query_into(0x1234, "example.com", crate::dns::RecordType::A, true, &mut dns_pkt, alloc)
+    ({ 
+        crate::dns::encode_query_into(0x1234, "example.com", crate::dns::RecordType::A, true, &mut dns_pkt)
     }).expect("dns enc");
     let dns_msg = crate::dns::decode_message_in(dns_pkt.as_slice(), crate::dns::DnsLimits::USUAL, alloc)
         .expect("dns dec");

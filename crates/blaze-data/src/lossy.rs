@@ -109,8 +109,7 @@ impl<T, A: Allocator> Decoded<T, A> {
         }
         let mut path = String::new_in(alloc.clone());
         let output = &alloc;
-        let storage = Erased::new(output);
-        { let alloc = storage.handle();
+        { 
             let mut stack = cap::Vec::<(&Map<A>, usize, usize)>::new();
             stack.push((&self.unknown, 0, 0));
             while let Some((map, idx, saved_len)) = stack.as_mut_slice().last_mut() {
@@ -136,7 +135,7 @@ impl<T, A: Allocator> Decoded<T, A> {
                     path.truncate(restore);
                 }
             }
-            stack.free(alloc);
+            stack.free();
         }
         out
     }
@@ -365,9 +364,8 @@ impl<'f, 'v, 'p, A: Allocator + Clone> LossyFields<'f, 'v, 'p, A> {
     fn finish<T>(self, value: T, plant: impl Planted<LossyPlant>) -> Decoded<T, A> {
         let output = self.cursor.alloc();
         let mut state = self.state.into_inner();
-        let storage = Erased::new(output);
         let mut unknown = Map::new_in(output.clone());
-        { let alloc = storage.handle();
+        { 
             let mut pending = cap::Vec::new();
 
             for (key, val) in self.map.iter() {
@@ -390,7 +388,7 @@ impl<'f, 'v, 'p, A: Allocator + Clone> LossyFields<'f, 'v, 'p, A> {
                 }
             }
             unknown.append_disjoint(&mut pending);
-            pending.free(alloc);
+            pending.free();
         }
 
         if plant.has(LossyPlant::DropDefaultedPath) {
@@ -452,8 +450,7 @@ pub fn merge_unknown_into_planted<A: Allocator + Clone>(
         return;
     }
     let output = &alloc;
-    let storage = Erased::new(output);
-    { let alloc = storage.handle();
+    { 
         let mut stack = cap::Vec::<(&mut Map<A>, &Map<A>)>::new();
         stack.push((map, unknown));
         // append_disjoint drains this buffer, so every level can reuse its capacity.
@@ -485,8 +482,8 @@ pub fn merge_unknown_into_planted<A: Allocator + Clone>(
                 }
             }
         }
-        pending.free(alloc);
-        stack.free(alloc);
+        pending.free();
+        stack.free();
     }
 }
 

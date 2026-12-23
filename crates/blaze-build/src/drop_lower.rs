@@ -137,15 +137,14 @@ pub(crate) struct DropAnalysis<A: Allocator> {
 
 impl<A: Allocator> Drop for DropAnalysis<A> {
     fn drop(&mut self) {
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle();
-            self.states.clear_and_free(alloc);
-            self.obligations.clear_and_free(alloc);
-            self.linear_violations.clear_and_free(alloc);
-            self.steps.clear_and_free(alloc);
-            self.variants.clear_and_free(alloc);
-            self.flags.clear_and_free(alloc);
-            self.affected.clear_and_free(alloc);
+        { 
+            self.states.clear_and_free();
+            self.obligations.clear_and_free();
+            self.linear_violations.clear_and_free();
+            self.steps.clear_and_free();
+            self.variants.clear_and_free();
+            self.flags.clear_and_free();
+            self.affected.clear_and_free();
         }
     }
 }
@@ -1468,8 +1467,8 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut types = PortableTys::new();
-            let int = types.push(PortableTy::I32, alloc);
-            let out = types.push(PortableTy::OutRef(int), alloc);
+            let int = types.push(PortableTy::I32);
+            let out = types.push(PortableTy::OutRef(int));
             let mut body = AirBodyBuilder::new(types);
             let ret = add_local(&mut body, int, LocalKind::Return);
             let glue = add_local(&mut body, int, LocalKind::Param(0));
@@ -1607,7 +1606,7 @@ mod tests {
             let i32_ty = ground.intern(PNode::Int(IntTy::I32)).map_err(BuildError::Erasure)?;
             for is_bump_alloc in [false, true] {
                 let mut types = PortableTys::new();
-                let int = types.push(PortableTy::I32, alloc);
+                let int = types.push(PortableTy::I32);
                 let mut body = AirBodyBuilder::new(types);
                 let ret = add_local(&mut body, int, LocalKind::Return);
                 let context = add_local(&mut body, int, LocalKind::Param(0));
@@ -1644,7 +1643,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut types = PortableTys::new();
-            let int = types.push(PortableTy::I32, alloc);
+            let int = types.push(PortableTy::I32);
             let mut body = AirBodyBuilder::new(types);
             let ret = add_local(&mut body, int, LocalKind::Return);
             let context = add_local(&mut body, int, LocalKind::Param(0));
@@ -1691,9 +1690,9 @@ mod tests {
             let pair_ty = ground.intern(PNode::Tuple(elems)).map_err(BuildError::Erasure)?;
             for moved in [false, true] {
                 let mut types = PortableTys::new();
-                let int = types.push(PortableTy::I32, alloc);
-                let fields = types.push_list(&[int, int], alloc);
-                let pair = types.push(PortableTy::Tuple(fields), alloc);
+                let int = types.push(PortableTy::I32);
+                let fields = types.push_list(&[int, int]);
+                let pair = types.push(PortableTy::Tuple(fields));
                 let mut body = AirBodyBuilder::new(types);
                 let ret = add_local(&mut body, int, LocalKind::Return);
                 let owner = add_local(&mut body, pair, LocalKind::Param(0));

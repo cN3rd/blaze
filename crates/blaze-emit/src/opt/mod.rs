@@ -2343,9 +2343,9 @@ struct TrapColumns<'a> {
 
 impl Drop for TrapColumns<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc;
-            self.ops.clear_and_free(alloc);
-            self.data.clear_and_free(alloc);
+        { 
+            self.ops.clear_and_free();
+            self.data.clear_and_free();
         }
     }
 }

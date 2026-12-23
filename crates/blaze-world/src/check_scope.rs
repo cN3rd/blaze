@@ -364,7 +364,7 @@ impl<'n, 'a> WorkspaceScopes<'n, 'a> {
             Err(krate) => {
                 // An invalid edge prevents computing a complete workspace closure.
                 let error = ScopeError::NoSuchCrate { krate, crates: count };
-                scopes.try_resize(count, [Err(error), Err(error)], alloc)?;
+                scopes.try_resize(count, [Err(error), Err(error)])?;
                 return Ok(Self { readers, scopes, #[cfg(test)] closure_order: Scoped::try_with_capacity(0, alloc)? });
             }
         };
@@ -424,7 +424,7 @@ fn append_readers<'n, G: CrateGraph<'n>>(
     alloc: Alloc<'_>,
 ) -> Result<Result<(Side, ReaderSpan), ScopeError<'n>>, AllocFailure> {
     let start = readers.len();
-    readers.try_push((owner, Seen::Owner), alloc).map_err(|refused| refused.why)?;
+    readers.try_push((owner, Seen::Owner)).map_err(|refused| refused.why)?;
     reached.touched.sort_unstable();
     for &word in reached.touched.as_slice().iter() {
         let Some(mut bits) = reached.bits.as_slice().get(word).copied() else {
@@ -449,12 +449,12 @@ fn append_readers<'n, G: CrateGraph<'n>>(
                     Err(ScopeError::Memory { why, .. }) => Err(why),
                     Err(error) => Ok(Err(error)),
                     Ok(scope) => {
-                        readers.try_extend_from_slice(scope.readers(), alloc)?;
+                        readers.try_extend_from_slice(scope.readers())?;
                         Ok(Ok((scope.side(), start..readers.len())))
                     }
                 };
             };
-            readers.try_push((at, seen), alloc).map_err(|refused| refused.why)?;
+            readers.try_push((at, seen)).map_err(|refused| refused.why)?;
         }
     }
     Ok(Ok((side, start..readers.len())))
@@ -462,7 +462,7 @@ fn append_readers<'n, G: CrateGraph<'n>>(
 
 fn filled<'a, T: Copy>(count: usize, value: T, alloc: Alloc<'a>) -> Result<Scoped<'a, T>, AllocFailure> {
     let mut values = Scoped::try_with_capacity(count, alloc)?;
-    values.try_resize(count, value, alloc)?;
+    values.try_resize(count, value)?;
     Ok(values)
 }
 
@@ -553,9 +553,9 @@ impl<'a> DependencyClosure<'a> {
                 if to >= count {
                     return Ok(Err(to));
                 }
-                edges.try_push(to, alloc).map_err(|refused| refused.why)?;
+                edges.try_push(to).map_err(|refused| refused.why)?;
                 if !terminal {
-                    incoming.try_push((to, from), alloc).map_err(|refused| refused.why)?;
+                    incoming.try_push((to, from)).map_err(|refused| refused.why)?;
                 }
             }
             ends.push(edges.as_slice().len());
@@ -665,7 +665,7 @@ impl<'a> DependencyClosure<'a> {
             }
             for &word in row.touched.as_slice().iter() {
                 let Some(&value) = row.bits.as_slice().get(word) else { return Ok(Err(component)) };
-                bits.try_push((word, value), alloc).map_err(|refused| refused.why)?;
+                bits.try_push((word, value)).map_err(|refused| refused.why)?;
             }
         }
         let Some(end) = row_bounds.get_mut(0) else { return Ok(Err(0)) };

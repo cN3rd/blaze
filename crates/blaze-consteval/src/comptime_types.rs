@@ -307,10 +307,10 @@ impl<'a> ComptimeStructBuilder<'a> {
         Self { repr, fields: Vec::new() }
     }
 
-    pub fn push_field(&mut self, field: FieldDesc<'a>, alloc: Alloc<'_>) -> Result<(), TypeSynthesisError>
+    pub fn push_field(&mut self, field: FieldDesc<'a>) -> Result<(), TypeSynthesisError>
     {
         check_fields(self.fields.len() + 1)?;
-        self.fields.try_push(field, alloc).map_err(|r| TypeSynthesisError::from(r.why))
+        self.fields.try_push(field).map_err(|r| TypeSynthesisError::from(r.why))
     }
 
     pub fn desc(&self) -> StructDesc<'_> {
@@ -336,10 +336,10 @@ impl<'a> ComptimeEnumBuilder<'a> {
         Self { name, repr, variants: Vec::new() }
     }
 
-    pub fn push_variant(&mut self, variant: EnumVariantDesc<'a>, alloc: Alloc<'_>) -> Result<(), TypeSynthesisError>
+    pub fn push_variant(&mut self, variant: EnumVariantDesc<'a>) -> Result<(), TypeSynthesisError>
     {
         check_variants(self.repr, self.variants.len() + 1)?;
-        self.variants.try_push(variant, alloc).map_err(|r| TypeSynthesisError::from(r.why))
+        self.variants.try_push(variant).map_err(|r| TypeSynthesisError::from(r.why))
     }
 
     pub fn desc(&self) -> EnumDesc<'_> {
@@ -702,7 +702,7 @@ impl ComptimeTypeEvaluator {
                 UnifiedComptimeArg::Bytes { .. } | UnifiedComptimeArg::Value(_)
                 | UnifiedComptimeArg::TypeKey(_) | UnifiedComptimeArg::Linear(_) => return Err(unsupported),
             };
-            values.try_push(value, alloc).map_err(|err| UnifiedEvalError::Alloc(err.why))?;
+            values.try_push(value).map_err(|err| UnifiedEvalError::Alloc(err.why))?;
         }
         self.eval_type_fn(function, values.as_slice(), body, limits, alloc).map_err(UnifiedEvalError::Evaluation)
     }
@@ -784,7 +784,7 @@ impl ComptimeTypeEvaluator {
                 let mut builder = LinearGuard::new(ComptimeStructBuilder::new(repr), move |b| b.drop_with(alloc));
                 for &(name, vis, field) in fields {
                     let ty = self.eval_expr(frame, args, field, limits, depth + 1, alloc)?;
-                    builder.push_field(FieldDesc::new(name, ty, vis), alloc)?;
+                    builder.push_field(FieldDesc::new(name, ty, vis))?;
                 }
                 Ok(self.eval_struct_builder(instance, &[], &builder, alloc)?.ty)
             }
@@ -805,7 +805,7 @@ impl ComptimeTypeEvaluator {
                     if tag > repr.max_discriminant() {
                         return Err(ComptimeTypeError::InvalidDiscriminant { index, value });
                     }
-                    builder.push_variant(EnumVariantDesc::unit(name, tag), alloc)?;
+                    builder.push_variant(EnumVariantDesc::unit(name, tag))?;
                 }
                 Ok(self.eval_enum_builder(instance, &[], &builder, alloc)?.ty)
             }
@@ -1356,14 +1356,14 @@ mod tests {
             let f = TypeKey::of_named("app::Build");
             let byte = eval.arena_mut().prim(PrimType::U8, alloc)?;
             let mut fields = ComptimeStructBuilder::new(StructRepr::C);
-            fields.push_field(FieldDesc::pub_field("tag", byte), alloc)?;
+            fields.push_field(FieldDesc::pub_field("tag", byte))?;
             let s = eval.eval_struct_builder(f, &[byte], &fields, alloc)?;
             let hit = eval.eval_struct_desc_with_key(f, &[byte], fields.desc(), alloc)?;
             assert_eq!(hit, ConstTypeEvalResult { cache_hit: true, ..s });
 
             let mut variants = ComptimeEnumBuilder::new("Tag", EnumRepr::U8);
-            variants.push_variant(EnumVariantDesc::unit("Start", 3), alloc)?;
-            variants.push_variant(EnumVariantDesc::unit("Stop", 7), alloc)?;
+            variants.push_variant(EnumVariantDesc::unit("Start", 3))?;
+            variants.push_variant(EnumVariantDesc::unit("Stop", 7))?;
             let e = eval.eval_enum_builder(f, &[byte], &variants, alloc)?;
             assert!(!e.cache_hit);
             assert_eq!(e.variant_count, 2);

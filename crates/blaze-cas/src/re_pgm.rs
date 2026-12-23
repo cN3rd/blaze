@@ -95,8 +95,7 @@ fn hull_push(
     hull: &mut Vec<Point>,
     cursor: &mut usize,
     point: Point,
-    discard: Ordering,
-    alloc: Alloc<'_>,
+    discard: Ordering
 ) -> Result<(), Error> {
     while let [.., a, b] = hull.as_slice() {
         if a.slope(*b).cmp(b.slope(point)) == discard {
@@ -105,7 +104,7 @@ fn hull_push(
         hull.truncate(hull.len() - 1);
     }
     *cursor = (*cursor).min(hull.len().checked_sub(1).ok_or(Error::InvalidLayout)?);
-    hull.try_push(point, alloc).map_err(|error| Error::Allocation(error.why))
+    hull.try_push(point).map_err(|error| Error::Allocation(error.why))
 }
 
 fn tangent(hull: &[Point], cursor: &mut usize, point: Point, improve: Ordering) -> Result<Point, Error> {
@@ -154,18 +153,18 @@ impl Cone {
         }
     }
 
-    fn reset(&mut self, upper: Point, lower: Point, alloc: Alloc<'_>) -> Result<(), Error> {
+    fn reset(&mut self, upper: Point, lower: Point) -> Result<(), Error> {
         self.upper.clear();
         self.lower.clear();
         self.upper_cursor = 0;
         self.lower_cursor = 0;
         self.min = (upper, upper);
         self.max = (lower, lower);
-        self.upper.try_push(upper, alloc).map_err(|error| Error::Allocation(error.why))?;
-        self.lower.try_push(lower, alloc).map_err(|error| Error::Allocation(error.why))
+        self.upper.try_push(upper).map_err(|error| Error::Allocation(error.why))?;
+        self.lower.try_push(lower).map_err(|error| Error::Allocation(error.why))
     }
 
-    fn extend(&mut self, upper: Point, lower: Point, alloc: Alloc<'_>) -> Result<bool, Error> {
+    fn extend(&mut self, upper: Point, lower: Point) -> Result<bool, Error> {
         if self.min.0.x == self.min.1.x {
             self.min.1 = lower;
             self.max.1 = upper;
@@ -184,8 +183,8 @@ impl Cone {
                 self.min = (tangent(&self.upper, &mut self.upper_cursor, lower, Ordering::Greater)?, lower);
             }
         }
-        hull_push(&mut self.upper, &mut self.upper_cursor, upper, Ordering::Less, alloc)?;
-        hull_push(&mut self.lower, &mut self.lower_cursor, lower, Ordering::Greater, alloc)?;
+        hull_push(&mut self.upper, &mut self.upper_cursor, upper, Ordering::Less)?;
+        hull_push(&mut self.lower, &mut self.lower_cursor, lower, Ordering::Greater)?;
         Ok(true)
     }
 
@@ -278,8 +277,7 @@ fn fit(
     len: usize,
     mut key_at: impl FnMut(usize, &[u8]) -> Option<u64>,
     epsilon: u16,
-    bytes: &mut Vec<u8>,
-    alloc: Alloc<'_>,
+    bytes: &mut Vec<u8>
 ) -> Result<usize, Error> {
     let mut first = Point { x: 0, y: 0 };
     let mut previous = 0;
@@ -293,12 +291,12 @@ fn fit(
         let point = Point { x, y: i64::try_from(rank).map_err(Error::TooLarge)? };
         let upper = Point { x, y: point.y + i64::from(epsilon) };
         let lower = Point { x, y: point.y - i64::from(epsilon) };
-        if rank == 0 || !cone.extend(upper, lower, alloc)? {
+        if rank == 0 || !cone.extend(upper, lower)? {
             if rank != 0 {
                 cone.line(first, epsilon)?.write(bytes)?;
                 segments += 1;
             }
-            cone.reset(upper, lower, alloc)?;
+            cone.reset(upper, lower)?;
             first = point;
         }
     }
@@ -336,9 +334,8 @@ impl<A: Allocator + Clone> RePgm<A> {
         epsilon: u16,
         alloc: A,
     ) -> Result<Self, Error> {
-        let erased = Erased::new(&alloc);
-        let (bytes, split) = { let alloc = erased.handle();
-            Self::encode(len, key_at, epsilon, alloc)?
+        let (bytes, split) = { 
+            Self::encode(len, key_at, epsilon)?
         };
         Ok(Self { bytes, alloc, split, len, epsilon })
     }
@@ -346,8 +343,7 @@ impl<A: Allocator + Clone> RePgm<A> {
     fn encode(
         len: usize,
         mut key_at: impl FnMut(usize) -> Option<u64>,
-        epsilon: u16,
-        alloc: Alloc<'_>,
+        epsilon: u16
     ) -> Result<(Vec<u8>, usize), Error> {
         let count = u32::try_from(len).map_err(Error::TooLarge)?;
         let mut bytes = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(HEADER) {
@@ -362,14 +358,13 @@ impl<A: Allocator + Clone> RePgm<A> {
         let mut directory = Vec::new();
         if len != 0 {
             let mut start = HEADER;
-            let mut size = fit(&mut cone, len, |i, _| key_at(i), epsilon, &mut bytes, alloc)?;
+            let mut size = fit(&mut cone, len, |i, _| key_at(i), epsilon, &mut bytes)?;
             let mut step = 1;
             loop {
                 directory.try_push((
                     u32::try_from(size).map_err(Error::TooLarge)?,
                     u32::try_from(step).map_err(Error::TooLarge)?,
-                ),
-                alloc).map_err(|error| Error::Allocation(error.why))?;
+                )).map_err(|error| Error::Allocation(error.why))?;
                 if size <= ROOT {
                     break;
                 }
@@ -381,7 +376,6 @@ impl<A: Allocator + Clone> RePgm<A> {
                     |i, image| u64_at(image, start + i * step * SEGMENT),
                     epsilon,
                     &mut bytes,
-                    alloc,
                 )?;
                 start = next;
             }
@@ -635,12 +629,12 @@ use super::{
 
     fn check_keys(keys: &[u64], epsilon: u16) -> (usize, usize) {
         let owned = must_ok(RePgm::build(keys, epsilon, Kept(Tag::Store)), "build index");
-        { let alloc = blaze_own::testing::heap().alloc();
+        { 
             let mut unaligned = Vec::from_iter(core::iter::repeat_n(0, 1));
             unaligned.extend_from_slice(owned.as_bytes());
             let view = must_ok(RePgmView::from_bytes(&unaligned[1..]), "borrow unaligned image");
             let mut values = Vec::with_capacity(keys.len());
-            values.extend_from_iter(0..keys.len(), alloc);
+            values.extend_from_iter(0..keys.len());
             for &key in keys {
                 for probe in [key.saturating_sub(1), key, key.saturating_add(1)] {
                     check(view, keys, &values, probe, epsilon);
@@ -659,9 +653,9 @@ use super::{
     #[test]
     fn re_pgm_edge_ranks_and_malformed_images() {
         for n in [0u64, 1, 2, 3, 16, 64] {
-            { let alloc = blaze_own::testing::heap().alloc();
+            { 
                 let mut keys = Vec::new();
-                keys.extend_from_iter((0..n).map(|i| u64::MAX - (n - 1 - i) * 3), alloc);
+                keys.extend_from_iter((0..n).map(|i| u64::MAX - (n - 1 - i) * 3));
                 for epsilon in [0, 1, 8, u16::MAX] {
                     check_keys(&keys, epsilon);
                 }
@@ -776,15 +770,14 @@ use super::{
         const N: usize = 100_000;
         const EPSILON: u16 = 16;
         let mut metrics = [(0, 0); 3];
-        { let alloc = blaze_own::testing::heap().alloc();
+        { 
             let count = blaze_int::Cast::<usize, u64>::widen(N);
             let mut uniform = Vec::with_capacity(N);
-            uniform.extend_from_iter((0..count).map(|i| 11 + i * 4096), alloc);
+            uniform.extend_from_iter((0..count).map(|i| 11 + i * 4096));
             let mut skewed = Vec::with_capacity(N);
             skewed.extend_from_iter((0..count).map(|i| {
                 must_ok(u64::try_from(u128::from(i).pow(4) / 8), "skewed key") + i + 13
-            }),
-            alloc);
+            }));
             let mut clustered = Vec::with_capacity(N);
             let mut key = 17u64;
             for i in 0..count {

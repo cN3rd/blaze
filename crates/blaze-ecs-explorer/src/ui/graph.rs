@@ -214,7 +214,7 @@ pub fn step_and_pack(
         {
             return Err(EcsError::InvalidSnapshot { reason: "invalid graph position or velocity" });
         }
-        index.0.try_push((e.entity, i), alloc).map_err(|r| r.why)?;
+        index.0.try_push((e.entity, i)).map_err(|r| r.why)?;
         sim.0.try_push(SimNode {
             entity: e.entity,
             slot: e.slot,
@@ -231,8 +231,7 @@ pub fn step_and_pack(
             py: gb.y,
             visible: true,
             neighbor: false,
-        },
-        alloc).map_err(|r| r.why)?;
+        }).map_err(|r| r.why)?;
     }
 
     // Collect relational edges straight from `World` via real `ChildOf` and `IsA` pairs.
@@ -247,7 +246,7 @@ pub fn step_and_pack(
             for source in sources {
                 if let Some((_, i)) = super::lookup_sorted(index.0.as_slice(), *source, |p| p.0) {
                     if i != j {
-                        rel_edges.0.try_push((i, j, isa), alloc).map_err(|r| r.why)?;
+                        rel_edges.0.try_push((i, j, isa)).map_err(|r| r.why)?;
                     }
                 }
             }
@@ -409,7 +408,7 @@ pub fn step_and_pack(
             } else {
                 (0.75, 0.74, 0.72, 0.05)
             };
-            out.edges.try_extend_from_slice(&[na.px, na.py, nb.px, nb.py, r, g, bl, al], alloc)?;
+            out.edges.try_extend_from_slice(&[na.px, na.py, nb.px, nb.py, r, g, bl, al])?;
         }
     } else {
         for &(a, b, is_isa) in rel_edges.0.as_slice() {
@@ -422,7 +421,7 @@ pub fn step_and_pack(
                 } else {
                     (0.80, 0.79, 0.77, 0.14)
                 };
-                out.edges.try_extend_from_slice(&[na.px, na.py, nb.px, nb.py, r, g, bl, al], alloc)?;
+                out.edges.try_extend_from_slice(&[na.px, na.py, nb.px, nb.py, r, g, bl, al])?;
             }
         }
         for s in sim.0.as_slice() {
@@ -435,7 +434,7 @@ pub fn step_and_pack(
                     let vx_end = s.px + (sb.dx * 2.4 + sb.dz * 0.65) * 1.4;
                     let vy_end = s.py + (-sb.dy * 2.4 - sb.dz * 0.45) * 1.4;
                     let edge = [s.px, s.py, vx_end, vy_end, 0.878, 0.275, 0.102, 0.78];
-                    out.edges.try_extend_from_slice(&edge, alloc)?;
+                    out.edges.try_extend_from_slice(&edge)?;
                 }
             }
         }
@@ -446,7 +445,7 @@ pub fn step_and_pack(
     let hits = if find_hits.iter().zip(find_hits.iter().skip(1)).all(|(a, b)| a <= b) {
         find_hits
     } else {
-        sorted_hits.0.try_extend_from_slice(find_hits, alloc)?;
+        sorted_hits.0.try_extend_from_slice(find_hits)?;
         sorted_hits.0.as_mut_slice().sort_unstable();
         sorted_hits.0.as_slice()
     };
@@ -498,7 +497,7 @@ pub fn step_and_pack(
         };
 
         let node = [s.px, s.py, s.radius, flags, r, g, b, a];
-        out.nodes.try_extend_from_slice(&node, alloc)?;
+        out.nodes.try_extend_from_slice(&node)?;
 
         let label_flags: u8 = if is_sel {
             1

@@ -258,10 +258,10 @@ pub(crate) fn build_ready<A: Allocator + Copy>(
                 what: "a coroutine without a return local",
             })?.ty;
             let refused = |cause| BuildError::AirStageB(StageBError::LayoutAllocation { ty, cause });
-            { let alloc = scratch;
-                local_offsets.try_resize(air_view.locals.len(), None, alloc).map_err(refused)?;
-                flag_offsets.try_resize(air_view.places.len(), None, alloc).map_err(refused)?;
-                rest_bases.try_resize(air_view.places.len(), None, alloc).map_err(refused)?;
+            { 
+                local_offsets.try_resize(air_view.locals.len(), None).map_err(refused)?;
+                flag_offsets.try_resize(air_view.places.len(), None).map_err(refused)?;
+                rest_bases.try_resize(air_view.places.len(), None).map_err(refused)?;
             }
             // local_gate creates one root per local. All projections have a parent.
             let root_places = &direct.air.facts.root_places;

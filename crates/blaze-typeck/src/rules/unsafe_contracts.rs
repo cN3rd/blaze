@@ -195,8 +195,7 @@ pub(crate) fn check_scoped_unsafe_block<'a>(
                 op: site.op,
                 needed,
                 granted: block.granted,
-            },
-            alloc).map_err(|r| crate::AllocationCause::from(r.why))?;
+            }).map_err(|r| crate::AllocationCause::from(r.why))?;
         } else {
             used = used.union(needed);
         }
@@ -518,7 +517,7 @@ pub(crate) fn discharge_safety_contract<'a, A: Allocator>(
 
     for &predicate in obligations {
         let tier = discharge_predicate(predicate, proofs);
-        discharges.try_push(ObligationDischarge { predicate, tier }, alloc)
+        discharges.try_push(ObligationDischarge { predicate, tier })
             .map_err(|r| UnsafeContractError::Allocation(r.why.into()))?;
         overall_tier = DischargeTier::combine_weakest(overall_tier, tier);
 
@@ -570,8 +569,7 @@ pub(crate) fn discharge_safety_contract<'a, A: Allocator>(
                             predicate: entry.predicate,
                             kind: RuntimeAssertKind::DebugAndDst,
                             deterministic_tag: runtime_assert_tag(expr, entry.predicate),
-                        },
-                        alloc).map_err(|r| UnsafeContractError::Allocation(r.why.into()))?;
+                        }).map_err(|r| UnsafeContractError::Allocation(r.why.into()))?;
                     }
                 }
                 return Ok(ContractDischargeReport {

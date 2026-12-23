@@ -980,7 +980,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                 }
                 Ok(())
             })?;
-            { let alloc = storage; all.try_push(c, alloc).map_err(|e| SolveError::Allocation(e.why))?; }
+            {  all.try_push(c).map_err(|e| SolveError::Allocation(e.why))?; }
             Ok(())
         };
         for &c in clauses {
@@ -1002,7 +1002,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let mut universe = 0u32;
         { let alloc = storage;
             for c in all.iter() {
-                self.words.try_push(c.bound, alloc).map_err(|e| SolveError::Allocation(e.why))?;
+                self.words.try_push(c.bound).map_err(|e| SolveError::Allocation(e.why))?;
                 self.canon.clear();
                 self.canon.pred_into(&*tys, &mut self.words, c.pred, alloc)?;
                 universe = universe.max(self.canon.max_universe);
@@ -1043,14 +1043,14 @@ impl<'a, E: Emit> Solver<'a, E> {
         let ws = crate::error::row(self.env_words.len())?;
         let end = crate::error::row(self.env_clauses.len().saturating_add(all.len()))?;
         let words_end = crate::error::row(self.env_words.len().saturating_add(self.words.len()))?;
-        { let alloc = self.alloc;
+        { 
             self.env_map.try_reserve(1).map_err(SolveError::Allocation)?;
             self.env_rows.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             self.env_properties.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             self.env_words.try_reserve(self.words.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             self.env_word_rows.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             self.env_next.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-            self.env_clauses.try_extend_from_slice(all, alloc).map_err(SolveError::Allocation)?;
+            self.env_clauses.try_extend_from_slice(all).map_err(SolveError::Allocation)?;
             self.env_rows.push((s, end - s));
             self.env_properties.push((universe, sharing));
             self.env_words.extend_from_slice(&self.words);
@@ -1552,8 +1552,8 @@ impl<'a, E: Emit> Solver<'a, E> {
         let Some(r) = ans else { return Ok(Answer::No) };
         self.resp_goals.clear();
         let origs = self.origs.get(crate::index(orig_lo)..).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
-        let ok = { let alloc = self.alloc;
-            self.resps.apply(tys, &mut self.decode, &mut self.deferred, r, origs, &mut self.resp_goals, alloc)?
+        let ok = { 
+            self.resps.apply(tys, &mut self.decode, &mut self.deferred, r, origs, &mut self.resp_goals)?
         };
         if !ok {
             return Err(Stop::Error(SolveError::Malformed(Malformed::Canonical { at: 0 })));
@@ -1622,7 +1622,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             }
         }
         let orig_lo = crate::error::row(self.origs.len())?;
-        { let alloc = self.alloc; self.origs.try_extend_from_slice(&self.canon.orig, alloc).map_err(SolveError::Allocation)?; }
+        {  self.origs.try_extend_from_slice(&self.canon.orig).map_err(SolveError::Allocation)?; }
         // `why_no` frames the goal again, so each goal under it is seen (why_no.rs).
         if !self.why_on {
             if let Some(e) = self.inputs.lookup(input, self.limit, true) {
@@ -2684,8 +2684,8 @@ impl<'a, E: Emit> Solver<'a, E> {
                 return Err(Stop::Error(SolveError::Malformed(Malformed::Canonical { at: 0 })));
             }
         }
-        { let alloc = self.alloc;
-            self.origs.try_extend_from_slice(self.decode.slots(), alloc).map_err(SolveError::Allocation)?;
+        { 
+            self.origs.try_extend_from_slice(self.decode.slots()).map_err(SolveError::Allocation)?;
         }
         let vars = crate::error::row(self.decode.slots().len())?;
         let &(env_universe, _) = self.env_properties.get(crate::index(goal.env.0))
@@ -2766,7 +2766,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             let previous = s.cands.get(crate::index(f.cands_lo)..).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
             let mut out = guard(replace_linear(&mut s.cands_buf, CapVec::new()), s.alloc);
             out.0.clear();
-            { let alloc = s.alloc; out.0.try_extend_from_slice(previous, alloc).map_err(SolveError::Allocation)?; }
+            {  out.0.try_extend_from_slice(previous).map_err(SolveError::Allocation)?; }
             let mut st = f.tstate;
             let res = {
                 let mut cx = s.cx(tys, facts, top)?;
@@ -2791,7 +2791,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             Ok((res?, st))
         })?;
         self.cands.truncate(crate::index(f.cands_lo));
-        { let alloc = self.alloc; self.cands.try_extend_from_slice(&self.cands_buf, alloc).map_err(SolveError::Allocation)?; }
+        {  self.cands.try_extend_from_slice(&self.cands_buf).map_err(SolveError::Allocation)?; }
         self.take_added()?;
         let fr = self.frames.get_mut(top).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         fr.tstate = st;
@@ -2835,8 +2835,8 @@ impl<'a, E: Emit> Solver<'a, E> {
             for i in f.goals_lo..f.fgoals_hi {
                 let g = *self.goals.get(crate::index(i)).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
                 if !g.done {
-                    { let alloc = self.alloc;
-                        self.goals.try_push(g, alloc).map_err(|e| SolveError::Allocation(e.why))?;
+                    { 
+                        self.goals.try_push(g).map_err(|e| SolveError::Allocation(e.why))?;
                     }
                 }
             }
@@ -2864,7 +2864,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                 })?;
                 self.scratch.stats.impl_candidates += crate::len64(self.cands_buf.iter().filter(|c| matches!(c.source, Source::Impl(_))).count());
                 self.added.clear();
-                { let alloc = self.alloc; self.cands.try_extend_from_slice(&self.cands_buf, alloc).map_err(SolveError::Allocation)?; }
+                {  self.cands.try_extend_from_slice(&self.cands_buf).map_err(SolveError::Allocation)?; }
                 return Ok(());
             }
         }
@@ -2885,7 +2885,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                     res
                 })?;
                 self.added.clear();
-                { let alloc = self.alloc; self.cands.try_extend_from_slice(&self.cands_buf, alloc).map_err(SolveError::Allocation)?; }
+                {  self.cands.try_extend_from_slice(&self.cands_buf).map_err(SolveError::Allocation)?; }
                 if !self.cands_buf.is_empty() {
                     return Ok(());
                 }
@@ -2978,8 +2978,8 @@ impl<'a, E: Emit> Solver<'a, E> {
         let fr = self.frames.get_mut(top).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         self.goals.truncate(crate::index(fr.fgoals_hi));
         if let Some(r) = resp {
-            { let alloc = self.alloc;
-                self.dones.try_push(Done { cand: fr.cand, resp: r }, alloc).map_err(|e| SolveError::Allocation(e.why))?;
+            { 
+                self.dones.try_push(Done { cand: fr.cand, resp: r }).map_err(|e| SolveError::Allocation(e.why))?;
             }
             // In non-coherence modes, `trait_goals::merge` unconditionally selects a winning
             // `BuiltinSource::Trivial` candidate (`Sized`/`MetaSized`), or (when
@@ -3159,8 +3159,8 @@ impl<'a, E: Emit> Solver<'a, E> {
         let certainty = if normalizes && shallow == Certainty::Yes && !goals_c.is_overflow() {
             for g in self.goals.get(crate::index(f.probe_lo)..).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?.iter() {
                 if !g.done && !g.via_only {
-                    { let alloc = self.alloc;
-                        self.resp_goals.try_push(RespGoal { source: g.source, bound: g.bound, pred: g.pred }, alloc)
+                    { 
+                        self.resp_goals.try_push(RespGoal { source: g.source, bound: g.bound, pred: g.pred })
                             .map_err(|e| SolveError::Allocation(e.why))?;
                     }
                 }
@@ -3206,8 +3206,8 @@ impl<'a, E: Emit> Solver<'a, E> {
         };
         self.resp_goals.clear();
         let origs = self.origs.get(orig_lo..).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
-        let ok = { let alloc = self.alloc;
-            self.resps.apply(tys, &mut self.decode, &mut self.deferred, r, origs, &mut self.resp_goals, alloc)?
+        let ok = { 
+            self.resps.apply(tys, &mut self.decode, &mut self.deferred, r, origs, &mut self.resp_goals)?
         };
         self.origs.truncate(orig_lo);
         if !ok {
@@ -3301,7 +3301,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let goal = Goal { env: f.goal.env, pred: g.pred, bound: g.bound };
         let input = self.input_of(&*tys, f.mode, goal)?;
         let orig_lo = crate::error::row(self.origs.len())?;
-        { let alloc = self.alloc; self.origs.try_extend_from_slice(&self.canon.orig, alloc).map_err(SolveError::Allocation)?; }
+        {  self.origs.try_extend_from_slice(&self.canon.orig).map_err(SolveError::Allocation)?; }
         let fr = self.frames.get_mut(top).ok_or_else(bad)?;
         fr.call_orig_lo = orig_lo;
         let vars = crate::error::row(self.canon.orig.len())?;
@@ -3416,8 +3416,8 @@ impl<'a, E: Emit> Solver<'a, E> {
         let bad = || SolveError::Malformed(crate::error::bad_pred());
         let &f = self.frames.get(top).ok_or_else(bad)?;
         self.merge_dones.clear();
-        { let alloc = self.alloc;
-            self.merge_dones.try_extend_from_slice(self.dones.get(crate::index(f.dones_lo)..).ok_or_else(bad)?, alloc)
+        { 
+            self.merge_dones.try_extend_from_slice(self.dones.get(crate::index(f.dones_lo)..).ok_or_else(bad)?)
                 .map_err(SolveError::Allocation)?;
         }
         let mut m = Merger { resps: &mut self.resps, vars: f.vars, bail: None };

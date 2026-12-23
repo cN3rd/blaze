@@ -125,14 +125,14 @@ fn cap_soa_reuses_slab_after_draining_linear_rows() {
         assert_eq!(table.column::<1>()[4].as_str(), "row-4");
         let cap_before = table.capacity();
         while let Some((_, s)) = table.pop() {
-            s.free(alloc);
+            s.free();
         }
         assert_eq!(table.capacity(), cap_before);
         table.push((10, cap::String::from("reused")), alloc);
         let (id, text) = table.pop().expect("one reused row");
         assert_eq!(id, 10);
         assert_eq!(text.as_str(), "reused");
-        text.free(alloc);
+        text.free();
         table.free(alloc);
     }
     counting.assert_empty();
@@ -420,8 +420,8 @@ fn cap_bit_col_and_small_tag_col_zero_leaks_and_blaze_sim() {
         assert_eq!(a.count_ones(), 2);
         let ones: StdVec<usize> = a.iter_ones().collect();
         assert_eq!(ones, std::vec![0, 64]);
-        a.free(alloc);
-        b.free(alloc);
+        a.free();
+        b.free();
     }
     counting.assert_empty();
 
@@ -482,8 +482,8 @@ fn cap_bit_col_and_small_tag_col_zero_leaks_and_blaze_sim() {
                 }
                 Ok(())
             })();
-            bits.free(alloc);
-            tags.free(alloc);
+            bits.free();
+            tags.free();
             run
         };
         counting.assert_empty();
@@ -540,7 +540,7 @@ fn cap_vec_remove_shift_and_unwind_teardown() {
         assert_eq!(v.as_slice(), &[30, 40, 50]);
         assert_eq!(v.remove_shift(2), 50);
         assert_eq!(v.as_slice(), &[30, 40]);
-        v.free(handle);
+        v.free();
 
         let mut nested = cap::Vec::new();
         for name in ["one", "two", "three", "four"] {
@@ -548,7 +548,7 @@ fn cap_vec_remove_shift_and_unwind_teardown() {
         }
         let mut seen = 0usize;
         let panicked = catch_unwind(AssertUnwindSafe(|| {
-            nested.drop_with_fn(handle, |item| {
+            nested.drop_with_fn(|item| {
                 seen += 1;
                 item.drop_with(handle);
                 if seen == 2 {

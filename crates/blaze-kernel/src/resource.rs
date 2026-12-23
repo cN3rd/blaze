@@ -129,8 +129,7 @@ impl ResourceSolver {
         scope: ScopeId,
         disjoint_group: DisjointClass,
         byte_lo: i128,
-        byte_hi: i128,
-        alloc: Alloc<'_>,
+        byte_hi: i128
     ) -> Result<(), ResourceError> {
         if byte_lo > byte_hi {
             return Err(ResourceError::InvalidRange { lo: byte_lo, hi: byte_hi });
@@ -157,7 +156,6 @@ impl ResourceSolver {
         self.trace
             .try_push(
                 ResourceOp::Alloc { res, mode, qty, scope, disjoint_group, byte_lo, byte_hi },
-                alloc,
             )
             .map_err(|refused| refused.why)?;
         self.resources.push(TrackedResource {
@@ -181,8 +179,7 @@ impl ResourceSolver {
         &mut self,
         src: ResourceId,
         loan: LoanId,
-        scope: ScopeId,
-        alloc: Alloc<'_>,
+        scope: ScopeId
     ) -> Result<(), ResourceError> {
         if self.closed_scopes.as_slice().contains(&scope) {
             return Err(ResourceError::ScopeAlreadyClosed(scope));
@@ -208,7 +205,7 @@ impl ResourceSolver {
         }
         let shared = r.active_shared.checked_add(1).ok_or(ResourceError::CapacityExceeded)?;
         self.trace
-            .try_push(ResourceOp::BorrowShared { src, loan, scope }, alloc)
+            .try_push(ResourceOp::BorrowShared { src, loan, scope })
             .map_err(|refused| refused.why)?;
         self.loans
             .push(TrackedLoan { loan, src_idx: idx, scope, is_mut: false, active: true })?;
@@ -221,8 +218,7 @@ impl ResourceSolver {
         &mut self,
         src: ResourceId,
         loan: LoanId,
-        scope: ScopeId,
-        alloc: Alloc<'_>,
+        scope: ScopeId
     ) -> Result<(), ResourceError> {
         if self.closed_scopes.as_slice().contains(&scope) {
             return Err(ResourceError::ScopeAlreadyClosed(scope));
@@ -249,7 +245,7 @@ impl ResourceSolver {
             return Err(ResourceError::DuplicateLoan(loan));
         }
         self.trace
-            .try_push(ResourceOp::BorrowMut { src, loan, scope }, alloc)
+            .try_push(ResourceOp::BorrowMut { src, loan, scope })
             .map_err(|refused| refused.why)?;
         self.loans
             .push(TrackedLoan { loan, src_idx: idx, scope, is_mut: true, active: true })?;
@@ -260,8 +256,7 @@ impl ResourceSolver {
     /// Non-monotonically releases an active borrow loan, restoring access to its source.
     pub fn release_loan(
         &mut self,
-        loan: LoanId,
-        alloc: Alloc<'_>,
+        loan: LoanId
     ) -> Result<(), ResourceError> {
         let l_idx = self.find_active_loan(loan).ok_or(ResourceError::UnknownLoan(loan))?;
         let entry = self.loans.as_mut_slice().get_mut(l_idx).ok_or(ResourceError::UnknownLoan(loan))?;
@@ -273,7 +268,7 @@ impl ResourceSolver {
             slot.active_shared.checked_sub(1).ok_or(ResourceError::UnknownLoan(loan))?
         };
         self.trace
-            .try_push(ResourceOp::ReleaseLoan { loan }, alloc)
+            .try_push(ResourceOp::ReleaseLoan { loan })
             .map_err(|refused| refused.why)?;
         entry.active = false;
         if entry.is_mut {
@@ -294,8 +289,7 @@ impl ResourceSolver {
         right: ResourceId,
         left_group: DisjointClass,
         right_group: DisjointClass,
-        split_at: i128,
-        alloc: Alloc<'_>,
+        split_at: i128
     ) -> Result<(), ResourceError> {
         if left == right || left_group == right_group {
             return Err(ResourceError::InvalidFrameSplit { whole, split_at });
@@ -329,8 +323,7 @@ impl ResourceSolver {
         self.trace
             .try_push(ResourceOp::SplitFrame {
                 whole, left, right, left_group, right_group, split_at,
-            },
-            alloc)
+            })
             .map_err(|refused| refused.why)?;
         source.live = false;
         source.consumed = true;
@@ -370,8 +363,7 @@ impl ResourceSolver {
         left: ResourceId,
         right: ResourceId,
         whole: ResourceId,
-        whole_group: DisjointClass,
-        alloc: Alloc<'_>,
+        whole_group: DisjointClass
     ) -> Result<(), ResourceError> {
         if left == right {
             return Err(ResourceError::InvalidFrameJoin { left, right });
@@ -414,7 +406,7 @@ impl ResourceSolver {
             .split_last_mut().ok_or(invalid)?;
         let first = before.get_mut(l_idx.min(r_idx)).ok_or(invalid)?;
         self.trace
-            .try_push(ResourceOp::JoinFrame { left, right, whole, whole_group }, alloc)
+            .try_push(ResourceOp::JoinFrame { left, right, whole, whole_group })
             .map_err(|refused| refused.why)?;
         first.live = false;
         first.consumed = true;
@@ -437,7 +429,7 @@ impl ResourceSolver {
     }
 
     /// Linearly consumes `res` once (refuses double-consume or consume-while-borrowed).
-    pub fn consume(&mut self, res: ResourceId, alloc: Alloc<'_>) -> Result<(), ResourceError> {
+    pub fn consume(&mut self, res: ResourceId) -> Result<(), ResourceError> {
         let idx = self.find_live_res(res).ok_or(ResourceError::UnknownResource(res))?;
         let r = self.resources.as_mut_slice().get_mut(idx).ok_or(ResourceError::UnknownResource(res))?;
         if r.consumed {
@@ -447,7 +439,7 @@ impl ResourceSolver {
             return Err(ResourceError::AliasConflict { res });
         }
         self.trace
-            .try_push(ResourceOp::Consume { res }, alloc)
+            .try_push(ResourceOp::Consume { res })
             .map_err(|refused| refused.why)?;
         r.live = false;
         r.consumed = true;
@@ -457,8 +449,7 @@ impl ResourceSolver {
     /// Ends lexical region `scope`, rejecting any escaping loan or unconsumed `Qty::One` local.
     pub fn end_scope(
         &mut self,
-        scope: ScopeId,
-        alloc: Alloc<'_>,
+        scope: ScopeId
     ) -> Result<(), ResourceError> {
         for loan in self.loans.as_slice() {
             if loan.active {
@@ -481,7 +472,7 @@ impl ResourceSolver {
             return Err(ResourceError::CapacityExceeded);
         }
         self.trace
-            .try_push(ResourceOp::EndScope { scope }, alloc)
+            .try_push(ResourceOp::EndScope { scope })
             .map_err(|refused| refused.why)?;
         for r in self.resources.as_mut_slice() {
             if r.live && r.scope == scope {
@@ -563,8 +554,8 @@ impl ResourceSolver {
 
     /// Frees the trace buffer back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.trace.free(alloc);
+    pub fn free(self) {
+        self.trace.free();
     }
 }
 
@@ -572,7 +563,7 @@ impl<'a> DropWith<Alloc<'a>> for ResourceSolver {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        {  self.free() }
     }
 }
 

@@ -880,7 +880,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
                 }
             }
             for members in c.tables.members.values() {
-                keys.extend_from_iter(members.iter().filter(|m| holds(m.detail)).map(|m| m.key), alloc);
+                keys.extend_from_iter(members.iter().filter(|m| holds(m.detail)).map(|m| m.key));
             }
             keys.sort_unstable();
             for &key in keys.iter() {
@@ -1067,7 +1067,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
             let scratch = blaze_own::Erased::new(frame);
             let alloc = scratch.handle();
             let mut rows = Covariant::new(Vec::new(), alloc);
-            rows.extend_from_iter(self.items(krate).map(|(key, module, _)| (key, module)), alloc);
+            rows.extend_from_iter(self.items(krate).map(|(key, module, _)| (key, module)));
             rows.sort_unstable_by_key(|&(key, _)| key);
             for &(key, module) in rows.iter() {
                 each(key, module);

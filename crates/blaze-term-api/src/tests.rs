@@ -23,7 +23,7 @@ fn parse_json<'a>(raw: &str, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
 
 fn parse_response<'a>(#[blaze::consumes] resp: String, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
     let value = read_in(resp.as_bytes(), Limits::SHIPPED, alloc);
-    resp.free(alloc);
+    resp.free();
     value.expect("valid JSON response")
 }
 
@@ -317,11 +317,11 @@ fn entity_id_file_lookup_compact_parse_and_hex_colors() {
         assert_eq!(parse_hex_color("#12Ab34"), Some([0x12, 0xAB, 0x34, 0xFF]));
         let hex = format_hex_color([0x12, 0xAB, 0x34, 0xFF]);
         assert_eq!(hex.as_str(), "#12ab34");
-        hex.free(alloc);
+        hex.free();
         assert_eq!(parse_hex_color("#12ab3480"), Some([0x12, 0xAB, 0x34, 0x80]));
         let hex = format_hex_color([0x12, 0xAB, 0x34, 0x80]);
         assert_eq!(hex.as_str(), "#12ab3480");
-        hex.free(alloc);
+        hex.free();
         assert_eq!(parse_hex_color("123456"), None);
         assert_eq!(parse_hex_color("#12345"), None);
         assert_eq!(parse_hex_color("#12345g"), None);
@@ -358,7 +358,7 @@ fn json_rpc_all_ops_and_error_paths() {
         let mut expected_str = String::new();
         expected_str.push(expected_utf8);
         assert_eq!(sym.get("utf8").unwrap().as_str(), Some(expected_str.as_str()));
-        expected_str.free(alloc);
+        expected_str.free();
 
         // symbol.register (svg, explicit U+E200)
         let (resp, mutated) = reg.apply_json(

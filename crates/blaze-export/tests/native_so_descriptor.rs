@@ -143,14 +143,14 @@ fn descriptor_round_trips_through_w5() -> TestResult<()> {
         .map(|k| shoff + 64 * k)
         .find(|&s| u32_at(&so, s + 4) == 1 && u64_at(&so, s + 16) == DATA)
         .ok_or("W5 writes a PROGBITS section at Data's address")?;
-    { let alloc = alloc();
+    { 
         let mut cut = <[_]>::to_vec(&so);
         cut[data + 32..data + 40].copy_from_slice(&40u64.to_le_bytes());
         assert_eq!(
             descriptor::read(&cut, Platform::LinuxArm64).map(|(d, _)| d),
             Err(DescriptorError::Truncated { what: "the descriptor (`.data` shorter than 48 bytes)", at: DATA })
         );
-        cut.free(alloc);
+        cut.free();
     }
 
     // Control 2: the file ends where its section headers start.

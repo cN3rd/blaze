@@ -389,7 +389,7 @@ fn lock_repo_env<'a>(
     let mut verified_pkgs = { Scratch::new(alloc) };
     for spec in manifest.packages.as_slice() {
         let art = local_artifact(cx, home, &pins, *spec, arena)?;
-        verified_pkgs.try_push(art, alloc).map_err(|refused| alloc_err(refused.why))?;
+        verified_pkgs.try_push(art).map_err(|refused| alloc_err(refused.why))?;
     }
 
     let plan = plan_env_update(
@@ -847,7 +847,7 @@ fn load_ledger<'a>(
     let Some(raw) = read_opt_file(cx, dir, name, arena)? else {
         return Ok(GenerationLedger::new());
     };
-    let ledger = decode_ledger(raw, arena).map_err(core_err)?;
+    let ledger = decode_ledger(raw).map_err(core_err)?;
     // decode_ledger owns the seal, sequence, parent and active-pointer invariants.
     if ledger.records().iter().any(|rec| rec.layer != layer) {
         return Err(CliError::Usage("invalid generation layer"));
@@ -952,7 +952,7 @@ fn run_home_action(
                 .map_err(core_err)?;
             for p in spec.packages.as_slice() {
                 let art = local_artifact(cx, &home_dir, &pins, *p, arena)?;
-                lock.packages.try_push(&arena, art.as_locked())
+                lock.packages.try_push(art.as_locked())
                     .map_err(core_err)?;
             }
             let sealed = VerifiedEnvLock::seal(lock, arena).map_err(core_err)?;
@@ -1000,7 +1000,7 @@ fn run_home_action(
             check_bound_lock(cx, &home_dir, &pins, &lock, PkgSpec::attested("blaze", version, plat),
                 spec.packages.as_slice(), spec.vars.as_slice())?;
             let rec = change_generation(cx, &home_dir, HOME_LEDGER_FILE, LayerKind::Home, dry_run,
-                arena, |ledger| ledger.commit_switch(arena, &verified))?;
+                arena, |ledger| ledger.commit_switch(&verified))?;
 
             let mut line = EnvText::new(arena);
             {
@@ -1163,14 +1163,14 @@ fn run_os(
             let packages = { let alloc = arena.alloc();
                 let mut rows = Scratch::new(alloc);
                 for &pkg in spec.packages.as_slice().iter().chain(home_packages) {
-                    rows.try_push(pkg, alloc).map_err(|refused| alloc_err(refused.why))?;
+                    rows.try_push(pkg).map_err(|refused| alloc_err(refused.why))?;
                 }
                 rows.as_mut_slice().sort_unstable_by_key(|pkg| (pkg.name, pkg.target));
                 rows
             };
             check_bound_lock(cx, &state_dir, &pins, &lock, toolchain, packages.as_slice(), vars)?;
             let rec = change_generation(cx, &state_dir, SYSTEM_LEDGER_FILE, LayerKind::System, dry_run,
-                arena, |ledger| ledger.commit_switch(arena, &verified))?;
+                arena, |ledger| ledger.commit_switch(&verified))?;
 
             let mut line = EnvText::new(arena);
             {

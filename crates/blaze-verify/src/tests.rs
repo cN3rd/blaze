@@ -77,21 +77,21 @@ fn check_specs(
 fn double_unfolds_once_and_refutes_a_false_identity() {
     for sort in [IntSort::Int, IntSort::Nat] {
         check_specs(|ir, env, alloc| {
-            let double = ir.add_func("double", FuncArity::UNARY, alloc)?;
-            let param = ir.add_var("p", sort, alloc)?;
-            let p = ir.var(param, alloc)?;
-            let body = ir.add(p, p, alloc)?;
-            let def = env.add_spec_def(ir, double, &[param], sort, body, None, alloc)?;
-            let input = ir.add_var("x", sort, alloc)?;
-            let x = ir.var(input, alloc)?;
-            let call = ir.app(double, x, alloc)?;
-            let zero = ir.const_int(0, alloc)?;
-            let one = ir.const_int(1, alloc)?;
-            let twice = ir.add(x, x, alloc)?;
-            let identity = ir.eq(call, twice, alloc)?;
-            let nonnegative = ir.ge(x, zero, alloc)?;
-            let grows = ir.ge(call, x, alloc)?;
-            let lower_bound = ir.implies(nonnegative, grows, alloc)?;
+            let double = ir.add_func("double", FuncArity::UNARY)?;
+            let param = ir.add_var("p", sort)?;
+            let p = ir.var(param)?;
+            let body = ir.add(p, p)?;
+            let def = env.add_spec_def(ir, double, &[param], sort, body, None)?;
+            let input = ir.add_var("x", sort)?;
+            let x = ir.var(input)?;
+            let call = ir.app(double, x)?;
+            let zero = ir.const_int(0)?;
+            let one = ir.const_int(1)?;
+            let twice = ir.add(x, x)?;
+            let identity = ir.eq(call, twice)?;
+            let nonnegative = ir.ge(x, zero)?;
+            let grows = ir.ge(call, x)?;
+            let lower_bound = ir.implies(nonnegative, grows)?;
             for goal in [identity, lower_bound] {
                 let proof = LinearGuard::new(
                     prove_pred_with_specs(ir, goal, env, ProveBudget::DEFAULT, alloc)?,
@@ -101,8 +101,8 @@ fn double_unfolds_once_and_refutes_a_false_identity() {
                 assert_eq!(proof.fuel, UnfoldFuel::One);
                 assert_eq!(proof.unfolded_spec_digests.as_slice(), &[def.definition_digest]);
             }
-            let plus_one = ir.add(x, one, alloc)?;
-            let false_goal = ir.eq(call, plus_one, alloc)?;
+            let plus_one = ir.add(x, one)?;
+            let false_goal = ir.eq(call, plus_one)?;
             let witness = LinearGuard::new(
                 prove_pred_with_specs(ir, false_goal, env, ProveBudget::DEFAULT, alloc)?,
                 |v: SpecVerdict<'_>| v.free(alloc),
@@ -118,14 +118,14 @@ fn double_unfolds_once_and_refutes_a_false_identity() {
 #[test]
 fn nullary_unfolding_deduplicates_tuples_and_respects_zero_fuel() {
     check_specs(|ir, env, alloc| {
-        let f = ir.add_func("answer", FuncArity::ZERO, alloc)?;
-        let answer = ir.const_int(42, alloc)?;
-        env.add_spec_def(ir, f, &[], IntSort::Int, answer, None, alloc)?;
-        let first = ir.app_n(f, &[], alloc)?;
-        let second = ir.app_n(f, &[], alloc)?;
-        let total = ir.add(first, second, alloc)?;
-        let expected = ir.const_int(84, alloc)?;
-        let goal = ir.eq(total, expected, alloc)?;
+        let f = ir.add_func("answer", FuncArity::ZERO)?;
+        let answer = ir.const_int(42)?;
+        env.add_spec_def(ir, f, &[], IntSort::Int, answer, None)?;
+        let first = ir.app_n(f, &[])?;
+        let second = ir.app_n(f, &[])?;
+        let total = ir.add(first, second)?;
+        let expected = ir.const_int(84)?;
+        let goal = ir.eq(total, expected)?;
         for fuel in [UnfoldFuel::Zero, UnfoldFuel::One] {
             let mut steps = StepBudget::new(ir.limits().max_steps);
             let inst = LinearGuard::new(
@@ -157,12 +157,12 @@ fn nullary_unfolding_deduplicates_tuples_and_respects_zero_fuel() {
 #[test]
 fn ternary_model_distinguishes_calls_that_differ_only_in_the_last_argument() {
     check_specs(|ir, _env, alloc| {
-        let f = ir.add_func("f", FuncArity::new(3), alloc)?;
-        let zero = ir.const_int(0, alloc)?;
-        let one = ir.const_int(1, alloc)?;
-        let a = ir.app_n(f, &[zero, one, zero], alloc)?;
-        let b = ir.app_n(f, &[zero, one, one], alloc)?;
-        let goal = ir.eq(a, b, alloc)?;
+        let f = ir.add_func("f", FuncArity::new(3))?;
+        let zero = ir.const_int(0)?;
+        let one = ir.const_int(1)?;
+        let a = ir.app_n(f, &[zero, one, zero])?;
+        let b = ir.app_n(f, &[zero, one, one])?;
+        let goal = ir.eq(a, b)?;
         let result = LinearGuard::new(prove_pred(ir, goal, alloc), |v: Verdict<'_>| v.free(alloc));
         assert!(matches!(&*result, Verdict::Counterexample { model, .. }
             if ir.eval_pred(goal, model) == Some(false)
@@ -175,33 +175,33 @@ fn ternary_model_distinguishes_calls_that_differ_only_in_the_last_argument() {
 #[test]
 fn ternary_boolean_spec_substitutes_ordered_arguments_and_preserves_opaque_hints() {
     check_specs(|ir, env, alloc| {
-        let between = ir.add_func("between", FuncArity::new(3), alloc)?;
-        let lo = ir.add_var("lo", IntSort::Int, alloc)?;
-        let x = ir.add_var("x", IntSort::Int, alloc)?;
-        let hi = ir.add_var("hi", IntSort::Int, alloc)?;
-        let a = ir.var(lo, alloc)?;
-        let b = ir.var(x, alloc)?;
-        let c = ir.var(hi, alloc)?;
-        let left = ir.lt(a, b, alloc)?;
-        let right = ir.lt(b, c, alloc)?;
-        let inside = ir.and(left, right, alloc)?;
-        let body = ir.bool_expr(inside, alloc)?;
-        env.add_spec_def(ir, between, &[lo, x, hi], IntSort::Bool, body, None, alloc)?;
-        let zero = ir.const_int(0, alloc)?;
-        let one = ir.const_int(1, alloc)?;
-        let two = ir.const_int(2, alloc)?;
+        let between = ir.add_func("between", FuncArity::new(3))?;
+        let lo = ir.add_var("lo", IntSort::Int)?;
+        let x = ir.add_var("x", IntSort::Int)?;
+        let hi = ir.add_var("hi", IntSort::Int)?;
+        let a = ir.var(lo)?;
+        let b = ir.var(x)?;
+        let c = ir.var(hi)?;
+        let left = ir.lt(a, b)?;
+        let right = ir.lt(b, c)?;
+        let inside = ir.and(left, right)?;
+        let body = ir.bool_expr(inside)?;
+        env.add_spec_def(ir, between, &[lo, x, hi], IntSort::Bool, body, None)?;
+        let zero = ir.const_int(0)?;
+        let one = ir.const_int(1)?;
+        let two = ir.const_int(2)?;
         for (args, expected) in [([zero, one, two], one), ([zero, two, one], zero)] {
-            let call = ir.app_n(between, &args, alloc)?;
-            let goal = ir.eq(call, expected, alloc)?;
+            let call = ir.app_n(between, &args)?;
+            let goal = ir.eq(call, expected)?;
             let result = LinearGuard::new(
                 prove_pred_with_specs(ir, goal, env, ProveBudget::DEFAULT, alloc)?,
                 |v: SpecVerdict<'_>| v.free(alloc),
             );
             assert!(result.verdict.is_proved(), "{:?}", result.verdict);
         }
-        let opaque = ir.add_func("opaque", FuncArity::UNARY, alloc)?;
-        let call = ir.app(opaque, b, alloc)?;
-        let goal = ir.eq(call, b, alloc)?;
+        let opaque = ir.add_func("opaque", FuncArity::UNARY)?;
+        let call = ir.app(opaque, b)?;
+        let goal = ir.eq(call, b)?;
         let result = LinearGuard::new(
             prove_pred_with_specs(ir, goal, env, ProveBudget::DEFAULT, alloc)?,
             |v: SpecVerdict<'_>| v.free(alloc),
@@ -217,17 +217,17 @@ fn ternary_boolean_spec_substitutes_ordered_arguments_and_preserves_opaque_hints
 fn sum_to_terminates_unfolds_with_bounded_fuel_and_supports_induction() {
     check_specs(|ir, env, alloc| {
         let budget = ProveBudget::DEFAULT;
-        let sum = ir.add_func("sum_to", FuncArity::UNARY, alloc)?;
-        let param = ir.add_var("n", IntSort::Nat, alloc)?;
-        let n = ir.var(param, alloc)?;
-        let zero = ir.const_int(0, alloc)?;
-        let one = ir.const_int(1, alloc)?;
-        let base = ir.le(n, zero, alloc)?;
-        let prev = ir.sub(n, one, alloc)?;
-        let tail = ir.app(sum, prev, alloc)?;
-        let step = ir.add(n, tail, alloc)?;
-        let body = ir.ite(base, zero, step, alloc)?;
-        let def = env.add_spec_def(ir, sum, &[param], IntSort::Int, body, Some(n), alloc)?;
+        let sum = ir.add_func("sum_to", FuncArity::UNARY)?;
+        let param = ir.add_var("n", IntSort::Nat)?;
+        let n = ir.var(param)?;
+        let zero = ir.const_int(0)?;
+        let one = ir.const_int(1)?;
+        let base = ir.le(n, zero)?;
+        let prev = ir.sub(n, one)?;
+        let tail = ir.app(sum, prev)?;
+        let step = ir.add(n, tail)?;
+        let body = ir.ite(base, zero, step)?;
+        let def = env.add_spec_def(ir, sum, &[param], IntSort::Int, body, Some(n))?;
         let vcs = LinearGuard::new(
             crate::generate_spec_termination_vcs(ir, def, env, alloc)?,
             |v: crate::VcSet<'_>| v.free(alloc),
@@ -247,8 +247,8 @@ fn sum_to_terminates_unfolds_with_bounded_fuel_and_supports_induction() {
         );
         assert!(termination.verdict.is_proved(), "{:?}", termination.verdict);
 
-        let sum_one = ir.app(sum, one, alloc)?;
-        let goal = ir.eq(sum_one, one, alloc)?;
+        let sum_one = ir.app(sum, one)?;
+        let goal = ir.eq(sum_one, one)?;
         let mut steps = StepBudget::new(ir.limits().max_steps);
         let first = LinearGuard::new(
             instantiate_spec_definitions(ir, goal, env, UnfoldFuel::One, &mut steps, alloc)?,
@@ -262,10 +262,10 @@ fn sum_to_terminates_unfolds_with_bounded_fuel_and_supports_induction() {
         assert_eq!(solved.fuel, UnfoldFuel::Two);
         assert!(solved.verdict.is_proved(), "{:?}", solved.verdict);
 
-        let four = ir.const_int(4, alloc)?;
-        let ten = ir.const_int(10, alloc)?;
-        let sum_four = ir.app(sum, four, alloc)?;
-        let deeper = ir.eq(sum_four, ten, alloc)?;
+        let four = ir.const_int(4)?;
+        let ten = ir.const_int(10)?;
+        let sum_four = ir.app(sum, four)?;
+        let deeper = ir.eq(sum_four, ten)?;
         let exhausted = LinearGuard::new(
             prove_pred_with_specs(ir, deeper, env, budget, alloc)?,
             |v: SpecVerdict<'_>| v.free(alloc),
@@ -278,22 +278,22 @@ fn sum_to_terminates_unfolds_with_bounded_fuel_and_supports_induction() {
             && suggestion.kept().contains("lemma")
         ), "{:?}", exhausted.verdict);
 
-        let lemma = ir.add_func("lemma_sum_nonneg", FuncArity::UNARY, alloc)?;
-        let sum_n = ir.app(sum, n, alloc)?;
-        let req = ir.ge(n, zero, alloc)?;
-        let post = ir.ge(sum_n, zero, alloc)?;
-        let prev_req = ir.ge(prev, zero, alloc)?;
-        let hypothesis = ir.ge(tail, zero, alloc)?;
-        let recurse = ir.recursive_call(lemma, &[prev], prev_req, hypothesis, None, 11, alloc)?;
-        let nop = ir.nop(alloc)?;
-        let guarded = ir.if_stmt(base, nop, recurse, alloc)?;
+        let lemma = ir.add_func("lemma_sum_nonneg", FuncArity::UNARY)?;
+        let sum_n = ir.app(sum, n)?;
+        let req = ir.ge(n, zero)?;
+        let post = ir.ge(sum_n, zero)?;
+        let prev_req = ir.ge(prev, zero)?;
+        let hypothesis = ir.ge(tail, zero)?;
+        let recurse = ir.recursive_call(lemma, &[prev], prev_req, hypothesis, None, 11)?;
+        let nop = ir.nop()?;
+        let guarded = ir.if_stmt(base, nop, recurse)?;
         let without_induction = LinearGuard::new(
             prove_pred_with_specs(ir, post, env, budget, alloc)?,
             |v: SpecVerdict<'_>| v.free(alloc),
         );
         assert!(without_induction.verdict.is_unknown(), "{:?}", without_induction.verdict);
         let proof = ir.make_contract_full(
-            "lemma_sum_nonneg", FnMode::Proof, &[param], req, post, guarded, Some(n), Some(lemma), alloc,
+            "lemma_sum_nonneg", FnMode::Proof, &[param], req, post, guarded, Some(n), Some(lemma),
         )?;
         let vcs = LinearGuard::new(
             crate::vc::generate_vcs_with_specs(ir, &proof, env, alloc)?,
@@ -312,11 +312,11 @@ fn sum_to_terminates_unfolds_with_bounded_fuel_and_supports_induction() {
         );
         assert!(induction.verdict.is_proved(), "{:?}", induction.verdict);
         assert_eq!(induction.fuel, UnfoldFuel::One);
-        env.add_lemma_contract(ir, lemma, &[param], req, post, Some(n), alloc)?;
+        env.add_lemma_contract(ir, lemma, &[param], req, post, Some(n))?;
 
-        let truth = ir.pred_true(alloc)?;
-        let call = ir.proof_call(lemma, &[n], req, post, 12, alloc)?;
-        let caller = ir.make_contract("exec_sum", truth, post, call, alloc)?;
+        let truth = ir.pred_true()?;
+        let call = ir.proof_call(lemma, &[n], req, post, 12)?;
+        let caller = ir.make_contract("exec_sum", truth, post, call)?;
         let result = LinearGuard::new(
             verify_contract_with_specs(ir, &caller, env, budget, alloc)?,
             |v: SpecVerdict<'_>| v.free(alloc),
@@ -327,8 +327,8 @@ fn sum_to_terminates_unfolds_with_bounded_fuel_and_supports_induction() {
         // cannot discharge its own call-site obligation.
         // Even a forged pair of call-site predicates must use the registered contract.
         for (pre, assumed) in [(prev_req, hypothesis), (truth, truth)] {
-            let invalid = ir.proof_call(lemma, &[prev], pre, assumed, 13, alloc)?;
-            let caller = ir.make_contract("bad_call", truth, hypothesis, invalid, alloc)?;
+            let invalid = ir.proof_call(lemma, &[prev], pre, assumed, 13)?;
+            let caller = ir.make_contract("bad_call", truth, hypothesis, invalid)?;
             let result = LinearGuard::new(
                 verify_contract_with_specs(ir, &caller, env, budget, alloc)?,
                 |v: SpecVerdict<'_>| v.free(alloc),
@@ -346,12 +346,12 @@ fn sum_to_terminates_unfolds_with_bounded_fuel_and_supports_induction() {
 #[test]
 fn proof_call_cannot_assume_a_forged_postcondition() {
     check_specs(|ir, env, alloc| {
-        let lemma = ir.add_func("trivial", FuncArity::ZERO, alloc)?;
-        let truth = ir.pred_true(alloc)?;
-        let lie = ir.pred_false(alloc)?;
-        env.add_lemma_contract(ir, lemma, &[], truth, truth, None, alloc)?;
-        let call = ir.proof_call(lemma, &[], truth, lie, 1, alloc)?;
-        let caller = ir.make_contract("caller", truth, lie, call, alloc)?;
+        let lemma = ir.add_func("trivial", FuncArity::ZERO)?;
+        let truth = ir.pred_true()?;
+        let lie = ir.pred_false()?;
+        env.add_lemma_contract(ir, lemma, &[], truth, truth, None)?;
+        let call = ir.proof_call(lemma, &[], truth, lie, 1)?;
+        let caller = ir.make_contract("caller", truth, lie, call)?;
         assert_eq!(
             verify_contract(ir, &caller, alloc).map(|v| v.free(alloc)),
             Err(VerifyError::InvalidSpecDef { func: lemma }),
@@ -370,15 +370,15 @@ fn proof_call_cannot_assume_a_forged_postcondition() {
 #[test]
 fn proof_bodies_cannot_change_the_hypotheses_or_diverge() {
     check_specs(|ir, env, alloc| {
-        let symbol = ir.add_func("invalid_proof", FuncArity::UNARY, alloc)?;
-        let param = ir.add_var("n", IntSort::Nat, alloc)?;
-        let n = ir.var(param, alloc)?;
-        let zero = ir.const_int(0, alloc)?;
-        let truth = ir.pred_true(alloc)?;
-        let lie = ir.pred_false(alloc)?;
-        let assume = ir.assume_stmt(lie, alloc)?;
+        let symbol = ir.add_func("invalid_proof", FuncArity::UNARY)?;
+        let param = ir.add_var("n", IntSort::Nat)?;
+        let n = ir.var(param)?;
+        let zero = ir.const_int(0)?;
+        let truth = ir.pred_true()?;
+        let lie = ir.pred_false()?;
+        let assume = ir.assume_stmt(lie)?;
         let proof = ir.make_contract_full(
-            "invalid_proof", FnMode::Proof, &[param], truth, lie, assume, None, Some(symbol), alloc,
+            "invalid_proof", FnMode::Proof, &[param], truth, lie, assume, None, Some(symbol),
         )?;
         let budget = ProveBudget::DEFAULT;
         let result = LinearGuard::new(
@@ -387,23 +387,23 @@ fn proof_bodies_cannot_change_the_hypotheses_or_diverge() {
         );
         assert!(result.verdict.is_counterexample());
 
-        let body = ir.assign(param, zero, alloc)?;
-        let ensures = ir.eq(n, zero, alloc)?;
+        let body = ir.assign(param, zero)?;
+        let ensures = ir.eq(n, zero)?;
         let changed = crate::FnContract { body, ensures, ..proof };
         assert!(matches!(
             verify_contract_with_specs(ir, &changed, env, budget, alloc).map(|v| v.free(alloc)),
             Err(VerifyError::InvalidVar { var, .. }) if var == param
         ));
 
-        let nop = ir.nop(alloc)?;
-        let binding = bind_mut_borrow_prophecy(ir, param, alloc)?.with_invariant(lie);
+        let nop = ir.nop()?;
+        let binding = bind_mut_borrow_prophecy(ir, param)?.with_invariant(lie);
         let borrowed = crate::FnContract { body: nop, ..proof };
         assert!(matches!(
             generate_vcs_with_prophecies(ir, &borrowed, &[binding], alloc).map(|v| v.free(alloc)),
             Err(VerifyError::InvalidVar { var, .. }) if var == param
         ));
 
-        let body = ir.while_loop(truth, truth, nop, alloc)?;
+        let body = ir.while_loop(truth, truth, nop)?;
         let looping = crate::FnContract { body, ..proof };
         assert_eq!(
             verify_contract_with_specs(ir, &looping, env, budget, alloc).map(|v| v.free(alloc)),
@@ -417,11 +417,11 @@ fn proof_bodies_cannot_change_the_hypotheses_or_diverge() {
 fn recursive_specs_and_proofs_require_a_strictly_decreasing_measure() {
     check_specs(|ir, env, alloc| {
         let budget = ProveBudget::DEFAULT;
-        let param = ir.add_var("n", IntSort::Nat, alloc)?;
-        let n = ir.var(param, alloc)?;
-        let spec = ir.add_func("stuck", FuncArity::UNARY, alloc)?;
-        let body = ir.app(spec, n, alloc)?;
-        let def = env.add_spec_def(ir, spec, &[param], IntSort::Int, body, Some(n), alloc)?;
+        let param = ir.add_var("n", IntSort::Nat)?;
+        let n = ir.var(param)?;
+        let spec = ir.add_func("stuck", FuncArity::UNARY)?;
+        let body = ir.app(spec, n)?;
+        let def = env.add_spec_def(ir, spec, &[param], IntSort::Int, body, Some(n))?;
         let result = LinearGuard::new(
             verify_spec_def_termination(ir, def, env, budget, alloc)?,
             |v: SpecVerdict<'_>| v.free(alloc),
@@ -430,11 +430,11 @@ fn recursive_specs_and_proofs_require_a_strictly_decreasing_measure() {
             failing_vc: Some(VcObligation { kind: VcKind::RecursiveDecrease { callee, .. }, .. }), ..
         } if *callee == spec), "{:?}", result.verdict);
 
-        let lemma = ir.add_func("circular", FuncArity::UNARY, alloc)?;
-        let truth = ir.pred_true(alloc)?;
-        let recurse = ir.recursive_call(lemma, &[n], truth, truth, None, 21, alloc)?;
+        let lemma = ir.add_func("circular", FuncArity::UNARY)?;
+        let truth = ir.pred_true()?;
+        let recurse = ir.recursive_call(lemma, &[n], truth, truth, None, 21)?;
         let proof = ir.make_contract_full(
-            "circular", FnMode::Proof, &[param], truth, truth, recurse, Some(n), Some(lemma), alloc,
+            "circular", FnMode::Proof, &[param], truth, truth, recurse, Some(n), Some(lemma),
         )?;
         let result = LinearGuard::new(
             verify_contract_with_specs(ir, &proof, env, budget, alloc)?,
@@ -452,11 +452,11 @@ fn recursive_specs_and_proofs_require_a_strictly_decreasing_measure() {
         ));
         // A fabricated zero measure would decrease for every positive n despite
         // the unchanged argument. Only the substituted entry measure is valid.
-        let zero = ir.const_int(0, alloc)?;
-        let positive = ir.lt(zero, n, alloc)?;
-        let forged = ir.recursive_call(lemma, &[n], positive, truth, Some(zero), 22, alloc)?;
+        let zero = ir.const_int(0)?;
+        let positive = ir.lt(zero, n)?;
+        let forged = ir.recursive_call(lemma, &[n], positive, truth, Some(zero), 22)?;
         let circular = ir.make_contract_full(
-            "circular", FnMode::Proof, &[param], positive, truth, forged, Some(n), Some(lemma), alloc,
+            "circular", FnMode::Proof, &[param], positive, truth, forged, Some(n), Some(lemma),
         )?;
         let result = LinearGuard::new(
             verify_contract_with_specs(ir, &circular, env, budget, alloc)?,
@@ -466,9 +466,9 @@ fn recursive_specs_and_proofs_require_a_strictly_decreasing_measure() {
             failing_vc: Some(vc), ..
         } if vc.kind == (VcKind::RecursiveDecrease { callee: lemma, label: 22 })
         ), "{:?}", result.verdict);
-        let no_measure = ir.add_func("no_measure", FuncArity::UNARY, alloc)?;
-        let body = ir.app(no_measure, n, alloc)?;
-        let def = env.add_spec_def(ir, no_measure, &[param], IntSort::Int, body, None, alloc)?;
+        let no_measure = ir.add_func("no_measure", FuncArity::UNARY)?;
+        let body = ir.app(no_measure, n)?;
+        let def = env.add_spec_def(ir, no_measure, &[param], IntSort::Int, body, None)?;
         assert!(matches!(
             verify_spec_def_termination(ir, def, env, budget, alloc).map(|v| v.free(alloc)),
             Err(VerifyError::MissingDecreases { func }) if func == no_measure
@@ -480,13 +480,13 @@ fn recursive_specs_and_proofs_require_a_strictly_decreasing_measure() {
 #[test]
 fn out_of_domain_identity_cannot_supply_a_counterexample() {
     check_specs(|ir, env, alloc| {
-        let identity = ir.add_func("identity", FuncArity::UNARY, alloc)?;
-        let param = ir.add_var("n", IntSort::Nat, alloc)?;
-        let n = ir.var(param, alloc)?;
-        env.add_spec_def(ir, identity, &[param], IntSort::Nat, n, None, alloc)?;
-        let minus_one = ir.const_int(-1, alloc)?;
-        let call = ir.app(identity, minus_one, alloc)?;
-        let goal = ir.eq(call, minus_one, alloc)?;
+        let identity = ir.add_func("identity", FuncArity::UNARY)?;
+        let param = ir.add_var("n", IntSort::Nat)?;
+        let n = ir.var(param)?;
+        env.add_spec_def(ir, identity, &[param], IntSort::Nat, n, None)?;
+        let minus_one = ir.const_int(-1)?;
+        let call = ir.app(identity, minus_one)?;
+        let goal = ir.eq(call, minus_one)?;
         let result = LinearGuard::new(
             prove_pred_with_specs(ir, goal, env, ProveBudget::DEFAULT, alloc)?,
             |v: SpecVerdict<'_>| v.free(alloc),
@@ -500,16 +500,16 @@ fn out_of_domain_identity_cannot_supply_a_counterexample() {
 fn nat_spec_equations_cannot_be_instantiated_outside_their_domain() {
     check_specs(|ir, env, alloc| {
         let budget = ProveBudget::DEFAULT;
-        let bad = ir.add_func("bad", FuncArity::UNARY, alloc)?;
-        let param = ir.add_var("n", IntSort::Nat, alloc)?;
-        let n = ir.var(param, alloc)?;
-        let zero = ir.const_int(0, alloc)?;
-        let one = ir.const_int(1, alloc)?;
-        let negative = ir.lt(n, zero, alloc)?;
-        let same = ir.app(bad, n, alloc)?;
-        let impossible = ir.add(one, same, alloc)?;
-        let body = ir.ite(negative, impossible, zero, alloc)?;
-        let def = env.add_spec_def(ir, bad, &[param], IntSort::Int, body, Some(n), alloc)?;
+        let bad = ir.add_func("bad", FuncArity::UNARY)?;
+        let param = ir.add_var("n", IntSort::Nat)?;
+        let n = ir.var(param)?;
+        let zero = ir.const_int(0)?;
+        let one = ir.const_int(1)?;
+        let negative = ir.lt(n, zero)?;
+        let same = ir.app(bad, n)?;
+        let impossible = ir.add(one, same)?;
+        let body = ir.ite(negative, impossible, zero)?;
+        let def = env.add_spec_def(ir, bad, &[param], IntSort::Int, body, Some(n))?;
         let termination = LinearGuard::new(
             verify_spec_def_termination(ir, def, env, budget, alloc)?,
             |v: SpecVerdict<'_>| v.free(alloc),
@@ -517,10 +517,10 @@ fn nat_spec_equations_cannot_be_instantiated_outside_their_domain() {
         assert!(termination.verdict.is_proved(), "{:?}", termination.verdict);
         // The negative branch is unreachable over Nat. Assuming the equation
         // at -1 would introduce bad(-1) = 1 + bad(-1) and prove anything.
-        let minus_one = ir.const_int(-1, alloc)?;
-        let call = ir.app(bad, minus_one, alloc)?;
-        let arbitrary = ir.const_int(57, alloc)?;
-        let goal = ir.eq(call, arbitrary, alloc)?;
+        let minus_one = ir.const_int(-1)?;
+        let call = ir.app(bad, minus_one)?;
+        let arbitrary = ir.const_int(57)?;
+        let goal = ir.eq(call, arbitrary)?;
         let result = LinearGuard::new(
             prove_pred_with_specs(ir, goal, env, budget, alloc)?,
             |v: SpecVerdict<'_>| v.free(alloc),
@@ -533,9 +533,9 @@ fn nat_spec_equations_cannot_be_instantiated_outside_their_domain() {
 #[test]
 fn spec_termination_charges_the_walk_even_without_obligations() {
     check_specs(|ir, env, alloc| {
-        let f = ir.add_func("constant", FuncArity::ZERO, alloc)?;
-        let zero = ir.const_int(0, alloc)?;
-        let def = env.add_spec_def(ir, f, &[], IntSort::Int, zero, None, alloc)?;
+        let f = ir.add_func("constant", FuncArity::ZERO)?;
+        let zero = ir.const_int(0)?;
+        let def = env.add_spec_def(ir, f, &[], IntSort::Int, zero, None)?;
         // The cycle walk visits the constant and the exit marker. The body
         // walk still needs a step even though it produces no obligations.
         for fuel in [0u32, 2] {
@@ -557,14 +557,14 @@ fn spec_termination_charges_the_walk_even_without_obligations() {
 #[test]
 fn mutually_recursive_specs_are_rejected_before_unfolding() {
     check_specs(|ir, env, alloc| {
-        let param = ir.add_var("n", IntSort::Nat, alloc)?;
-        let n = ir.var(param, alloc)?;
-        let f = ir.add_func("f", FuncArity::UNARY, alloc)?;
-        let g = ir.add_func("g", FuncArity::UNARY, alloc)?;
-        let f_n = ir.app(f, n, alloc)?;
-        let g_n = ir.app(g, n, alloc)?;
-        let def = env.add_spec_def(ir, f, &[param], IntSort::Int, g_n, Some(n), alloc)?;
-        env.add_spec_def(ir, g, &[param], IntSort::Int, f_n, Some(n), alloc)?;
+        let param = ir.add_var("n", IntSort::Nat)?;
+        let n = ir.var(param)?;
+        let f = ir.add_func("f", FuncArity::UNARY)?;
+        let g = ir.add_func("g", FuncArity::UNARY)?;
+        let f_n = ir.app(f, n)?;
+        let g_n = ir.app(g, n)?;
+        let def = env.add_spec_def(ir, f, &[param], IntSort::Int, g_n, Some(n))?;
+        env.add_spec_def(ir, g, &[param], IntSort::Int, f_n, Some(n))?;
         assert!(matches!(
             verify_spec_def_termination(ir, def, env, ProveBudget::DEFAULT, alloc)
                 .map(|v| v.free(alloc)),
@@ -610,15 +610,15 @@ fn bounds_check_proved_for_all_lengths() {
         let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
             x.free(alloc);
         });
-        let xs = success(ir.add_var("xs", IntSort::Int, alloc));
-        let i = success(ir.add_var("i", IntSort::Nat, alloc));
+        let xs = success(ir.add_var("xs", IntSort::Int));
+        let i = success(ir.add_var("i", IntSort::Nat));
 
-        let i_e = success(ir.var(i, alloc));
-        let len_xs = success(ir.len(xs, alloc));
-        let req = success(ir.lt(i_e, len_xs, alloc));
-        let ens = success(ir.pred_true(alloc));
-        let chk = success(ir.index_check(i_e, len_xs, 1, alloc));
-        let contract = success(ir.make_contract("get_unchecked", req, ens, chk, alloc));
+        let i_e = success(ir.var(i));
+        let len_xs = success(ir.len(xs));
+        let req = success(ir.lt(i_e, len_xs));
+        let ens = success(ir.pred_true());
+        let chk = success(ir.index_check(i_e, len_xs, 1));
+        let contract = success(ir.make_contract("get_unchecked", req, ens, chk));
 
         let verdict = success(verify_contract(&mut ir, &contract, alloc));
         let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
@@ -638,40 +638,40 @@ fn unbounded_inductive_while_loop_proved() {
         let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
             x.free(alloc);
         });
-        let xs = success(ir.add_var("xs", IntSort::Int, alloc));
-        let n = success(ir.add_var("n", IntSort::Nat, alloc));
-        let i = success(ir.add_var("i", IntSort::I64, alloc));
+        let xs = success(ir.add_var("xs", IntSort::Int));
+        let n = success(ir.add_var("n", IntSort::Nat));
+        let i = success(ir.add_var("i", IntSort::I64));
 
-        let zero = success(ir.const_int(0, alloc));
-        let one = success(ir.const_int(1, alloc));
-        let i_e = success(ir.var(i, alloc));
-        let n_e = success(ir.var(n, alloc));
-        let len_xs = success(ir.len(xs, alloc));
+        let zero = success(ir.const_int(0));
+        let one = success(ir.const_int(1));
+        let i_e = success(ir.var(i));
+        let n_e = success(ir.var(n));
+        let len_xs = success(ir.len(xs));
 
         // requires: n == len(xs)
-        let req = success(ir.eq(n_e, len_xs, alloc));
+        let req = success(ir.eq(n_e, len_xs));
         // ensures: i == n
-        let ens = success(ir.eq(i_e, n_e, alloc));
+        let ens = success(ir.eq(i_e, n_e));
 
         // invariant: 0 <= i && i <= n
-        let inv_lo = success(ir.le(zero, i_e, alloc));
-        let inv_hi = success(ir.le(i_e, n_e, alloc));
-        let inv = success(ir.and(inv_lo, inv_hi, alloc));
+        let inv_lo = success(ir.le(zero, i_e));
+        let inv_hi = success(ir.le(i_e, n_e));
+        let inv = success(ir.and(inv_lo, inv_hi));
 
         // cond: i < n
-        let cond = success(ir.lt(i_e, n_e, alloc));
+        let cond = success(ir.lt(i_e, n_e));
 
         // body: { index_check(i, len(xs)); i = i + 1; }
-        let idx_chk = success(ir.index_check(i_e, len_xs, 10, alloc));
-        let i_plus_1 = success(ir.add(i_e, one, alloc));
-        let inc_i = success(ir.assign(i, i_plus_1, alloc));
-        let loop_body = success(ir.seq(&[idx_chk, inc_i], alloc));
+        let idx_chk = success(ir.index_check(i_e, len_xs, 10));
+        let i_plus_1 = success(ir.add(i_e, one));
+        let inc_i = success(ir.assign(i, i_plus_1));
+        let loop_body = success(ir.seq(&[idx_chk, inc_i]));
 
-        let init_i = success(ir.assign(i, zero, alloc));
-        let while_s = success(ir.while_loop(inv, cond, loop_body, alloc));
-        let body = success(ir.seq(&[init_i, while_s], alloc));
+        let init_i = success(ir.assign(i, zero));
+        let while_s = success(ir.while_loop(inv, cond, loop_body));
+        let body = success(ir.seq(&[init_i, while_s]));
 
-        let contract = success(ir.make_contract("sum_loop", req, ens, body, alloc));
+        let contract = success(ir.make_contract("sum_loop", req, ens, body));
         let verdict = success(verify_contract(&mut ir, &contract, alloc));
         let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
 
@@ -689,27 +689,27 @@ fn loop_havoc_keeps_values_outside_the_entry_domain() {
         let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
             x.free(alloc);
         });
-        let i = ir.add_var("i", IntSort::Nat, alloc)?;
-        let index = ir.var(i, alloc)?;
-        let zero = ir.const_int(0, alloc)?;
-        let minus_one = ir.const_int(-1, alloc)?;
-        let pre = ir.eq(index, zero, alloc)?;
-        let invariant = ir.ge(index, minus_one, alloc)?;
-        let nonnegative = ir.ge(index, zero, alloc)?;
-        let step = ir.assign(i, minus_one, alloc)?;
+        let i = ir.add_var("i", IntSort::Nat)?;
+        let index = ir.var(i)?;
+        let zero = ir.const_int(0)?;
+        let minus_one = ir.const_int(-1)?;
+        let pre = ir.eq(index, zero)?;
+        let invariant = ir.ge(index, minus_one)?;
+        let nonnegative = ir.ge(index, zero)?;
+        let step = ir.assign(i, minus_one)?;
 
         // The first iteration sets i = -1. Check both the exit state and
         // the next iteration when the loop continues.
-        let exit = ir.while_loop(invariant, nonnegative, step, alloc)?;
-        let check = ir.assert_stmt(nonnegative, 123, alloc)?;
-        let body = ir.seq(&[check, step], alloc)?;
-        let truth = ir.pred_true(alloc)?;
-        let repeat = ir.while_loop(invariant, truth, body, alloc)?;
+        let exit = ir.while_loop(invariant, nonnegative, step)?;
+        let check = ir.assert_stmt(nonnegative, 123)?;
+        let body = ir.seq(&[check, step])?;
+        let truth = ir.pred_true()?;
+        let repeat = ir.while_loop(invariant, truth, body)?;
         for (stmt, post, kind) in [
             (exit, nonnegative, VcKind::Postcondition),
             (repeat, truth, VcKind::Assertion { label: 123 }),
         ] {
-            let contract = ir.make_contract("loop_domain", pre, post, stmt, alloc)?;
+            let contract = ir.make_contract("loop_domain", pre, post, stmt)?;
             let verdict = LinearGuard::new(
                 verify_contract(&mut ir, &contract, alloc)?,
                 |v: Verdict<'_>| v.free(alloc),
@@ -733,30 +733,30 @@ fn countdown_and_two_pointer_inductive_loops_proved() {
                 LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
                     x.free(alloc);
                 });
-            let n = success(ir.add_var("n", IntSort::Nat, alloc));
-            let i = success(ir.add_var("i", IntSort::I64, alloc));
-            let zero = success(ir.const_int(0, alloc));
-            let one = success(ir.const_int(1, alloc));
-            let n_e = success(ir.var(n, alloc));
-            let i_e = success(ir.var(i, alloc));
+            let n = success(ir.add_var("n", IntSort::Nat));
+            let i = success(ir.add_var("i", IntSort::I64));
+            let zero = success(ir.const_int(0));
+            let one = success(ir.const_int(1));
+            let n_e = success(ir.var(n));
+            let i_e = success(ir.var(i));
 
-            let req = success(ir.pred_true(alloc));
-            let ens = success(ir.eq(i_e, zero, alloc));
-            let inv_lo = success(ir.le(zero, i_e, alloc));
-            let inv_hi = success(ir.le(i_e, n_e, alloc));
-            let inv = success(ir.and(inv_lo, inv_hi, alloc));
-            let cond = success(ir.gt(i_e, zero, alloc));
+            let req = success(ir.pred_true());
+            let ens = success(ir.eq(i_e, zero));
+            let inv_lo = success(ir.le(zero, i_e));
+            let inv_hi = success(ir.le(i_e, n_e));
+            let inv = success(ir.and(inv_lo, inv_hi));
+            let cond = success(ir.gt(i_e, zero));
 
-            let i_minus_1 = success(ir.sub(i_e, one, alloc));
-            let dec = success(ir.assign(i, i_minus_1, alloc));
-            let chk = success(ir.index_check(i_e, n_e, 1, alloc));
-            let lbody = success(ir.seq(&[dec, chk], alloc));
+            let i_minus_1 = success(ir.sub(i_e, one));
+            let dec = success(ir.assign(i, i_minus_1));
+            let chk = success(ir.index_check(i_e, n_e, 1));
+            let lbody = success(ir.seq(&[dec, chk]));
 
-            let init = success(ir.assign(i, n_e, alloc));
-            let wh = success(ir.while_loop(inv, cond, lbody, alloc));
-            let body = success(ir.seq(&[init, wh], alloc));
+            let init = success(ir.assign(i, n_e));
+            let wh = success(ir.while_loop(inv, cond, lbody));
+            let body = success(ir.seq(&[init, wh]));
 
-            let contract = success(ir.make_contract("countdown", req, ens, body, alloc));
+            let contract = success(ir.make_contract("countdown", req, ens, body));
             let verdict = success(verify_contract(&mut ir, &contract, alloc));
             let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
             assert!(v_guard.is_proved(), "countdown loop must verify: {:?}", &*v_guard);
@@ -768,43 +768,43 @@ fn countdown_and_two_pointer_inductive_loops_proved() {
                 LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
                     x.free(alloc);
                 });
-            let n = success(ir.add_var("n", IntSort::Nat, alloc));
-            let lo = success(ir.add_var("lo", IntSort::I64, alloc));
-            let hi = success(ir.add_var("hi", IntSort::I64, alloc));
-            let zero = success(ir.const_int(0, alloc));
-            let one = success(ir.const_int(1, alloc));
-            let n_e = success(ir.var(n, alloc));
-            let lo_e = success(ir.var(lo, alloc));
-            let hi_e = success(ir.var(hi, alloc));
+            let n = success(ir.add_var("n", IntSort::Nat));
+            let lo = success(ir.add_var("lo", IntSort::I64));
+            let hi = success(ir.add_var("hi", IntSort::I64));
+            let zero = success(ir.const_int(0));
+            let one = success(ir.const_int(1));
+            let n_e = success(ir.var(n));
+            let lo_e = success(ir.var(lo));
+            let hi_e = success(ir.var(hi));
 
-            let req = success(ir.pred_true(alloc));
-            let ens = success(ir.pred_true(alloc));
+            let req = success(ir.pred_true());
+            let ens = success(ir.pred_true());
 
             // inv: 0 <= lo && lo <= hi && hi <= n
-            let p1 = success(ir.le(zero, lo_e, alloc));
-            let p2 = success(ir.le(lo_e, hi_e, alloc));
-            let p3 = success(ir.le(hi_e, n_e, alloc));
-            let p12 = success(ir.and(p1, p2, alloc));
-            let inv = success(ir.and(p12, p3, alloc));
+            let p1 = success(ir.le(zero, lo_e));
+            let p2 = success(ir.le(lo_e, hi_e));
+            let p3 = success(ir.le(hi_e, n_e));
+            let p12 = success(ir.and(p1, p2));
+            let inv = success(ir.and(p12, p3));
 
             // cond: lo + 1 < hi  (strictly guarantees lo < hi - 1, so disjoint!)
-            let lo_plus_1 = success(ir.add(lo_e, one, alloc));
-            let cond = success(ir.lt(lo_plus_1, hi_e, alloc));
+            let lo_plus_1 = success(ir.add(lo_e, one));
+            let cond = success(ir.lt(lo_plus_1, hi_e));
 
-            let hi_minus_1 = success(ir.sub(hi_e, one, alloc));
-            let chk_lo = success(ir.index_check(lo_e, n_e, 1, alloc));
-            let chk_hi = success(ir.index_check(hi_minus_1, n_e, 2, alloc));
-            let chk_disj = success(ir.disjoint_check(lo_e, hi_minus_1, 3, alloc));
-            let step_lo = success(ir.assign(lo, lo_plus_1, alloc));
-            let step_hi = success(ir.assign(hi, hi_minus_1, alloc));
-            let lbody = success(ir.seq(&[chk_lo, chk_hi, chk_disj, step_lo, step_hi], alloc));
+            let hi_minus_1 = success(ir.sub(hi_e, one));
+            let chk_lo = success(ir.index_check(lo_e, n_e, 1));
+            let chk_hi = success(ir.index_check(hi_minus_1, n_e, 2));
+            let chk_disj = success(ir.disjoint_check(lo_e, hi_minus_1, 3));
+            let step_lo = success(ir.assign(lo, lo_plus_1));
+            let step_hi = success(ir.assign(hi, hi_minus_1));
+            let lbody = success(ir.seq(&[chk_lo, chk_hi, chk_disj, step_lo, step_hi]));
 
-            let init_lo = success(ir.assign(lo, zero, alloc));
-            let init_hi = success(ir.assign(hi, n_e, alloc));
-            let wh = success(ir.while_loop(inv, cond, lbody, alloc));
-            let body = success(ir.seq(&[init_lo, init_hi, wh], alloc));
+            let init_lo = success(ir.assign(lo, zero));
+            let init_hi = success(ir.assign(hi, n_e));
+            let wh = success(ir.while_loop(inv, cond, lbody));
+            let body = success(ir.seq(&[init_lo, init_hi, wh]));
 
-            let contract = success(ir.make_contract("reverse_in_place", req, ens, body, alloc));
+            let contract = success(ir.make_contract("reverse_in_place", req, ens, body));
             let verdict = success(verify_contract(&mut ir, &contract, alloc));
             let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
             assert!(v_guard.is_proved(), "two-pointer reverse loop must verify: {:?}", &*v_guard);
@@ -821,29 +821,29 @@ fn buggy_loop_off_by_one_and_missing_invariant_produce_counterexamples() {
                 LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
                     x.free(alloc);
                 });
-            let n = success(ir.add_var("n", IntSort::Nat, alloc));
-            let i = success(ir.add_var("i", IntSort::I64, alloc));
-            let zero = success(ir.const_int(0, alloc));
-            let one = success(ir.const_int(1, alloc));
-            let n_e = success(ir.var(n, alloc));
-            let i_e = success(ir.var(i, alloc));
+            let n = success(ir.add_var("n", IntSort::Nat));
+            let i = success(ir.add_var("i", IntSort::I64));
+            let zero = success(ir.const_int(0));
+            let one = success(ir.const_int(1));
+            let n_e = success(ir.var(n));
+            let i_e = success(ir.var(i));
 
-            let req = success(ir.pred_true(alloc));
-            let ens = success(ir.pred_true(alloc));
-            let inv_lo = success(ir.le(zero, i_e, alloc));
-            let inv_hi = success(ir.le(i_e, n_e, alloc));
-            let inv = success(ir.and(inv_lo, inv_hi, alloc));
-            let buggy_cond = success(ir.le(i_e, n_e, alloc));
+            let req = success(ir.pred_true());
+            let ens = success(ir.pred_true());
+            let inv_lo = success(ir.le(zero, i_e));
+            let inv_hi = success(ir.le(i_e, n_e));
+            let inv = success(ir.and(inv_lo, inv_hi));
+            let buggy_cond = success(ir.le(i_e, n_e));
 
-            let chk = success(ir.index_check(i_e, n_e, 42, alloc));
-            let i_plus_1 = success(ir.add(i_e, one, alloc));
-            let inc = success(ir.assign(i, i_plus_1, alloc));
-            let lbody = success(ir.seq(&[chk, inc], alloc));
-            let init = success(ir.assign(i, zero, alloc));
-            let wh = success(ir.while_loop(inv, buggy_cond, lbody, alloc));
-            let body = success(ir.seq(&[init, wh], alloc));
+            let chk = success(ir.index_check(i_e, n_e, 42));
+            let i_plus_1 = success(ir.add(i_e, one));
+            let inc = success(ir.assign(i, i_plus_1));
+            let lbody = success(ir.seq(&[chk, inc]));
+            let init = success(ir.assign(i, zero));
+            let wh = success(ir.while_loop(inv, buggy_cond, lbody));
+            let body = success(ir.seq(&[init, wh]));
 
-            let contract = success(ir.make_contract("buggy_off_by_one", req, ens, body, alloc));
+            let contract = success(ir.make_contract("buggy_off_by_one", req, ens, body));
             let verdict = success(verify_contract(&mut ir, &contract, alloc));
             let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
 
@@ -860,28 +860,28 @@ fn buggy_loop_off_by_one_and_missing_invariant_produce_counterexamples() {
                 LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
                     x.free(alloc);
                 });
-            let n = success(ir.add_var("n", IntSort::Nat, alloc));
-            let i = success(ir.add_var("i", IntSort::I64, alloc));
-            let zero = success(ir.const_int(0, alloc));
-            let one = success(ir.const_int(1, alloc));
-            let n_e = success(ir.var(n, alloc));
-            let i_e = success(ir.var(i, alloc));
+            let n = success(ir.add_var("n", IntSort::Nat));
+            let i = success(ir.add_var("i", IntSort::I64));
+            let zero = success(ir.const_int(0));
+            let one = success(ir.const_int(1));
+            let n_e = success(ir.var(n));
+            let i_e = success(ir.var(i));
 
-            let req = success(ir.pred_true(alloc));
-            let ens = success(ir.eq(i_e, n_e, alloc));
+            let req = success(ir.pred_true());
+            let ens = success(ir.eq(i_e, n_e));
             // Missing `0 <= i`!
-            let weak_inv = success(ir.le(i_e, n_e, alloc));
-            let cond = success(ir.lt(i_e, n_e, alloc));
+            let weak_inv = success(ir.le(i_e, n_e));
+            let cond = success(ir.lt(i_e, n_e));
 
-            let chk = success(ir.index_check(i_e, n_e, 77, alloc));
-            let i_plus_1 = success(ir.add(i_e, one, alloc));
-            let inc = success(ir.assign(i, i_plus_1, alloc));
-            let lbody = success(ir.seq(&[chk, inc], alloc));
-            let init = success(ir.assign(i, zero, alloc));
-            let wh = success(ir.while_loop(weak_inv, cond, lbody, alloc));
-            let body = success(ir.seq(&[init, wh], alloc));
+            let chk = success(ir.index_check(i_e, n_e, 77));
+            let i_plus_1 = success(ir.add(i_e, one));
+            let inc = success(ir.assign(i, i_plus_1));
+            let lbody = success(ir.seq(&[chk, inc]));
+            let init = success(ir.assign(i, zero));
+            let wh = success(ir.while_loop(weak_inv, cond, lbody));
+            let body = success(ir.seq(&[init, wh]));
 
-            let contract = success(ir.make_contract("missing_lower_inv", req, ens, body, alloc));
+            let contract = success(ir.make_contract("missing_lower_inv", req, ens, body));
             let verdict = success(verify_contract(&mut ir, &contract, alloc));
             let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
 
@@ -898,27 +898,27 @@ fn buggy_loop_off_by_one_and_missing_invariant_produce_counterexamples() {
                 LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
                     x.free(alloc);
                 });
-            let n = success(ir.add_var("n", IntSort::Nat, alloc));
-            let i = success(ir.add_var("i", IntSort::I64, alloc));
-            let neg_one = success(ir.const_int(-1, alloc));
-            let zero = success(ir.const_int(0, alloc));
-            let one = success(ir.const_int(1, alloc));
-            let n_e = success(ir.var(n, alloc));
-            let i_e = success(ir.var(i, alloc));
+            let n = success(ir.add_var("n", IntSort::Nat));
+            let i = success(ir.add_var("i", IntSort::I64));
+            let neg_one = success(ir.const_int(-1));
+            let zero = success(ir.const_int(0));
+            let one = success(ir.const_int(1));
+            let n_e = success(ir.var(n));
+            let i_e = success(ir.var(i));
 
-            let req = success(ir.pred_true(alloc));
-            let ens = success(ir.pred_true(alloc));
-            let inv_lo = success(ir.le(zero, i_e, alloc));
-            let inv_hi = success(ir.le(i_e, n_e, alloc));
-            let inv = success(ir.and(inv_lo, inv_hi, alloc));
-            let cond = success(ir.lt(i_e, n_e, alloc));
-            let i_plus_1 = success(ir.add(i_e, one, alloc));
-            let inc = success(ir.assign(i, i_plus_1, alloc));
-            let init = success(ir.assign(i, neg_one, alloc));
-            let wh = success(ir.while_loop(inv, cond, inc, alloc));
-            let body = success(ir.seq(&[init, wh], alloc));
+            let req = success(ir.pred_true());
+            let ens = success(ir.pred_true());
+            let inv_lo = success(ir.le(zero, i_e));
+            let inv_hi = success(ir.le(i_e, n_e));
+            let inv = success(ir.and(inv_lo, inv_hi));
+            let cond = success(ir.lt(i_e, n_e));
+            let i_plus_1 = success(ir.add(i_e, one));
+            let inc = success(ir.assign(i, i_plus_1));
+            let init = success(ir.assign(i, neg_one));
+            let wh = success(ir.while_loop(inv, cond, inc));
+            let body = success(ir.seq(&[init, wh]));
 
-            let contract = success(ir.make_contract("broken_base_case", req, ens, body, alloc));
+            let contract = success(ir.make_contract("broken_base_case", req, ens, body));
             let verdict = success(verify_contract(&mut ir, &contract, alloc));
             let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
 
@@ -938,27 +938,27 @@ fn disjoint_swap_proved_and_overlapping_swap_refuted() {
                 LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
                     x.free(alloc);
                 });
-            let xs = success(ir.add_var("xs", IntSort::Int, alloc));
-            let i = success(ir.add_var("i", IntSort::I64, alloc));
-            let j = success(ir.add_var("j", IntSort::I64, alloc));
-            let zero = success(ir.const_int(0, alloc));
-            let i_e = success(ir.var(i, alloc));
-            let j_e = success(ir.var(j, alloc));
-            let len_xs = success(ir.len(xs, alloc));
+            let xs = success(ir.add_var("xs", IntSort::Int));
+            let i = success(ir.add_var("i", IntSort::I64));
+            let j = success(ir.add_var("j", IntSort::I64));
+            let zero = success(ir.const_int(0));
+            let i_e = success(ir.var(i));
+            let j_e = success(ir.var(j));
+            let len_xs = success(ir.len(xs));
 
-            let p1 = success(ir.le(zero, i_e, alloc));
-            let p2 = success(ir.lt(i_e, j_e, alloc));
-            let p3 = success(ir.lt(j_e, len_xs, alloc));
-            let p12 = success(ir.and(p1, p2, alloc));
-            let req = success(ir.and(p12, p3, alloc));
-            let ens = success(ir.pred_true(alloc));
+            let p1 = success(ir.le(zero, i_e));
+            let p2 = success(ir.lt(i_e, j_e));
+            let p3 = success(ir.lt(j_e, len_xs));
+            let p12 = success(ir.and(p1, p2));
+            let req = success(ir.and(p12, p3));
+            let ens = success(ir.pred_true());
 
-            let c1 = success(ir.index_check(i_e, len_xs, 1, alloc));
-            let c2 = success(ir.index_check(j_e, len_xs, 2, alloc));
-            let c3 = success(ir.disjoint_check(i_e, j_e, 3, alloc));
-            let body = success(ir.seq(&[c1, c2, c3], alloc));
+            let c1 = success(ir.index_check(i_e, len_xs, 1));
+            let c2 = success(ir.index_check(j_e, len_xs, 2));
+            let c3 = success(ir.disjoint_check(i_e, j_e, 3));
+            let body = success(ir.seq(&[c1, c2, c3]));
 
-            let contract = success(ir.make_contract("disjoint_swap", req, ens, body, alloc));
+            let contract = success(ir.make_contract("disjoint_swap", req, ens, body));
             let verdict = success(verify_contract(&mut ir, &contract, alloc));
             let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
             assert!(v_guard.is_proved(), "disjoint swap must verify: {:?}", &*v_guard);
@@ -970,23 +970,23 @@ fn disjoint_swap_proved_and_overlapping_swap_refuted() {
                 LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
                     x.free(alloc);
                 });
-            let xs = success(ir.add_var("xs", IntSort::Int, alloc));
-            let i = success(ir.add_var("i", IntSort::I64, alloc));
-            let j = success(ir.add_var("j", IntSort::I64, alloc));
-            let zero = success(ir.const_int(0, alloc));
-            let i_e = success(ir.var(i, alloc));
-            let j_e = success(ir.var(j, alloc));
-            let len_xs = success(ir.len(xs, alloc));
+            let xs = success(ir.add_var("xs", IntSort::Int));
+            let i = success(ir.add_var("i", IntSort::I64));
+            let j = success(ir.add_var("j", IntSort::I64));
+            let zero = success(ir.const_int(0));
+            let i_e = success(ir.var(i));
+            let j_e = success(ir.var(j));
+            let len_xs = success(ir.len(xs));
 
-            let p1 = success(ir.le(zero, i_e, alloc));
-            let p2 = success(ir.le(i_e, j_e, alloc));
-            let p3 = success(ir.lt(j_e, len_xs, alloc));
-            let p12 = success(ir.and(p1, p2, alloc));
-            let req = success(ir.and(p12, p3, alloc));
-            let ens = success(ir.pred_true(alloc));
+            let p1 = success(ir.le(zero, i_e));
+            let p2 = success(ir.le(i_e, j_e));
+            let p3 = success(ir.lt(j_e, len_xs));
+            let p12 = success(ir.and(p1, p2));
+            let req = success(ir.and(p12, p3));
+            let ens = success(ir.pred_true());
 
-            let c3 = success(ir.disjoint_check(i_e, j_e, 99, alloc));
-            let contract = success(ir.make_contract("overlapping_swap", req, ens, c3, alloc));
+            let c3 = success(ir.disjoint_check(i_e, j_e, 99));
+            let contract = success(ir.make_contract("overlapping_swap", req, ens, c3));
             let verdict = success(verify_contract(&mut ir, &contract, alloc));
             let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
 
@@ -1005,36 +1005,36 @@ fn overflow_freedom_interval_proved_and_tight_bound_refuted() {
         let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
             x.free(alloc);
         });
-        let a = success(ir.add_var("a", IntSort::I64, alloc));
-        let b = success(ir.add_var("b", IntSort::I64, alloc));
-        let zero = success(ir.const_int(0, alloc));
-        let k1000 = success(ir.const_int(1000, alloc));
-        let k2000 = success(ir.const_int(2000, alloc));
-        let k1999 = success(ir.const_int(1999, alloc));
-        let a_e = success(ir.var(a, alloc));
-        let b_e = success(ir.var(b, alloc));
-        let sum = success(ir.add(a_e, b_e, alloc));
+        let a = success(ir.add_var("a", IntSort::I64));
+        let b = success(ir.add_var("b", IntSort::I64));
+        let zero = success(ir.const_int(0));
+        let k1000 = success(ir.const_int(1000));
+        let k2000 = success(ir.const_int(2000));
+        let k1999 = success(ir.const_int(1999));
+        let a_e = success(ir.var(a));
+        let b_e = success(ir.var(b));
+        let sum = success(ir.add(a_e, b_e));
 
-        let a_lo = success(ir.le(zero, a_e, alloc));
-        let a_hi = success(ir.le(a_e, k1000, alloc));
-        let b_lo = success(ir.le(zero, b_e, alloc));
-        let b_hi = success(ir.le(b_e, k1000, alloc));
-        let ab1 = success(ir.and(a_lo, a_hi, alloc));
-        let ab2 = success(ir.and(b_lo, b_hi, alloc));
-        let req = success(ir.and(ab1, ab2, alloc));
+        let a_lo = success(ir.le(zero, a_e));
+        let a_hi = success(ir.le(a_e, k1000));
+        let b_lo = success(ir.le(zero, b_e));
+        let b_hi = success(ir.le(b_e, k1000));
+        let ab1 = success(ir.and(a_lo, a_hi));
+        let ab2 = success(ir.and(b_lo, b_hi));
+        let req = success(ir.and(ab1, ab2));
 
         // Proved: `0 <= a <= 1000 && 0 <= b <= 1000 ==> a + b <= 2000`.
-        let ens_ok = success(ir.le(sum, k2000, alloc));
-        let ovf_chk = success(ir.non_overflow_check(sum, 0, 2000, 1, alloc));
-        let c_ok = success(ir.make_contract("add_bounded", req, ens_ok, ovf_chk, alloc));
+        let ens_ok = success(ir.le(sum, k2000));
+        let ovf_chk = success(ir.non_overflow_check(sum, 0, 2000, 1));
+        let c_ok = success(ir.make_contract("add_bounded", req, ens_ok, ovf_chk));
         let v_ok = success(verify_contract(&mut ir, &c_ok, alloc));
         let v_ok_g = LinearGuard::new(v_ok, |v: Verdict<'_>| v.free(alloc));
         assert!(v_ok_g.is_proved(), "bounded sum must verify: {:?}", &*v_ok_g);
 
         // Counterexample: `0 <= a <= 1000 && 0 <= b <= 1000 ==> a + b <= 1999` fails at `a = 1000, b = 1000`.
-        let ens_tight = success(ir.le(sum, k1999, alloc));
-        let nop = success(ir.nop(alloc));
-        let c_bad = success(ir.make_contract("add_too_tight", req, ens_tight, nop, alloc));
+        let ens_tight = success(ir.le(sum, k1999));
+        let nop = success(ir.nop());
+        let c_bad = success(ir.make_contract("add_too_tight", req, ens_tight, nop));
         let v_bad = success(verify_contract(&mut ir, &c_bad, alloc));
         let v_bad_g = LinearGuard::new(v_bad, |v: Verdict<'_>| v.free(alloc));
         assert!(matches!(&*v_bad_g, Verdict::Counterexample { model, .. }
@@ -1050,81 +1050,81 @@ fn congruence_closure_and_disequality_rules() {
         let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
             x.free(alloc);
         });
-        let a = ir.add_var("a", IntSort::Int, alloc)?;
-        let b = ir.add_var("b", IntSort::Int, alloc)?;
-        let c = ir.add_var("c", IntSort::Int, alloc)?;
-        let d = ir.add_var("d", IntSort::Int, alloc)?;
-        let f = ir.add_func("f", FuncArity::UNARY, alloc)?;
-        let g = ir.add_func("g", FuncArity::BINARY, alloc)?;
+        let a = ir.add_var("a", IntSort::Int)?;
+        let b = ir.add_var("b", IntSort::Int)?;
+        let c = ir.add_var("c", IntSort::Int)?;
+        let d = ir.add_var("d", IntSort::Int)?;
+        let f = ir.add_func("f", FuncArity::UNARY)?;
+        let g = ir.add_func("g", FuncArity::BINARY)?;
 
-        let a_e = ir.var(a, alloc)?;
-        let b_e = ir.var(b, alloc)?;
-        let c_e = ir.var(c, alloc)?;
-        let d_e = ir.var(d, alloc)?;
-        let one = ir.const_int(1, alloc)?;
-        let zero = ir.const_int(0, alloc)?;
+        let a_e = ir.var(a)?;
+        let b_e = ir.var(b)?;
+        let c_e = ir.var(c)?;
+        let d_e = ir.var(d)?;
+        let one = ir.const_int(1)?;
+        let zero = ir.const_int(0)?;
 
         // 1. `a == b ==> f(a) == f(b)`
-        let fa = ir.app(f, a_e, alloc)?;
-        let fb = ir.app(f, b_e, alloc)?;
-        let ab = ir.eq(a_e, b_e, alloc)?;
-        let fafb = ir.eq(fa, fb, alloc)?;
-        let p1 = ir.implies(ab, fafb, alloc)?;
+        let fa = ir.app(f, a_e)?;
+        let fb = ir.app(f, b_e)?;
+        let ab = ir.eq(a_e, b_e)?;
+        let fafb = ir.eq(fa, fb)?;
+        let p1 = ir.implies(ab, fafb)?;
         let verdict = prove_pred(&ir, p1, alloc);
         let proved = verdict.is_proved();
         verdict.free(alloc);
         assert!(proved, "a == b ==> f(a) == f(b) must be proved");
 
         // 2. Compound shifted argument: `b == a + 1 ==> f(b) == f(a + 1)`
-        let a_plus_1 = ir.add(a_e, one, alloc)?;
-        let f_ap1 = ir.app(f, a_plus_1, alloc)?;
-        let b_eq_ap1 = ir.eq(b_e, a_plus_1, alloc)?;
-        let fb_eq_fap1 = ir.eq(fb, f_ap1, alloc)?;
-        let p2 = ir.implies(b_eq_ap1, fb_eq_fap1, alloc)?;
+        let a_plus_1 = ir.add(a_e, one)?;
+        let f_ap1 = ir.app(f, a_plus_1)?;
+        let b_eq_ap1 = ir.eq(b_e, a_plus_1)?;
+        let fb_eq_fap1 = ir.eq(fb, f_ap1)?;
+        let p2 = ir.implies(b_eq_ap1, fb_eq_fap1)?;
         let verdict = prove_pred(&ir, p2, alloc);
         let proved = verdict.is_proved();
         verdict.free(alloc);
         assert!(proved, "b == a + 1 ==> f(b) == f(a + 1) must be proved");
 
         // 3. Transitive `len` congruence: `a == b && b == c && len(a) > 0 ==> len(c) > 0`
-        let bc = ir.eq(b_e, c_e, alloc)?;
-        let len_a = ir.len(a, alloc)?;
-        let len_c = ir.len(c, alloc)?;
-        let la_pos = ir.gt(len_a, zero, alloc)?;
-        let lc_pos = ir.gt(len_c, zero, alloc)?;
-        let prem1 = ir.and(ab, bc, alloc)?;
-        let prem = ir.and(prem1, la_pos, alloc)?;
-        let p3 = ir.implies(prem, lc_pos, alloc)?;
+        let bc = ir.eq(b_e, c_e)?;
+        let len_a = ir.len(a)?;
+        let len_c = ir.len(c)?;
+        let la_pos = ir.gt(len_a, zero)?;
+        let lc_pos = ir.gt(len_c, zero)?;
+        let prem1 = ir.and(ab, bc)?;
+        let prem = ir.and(prem1, la_pos)?;
+        let p3 = ir.implies(prem, lc_pos)?;
         let verdict = prove_pred(&ir, p3, alloc);
         let proved = verdict.is_proved();
         verdict.free(alloc);
         assert!(proved, "transitive len congruence must be proved");
 
         // 4. Binary congruence: `a == b && c == d ==> g(a, c) == g(b, d)`
-        let cd = ir.eq(c_e, d_e, alloc)?;
-        let gac = ir.app2(g, a_e, c_e, alloc)?;
-        let gbd = ir.app2(g, b_e, d_e, alloc)?;
-        let ab_cd = ir.and(ab, cd, alloc)?;
-        let g_eq = ir.eq(gac, gbd, alloc)?;
-        let p4 = ir.implies(ab_cd, g_eq, alloc)?;
+        let cd = ir.eq(c_e, d_e)?;
+        let gac = ir.app2(g, a_e, c_e)?;
+        let gbd = ir.app2(g, b_e, d_e)?;
+        let ab_cd = ir.and(ab, cd)?;
+        let g_eq = ir.eq(gac, gbd)?;
+        let p4 = ir.implies(ab_cd, g_eq)?;
         let verdict = prove_pred(&ir, p4, alloc);
         let proved = verdict.is_proved();
         verdict.free(alloc);
         assert!(proved, "binary congruence must be proved");
 
         // 5. Disequality + inequality: `a != b && a <= b ==> a < b`
-        let a_ne_b = ir.ne(a_e, b_e, alloc)?;
-        let a_le_b = ir.le(a_e, b_e, alloc)?;
-        let a_lt_b = ir.lt(a_e, b_e, alloc)?;
-        let diseq_prem = ir.and(a_ne_b, a_le_b, alloc)?;
-        let p5 = ir.implies(diseq_prem, a_lt_b, alloc)?;
+        let a_ne_b = ir.ne(a_e, b_e)?;
+        let a_le_b = ir.le(a_e, b_e)?;
+        let a_lt_b = ir.lt(a_e, b_e)?;
+        let diseq_prem = ir.and(a_ne_b, a_le_b)?;
+        let p5 = ir.implies(diseq_prem, a_lt_b)?;
         let verdict = prove_pred(&ir, p5, alloc);
         let proved = verdict.is_proved();
         verdict.free(alloc);
         assert!(proved, "a != b && a <= b ==> a < b must be proved");
 
         // 6. Negative congruence test: `a != b ==> f(a) == f(b)` MUST give counterexample!
-        let p6 = ir.implies(a_ne_b, fafb, alloc)?;
+        let p6 = ir.implies(a_ne_b, fafb)?;
         let v6 = LinearGuard::new(prove_pred(&ir, p6, alloc), |v: Verdict<'_>| v.free(alloc));
         assert!(v6.is_counterexample(), "a != b ==> f(a) == f(b) must be refuted: {:?}", &*v6);
         Ok::<_, VerifyError>(())
@@ -1137,15 +1137,15 @@ fn pruning_keeps_original_conjunct_depth() {
     let result = run_leak_checked(|alloc| {
         let limits = VerifyLimits { max_depth: 2, ..VerifyLimits::SHIPPED };
         let mut ir = LinearGuard::new(VerifyIr::new(limits), |v: VerifyIr<'_>| v.free(alloc));
-        let f = ir.pred_false(alloc)?;
-        let p = ir.not(f, alloc)?;
-        let within = ir.implies(p, p, alloc)?;
+        let f = ir.pred_false()?;
+        let p = ir.not(f)?;
+        let within = ir.implies(p, p)?;
         crate::vc::prune_and_isolate_context(&ir, within, alloc)?.free(alloc);
 
         // Each negation fits on its own. The conjunction puts its child
         // one level beyond the budget under the outer implication.
-        let both = ir.and(p, p, alloc)?;
-        let nested = ir.implies(both, p, alloc)?;
+        let both = ir.and(p, p)?;
+        let nested = ir.implies(both, p)?;
         let err = VerifyError::DepthExceeded { depth: 3, limit: 2 };
         assert_eq!(
             crate::vc::prune_and_isolate_context(&ir, nested, alloc).map(|v| v.free(alloc)),
@@ -1169,10 +1169,10 @@ fn nonlinear_and_budget_exhaustion_return_unknown_never_proved() {
                 LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
                     x.free(alloc);
                 });
-            let x = success(ir.add_var("x", IntSort::Nat, alloc));
-            let x_e = success(ir.var(x, alloc));
-            let xx = success(ir.mul(x_e, x_e, alloc));
-            let goal = success(ir.ge(xx, x_e, alloc));
+            let x = success(ir.add_var("x", IntSort::Nat));
+            let x_e = success(ir.var(x));
+            let xx = success(ir.mul(x_e, x_e));
+            let goal = success(ir.ge(xx, x_e));
 
             let verdict = LinearGuard::new(prove_pred(&ir, goal, alloc), |v: Verdict<'_>| {
                 v.free(alloc);
@@ -1185,15 +1185,15 @@ fn nonlinear_and_budget_exhaustion_return_unknown_never_proved() {
             let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
                 v.free(alloc);
             });
-            let x = success(ir.add_var("x", IntSort::U64, alloc));
-            let y = success(ir.add_var("y", IntSort::U64, alloc));
-            let x = success(ir.var(x, alloc));
-            let y = success(ir.var(y, alloc));
-            let max = success(ir.const_int(i128::MAX, alloc));
-            let zero = success(ir.const_int(0, alloc));
-            let product = success(ir.mul(max, y, alloc));
-            let sum = success(ir.add(x, product, alloc));
-            let goal = success(ir.ge(sum, zero, alloc));
+            let x = success(ir.add_var("x", IntSort::U64));
+            let y = success(ir.add_var("y", IntSort::U64));
+            let x = success(ir.var(x));
+            let y = success(ir.var(y));
+            let max = success(ir.const_int(i128::MAX));
+            let zero = success(ir.const_int(0));
+            let product = success(ir.mul(max, y));
+            let sum = success(ir.add(x, product));
+            let goal = success(ir.ge(sum, zero));
             let verdict = LinearGuard::new(prove_pred(&ir, goal, alloc), |v: Verdict<'_>| v.free(alloc));
             assert!(matches!(&*verdict, Verdict::Unknown { reason: UnknownReason::WeightOverflow, .. }));
         }
@@ -1203,17 +1203,17 @@ fn nonlinear_and_budget_exhaustion_return_unknown_never_proved() {
             let mut tight = VerifyLimits::SHIPPED;
             tight.max_steps = 4;
             let mut ir = LinearGuard::new(VerifyIr::new(tight), |x: VerifyIr<'_>| x.free(alloc));
-            let a = success(ir.add_var("a", IntSort::Int, alloc));
-            let b = success(ir.add_var("b", IntSort::Int, alloc));
-            let c = success(ir.add_var("c", IntSort::Int, alloc));
-            let a_e = success(ir.var(a, alloc));
-            let b_e = success(ir.var(b, alloc));
-            let c_e = success(ir.var(c, alloc));
-            let ab = success(ir.lt(a_e, b_e, alloc));
-            let bc = success(ir.lt(b_e, c_e, alloc));
-            let ac = success(ir.lt(a_e, c_e, alloc));
-            let prem = success(ir.and(ab, bc, alloc));
-            let goal = success(ir.implies(prem, ac, alloc));
+            let a = success(ir.add_var("a", IntSort::Int));
+            let b = success(ir.add_var("b", IntSort::Int));
+            let c = success(ir.add_var("c", IntSort::Int));
+            let a_e = success(ir.var(a));
+            let b_e = success(ir.var(b));
+            let c_e = success(ir.var(c));
+            let ab = success(ir.lt(a_e, b_e));
+            let bc = success(ir.lt(b_e, c_e));
+            let ac = success(ir.lt(a_e, c_e));
+            let prem = success(ir.and(ab, bc));
+            let goal = success(ir.implies(prem, ac));
 
             let verdict = LinearGuard::new(prove_pred(&ir, goal, alloc), |v: Verdict<'_>| {
                 v.free(alloc);
@@ -1231,17 +1231,17 @@ fn smtlib2_emitter_valid_deterministic_and_bounded() {
         let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
             x.free(alloc);
         });
-        let xs = ir.add_var("xs", IntSort::Int, alloc)?;
-        let i = ir.add_var("i", IntSort::Nat, alloc)?;
-        let f = ir.add_func("hash", FuncArity::UNARY, alloc)?;
+        let xs = ir.add_var("xs", IntSort::Int)?;
+        let i = ir.add_var("i", IntSort::Nat)?;
+        let f = ir.add_func("hash", FuncArity::UNARY)?;
 
-        let i_e = ir.var(i, alloc)?;
-        let len_xs = ir.len(xs, alloc)?;
-        let fi = ir.app(f, i_e, alloc)?;
-        let zero = ir.const_int(0, alloc)?;
-        let p1 = ir.lt(i_e, len_xs, alloc)?;
-        let p2 = ir.ge(fi, zero, alloc)?;
-        let pred = ir.implies(p1, p2, alloc)?;
+        let i_e = ir.var(i)?;
+        let len_xs = ir.len(xs)?;
+        let fi = ir.app(f, i_e)?;
+        let zero = ir.const_int(0)?;
+        let p1 = ir.lt(i_e, len_xs)?;
+        let p2 = ir.ge(fi, zero)?;
+        let pred = ir.implies(p1, p2)?;
 
         // 1. QF_LIA / QF_UFLIA emission + byte-for-byte determinism check.
         let mut buf1 = OwnString::new_in(*alloc.alloc());
@@ -1294,9 +1294,9 @@ fn smtlib2_emitter_valid_deterministic_and_bounded() {
         let result = (|| {
             let mut ir_small =
                 LinearGuard::new(VerifyIr::new(small_limits), |x: VerifyIr<'_>| x.free(alloc));
-            let x = ir_small.add_var("x", IntSort::Int, alloc)?;
-            let xe = ir_small.var(x, alloc)?;
-            let eq = ir_small.eq(xe, xe, alloc)?;
+            let x = ir_small.add_var("x", IntSort::Int)?;
+            let xe = ir_small.var(x)?;
+            let eq = ir_small.eq(xe, xe)?;
             let mut tiny = OwnString::new_in(*alloc.alloc());
             Ok::<_, VerifyError>(emit_smtlib2(
                 &ir_small, eq, "cap_test", None, SmtLogic::QfLia, &mut tiny, *alloc.alloc(),
@@ -1315,56 +1315,54 @@ fn smtlib2_emitter_valid_deterministic_and_bounded() {
 fn draw_diff_atom<'id>(
     tape: &Tape,
     ir: &mut VerifyIr<'id>,
-    vars: &[VarId],
-    alloc: &BrandedAlloc<'id, Alloc<'_>>,
+    vars: &[VarId]
 ) -> PredId {
     let ops = [CmpOp::Lt, CmpOp::Le, CmpOp::Eq, CmpOp::Ne, CmpOp::Gt, CmpOp::Ge];
     let op = *some(tape.pick(&ops, "cmp op"));
     let kind = tape.below(3, "atom kind");
     let v0 = vars[tape.index(vars.len(), "lhs var")];
-    let e0 = success(ir.var(v0, alloc));
+    let e0 = success(ir.var(v0));
     let rhs: ExprId = match kind {
         0 => {
             // `v0 op c`
             let c = i128::from(tape.int_in(-3..=3i32, "const"));
-            success(ir.const_int(c, alloc))
+            success(ir.const_int(c))
         }
         1 => {
             // `v0 op v1`
             let v1 = vars[tape.index(vars.len(), "rhs var")];
-            success(ir.var(v1, alloc))
+            success(ir.var(v1))
         }
         _ => {
             // `v0 op (v1 + c)`
             let v1 = vars[tape.index(vars.len(), "rhs var")];
-            let e1 = success(ir.var(v1, alloc));
+            let e1 = success(ir.var(v1));
             let c = i128::from(tape.int_in(-2..=2i32, "offset"));
-            let ce = success(ir.const_int(c, alloc));
-            success(ir.add(e1, ce, alloc))
+            let ce = success(ir.const_int(c));
+            success(ir.add(e1, ce))
         }
     };
-    success(ir.cmp(op, e0, rhs, alloc))
+    success(ir.cmp(op, e0, rhs))
 }
 
 fn draw_diff_formula<'id>(
     tape: &Tape,
     ir: &mut VerifyIr<'id>,
-    vars: &[VarId],
-    alloc: &BrandedAlloc<'id, Alloc<'_>>,
+    vars: &[VarId]
 ) -> PredId {
     // Draw a premise conjunction of 1..=4 difference atoms implying a 1..=2 atom conclusion,
     // or a disjunction/implication tree so both valid and invalid formulas occur frequently!
     let Ok(prem_count) = usize::try_from(tape.int_in(1..=4i32, "premise count")) else {
         panic!("premise count is in 1..=4");
     };
-    let mut prem = draw_diff_atom(tape, ir, vars, alloc);
+    let mut prem = draw_diff_atom(tape, ir, vars);
     let mut i = 1;
     while i < prem_count {
-        let next = draw_diff_atom(tape, ir, vars, alloc);
+        let next = draw_diff_atom(tape, ir, vars);
         if tape.coin("prem or") {
-            prem = success(ir.or(prem, next, alloc));
+            prem = success(ir.or(prem, next));
         } else {
-            prem = success(ir.and(prem, next, alloc));
+            prem = success(ir.and(prem, next));
         }
         i += 1;
     }
@@ -1372,19 +1370,19 @@ fn draw_diff_formula<'id>(
     let Ok(concl_count) = usize::try_from(tape.int_in(1..=2i32, "concl count")) else {
         panic!("conclusion count is in 1..=2");
     };
-    let mut concl = draw_diff_atom(tape, ir, vars, alloc);
+    let mut concl = draw_diff_atom(tape, ir, vars);
     if concl_count == 2 {
-        let next = draw_diff_atom(tape, ir, vars, alloc);
+        let next = draw_diff_atom(tape, ir, vars);
         if tape.coin("concl and") {
-            concl = success(ir.and(concl, next, alloc));
+            concl = success(ir.and(concl, next));
         } else {
-            concl = success(ir.or(concl, next, alloc));
+            concl = success(ir.or(concl, next));
         }
     }
     if tape.coin("negate concl") {
-        concl = success(ir.not(concl, alloc));
+        concl = success(ir.not(concl));
     }
-    success(ir.implies(prem, concl, alloc))
+    success(ir.implies(prem, concl))
 }
 
 /// Evaluates `formula` exhaustively over `[-3, 3]^3` (`343` points) to obtain an exact finite-box
@@ -1435,12 +1433,12 @@ fn check_boxed_soundness_and_completeness_oracle(
             x.free(alloc);
         });
         let box_sort = IntSort::Range { min: -3, max: 3 };
-        let v0 = success(ir.add_var("x", box_sort, alloc));
-        let v1 = success(ir.add_var("y", box_sort, alloc));
-        let v2 = success(ir.add_var("z", box_sort, alloc));
+        let v0 = success(ir.add_var("x", box_sort));
+        let v1 = success(ir.add_var("y", box_sort));
+        let v2 = success(ir.add_var("z", box_sort));
         let vars = [v0, v1, v2];
 
-        let formula = draw_diff_formula(tape, &mut ir, &vars, alloc);
+        let formula = draw_diff_formula(tape, &mut ir, &vars);
         let oracle_valid = brute_force_all_valid_box3(&ir, vars, formula, alloc);
 
         let verdict = LinearGuard::new(
@@ -1496,13 +1494,13 @@ fn sim_unbounded_soundness_oracle_256_cases() {
                 LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
                     x.free(alloc);
                 });
-            let v0 = success(ir.add_var("a", IntSort::Int, alloc));
-            let v1 = success(ir.add_var("b", IntSort::Int, alloc));
-            let v2 = success(ir.add_var("c", IntSort::Int, alloc));
-            let v3 = success(ir.add_var("d", IntSort::Int, alloc));
+            let v0 = success(ir.add_var("a", IntSort::Int));
+            let v1 = success(ir.add_var("b", IntSort::Int));
+            let v2 = success(ir.add_var("c", IntSort::Int));
+            let v3 = success(ir.add_var("d", IntSort::Int));
             let vars = [v0, v1, v2, v3];
 
-            let formula = draw_diff_formula(tape, &mut ir, &vars, alloc);
+            let formula = draw_diff_formula(tape, &mut ir, &vars);
             let verdict = LinearGuard::new(
                 prove_pred_planted(&ir, formula, alloc, NoPlant),
                 |v: Verdict<'_>| v.free(alloc),
@@ -1571,24 +1569,24 @@ fn the_oracle_catches_planted_drop_loop_inductive_step_and_skip_congruence() {
         let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
             x.free(alloc);
         });
-        let n = ir.add_var("n", IntSort::Nat, alloc)?;
-        let i = ir.add_var("i", IntSort::I64, alloc)?;
-        let zero = ir.const_int(0, alloc)?;
-        let one = ir.const_int(1, alloc)?;
-        let n_e = ir.var(n, alloc)?;
-        let i_e = ir.var(i, alloc)?;
+        let n = ir.add_var("n", IntSort::Nat)?;
+        let i = ir.add_var("i", IntSort::I64)?;
+        let zero = ir.const_int(0)?;
+        let one = ir.const_int(1)?;
+        let n_e = ir.var(n)?;
+        let i_e = ir.var(i)?;
 
-        let req = ir.pred_true(alloc)?;
-        let ens = ir.pred_true(alloc)?;
+        let req = ir.pred_true()?;
+        let ens = ir.pred_true()?;
         // Base case `i = 0` satisfies `i == 0`, but `i = i + 1` breaks `i == 0`!
-        let bad_inv = ir.eq(i_e, zero, alloc)?;
-        let cond = ir.lt(i_e, n_e, alloc)?;
-        let inc = ir.add(i_e, one, alloc)?;
-        let step = ir.assign(i, inc, alloc)?;
-        let init = ir.assign(i, zero, alloc)?;
-        let wh = ir.while_loop(bad_inv, cond, step, alloc)?;
-        let body = ir.seq(&[init, wh], alloc)?;
-        let contract = ir.make_contract("non_inductive", req, ens, body, alloc)?;
+        let bad_inv = ir.eq(i_e, zero)?;
+        let cond = ir.lt(i_e, n_e)?;
+        let inc = ir.add(i_e, one)?;
+        let step = ir.assign(i, inc)?;
+        let init = ir.assign(i, zero)?;
+        let wh = ir.while_loop(bad_inv, cond, step)?;
+        let body = ir.seq(&[init, wh])?;
+        let contract = ir.make_contract("non_inductive", req, ens, body)?;
 
         let real_v = verify_contract_planted(&mut ir, &contract, alloc, VerifyPlant::None)?;
         let refuted = real_v.is_counterexample();
@@ -1605,16 +1603,16 @@ fn the_oracle_catches_planted_drop_loop_inductive_step_and_skip_congruence() {
 
         // 2. Congruence control: `a == b ==> f(a) == f(b)` is Proved normally, NOT Proved under
         //    `VerifyPlant::SkipCongruencePropagation`.
-        let a = ir.add_var("a", IntSort::Int, alloc)?;
-        let b = ir.add_var("b", IntSort::Int, alloc)?;
-        let f = ir.add_func("f", FuncArity::UNARY, alloc)?;
-        let ae = ir.var(a, alloc)?;
-        let be = ir.var(b, alloc)?;
-        let fa = ir.app(f, ae, alloc)?;
-        let fb = ir.app(f, be, alloc)?;
-        let ab = ir.eq(ae, be, alloc)?;
-        let fafb = ir.eq(fa, fb, alloc)?;
-        let cong = ir.implies(ab, fafb, alloc)?;
+        let a = ir.add_var("a", IntSort::Int)?;
+        let b = ir.add_var("b", IntSort::Int)?;
+        let f = ir.add_func("f", FuncArity::UNARY)?;
+        let ae = ir.var(a)?;
+        let be = ir.var(b)?;
+        let fa = ir.app(f, ae)?;
+        let fb = ir.app(f, be)?;
+        let ab = ir.eq(ae, be)?;
+        let fafb = ir.eq(fa, fb)?;
+        let cong = ir.implies(ab, fafb)?;
 
         let c_real = prove_pred_planted(&ir, cong, alloc, VerifyPlant::None);
         let proved = c_real.is_proved();
@@ -1636,56 +1634,56 @@ fn if_branch_assume_and_nested_loops_proved() {
         let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
             x.free(alloc);
         });
-        let rows = success(ir.add_var("rows", IntSort::Nat, alloc));
-        let cols = success(ir.add_var("cols", IntSort::Nat, alloc));
-        let r = success(ir.add_var("r", IntSort::I64, alloc));
-        let c = success(ir.add_var("c", IntSort::I64, alloc));
+        let rows = success(ir.add_var("rows", IntSort::Nat));
+        let cols = success(ir.add_var("cols", IntSort::Nat));
+        let r = success(ir.add_var("r", IntSort::I64));
+        let c = success(ir.add_var("c", IntSort::I64));
 
-        let zero = success(ir.const_int(0, alloc));
-        let one = success(ir.const_int(1, alloc));
-        let rows_e = success(ir.var(rows, alloc));
-        let cols_e = success(ir.var(cols, alloc));
-        let r_e = success(ir.var(r, alloc));
-        let c_e = success(ir.var(c, alloc));
+        let zero = success(ir.const_int(0));
+        let one = success(ir.const_int(1));
+        let rows_e = success(ir.var(rows));
+        let cols_e = success(ir.var(cols));
+        let r_e = success(ir.var(r));
+        let c_e = success(ir.var(c));
 
         // Inner loop: `c = 0; while c < cols inv(0 <= c <= cols) { index_check(c, cols); index_check(r, rows); c = c + 1; }`
-        let c_inv_lo = success(ir.le(zero, c_e, alloc));
-        let c_inv_hi = success(ir.le(c_e, cols_e, alloc));
-        let c_inv = success(ir.and(c_inv_lo, c_inv_hi, alloc));
-        let c_cond = success(ir.lt(c_e, cols_e, alloc));
-        let chk_c = success(ir.index_check(c_e, cols_e, 1, alloc));
-        let chk_r = success(ir.index_check(r_e, rows_e, 2, alloc));
-        let c_plus_1 = success(ir.add(c_e, one, alloc));
-        let inc_c = success(ir.assign(c, c_plus_1, alloc));
-        let inner_body = success(ir.seq(&[chk_c, chk_r, inc_c], alloc));
-        let init_c = success(ir.assign(c, zero, alloc));
-        let inner_while = success(ir.while_loop(c_inv, c_cond, inner_body, alloc));
+        let c_inv_lo = success(ir.le(zero, c_e));
+        let c_inv_hi = success(ir.le(c_e, cols_e));
+        let c_inv = success(ir.and(c_inv_lo, c_inv_hi));
+        let c_cond = success(ir.lt(c_e, cols_e));
+        let chk_c = success(ir.index_check(c_e, cols_e, 1));
+        let chk_r = success(ir.index_check(r_e, rows_e, 2));
+        let c_plus_1 = success(ir.add(c_e, one));
+        let inc_c = success(ir.assign(c, c_plus_1));
+        let inner_body = success(ir.seq(&[chk_c, chk_r, inc_c]));
+        let init_c = success(ir.assign(c, zero));
+        let inner_while = success(ir.while_loop(c_inv, c_cond, inner_body));
 
         // Outer loop: `r = 0; while r < rows inv(0 <= r <= rows) { if cols > 0 { inner } else { nop }; r = r + 1; }`
-        let cols_pos = success(ir.gt(cols_e, zero, alloc));
-        let nop = success(ir.nop(alloc));
-        let inner_seq = success(ir.seq(&[init_c, inner_while], alloc));
-        let guard_if = success(ir.if_stmt(cols_pos, inner_seq, nop, alloc));
-        let r_plus_1 = success(ir.add(r_e, one, alloc));
-        let inc_r = success(ir.assign(r, r_plus_1, alloc));
-        let outer_body = success(ir.seq(&[guard_if, inc_r], alloc));
+        let cols_pos = success(ir.gt(cols_e, zero));
+        let nop = success(ir.nop());
+        let inner_seq = success(ir.seq(&[init_c, inner_while]));
+        let guard_if = success(ir.if_stmt(cols_pos, inner_seq, nop));
+        let r_plus_1 = success(ir.add(r_e, one));
+        let inc_r = success(ir.assign(r, r_plus_1));
+        let outer_body = success(ir.seq(&[guard_if, inc_r]));
 
-        let r_inv_lo = success(ir.le(zero, r_e, alloc));
-        let r_inv_hi = success(ir.le(r_e, rows_e, alloc));
-        let r_inv = success(ir.and(r_inv_lo, r_inv_hi, alloc));
-        let r_cond = success(ir.lt(r_e, rows_e, alloc));
-        let init_r = success(ir.assign(r, zero, alloc));
-        let outer_while = success(ir.while_loop(r_inv, r_cond, outer_body, alloc));
+        let r_inv_lo = success(ir.le(zero, r_e));
+        let r_inv_hi = success(ir.le(r_e, rows_e));
+        let r_inv = success(ir.and(r_inv_lo, r_inv_hi));
+        let r_cond = success(ir.lt(r_e, rows_e));
+        let init_r = success(ir.assign(r, zero));
+        let outer_while = success(ir.while_loop(r_inv, r_cond, outer_body));
 
-        let rows_ge_zero = success(ir.le(zero, rows_e, alloc));
-        let assume_ok = success(ir.assume_stmt(rows_ge_zero, alloc));
-        let r_eq_rows = success(ir.eq(r_e, rows_e, alloc));
-        let final_assert = success(ir.assert_stmt(r_eq_rows, 3, alloc));
-        let body = success(ir.seq(&[assume_ok, init_r, outer_while, final_assert], alloc));
+        let rows_ge_zero = success(ir.le(zero, rows_e));
+        let assume_ok = success(ir.assume_stmt(rows_ge_zero));
+        let r_eq_rows = success(ir.eq(r_e, rows_e));
+        let final_assert = success(ir.assert_stmt(r_eq_rows, 3));
+        let body = success(ir.seq(&[assume_ok, init_r, outer_while, final_assert]));
 
-        let req = success(ir.pred_true(alloc));
-        let ens = success(ir.eq(r_e, rows_e, alloc));
-        let contract = success(ir.make_contract("nested_matrix_walk", req, ens, body, alloc));
+        let req = success(ir.pred_true());
+        let ens = success(ir.eq(r_e, rows_e));
+        let contract = success(ir.make_contract("nested_matrix_walk", req, ens, body));
 
         let verdict = success(verify_contract(&mut ir, &contract, alloc));
         let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
@@ -1705,46 +1703,46 @@ fn verus_unreachable_context_pruning_preserves_verdicts_and_isolates_nonlinear()
             x.free(alloc);
         });
 
-        let i = ir.add_var("i", IntSort::Nat, alloc)?;
-        let n = ir.add_var("n", IntSort::Nat, alloc)?;
-        let u = ir.add_var("u", IntSort::Int, alloc)?;
-        let v = ir.add_var("v", IntSort::Int, alloc)?;
-        let a = ir.add_var("a", IntSort::Int, alloc)?;
-        let b = ir.add_var("b", IntSort::Int, alloc)?;
-        let c = ir.add_var("c", IntSort::Int, alloc)?;
-        let noise_fn = ir.add_func("noise", FuncArity::UNARY, alloc)?;
+        let i = ir.add_var("i", IntSort::Nat)?;
+        let n = ir.add_var("n", IntSort::Nat)?;
+        let u = ir.add_var("u", IntSort::Int)?;
+        let v = ir.add_var("v", IntSort::Int)?;
+        let a = ir.add_var("a", IntSort::Int)?;
+        let b = ir.add_var("b", IntSort::Int)?;
+        let c = ir.add_var("c", IntSort::Int)?;
+        let noise_fn = ir.add_func("noise", FuncArity::UNARY)?;
 
-        let i_e = ir.var(i, alloc)?;
-        let n_e = ir.var(n, alloc)?;
-        let u_e = ir.var(u, alloc)?;
-        let v_e = ir.var(v, alloc)?;
-        let a_e = ir.var(a, alloc)?;
-        let b_e = ir.var(b, alloc)?;
-        let c_e = ir.var(c, alloc)?;
-        let zero = ir.const_int(0, alloc)?;
-        let k10 = ir.const_int(10, alloc)?;
-        let k20 = ir.const_int(20, alloc)?;
+        let i_e = ir.var(i)?;
+        let n_e = ir.var(n)?;
+        let u_e = ir.var(u)?;
+        let v_e = ir.var(v)?;
+        let a_e = ir.var(a)?;
+        let b_e = ir.var(b)?;
+        let c_e = ir.var(c)?;
+        let zero = ir.const_int(0)?;
+        let k10 = ir.const_int(10)?;
+        let k20 = ir.const_int(20)?;
 
         // Unrelated linear, UF, and nonlinear hypotheses (including `i * i >= 0` sharing `i`!).
-        let h_u = ir.eq(u_e, k10, alloc)?;
-        let h_v = ir.eq(v_e, k20, alloc)?;
-        let nu = ir.app(noise_fn, u_e, alloc)?;
-        let h_uf = ir.gt(nu, zero, alloc)?;
-        let ab = ir.mul(a_e, b_e, alloc)?;
-        let h_nl_unrelated = ir.eq(ab, c_e, alloc)?;
-        let ii = ir.mul(i_e, i_e, alloc)?;
-        let h_nl_shared = ir.ge(ii, zero, alloc)?;
-        let h_rel = ir.lt(i_e, n_e, alloc)?;
+        let h_u = ir.eq(u_e, k10)?;
+        let h_v = ir.eq(v_e, k20)?;
+        let nu = ir.app(noise_fn, u_e)?;
+        let h_uf = ir.gt(nu, zero)?;
+        let ab = ir.mul(a_e, b_e)?;
+        let h_nl_unrelated = ir.eq(ab, c_e)?;
+        let ii = ir.mul(i_e, i_e)?;
+        let h_nl_shared = ir.ge(ii, zero)?;
+        let h_rel = ir.lt(i_e, n_e)?;
 
-        let p1 = ir.and(h_u, h_v, alloc)?;
-        let p2 = ir.and(p1, h_uf, alloc)?;
-        let p3 = ir.and(p2, h_nl_unrelated, alloc)?;
-        let p4 = ir.and(p3, h_nl_shared, alloc)?;
-        let all_hyps = ir.and(p4, h_rel, alloc)?;
+        let p1 = ir.and(h_u, h_v)?;
+        let p2 = ir.and(p1, h_uf)?;
+        let p3 = ir.and(p2, h_nl_unrelated)?;
+        let p4 = ir.and(p3, h_nl_shared)?;
+        let all_hyps = ir.and(p4, h_rel)?;
 
         // 1. Valid linear goal: all 5 unrelated/nonlinear assumptions are pruned (`pruned == 5`),
         //    leaving only `i < n`, proved in pure `TheorySlice::LinearInt`!
-        let valid_formula = ir.implies(all_hyps, h_rel, alloc)?;
+        let valid_formula = ir.implies(all_hyps, h_rel)?;
         let (verdict, stats, slice) = prove_pred_with_stats(&ir, valid_formula, alloc);
         let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
         let Some(proof) = v_guard.proof() else {
@@ -1756,22 +1754,22 @@ fn verus_unreachable_context_pruning_preserves_verdicts_and_isolates_nonlinear()
         assert_eq!(proof.prune_stats(), stats);
 
         // 2. Transitive reachability chain: `x == y && y == z && z == 7 && u < v ==> x == 7`.
-        let x = ir.add_var("x", IntSort::Int, alloc)?;
-        let y = ir.add_var("y", IntSort::Int, alloc)?;
-        let z = ir.add_var("z", IntSort::Int, alloc)?;
-        let x_e = ir.var(x, alloc)?;
-        let y_e = ir.var(y, alloc)?;
-        let z_e = ir.var(z, alloc)?;
-        let k7 = ir.const_int(7, alloc)?;
-        let h_xy = ir.eq(x_e, y_e, alloc)?;
-        let h_yz = ir.eq(y_e, z_e, alloc)?;
-        let h_z7 = ir.eq(z_e, k7, alloc)?;
-        let h_uv = ir.lt(u_e, v_e, alloc)?;
-        let chain1 = ir.and(h_xy, h_yz, alloc)?;
-        let chain2 = ir.and(chain1, h_z7, alloc)?;
-        let chain_with_noise = ir.and(chain2, h_uv, alloc)?;
-        let goal_x7 = ir.eq(x_e, k7, alloc)?;
-        let trans_formula = ir.implies(chain_with_noise, goal_x7, alloc)?;
+        let x = ir.add_var("x", IntSort::Int)?;
+        let y = ir.add_var("y", IntSort::Int)?;
+        let z = ir.add_var("z", IntSort::Int)?;
+        let x_e = ir.var(x)?;
+        let y_e = ir.var(y)?;
+        let z_e = ir.var(z)?;
+        let k7 = ir.const_int(7)?;
+        let h_xy = ir.eq(x_e, y_e)?;
+        let h_yz = ir.eq(y_e, z_e)?;
+        let h_z7 = ir.eq(z_e, k7)?;
+        let h_uv = ir.lt(u_e, v_e)?;
+        let chain1 = ir.and(h_xy, h_yz)?;
+        let chain2 = ir.and(chain1, h_z7)?;
+        let chain_with_noise = ir.and(chain2, h_uv)?;
+        let goal_x7 = ir.eq(x_e, k7)?;
+        let trans_formula = ir.implies(chain_with_noise, goal_x7)?;
 
         let (tv, t_stats, t_slice) = prove_pred_with_stats(&ir, trans_formula, alloc);
         let proved = tv.is_proved();
@@ -1783,10 +1781,10 @@ fn verus_unreachable_context_pruning_preserves_verdicts_and_isolates_nonlinear()
 
         // 3. Falsifiable formula with unrelated assumptions: pruning occurs (`pruned == 2`),
         //    verdict stays Counterexample, and counterexample self-verifies on full formula!
-        let weak_rel = ir.le(i_e, n_e, alloc)?;
-        let noise_hyps = ir.and(h_u, h_v, alloc)?;
-        let bad_prem = ir.and(noise_hyps, weak_rel, alloc)?;
-        let bad_formula = ir.implies(bad_prem, h_rel, alloc)?;
+        let weak_rel = ir.le(i_e, n_e)?;
+        let noise_hyps = ir.and(h_u, h_v)?;
+        let bad_prem = ir.and(noise_hyps, weak_rel)?;
+        let bad_formula = ir.implies(bad_prem, h_rel)?;
         let (bv, b_stats, _) = prove_pred_with_stats(&ir, bad_formula, alloc);
         let bv_guard = LinearGuard::new(bv, |v: Verdict<'_>| v.free(alloc));
         assert_eq!(b_stats.kept_assumptions, 1);
@@ -1797,11 +1795,11 @@ fn verus_unreachable_context_pruning_preserves_verdicts_and_isolates_nonlinear()
 
         // 4. Contradictory unrelated assumption (`u < 0 && u > 0`): Pass 2 preserves exact
         //    completeness so verdicts remain identical to unpruned solving!
-        let u_lt0 = ir.lt(u_e, zero, alloc)?;
-        let u_gt0 = ir.gt(u_e, zero, alloc)?;
-        let contra = ir.and(u_lt0, u_gt0, alloc)?;
-        let contra_prem = ir.and(contra, weak_rel, alloc)?;
-        let contra_formula = ir.implies(contra_prem, h_rel, alloc)?;
+        let u_lt0 = ir.lt(u_e, zero)?;
+        let u_gt0 = ir.gt(u_e, zero)?;
+        let contra = ir.and(u_lt0, u_gt0)?;
+        let contra_prem = ir.and(contra, weak_rel)?;
+        let contra_formula = ir.implies(contra_prem, h_rel)?;
         let (cv, c_stats, _) = prove_pred_with_stats(&ir, contra_formula, alloc);
         let proved = cv.is_proved();
         cv.free(alloc);
@@ -1819,44 +1817,44 @@ fn theory_isolation_partitions_obligations_and_emits_minimal_smtlib2_headers() {
             x.free(alloc);
         });
 
-        let i = ir.add_var("i", IntSort::Nat, alloc)?;
-        let n = ir.add_var("n", IntSort::Nat, alloc)?;
-        let m = ir.add_var("mask_in", IntSort::U64, alloc)?;
-        let p = ir.add_var("p", IntSort::Nat, alloc)?;
-        let q = ir.add_var("q", IntSort::Nat, alloc)?;
-        let bvand = ir.add_func("bvand", FuncArity::BINARY, alloc)?;
+        let i = ir.add_var("i", IntSort::Nat)?;
+        let n = ir.add_var("n", IntSort::Nat)?;
+        let m = ir.add_var("mask_in", IntSort::U64)?;
+        let p = ir.add_var("p", IntSort::Nat)?;
+        let q = ir.add_var("q", IntSort::Nat)?;
+        let bvand = ir.add_func("bvand", FuncArity::BINARY)?;
 
-        let i_e = ir.var(i, alloc)?;
-        let n_e = ir.var(n, alloc)?;
-        let m_e = ir.var(m, alloc)?;
-        let p_e = ir.var(p, alloc)?;
-        let q_e = ir.var(q, alloc)?;
-        let zero = ir.const_int(0, alloc)?;
-        let k255 = ir.const_int(255, alloc)?;
+        let i_e = ir.var(i)?;
+        let n_e = ir.var(n)?;
+        let m_e = ir.var(m)?;
+        let p_e = ir.var(p)?;
+        let q_e = ir.var(q)?;
+        let zero = ir.const_int(0)?;
+        let k255 = ir.const_int(255)?;
 
         // Shared mixed precondition containing LinearInt + BitVector + NonlinearArith facts.
-        let h_lin = ir.lt(i_e, n_e, alloc)?;
-        let masked = ir.app2(bvand, m_e, k255, alloc)?;
-        let h_bv = ir.le(masked, k255, alloc)?;
-        let pq = ir.mul(p_e, q_e, alloc)?;
-        let h_nl = ir.ge(pq, zero, alloc)?;
-        let h_p_pos = ir.ge(p_e, zero, alloc)?;
-        let mix1 = ir.and(h_lin, h_bv, alloc)?;
-        let mix2 = ir.and(mix1, h_nl, alloc)?;
-        let shared_pre = ir.and(mix2, h_p_pos, alloc)?;
+        let h_lin = ir.lt(i_e, n_e)?;
+        let masked = ir.app2(bvand, m_e, k255)?;
+        let h_bv = ir.le(masked, k255)?;
+        let pq = ir.mul(p_e, q_e)?;
+        let h_nl = ir.ge(pq, zero)?;
+        let h_p_pos = ir.ge(p_e, zero)?;
+        let mix1 = ir.and(h_lin, h_bv)?;
+        let mix2 = ir.and(mix1, h_nl)?;
+        let shared_pre = ir.and(mix2, h_p_pos)?;
 
         // Obligation 1: pure LinearInt goal (`0 <= i && i < n`).
-        let ge0 = ir.le(zero, i_e, alloc)?;
-        let goal_lin = ir.and(ge0, h_lin, alloc)?;
-        let pred_lin = ir.implies(shared_pre, goal_lin, alloc)?;
+        let ge0 = ir.le(zero, i_e)?;
+        let goal_lin = ir.and(ge0, h_lin)?;
+        let pred_lin = ir.implies(shared_pre, goal_lin)?;
 
         // Obligation 2: pure BitVector goal (`bvand(mask_in, 255) <= 255`).
-        let pred_bv = ir.implies(shared_pre, h_bv, alloc)?;
+        let pred_bv = ir.implies(shared_pre, h_bv)?;
 
         // Obligation 3: NonlinearArith goal (`p * p >= p`).
-        let pp = ir.mul(p_e, p_e, alloc)?;
-        let goal_nl = ir.ge(pp, p_e, alloc)?;
-        let pred_nl = ir.implies(shared_pre, goal_nl, alloc)?;
+        let pp = ir.mul(p_e, p_e)?;
+        let goal_nl = ir.ge(pp, p_e)?;
+        let pred_nl = ir.implies(shared_pre, goal_nl)?;
 
         let obs = [
             VcObligation { id: VcId(0), kind: VcKind::IndexBounds { label: 1 }, pred: pred_lin },
@@ -1953,27 +1951,27 @@ fn thrust_prophecy_variable_mut_borrow_proves_post_mutation_bounds_and_rejects_o
                 LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
                     x.free(alloc);
                 });
-            let xs = success(ir.add_var("xs", IntSort::Int, alloc));
-            let idx = success(ir.add_var("idx", IntSort::Nat, alloc));
-            let one = success(ir.const_int(1, alloc));
-            let idx_e = success(ir.var(idx, alloc));
-            let len_xs = success(ir.len(xs, alloc));
+            let xs = success(ir.add_var("xs", IntSort::Int));
+            let idx = success(ir.add_var("idx", IntSort::Nat));
+            let one = success(ir.const_int(1));
+            let idx_e = success(ir.var(idx));
+            let len_xs = success(ir.len(xs));
 
-            let h = success(bind_mut_borrow_prophecy(&mut ir, idx, alloc));
-            let cur_e = success(ir.var(h.current, alloc));
-            let proph_e = success(ir.var(h.prophecy, alloc));
-            let cur_plus_1 = success(ir.add(cur_e, one, alloc));
-            let post_inv = success(ir.eq(proph_e, cur_plus_1, alloc));
+            let h = success(bind_mut_borrow_prophecy(&mut ir, idx));
+            let cur_e = success(ir.var(h.current));
+            let proph_e = success(ir.var(h.prophecy));
+            let cur_plus_1 = success(ir.add(cur_e, one));
+            let post_inv = success(ir.eq(proph_e, cur_plus_1));
             let binding = h.with_invariant(post_inv);
 
-            let borrow_call = success(lower_mut_borrow_call(&mut ir, binding, alloc));
-            let chk = success(ir.index_check(idx_e, len_xs, 1, alloc));
-            let body = success(ir.seq(&[borrow_call, chk], alloc));
+            let borrow_call = success(lower_mut_borrow_call(&mut ir, binding));
+            let chk = success(ir.index_check(idx_e, len_xs, 1));
+            let body = success(ir.seq(&[borrow_call, chk]));
 
-            let idx_plus_1 = success(ir.add(idx_e, one, alloc));
-            let req = success(ir.lt(idx_plus_1, len_xs, alloc));
-            let ens = success(ir.lt(idx_e, len_xs, alloc));
-            let contract = success(ir.make_contract("advance_and_index", req, ens, body, alloc));
+            let idx_plus_1 = success(ir.add(idx_e, one));
+            let req = success(ir.lt(idx_plus_1, len_xs));
+            let ens = success(ir.lt(idx_e, len_xs));
+            let contract = success(ir.make_contract("advance_and_index", req, ens, body));
 
             let verdict = success(verify_contract(&mut ir, &contract, alloc));
             let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
@@ -1984,11 +1982,11 @@ fn thrust_prophecy_variable_mut_borrow_proves_post_mutation_bounds_and_rejects_o
             );
 
             // Negative control: weak precondition `idx < len(xs)` allows `^r == len(xs)` (OOB)!
-            let weak_req = success(ir.lt(idx_e, len_xs, alloc));
-            let chk_bad = success(ir.index_check(idx_e, len_xs, 2, alloc));
-            let bad_body = success(ir.seq(&[borrow_call, chk_bad], alloc));
+            let weak_req = success(ir.lt(idx_e, len_xs));
+            let chk_bad = success(ir.index_check(idx_e, len_xs, 2));
+            let bad_body = success(ir.seq(&[borrow_call, chk_bad]));
             let bad_contract =
-                success(ir.make_contract("advance_oob", weak_req, ens, bad_body, alloc));
+                success(ir.make_contract("advance_oob", weak_req, ens, bad_body));
             let bad_v = success(verify_contract(&mut ir, &bad_contract, alloc));
             let bad_g = LinearGuard::new(bad_v, |v: Verdict<'_>| v.free(alloc));
             assert!(matches!(&*bad_g,
@@ -2006,41 +2004,41 @@ fn thrust_prophecy_variable_mut_borrow_proves_post_mutation_bounds_and_rejects_o
                 LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
                     x.free(alloc);
                 });
-            let n = success(ir.add_var("n", IntSort::Nat, alloc));
-            let idx = success(ir.add_var("idx", IntSort::I64, alloc));
-            let zero = success(ir.const_int(0, alloc));
-            let one = success(ir.const_int(1, alloc));
-            let n_e = success(ir.var(n, alloc));
-            let idx_e = success(ir.var(idx, alloc));
+            let n = success(ir.add_var("n", IntSort::Nat));
+            let idx = success(ir.add_var("idx", IntSort::I64));
+            let zero = success(ir.const_int(0));
+            let one = success(ir.const_int(1));
+            let n_e = success(ir.var(n));
+            let idx_e = success(ir.var(idx));
 
-            let h = success(bind_mut_borrow_prophecy(&mut ir, idx, alloc));
-            let cur_e = success(ir.var(h.current, alloc));
-            let proph_e = success(ir.var(h.prophecy, alloc));
+            let h = success(bind_mut_borrow_prophecy(&mut ir, idx));
+            let cur_e = success(ir.var(h.current));
+            let proph_e = success(ir.var(h.prophecy));
 
-            let cur_plus_1 = success(ir.add(cur_e, one, alloc));
-            let cond = success(ir.lt(cur_plus_1, n_e, alloc));
-            let then_s = success(ir.assign(h.current, cur_plus_1, alloc));
-            let else_s = success(ir.assign(h.current, zero, alloc));
-            let borrow_body = success(ir.if_stmt(cond, then_s, else_s, alloc));
+            let cur_plus_1 = success(ir.add(cur_e, one));
+            let cond = success(ir.lt(cur_plus_1, n_e));
+            let then_s = success(ir.assign(h.current, cur_plus_1));
+            let else_s = success(ir.assign(h.current, zero));
+            let borrow_body = success(ir.if_stmt(cond, then_s, else_s));
 
-            let proph_ge0 = success(ir.le(zero, proph_e, alloc));
-            let proph_lt_n = success(ir.lt(proph_e, n_e, alloc));
-            let post_inv = success(ir.and(proph_ge0, proph_lt_n, alloc));
+            let proph_ge0 = success(ir.le(zero, proph_e));
+            let proph_lt_n = success(ir.lt(proph_e, n_e));
+            let post_inv = success(ir.and(proph_ge0, proph_lt_n));
 
             let scoped =
                 success(lower_mut_borrow_scope(&mut ir, h.with_invariant(post_inv), borrow_body, 10, alloc));
-            let post_chk = success(ir.index_check(idx_e, n_e, 11, alloc));
-            let body = success(ir.seq(&[scoped, post_chk], alloc));
+            let post_chk = success(ir.index_check(idx_e, n_e, 11));
+            let body = success(ir.seq(&[scoped, post_chk]));
 
             // `requires(0 < n && 0 <= idx)` ensures `*r + 1 >= 1 > 0` on the then-branch and `0 < n` on else.
-            let n_pos = success(ir.gt(n_e, zero, alloc));
-            let idx_ge0 = success(ir.le(zero, idx_e, alloc));
-            let req = success(ir.and(n_pos, idx_ge0, alloc));
-            let ens_lo = success(ir.le(zero, idx_e, alloc));
-            let ens_hi = success(ir.lt(idx_e, n_e, alloc));
-            let ens = success(ir.and(ens_lo, ens_hi, alloc));
+            let n_pos = success(ir.gt(n_e, zero));
+            let idx_ge0 = success(ir.le(zero, idx_e));
+            let req = success(ir.and(n_pos, idx_ge0));
+            let ens_lo = success(ir.le(zero, idx_e));
+            let ens_hi = success(ir.lt(idx_e, n_e));
+            let ens = success(ir.and(ens_lo, ens_hi));
 
-            let contract = success(ir.make_contract("wrap_increment_mut", req, ens, body, alloc));
+            let contract = success(ir.make_contract("wrap_increment_mut", req, ens, body));
             let verdict = success(verify_contract(&mut ir, &contract, alloc));
             let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
             assert!(
@@ -2058,32 +2056,32 @@ fn thrust_prophecy_variable_mut_borrow_proves_post_mutation_bounds_and_rejects_o
                 LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
                     x.free(alloc);
                 });
-            let xs = success(ir.add_var("xs", IntSort::Int, alloc));
-            let idx = success(ir.add_var("idx", IntSort::Nat, alloc));
-            let one = success(ir.const_int(1, alloc));
-            let two = success(ir.const_int(2, alloc));
-            let idx_e = success(ir.var(idx, alloc));
-            let len_xs = success(ir.len(xs, alloc));
+            let xs = success(ir.add_var("xs", IntSort::Int));
+            let idx = success(ir.add_var("idx", IntSort::Nat));
+            let one = success(ir.const_int(1));
+            let two = success(ir.const_int(2));
+            let idx_e = success(ir.var(idx));
+            let len_xs = success(ir.len(xs));
 
-            let h1 = success(bind_mut_borrow_prophecy(&mut ir, idx, alloc));
-            let h1_cur = success(ir.var(h1.current, alloc));
-            let h1_proph = success(ir.var(h1.prophecy, alloc));
-            let h1_inc = success(ir.add(h1_cur, one, alloc));
-            let b1 = h1.with_invariant(success(ir.eq(h1_proph, h1_inc, alloc)));
+            let h1 = success(bind_mut_borrow_prophecy(&mut ir, idx));
+            let h1_cur = success(ir.var(h1.current));
+            let h1_proph = success(ir.var(h1.prophecy));
+            let h1_inc = success(ir.add(h1_cur, one));
+            let b1 = h1.with_invariant(success(ir.eq(h1_proph, h1_inc)));
 
-            let h2 = success(bind_mut_borrow_prophecy(&mut ir, idx, alloc));
-            let h2_cur = success(ir.var(h2.current, alloc));
-            let h2_proph = success(ir.var(h2.prophecy, alloc));
-            let h2_inc = success(ir.add(h2_cur, one, alloc));
-            let b2 = h2.with_invariant(success(ir.eq(h2_proph, h2_inc, alloc)));
+            let h2 = success(bind_mut_borrow_prophecy(&mut ir, idx));
+            let h2_cur = success(ir.var(h2.current));
+            let h2_proph = success(ir.var(h2.prophecy));
+            let h2_inc = success(ir.add(h2_cur, one));
+            let b2 = h2.with_invariant(success(ir.eq(h2_proph, h2_inc)));
 
-            let nop = success(ir.nop(alloc));
-            let ens = success(ir.lt(idx_e, len_xs, alloc));
+            let nop = success(ir.nop());
+            let ens = success(ir.lt(idx_e, len_xs));
 
             // Sound precondition: `idx + 2 < len(xs)`.
-            let idx_plus_2 = success(ir.add(idx_e, two, alloc));
-            let req_ok = success(ir.lt(idx_plus_2, len_xs, alloc));
-            let c_ok = success(ir.make_contract("double_advance_ok", req_ok, ens, nop, alloc));
+            let idx_plus_2 = success(ir.add(idx_e, two));
+            let req_ok = success(ir.lt(idx_plus_2, len_xs));
+            let c_ok = success(ir.make_contract("double_advance_ok", req_ok, ens, nop));
             let vcs_ok =
                 success(generate_vcs_with_prophecies(&mut ir, &c_ok, &[b1, b2], alloc));
             let [only] = vcs_ok.obligations() else {
@@ -2098,9 +2096,9 @@ fn thrust_prophecy_variable_mut_borrow_proves_post_mutation_bounds_and_rejects_o
             assert!(proved, "chained +1/+1 prophecy must prove idx < len(xs)");
 
             // Negative control: `idx + 1 < len(xs)` is insufficient after two +1 mutations!
-            let idx_plus_1 = success(ir.add(idx_e, one, alloc));
-            let req_bad = success(ir.lt(idx_plus_1, len_xs, alloc));
-            let c_bad = success(ir.make_contract("double_advance_bad", req_bad, ens, nop, alloc));
+            let idx_plus_1 = success(ir.add(idx_e, one));
+            let req_bad = success(ir.lt(idx_plus_1, len_xs));
+            let c_bad = success(ir.make_contract("double_advance_bad", req_bad, ens, nop));
             let vcs_bad =
                 success(generate_vcs_with_prophecies(&mut ir, &c_bad, &[b1, b2], alloc));
             let [only] = vcs_bad.obligations() else {
@@ -2138,13 +2136,13 @@ fn deterministic_budget_produces_identical_verdict_and_proof_hint_across_runs() 
         let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
             v.free(alloc);
         });
-        let x = success(ir.add_var("x", IntSort::Nat, alloc));
-        let x = success(ir.var(x, alloc));
-        let zero = success(ir.const_int(0, alloc));
-        let square = success(ir.mul(x, x, alloc));
-        let valid = success(ir.ge(x, zero, alloc));
-        let invalid = success(ir.gt(x, zero, alloc));
-        let undecided = success(ir.ge(square, x, alloc));
+        let x = success(ir.add_var("x", IntSort::Nat));
+        let x = success(ir.var(x));
+        let zero = success(ir.const_int(0));
+        let square = success(ir.mul(x, x));
+        let valid = success(ir.ge(x, zero));
+        let invalid = success(ir.gt(x, zero));
+        let undecided = success(ir.ge(square, x));
         let budget = ProveBudget::new(50_000, 100, 37);
         let solve = |pred| {
             LinearGuard::new(prove_pred_with_budget(&ir, pred, budget, alloc), |v: Verdict<'_>| {
@@ -2204,15 +2202,15 @@ fn proof_hint_fuel_exhausted_is_actionable_and_deterministic() {
         let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
             v.free(alloc);
         });
-        let a = success(ir.add_var("a", IntSort::Int, alloc));
-        let b = success(ir.add_var("b", IntSort::Int, alloc));
-        let a = success(ir.var(a, alloc));
-        let b = success(ir.var(b, alloc));
-        let zero = success(ir.const_int(0, alloc));
-        let ab = success(ir.lt(a, b, alloc));
-        let positive = success(ir.gt(b, zero, alloc));
-        let goal = success(ir.and(ab, positive, alloc));
-        let tie = success(ir.lt(b, a, alloc));
+        let a = success(ir.add_var("a", IntSort::Int));
+        let b = success(ir.add_var("b", IntSort::Int));
+        let a = success(ir.var(a));
+        let b = success(ir.var(b));
+        let zero = success(ir.const_int(0));
+        let ab = success(ir.lt(a, b));
+        let positive = success(ir.gt(b, zero));
+        let goal = success(ir.and(ab, positive));
+        let tie = success(ir.lt(b, a));
         let budget = ProveBudget::from_fuel(4, 0);
         let solve = || {
             LinearGuard::new(prove_pred_with_budget(&ir, goal, budget, alloc), |v: Verdict<'_>| {
@@ -2257,23 +2255,23 @@ fn proof_hint_missing_loop_invariant_names_modified_vars() {
         let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
             v.free(alloc);
         });
-        let i = success(ir.add_var("i", IntSort::Nat, alloc));
-        let acc = success(ir.add_var("acc", IntSort::Nat, alloc));
-        let index = success(ir.var(i, alloc));
-        let sum = success(ir.var(acc, alloc));
-        let one = success(ir.const_int(1, alloc));
-        let truth = success(ir.pred_true(alloc));
-        let cond = success(ir.lt(index, one, alloc));
-        let next_sum = success(ir.add(sum, index, alloc));
-        let next_index = success(ir.add(index, one, alloc));
-        let update = success(ir.assign(acc, next_sum, alloc));
-        let increment = success(ir.assign(i, next_index, alloc));
+        let i = success(ir.add_var("i", IntSort::Nat));
+        let acc = success(ir.add_var("acc", IntSort::Nat));
+        let index = success(ir.var(i));
+        let sum = success(ir.var(acc));
+        let one = success(ir.const_int(1));
+        let truth = success(ir.pred_true());
+        let cond = success(ir.lt(index, one));
+        let next_sum = success(ir.add(sum, index));
+        let next_index = success(ir.add(index, one));
+        let update = success(ir.assign(acc, next_sum));
+        let increment = success(ir.assign(i, next_index));
         // Assignment order deliberately reverses VarId order.
-        let body = success(ir.seq(&[update, increment], alloc));
-        let wh = success(ir.while_loop(truth, cond, body, alloc));
-        let square = success(ir.mul(sum, sum, alloc));
-        let post = success(ir.ge(square, sum, alloc));
-        let contract = success(ir.make_contract("sum_loop", truth, post, wh, alloc));
+        let body = success(ir.seq(&[update, increment]));
+        let wh = success(ir.while_loop(truth, cond, body));
+        let square = success(ir.mul(sum, sum));
+        let post = success(ir.ge(square, sum));
+        let contract = success(ir.make_contract("sum_loop", truth, post, wh));
         // Exhausting fuel during VC generation takes precedence over the trivial invariant.
         let limits = ir.limits();
         let exhausted = LinearGuard::new(
@@ -2319,27 +2317,27 @@ fn proof_hint_postcondition_skips_unrelated_loops_and_preserves_callees() {
         let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
             v.free(alloc);
         });
-        let other = ir.add_var("other", IntSort::Nat, alloc)?;
-        let acc = ir.add_var("acc", IntSort::Nat, alloc)?;
-        let x = ir.var(acc, alloc)?;
-        let one = ir.const_int(1, alloc)?;
-        let truth = ir.pred_true(alloc)?;
+        let other = ir.add_var("other", IntSort::Nat)?;
+        let acc = ir.add_var("acc", IntSort::Nat)?;
+        let x = ir.var(acc)?;
+        let one = ir.const_int(1)?;
+        let truth = ir.pred_true()?;
         // Keep both guards free of variables so only the postcondition can link a loop.
-        let never = ir.pred_false(alloc)?;
-        let set_other = ir.assign(other, one, alloc)?;
-        let set_acc = ir.assign(acc, one, alloc)?;
-        let unrelated = ir.while_loop(truth, never, set_other, alloc)?;
-        let relevant = ir.while_loop(truth, never, set_acc, alloc)?;
-        let both = ir.seq(&[unrelated, relevant], alloc)?;
-        let square = ir.mul(x, x, alloc)?;
-        let post = ir.ge(square, x, alloc)?;
-        let helper = ir.add_func("helper", FuncArity::UNARY, alloc)?;
-        let call = ir.app(helper, x, alloc)?;
-        let product = ir.mul(call, call, alloc)?;
-        let callee_post = ir.ge(product, call, alloc)?;
+        let never = ir.pred_false()?;
+        let set_other = ir.assign(other, one)?;
+        let set_acc = ir.assign(acc, one)?;
+        let unrelated = ir.while_loop(truth, never, set_other)?;
+        let relevant = ir.while_loop(truth, never, set_acc)?;
+        let both = ir.seq(&[unrelated, relevant])?;
+        let square = ir.mul(x, x)?;
+        let post = ir.ge(square, x)?;
+        let helper = ir.add_func("helper", FuncArity::UNARY)?;
+        let call = ir.app(helper, x)?;
+        let product = ir.mul(call, call)?;
+        let callee_post = ir.ge(product, call)?;
 
         let mut solve = |body, goal| {
-            let contract = ir.make_contract("loops", truth, goal, body, alloc)?;
+            let contract = ir.make_contract("loops", truth, goal, body)?;
             let verdict = LinearGuard::new(
                 verify_contract(&mut ir, &contract, alloc)?,
                 |v: Verdict<'_>| v.free(alloc),
@@ -2367,13 +2365,13 @@ fn proof_hint_missing_callee_contract_names_callee() {
         let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
             v.free(alloc);
         });
-        let x = ir.add_var("x", IntSort::Int, alloc)?;
-        let x = ir.var(x, alloc)?;
-        let helper = ir.add_func("helper", FuncArity::UNARY, alloc)?;
-        let result = ir.app(helper, x, alloc)?;
+        let x = ir.add_var("x", IntSort::Int)?;
+        let x = ir.var(x)?;
+        let helper = ir.add_func("helper", FuncArity::UNARY)?;
+        let result = ir.app(helper, x)?;
         // True for every integer result, but outside the difference-logic fragment.
-        let square = ir.mul(result, result, alloc)?;
-        let goal = ir.ge(square, result, alloc)?;
+        let square = ir.mul(result, result)?;
+        let goal = ir.ge(square, result)?;
         let verdict = prove_pred(&ir, goal, alloc);
         let hint = verdict.proof_hint().copied();
         verdict.free(alloc);
@@ -2393,10 +2391,10 @@ fn proof_hint_opaque_operation_for_nonlinear_math() {
         let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
             v.free(alloc);
         });
-        let x = success(ir.add_var("x", IntSort::Nat, alloc));
-        let x = success(ir.var(x, alloc));
-        let square = success(ir.mul(x, x, alloc));
-        let goal = success(ir.ge(square, x, alloc));
+        let x = success(ir.add_var("x", IntSort::Nat));
+        let x = success(ir.var(x));
+        let square = success(ir.mul(x, x));
+        let goal = success(ir.ge(square, x));
         let verdict = LinearGuard::new(prove_pred(&ir, goal, alloc), |v: Verdict<'_>| v.free(alloc));
         let Some(ProofHint::OpaqueOperation { op_desc, suggested_assert }) = verdict.proof_hint()
         else {

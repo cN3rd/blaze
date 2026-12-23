@@ -226,9 +226,8 @@ impl<'a, T, const K: usize> BucketBuilder<'a, T, K> {
     /// Panics if `bucket >= K`.
     #[track_caller]
     #[inline]
-    pub fn try_push<A: Allocator>(
+    pub fn try_push(
         &mut self,
-        arena: &BrandedBump<'a, A>,
         bucket: usize,
         item: T,
     ) -> Result<(), Refused<T>> {
@@ -251,7 +250,7 @@ impl<'a, T, const K: usize> BucketBuilder<'a, T, K> {
                 why: AllocFailure::CapacityOverflow { what: "BucketBuilder bucket index", len: 0, additional: bucket },
             });
         };
-        if let Err(refused) = crate::cap::VecCompat::try_push(&mut self.tagged, (tag, item), arena) {
+        if let Err(refused) = crate::cap::VecCompat::try_push(&mut self.tagged, (tag, item)) {
             return Err(Refused { value: refused.value.1, why: refused.why });
         }
         self.counts.inc(bucket);
@@ -262,7 +261,7 @@ impl<'a, T, const K: usize> BucketBuilder<'a, T, K> {
     #[track_caller]
     #[inline]
     pub fn push<A: Allocator>(&mut self, arena: &BrandedBump<'a, A>, bucket: usize, item: T) {
-        if let Err(refused) = self.try_push(arena, bucket, item) {
+        if let Err(refused) = self.try_push(bucket, item) {
             fail_in(refused.why, arena.inner());
         }
     }

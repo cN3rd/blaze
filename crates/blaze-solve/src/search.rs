@@ -295,7 +295,7 @@ impl<'a> Inputs<'a> {
         let end = crate::error::row(self.words.len().saturating_add(w.len()))?;
         // No column may acquire a new row until all of them can grow.
         self.map.try_reserve(1).map_err(SolveError::Allocation)?;
-        { let alloc = *self.map.allocator();
+        { 
             self.rows.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             self.next.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             self.success.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
@@ -304,7 +304,7 @@ impl<'a> Inputs<'a> {
             self.prov_ends.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             self.seed_val.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             self.seed_scope.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-            self.words.try_extend_from_slice(w, alloc).map_err(SolveError::Allocation)?;
+            self.words.try_extend_from_slice(w).map_err(SolveError::Allocation)?;
             self.rows.push(end);
             let head = self.map.insert(h, id).unwrap_or(NONE);
             self.next.push(head);
@@ -399,10 +399,10 @@ impl<'a> Inputs<'a> {
             let end = crate::error::row(self.nested_pool.len().saturating_add(nested.len()))?;
             (s, end - s)
         };
-        { let alloc = *self.map.allocator();
+        { 
             self.reads_pool.try_reserve(reads.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             if nested_range.1 != u32::MAX {
-                self.nested_pool.try_extend_from_slice(nested, alloc).map_err(SolveError::Allocation)?;
+                self.nested_pool.try_extend_from_slice(nested).map_err(SolveError::Allocation)?;
             }
             self.reads_pool.extend_from_slice(reads);
         }

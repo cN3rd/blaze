@@ -154,7 +154,7 @@ impl SliceOutputSink for MemSliceSink<'_, '_> {
             if result.is_ok() {
                 let additional = len.saturating_sub(self.bytes.len());
                 if let Err(cause) = self.bytes.try_reserve_exact(additional) {
-                    cells.free(self.alloc);
+                    cells.free();
                     return Ok(Err(ExportError::Allocation { what: "published image", cause: cause.into() }));
                 }
                 self.bytes.clear();
@@ -162,7 +162,7 @@ impl SliceOutputSink for MemSliceSink<'_, '_> {
                     self.bytes.push(*cell.get_mut());
                 }
             }
-            cells.free(self.alloc);
+            cells.free();
             Ok(result)
         }
     }
@@ -352,7 +352,7 @@ impl<E> EmitImage for ContiguousImage<'_, E> {
     ) -> Result<(), EmitError<E>> {
         let range = image_range(offset, plan.total_text_len())?;
         let dst = self.0.get_mut(range).ok_or_else(|| bad_image_range(offset))?;
-        Ok(plan.emit_into_par(members, imports, dst, runner, alloc)?)
+        Ok(plan.emit_into_par(members, imports, dst, runner)?)
     }
 
     fn digest<R: ExportRunner>(&self, domain: &'static str, seed: &[u8; 32], len: usize, runner: &R, alloc: Alloc<'_>)
@@ -717,7 +717,7 @@ fn parallel_blake3_seeded_from_reader<R: ExportRunner, W: BulkSliceWriter + ?Siz
         let head = cvs.get(..full).ok_or_else(|| bad_image_range(usize_to_u64(full)))?;
         Ok(b3::finalize_subtrees_from_context_key(&key, usize_to_u64(STRIPE_CHUNKS), head, cvs.get(full).copied()))
     });
-    cvs.free(alloc);
+    cvs.free();
     digest
 }
 

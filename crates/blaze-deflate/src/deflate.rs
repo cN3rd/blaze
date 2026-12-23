@@ -194,11 +194,11 @@ pub struct PlantedDeflate<A: Allocator, P> {
 
 impl<A: Allocator, P> Drop for PlantedDeflate<A, P> {
     fn drop(&mut self) {
-        { let alloc = self.storage.handle();
-            replace_linear(&mut self.data, cap::Vec::new()).free(alloc);
-            replace_linear(&mut self.head, cap::Vec::new()).free(alloc);
-            replace_linear(&mut self.prev, cap::Vec::new()).free(alloc);
-            replace_linear(&mut self.syms, cap::Vec::new()).free(alloc);
+        { 
+            replace_linear(&mut self.data, cap::Vec::new()).free();
+            replace_linear(&mut self.head, cap::Vec::new()).free();
+            replace_linear(&mut self.prev, cap::Vec::new()).free();
+            replace_linear(&mut self.syms, cap::Vec::new()).free();
         }
     }
 }
@@ -263,7 +263,7 @@ impl<A: Allocator, P: Planted<DeflatePlant>> PlantedDeflate<A, P> {
     fn append<B: Allocator>(&mut self, input: &[u8], out: &mut Vec<u8, B>, last: bool) -> Result<(), AllocFailure> {
         // Bound the tail moved by slide even on a single multi-gigabyte write.
         for chunk in input.chunks(CHUNK) {
-            { let alloc = self.storage.handle(); self.data.try_extend_from_slice(chunk, alloc)?; }
+            {  self.data.try_extend_from_slice(chunk)?; }
             while self.data.len() - self.pos >= CHUNK + LOOKAHEAD {
                 let limit = self.pos + CHUNK;
                 self.encode(limit, out)?;

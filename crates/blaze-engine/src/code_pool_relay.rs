@@ -231,10 +231,10 @@ pub struct Relay<'a, J, E, M = SVec<'a, u8>> {
 
 impl<J, E, M> Drop for Relay<'_, J, E, M> {
     fn drop(&mut self) {
-        { let alloc = self.opts.alloc.local();
-            self.askers.clear_and_free(alloc);
-            self.building.clear_and_free(alloc);
-            self.actions.clear_and_free(alloc);
+        { 
+            self.askers.clear_and_free();
+            self.building.clear_and_free();
+            self.actions.clear_and_free();
         }
     }
 }
@@ -642,8 +642,8 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
     }
 
     fn append_actions(&mut self, now: Time, event: Event<'_>) -> Result<(), RelayError> {
-        { let alloc = self.opts.alloc.local();
-            self.pool.step(now, event, &mut self.actions, alloc).map_err(RelayError::Pool)
+        { 
+            self.pool.step(now, event, &mut self.actions).map_err(RelayError::Pool)
         }
     }
 

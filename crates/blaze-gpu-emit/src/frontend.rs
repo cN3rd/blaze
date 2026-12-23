@@ -146,7 +146,7 @@ pub fn parse_and_lower_compute(src: &str, alloc: Alloc<'_>) -> Result<ComputeGra
     parse_block_items(&mut parser, &mut ctx, NumericPolicy::STRICT, alloc)?;
 
     let out_id = ctx.explicit_output.or(ctx.last_binding).ok_or(FrontendError::EmptyKernel)?;
-    ctx.graph.set_output(out_id, alloc);
+    ctx.graph.set_output(out_id);
     ctx.graph.verify().map_err(FrontendError::InvalidGraph)?;
     Ok(LinearGuard::dismiss(graph))
 }
@@ -703,7 +703,7 @@ fn parse_block_items<'src>(
         } else if p.eat_kw("with") {
             let new_policy = parse_with_numeric(p)?;
             if p.eat_byte(b'{') {
-                scopes.try_push(policy, alloc).map_err(|err| FrontendError::Allocation(err.why))?;
+                scopes.try_push(policy).map_err(|err| FrontendError::Allocation(err.why))?;
             }
             policy = new_policy;
         } else if p.eat_kw("input") {
@@ -1087,7 +1087,7 @@ fn lower_grad_builtin(
     line: usize,
     alloc: Alloc<'_>,
 ) -> Result<ComputeNodeId, FrontendError> {
-    ctx.graph.set_output(out_id, alloc);
+    ctx.graph.set_output(out_id);
     let rev = differentiate_reverse(ctx.graph, out_id, CotangentSeed::Unit, alloc)
         .map_err(|error| FrontendError::DiffFailed { line, error })?;
     let rev = LinearGuard::new(rev, |r: ReverseDiffResult| r.drop_with(alloc));
@@ -1421,7 +1421,7 @@ fn parse_map_body_expr<'src>(
             *p = save;
             break;
         }
-        calls.try_push(name, alloc).map_err(|err| FrontendError::Allocation(err.why))?;
+        calls.try_push(name).map_err(|err| FrontendError::Allocation(err.why))?;
     }
     let mut inner = parse_map_operands(p, ctx, policy, expected_dims, line)?;
     while let Some(name) = calls.pop() {

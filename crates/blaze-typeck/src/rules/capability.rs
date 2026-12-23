@@ -279,7 +279,7 @@ fn is_capability_trait_in<'a, W: World>(
 ) -> Result<bool, Stop> {
     let mut visited = blaze_hash::HashSet::new_in(alloc);
     let mut work = crate::scratch_vec::<ItemKey>(alloc);
-    ({ work.try_push(root_trait, alloc) }).map_err(|r| table_alloc(r.why))?;
+    ({ work.try_push(root_trait) }).map_err(|r| table_alloc(r.why))?;
     let mut steps: usize = 0;
 
     while let Some(tr) = work.pop() {
@@ -302,7 +302,7 @@ fn is_capability_trait_in<'a, W: World>(
                             if work.len() >= MAX_SUPERTRAIT_STEPS - steps {
                                 return Err(CheckError::Limit(Limit::Supertraits).into());
                             }
-                            ({ work.try_push(super_tr, alloc) }).map_err(|r| table_alloc(r.why))?;
+                            ({ work.try_push(super_tr) }).map_err(|r| table_alloc(r.why))?;
                         }
                     }
                     PClause::Projection { .. }
@@ -593,7 +593,7 @@ fn walk_adt_fields_capabilities_in<'a, W: World>(
             visited.clear();
             visited.insert(adt);
             path_buf.clear();
-            ({ path_buf.try_push(field.name, alloc) }).map_err(|r| table_alloc(r.why))?;
+            ({ path_buf.try_push(field.name) }).map_err(|r| table_alloc(r.why))?;
             let mut hit: Option<Hit> = None;
             walk_pty(
                 reads,
@@ -616,7 +616,7 @@ fn walk_adt_fields_capabilities_in<'a, W: World>(
                     WalkHitKind::GenericParam(ix) => CapabilityFindingKind::GenericCapabilityParam(ix),
                 };
                 let mut saved_path = crate::scratch_vec::<Name>(alloc);
-                ({ saved_path.try_extend_from_slice(path_buf.as_slice(), alloc) }).map_err(table_alloc)?;
+                ({ saved_path.try_extend_from_slice(path_buf.as_slice()) }).map_err(table_alloc)?;
                 crate::push_linear(&mut out, StrictCapabilityFinding {
                     adt,
                     kind,
@@ -707,7 +707,7 @@ pub(crate) fn check_item_query_params_in<'a, W: World>(
         )?;
         if let Some(Hit { kind: WalkHitKind::Adt(coarse_adt), via_adt, borrowed }) = hit {
             let mut saved_path = crate::scratch_vec::<Name>(alloc);
-            ({ saved_path.try_extend_from_slice(path_buf.as_slice(), alloc) }).map_err(table_alloc)?;
+            ({ saved_path.try_extend_from_slice(path_buf.as_slice()) }).map_err(table_alloc)?;
             crate::push_linear(&mut out, CoarseKeyFinding {
                 func,
                 param_index,
@@ -799,12 +799,11 @@ fn walk_pty<'a, 't, W: World>(
         depth: 0,
         borrowed: false,
         via_adt: None,
-    },
-    alloc) }).map_err(|r| table_alloc(r.why))?;
+    }) }).map_err(|r| table_alloc(r.why))?;
 
     while let Some(step) = work.pop() {
         match step {
-            WalkStep::PushField(name) => { path_buf.try_push(name, alloc) }.map_err(|r| table_alloc(r.why))?,
+            WalkStep::PushField(name) => { path_buf.try_push(name) }.map_err(|r| table_alloc(r.why))?,
             WalkStep::PopField => {
                 let _ = path_buf.pop();
             }
@@ -842,8 +841,7 @@ fn walk_pty<'a, 't, W: World>(
                                 depth: depth + 1,
                                 borrowed,
                                 via_adt,
-                            },
-                            alloc) }).map_err(|r| table_alloc(r.why))?;
+                            }) }).map_err(|r| table_alloc(r.why))?;
                         } else if let WalkTarget::Capability { param_mask, classifier, .. } = target {
                             if !param_in_mask(param_mask, ix) || classifier.admits(CapClassId::Root) {
                                 continue;
@@ -865,8 +863,7 @@ fn walk_pty<'a, 't, W: World>(
                             depth: depth + 1,
                             borrowed: true,
                             via_adt,
-                        },
-                        alloc) }).map_err(|r| table_alloc(r.why))?;
+                        }) }).map_err(|r| table_alloc(r.why))?;
                     }
                     PNode::Array(elem, _) | PNode::Slice(elem) | PNode::Pat(elem, _) => {
                         remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
@@ -877,8 +874,7 @@ fn walk_pty<'a, 't, W: World>(
                             depth: depth + 1,
                             borrowed,
                             via_adt,
-                        },
-                        alloc) }).map_err(|r| table_alloc(r.why))?;
+                        }) }).map_err(|r| table_alloc(r.why))?;
                     }
                     PNode::Tuple(list) | PNode::Record(_, list) | PNode::Union(list) => {
                         let elems = types.list(list)?;
@@ -891,8 +887,7 @@ fn walk_pty<'a, 't, W: World>(
                                 depth: depth + 1,
                                 borrowed,
                                 via_adt,
-                            },
-                            alloc) }).map_err(|r| table_alloc(r.why))?;
+                            }) }).map_err(|r| table_alloc(r.why))?;
                         }
                     }
                     PNode::Adt(inner_adt, args_list) => {
@@ -936,8 +931,7 @@ fn walk_pty<'a, 't, W: World>(
                                 depth: depth + 1,
                                 borrowed,
                                 via_adt: next_via,
-                            },
-                            alloc) }).map_err(|r| table_alloc(r.why))?;
+                            }) }).map_err(|r| table_alloc(r.why))?;
                         }
                         // 1. Queued last (runs first): inspect inner ADT's fields with generic
                         //    arguments substituted so `Wrap<T>` reports full nested field paths.
@@ -951,18 +945,17 @@ fn walk_pty<'a, 't, W: World>(
                             };
                             visited.insert(inner_adt);
                             let next_subst = substs.len();
-                            ({ substs.try_push(SubstNode { caller_types: types, args: arg_slice, parent: subst }, alloc) }).map_err(|r| table_alloc(r.why))?;
+                            ({ substs.try_push(SubstNode { caller_types: types, args: arg_slice, parent: subst }) }).map_err(|r| table_alloc(r.why))?;
                             ({ work.try_push(WalkStep::PopVisited {
                                 adt: inner_adt,
                                 monomorphic,
                                 skipped_at_entry: skipped,
-                            },
-                            alloc) }).map_err(|r| table_alloc(r.why))?;
+                            }) }).map_err(|r| table_alloc(r.why))?;
                             for variant in inner_def.variants.iter().rev() {
                                 let fields = variant_fields(inner_def.fields, variant.fields)?;
                                 remaining = remaining.checked_sub(fields.len()).ok_or(CheckError::Limit(Limit::Steps))?;
                                 for field in fields.iter().rev() {
-                                    ({ work.try_push(WalkStep::PopField, alloc) }).map_err(|r| table_alloc(r.why))?;
+                                    ({ work.try_push(WalkStep::PopField) }).map_err(|r| table_alloc(r.why))?;
                                     ({ work.try_push(WalkStep::Visit {
                                         types: inner_def.types,
                                         ty: field.ty,
@@ -970,9 +963,8 @@ fn walk_pty<'a, 't, W: World>(
                                         depth: depth + 1,
                                         borrowed,
                                         via_adt: next_via,
-                                    },
-                                    alloc) }).map_err(|r| table_alloc(r.why))?;
-                                    ({ work.try_push(WalkStep::PushField(field.name), alloc) }).map_err(|r| table_alloc(r.why))?;
+                                    }) }).map_err(|r| table_alloc(r.why))?;
+                                    ({ work.try_push(WalkStep::PushField(field.name)) }).map_err(|r| table_alloc(r.why))?;
                                 }
                             }
                         }
@@ -1025,7 +1017,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             ExprArchetype::Struct,
             ExprArchetype::Record,
             |e| -> Result<(), Stop> {
-                ({ targets.try_push(e, alloc) }).map_err(|r| table_alloc(r.why))?;
+                ({ targets.try_push(e) }).map_err(|r| table_alloc(r.why))?;
                 Ok(())
             },
         )?;

@@ -273,7 +273,7 @@ pub fn compute_crate_effects<'a, 'b>(
 ) -> GuardedVec<'b, (ItemKey, MacroEffect)> {
     {
         let mut keys = guard(Vec::with_capacity(names.tables.macros.len()), alloc);
-        keys.0.extend_from_iter(names.tables.macros.keys().copied(), alloc);
+        keys.0.extend_from_iter(names.tables.macros.keys().copied());
         effects_for(names, built, &mut keys.0, alloc)
     }
 }

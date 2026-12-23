@@ -207,14 +207,14 @@ pub(crate) fn attribute_with<'a>(
     for run in leaves.as_slice().chunk_by(|a, b| a == b) {
         if let Some(&symbol) = run.first() {
             let samples = count(run.len(), symbol, None)?;
-            profile.rows.try_push(ProfileRow { symbol, samples }, alloc).map_err(|err| AttributeError::Alloc(err.why))?;
+            profile.rows.try_push(ProfileRow { symbol, samples }).map_err(|err| AttributeError::Alloc(err.why))?;
         }
     }
     pairs.as_mut_slice().sort_unstable();
     for run in pairs.as_slice().chunk_by(|a, b| a == b) {
         if let Some(&(caller, callee)) = run.first() {
             let samples = count(run.len(), callee, Some(caller))?;
-            profile.edges.try_push(EdgeRow { caller, callee, samples }, alloc).map_err(|err| AttributeError::Alloc(err.why))?;
+            profile.edges.try_push(EdgeRow { caller, callee, samples }).map_err(|err| AttributeError::Alloc(err.why))?;
         }
     }
     Ok((profile, summary))

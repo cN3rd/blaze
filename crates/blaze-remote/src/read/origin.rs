@@ -65,7 +65,7 @@ pub fn fetch<O: Origin + ?Sized>(reader: &mut Reader<'_>, origin: &mut O, clock:
     // `asks_most` asks: the loop is bounded (rule 18).
     loop {
         asks.clear();
-        match reader.poll(clock(), |ask| { asks.try_push(ask, alloc).map_err(|error| error.why) }) {
+        match reader.poll(clock(), |ask| { asks.try_push(ask).map_err(|error| error.why) }) {
             Poll::Done => return Ok(()),
             Poll::Waiting { .. } => {}
         }
@@ -89,7 +89,7 @@ pub fn fetch<O: Origin + ?Sized>(reader: &mut Reader<'_>, origin: &mut O, clock:
                 reader.fail_all(blaze_own::AllocFailure::from(error).into());
                 return Ok(());
             }
-            ids.extend_from_iter(asks.iter().map(|ask| ask.id), alloc);
+            ids.extend_from_iter(asks.iter().map(|ask| ask.id));
             outcomes.resize(
                 ids.len(),
                 BatchOutcome { result: Err(OriginError::Unreadable), at_ns: clock() },

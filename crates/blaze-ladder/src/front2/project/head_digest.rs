@@ -521,9 +521,9 @@ pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, alloc
         // The owner keys are sorted (singletons or the sorted trait members below).
         let opaques_of = |owners: &[ItemKey], out: &mut Vec<HeadAt>| {
             let mut found = Covariant::new(Vec::new(), alloc);
-            found.extend_from_iter(store.opaques.iter().filter(|(_, (owner, _))| owners.binary_search(owner).is_ok()).map(|(k, _)| *k), alloc);
+            found.extend_from_iter(store.opaques.iter().filter(|(_, (owner, _))| owners.binary_search(owner).is_ok()).map(|(k, _)| *k));
             found.sort_unstable();
-            out.extend_from_iter(found.iter().map(|k| HeadAt::Opaque(*k)), alloc);
+            out.extend_from_iter(found.iter().map(|k| HeadAt::Opaque(*k)));
         };
         match want {
             Want::Fn(lib) => {
@@ -540,9 +540,9 @@ pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, alloc
                 if let Some(head) = store.impls.get(&ck) {
                     let mut consts = Covariant::new(Vec::new(), alloc);
                     let held = |k: &ItemKey| store.fns.contains_key(k) || store.fn_gaps.contains_key(k);
-                    consts.extend_from_iter(head.consts.iter().map(|(_, k)| *k).filter(held), alloc);
+                    consts.extend_from_iter(head.consts.iter().map(|(_, k)| *k).filter(held));
                     consts.sort_unstable();
-                    out.extend_from_iter(consts.iter().map(|k| HeadAt::Fn(*k)), alloc);
+                    out.extend_from_iter(consts.iter().map(|k| HeadAt::Fn(*k)));
                 }
             }
             Want::Adt(lib) => {
@@ -555,29 +555,29 @@ pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, alloc
                 // seeded readers found no `Ok` (lane FL, the cost test's body `res`).
                 let mut ctors = Covariant::new(Vec::new(), alloc);
                 if let Some(row) = store.adts.get(&adt) {
-                    ctors.extend_from_iter(row.variants.iter().map(|v| v.key).filter(|k| store.ctors.contains_key(k)), alloc);
+                    ctors.extend_from_iter(row.variants.iter().map(|v| v.key).filter(|k| store.ctors.contains_key(k)));
                 }
                 ctors.sort_unstable();
-                out.extend_from_iter(ctors.iter().map(|k| HeadAt::Ctor(*k)), alloc);
+                out.extend_from_iter(ctors.iter().map(|k| HeadAt::Ctor(*k)));
                 let mut defaults = Covariant::new(Vec::new(), alloc);
                 if let Some(d) = store.field_defaults.get(&adt) {
-                    defaults.extend_from_iter(d.iter().flatten().copied().filter(|k| store.fns.contains_key(k)), alloc);
+                    defaults.extend_from_iter(d.iter().flatten().copied().filter(|k| store.fns.contains_key(k)));
                 }
                 defaults.sort_unstable();
-                out.extend_from_iter(defaults.iter().map(|k| HeadAt::Fn(*k)), alloc);
+                out.extend_from_iter(defaults.iter().map(|k| HeadAt::Fn(*k)));
             }
             Want::Members(lib) => {
                 out.push(HeadAt::Trait(lib));
                 if let Some(head) = store.maps.traits.get(&lib) {
                     let mut fns = Covariant::new(Vec::new(), alloc);
                     let held = |k: &ItemKey| store.fns.contains_key(k) || store.fn_gaps.contains_key(k);
-                    fns.extend_from_iter(head.fns.iter().map(|(_, k)| *k).filter(held), alloc);
+                    fns.extend_from_iter(head.fns.iter().map(|(_, k)| *k).filter(held));
                     if let Some(extra) = store.trait_defs.probe(checker_of(lib)).loaded() {
-                        fns.extend_from_iter(extra.consts.iter().map(|(_, k)| *k).filter(held), alloc);
+                        fns.extend_from_iter(extra.consts.iter().map(|(_, k)| *k).filter(held));
                     }
                     fns.sort_unstable();
                     dedup_sorted(&mut fns);
-                    out.extend_from_iter(fns.iter().map(|k| HeadAt::Fn(*k)), alloc);
+                    out.extend_from_iter(fns.iter().map(|k| HeadAt::Fn(*k)));
                     opaques_of(&fns, &mut out);
                 }
             }

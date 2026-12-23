@@ -171,7 +171,7 @@ fn check_borrow_cases(wanted: &[&'static str]) -> Covariant<'static, Vec<Verdict
         );
         let (v, b) = world.check_borrows(BodyRef::Free(key), alloc);
         let mut borrow_codes = Covariant::new(Vec::new(), alloc);
-        borrow_codes.extend_from_iter(b.findings.iter().map(|d| d.code), alloc);
+        borrow_codes.extend_from_iter(b.findings.iter().map(|d| d.code));
         let verdict = Verdict {
             name,
             types_clean: v.is_clean() && v.reads.is_some(),

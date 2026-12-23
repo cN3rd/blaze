@@ -331,7 +331,7 @@ fn append_row<'a, T: DropWith<Alloc<'a>>>(
     #[blaze::consumes] row: T,
     alloc: Alloc<'a>,
 ) -> Result<(), SiteError> {
-    if let Err(refused) = rows.try_push(row, alloc) {
+    if let Err(refused) = rows.try_push(row) {
         refused.value.drop_with(alloc);
         return Err(SiteError::Alloc(refused.why));
     }
@@ -416,9 +416,9 @@ fn copy_words_in<A: Allocator + Copy>(
                 part: w.part,
                 scramble: Vec::new(),
             }, erased.handle());
-            copy.0.glyphs.try_extend_from_slice(w.glyphs.as_slice(), alloc)?;
-            copy.0.xs.try_extend_from_slice(w.xs.as_slice(), alloc)?;
-            copy.0.scramble.try_extend_from_slice(w.scramble.as_slice(), alloc)?;
+            copy.0.glyphs.try_extend_from_slice(w.glyphs.as_slice())?;
+            copy.0.xs.try_extend_from_slice(w.xs.as_slice())?;
+            copy.0.scramble.try_extend_from_slice(w.scramble.as_slice())?;
             append_row(&mut out.0, dismiss_in(copy), alloc)?;
         }
         Ok(out)
@@ -695,7 +695,7 @@ impl<A: Allocator + Copy + 'static> PageModel<A> {
             let e = world.spawn(alloc)?;
             world.set_copy(e, SiteNodeKind::Link(u32::try_from(i).unwrap_or(0)), alloc)?;
             world.relate::<ChildOf>(e, root, alloc)?;
-            ({ let alloc = erased.handle(); link_entities.0.try_push(e, alloc) }).map_err(|r| SiteError::Alloc(r.why))?;
+            ({  link_entities.0.try_push(e) }).map_err(|r| SiteError::Alloc(r.why))?;
         }
 
         let mut part_entities = guard_in(Vec::new(), erased.handle());
@@ -705,7 +705,7 @@ impl<A: Allocator + Copy + 'static> PageModel<A> {
                     let e = world.spawn(alloc)?;
                     world.set_copy(e, SiteNodeKind::CommandPart(u32::try_from(i).unwrap_or(0)), alloc)?;
                     world.relate::<ChildOf>(e, root, alloc)?;
-                    ({ let alloc = erased.handle(); part_entities.0.try_push(e, alloc) }).map_err(|r| SiteError::Alloc(r.why))?;
+                    ({  part_entities.0.try_push(e) }).map_err(|r| SiteError::Alloc(r.why))?;
                 }
             }
         }
@@ -753,14 +753,14 @@ impl<A: Allocator + Copy + 'static> PageModel<A> {
                             })?;
                         }
                         "links" => {
-                            ({ let alloc = erased.handle(); parse_links(&mut r, &mut model.links, storage, alloc) })?;
+                            ({  parse_links(&mut r, &mut model.links, storage) })?;
                         }
                         "tips" => {
                             ({ let alloc = erased.handle(); parse_tips(&mut r, &mut model.tips, storage, alloc) })?;
                         }
                         "scramble" => {
-                            ({ let alloc = erased.handle();
-                                parse_scramble(&mut r, &mut model.scramble_note, &mut model.scramble_tip, storage, alloc)
+                            ({ 
+                                parse_scramble(&mut r, &mut model.scramble_note, &mut model.scramble_tip, storage)
                             })?;
                         }
                         _ => skip_value(&mut r)?,
@@ -858,8 +858,7 @@ fn model_integer<T: TryFrom<i128, Error = core::num::TryFromIntError>>(event: Ev
 fn read_number_list<A: Allocator, T>(
     r: &mut Reader<'_, A>,
     dst: &mut Vec<T>,
-    decode: impl Fn(Event<'_>) -> Result<T, SiteError>,
-    alloc: Alloc<'_>,
+    decode: impl Fn(Event<'_>) -> Result<T, SiteError>
 ) -> Result<(), SiteError> {
     expect_event(r, Event::StartList)?;
     loop {
@@ -867,7 +866,7 @@ fn read_number_list<A: Allocator, T>(
         if matches!(event, Event::EndList) {
             return Ok(());
         }
-        dst.try_push(decode(event)?, alloc).map_err(|e| SiteError::Alloc(e.why))?;
+        dst.try_push(decode(event)?).map_err(|e| SiteError::Alloc(e.why))?;
     }
 }
 
@@ -932,8 +931,8 @@ fn parse_word_list<A: Allocator + Copy>(
                                     read_string_into(r, &mut val_s)?;
                                     w.role = RoleName::from_str(val_s.as_str()).unwrap_or(RoleName::Sub);
                                 }
-                                "glyphs" => read_number_list(r, &mut w.glyphs, model_integer, alloc)?,
-                                "xs" => read_number_list(r, &mut w.xs, model_number, alloc)?,
+                                "glyphs" => read_number_list(r, &mut w.glyphs, model_integer)?,
+                                "xs" => read_number_list(r, &mut w.xs, model_number)?,
                                 "adv" => w.adv = read_f32(r)?,
                                 "space" => w.space = read_f32(r)?,
                                 "link" => w.link = Some(read_u32(r)?),
@@ -951,7 +950,7 @@ fn parse_word_list<A: Allocator + Copy>(
                                 "drop" => w.drop = read_f32(r)?,
                                 "raise" => w.raise = read_f32(r)?,
                                 "part" => w.part = Some(read_u32(r)?),
-                                "scramble" => read_number_list(r, &mut w.scramble, model_integer, alloc)?,
+                                "scramble" => read_number_list(r, &mut w.scramble, model_integer)?,
                                 _ => skip_value(r)?,
                             }
                         }
@@ -1040,10 +1039,10 @@ fn parse_item_tree<A: Allocator + Copy>(
                 },
                 alloc)?;
                 match parent_opt {
-                    None => root_out.try_push(my_idx, alloc).map_err(|e| SiteError::Alloc(e.why))?,
+                    None => root_out.try_push(my_idx).map_err(|e| SiteError::Alloc(e.why))?,
                     Some(p_idx) => {
                         let p = arena.get_mut_at(p_idx).ok_or(SiteError::InvalidModel)?;
-                        p.children.try_push(my_idx, alloc).map_err(|e| SiteError::Alloc(e.why))?;
+                        p.children.try_push(my_idx).map_err(|e| SiteError::Alloc(e.why))?;
                     }
                 }
                 // Read item map keys until EndMap or descending into `children`.
@@ -1203,7 +1202,7 @@ fn parse_blocks<A: Allocator + Copy>(
                                             Event::Text(ps) => {
                                                 let mut s = OwnString::new_in(storage);
                                                 decode_str_into(ps, &mut s)?;
-                                                parts.0.try_push(s, alloc).map_err(|e| SiteError::Alloc(e.why))?;
+                                                parts.0.try_push(s).map_err(|e| SiteError::Alloc(e.why))?;
                                             }
                                             Event::StartMap | Event::EndMap | Event::Key(_) | Event::StartList
                                             | Event::Null | Event::Bool(_) | Event::Int(_) | Event::Float(_) => {
@@ -1316,8 +1315,7 @@ fn parse_blocks<A: Allocator + Copy>(
 fn parse_links<A: Allocator + Copy>(
     r: &mut Reader<'_, A>,
     out: &mut Vec<Link<A>>,
-    storage: A,
-    alloc: Alloc<'_>,
+    storage: A
 ) -> Result<(), SiteError> {
     expect_event(r, Event::StartList)?;
     let mut key = OwnString::new_in(storage);
@@ -1354,7 +1352,7 @@ fn parse_links<A: Allocator + Copy>(
                         }
                     }
                 }
-                out.try_push(Link { href, tip, note }, alloc).map_err(|e| SiteError::Alloc(e.why))?;
+                out.try_push(Link { href, tip, note }).map_err(|e| SiteError::Alloc(e.why))?;
             }
             Event::EndMap | Event::Key(_) | Event::StartList | Event::Null
             | Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Text(_) => {
@@ -1469,8 +1467,7 @@ fn parse_scramble<A: Allocator + Copy>(
     r: &mut Reader<'_, A>,
     note_out: &mut Vec<u32>,
     tip_out: &mut Vec<u32>,
-    storage: A,
-    alloc: Alloc<'_>,
+    storage: A
 ) -> Result<(), SiteError> {
     expect_event(r, Event::StartMap)?;
     let mut key = OwnString::new_in(storage);
@@ -1485,7 +1482,7 @@ fn parse_scramble<A: Allocator + Copy>(
                     _ => None,
                 };
                 if let Some(dst) = target {
-                    read_number_list(r, dst, model_integer, alloc)?;
+                    read_number_list(r, dst, model_integer)?;
                 } else {
                     skip_value(r)?;
                 }

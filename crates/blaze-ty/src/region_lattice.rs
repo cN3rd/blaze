@@ -373,7 +373,7 @@ pub struct RegionLattice<'a> {
 
 impl Drop for RegionLattice<'_> {
     fn drop(&mut self) {
-        self.parents.clear_and_free(self.alloc);
+        self.parents.clear_and_free();
     }
 }
 

@@ -606,7 +606,7 @@ impl<'a> GuestAddressSpace<'a> {
                 let text = { GuardedString::try_from_str(s, alloc) };
                 return text.map_err(allocation_errno);
             }
-            { bytes.try_push(byte, alloc).map_err(refused_errno)?; }
+            { bytes.try_push(byte).map_err(refused_errno)?; }
             cursor = cursor.checked_add(1).ok_or(EFAULT)?;
         }
         Err(ENAMETOOLONG)
@@ -898,7 +898,7 @@ impl<'a> CowVfs<'a> {
                 return Err(ENAMETOOLONG);
             }
             {
-                current.try_push('/', alloc).map_err(allocation_errno)?;
+                current.try_push('/').map_err(allocation_errno)?;
                 Ok::<_, blaze_own::AllocFailure>(current.push_str(part)).map_err(allocation_errno)?;
             }
             if pending.is_empty() && !follow_last_symlink {

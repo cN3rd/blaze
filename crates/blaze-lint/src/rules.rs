@@ -631,8 +631,8 @@ impl Sink<'_, '_> {
     pub(crate) fn report_arg(&mut self, range: Span, arg: u32) {
         if self.refused.is_none() {
             let cand = Cand { template: self.template, range, arg: Some(Arg::Int(arg)), plan: Plan::None };
-            { let alloc = self.alloc;
-                let result = self.cands.try_push(cand, alloc);
+            { 
+                let result = self.cands.try_push(cand);
                 let _ = self.record(result);
             }
         }
@@ -742,8 +742,7 @@ impl LocalMacros {
         &mut self,
         view: &View<'_, '_>,
         scope: (usize, u32),
-        i: usize,
-        alloc: Alloc<'_>,
+        i: usize
     ) -> Result<(usize, u32), LintError> {
         let (start, inherited) = scope;
         let mut dependencies = 0;
@@ -779,13 +778,13 @@ impl LocalMacros {
                     scoped |= macro_bit;
                 }
             }
-            { bindings = self.bind(view, start, MacroMask { textual: 0, scoped }, alloc); }
+            { bindings = self.bind(view, start, MacroMask { textual: 0, scoped }); }
         });
         bindings?;
         Ok((i, dependencies))
     }
 
-    fn record(&mut self, view: &View<'_, '_>, i: usize, block: Option<usize>, alloc: Alloc<'_>) -> Result<(), LintError> {
+    fn record(&mut self, view: &View<'_, '_>, i: usize, block: Option<usize>) -> Result<(), LintError> {
         let bit = self.set.bit(view.path_ident(i + 1));
         let item = if view.punct(i, b'!') { i.saturating_sub(1) } else { i };
         if bit == 0 || disabled_cfg(view, item) {
@@ -802,15 +801,15 @@ impl LocalMacros {
         let module_item = block.map_or(true, |open| module_open(view, open))
             && (view.is_ident(i, "macro") || exported);
         let start = if module_item { block.map_or(0, |open| open + 1) } else { i };
-        self.bind(view, start, MacroMask { textual: bit, scoped: 0 }, alloc)
+        self.bind(view, start, MacroMask { textual: bit, scoped: 0 })
     }
 
-    fn bind(&mut self, view: &View<'_, '_>, start: usize, bits: MacroMask, alloc: Alloc<'_>) -> Result<(), LintError> {
+    fn bind(&mut self, view: &View<'_, '_>, start: usize, bits: MacroMask) -> Result<(), LintError> {
         if bits.textual == 0 && bits.scoped == 0 {
             return Ok(());
         }
         if self.masks.is_empty() {
-            self.masks.try_resize(view.len(), MacroMask::default(), alloc)?;
+            self.masks.try_resize(view.len(), MacroMask::default())?;
         }
         if let Some(mask) = self.masks.get_mut(start) {
             mask.textual |= bits.textual;
@@ -823,8 +822,8 @@ impl LocalMacros {
         self.exported | self.masks.get(i).map_or(0, |mask| mask.textual | mask.scoped)
     }
 
-    fn free(self, alloc: Alloc<'_>) {
-        self.masks.free(alloc);
+    fn free(self) {
+        self.masks.free();
     }
 }
 
@@ -973,8 +972,7 @@ fn any_item_attr(view: &View<'_, '_>, mut item: usize, matches_attr: impl Fn(usi
 fn collect_macro_bindings(
     view: &View<'_, '_>,
     local: &mut LocalMacros,
-    blocks: &mut Vec<(usize, u32, usize)>,
-    alloc: Alloc<'_>,
+    blocks: &mut Vec<(usize, u32, usize)>
 ) -> Result<u32, LintError> {
     let mut dependencies = 0;
     let mut args_until = 0;
@@ -987,7 +985,7 @@ fn collect_macro_bindings(
             i += 1;
         } else if let Some(end) = macro_definition_end(view, i) {
             if i >= args_until {
-                local.record(view, i, block, alloc)?;
+                local.record(view, i, block)?;
             }
             i = end + 1;
         } else if let Some(end) = macro_input_end(view, i) {
@@ -998,7 +996,7 @@ fn collect_macro_bindings(
                 i += 2;
             } else {
                 if i >= args_until && view.is_ident(i - 1, "macro_rules") {
-                    local.record(view, i, block, alloc)?;
+                    local.record(view, i, block)?;
                 }
                 i = end + 1;
             }
@@ -1012,13 +1010,13 @@ fn collect_macro_bindings(
             || (view.is_ident(i, "extern") && view.is_ident(i + 1, "crate"))
         {
             let source = if view.is_ident(i, "use") { i + 1 } else { i + 2 };
-            let (end, roots) = local.record_import(view, (start, inherited), source, alloc)?;
+            let (end, roots) = local.record_import(view, (start, inherited), source)?;
             dependencies |= roots;
             i = end;
         } else {
             if matches!(view.ident(i), Some("mod" | "struct" | "enum" | "trait" | "type" | "union")) {
                 let scoped = local.set.root_bit(view.path_ident(i + 1));
-                local.bind(view, start, MacroMask { textual: 0, scoped }, alloc)?;
+                local.bind(view, start, MacroMask { textual: 0, scoped })?;
             }
             if view.punct(i, b'{') {
                 if block_has_disabled_inner_cfg(view, i) || disabled_cfg(view, i) {
@@ -1028,7 +1026,7 @@ fn collect_macro_bindings(
                     }
                 }
                 let visible = if module_open(view, i) { 0 } else { inherited | local.at(start) };
-                blocks.try_push((i, visible, args_until), alloc)?;
+                blocks.try_push((i, visible, args_until))?;
                 args_until = 0;
             } else if view.punct(i, b'}') {
                 if let Some((_, _, outer_args_until)) = blocks.pop() {
@@ -1041,25 +1039,25 @@ fn collect_macro_bindings(
     Ok(dependencies)
 }
 
-fn local_macro_masks(view: &View<'_, '_>, alloc: Alloc<'_>) -> Result<LocalMacros, LintError> {
-    macro_masks(view, MacroSet::Evaluated, alloc)
+fn local_macro_masks(view: &View<'_, '_>) -> Result<LocalMacros, LintError> {
+    macro_masks(view, MacroSet::Evaluated)
 }
 
-fn macro_masks(view: &View<'_, '_>, set: MacroSet, alloc: Alloc<'_>) -> Result<LocalMacros, LintError> {
+fn macro_masks(view: &View<'_, '_>, set: MacroSet) -> Result<LocalMacros, LintError> {
     let mut local = LocalMacros { set, masks: Vec::new(), exported: 0, extern_root_shadows: 0 };
     let mut blocks = Vec::new();
-    let mut bindings = collect_macro_bindings(view, &mut local, &mut blocks, alloc);
+    let mut bindings = collect_macro_bindings(view, &mut local, &mut blocks);
     // Items bind even before their declaration. Revisit dependent imports
     // only if a root they trusted was shadowed somewhere in this unit.
     if let Ok(roots) = bindings {
         if roots != 0 && local.masks.iter().any(|mask| mask.scoped & roots != 0) {
             blocks.clear();
-            bindings = collect_macro_bindings(view, &mut local, &mut blocks, alloc);
+            bindings = collect_macro_bindings(view, &mut local, &mut blocks);
         }
     }
-    blocks.free(alloc);
+    blocks.free();
     if let Err(error) = bindings {
-        local.free(alloc);
+        local.free();
         return Err(error);
     }
     // A brace saves the inherited mask. Restore it when leaving the block,
@@ -1090,8 +1088,7 @@ fn macro_masks(view: &View<'_, '_>, set: MacroSet, alloc: Alloc<'_>) -> Result<L
 }
 
 pub(crate) fn buffered_text(
-    buf: &mut Vec<u8>, pieces: &[&str],
-    alloc: Alloc<'_>,
+    buf: &mut Vec<u8>, pieces: &[&str]
 ) -> Result<Option<crate::Run>, blaze_own::AllocFailure> {
     let Ok(from) = u32::try_from(buf.len()) else { return Ok(None) };
     let mut to = from;
@@ -1102,7 +1099,7 @@ pub(crate) fn buffered_text(
     }
     buf.try_reserve(crate::index(to - from))?;
     for piece in pieces {
-        buf.try_extend_from_slice(piece.as_bytes(), alloc)?;
+        buf.try_extend_from_slice(piece.as_bytes())?;
     }
     Ok(Some(crate::Run { from, to }))
 }
@@ -1216,13 +1213,13 @@ impl StreamFindings {
         Sink { refused: &mut self.refused, cands: &mut self.by_rule[bucket], alloc, template }
     }
 
-    fn finish(self, cands: &mut Vec<Cand>, alloc: Alloc<'_>) -> Result<(), LintError> {
+    fn finish(self, cands: &mut Vec<Cand>) -> Result<(), LintError> {
         let mut result = self.refused.map_or(Ok(()), Err);
         for findings in self.by_rule {
             if result.is_ok() {
-                result = cands.try_extend_from_slice(&findings, alloc);
+                result = cands.try_extend_from_slice(&findings);
             }
-            findings.free(alloc);
+            findings.free();
         }
         result.map_err(LintError::Refused)
     }
@@ -1355,7 +1352,7 @@ impl<'u> Stream<'u> {
         if i >= self.quoted_until && !tok.in_attr() && (stage0 || ignored || rules.runs_any(QUOTE_READERS)) {
             let quoted = if tok.k == K::P(b'!') {
                 if self.local_macros.is_none() {
-                    self.local_macros = Some(local_macro_masks(view, alloc)?);
+                    self.local_macros = Some(local_macro_masks(view)?);
                 }
                 self.local_macros.as_ref().and_then(|local| quoted_input_end(view, i, local))
             } else {
@@ -1472,7 +1469,7 @@ impl<'u> Stream<'u> {
 
     pub(crate) fn finish(mut self, cands: &mut Vec<Cand>, alloc: Alloc<'_>) -> Result<(), LintError> {
         if let Some(local) = self.local_macros {
-            local.free(alloc);
+            local.free();
         }
         self.float_accum.finish(alloc);
         self.thread_math.finish(alloc);
@@ -1486,7 +1483,7 @@ impl<'u> Stream<'u> {
         if let Some(scans) = self.scans {
             scans.finish(&mut self.findings.sink::<{ Template::NestedLinearScan.id() }>(alloc), alloc);
         }
-        self.findings.finish(cands, alloc)
+        self.findings.finish(cands)
     }
 }
 
@@ -2040,13 +2037,13 @@ impl ClosureBounds {
         Self { next: 0, body: None, groups: Vec::new() }
     }
 
-    fn free(self, alloc: Alloc<'_>) {
-        self.groups.free(alloc);
+    fn free(self) {
+        self.groups.free();
     }
 
     /// Called in increasing token order. A pipe immediately after a parameter
     /// list opens a nested closure even without an intervening `move`.
-    fn at(&mut self, v: &View<'_, '_>, i: usize, limit: usize, alloc: Alloc<'_>) -> Result<Option<(usize, usize)>, LintError> {
+    fn at(&mut self, v: &View<'_, '_>, i: usize, limit: usize) -> Result<Option<(usize, usize)>, LintError> {
         if !v.punct(i, b'|') || self.body.is_some_and(|body| i < body) {
             return Ok(None);
         }
@@ -2061,7 +2058,7 @@ impl ClosureBounds {
             let _ = self.groups.pop();
         }
         if self.groups.is_empty() {
-            self.groups.try_push((v.len(), None), alloc)?;
+            self.groups.try_push((v.len(), None))?;
         }
         while self.next < i {
             if let Some(close) = v.closing(self.next) {
@@ -2069,7 +2066,7 @@ impl ClosureBounds {
                     self.next = close + 1;
                     continue;
                 }
-                self.groups.try_push((close, None), alloc)?;
+                self.groups.try_push((close, None))?;
             }
             self.next += 1;
         }

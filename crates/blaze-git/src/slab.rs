@@ -101,8 +101,8 @@ pub struct EncodedSlabRecord {
 
 /// Writes the 16-byte `BGOB` v1 file header into `out`.
 pub fn write_slab_header(out: &mut Scratch<'_, u8>) -> Result<(), GitError> {
-    { let alloc = out.alloc();
-        out.try_extend_from_slice(&slab_header(1), alloc)
+    { 
+        out.try_extend_from_slice(&slab_header(1))
             .map_err(|why| GitError::allocation(GitFile::Slab, out.len(), why))
     }
 }
@@ -721,7 +721,7 @@ fn encode_slab_index_into(
         return Err(GitError { file: GitFile::SlabIndex, at: 8, kind: ErrorKind::BudgetExceeded });
     }
     let mut order = Scratch::with_capacity(entries.len(), alloc);
-    order.extend_from_iter(0..entries.len(), alloc);
+    order.extend_from_iter(0..entries.len());
     order.sort_unstable_by_key(|&i| (entries.get(i).map(|entry| entry.oid), i));
     // Deduplicate keeping the first occurrence of each OID.
     let mut unique: Scratch<'_, SlabIndexEntry> = Scratch::with_capacity(order.len(), alloc);
@@ -919,7 +919,7 @@ fn encode_reftable_into(
         return Err(GitError { file: GitFile::RefTable, at: 8, kind: ErrorKind::BudgetExceeded });
     }
     let mut order = Scratch::with_capacity(refs.len(), alloc);
-    order.extend_from_iter(refs.iter().enumerate(), alloc);
+    order.extend_from_iter(refs.iter().enumerate());
     order.sort_unstable_by(|(a, left), (b, right)| {
         left.name.as_str().cmp(right.name.as_str()).then_with(|| a.cmp(b))
     });

@@ -117,9 +117,9 @@ impl<'a> Requirements<'a> {
             Ok(_) => return,
             Err(i) => lo + i,
         };
-        { let alloc = self.closures.get().1;
-            self.closures.insert_shift(at, closure, alloc);
-            self.needs.insert_shift(at, r, alloc);
+        { 
+            self.closures.insert_shift(at, closure);
+            self.needs.insert_shift(at, r);
         }
     }
 

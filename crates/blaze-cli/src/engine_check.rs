@@ -9254,11 +9254,11 @@ fn checking<'f, 's: 'f>(
         // Keep auxiliary listings, world and dependency caches beside the answer. Each page
         // pins its own fact references, including typed records and body semantic dependencies.
         let mut merged_beside = heads.listing_keys(heap.alloc());
-        { let alloc = heap.alloc();
+        { 
             merged_beside.extend_from_slice(&frames);
-            merged_beside.extend_from_iter(upstream.globals.keys(), alloc);
+            merged_beside.extend_from_iter(upstream.globals.keys());
             if let Some(names_stage) = names.as_ref() {
-                merged_beside.extend_from_iter(names_stage.global_keys(), alloc);
+                merged_beside.extend_from_iter(names_stage.global_keys());
                 merged_beside.extend_from_slice(names_stage.semantic_deps_keys());
             }
             merged_beside.extend_from_slice(bodies.member_row_keys());
@@ -10997,7 +10997,7 @@ fn entry_tasks<'f>(
             };
             let cut = crate::engine_plan_cfg::part_cut(cuts.as_ref(), part);
             // This file has an eager rank. Like plan_views, emit no row when all views cut it.
-            { let alloc = heap.alloc(); reach_ref.views_into(one.name, cut, &mut views, alloc); }
+            {  reach_ref.views_into(one.name, cut, &mut views); }
             for at in 0..views.len() {
                 let view = <blaze_drive::view::Production as blaze_drive::view::ViewPlan>::view_of(&views, at);
                 names.push(blaze_drive::view::at_view(part.name, view));
@@ -11377,7 +11377,7 @@ impl ScopeIndex {
             for group in crate::adjacent_runs(pairs.as_slice(), |a, b| a.0 == b.0) {
                 let Some(first) = group.first() else { continue };
                 file_members_index.push((first.0, index(file_members_flat.len())?, index(group.len())?));
-                file_members_flat.extend_from_iter(group.iter().map(|row| row.1), alloc);
+                file_members_flat.extend_from_iter(group.iter().map(|row| row.1));
             }
             let mut sig_to_file = Scratch::new(alloc);
             let mut body_to_file = Scratch::new(alloc);

@@ -80,26 +80,24 @@ pub fn lower_ite_and_bool_terms<'id>(
 ) -> Result<PredId, VerifyError> {
     let mut done = rewrite(ir, Node::Pred(pred), None, steps, alloc)?;
     let goal = done.pred(pred, ir)?;
-    imply_definitions(ir, &mut done.definitions, goal, alloc)
+    imply_definitions(ir, &mut done.definitions, goal)
 }
 
 /// Establish a validity goal under all the definitions introduced by a rewrite.
 pub(crate) fn imply_definitions<'id, 'a>(
     ir: &mut VerifyIr<'id>,
     definitions: &mut Vec<PredId>,
-    goal: PredId,
-    alloc: &BrandedAlloc<'id, Alloc<'a>>,
+    goal: PredId
 ) -> Result<PredId, VerifyError> {
-    match conjunction(ir, definitions, alloc)? {
-        Some(definitions) => ir.implies(definitions, goal, alloc),
+    match conjunction(ir, definitions)? {
+        Some(definitions) => ir.implies(definitions, goal),
         None => Ok(goal),
     }
 }
 
 pub(crate) fn conjunction<'id, 'a>(
     ir: &mut VerifyIr<'id>,
-    definitions: &mut Vec<PredId>,
-    alloc: &BrandedAlloc<'id, Alloc<'a>>,
+    definitions: &mut Vec<PredId>
 ) -> Result<Option<PredId>, VerifyError> {
     // Pairwise reduction avoids introducing linear depth for independent terms.
     while definitions.len() > 1 {
@@ -108,7 +106,7 @@ pub(crate) fn conjunction<'id, 'a>(
             let terms = definitions.as_slice();
             let first = *terms.get(start).ok_or(VerifyError::AllocFailure)?;
             let both = match terms.get(start + 1) {
-                Some(&second) => ir.and(first, second, alloc)?,
+                Some(&second) => ir.and(first, second)?,
                 None => first,
             };
             *definitions.get_mut_at(written).ok_or(VerifyError::AllocFailure)? = both;
@@ -226,7 +224,7 @@ fn rewrite<'id, 'a>(
     let limit = ir.limits().max_depth;
     let mut work = crate::scratch_vec(scratch);
     steps.step()?;
-    ({ let alloc = scratch; work.try_push(Task::Visit(root, 0), alloc) }).map_err(|_| VerifyError::AllocFailure)?;
+    ({  work.try_push(Task::Visit(root, 0)) }).map_err(|_| VerifyError::AllocFailure)?;
     while let Some(task) = work.pop() {
         match task {
             Task::Visit(node, depth) => {
@@ -237,12 +235,12 @@ fn rewrite<'id, 'a>(
                     return Err(VerifyError::DepthExceeded { depth: deepest, limit });
                 }
                 if cached.is_none() {
-                    ({ let alloc = scratch; work.try_push(Task::Finish(node), alloc) }).map_err(|_| VerifyError::AllocFailure)?;
+                    ({  work.try_push(Task::Finish(node)) }).map_err(|_| VerifyError::AllocFailure)?;
                     children(ir, node, |child| {
                         steps.step()?;
                         let next = depth.checked_add(1)
                             .ok_or(VerifyError::DepthExceeded { depth, limit })?;
-                        ({ let alloc = scratch; work.try_push(Task::Visit(child, next), alloc) })
+                        ({  work.try_push(Task::Visit(child, next)) })
                             .map_err(|_| VerifyError::AllocFailure)
                     })?;
                 }
@@ -263,7 +261,7 @@ fn rewrite<'id, 'a>(
                             .map_err(|_| VerifyError::AllocFailure)?;
                     }
                     Node::Pred(id) => {
-                        let replacement = rebuild_pred(ir, id, &done, alloc)?;
+                        let replacement = rebuild_pred(ir, id, &done)?;
                         let _previous = done.preds.try_insert(id, (replacement, height))
                             .map_err(|_| VerifyError::AllocFailure)?;
                     }
@@ -277,34 +275,33 @@ fn rewrite<'id, 'a>(
 fn rebuild_pred<'id>(
     ir: &mut VerifyIr<'id>,
     id: PredId,
-    done: &Completed<'_>,
-    alloc: &BrandedAlloc<'id, Alloc<'_>>,
+    done: &Completed<'_>
 ) -> Result<PredId, VerifyError> {
     match ir.pred(id)? {
         Pred::True | Pred::False => Ok(id),
         Pred::Cmp { op, lhs, rhs } => {
             let a = done.expr(lhs, ir)?;
             let b = done.expr(rhs, ir)?;
-            if (a, b) == (lhs, rhs) { Ok(id) } else { ir.cmp(op, a, b, alloc) }
+            if (a, b) == (lhs, rhs) { Ok(id) } else { ir.cmp(op, a, b) }
         }
         Pred::Not(p) => {
             let q = done.pred(p, ir)?;
-            if p == q { Ok(id) } else { ir.not(q, alloc) }
+            if p == q { Ok(id) } else { ir.not(q) }
         }
         Pred::And(a, b) => {
             let x = done.pred(a, ir)?;
             let y = done.pred(b, ir)?;
-            if (x, y) == (a, b) { Ok(id) } else { ir.and(x, y, alloc) }
+            if (x, y) == (a, b) { Ok(id) } else { ir.and(x, y) }
         }
         Pred::Or(a, b) => {
             let x = done.pred(a, ir)?;
             let y = done.pred(b, ir)?;
-            if (x, y) == (a, b) { Ok(id) } else { ir.or(x, y, alloc) }
+            if (x, y) == (a, b) { Ok(id) } else { ir.or(x, y) }
         }
         Pred::Implies(a, b) => {
             let x = done.pred(a, ir)?;
             let y = done.pred(b, ir)?;
-            if (x, y) == (a, b) { Ok(id) } else { ir.implies(x, y, alloc) }
+            if (x, y) == (a, b) { Ok(id) } else { ir.implies(x, y) }
         }
     }
 }
@@ -328,57 +325,57 @@ fn rebuild_expr<'id>(
             let Expr::Var(new_var) = ir.expr(replacement)? else {
                 return Err(VerifyError::NonVariableLength { var, replacement });
             };
-            if var == new_var { Ok(id) } else { ir.len(new_var, alloc) }
+            if var == new_var { Ok(id) } else { ir.len(new_var) }
         }
         Expr::Neg(a) => {
             let x = done.expr(a, ir)?;
-            if x == a { Ok(id) } else { ir.neg(x, alloc) }
+            if x == a { Ok(id) } else { ir.neg(x) }
         }
         Expr::Add(a, b) => {
             let x = done.expr(a, ir)?;
             let y = done.expr(b, ir)?;
-            if (x, y) == (a, b) { Ok(id) } else { ir.add(x, y, alloc) }
+            if (x, y) == (a, b) { Ok(id) } else { ir.add(x, y) }
         }
         Expr::Sub(a, b) => {
             let x = done.expr(a, ir)?;
             let y = done.expr(b, ir)?;
-            if (x, y) == (a, b) { Ok(id) } else { ir.sub(x, y, alloc) }
+            if (x, y) == (a, b) { Ok(id) } else { ir.sub(x, y) }
         }
         Expr::Mul(a, b) => {
             let x = done.expr(a, ir)?;
             let y = done.expr(b, ir)?;
-            if (x, y) == (a, b) { Ok(id) } else { ir.mul(x, y, alloc) }
+            if (x, y) == (a, b) { Ok(id) } else { ir.mul(x, y) }
         }
         Expr::App { func, args_start, args_len } => {
             let args = ir.app_args(args_start, args_len);
             let mut actual = crate::scratch_vec(*alloc.alloc());
             for &arg in args {
-                ({ let alloc = *alloc.alloc(); actual.try_push(done.expr(arg, ir)?, alloc) }).map_err(|_| VerifyError::AllocFailure)?;
+                ({  actual.try_push(done.expr(arg, ir)?) }).map_err(|_| VerifyError::AllocFailure)?;
             }
-            if actual.as_slice() == args { Ok(id) } else { ir.app_n(func, actual.as_slice(), alloc) }
+            if actual.as_slice() == args { Ok(id) } else { ir.app_n(func, actual.as_slice()) }
         }
         Expr::Ite { cond, then_expr, else_expr } => {
             let p = done.pred(cond, ir)?;
             let a = done.expr(then_expr, ir)?;
             let b = done.expr(else_expr, ir)?;
             if bindings.is_none() {
-                define_choice(ir, done, IntSort::Int, p, a, b, alloc)
+                define_choice(ir, done, IntSort::Int, p, a, b)
             } else if (p, a, b) == (cond, then_expr, else_expr) {
                 Ok(id)
             } else {
-                ir.ite(p, a, b, alloc)
+                ir.ite(p, a, b)
             }
         }
         Expr::Bool(cond) => {
             let p = done.pred(cond, ir)?;
             if bindings.is_none() {
-                let one = ir.const_int(1, alloc)?;
-                let zero = ir.const_int(0, alloc)?;
-                define_choice(ir, done, IntSort::Bool, p, one, zero, alloc)
+                let one = ir.const_int(1)?;
+                let zero = ir.const_int(0)?;
+                define_choice(ir, done, IntSort::Bool, p, one, zero)
             } else if p == cond {
                 Ok(id)
             } else {
-                ir.bool_expr(p, alloc)
+                ir.bool_expr(p)
             }
         }
     }
@@ -390,19 +387,18 @@ fn define_choice<'id>(
     sort: IntSort,
     cond: PredId,
     then_expr: ExprId,
-    else_expr: ExprId,
-    alloc: &BrandedAlloc<'id, Alloc<'_>>,
+    else_expr: ExprId
 ) -> Result<ExprId, VerifyError> {
-    let fresh = ir.fresh_var(sort, alloc)?;
-    let value = ir.var(fresh, alloc)?;
-    let then_eq = ir.eq(value, then_expr, alloc)?;
-    let else_eq = ir.eq(value, else_expr, alloc)?;
-    let negative = ir.not(cond, alloc)?;
+    let fresh = ir.fresh_var(sort)?;
+    let value = ir.var(fresh)?;
+    let then_eq = ir.eq(value, then_expr)?;
+    let else_eq = ir.eq(value, else_expr)?;
+    let negative = ir.not(cond)?;
     // One binary split per ITE. Two independent implications would double
     // the solver's branch count again, including contradictory guards.
-    let positive_case = ir.and(cond, then_eq, alloc)?;
-    let negative_case = ir.and(negative, else_eq, alloc)?;
-    let definition = ir.or(positive_case, negative_case, alloc)?;
-    ({ let alloc = *alloc.alloc(); done.definitions.try_push(definition, alloc) }).map_err(|_| VerifyError::AllocFailure)?;
+    let positive_case = ir.and(cond, then_eq)?;
+    let negative_case = ir.and(negative, else_eq)?;
+    let definition = ir.or(positive_case, negative_case)?;
+    ({  done.definitions.try_push(definition) }).map_err(|_| VerifyError::AllocFailure)?;
     Ok(value)
 }

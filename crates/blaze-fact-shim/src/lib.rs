@@ -161,7 +161,7 @@ impl core::fmt::Debug for ProbeBytes<'_> {
 pub fn read_file_capped<'a>(path: &Path, cap: usize, alloc: Alloc<'a>) -> io::Result<ProbeBytes<'a>> {
     let file = open_regular(path)?;
     let mut out = ProbeBytes(LinearGuard::new((CapVec::new(), alloc), |(bytes, alloc)| bytes.drop_with(alloc)));
-    read_probe(file, cap, &mut out.0.0, alloc)?;
+    read_probe(file, cap, &mut out.0.0)?;
     Ok(out)
 }
 
@@ -200,9 +200,9 @@ fn read_bounded(mut reader: impl io::Read, mut remaining: usize, mut append: imp
     }
 }
 
-fn read_probe(reader: impl io::Read, cap: usize, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> io::Result<()> {
+fn read_probe(reader: impl io::Read, cap: usize, out: &mut CapVec<u8>) -> io::Result<()> {
     read_bounded(reader, cap, |chunk| {
-        ({ out.try_extend_from_slice(chunk, alloc) })
+        ({ out.try_extend_from_slice(chunk) })
             .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))
     })
 }
@@ -276,7 +276,7 @@ fn collect_probe_env<'s>(
                     return Err(format!("probe exceeds {MAX_RPC_ENV} environment variables"));
                 }
                 {
-                    env_pairs.try_push((name, value), alloc).map_err(|error| error.why.to_string())?;
+                    env_pairs.try_push((name, value)).map_err(|error| error.why.to_string())?;
                 }
             }
             Err(std::env::VarError::NotPresent) => {}
@@ -326,7 +326,7 @@ pub fn rpc_ask_rustc_probe<'a>(
             Err(e) => return fail(&format!("inspecting stdout: {e}")),
         };
         let mut env_refs = LinearGuard::new(CapVec::new(), |pairs| pairs.drop_with(alloc));
-        if let Err(e) = env_refs.try_extend_from_iter(env_owned.iter().map(|(k, v)| (*k, v.as_str())), alloc) {
+        if let Err(e) = env_refs.try_extend_from_iter(env_owned.iter().map(|(k, v)| (*k, v.as_str()))) {
             return fail(&format!("collecting environment references: {e}"));
         }
         if let Err(e) = fact_shim::encode_probe_rpc_request(
@@ -449,7 +449,7 @@ pub fn rpc_ask_rustc_probe<'a>(
     }
     let mut res_bytes = LinearGuard::new(CapVec::new(), |bytes| bytes.drop_with(alloc));
     let read = open_regular(&res_path).and_then(|file| {
-        read_probe(file, MAX_RPC_RES_BYTES, &mut res_bytes, alloc)
+        read_probe(file, MAX_RPC_RES_BYTES, &mut res_bytes)
     });
     if let Err(e) = read {
         return fail_and_remove(&format!("reading {}: {e}", res_path.display()), &[&res_path]);
@@ -526,7 +526,7 @@ pub fn shim_main(heap: &Heap) -> i32 {
     for arg in std::env::args_os() {
         let Ok(arg) = arg.into_string() else { return say_refused("an argument is not UTF-8") };
         {
-            if let Err(error) = argv.try_push(arg, alloc) {
+            if let Err(error) = argv.try_push(arg) {
                 return say_refused(format_args!("collecting arguments: {}", error.why));
             }
         }
@@ -534,7 +534,7 @@ pub fn shim_main(heap: &Heap) -> i32 {
     let Some((argv0, rest)) = argv.as_slice().split_first() else { return say_refused("no argv[0]") };
     let mut args = LinearGuard::new(CapVec::new(), |args| args.drop_with(alloc));
     {
-        if let Err(error) = args.try_extend_from_iter(rest.iter().map(|arg| arg.as_str()), alloc) {
+        if let Err(error) = args.try_extend_from_iter(rest.iter().map(|arg| arg.as_str())) {
             return say_refused(format_args!("collecting argument references: {error}"));
         }
     }
@@ -578,9 +578,9 @@ pub fn shim_main(heap: &Heap) -> i32 {
                 };
                 let mut snippet = LinearGuard::new(CapVec::new(), |bytes| bytes.drop_with(alloc));
                 let (label, read) = match compile.input {
-                    Snippet::Stdin => ("reading probe stdin", read_probe(io::stdin().lock(), PROBE_READ_LIMIT, &mut snippet, alloc)),
+                    Snippet::Stdin => ("reading probe stdin", read_probe(io::stdin().lock(), PROBE_READ_LIMIT, &mut snippet)),
                     Snippet::File(path) => (path, open_regular(Path::new(path)).and_then(|file| {
-                        read_probe(file, PROBE_READ_LIMIT, &mut snippet, alloc)
+                        read_probe(file, PROBE_READ_LIMIT, &mut snippet)
                     })),
                 };
                 if let Err(e) = read {
@@ -710,10 +710,10 @@ mod tests {
         let alloc = Heap::process().alloc();
         let input = [0x5au8; 8193];
         let mut bytes = LinearGuard::new(CapVec::new(), |bytes| bytes.drop_with(alloc));
-        read_probe(input.as_slice(), input.len(), &mut bytes, alloc).expect("exact limit");
+        read_probe(input.as_slice(), input.len(), &mut bytes).expect("exact limit");
         assert_eq!(bytes.as_slice(), input.as_slice());
         bytes.clear();
-        let err = read_probe(input.as_slice(), input.len() - 1, &mut bytes, alloc)
+        let err = read_probe(input.as_slice(), input.len() - 1, &mut bytes)
             .expect_err("one byte too many");
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
         assert_eq!(bytes.as_slice(), &input[..8192]);

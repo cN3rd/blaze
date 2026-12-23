@@ -185,7 +185,7 @@ impl Highlighter for Toml {
                 _ => at + 1,
             };
         }
-        containers.free(alloc);
+        containers.free();
     }
 }
 
@@ -223,9 +223,9 @@ impl Classes {
         classes
     }
 
-    pub(crate) fn free(self, alloc: Alloc<'_>) {
-        self.runs.free(alloc);
-        self.headers.free(alloc);
+    pub(crate) fn free(self) {
+        self.runs.free();
+        self.headers.free();
     }
 
     pub(crate) fn enclosing(&self, item: Option<u32>, byte: u32) -> Option<u32> {
@@ -350,8 +350,8 @@ impl Highlighter for Rust {
                 statement = statement.or(Some(start));
             }
         }
-        stack.free(alloc);
-        tokens.free(alloc);
+        stack.free();
+        tokens.free();
     }
 }
 
@@ -368,7 +368,7 @@ fn headers_follow_nested_items_and_tables() {
         let x_header = classes.enclosing(None, x);
         let y_header = classes.enclosing(None, y);
         let z_header = classes.enclosing(None, z);
-        classes.free(alloc);
+        classes.free();
         assert_eq!(x_header, Some(byte("fn")));
         assert_eq!(y_header, Some(0));
         assert_eq!(z_header, None);
@@ -381,7 +381,7 @@ fn headers_follow_nested_items_and_tables() {
         let literal_class = classes.at(literal);
         let literal_header = classes.enclosing(None, literal);
         let value_header = classes.enclosing(None, value);
-        classes.free(alloc);
+        classes.free();
         assert_eq!(key_class, Class::Function);
         assert_eq!(literal_class, Class::Keyword);
         assert_eq!(literal_header, Some(0));

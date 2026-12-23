@@ -304,11 +304,10 @@ pub fn interpolate_and_validate_ident(
     segments: &[IdentSegment<'_>],
     field_name: &str,
     field_index: usize,
-    out_bytes: &mut CapVec<u8>,
-    alloc: Alloc<'_>,
+    out_bytes: &mut CapVec<u8>
 ) -> Result<TextSpan, ImplForError> {
     let start = out_bytes.len();
-    let result = append_ident(segments, field_name, field_index, out_bytes, alloc);
+    let result = append_ident(segments, field_name, field_index, out_bytes);
     if result.is_err() {
         out_bytes.truncate(start);
     }
@@ -319,8 +318,7 @@ fn append_ident(
     segments: &[IdentSegment<'_>],
     field_name: &str,
     field_index: usize,
-    out_bytes: &mut CapVec<u8>,
-    alloc: Alloc<'_>,
+    out_bytes: &mut CapVec<u8>
 ) -> Result<TextSpan, ImplForError> {
     if segments.len() > MAX_TEMPLATE_SEGMENTS {
         return Err(ImplForError::TooManyTemplateSegments { max: MAX_TEMPLATE_SEGMENTS });
@@ -330,22 +328,22 @@ fn append_ident(
     for &seg in segments {
         match seg {
             IdentSegment::Literal(lit) => {
-                out_bytes.try_extend_from_slice(lit.as_bytes(), alloc)?;
+                out_bytes.try_extend_from_slice(lit.as_bytes())?;
             }
             IdentSegment::FieldProp(FieldInterpProp::Name) => {
-                out_bytes.try_extend_from_slice(raw_name.as_bytes(), alloc)?;
+                out_bytes.try_extend_from_slice(raw_name.as_bytes())?;
             }
             IdentSegment::FieldProp(FieldInterpProp::Lower) => {
-                push_ascii_lower(raw_name, out_bytes, alloc)?;
+                push_ascii_lower(raw_name, out_bytes)?;
             }
             IdentSegment::FieldProp(FieldInterpProp::Snake) => {
-                push_separated_case(raw_name, b'_', false, out_bytes, alloc)?;
+                push_separated_case(raw_name, b'_', false, out_bytes)?;
             }
             IdentSegment::FieldProp(FieldInterpProp::Upper) => {
-                push_separated_case(raw_name, b'_', true, out_bytes, alloc)?;
+                push_separated_case(raw_name, b'_', true, out_bytes)?;
             }
             IdentSegment::FieldProp(FieldInterpProp::Index) => {
-                crate::types::push_u64_decimal(len64(field_index), out_bytes, alloc)?;
+                crate::types::push_u64_decimal(len64(field_index), out_bytes)?;
             }
         }
     }
@@ -575,10 +573,10 @@ fn append_block(
     }
     let mut explicit = LinearGuard::new(
         CapVec::<(bool, &str)>::new(),
-        move |v: CapVec<(bool, &str)>| { v.free(alloc) },
+        move |v: CapVec<(bool, &str)>| { v.free() },
     );
     for item in existing_items {
-        explicit.try_push((item.kind == AssocItemKind::Type, strip_raw_ident(item.name)), alloc)
+        explicit.try_push((item.kind == AssocItemKind::Type, strip_raw_ident(item.name)))
             .map_err(|r| r.why)?;
     }
     explicit.as_mut_slice().sort_unstable();
@@ -589,7 +587,7 @@ fn append_block(
     let mut parsed_templates = LinearGuard::new(
         CapVec::<Parsed<'_>>::new(),
         move |v: CapVec<Parsed<'_>>| {
-            v.free(alloc)
+            v.free()
         },
     );
     for tmpl in templates {
@@ -598,9 +596,9 @@ fn append_block(
             start: u32::try_from(out.text.len()).map_err(|_| ImplForError::AllocFailed)?,
             len: u32::try_from(tmpl.body_snippet.len()).map_err(|_| ImplForError::AllocFailed)?,
         };
-        out.text.try_extend_from_slice(tmpl.body_snippet.as_bytes(), alloc)?;
+        out.text.try_extend_from_slice(tmpl.body_snippet.as_bytes())?;
         let body_key = blaze_blake3::hash(tmpl.body_snippet.as_bytes());
-        parsed_templates.try_push((segments, len, body, body_key), alloc)
+        parsed_templates.try_push((segments, len, body, body_key))
             .map_err(|r| r.why)?;
     }
 
@@ -610,7 +608,7 @@ fn append_block(
             u32::try_from(out.text.len()).map_err(|_| ImplForError::AllocFailed)?;
         let field_name_len =
             u32::try_from(field_name.len()).map_err(|_| ImplForError::AllocFailed)?;
-        out.text.try_extend_from_slice(field_name.as_bytes(), alloc)?;
+        out.text.try_extend_from_slice(field_name.as_bytes())?;
         let source_field_name = TextSpan { start: field_name_start, len: field_name_len };
 
         for (tmpl_idx, tmpl) in templates.iter().enumerate() {
@@ -620,7 +618,6 @@ fn append_block(
                 field_name,
                 field_idx,
                 &mut out.text,
-                alloc,
             )?;
             let generated_name = out.str_at(name_span);
             let norm_gen = strip_raw_ident(generated_name);
@@ -691,11 +688,11 @@ pub fn recompute_expansion_digest(out: &mut ExpandedAssocList) {
     out.extend_digest(0);
 }
 
-fn push_ascii_lower(s: &str, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+fn push_ascii_lower(s: &str, out: &mut CapVec<u8>) -> Result<(), AllocFailure>
 {
     for &b in s.as_bytes() {
         let lower = if b.is_ascii_uppercase() { b + 32 } else { b };
-        out.try_push(lower, alloc).map_err(|r| r.why)?;
+        out.try_push(lower).map_err(|r| r.why)?;
     }
     Ok(())
 }
@@ -704,8 +701,7 @@ fn push_separated_case(
     s: &str,
     sep: u8,
     upper: bool,
-    out: &mut CapVec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut CapVec<u8>
 ) -> Result<(), AllocFailure> {
     let bytes = s.as_bytes();
     for (i, &b) in bytes.iter().enumerate() {
@@ -720,16 +716,16 @@ fn push_separated_case(
                         || prev >= 0x80
                         || (prev.is_ascii_uppercase() && next.is_ascii_lowercase()));
                 if boundary {
-                    out.try_push(sep, alloc).map_err(|r| r.why)?;
+                    out.try_push(sep).map_err(|r| r.why)?;
                 }
             }
             let ch = if upper { b } else { b + 32 };
-            out.try_push(ch, alloc).map_err(|r| r.why)?;
+            out.try_push(ch).map_err(|r| r.why)?;
         } else if b == b'_' {
-            out.try_push(sep, alloc).map_err(|r| r.why)?;
+            out.try_push(sep).map_err(|r| r.why)?;
         } else {
             let ch = if upper && b.is_ascii_lowercase() { b - 32 } else { b };
-            out.try_push(ch, alloc).map_err(|r| r.why)?;
+            out.try_push(ch).map_err(|r| r.why)?;
         }
     }
     Ok(())
@@ -749,18 +745,17 @@ mod tests {
         let alloc = test_alloc();
         {
             let mut bytes = CapVec::new();
-            bytes.try_extend_from_slice(b"before", alloc).unwrap();
+            bytes.try_extend_from_slice(b"before").unwrap();
             let too_many = [IdentSegment::Literal("a"); MAX_TEMPLATE_SEGMENTS + 1];
             assert!(matches!(
-                interpolate_and_validate_ident(&too_many, "x", 0, &mut bytes, alloc),
+                interpolate_and_validate_ident(&too_many, "x", 0, &mut bytes),
                 Err(ImplForError::TooManyTemplateSegments { .. })
             ));
             assert!(interpolate_and_validate_ident(
                 &[IdentSegment::Literal("0")], "x", 0, &mut bytes,
-                alloc,
             ).is_err());
             assert_eq!(bytes.as_slice(), b"before");
-            bytes.free(alloc);
+            bytes.free();
         }
     }
 

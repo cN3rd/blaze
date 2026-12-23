@@ -511,7 +511,7 @@ impl SymBuilder {
         let slot = self.alloc_slot()?;
         let shape = kind.shape();
         let id = self.graph.input(slot, shape, ty, policy);
-        self.aux_inputs.try_push(AuxInput { slot, shape, kind }, alloc)
+        self.aux_inputs.try_push(AuxInput { slot, shape, kind })
             .map_err(|err| map_diff_allocation(err.why))?;
         let previous = self.aux_nodes.try_insert((kind, ty), id, alloc)
             .map_err(|err| map_diff_allocation(err.why))?;
@@ -936,7 +936,7 @@ pub fn differentiate_reverse(
         *primal_map.get_mut(idx).ok_or(DiffError::InvalidNode)? = Some(cloned_id);
         *flash_map.get_mut(idx).ok_or(DiffError::InvalidNode)? = flash_info;
         if let ComputeOp::Input { slot, .. } = node.op {
-            primal_inputs.try_push((orig_id, cloned_id, slot), alloc)
+            primal_inputs.try_push((orig_id, cloned_id, slot))
                 .map_err(|err| map_diff_allocation(err.why))?;
         }
     }
@@ -1333,7 +1333,7 @@ pub fn differentiate_reverse(
         let grad_sym = *adjoints.get(orig_id.index()).ok_or(DiffError::InvalidNode)?;
         let grad_node = builder.materialize(grad_sym, cloned_input, alloc)?;
         let output_index = builder.graph.outputs().len();
-        builder.graph.add_output(grad_node, alloc);
+        builder.graph.add_output(grad_node);
         input_grads.push(GradEntry {
             primal_input: orig_id,
             cloned_input,
@@ -1424,8 +1424,7 @@ pub fn differentiate_forward(
                         primal_slot: slot,
                         tangent_node: t_node,
                         tangent_slot: t_slot,
-                    },
-                    alloc).map_err(|err| map_diff_allocation(err.why))?;
+                    }).map_err(|err| map_diff_allocation(err.why))?;
                     SymVal::Node(t_node)
                 } else {
                     SymVal::zero(shape, ty, policy)
@@ -1722,9 +1721,9 @@ pub fn differentiate_forward(
         let tangent = *tangents.get(orig_out.index()).ok_or(DiffError::InvalidNode)?;
         let tangent_node = builder.materialize(tangent, primal_node, alloc)?;
         let primal_output_index = builder.graph.outputs().len();
-        builder.graph.add_output(primal_node, alloc);
+        builder.graph.add_output(primal_node);
         let tangent_output_index = builder.graph.outputs().len();
-        builder.graph.add_output(tangent_node, alloc);
+        builder.graph.add_output(tangent_node);
         outputs.push(ForwardOutputEntry {
             original_output: orig_out,
             primal_node,

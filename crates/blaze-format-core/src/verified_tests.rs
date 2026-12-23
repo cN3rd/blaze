@@ -628,12 +628,12 @@ impl Declared for ArrayNode {
 
 /// Compare the whole walk on success and release partial output on refusal.
 fn check_columns<R: Record>(
-    bytes: &[u8], buffer: &[u8], alloc: Alloc<'_>, expected: &[WordTable],
+    bytes: &[u8], buffer: &[u8], expected: &[WordTable],
 ) -> Result<(), ColumnError> {
     {
         let mut rows = CapVec::<WordTable>::new();
         R::columns(bytes, buffer, &mut |table: WordTable| {
-            rows.try_push(table, alloc).map_err(|refused| ColumnError::Alloc(refused.why))
+            rows.try_push(table).map_err(|refused| ColumnError::Alloc(refused.why))
         })?;
         assert_eq!(rows.as_slice(), expected);
     }
@@ -651,8 +651,7 @@ fn inline_arrays_do_not_double_reference_depth_in_columns() {
     let buffer = Aligned::of(out.finish(child).as_slice());
     let root = must_ok(open::<ArrayNode>(buffer.bytes()), "65 reference edges");
     let bytes = bytes_of_slice(core::slice::from_ref(Verified::get(root)));
-    let alloc = blaze_own::testing::heap().alloc();
-    assert_eq!(check_columns::<ArrayNode>(bytes, buffer.bytes(), alloc, &[]), Ok(()));
+    assert_eq!(check_columns::<ArrayNode>(bytes, buffer.bytes(), &[]), Ok(()));
 }
 
 fn shared_dag(levels: usize) -> (Aligned, u64) {
@@ -677,9 +676,8 @@ fn sibling_fields_share_one_column_budget() {
     let (buffer, _) = shared_dag(16);
     let dag = must_ok(open::<DagNode>(buffer.bytes()), "shared children");
     let bytes = bytes_of_slice(core::slice::from_ref(Verified::get(dag)));
-    let alloc = blaze_own::testing::heap().alloc();
     assert!(matches!(
-        check_columns::<DagNode>(bytes, buffer.bytes(), alloc, &[]),
+        check_columns::<DagNode>(bytes, buffer.bytes(), &[]),
         Err(ColumnError::Format(FormatError::Invalid {
             what: "record reference graph exceeds column budget", ..
         }))
@@ -691,10 +689,9 @@ fn shared_dag_targets_are_checked_once_per_open() {
     let (mut buffer, leaf) = shared_dag(60);
     let dag = must_ok(open::<DagNode>(buffer.bytes()), "sixty levels of shared children");
     // Validation can memoize a child. Emission must account for both paths to it.
-    let alloc = blaze_own::testing::heap().alloc();
     let bytes = bytes_of_slice(core::slice::from_ref(Verified::get(dag)));
     assert!(matches!(
-        check_columns::<DagNode>(bytes, buffer.bytes(), alloc, &[]),
+        check_columns::<DagNode>(bytes, buffer.bytes(), &[]),
         Err(ColumnError::Format(FormatError::Invalid {
             what: "record reference graph exceeds column budget", ..
         }))
@@ -720,9 +717,8 @@ fn column_walk_preserves_aliases() {
     let buffer = Aligned::of(out.finish(root).as_slice());
     let pair = must_ok(open::<Pair>(buffer.bytes()), "two aliases of the same words");
     let bytes = bytes_of_slice(core::slice::from_ref(Verified::get(pair)));
-    let alloc = blaze_own::testing::heap().alloc();
     let expected = WordTable { at: must_ok(usize::try_from(words), "test buffer offset"), rows: 2, stride: 1 };
-    assert_eq!(check_columns::<Pair>(bytes, buffer.bytes(), alloc, &[expected, expected]), Ok(()));
+    assert_eq!(check_columns::<Pair>(bytes, buffer.bytes(), &[expected, expected]), Ok(()));
 }
 
 // The reads through the proof, with no check.

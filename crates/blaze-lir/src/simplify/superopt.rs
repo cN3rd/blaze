@@ -882,19 +882,17 @@ fn materialize_class<A: Allocator + Copy>(
     loc: u32,
     alloc: A,
 ) -> Option<u32> {
-    let wave_allocator = blaze_own::Erased::new(alloc);
-    let wave_alloc = wave_allocator.handle();
     let mut frames = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(32) },
-        move |v: blaze_own::cap::Vec<MatFrame>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<MatFrame>| {  v.free() },
     );
     let mut results = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(32) },
-        move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<u32>| {  v.free() },
     );
     let mut active = blaze_own::LinearGuard::new(
         {  blaze_own::cap::Vec::with_capacity(32) },
-        move |v: blaze_own::cap::Vec<EId>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<EId>| {  v.free() },
     );
     {  frames.push(MatFrame::Enter(cid)) };
 
@@ -1030,7 +1028,7 @@ pub fn superopt_a64<A: Allocator + Copy>(
 
     let mut hot_blocks = blaze_own::LinearGuard::new(
         { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<bool>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<bool>| {  v.free() },
     );
     if opts.hot_only {
         {  hot_blocks.reserve(view.blocks()) };
@@ -1356,11 +1354,9 @@ use blaze_own::testing::TestHeap;
         let out = must_ok(superopt_a64(func.view(), SuperoptOpts::apple_silicon(), |_| true, alloc));
 
         assert!(out.stats.cost_after < out.stats.cost_before, "expected cost drop: {:?}", out.stats);
-        let wave_allocator_ops = blaze_own::Erased::new(alloc);
-        let wave_alloc_ops = wave_allocator_ops.handle();
         let mut ops = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(out.func.ops.len()) },
-            move |v: blaze_own::cap::Vec<Op>| { let alloc = wave_alloc_ops; v.free(alloc) },
+            move |v: blaze_own::cap::Vec<Op>| {  v.free() },
         );
         for i in 0..out.func.ops.len() {
             {  ops.push(out.func.view().op(i)) };

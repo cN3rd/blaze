@@ -305,7 +305,7 @@ pub fn export_flat_pic(
             FlatPicError::Export(e)
         }
     })?;
-    let laid = LinearGuard::new(laid, move |l| { l.free(alloc) });
+    let laid = LinearGuard::new(laid, move |l| { l.free() });
 
     if !laid.imports.is_empty() {
         return Err(FlatPicError::ExternalImports { count: laid.imports.len() });

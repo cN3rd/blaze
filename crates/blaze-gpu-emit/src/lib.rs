@@ -296,7 +296,7 @@ mod air_coop_bridge_tests {
             let s1 = m.node_outputs(src)[1];
 
             let t0_body = m.create_region(RegionKind::TileBody, &[], alloc);
-            m.seal_region(t0_body, &[], &[], alloc);
+            m.seal_region(t0_body, &[], &[]);
             let tile0 = m.push_node(
                 NodeKind::Tile {
                     input: stream0,
@@ -340,7 +340,7 @@ mod air_coop_bridge_tests {
                 &[(AirGpuTy::F32, Uniformity::Uniform, EffectMask::PURE)],
                 alloc,
             );
-            m.seal_region(bridge_r, &[zero_c, relu_n], &[m.node_outputs(relu_n)[0]], alloc);
+            m.seal_region(bridge_r, &[zero_c, relu_n], &[m.node_outputs(relu_n)[0]]);
             let bridge_map = m.push_node(
                 NodeKind::Map { input: t0_out, body_region: bridge_r },
                 EffectMask::PURE,
@@ -356,7 +356,7 @@ mod air_coop_bridge_tests {
             let bridged = m.node_outputs(bridge_map)[0];
 
             let t1_body = m.create_region(RegionKind::TileBody, &[], alloc);
-            m.seal_region(t1_body, &[], &[], alloc);
+            m.seal_region(t1_body, &[], &[]);
             let tile1 = m.push_node(
                 NodeKind::Tile {
                     input: bridged,
@@ -378,7 +378,7 @@ mod air_coop_bridge_tests {
             );
             let t1_out = m.node_outputs(tile1)[0];
 
-            m.seal_region(root, &[src, tile0, bridge_map, tile1], &[t1_out, s1], alloc);
+            m.seal_region(root, &[src, tile0, bridge_map, tile1], &[t1_out, s1]);
             m.push_func("air_gpu_emit_chain", root, true, [32, 1, 1]);
 
             let Ok(ver) = verify_module(m, alloc) else {

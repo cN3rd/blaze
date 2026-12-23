@@ -168,10 +168,10 @@ fn buffer<'a, T>(len: usize, alloc: Alloc<'a>) -> Result<LinearGuard<cap::Vec<T>
     Ok(LinearGuard::new(items, move |v: cap::Vec<T>| v.drop_with(alloc)))
 }
 
-fn put_ref(out: &mut cap::Vec<u8>, it: &RecordRef, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-    out.try_extend_from_slice(&it.tag.0.to_le_bytes(), alloc)?;
-    out.try_extend_from_slice(&[0, 0], alloc)?;
-    out.try_extend_from_slice(&it.key.0, alloc)
+fn put_ref(out: &mut cap::Vec<u8>, it: &RecordRef) -> Result<(), AllocFailure> {
+    out.try_extend_from_slice(&it.tag.0.to_le_bytes())?;
+    out.try_extend_from_slice(&[0, 0])?;
+    out.try_extend_from_slice(&it.key.0)
 }
 
 fn ref_at(bytes: &[u8], at: usize) -> Option<RecordRef> {
@@ -196,7 +196,7 @@ impl<'a> Batch<'a> {
                 return Err(ExecRefused::BatchTooLarge);
             }
             {
-                batch.actions.try_push(action, alloc).map_err(|err| ExecRefused::Allocate(err.why))?;
+                batch.actions.try_push(action).map_err(|err| ExecRefused::Allocate(err.why))?;
             }
         }
         Ok(batch)
@@ -217,17 +217,17 @@ impl<'a> Batch<'a> {
     pub fn encode<'o>(&self, alloc: Alloc<'o>) -> Result<LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + 'o>, AllocFailure> {
         let len = 56 + self.actions.iter().map(Sent::wire_len).sum::<u64>();
         let mut out = buffer(usize::try_from(len).unwrap_or(usize::MAX), alloc)?;
-        out.try_extend_from_slice(b"BLRA", alloc)?;
-        out.try_extend_from_slice(&1u32.to_le_bytes(), alloc)?;
-        out.try_extend_from_slice(&self.namespace.0.to_le_bytes(), alloc)?;
-        out.try_extend_from_slice(&self.toolchain.0, alloc)?;
-        out.try_extend_from_slice(&u32::try_from(self.actions.len()).unwrap_or(u32::MAX).to_le_bytes(), alloc)?;
-        out.try_extend_from_slice(&0u32.to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(b"BLRA")?;
+        out.try_extend_from_slice(&1u32.to_le_bytes())?;
+        out.try_extend_from_slice(&self.namespace.0.to_le_bytes())?;
+        out.try_extend_from_slice(&self.toolchain.0)?;
+        out.try_extend_from_slice(&u32::try_from(self.actions.len()).unwrap_or(u32::MAX).to_le_bytes())?;
+        out.try_extend_from_slice(&0u32.to_le_bytes())?;
         for action in self.actions.iter() {
-            put_ref(&mut out, &action.made, alloc)?;
-            out.try_extend_from_slice(&u32::try_from(action.inputs.len()).unwrap_or(u32::MAX).to_le_bytes(), alloc)?;
+            put_ref(&mut out, &action.made)?;
+            out.try_extend_from_slice(&u32::try_from(action.inputs.len()).unwrap_or(u32::MAX).to_le_bytes())?;
             for input in &action.inputs {
-                put_ref(&mut out, input, alloc)?;
+                put_ref(&mut out, input)?;
             }
         }
         Ok(out)
@@ -263,7 +263,7 @@ impl<'a> Batch<'a> {
                 at += 36;
             }
             let inputs = Bounded::within_limit(inputs).ok_or(ExecRefused::TooManyInputs)?;
-            actions.try_push(Sent { made, inputs }, alloc).map_err(|err| ExecRefused::Allocate(err.why))?;
+            actions.try_push(Sent { made, inputs }).map_err(|err| ExecRefused::Allocate(err.why))?;
         }
         if at != bytes.len() {
             return Err(ExecRefused::BatchTrailing);
@@ -311,21 +311,21 @@ impl<'a> Outcome<'a> {
         let len = 72 + segments.len() * ROW + self.logs.len() + usize::from(status == 1) * 36;
         let mut out = buffer(len, alloc)?;
         {
-            out.try_extend_from_slice(b"BLRO", alloc)?;
-            out.try_extend_from_slice(&1u32.to_le_bytes(), alloc)?;
-            out.try_extend_from_slice(&self.action.0, alloc)?;
-            out.try_extend_from_slice(&status.to_le_bytes(), alloc)?;
-            out.try_extend_from_slice(&u32::try_from(segments.len()).unwrap_or(u32::MAX).to_le_bytes(), alloc)?;
-            out.try_extend_from_slice(&u32::try_from(self.logs.len()).unwrap_or(u32::MAX).to_le_bytes(), alloc)?;
-            out.try_extend_from_slice(&0u32.to_le_bytes(), alloc)?;
-            out.try_extend_from_slice(&self.usage.cpu_ns.to_le_bytes(), alloc)?;
-            out.try_extend_from_slice(&self.usage.peak_bytes.to_le_bytes(), alloc)?;
+            out.try_extend_from_slice(b"BLRO")?;
+            out.try_extend_from_slice(&1u32.to_le_bytes())?;
+            out.try_extend_from_slice(&self.action.0)?;
+            out.try_extend_from_slice(&status.to_le_bytes())?;
+            out.try_extend_from_slice(&u32::try_from(segments.len()).unwrap_or(u32::MAX).to_le_bytes())?;
+            out.try_extend_from_slice(&u32::try_from(self.logs.len()).unwrap_or(u32::MAX).to_le_bytes())?;
+            out.try_extend_from_slice(&0u32.to_le_bytes())?;
+            out.try_extend_from_slice(&self.usage.cpu_ns.to_le_bytes())?;
+            out.try_extend_from_slice(&self.usage.peak_bytes.to_le_bytes())?;
             for it in segments {
-                out.try_extend_from_slice(&it.encode(), alloc)?;
+                out.try_extend_from_slice(&it.encode())?;
             }
-            out.try_extend_from_slice(&self.logs, alloc)?;
+            out.try_extend_from_slice(&self.logs)?;
             if let Status::NotAnInput(it) = &self.status {
-                put_ref(&mut out, &it.asked, alloc)?;
+                put_ref(&mut out, &it.asked)?;
             }
         }
         Ok(out)
@@ -424,7 +424,7 @@ pub enum TaskError {
 }
 
 /// The worker owns the output even if the task fails partway through it.
-pub type Task<'t, 'a> = &'t dyn Fn(&Inputs<'_, 'a>, &mut cap::Vec<u8>, Alloc<'a>) -> Result<(), TaskError>;
+pub type Task<'t, 'a> = &'t dyn Fn(&Inputs<'_, 'a>, &mut cap::Vec<u8>) -> Result<(), TaskError>;
 
 #[cfg(any(feature = "sign", test))]
 #[derive(Debug)]
@@ -451,7 +451,7 @@ pub fn run<'a>(
     LinearGuard<cap::Vec<Outcome<'a>>, impl FnOnce(cap::Vec<Outcome<'a>>) + 'a>,
 ), RunError> {
     let mut made = LinearGuard::new(cap::Vec::new(), |v: cap::Vec<(RecordRef, cap::Vec<u8>)>| {
-        v.drop_with_fn(alloc, |(_, bytes)| bytes.drop_with(alloc));
+        v.drop_with_fn(|(_, bytes)| bytes.drop_with(alloc));
     });
     made.try_reserve_exact(batch.actions.len()).map_err(blaze_own::AllocFailure::from).map_err(RunError::Allocate)?;
     let mut outcomes = buffer(batch.actions.len(), alloc).map_err(RunError::Allocate)?;
@@ -459,12 +459,12 @@ pub fn run<'a>(
     for sent in batch.actions.iter() {
         let inputs = Inputs::new(sent.as_action(), records);
         let mut bytes = buffer(0, alloc).map_err(RunError::Allocate)?;
-        let status = match task(&inputs, &mut bytes, alloc) {
+        let status = match task(&inputs, &mut bytes) {
             Ok(()) => {
                 remaining = remaining.checked_sub(crate::wide(bytes.len()))
                     .ok_or(RunError::Store(StoreError::Other { what: "action outputs exceed one store segment" }))?;
                 {
-                    if let Err(err) = made.try_push((sent.made, LinearGuard::dismiss(bytes)), alloc) {
+                    if let Err(err) = made.try_push((sent.made, LinearGuard::dismiss(bytes))) {
                         err.value.1.drop_with(alloc);
                         return Err(RunError::Allocate(err.why));
                     }
@@ -474,12 +474,12 @@ pub fn run<'a>(
             Err(TaskError::Denied(not)) => Status::NotAnInput(not),
             Err(TaskError::Allocate(cause)) => return Err(RunError::Allocate(cause)),
         };
-        outcomes.try_push(Outcome { action: sent.made.key, status, logs: Bounded::empty(alloc), usage: Usage::default() }, alloc)
+        outcomes.try_push(Outcome { action: sent.made.key, status, logs: Bounded::empty(alloc), usage: Usage::default() })
             .map_err(|err| RunError::Allocate(err.why))?;
     }
     // The store's writer still owns its std vector. Copy only the sealed payload.
     let sealed = crate::segment::make(batch.namespace, made.as_slice(), alloc).map_err(RunError::Store)?;
     let mut bytes = buffer(sealed.len(), alloc).map_err(RunError::Allocate)?;
-    bytes.try_extend_from_slice(&sealed, alloc).map_err(RunError::Allocate)?;
+    bytes.try_extend_from_slice(&sealed).map_err(RunError::Allocate)?;
     Ok((bytes, outcomes))
 }

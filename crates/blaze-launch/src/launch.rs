@@ -197,10 +197,9 @@ struct Batch<A: Allocator> {
 
 impl<A: Allocator> Drop for Batch<A> {
     fn drop(&mut self) {
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle();
-            self.bodies.clear_and_free(alloc);
-            self.waiting.clear_and_free(alloc);
+        { 
+            self.bodies.clear_and_free();
+            self.waiting.clear_and_free();
         }
     }
 }
@@ -247,13 +246,13 @@ pub struct Launch<A: Allocator + Copy, P: Planted<LaunchPlant> = NoPlant> {
 
 impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Drop for Launch<A, P> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.handle();
-            self.slots.clear_and_free(alloc);
-            self.bodies.clear_and_free(alloc);
-            self.batches.clear_and_free(alloc);
-            self.threads.clear_and_free(alloc);
-            self.scratch.clear_and_free(alloc);
-            self.locations.clear_and_free(alloc);
+        { 
+            self.slots.clear_and_free();
+            self.bodies.clear_and_free();
+            self.batches.clear_and_free();
+            self.threads.clear_and_free();
+            self.scratch.clear_and_free();
+            self.locations.clear_and_free();
         }
     }
 }
@@ -455,7 +454,7 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
                     value: bind.align,
                 });
             }
-            ({ let alloc = self.alloc.handle(); self.scratch.try_push(slot.0, alloc) })
+            ({  self.scratch.try_push(slot.0) })
                 .map_err(|failure| allocation(failure.why, "cannot reserve staged slot numbers", u64::from(count)))?;
             match self.area.plan(end, bind.len, bind.align) {
                 Some((_, after)) => end = after,
@@ -568,17 +567,17 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
             gate: staged.gate,
             waiting: Vec::new(),
         };
-        { let alloc = self.alloc.handle();
+        { 
             for body in bodies.iter() {
                 let slot = self.slots.get(crate::index(body.slot.0))
                     .ok_or(Error::NoSlot { slot: body.slot, declared })?;
                 if let Some(old) = *slot {
-                    batch.bodies.try_push(old, alloc)
+                    batch.bodies.try_push(old)
                         .map_err(|failure| allocation(failure.why, "cannot reserve retired bodies", u64::from(staged.count)))?;
                 }
             }
             if batch.gate.is_some() || !batch.bodies.is_empty() {
-                batch.waiting.try_extend_from_iter(self.threads.iter().map(|it| it.thread), alloc)
+                batch.waiting.try_extend_from_iter(self.threads.iter().map(|it| it.thread))
                     .map_err(|failure| allocation(failure.into(), "cannot reserve retirement waiters", crate::wide(self.threads.len())))?;
                 self.batches.try_reserve(1)
                     .map_err(|failure| allocation(failure.into(), "cannot reserve retirement batch", epoch))?;
@@ -663,13 +662,13 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
                 against: self.epoch,
             });
         }
-        { let alloc = self.alloc.handle();
+        { 
             // Reserve every affected batch before registering the thread in any of them.
             for batch in self.batches.iter_mut().filter(|it| it.stamp > epoch) {
                 batch.waiting.try_reserve(1)
                     .map_err(|failure| allocation(failure.into(), "cannot add retirement waiter", batch.stamp))?;
             }
-            self.threads.try_push(Known { thread, seen: epoch }, alloc)
+            self.threads.try_push(Known { thread, seen: epoch })
                 .map_err(|failure| allocation(failure.why, "cannot register thread", thread.0))?;
             for batch in self.batches.iter_mut().filter(|it| it.stamp > epoch) {
                 batch.waiting.push(thread);

@@ -516,7 +516,7 @@ impl BloomHaveIndex {
         let left = self.blocks.as_slice();
         let right = other.blocks.as_slice();
         for (&a, &b) in left.iter().zip(right.iter()) {
-            out.try_push(a.union(b), alloc).map_err(RemoteCasError::insertion)?;
+            out.try_push(a.union(b)).map_err(RemoteCasError::insertion)?;
         }
         Ok(BloomHaveIndex { blocks: LinearGuard::dismiss(out) })
     }
@@ -1482,7 +1482,7 @@ impl RemoteCasSync {
             move |v: Vec<[u8; 32]>| v.drop_with(alloc),
         );
         for missing in plan.missing_functions() {
-            keys.try_push(missing.key, alloc)
+            keys.try_push(missing.key)
                 .map_err(RemoteCasError::insertion)?;
         }
         self.delta
@@ -1495,8 +1495,7 @@ impl RemoteCasSync {
     pub fn race_missing_code_records(
         plan: &FunctionDeltaUpgradePlan,
         coordinator: &mut SpeculativeRaceCoordinator,
-        now_us: u64,
-        alloc: Alloc<'_>,
+        now_us: u64
     ) -> Result<usize, RaceError> {
         let mut dispatched = 0usize;
         for missing in plan.missing_functions() {
@@ -1510,8 +1509,7 @@ impl RemoteCasSync {
                 byte_offset: 0,
                 byte_len,
                 now_us,
-            },
-            alloc)?;
+            })?;
             if matches!(status, RaceStartStatus::Dispatched { .. }) {
                 dispatched = dispatched.saturating_add(1);
             }
@@ -1583,7 +1581,7 @@ impl RemoteCasSync {
                 DeltaSyncAction::PushDeltaBatch { batch_id, namespace, endpoint_url, record_count, total_bytes, requires_oidc } =>
                     RemoteCasAction::PushDeltaBatch { batch_id, namespace, endpoint_url, record_count, total_bytes, requires_oidc },
             };
-            actions.try_push(action, alloc).map_err(RemoteCasError::insertion)?;
+            actions.try_push(action).map_err(RemoteCasError::insertion)?;
         }
         self.delta.drain_actions().drop_with(alloc);
         Ok(LinearGuard::dismiss(actions))
@@ -1784,7 +1782,7 @@ fn encode_items<T>(
     {
         let mut write = |bytes: &[u8]| {
             hasher.update(bytes);
-            out.try_extend_from_slice(bytes, alloc).map_err(RemoteCasError::allocation)
+            out.try_extend_from_slice(bytes).map_err(RemoteCasError::allocation)
         };
         write(&BATCH_MAGIC)?;
         write(&BATCH_VERSION.to_le_bytes())?;
@@ -1811,7 +1809,7 @@ fn encode_items<T>(
             write(payload)?;
         }
     }
-    out.try_extend_from_slice(&hasher.finalize(), alloc)
+    out.try_extend_from_slice(&hasher.finalize())
         .map_err(RemoteCasError::allocation)?;
     Ok(LinearGuard::dismiss(out))
 }
@@ -1854,7 +1852,7 @@ fn decode_items<'a, T: Copy, M>(
         total = add_payload(total, len, max_payload_bytes)?;
         cursor = head_end.checked_add(len).ok_or(RemoteCasError::LengthOverflow)?;
         let payload = body.get(head_end..cursor).ok_or_else(|| truncated(cursor))?;
-        items.try_push(make_item(key, meta, payload), alloc)
+        items.try_push(make_item(key, meta, payload))
             .map_err(RemoteCasError::insertion)?;
     }
     if cursor != body.len() {
@@ -2326,7 +2324,7 @@ use blaze_own::testing::{Counting, TestHeap};
             for fn_id in 0..FN_COUNT {
                 let key = blaze_ids::b3::hash(&fn_id.to_le_bytes());
                 bloom.insert(&key);
-                must_ok(local_keys.try_push(key, alloc), "push local key");
+                must_ok(local_keys.try_push(key), "push local key");
                 if fn_id != CHANGED_FN {
                     must_ok(
                         manifest_fns.try_push(FunctionCodeRecordRef {
@@ -2334,8 +2332,7 @@ use blaze_own::testing::{Counting, TestHeap};
                             key,
                             wire_bytes: 10_000,
                             namespace: ns,
-                        },
-                        alloc),
+                        }),
                         "push unchanged fn",
                     );
                 }
@@ -2344,7 +2341,7 @@ use blaze_own::testing::{Counting, TestHeap};
             // Construct the single canonical 4 KB BZWC01 CodeRecord for edited function #42.
             let mut bzwc01_payload = must_ok(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(CHANGED_LEN), "payload");
             for _ in 0..CHANGED_LEN {
-                must_ok(bzwc01_payload.try_push(0u8, alloc), "push zero");
+                must_ok(bzwc01_payload.try_push(0u8), "push zero");
             }
             {
                 let slice = bzwc01_payload.as_mut_slice();
@@ -2371,8 +2368,7 @@ use blaze_own::testing::{Counting, TestHeap};
                     key: changed_key,
                     wire_bytes: u64::try_from(CHANGED_LEN).unwrap_or(0),
                     namespace: ns,
-                },
-                alloc),
+                }),
                 "push changed fn",
             );
 
@@ -2420,7 +2416,6 @@ use blaze_own::testing::{Counting, TestHeap};
                     SourceId(1),
                     RaceTransport::LanIxtp01UdpFec,
                     crate::p2p_swarm::PeerStats::default_lan_peer(),
-                    alloc,
                 ),
                 "reg lan",
             );
@@ -2429,12 +2424,11 @@ use blaze_own::testing::{Counting, TestHeap};
                     SourceId(2),
                     RaceTransport::CloudflareR2Http3,
                     crate::p2p_swarm::PeerStats::default_origin_cdn(),
-                    alloc,
                 ),
                 "reg r2",
             );
             let raced = must_ok(
-                RemoteCasSync::race_missing_code_records(&plan, &mut coord, 0, alloc),
+                RemoteCasSync::race_missing_code_records(&plan, &mut coord, 0),
                 "race missing",
             );
             assert!(raced == 1);
@@ -2465,8 +2459,7 @@ use blaze_own::testing::{Counting, TestHeap};
                     trusted_pubkeys: &[],
                     require_signed_public: true,
                     now_us: 300,
-                },
-                alloc),
+                }),
                 "lan win",
             );
             assert!(won);

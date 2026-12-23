@@ -227,7 +227,7 @@ fn two_pass_layout_flex_clip_and_input_interaction_work_end_to_end() -> Result<(
 
         let mut events = guard(Vec::new(), alloc);
         let evs = &mut events.0;
-        ui.drain_events(evs, alloc)?;
+        ui.drain_events(evs)?;
         assert!(evs.iter().any(|e| matches!(e, UiEvent::Click { action: 77, .. })));
         assert!(evs.iter().any(|e| matches!(e, UiEvent::ToggleChanged { action: 88, checked: true, .. })));
         assert!(evs.iter().any(|e| matches!(e, UiEvent::SliderChanged { action: 89, .. })));
@@ -476,7 +476,7 @@ fn incremental_3000_rows_sparse_edit_noop_hover_reactive_and_boundary() -> Resul
                     10_000 + i,
                     alloc,
                 )?;
-            rows.try_push(e, alloc).map_err(|r| r.why)?;
+            rows.try_push(e).map_err(|r| r.why)?;
             let _ = unread.upsert(&mut ui.reactive, i, i % 10 == 0, alloc)?;
         }
 
@@ -626,7 +626,7 @@ fn virtual_list_100k_rows_fixed_and_variable_heights() -> Result<(), UiError> {
         let mut expected_total = 0.0f32;
         for i in 0u32..10_000u32 {
             let h = 20.0 + f32::from(u16::try_from(i % 40).unwrap_or(0));
-            heights.try_push(h, alloc).map_err(|r| r.why)?;
+            heights.try_push(h).map_err(|r| r.why)?;
             expected_total += h;
         }
         let mut var_list = VirtualList::new_variable_in(heights.as_slice(), alloc)?;
@@ -750,7 +750,7 @@ fn rust_gpu_slug_shader_emits_wgsl_and_msl_and_evaluates_on_cpu_at_any_zoom() ->
     //    at 16 ppem (100% zoom) and 256 ppem (1600% trackpad zoom)!
     let mut curves_v4 = guard(Vec::<GVec4>::new(), alloc);
     for &[a, b, c, d] in curves.as_slice() {
-        curves_v4.0.try_push(gvec4(a, b, c, d), alloc).map_err(|r| r.why)?;
+        curves_v4.0.try_push(gvec4(a, b, c, d)).map_err(|r| r.why)?;
     }
     let curves_v4 = &curves_v4.0;
     let tex_px = [GVec4::splat(1.0)];

@@ -2210,7 +2210,7 @@ use super::*;
                     EffectMask::PURE, Uniformity::Uniform, NumericPolicy::STRICT, &[port],
                     alloc,
                 );
-                m.seal_region(root, &[node], &[], alloc);
+                m.seal_region(root, &[node], &[]);
                 m.push_func("binary", root, true, [1, 1, 1]);
                 let verified = verify_module(&m, alloc).map_err(|e| e.describe())?;
                 let emitted = emit_ptx(&m, &verified, 0, PtxEmitOpts::new(), alloc);
@@ -2223,7 +2223,7 @@ use super::*;
                         assert!(ptx.as_str().contains("and.b32 %r_tmp, %v1, 31;"));
                     }
                     assert!(ptx.as_str().contains(instruction));
-                    ptx.free(alloc);
+                    ptx.free();
                 } else {
                     assert!(matches!(emitted, Err(LowerGpuError::UnsupportedOperation { .. })));
                 }
@@ -2244,7 +2244,7 @@ use super::*;
                     EffectMask::PURE, Uniformity::Uniform, NumericPolicy::STRICT, &[port],
                     alloc,
                 );
-                m.seal_region(root, &[node], &[], alloc);
+                m.seal_region(root, &[node], &[]);
                 m.push_func("unary", root, true, [1, 1, 1]);
                 let verified = verify_module(&m, alloc).map_err(|e| e.describe())?;
                 assert!(matches!(
@@ -2282,7 +2282,7 @@ use super::*;
                     shared_bytes,
                 }));
             }
-            m.seal_region(root, &[], &[], alloc);
+            m.seal_region(root, &[], &[]);
             m.push_func("padded", root, true, [1, 1, 1]);
             let verified = verify_module(&m, alloc).map_err(|e| e.describe())?;
             assert!(matches!(
@@ -2311,14 +2311,14 @@ use super::*;
                     RegionKind::FuncRoot, &[(ty, Uniformity::Uniform, EffectMask::PURE)],
                     alloc,
                 );
-                m.seal_region(root, &[], &[], alloc);
+                m.seal_region(root, &[], &[]);
                 m.push_func(name, root, true, [1, 1, 1]);
             }
             let port = (AirGpuTy::U32, Uniformity::Uniform, EffectMask::PURE);
             let root = m.create_region(RegionKind::FuncRoot, &[port], alloc);
             let input = m.region_params(root)[0];
             let body_region = m.create_region(RegionKind::TileBody, &[port], alloc);
-            m.seal_region(body_region, &[], &[m.region_params(body_region)[0]], alloc);
+            m.seal_region(body_region, &[], &[m.region_params(body_region)[0]]);
             let tile = m.push_node(
                 NodeKind::Tile {
                     input, tile_m: 1, tile_n: 1, tile_k: 1, body_region, cute_tile: None,
@@ -2326,13 +2326,13 @@ use super::*;
                 EffectMask::PURE, Uniformity::Uniform, NumericPolicy::STRICT, &[port],
                 alloc,
             );
-            m.seal_region(root, &[tile], &[m.node_outputs(tile)[0]], alloc);
+            m.seal_region(root, &[tile], &[m.node_outputs(tile)[0]]);
             m.push_func("tile_ports", root, true, [1, 1, 1]);
             let verified = verify_module(&m, alloc).map_err(|e| e.describe())?;
             let ptx = emit_ptx(&m, &verified, 0, PtxEmitOpts::new(), alloc).map_err(|e| e.describe())?;
             assert!(ptx.as_str().contains(".reg .u32 %v0;"));
             assert!(!ptx.as_str().contains(".reg .u64 %v"));
-            ptx.free(alloc);
+            ptx.free();
             for index in [2, 3, 4] {
                 assert!(matches!(
                     emit_ptx(&m, &verified, index, PtxEmitOpts::new(), alloc),
@@ -2377,7 +2377,7 @@ use super::*;
                     &[(AirGpuTy::I64, Uniformity::Uniform, EffectMask::PURE)],
                     alloc,
                 );
-                m.seal_region(root, &[mul, add, rsqrt, cast], &[], alloc);
+                m.seal_region(root, &[mul, add, rsqrt, cast], &[]);
                 m.push_func("precision", root, true, [1, 1, 1]);
                 let verified = verify_module(&m, alloc).map_err(|e| e.describe())?;
                 let ptx = emit_ptx(&m, &verified, 0, PtxEmitOpts::new(), alloc).map_err(|e| e.describe())?;
@@ -2388,7 +2388,7 @@ use super::*;
                 assert!(src.contains("div.rn.f64 %v3, 0d3FF0000000000000, %v3;"));
                 assert!(src.contains("setp.nan.f64 %p_nan, %v0, %v0;"));
                 assert!(src.contains("@%p_nan mov.u64 %v4, 0;"));
-                ptx.free(alloc);
+                ptx.free();
             }
         }
         counting.assert_empty();
@@ -2429,8 +2429,8 @@ use super::*;
                     EffectMask::PURE, Uniformity::Uniform, NumericPolicy::STRICT, &[result],
                     alloc,
                 );
-                m.seal_region(region, &[cast], &[m.node_outputs(cast)[0]], alloc);
-                let stages = m.push_fused_stages(&[FusedStage::Map { region }], alloc);
+                m.seal_region(region, &[cast], &[m.node_outputs(cast)[0]]);
+                let stages = m.push_fused_stages(&[FusedStage::Map { region }]);
                 let pipeline = m.push_node(
                     NodeKind::FusedPipeline {
                         source_buf, rhs_buf: None, len: 8, elem: ScalarTy::U32, state, stages,
@@ -2440,7 +2440,7 @@ use super::*;
                     &[result, (AirGpuTy::State, Uniformity::Uniform, EffectMask::READ_MEM)],
                     alloc,
                 );
-                m.seal_region(root, &[pipeline], &[m.node_outputs(pipeline)[1]], alloc);
+                m.seal_region(root, &[pipeline], &[m.node_outputs(pipeline)[1]]);
                 m.push_func("mapped", root, true, [1, 1, 1]);
                 let verified = verify_module(&m, alloc).map_err(|e| e.describe())?;
                 let emitted = emit_ptx(&m, &verified, 0, PtxEmitOpts::new(), alloc);
@@ -2461,7 +2461,7 @@ use super::*;
                         assert!(ptx.as_str().contains("add.u64 %v5, %v5, %v4;"));
                     }
                     assert!(!ptx.as_str().contains("mov.u64 %f_cur"));
-                    ptx.free(alloc);
+                    ptx.free();
                 }
             }
         }
@@ -2491,18 +2491,18 @@ use super::*;
                 EffectMask::PURE, Uniformity::Uniform, NumericPolicy::STRICT, &[ptr],
                 alloc,
             );
-            let inputs = m.push_val_list(&[m.node_outputs(select)[0]], alloc);
+            let inputs = m.push_val_list(&[m.node_outputs(select)[0]]);
             let then_region = m.create_region(RegionKind::IfThen, &[ptr], alloc);
             let else_region = m.create_region(RegionKind::IfElse, &[ptr], alloc);
             for region in [then_region, else_region] {
-                m.seal_region(region, &[], &[m.region_params(region)[0]], alloc);
+                m.seal_region(region, &[], &[m.region_params(region)[0]]);
             }
             let branch = m.push_node(
                 NodeKind::If { cond, inputs, then_region, else_region },
                 EffectMask::PURE, Uniformity::Uniform, NumericPolicy::STRICT, &[ptr],
                 alloc,
             );
-            m.seal_region(root, &[select, branch], &[], alloc);
+            m.seal_region(root, &[select, branch], &[]);
             m.push_func("addresses", root, true, [1, 1, 1]);
             let verified = verify_module(&m, alloc).map_err(|e| e.describe())?;
             let ptx = emit_ptx(&m, &verified, 0, PtxEmitOpts::new(), alloc).map_err(|e| e.describe())?;
@@ -2511,7 +2511,7 @@ use super::*;
             assert!(ptx.as_str().contains("mov.u64 %v5, %v3;"));
             assert!(ptx.as_str().contains("mov.u64 %v6, %v4;"));
             assert!(ptx.as_str().contains("mov.u64 %v6, %v5;"));
-            ptx.free(alloc);
+            ptx.free();
         }
         counting.assert_empty();
         Ok(())

@@ -132,7 +132,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             PNode::ConstValue { ty, bits } => {
                 let ty = self.convert_type(ty, depth, alloc)?;
                 let id = if self.work.0.pending_types.is_empty() {
-                    self.air.0.tys.push_const(ty, bits, alloc)
+                    self.air.0.tys.push_const(ty, bits)
                 } else {
                     self.work.0.pending_types.push(PendingType::Const { ty, ground });
                     AirTy(ix(self.ground_types.len())?)
@@ -170,7 +170,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             }
         };
         let air = if self.work.0.pending_types.is_empty() && type_items(&mut ty).is_none() {
-            self.air.0.tys.push(ty, alloc)
+            self.air.0.tys.push(ty)
         } else {
             self.work.0.pending_types.push(PendingType::Node(ty));
             AirTy(ix(self.ground_types.len())?)
@@ -191,7 +191,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             self.work.0.type_children.push(child);
         }
         let children = self.work.0.type_children.get(mark..).ok_or(malformed("a nested AIR type list"))?;
-        let range = self.air.0.tys.push_list(children, alloc);
+        let range = self.air.0.tys.push_list(children);
         self.work.0.type_children.truncate(mark);
         Ok(range)
     }
@@ -239,14 +239,14 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         for pending in self.work.0.pending_types.iter() {
             match pending {
                 PendingType::Node(ty) => {
-                    self.air.0.tys.push(*ty, alloc);
+                    self.air.0.tys.push(*ty);
                 }
                 PendingType::Const { ty, ground } => {
                     let PNode::ConstValue { bits, .. } =
                         self.subst.ground.view().node(*ground).map_err(BuildError::Erasure)? else {
                         return Err(malformed("AIR const bits"));
                     };
-                    self.air.0.tys.push_const(*ty, bits, alloc);
+                    self.air.0.tys.push_const(*ty, bits);
                 }
             }
         }

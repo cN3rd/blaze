@@ -44,10 +44,10 @@ pub struct OwnedLits<'a> {
 impl Drop for OwnedLits<'_> {
     fn drop(&mut self) {
         blaze_own::replace_linear(&mut self.text, String::new()).drop_with(self.alloc);
-        self.expr_ids.clear_and_free(self.alloc);
-        self.expr_ranges.clear_and_free(self.alloc);
-        self.pat_ids.clear_and_free(self.alloc);
-        self.pat_ranges.clear_and_free(self.alloc);
+        self.expr_ids.clear_and_free();
+        self.expr_ranges.clear_and_free();
+        self.pat_ids.clear_and_free();
+        self.pat_ranges.clear_and_free();
     }
 }
 

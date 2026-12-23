@@ -96,8 +96,8 @@ impl Stream {
                 match view.ident(i) {
                     Some("while") if !is_locally_allowed(view, i, "branch_divergent_inner_loop") => {
                         if let Some(end) = find_loop_body_open(view, i + 1).filter(|&open| open < frame.close) {
-                            { let alloc = sink.alloc;
-                                let _recorded = sink.record(self.headers.try_push(WhileHeader { at: i, end }, alloc));
+                            { 
+                                let _recorded = sink.record(self.headers.try_push(WhileHeader { at: i, end }));
                             }
                         }
                     }
@@ -115,8 +115,8 @@ impl Stream {
             && fn_has_gpu_attr(view, i, &["kernel", "fragment"])
         {
             if let Some((_, _, open, close)) = find_fn_parts(view, i) {
-                { let alloc = sink.alloc;
-                    let _recorded = sink.record(self.frames.try_push(Frame { open, close, skip_to: 0 }, alloc));
+                { 
+                    let _recorded = sink.record(self.frames.try_push(Frame { open, close, skip_to: 0 }));
                 }
             }
         }

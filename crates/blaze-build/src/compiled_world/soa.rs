@@ -1025,7 +1025,7 @@ impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
         let outlines = self.outlines.view();
         let slots = index_len(outlines.len())?;
         let len = index_byte_len(slots)?;
-        ({ let alloc = self.alloc.handle(); self.index.try_resize(len, 0xff, alloc) })
+        ({  self.index.try_resize(len, 0xff) })
             .map_err(WorldFormatError::Allocation)?;
         if let Err(error) = write_index(&mut self.index, slots, outlines) {
             self.index.clear();

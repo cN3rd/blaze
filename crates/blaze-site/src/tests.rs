@@ -364,14 +364,14 @@ fn typed_query_supports_fetches_filters_relations_dont_fragment_and_cascade() {
         // 2. Flecs `cascade(ChildOf)` visits strictly parent-before-child (`0 -> 1 -> 2`)!
         let mut visited_depths = guard_in(Vec::<u32>::new(), a);
         w.query::<&Depth>().cascade::<ChildOf>(a).expect("cascade filter")
-            .each(|d| visited_depths.0.try_push(d.0, a).expect("depth"), a)
+            .each(|d| visited_depths.0.try_push(d.0).expect("depth"), a)
             .expect("cascade");
         assert_eq!(visited_depths.0.as_slice(), &[0, 1, 2]);
 
         // 3. Flecs 4.2 `DontFragment` sparse tag filtering (`tag(HoveredSparse)` & `!tag(HoveredSparse)`)!
         let mut hovered_ents = guard_in(Vec::<Entity>::new(), a);
         w.query::<&Pos>().with_tag::<HoveredSparse>(a).expect("hovered")
-            .each_with_entity(|ent, _p| hovered_ents.0.try_push(ent, a).expect("entity"), a)
+            .each_with_entity(|ent, _p| hovered_ents.0.try_push(ent).expect("entity"), a)
             .expect("sparse tag query");
         assert_eq!(hovered_ents.0.as_slice(), &[child]);
 
@@ -415,7 +415,7 @@ fn typed_query_supports_fetches_filters_relations_dont_fragment_and_cascade() {
             .build_cached(a)
             .expect("cached");
         let mut cached = guard_in(cached, a);
-        let matched_tables = w.query_tables(&mut cached.0, a).expect("sync");
+        let matched_tables = w.query_tables(&mut cached.0).expect("sync");
         assert!(!matched_tables.is_empty());
     }
 }

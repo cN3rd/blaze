@@ -111,7 +111,7 @@ impl<'a> Table<'a> {
                 let col = meta.create_column(alloc)?;
                 columns
                     .0
-                    .try_push(TableColumn { id: cid, col }, alloc)
+                    .try_push(TableColumn { id: cid, col })
                     .map_err(|r| EcsError::Alloc(r.why))?;
             }
         }
@@ -520,13 +520,12 @@ impl<'a> Table<'a> {
         &mut self,
         cid: ComponentId,
         value: T,
-        tick: u64,
-        alloc: Alloc<'_>,
+        tick: u64
     ) -> Result<(), EcsError>
 {
         let entry = self.entry_mut(cid).ok_or(EcsError::MissingComponent(cid))?;
         let typed = downcast_typed_mut::<T>(entry.col.as_mut(), cid)?;
-        typed.push_tick(value, tick, alloc)
+        typed.push_tick(value, tick)
     }
 
     /// Highest change tick stored in component column `cid` (`0` if absent or untouched).
@@ -678,7 +677,7 @@ pub(crate) fn move_row_between_tables<'a>(
     let _: Entity = src.entities.remove_swap(src_row);
     let moved_in_src = src.entities.as_slice().get(src_row).copied();
     let dst_row = dst.entities.len();
-    dst.entities.try_push(entity, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+    dst.entities.try_push(entity).map_err(|r| EcsError::Alloc(r.why))?;
     Ok((dst_row, moved_in_src))
 }
 

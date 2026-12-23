@@ -1561,7 +1561,7 @@ impl HermeticClangProbe {
         if let Some(sdk) = sdk_str {
             arg_refs.extend_from_slice(&["-isysroot", sdk]);
         }
-        arg_refs.extend_from_iter(owned_args.iter().map(|arg| arg.0.as_str()), alloc);
+        arg_refs.extend_from_iter(owned_args.iter().map(|arg| arg.0.as_str()));
 
         // Build strictly ascending environment (`CLANG_ENV` + synchronized `SOURCE_DATE_EPOCH`).
         let mut owned_env = Scratch::with_capacity(probe.exec_env.len(), alloc);
@@ -1572,7 +1572,7 @@ impl HermeticClangProbe {
         // Always give Clang its own confined output directory as `TMPDIR` (ambient host `TMPDIR`
         // values are intentionally excluded from `CLANG_ENV` / `ProbeKey` for machine independence).
         let mut env_refs = Scratch::with_capacity(owned_env.len() + 2, alloc);
-        env_refs.extend_from_iter(owned_env.iter().map(|(key, value)| (*key, value.0.as_str())), alloc);
+        env_refs.extend_from_iter(owned_env.iter().map(|(key, value)| (*key, value.0.as_str())));
         env_refs.push(("TMPDIR", task_real));
         let epoch_clock = resolve_source_date_epoch(&mut env_refs);
         env_refs.sort_unstable_by(|a, b| a.0.cmp(b.0));
@@ -1693,7 +1693,7 @@ fn normalize_reply<'a, 'p>(
     alloc: Alloc<'a>,
 ) -> GuardedString<'a> {
     let mut rev_pairs = Scratch::new(alloc);
-    rev_pairs.extend_from_iter(placeholders.map(|(spelled, host_file)| (host_file, spelled)), alloc);
+    rev_pairs.extend_from_iter(placeholders.map(|(spelled, host_file)| (host_file, spelled)));
     let driver_name = if requested_program.is_empty() { "clang-23" } else { requested_program };
     rev_pairs.push((clang_path, driver_name));
     rev_pairs.push((shelf_dir, CLANG_SHELF));

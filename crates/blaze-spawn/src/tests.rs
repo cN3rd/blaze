@@ -44,7 +44,7 @@ fn tool(name: &str) -> Tool {
 pub(super) fn list<T>(items: impl IntoIterator<Item = T>) -> Vec<T> {
     { let alloc = g();
         let mut out = Vec::new();
-        out.extend_from_iter(items, alloc);
+        out.extend_from_iter(items);
         out
     }
 }
@@ -241,7 +241,7 @@ fn exec_strings_preserve_guest_argument_and_environment_boundaries() {
         invalid.drop_with(g());
 
         let mut request = request_with(list([]), list([])).expect("fixed environment");
-        { let alloc = g(); request.env.insert_shift(0, (s(name), s(value)), alloc) }
+        { let alloc = g(); request.env.insert_shift(0, (s(name), s(value))) }
         let err = { let alloc = g(); SpawnRequest::decode(encoded_request(&request).as_slice(), alloc) }
             .expect_err("ambiguous environment entry");
         assert_eq!(err, Malformed::NotCanonical { field: "env" });
@@ -410,7 +410,7 @@ fn an_answer_round_trips_and_its_digest_ignores_order() {
 
         let mut written_shuffled = list(written.iter().map(|file| Written {
             path: s(&file.path),
-            bytes: file.bytes.as_ref().map(|bytes| { let alloc = g(); bytes.clone_in(alloc) }),
+            bytes: file.bytes.as_ref().map(|bytes| { let alloc = g(); bytes.clone_in() }),
         }));
         tape.shuffle(&mut written_shuffled, "written order");
         let mut seen_shuffled = list(seen.iter().map(|row| {  row.with_path(String::from(row.path())) }));

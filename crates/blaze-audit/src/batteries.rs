@@ -295,7 +295,6 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> B
                     .iter()
                     .filter_map(|&parent_idx| lock.packages.get(parent_idx))
                     .map(named),
-                    alloc,
             );
             required_by.sort_unstable();
             required_by.dedup_with(drop);

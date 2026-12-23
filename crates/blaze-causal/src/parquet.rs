@@ -328,7 +328,7 @@ pub(super) fn validate_forest<A: Allocator, B: Allocator + Copy>(
     for row in rows {
         total_ns = total_ns.checked_add(row.dur_ns).ok_or_else(|| corrupt("dur_ns"))?;
         row.start_ns.checked_add(row.dur_ns).ok_or_else(|| corrupt("start_ns"))?;
-        ({ let alloc = scratch; sums.try_push((0u32, 0u32, 0u32, row.dur_ns), alloc) })
+        ({  sums.try_push((0u32, 0u32, 0u32, row.dur_ns)) })
             .map_err(|refused| allocation_error("fanout_total", refused.why))?;
     }
     for (i, row) in rows.iter().enumerate() {
@@ -567,7 +567,7 @@ pub fn read_causal_parquet<'a>(
                 worker_id: worker_col.get(r).ok_or(CausalParquetError::NullValue { column: worker_id_name, row: abs_row })?,
                 failed: failed_col.get(r).ok_or(CausalParquetError::NullValue { column: failed_name, row: abs_row })?,
             };
-            ({ rows.try_push(row, alloc) })
+            ({ rows.try_push(row) })
                 .map_err(|refused| allocation_error("task_idx", refused.why))?;
         }
     }

@@ -1195,7 +1195,7 @@ impl<'a> StageUnpacker<'a> {
         if self.pending_path.is_none() || bytes.is_empty() {
             return Ok(());
         }
-        let appended = { let alloc = self.alloc; self.buf.try_extend_from_slice(bytes, alloc) };
+        let appended = {  self.buf.try_extend_from_slice(bytes) };
         appended.map_err(|alloc_err| RemoteCheckoutError::Unpack {
             sha: owned_str(self.sha_hex, self.alloc),
             url: owned_str(self.url, self.alloc),

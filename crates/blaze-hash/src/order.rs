@@ -74,8 +74,7 @@ impl<K: Clone, V: Clone, S: Clone, A: Allocator + Clone> Clone for OrderMap<K, V
     fn clone(&self) -> Self {
         let hasher = self.hasher.clone();
         let table = self.table.clone();
-        let erased = Erased::new(table.allocator());
-        let entries = { let alloc = erased.handle(); self.entries.clone_in(alloc) };
+        let entries = {  self.entries.clone_in() };
         Self { entries, table, hasher }
     }
 }
@@ -84,8 +83,7 @@ impl<K: Clone, V: Clone, S: Clone, A: Allocator + Clone> Clone for OrderMap<K, V
 // table's allocator stays live throughout teardown, including on unwind.
 unsafe impl<#[may_dangle] K, #[may_dangle] V, S, A: Allocator + Clone> Drop for OrderMap<K, V, S, A> {
     fn drop(&mut self) {
-        let erased = Erased::new(self.table.allocator());
-        { let alloc = erased.handle(); self.entries.clear_and_free(alloc) }
+        {  self.entries.clear_and_free() }
     }
 }
 

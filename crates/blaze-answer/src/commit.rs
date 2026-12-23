@@ -282,10 +282,10 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
     }
 
     /// The owed tasks after this request, ascending: the last's under this request's changes.
-    fn owed_after(&self, alloc: Alloc<'_>) -> Vec<u32> {
+    fn owed_after(&self) -> Vec<u32> {
         let mut out = Vec::new();
-        out.extend_from_iter(self.last.owed().map(|task| task.0).filter(|task| !self.owed.contains_key(task)), alloc);
-        out.extend_from_iter(self.owed.iter().filter(|(_, owed)| **owed).map(|(task, _)| *task), alloc);
+        out.extend_from_iter(self.last.owed().map(|task| task.0).filter(|task| !self.owed.contains_key(task)));
+        out.extend_from_iter(self.owed.iter().filter(|(_, owed)| **owed).map(|(task, _)| *task));
         out.sort_unstable();
         out
     }
@@ -395,7 +395,6 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
                 return Err(AnswerError::UnknownCell { cell: *cell });
             }
         }
-        let alloc = self.buffers.alloc;
         {
             let mut sorted = <[_]>::to_vec(defines);
             sorted.sort_unstable_by_key(|(cell, _)| *cell);
@@ -449,7 +448,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
                 findings: row.findings,
                 record: row.record.0.0,
             };
-            self.buffers.rows.push(head, meta, &packed, sorted.iter().map(|(cell, digest)| (cell.0, digest.0)), alloc);
+            self.buffers.rows.push(head, meta, &packed, sorted.iter().map(|(cell, digest)| (cell.0, digest.0)));
             if row.record != Key::default() {
                 self.buffers.records.push((name, row.record));
             }
@@ -476,9 +475,9 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
         Ok(())
     }
 
-    fn distinct(cells: impl Iterator<Item = CellNo>, alloc: Alloc<'_>) -> Vec<CellNo> {
+    fn distinct(cells: impl Iterator<Item = CellNo>) -> Vec<CellNo> {
         let mut out = Vec::new();
-        out.extend_from_iter(cells, alloc);
+        out.extend_from_iter(cells);
         out.sort_unstable();
         out.dedup();
         out
@@ -500,9 +499,8 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
                 let reads = row.reads();
                 let count = if row.packed().1.len() == 4 { 1 } else { reads.len() };
                 reads.take(count)
-            }),
-            alloc);
-            let now = Self::distinct(new.iter().copied(), alloc);
+            }));
+            let now = Self::distinct(new.iter().copied());
             let mut added = now.iter().copied().peekable();
             for cell in was.iter().copied() {
                 while let Some(next) = added.next_if(|next| *next < cell) {
@@ -516,7 +514,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
                 }
                 self.buffers.entries.push((cell.0, task.0, -1));
             }
-            self.buffers.entries.extend_from_iter(added.map(|cell| (cell.0, task.0, 1)), alloc);
+            self.buffers.entries.extend_from_iter(added.map(|cell| (cell.0, task.0, 1)));
             Ok(())
         }
     }
@@ -560,12 +558,12 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
             }
             if !self.moved.is_empty() {
                 let mut moved = Vec::with_capacity(self.moved.len().min(4096));
-                moved.extend_from_iter(self.moved.iter().map(|(cell, at)| (*cell, *at)), alloc);
+                moved.extend_from_iter(self.moved.iter().map(|(cell, at)| (*cell, *at)));
                 effects.push_segment(SegmentKind::Cells, encode_cells(SegmentKind::Cells, &moved, serial)?);
             }
             // The whole sets: written when they changed, the last's then dropped from the root; an
             // emptied set is an empty segment, so it shadows the last's.
-            let owed = self.owed_after(alloc);
+            let owed = self.owed_after();
             if !owed.iter().copied().eq(self.last.owed().map(|task| task.0)) {
                 effects.push_segment(SegmentKind::Owed, encode_owed(&owed, serial)?);
             }
@@ -587,13 +585,13 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
             }
             if self.buffers.dict.tasks() > 0 || self.buffers.dict.cells() > 0 {
                 DictBuilder::check_size(self.buffers.dict.tasks(), self.buffers.dict.cells())?;
-                effects.push_segment(SegmentKind::Dict, self.buffers.dict.encode(serial, alloc));
+                effects.push_segment(SegmentKind::Dict, self.buffers.dict.encode(serial));
             }
         }
         let refs = &mut effects.buffers.segments;
         let replaced = refs.iter().filter(|one| one.kind.is_whole()).fold(0u16, |mask, one| mask | (1 << one.kind.as_u8()));
         refs.reserve(self.last.segments().len().min(MAX_SEGMENTS));
-        refs.extend_from_iter(self.last.segments().iter().filter(|one| replaced & (1 << one.kind.as_u8()) == 0).copied(), alloc);
+        refs.extend_from_iter(self.last.segments().iter().filter(|one| replaced & (1 << one.kind.as_u8()) == 0).copied());
         let runs = refs.iter().filter(|one| one.kind.is_run()).count();
         if runs > MAX_RUNS {
             return Err(AnswerError::CompactionOwed { what: "runs", count: runs, cap: MAX_RUNS });
@@ -639,7 +637,7 @@ pub fn compact<'m>(last: &AnswerView<'_>, plant: Plant, alloc: Alloc<'m>) -> Res
             if record != Key::default() {
                 effects.buffers.records.push((name, record));
             }
-            rows.push(head, meta, packed, row.defines().map(|(cell, digest)| (cell.0, digest.0)), alloc);
+            rows.push(head, meta, packed, row.defines().map(|(cell, digest)| (cell.0, digest.0)));
         }
         let mut moved = Vec::new();
         for c in 0..last.cells() {
@@ -655,7 +653,7 @@ pub fn compact<'m>(last: &AnswerView<'_>, plant: Plant, alloc: Alloc<'m>) -> Res
         for kind in [SegmentKind::Run, SegmentKind::Plans, SegmentKind::Findings] {
             entries.clear();
             for run in last.runs(kind) {
-                entries.extend_from_iter(run.all(), alloc);
+                entries.extend_from_iter(run.all());
             }
             let run = encode_run(kind, &mut entries, RunSums::Whole, plant, serial)?;
             if let Some(run) = run {
@@ -666,12 +664,12 @@ pub fn compact<'m>(last: &AnswerView<'_>, plant: Plant, alloc: Alloc<'m>) -> Res
             effects.push_segment(SegmentKind::Cells, encode_cells(SegmentKind::Cells, &moved, serial)?);
         }
         let mut owed = Vec::new();
-        owed.extend_from_iter(last.owed().map(|task| task.0), alloc);
+        owed.extend_from_iter(last.owed().map(|task| task.0));
         if !owed.is_empty() {
             effects.push_segment(SegmentKind::Owed, encode_owed(&owed, serial)?);
         }
         let mut owed_cells = Vec::new();
-        owed_cells.extend_from_iter(last.owed_cells().map(|(cell, at)| (cell.0, at.0)), alloc);
+        owed_cells.extend_from_iter(last.owed_cells().map(|(cell, at)| (cell.0, at.0)));
         if !owed_cells.is_empty() {
             effects.push_segment(SegmentKind::OwedCells, encode_cells(SegmentKind::OwedCells, &owed_cells, serial)?);
         }
@@ -679,7 +677,7 @@ pub fn compact<'m>(last: &AnswerView<'_>, plant: Plant, alloc: Alloc<'m>) -> Res
             effects.push_segment(SegmentKind::Rows, rows.encode(serial)?);
         }
         if dict.tasks() > 0 || dict.cells() > 0 {
-            effects.push_segment(SegmentKind::Dict, dict.encode(serial, alloc));
+            effects.push_segment(SegmentKind::Dict, dict.encode(serial));
         }
     }
     Ok(effects.finish(&last.tree(), last.summary(), plant))
@@ -825,8 +823,7 @@ use blaze_drive::cells::Cell;
             let mut reads = Vec::new();
             reads.extend_from_iter((0..UNCHANGED + 2).map(|i| {
                 must_ok(first.cell(producer, Cell(u128::from(i).to_le_bytes())), "register producer cell")
-            }),
-            alloc);
+            }));
             let removed = reads[0];
             let added = must_some(reads.pop(), "spare cell");
             must_ok(first.put_row(reader, &row, &reads, &[]), "write row");

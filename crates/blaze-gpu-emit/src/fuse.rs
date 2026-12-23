@@ -745,7 +745,7 @@ pub fn fuse_module_for_target(
                 out.nodes.try_reserve(1, alloc).map_err(capacity)?;
                 out.vals.try_reserve(2, alloc).map_err(capacity)?;
                 out.val_pool.try_reserve(2).map_err(blaze_own::AllocFailure::from).map_err(capacity)?;
-                let stage_range = out.push_fused_stages(stage_slice, alloc);
+                let stage_range = out.push_fused_stages(stage_slice);
                 let effects = match chain.sink {
                     FusedSink::Reduce { .. } => EffectMask::READ_MEM,
                     FusedSink::Scan { .. } | FusedSink::Store { .. } => {
@@ -821,7 +821,7 @@ pub fn fuse_module_for_target(
         out.node_pool.try_reserve(new_nodes.len()).map_err(|err| {
             FuseError::table_allocation(err.into(), "fused region exceeds AIR node pool capacity")
         })?;
-        let new_range = out.push_node_list(new_nodes.as_slice(), alloc);
+        let new_range = out.push_node_list(new_nodes.as_slice());
         if let Some(slot) = out.regions.column_mut::<2>().get_mut(r_idx) {
             *slot = new_range;
         }

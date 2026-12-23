@@ -92,10 +92,10 @@ impl ReadRecorder {
         Self { keys: Vec::new(), recomputations: 0 }
     }
 
-    pub fn record(&mut self, key: QueryKey, grain: GrainHint, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+    pub fn record(&mut self, key: QueryKey, grain: GrainHint) -> Result<(), AllocFailure>
     {
         match grain {
-            GrainHint::Item => self.keys.try_push(key, alloc).map_err(|refused| refused.why),
+            GrainHint::Item => self.keys.try_push(key).map_err(|refused| refused.why),
         }
     }
 
@@ -181,7 +181,7 @@ impl<V> QueryStore<V> for ArenaQueryStore<V> {
                 let previous = entry.into_mut();
                 // Growth reserves before changing the length. Shrinking retains
                 // capacity even when the new list is empty.
-                previous.reads.try_resize(reads.len(), key, alloc)?;
+                previous.reads.try_resize(reads.len(), key)?;
                 previous.reads.as_mut_slice().copy_from_slice(reads);
                 previous.value = value;
             }
@@ -245,7 +245,7 @@ where
             value
         }
     };
-    caller.record(key, GrainHint::Item, alloc)?;
+    caller.record(key, GrainHint::Item)?;
     Ok(value)
 }
 
@@ -613,7 +613,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                     recomputations: 0,
                     state: EvalState::Idle,
                 };
-                if let Err(refused) = self.nodes.try_push(node, alloc) {
+                if let Err(refused) = self.nodes.try_push(node) {
                     refused.value.drop_with(alloc);
                     return Err(refused.why.into());
                 }
@@ -659,7 +659,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
         self.install(key, NodeKind::Derived { deps: owned, compute }, None, revision, alloc)
     }
 
-    fn enter(&mut self, index: usize, stack: &mut Vec<Frame>, alloc: Alloc<'_>) -> Result<(), MemoError>
+    fn enter(&mut self, index: usize, stack: &mut Vec<Frame>) -> Result<(), MemoError>
     {
         let node = self.nodes.get_mut_at(index).ok_or(MemoError::MissingNode)?;
         if node.state == EvalState::Active {
@@ -667,7 +667,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
         }
         // A replacement compute function must run even with no dependencies.
         let dirty = node.verified_at == Revision(0) || node.value.is_none();
-        stack.try_push(Frame { index, next_dep: 0, dirty }, alloc).map_err(|e| e.why)?;
+        stack.try_push(Frame { index, next_dep: 0, dirty }).map_err(|e| e.why)?;
         node.state = EvalState::Active;
         Ok(())
     }
@@ -680,7 +680,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                 args.drop_with(alloc);
                 return Err(MemoError::MissingNode);
             };
-            if let Err(refused) = args.try_push(value, alloc) {
+            if let Err(refused) = args.try_push(value) {
                 args.drop_with(alloc);
                 return Err(refused.why.into());
             }
@@ -695,7 +695,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
     where
         V: PartialEq + Hash,
     {
-        self.enter(root, stack, alloc)?;
+        self.enter(root, stack)?;
         while let Some(frame) = stack.as_mut_slice().last_mut() {
             let index = frame.index;
             let node = self.nodes.as_slice().get(index).ok_or(MemoError::MissingNode)?;
@@ -705,7 +705,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                     let dependency = self.nodes.as_slice().get(child).ok_or(MemoError::MissingNode)?;
                     if dependency.verified_at != self.revision || dependency.value.is_none() {
                         // Revisit this edge after the child has established changed_at.
-                        self.enter(child, stack, alloc)?;
+                        self.enter(child, stack)?;
                     } else {
                         frame.dirty |= dependency.changed_at > node.verified_at;
                         frame.next_dep = frame.next_dep.saturating_add(1);

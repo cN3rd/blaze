@@ -100,8 +100,8 @@ pub fn data_includes<'t, 'f>(text: &'t str, frame: &'f Frame) -> Result<Scratch<
             }
             (At::Literal { place, close, literal }, TokenKind::Comma) => At::Comma { place, close, literal },
             (At::Literal { place, close, literal } | At::Comma { place, close, literal }, closing) if closing == close => {
-                { let alloc = frame.arena().alloc();
-                    found.try_push(DataInclude { literal, place }, alloc).map_err(|_| "cannot allocate the literal data include list")?;
+                { 
+                    found.try_push(DataInclude { literal, place }).map_err(|_| "cannot allocate the literal data include list")?;
                 }
                 At::Idle
             }

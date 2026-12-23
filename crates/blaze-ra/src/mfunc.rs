@@ -1425,9 +1425,9 @@ struct MFuncMetadata<'a> {
 
 impl Drop for MFuncMetadata<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc;
-            self.notes.clear_and_free(alloc);
-            self.vreg_class.clear_and_free(alloc);
+        { 
+            self.notes.clear_and_free();
+            self.vreg_class.clear_and_free();
         }
     }
 }
@@ -1485,20 +1485,20 @@ const _: () = assert!(core::mem::size_of::<MFunc<'static>>() <= 392);
 
 impl Drop for MFunc<'_> {
     fn drop(&mut self) {
-        { let alloc = self.metadata.alloc;
-            self.ops.clear_and_free(alloc);
-            self.flags.clear_and_free(alloc);
-            self.vflag_def.clear_and_free(alloc);
-            self.vflag_use.clear_and_free(alloc);
-            self.note_idx.clear_and_free(alloc);
-            self.block_insts.clear_and_free(alloc);
-            self.block_order.clear_and_free(alloc);
-            self.block_align16.clear_and_free(alloc);
-            self.block_preds_off.clear_and_free(alloc);
-            self.block_preds_data.clear_and_free(alloc);
-            self.block_succs_off.clear_and_free(alloc);
-            self.block_succs_data.clear_and_free(alloc);
-            self.copy_pairs.clear_and_free(alloc);
+        { 
+            self.ops.clear_and_free();
+            self.flags.clear_and_free();
+            self.vflag_def.clear_and_free();
+            self.vflag_use.clear_and_free();
+            self.note_idx.clear_and_free();
+            self.block_insts.clear_and_free();
+            self.block_order.clear_and_free();
+            self.block_align16.clear_and_free();
+            self.block_preds_off.clear_and_free();
+            self.block_preds_data.clear_and_free();
+            self.block_succs_off.clear_and_free();
+            self.block_succs_data.clear_and_free();
+            self.copy_pairs.clear_and_free();
         }
     }
 }

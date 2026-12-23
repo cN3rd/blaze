@@ -113,8 +113,7 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage, alloc: Alloc<'_>) -> R
     }
     sort_symbols_by(&mut image.symbols, |a, b| {
         (a.name.as_str(), a.kind, a.addr).cmp(&(b.name.as_str(), b.kind, b.addr))
-    },
-    alloc)?;
+    })?;
     let symtab_len = image.symbols.len();
     let base = text.map_or(0, |seg| seg.vaddr);
     if let Some(trie) = exports.filter(|trie| !trie.is_empty()) {
@@ -123,7 +122,7 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage, alloc: Alloc<'_>) -> R
     if let Some(blob) = fixups.filter(|blob| !blob.is_empty()) {
         chained_fixups(file, blob, &segments, symtab_len, image, &mut budget, alloc)?;
     }
-    size_symbols(image, alloc)?;
+    size_symbols(image)?;
     if let Some(command) = signature {
         let result = verify_signature(file, command, text, segments.iter().find(|seg| seg.linkedit), signed_end);
         image.integrity.code_signature_valid = result == Some(None);
@@ -236,8 +235,7 @@ fn symtab(file: &[u8], command: &[u8], image: &mut BinaryImage, budget: &mut Nam
 
 fn sort_symbols_by(
     symbols: &mut Vec<SymbolInfo>,
-    cmp: fn(&SymbolInfo, &SymbolInfo) -> core::cmp::Ordering,
-    alloc: Alloc<'_>,
+    cmp: fn(&SymbolInfo, &SymbolInfo) -> core::cmp::Ordering
 ) -> Result<(), DiffError> {
     let n = symbols.len();
     if n <= 1 {
@@ -254,15 +252,14 @@ fn sort_symbols_by(
     while let Some((_, symbol)) = rows.pop() {
         symbols.push(symbol);
     }
-    rows.free(alloc);
+    rows.free();
     Ok(())
 }
 
-fn size_symbols(image: &mut BinaryImage, alloc: Alloc<'_>) -> Result<(), DiffError> {
+fn size_symbols(image: &mut BinaryImage) -> Result<(), DiffError> {
     sort_symbols_by(&mut image.symbols, |a, b| {
         (a.section_index, a.addr, a.name.as_str()).cmp(&(b.section_index, b.addr, b.name.as_str()))
-    },
-    alloc)?;
+    })?;
     let mut next = None;
     let mut this = None;
     for index in (0..image.symbols.len()).rev() {

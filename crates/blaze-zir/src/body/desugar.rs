@@ -73,7 +73,7 @@ impl Machine<'_, '_, '_, '_> {
         let path = self.lang_path(lang, r);
         let callee = self.put_expr(Expr::Path(path), r);
         let start = idx(self.out.buffers.0.ids.len());
-        { let alloc = self.allocator(); self.out.buffers.0.ids.extend_from_iter(args.iter().map(|a| a.0), alloc) };
+        {  self.out.buffers.0.ids.extend_from_iter(args.iter().map(|a| a.0)) };
         self.put_expr(Expr::Call { callee, args: List { start, len: idx(args.len()) } }, r)
     }
 
@@ -97,7 +97,7 @@ impl Machine<'_, '_, '_, '_> {
             return self.put_pat(Pat::Path(path), r);
         }
         let start = idx(self.out.buffers.0.ids.len());
-        { let alloc = self.allocator(); self.out.buffers.0.ids.extend_from_iter(elems.iter().map(|p| p.0), alloc) };
+        {  self.out.buffers.0.ids.extend_from_iter(elems.iter().map(|p| p.0)) };
         self.put_pat(Pat::TupleStruct { path, elems: List { start, len: idx(elems.len()) }, rest: None }, r)
     }
 
@@ -114,7 +114,7 @@ impl Machine<'_, '_, '_, '_> {
 
     pub(crate) fn block_of(&mut self, stmts: &[StmtId], tail: Option<ExprId>, kind: BlockKind, r: Range) -> ExprId {
         let start = idx(self.out.buffers.0.ids.len());
-        { let alloc = self.allocator(); self.out.buffers.0.ids.extend_from_iter(stmts.iter().map(|s| s.0), alloc) };
+        {  self.out.buffers.0.ids.extend_from_iter(stmts.iter().map(|s| s.0)) };
         let scope = self.scope();
         self.put_expr(Expr::Block { stmts: List { start, len: idx(stmts.len()) }, tail, scope, kind }, r)
     }
@@ -1084,7 +1084,7 @@ impl Machine<'_, '_, '_, '_> {
                 let assign = self.put_expr(Expr::Assign { lhs: n.expr, rhs: value }, er);
                 stmts.push(self.put_stmt(Stmt::Expr { expr: assign, semi: true }).0);
             }
-            stack.extend_from_iter((n.first..n.first.checked_add(n.kids)?).rev(), alloc);
+            stack.extend_from_iter((n.first..n.first.checked_add(n.kids)?).rev());
         }
         // The assignee is not a value (the Reference, "Assignee expressions"): its own nodes (the
         // tuple, the struct, a tuple struct's callee path, `_`, `..`, every parenthesis around a

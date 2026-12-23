@@ -205,7 +205,7 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
                         continue;
                     }
                 }
-                let Some(()) = sink.record(blocks.try_push(j, alloc)) else { break };
+                let Some(()) = sink.record(blocks.try_push(j)) else { break };
             } else if v.punct(j, b'}') {
                 let _ = blocks.pop();
             } else if v.punct(j, b'?') && !writes.is_empty() && !v.toks[j].in_attr()
@@ -242,7 +242,7 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
                     }
                 }
                 let write = Write { at: j, last, value, unguarded: unguarded_for(!value), previous, report: false };
-                let Some(()) = sink.record(writes.try_push(write, alloc)) else { break };
+                let Some(()) = sink.record(writes.try_push(write)) else { break };
             }
             j += 1;
         }
@@ -253,8 +253,8 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
         }
         guards.free(alloc);
         latest.free(alloc);
-        writes.free(alloc);
-        blocks.free(alloc);
+        writes.free();
+        blocks.free();
     }
 }
 

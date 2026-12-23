@@ -98,7 +98,7 @@ impl<A: Allocator> FastpathModuleResult<A> {
 
 impl<A: Allocator> Drop for FastpathModuleResult<A> {
     fn drop(&mut self) {
-        { let alloc = self.arena.handle(); self.splits.clear_and_free(alloc) }
+        {  self.splits.clear_and_free() }
     }
 }
 

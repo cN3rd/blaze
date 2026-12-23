@@ -1077,7 +1077,7 @@ pub(crate) fn output_from_host(ctx: &mut CallContext, slice: &[u8]) {
     }
     { let alloc = ctx.comptime_reply.1;
         let mut output = Scratch::new(alloc);
-        match output.try_extend_from_slice(slice, alloc) {
+        match output.try_extend_from_slice(slice) {
             Ok(()) => ctx.output = Some(output),
             Err(error) => ctx.stop = Some(Stop(format!("copying {} bytes of macro output: {error:?}", slice.len()))),
         }
@@ -1411,7 +1411,7 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
             } else {
                 let alloc = ctx.comptime_reply.1;
                 let mut zeros = { Scratch::new(alloc) };
-                if let Err(error) = { zeros.try_resize(crate::wide(len), 0u8, alloc) } {
+                if let Err(error) = { zeros.try_resize(crate::wide(len), 0u8) } {
                     ctx.stop = Some(Stop(format!("allocating {len} bytes of deterministic entropy: {error:?}")));
                     return -1;
                 }

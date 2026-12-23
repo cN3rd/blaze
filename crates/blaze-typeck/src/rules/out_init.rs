@@ -410,8 +410,7 @@ fn record_unwind_plans(
     params: &[OutParam],
     states: &[InitState],
     expr: ExprId,
-    out: &mut Vec<UnwindSitePlan>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<UnwindSitePlan>
 ) -> Result<(), OutInitDiagnostic> {
     for (param, &state) in params.iter().zip(states.iter()) {
         // Check raw states before for_state normalizes masks or asserts target compatibility.
@@ -428,7 +427,7 @@ fn record_unwind_plans(
             });
         }
         let plan = UnwindDropPlan::for_state(param.ty, state);
-        ({ out.try_push(UnwindSitePlan { expr, param: param.id, plan }, alloc) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
+        ({ out.try_push(UnwindSitePlan { expr, param: param.id, plan }) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
     }
     Ok(())
 }
@@ -460,15 +459,15 @@ pub(crate) fn check_out_ref_flow<'a>(
     let mut states = crate::scratch_vec::<InitState>(alloc);
     let mut fields = crate::scratch_vec::<FieldShape>(alloc);
     for p in body.params {
-        ({ states.try_push(p.ty.entry_state(), alloc) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
-        ({ fields.try_push(FieldShape::default(), alloc) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
+        ({ states.try_push(p.ty.entry_state()) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
+        ({ fields.try_push(FieldShape::default()) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
     }
     let mut saved_states = crate::scratch_vec::<InitState>(alloc);
     let mut break_states = crate::scratch_vec::<InitState>(alloc);
     let mut scope_stack = crate::scratch_vec::<ScopeFrame>(alloc);
     let mut unwind_plans = crate::scratch_vec::<UnwindSitePlan>(alloc);
     let mut frames = crate::scratch_vec::<FlowFrame>(alloc);
-    ({ frames.try_push(FlowFrame::RunBlock { block: body.entry, pc: 0 }, alloc) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
+    ({ frames.try_push(FlowFrame::RunBlock { block: body.entry, pc: 0 }) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
 
     let mut live = true;
     let mut branch_depth: usize = 0;
@@ -482,7 +481,7 @@ pub(crate) fn check_out_ref_flow<'a>(
         }
 
         let mut schedule = |next| {
-            ({ frames.try_push(next, alloc) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))
+            ({ frames.try_push(next) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))
         };
         match frame {
             FlowFrame::RunBlock { block, pc } => {
@@ -695,7 +694,7 @@ pub(crate) fn check_out_ref_flow<'a>(
                         let _ = validate_block(body.blocks, then_block)?;
                         let _ = validate_block(body.blocks, else_block)?;
                         let entry_states_start = saved_states.len();
-                        ({ saved_states.try_extend_from_slice(states.as_slice(), alloc) }).map_err(OutInitDiagnostic::Allocation)?;
+                        ({ saved_states.try_extend_from_slice(states.as_slice()) }).map_err(OutInitDiagnostic::Allocation)?;
                         branch_depth += 1;
                         schedule(FlowFrame::RunBlock { block, pc: pc + 1 })?;
                         schedule(FlowFrame::AfterThen {
@@ -711,15 +710,14 @@ pub(crate) fn check_out_ref_flow<'a>(
                         }
                         let _ = validate_block(body.blocks, loop_blk)?;
                         let entry_states_start = saved_states.len();
-                        ({ saved_states.try_extend_from_slice(states.as_slice(), alloc) }).map_err(OutInitDiagnostic::Allocation)?;
+                        ({ saved_states.try_extend_from_slice(states.as_slice()) }).map_err(OutInitDiagnostic::Allocation)?;
                         let break_pool_mark = break_states.len();
                         ({ scope_stack.try_push(ScopeFrame {
                             entry_states_start,
                             break_pool_mark,
                             break_states_start: None,
                             is_loop: true,
-                        },
-                        alloc) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
+                        }) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
                         branch_depth += 1;
                         schedule(FlowFrame::RunBlock { block, pc: pc + 1 })?;
                         schedule(FlowFrame::AfterScope { expr, is_loop: true })?;
@@ -737,8 +735,7 @@ pub(crate) fn check_out_ref_flow<'a>(
                             break_pool_mark,
                             break_states_start: None,
                             is_loop: false,
-                        },
-                        alloc) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
+                        }) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
                         branch_depth += 1;
                         schedule(FlowFrame::RunBlock { block, pc: pc + 1 })?;
                         schedule(FlowFrame::AfterScope { expr, is_loop: false })?;
@@ -770,7 +767,7 @@ pub(crate) fn check_out_ref_flow<'a>(
                                 }
                             } else {
                                 let start = break_states.len();
-                                ({ break_states.try_extend_from_slice(states.as_slice(), alloc) }).map_err(OutInitDiagnostic::Allocation)?;
+                                ({ break_states.try_extend_from_slice(states.as_slice()) }).map_err(OutInitDiagnostic::Allocation)?;
                                 sf.break_states_start = Some(start);
                             }
                         } else {
@@ -811,11 +808,11 @@ pub(crate) fn check_out_ref_flow<'a>(
                         live = false;
                     }
                     OutFlowOp::UnwindEdge { expr } => {
-                        record_unwind_plans(body.params, states.as_slice(), expr, &mut unwind_plans, alloc)?;
+                        record_unwind_plans(body.params, states.as_slice(), expr, &mut unwind_plans)?;
                         schedule(FlowFrame::RunBlock { block, pc: pc + 1 })?;
                     }
                     OutFlowOp::DivergeUnwind { expr } => {
-                        record_unwind_plans(body.params, states.as_slice(), expr, &mut unwind_plans, alloc)?;
+                        record_unwind_plans(body.params, states.as_slice(), expr, &mut unwind_plans)?;
                         live = false;
                     }
                 }
@@ -980,7 +977,7 @@ pub(crate) fn check_out_ref_flow<'a>(
             name: param.name,
             error,
         })?;
-        ({ placements.try_push((param.id, proof), alloc) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
+        ({ placements.try_push((param.id, proof)) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
     }
 
     Ok(InitProof {
@@ -1102,7 +1099,7 @@ fn collect_out_params_in_subtree(
     alloc: Alloc<'_>,
 ) -> Result<(), CheckError> {
     let mut stack = crate::scratch_vec::<ExprId>(alloc);
-    ({ stack.try_push(root, alloc) }).map_err(|r| table_alloc(r.why))?;
+    ({ stack.try_push(root) }).map_err(|r| table_alloc(r.why))?;
     let mut captured: blaze_hash::HashSet<OutParamId, Alloc<'_>> = blaze_hash::HashSet::new_in(alloc);
     let mut steps = 0usize;
     while let Some(e) = stack.pop() {
@@ -1113,10 +1110,10 @@ fn collect_out_params_in_subtree(
         let node = body.expr(e)?;
         if let Expr::Local(pat) = node {
             if let Some(param) = lookup_out_param(pat_map, pat).filter(|p| captured.insert(*p)) {
-                ({ out.try_push(param, alloc) }).map_err(|r| table_alloc(r.why))?;
+                ({ out.try_push(param) }).map_err(|r| table_alloc(r.why))?;
             }
         } else {
-            body.children(node, &mut stack, alloc)?;
+            body.children(node, &mut stack)?;
         }
     }
     Ok(())
@@ -1174,9 +1171,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 return Ok(());
             }
             let id = OutParamId(crate::table_index(params.len())?);
-            ({ let alloc = self.alloc; params.try_push(OutParam { id, name, ty: out_ty }, alloc) }).map_err(|r| table_alloc(r.why))?;
+            ({  params.try_push(OutParam { id, name, ty: out_ty }) }).map_err(|r| table_alloc(r.why))?;
             pat_map.entry(pat).or_insert(id);
-            ({ let alloc = self.alloc; param_field_counts.try_push(field_count, alloc) }).map_err(|r| table_alloc(r.why))?;
+            ({  param_field_counts.try_push(field_count) }).map_err(|r| table_alloc(r.why))?;
         }
 
         if params.is_empty() {
@@ -1206,7 +1203,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut levels = blaze_hash::HashMap::new_in(self.alloc);
 
         let mut tasks = crate::scratch_vec::<LowerTask>(self.alloc);
-        ({ let alloc = self.alloc; tasks.try_push(LowerTask::Expr { block: entry, expr: self.body.root }, alloc) }).map_err(|r| table_alloc(r.why))?;
+        ({  tasks.try_push(LowerTask::Expr { block: entry, expr: self.body.root }) }).map_err(|r| table_alloc(r.why))?;
 
         let mut evaluate = crate::scratch_vec::<ExprId>(self.alloc);
         let mut steps = 0usize;
@@ -1224,7 +1221,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 return Ok(());
             }
             let mut schedule = |next| {
-                ({ tasks.try_push(next, alloc) }).map_err(|r| table_alloc(r.why))
+                ({ tasks.try_push(next) }).map_err(|r| table_alloc(r.why))
             };
             match task {
                 LowerTask::PopScope => {
@@ -1240,7 +1237,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     let ops = block_ops.get_mut(idx(block.0)).ok_or(CheckError::Malformed(
                         Malformed::List { column: "out blocks", start: block.0, len: 1 },
                     ))?;
-                    ({ let alloc = self.alloc; ops.try_push(op, alloc) }).map_err(|r| table_alloc(r.why))?;
+                    ({  ops.try_push(op) }).map_err(|r| table_alloc(r.why))?;
                 }
                 LowerTask::Expr { block, expr } => {
                     let node = self.body.expr(expr)?;
@@ -1285,7 +1282,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                     op: OutFlowOp::LabeledBlock { expr, body: sub },
                                 })?;
                                 let previous = levels.insert(expr, active_scopes.len());
-                                ({ let alloc = self.alloc; active_scopes.try_push((expr, previous), alloc) }).map_err(|r| table_alloc(r.why))?;
+                                ({  active_scopes.try_push((expr, previous)) }).map_err(|r| table_alloc(r.why))?;
                                 schedule(LowerTask::PopScope)?;
                                 sub
                             } else {
@@ -1548,7 +1545,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                         schedule(LowerTask::Op { block, op })?;
                                     }
                                 } else {
-                                    ({ let alloc = self.alloc; evaluate.try_push(a, alloc) }).map_err(|r| table_alloc(r.why))?;
+                                    ({  evaluate.try_push(a) }).map_err(|r| table_alloc(r.why))?;
                                 }
                             }
                             let op = if is_never {
@@ -1620,7 +1617,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                 op: OutFlowOp::Loop { expr, body: loop_blk },
                             })?;
                             let previous = levels.insert(expr, active_scopes.len());
-                            ({ let alloc = self.alloc; active_scopes.try_push((expr, previous), alloc) }).map_err(|r| table_alloc(r.why))?;
+                            ({  active_scopes.try_push((expr, previous)) }).map_err(|r| table_alloc(r.why))?;
                             schedule(LowerTask::PopScope)?;
                             schedule(LowerTask::Expr { block: loop_blk, expr: loop_body })?;
                         }
@@ -1711,11 +1708,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                             schedule(LowerTask::Op { block: fallthrough, op })?;
                                         }
                                     } else {
-                                        ({ let alloc = self.alloc; evaluate.try_push(place, alloc) }).map_err(|r| table_alloc(r.why))?;
+                                        ({  evaluate.try_push(place) }).map_err(|r| table_alloc(r.why))?;
                                     }
                                 }
                                 if operand.kind.is_input() {
-                                    ({ let alloc = self.alloc; evaluate.try_push(operand.expr, alloc) }).map_err(|r| table_alloc(r.why))?;
+                                    ({  evaluate.try_push(operand.expr) }).map_err(|r| table_alloc(r.why))?;
                                 }
                             }
                             for &input in evaluate.iter() {
@@ -1735,7 +1732,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
         let mut blocks_slice = crate::scratch_vec::<OutFlowBlock<'_>>(self.alloc);
         for ops in block_ops.iter() {
-            ({ let alloc = self.alloc; blocks_slice.try_push(OutFlowBlock { ops: ops.as_slice() }, alloc) }).map_err(|r| table_alloc(r.why))?;
+            ({  blocks_slice.try_push(OutFlowBlock { ops: ops.as_slice() }) }).map_err(|r| table_alloc(r.why))?;
         }
         let flow_body = OutFlowBody {
             params: params.as_slice(),
@@ -2055,7 +2052,7 @@ mod tests {
         ] {
             let params = [OutParam { id: param, name, ty }];
             assert_eq!(
-                super::record_unwind_plans(&params, &[state], expr, &mut plans, h.alloc()),
+                super::record_unwind_plans(&params, &[state], expr, &mut plans),
                 Err(OutInitDiagnostic::Violation {
                     expr, param, name, error: OutRefError::NotInitializedOnExit,
                 }),

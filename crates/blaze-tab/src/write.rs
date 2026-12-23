@@ -167,7 +167,7 @@ struct Columns<'v, 'a, A: Allocator> {
 impl<A: Allocator> Drop for Columns<'_, '_, A> {
     fn drop(&mut self) {
         replace_linear(&mut self.positions, cap::BTreeMap::new()).drop_with(self.alloc);
-        replace_linear(&mut self.cells, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
+        replace_linear(&mut self.cells, cap::Vec::new()).drop_with_fn(drop);
     }
 }
 
@@ -266,7 +266,7 @@ fn render<'a, A: Allocator>(
     alloc: Alloc<'a>,
 ) -> Result<(), WriteError<Alloc<'a>>> {
     let mut frames = LinearGuard::new(cap::Vec::<WriteFrame<'_, 'a, A>>::new(), move |frames| {
-        frames.drop_with_fn(alloc, drop)
+        frames.drop_with_fn(drop)
     });
     let stack = &mut *frames;
     let mut pending: Option<&Value<A>> = Some(value);

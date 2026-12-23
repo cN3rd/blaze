@@ -346,7 +346,7 @@ pub fn run_tasks<'a, 'b>(
         false => {
             let keyed = {
                 let mut keyed = Scratch::with_capacity(sources.len(), alloc);
-                keyed.extend_from_iter(sources.iter().filter(|laid| laid.guest != roots.out).map(|laid| (laid.guest, laid.digest)), alloc);
+                keyed.extend_from_iter(sources.iter().filter(|laid| laid.guest != roots.out).map(|laid| (laid.guest, laid.digest)));
                 keyed
             };
             let inputs = c_tasks_tree::TreeInputs { toolchain, tools: trees.keys, os_build: trees.os_build, sources: &keyed, runner: TREE_RUNNER };
@@ -360,7 +360,7 @@ pub fn run_tasks<'a, 'b>(
     let planned = index(planned)?;
     let texts = {
         let mut texts = Scratch::new(alloc);
-        texts.extend_from_iter(outputs.c_requests(), alloc);
+        texts.extend_from_iter(outputs.c_requests());
         texts
     };
 
@@ -425,7 +425,7 @@ pub fn run_tasks<'a, 'b>(
                 digest.update(&outputs.crate_digest().0).update(&state.to_le_bytes());
                 let seen = Laid { guest: roots.out, host: folder.0.as_str(), digest: digest.finish().0, name: "OUT_DIR as the request saw it" };
                 // In place, so each root keeps its index.
-                laid.extend_from_iter(sources.iter().map(|root| if root.guest == roots.out { seen } else { *root }), alloc);
+                laid.extend_from_iter(sources.iter().map(|root| if root.guest == roots.out { seen } else { *root }));
                 if !sources.iter().any(|root| root.guest == roots.out) {
                     laid.push(seen);
                 }
@@ -436,7 +436,7 @@ pub fn run_tasks<'a, 'b>(
     };
     let by_state = {
         let mut by_state = Scratch::with_capacity(states, alloc);
-        by_state.extend_from_iter(state_roots.iter().map(|laid| laid.as_slice()), alloc);
+        by_state.extend_from_iter(state_roots.iter().map(|laid| laid.as_slice()));
         by_state
     };
 
@@ -1251,7 +1251,7 @@ impl TreeRunner for ShelfTree<'_> {
             Sysroot::LinuxHost => {
                 let rpath_hosts = {
                     let mut hosts = Scratch::with_capacity(setting.sdk_rpaths.len(), alloc);
-                    hosts.extend_from_iter(setting.sdk_rpaths.iter().map(|rpath| rpath.host), alloc);
+                    hosts.extend_from_iter(setting.sdk_rpaths.iter().map(|rpath| rpath.host));
                     hosts
                 };
                 let link = LinuxClangLink {
@@ -1306,7 +1306,7 @@ impl TreeRunner for ShelfTree<'_> {
         }
         let exec = {
             let mut exec = Scratch::with_capacity(held.len(), alloc);
-            exec.extend_from_iter(held.iter().map(|program| program.0.as_str()), alloc);
+            exec.extend_from_iter(held.iter().map(|program| program.0.as_str()));
             exec
         };
         let read_roots = { self.read_roots(alloc) };
@@ -1382,7 +1382,7 @@ impl TreeRunner for ShelfTree<'_> {
             };
             let args = {
                 let mut args = Scratch::with_capacity(held_args.len(), alloc);
-                args.extend_from_iter(held_args.iter().map(|arg| arg.0.as_str()), alloc);
+                args.extend_from_iter(held_args.iter().map(|arg| arg.0.as_str()));
                 args
             };
             let cwd = { to_host(step.tree.cwd, &pairs, alloc) };

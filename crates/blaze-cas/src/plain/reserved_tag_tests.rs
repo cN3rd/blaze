@@ -56,9 +56,9 @@ fn look_alike() -> Key {
 }
 
 /// The targets' keys, sorted by their bytes, concatenated: an index's payload in form.
-fn targets_as_keys(alloc: Alloc<'_>) -> Vec<u8> {
+fn targets_as_keys() -> Vec<u8> {
     let mut named = Vec::with_capacity(TARGETS.len());
-    named.extend_from_iter(TARGETS.map(key), alloc);
+    named.extend_from_iter(TARGETS.map(key));
     named.sort_unstable_by(|a, b| a.0.0.cmp(&b.0.0));
     let mut bytes = Vec::with_capacity(named.len() * 32);
     for k in named.iter() {
@@ -86,10 +86,10 @@ fn fold(w: &mut World<'_>, puts: &[u32]) -> Result<bool, String> {
 /// One history with the look-alike filed under `tag`.
 fn history(tag: Tag, root: &Frame) -> Result<Walk, String> {
     let mut w = World { sim: Sim::new(67, Faults::default()), next: 0, plant: Plant::None, root };
-    { let alloc = Alloc::of(root);
-        let payload = targets_as_keys(alloc);
+    { 
+        let payload = targets_as_keys();
         let mut puts = Vec::new();
-        puts.extend_from_iter(core::iter::once(OWNER).chain(TARGETS).chain(DEAD), alloc);
+        puts.extend_from_iter(core::iter::once(OWNER).chain(TARGETS).chain(DEAD));
         puts.sort_unstable();
         let first = w.command(
             &puts,
@@ -108,7 +108,7 @@ fn history(tag: Tag, root: &Frame) -> Result<Walk, String> {
         }
         for g in 0..6u32 {
             let mut garbage = Vec::with_capacity(32);
-            garbage.extend_from_iter(30_000 + g * 32..30_000 + (g + 1) * 32, alloc);
+            garbage.extend_from_iter(30_000 + g * 32..30_000 + (g + 1) * 32);
             if fold(&mut w, &garbage)? {
                 return Ok(Walk::Refused);
             }
@@ -121,11 +121,11 @@ fn history(tag: Tag, root: &Frame) -> Result<Walk, String> {
             }
             w.sim.advance(Duration::from_secs(1));
         }
-        let dead = readable(&mut w, DEAD, alloc)?;
+        let dead = readable(&mut w, DEAD)?;
         if !dead.is_empty() {
             return Err(format!("{} dead records were not swept: no slice looked at the segment", dead.len()));
         }
-        let kept = readable(&mut w, TARGETS, alloc)?;
+        let kept = readable(&mut w, TARGETS)?;
         match kept.len() {
             0 => Ok(Walk::NotFollowed),
             n if n == TARGETS.len() => Ok(Walk::Followed),

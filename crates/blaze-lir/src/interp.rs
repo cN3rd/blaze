@@ -313,14 +313,13 @@ impl EvalMem {
         &mut self,
         id: AllocId,
         offset: usize,
-        len: usize,
-        alloc: Alloc<'_>,
+        len: usize
     ) -> Result<usize, EvalOutcome> {
         let offset = bounded(i64::try_from(offset))?;
         let range = self.range(id.0, offset, len, 0, true)?;
         let token = self.aliases.slices.len();
         {
-            let Ok(_) = self.aliases.slices.try_push(ExclusiveSlice { alloc: id, range, active: true }, alloc) else {
+            let Ok(_) = self.aliases.slices.try_push(ExclusiveSlice { alloc: id, range, active: true }) else {
                 return Err(EvalOutcome::EvalFailed("slice registration allocation failed"));
             };
         }
@@ -418,11 +417,11 @@ fn pointer(value: SimVal) -> Result<(u32, i64), EvalOutcome> {
 }
 
 impl Buffer {
-    fn kill(&mut self, alloc: Alloc<'_>) {
+    fn kill(&mut self) {
         self.alive = false;
-        self.bytes.clear_and_free(alloc);
-        self.states.clear_and_free(alloc);
-        self.provenance.clear_and_free(alloc);
+        self.bytes.clear_and_free();
+        self.states.clear_and_free();
+        self.provenance.clear_and_free();
     }
 
     fn hash_bytes(&self, hash: &mut b3::Hasher, range: &Range<usize>) {
@@ -724,7 +723,7 @@ impl EvalMem {
             let Ok(_) = data_bufs.try_insert(key, id, alloc) else {
                 return Err(EvalOutcome::EvalFailed("data table allocation failed"));
             };
-            let Ok(_) = pending.try_push((data, id), alloc) else {
+            let Ok(_) = pending.try_push((data, id)) else {
                 return Err(EvalOutcome::EvalFailed("relocation queue allocation failed"));
             };
         }
@@ -764,11 +763,11 @@ impl EvalMem {
         Ok(id)
     }
 
-    fn kill_stack_slots(&mut self, first: usize, count: usize, alloc: Alloc<'_>) {
+    fn kill_stack_slots(&mut self, first: usize, count: usize) {
         // Frame setup can fail after allocating only a prefix of its slots.
         for buf in self.bufs.as_mut_slice().iter_mut().skip(first).take(count) {
             if buf.is_stack_slot {
-                buf.kill(alloc);
+                buf.kill();
                 buf.is_stack_slot = false;
             }
         }
@@ -1718,7 +1717,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                             };
                         }
                         if op == Op::TailCall {
-                            self.mem.kill_stack_slots(first_slot, view.slots.len(), alloc);
+                            self.mem.kill_stack_slots(first_slot, view.slots.len());
                             active = self.enter(verified, scratch.as_slice(), alloc)?;
                         } else {
                             let Ok(_) = callers.try_reserve(1) else {
@@ -1769,7 +1768,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                         for (dst, v) in values.iter_mut().zip(returns.iter()) {
                             *dst = initialized(sim_value(vals.as_slice(), v)?, ptr_bits)?;
                         }
-                        self.mem.kill_stack_slots(first_slot, view.slots.len(), alloc);
+                        self.mem.kill_stack_slots(first_slot, view.slots.len());
                         let Some(mut caller) = callers.pop() else {
                             return Ok((values, returns.len()));
                         };
@@ -1837,7 +1836,7 @@ pub fn eval_with_config<C: CalleeProvider>(
         if result.is_err() {
             // Include suspended callers and any partially initialized frame.
             let count = interpreter.mem.bufs.len() - first;
-            interpreter.mem.kill_stack_slots(first, count, alloc);
+            interpreter.mem.kill_stack_slots(first, count);
         }
         result
     });
@@ -1988,10 +1987,10 @@ mod tests {
         let func = must_ok_msg(b.finish_verified(), "verified return");
         let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
         let id = AllocId(mem.alloc_buf(8, alloc));
-        let first = must_ok_msg(mem.register_exclusive_slice(id, 0, 4, alloc), "first slice");
-        let adjacent = must_ok_msg(mem.register_exclusive_slice(id, 4, 4, alloc), "adjacent");
-        let empty = must_ok_msg(mem.register_exclusive_slice(id, 2, 0, alloc), "empty");
-        let second = must_ok_msg(mem.register_exclusive_slice(id, 3, 5, alloc), "overlap");
+        let first = must_ok_msg(mem.register_exclusive_slice(id, 0, 4), "first slice");
+        let adjacent = must_ok_msg(mem.register_exclusive_slice(id, 4, 4), "adjacent");
+        let empty = must_ok_msg(mem.register_exclusive_slice(id, 2, 0), "empty");
+        let second = must_ok_msg(mem.register_exclusive_slice(id, 3, 5), "overlap");
         let report = eval(func.view(), &[], &mut mem, &NoCallees, alloc);
         assert_eq!(report.outcome, ub(UbKind::OverlappingSliceAlias));
         assert_eq!(report.steps_executed, 0);

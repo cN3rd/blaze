@@ -570,7 +570,7 @@ impl<A: Allocator + Copy> SoaLayoutPlan<A> {
                 });
             }
             {
-                plan.by_id.try_push((fi.field_id, i), handle).map_err(|err| SoaLayoutError::allocation(err.why))?;
+                plan.by_id.try_push((fi.field_id, i)).map_err(|err| SoaLayoutError::allocation(err.why))?;
             }
         }
         plan.by_id.as_mut_slice().sort_unstable();
@@ -673,8 +673,7 @@ impl<A: Allocator + Copy> SoaLayoutPlan<A> {
                 elem_align: col.elem_align,
                 row_prefix: plan.row_stride,
                 kind: col.kind,
-            },
-            handle)
+            })
             .map_err(|err| SoaLayoutError::allocation(err.why))?;
             plan.row_stride = plan.row_stride
                 .checked_add(u64::from(col.elem_size))
@@ -717,7 +716,7 @@ impl<A: Allocator + Copy> SoaLayoutPlan<A> {
                 let col_idx = column(f.align, PhysicalColKind::Direct { field_id })?;
                 SoaColStorage::Direct { col_idx, size: f.size, align: f.align }
             };
-            plan.places.try_push(ColumnPlace { field_id, storage }, handle)
+            plan.places.try_push(ColumnPlace { field_id, storage })
                 .map_err(|err| SoaLayoutError::allocation(err.why))?;
         }
 

@@ -1243,7 +1243,7 @@ pub fn host_topology_json(out: &mut CapString, alloc: Alloc<'_>) {
     }
 }
 
-fn percent_decode(input: &str, alloc: Alloc<'_>) -> String {
+fn percent_decode(input: &str) -> String {
     let bytes = input.as_bytes();
     {
         let mut out = CapVec::with_capacity(bytes.len());
@@ -1262,7 +1262,7 @@ fn percent_decode(input: &str, alloc: Alloc<'_>) -> String {
             out.push(if byte == b'+' { b' ' } else { byte });
         }
         let text = String::from_utf8_lossy(&out).into_owned();
-        out.free(alloc);
+        out.free();
         text
     }
 }
@@ -1276,7 +1276,7 @@ fn read_source_snippet_json(query: &str, alloc: Alloc<'_>) -> Option<String> {
             continue;
         };
         if k == "file" {
-            file = Some(percent_decode(v, alloc));
+            file = Some(percent_decode(v));
         } else if k == "line" {
             if let Ok(n) = v.parse::<usize>() {
                 line = n.max(1);

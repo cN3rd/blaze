@@ -167,8 +167,8 @@ impl SoaColumnPlan {
 
     /// Deallocates the column plan's backing buffer through `using alloc`.
     #[inline]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.columns.free(alloc);
+    pub fn free(self) {
+        self.columns.free();
     }
 
     /// Drops the column plan without deallocating in a bump arena.
@@ -242,8 +242,7 @@ const fn type_tag_matches_layout(tag: TypeTag, size: usize, align: usize) -> boo
 /// struct's reflected [`FieldDesc`] slice (promoting `TypeTag::Bool` to 1-bit bit-packed columns).
 #[blaze::max_complexity(O(N log N))]
 pub fn plan_soa_columns(
-    fields: &[FieldDesc],
-    alloc: Alloc<'_>,
+    fields: &[FieldDesc]
 ) -> Result<SoaColumnPlan, AllocFailure> {
     let mut columns = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(fields.len())?;
     let mut dense_row_bytes = 0usize;
@@ -281,9 +280,8 @@ pub fn plan_soa_columns(
             field_index: f.index,
             storage,
             align,
-        },
-        alloc) {
-            columns.free(alloc);
+        }) {
+            columns.free();
             return Err(refused.why);
         }
     }
@@ -991,7 +989,7 @@ mod tests {
         ] {
             let fields = [FieldDesc::new("id", 0, 0, 4, 4, "u32", TypeTag::U32), invalid];
             let plan = LinearGuard::new(
-                { let alloc = handle; plan_soa_columns(&fields, alloc) }.map_err(|_| "plan")?,
+                {  plan_soa_columns(&fields) }.map_err(|_| "plan")?,
                 |plan| plan.drop_with(handle),
             );
             for cap in [0, 1] {
@@ -1016,7 +1014,7 @@ mod tests {
                 FieldDesc::new("byte", 2, byte_offset, 1, 1, "u8", TypeTag::U8),
             ];
             let plan = LinearGuard::new(
-                { let alloc = handle; plan_soa_columns(&fields, alloc) }.map_err(|_| "plan")?,
+                {  plan_soa_columns(&fields) }.map_err(|_| "plan")?,
                 |plan| plan.drop_with(handle),
             );
             let [flag, word, byte] = plan.columns() else { return Err("wrong column count") };
@@ -1047,7 +1045,7 @@ mod tests {
         let erased = Erased::new(&scratch);
         let handle = erased.handle();
         let plan = LinearGuard::new(
-            { let alloc = handle; plan_soa_columns(&fields, alloc) }.map_err(|_| "plan")?,
+            {  plan_soa_columns(&fields) }.map_err(|_| "plan")?,
             |plan| plan.drop_with(handle),
         );
         let cap = 65;
@@ -1070,7 +1068,7 @@ mod tests {
         let erased = Erased::new(&scratch);
         let handle = erased.handle();
         let plan = LinearGuard::new(
-            { let alloc = handle; plan_soa_columns(&fields, alloc) }.map_err(|_| "plan")?,
+            {  plan_soa_columns(&fields) }.map_err(|_| "plan")?,
             |plan| plan.drop_with(handle),
         );
         assert_eq!(plan.bit_columns(), 1);

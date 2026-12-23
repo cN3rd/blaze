@@ -2112,9 +2112,9 @@ fn large_synthetic_flow_fits_in_small_bounded_bump_frame() {
     let scratch = Alloc::of(&arena);
     let mut fields = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(crate::wide(N_LOCALS)), alloc) };
     let mut bbs = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BLOCKS), alloc) };
-    { let alloc = scratch;
-        fields.extend_from_iter((0..N_LOCALS).map(|l| b.project(Place(l), Proj::Field(0))), alloc);
-        bbs.extend_from_iter((0..N_BLOCKS).map(|_| b.block()), alloc);
+    { 
+        fields.extend_from_iter((0..N_LOCALS).map(|l| b.project(Place(l), Proj::Field(0))));
+        bbs.extend_from_iter((0..N_BLOCKS).map(|_| b.block()));
     }
 
     let mut check_drops = { let alloc = scratch; crate::guarded(cap::Vec::new(), alloc) };
@@ -2615,9 +2615,9 @@ fn large_synthetic_borrow_flow_fits_in_small_bounded_bump_frame() {
         b.known(ph_a, ph_b);
         let scratch = Alloc::of(&arena);
         let mut origs = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_ORIGINS), alloc) };
-        { let alloc = scratch;
+        { 
             origs.extend_from_slice(&[ph_a, ph_b]);
-            origs.extend_from_iter((2..N_ORIGINS).map(|_| b.origin(false)), alloc);
+            origs.extend_from_iter((2..N_ORIGINS).map(|_| b.origin(false)));
         }
         b.mentions(0, ph_b);
         for i in 2..N_LOCALS {
@@ -2629,7 +2629,7 @@ fn large_synthetic_borrow_flow_fits_in_small_bounded_bump_frame() {
         }
 
         let mut bbs = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BLOCKS), alloc) };
-        { let alloc = scratch; bbs.extend_from_iter((0..N_BLOCKS).map(|_| b.block()), alloc); }
+        {  bbs.extend_from_iter((0..N_BLOCKS).map(|_| b.block())); }
 
         let mut loans_emitted = 0usize;
         for bi in 0..N_BLOCKS {
@@ -2770,7 +2770,7 @@ fn sparse_and_filtered_inits_match_dense_oracle() {
         let alloc = crate::test_alloc();
         let mut b = FlowBuilder::new_in(locals, args, alloc);
         let mut places = { crate::guarded(cap::Vec::with_capacity(crate::wide(locals) + 8), alloc) };
-        places.extend_from_iter((0..locals).map(Place), alloc);
+        places.extend_from_iter((0..locals).map(Place));
         let max_proj_base = places.len().min(8);
         for _ in 0..t.below(6, "projections") {
             let parent = places[t.index(places.len().min(max_proj_base + 4), "parent")];
@@ -2789,7 +2789,7 @@ fn sparse_and_filtered_inits_match_dense_oracle() {
         }
         let n_blocks = 1 + must_ok(usize::try_from(t.below(7, "blocks")), "bounded draw fits usize");
         let mut bbs = { crate::guarded(cap::Vec::with_capacity(n_blocks), alloc) };
-        bbs.extend_from_iter((0..n_blocks).map(|_| b.block()), alloc);
+        bbs.extend_from_iter((0..n_blocks).map(|_| b.block()));
         let pick_place = |t: &Tape, label| {
             if wide && t.coin("high_word_place") {
                 let lo = places.len().saturating_sub(12);

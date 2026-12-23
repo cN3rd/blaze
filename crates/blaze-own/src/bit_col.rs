@@ -65,7 +65,7 @@ mod tests {
             for i in 0..200usize {
                 assert_eq!(c1.get(i), Some(u8::try_from(i & 1).unwrap()));
             }
-            c1.free(base);
+            c1.free();
 
             for &n in &[0usize, 1, 31, 32, 33, 63, 64, 65, 300] {
                 let mut c2 = SmallTagCol::<2>::with_capacity(n, base);
@@ -98,7 +98,7 @@ mod tests {
 
                 c2.clear();
                 assert!(c2.is_empty());
-                c2.free(base);
+                c2.free();
             }
 
             for &n in &[0usize, 1, 15, 16, 17, 31, 32, 33, 300] {
@@ -126,7 +126,7 @@ mod tests {
                     c4.push(0, base);
                     assert_eq!(c4.get(n - 1), Some(0));
                 }
-                c4.free(base);
+                c4.free();
             }
         }
     }

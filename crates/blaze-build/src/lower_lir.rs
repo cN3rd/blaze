@@ -1664,7 +1664,7 @@ fn compute_block_liveness(
     let mut worklist = scratch(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(num_blocks).map_err(blaze_own::AllocFailure::from).map_err(allocation)?, alloc);
     for (index, &bits) in pending.iter().enumerate() {
         if bits != 0 {
-            worklist.try_push(index, alloc).map_err(|refused| allocation(refused.why))?;
+            worklist.try_push(index).map_err(|refused| allocation(refused.why))?;
         }
     }
     while let Some(index) = worklist.pop() {
@@ -1690,7 +1690,7 @@ fn compute_block_liveness(
                 *live |= added;
                 let queued = pending.get_mut(dest).ok_or_else(word_error)?;
                 if *queued == 0 {
-                    worklist.try_push(dest, alloc).map_err(|refused| allocation(refused.why))?;
+                    worklist.try_push(dest).map_err(|refused| allocation(refused.why))?;
                 }
                 *queued |= added;
             }
@@ -1923,7 +1923,7 @@ fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(
                 };
                 if bump || cx.drop_state(statement)? == DropState::Uninit {
                     if skipped.is_empty() {
-                        skipped.try_resize(view.stmt_len(), false, alloc)
+                        skipped.try_resize(view.stmt_len(), false)
                             .map_err(StageBError::allocation(statement, "skipped drops"))?;
                     }
                     *skipped.get_mut(index).ok_or(StageBError::MissingDropState { statement })? = true;
@@ -2558,7 +2558,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 .ok_or_else(|| self.unsupported("tracked entry witness parameters"))?;
             let argument = arguments.len().checked_sub(witnesses)
                 .ok_or_else(|| self.unsupported("tracked entry witness arguments"))?;
-            params.insert_shift(param, Param::of(Ty::PTR), alloc);
+            params.insert_shift(param, Param::of(Ty::PTR));
             Some(argument)
         } else {
             None
@@ -4876,9 +4876,9 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 }
             }
             let value = if pass.indirect() { self.capture_value(arg)? } else { self.operand(arg)? };
-            self.call_params.extend_from_iter(pass.registers(false).into_iter().filter(|param| !param.ty.is_none()), alloc);
+            self.call_params.extend_from_iter(pass.registers(false).into_iter().filter(|param| !param.ty.is_none()));
             let words = self.read_passed(value, pass)?;
-            self.call_args.extend_from_iter(words.into_iter().filter(|&value| value != ZST), alloc);
+            self.call_args.extend_from_iter(words.into_iter().filter(|&value| value != ZST));
         }
         if tracked {
             if dynamic_receiver.is_some() {
@@ -4978,7 +4978,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         match step {
             DropStep::Field(_) => {
                 self.set_drop_flags(place, false)?;
-                self.drop_one(place, context, unwind.landing, alloc)?;
+                self.drop_one(place, context, unwind.landing)?;
             }
             DropStep::BoxFree(_) => {
                 self.set_drop_flags(place, false)?;
@@ -5051,8 +5051,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
     }
 
     fn drop_one(
-        &mut self, place: PlaceId, context: Option<Local>, unwind: Option<Block>,
-        alloc: Alloc<'_>,
+        &mut self, place: PlaceId, context: Option<Local>, unwind: Option<Block>
     ) -> Result<(), StageBError> {
         let ty = self.place(place)?.ty;
         if context.is_none() && self.cx.needs_drop(ty, self.tys) == NeedsDrop::No {
@@ -5072,8 +5071,8 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 if pass != CallPass::Ignore {
                     let value = self.read(place)?;
                     let words = self.read_passed(value, pass)?;
-                    self.call_args.extend_from_iter(words.into_iter().filter(|&value| value != ZST), alloc);
-                    self.call_params.extend_from_iter(pass.registers(false).into_iter().filter(|param| !param.ty.is_none()), alloc);
+                    self.call_args.extend_from_iter(words.into_iter().filter(|&value| value != ZST));
+                    self.call_params.extend_from_iter(pass.registers(false).into_iter().filter(|param| !param.ty.is_none()));
                 }
             }
         } else {
@@ -5760,17 +5759,17 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut tys = PortableTys::new();
-            let unit = tys.push(PortableTy::Unit, alloc);
+            let unit = tys.push(PortableTy::Unit);
             let field_tys = [
-                tys.push(PortableTy::I8, alloc),
-                tys.push(PortableTy::I16, alloc),
-                tys.push(PortableTy::I32, alloc),
-                tys.push(PortableTy::I64, alloc),
+                tys.push(PortableTy::I8),
+                tys.push(PortableTy::I16),
+                tys.push(PortableTy::I32),
+                tys.push(PortableTy::I64),
             ];
-            let tuple = tys.push_list(&field_tys, alloc);
-            let aggregate_ty = tys.push(PortableTy::Tuple(tuple), alloc);
-            let trivial = tys.push(PortableTy::U8, alloc);
-            let nontrivial = tys.push(PortableTy::U16, alloc);
+            let tuple = tys.push_list(&field_tys);
+            let aggregate_ty = tys.push(PortableTy::Tuple(tuple));
+            let trivial = tys.push(PortableTy::U8);
+            let nontrivial = tys.push(PortableTy::U16);
             let mut body = AirBodyBuilder::new(tys);
             add_local(&mut body, unit, LocalKind::Return);
             let contextual = add_local(&mut body, trivial, LocalKind::Param(0));
@@ -5878,8 +5877,8 @@ mod tests {
             (false, NeedsDrop::Yes, true, false, false),
         ] {
             let mut tys = PortableTys::new();
-            let unit = tys.push(PortableTy::Unit, alloc);
-            let scalar = tys.push(PortableTy::I8, alloc);
+            let unit = tys.push(PortableTy::Unit);
+            let scalar = tys.push(PortableTy::I8);
             let mut body = AirBodyBuilder::new(tys);
             add_local(&mut body, unit, LocalKind::Return);
             let value = add_local(&mut body, scalar, LocalKind::Param(0));
@@ -6049,10 +6048,10 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         for op in [BinOp::Eq, BinOp::Ne, BinOp::Lt, BinOp::Le, BinOp::Gt, BinOp::Ge] {
             let mut types = PortableTys::new();
-            let boolean = types.push(PortableTy::Bool, alloc);
-            let byte = types.push(PortableTy::U8, alloc);
-            let slice = types.push(PortableTy::Slice(byte), alloc);
-            let wide = types.push(PortableTy::SharedRef(slice), alloc);
+            let boolean = types.push(PortableTy::Bool);
+            let byte = types.push(PortableTy::U8);
+            let slice = types.push(PortableTy::Slice(byte));
+            let wide = types.push(PortableTy::SharedRef(slice));
             let mut body = AirBodyBuilder::new(types);
             let dest = add_local(&mut body, boolean, LocalKind::Return);
             let lhs = add_local(&mut body, wide, LocalKind::Param(0));
@@ -6219,8 +6218,8 @@ mod tests {
             ];
             for (c_abi, prefix, pairs, expected) in cases {
                 let mut types = PortableTys::new();
-                let word = types.push(PortableTy::U64, alloc);
-                let pair = types.push(PortableTy::Adt { item: ItemId(0), args: EMPTY }, alloc);
+                let word = types.push(PortableTy::U64);
+                let pair = types.push(PortableTy::Adt { item: ItemId(0), args: EMPTY });
                 let mut body = AirBodyBuilder::new(types);
                 for kind in [blaze_typeck::typed_body::ref_kind::ADT, blaze_typeck::typed_body::ref_kind::FN] {
                     body.refs.push(RefEntry {
@@ -6305,8 +6304,8 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         for indirect in [false, true] {
             let mut types = PortableTys::new();
-            let int = types.push(PortableTy::I32, alloc);
-            let ptr = types.push(PortableTy::RawConst(int), alloc);
+            let int = types.push(PortableTy::I32);
+            let ptr = types.push(PortableTy::RawConst(int));
             let mut body = AirBodyBuilder::new(types);
             add_local(&mut body, int, LocalKind::Return);
             let arg = add_local(&mut body, int, LocalKind::Param(0));
@@ -6356,8 +6355,8 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut types = PortableTys::new();
-            let boolean = types.push(PortableTy::Bool, alloc);
-            let raw = types.push(PortableTy::RawConst(boolean), alloc);
+            let boolean = types.push(PortableTy::Bool);
+            let raw = types.push(PortableTy::RawConst(boolean));
             let mut body = AirBodyBuilder::new(types);
             let result = add_local(&mut body, boolean, LocalKind::Return);
             let parameter = add_local(&mut body, boolean, LocalKind::Param(0));
@@ -6409,10 +6408,10 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut types = PortableTys::new();
-            let byte = types.push(PortableTy::U8, alloc);
-            let word = types.push(PortableTy::Usize, alloc);
-            let slice = types.push(PortableTy::Slice(byte), alloc);
-            let reference = types.push(PortableTy::SharedRef(slice), alloc);
+            let byte = types.push(PortableTy::U8);
+            let word = types.push(PortableTy::Usize);
+            let slice = types.push(PortableTy::Slice(byte));
+            let reference = types.push(PortableTy::SharedRef(slice));
             let mut body = AirBodyBuilder::new(types);
             let result = add_local(&mut body, word, LocalKind::Return);
             let source = add_local(&mut body, reference, LocalKind::Var(0));
@@ -6474,8 +6473,8 @@ mod tests {
             let Ok(variant) = u32::try_from(tape.below(3, "constructed variant")) else { panic!("bounded choice") };
             let payload = tape.range(2..256, "niche-valid payload");
             let mut types = PortableTys::new();
-            let byte = types.push(PortableTy::U8, alloc);
-            let enum_ty = types.push(PortableTy::Adt { item: ItemId(0), args: EMPTY }, alloc);
+            let byte = types.push(PortableTy::U8);
+            let enum_ty = types.push(PortableTy::Adt { item: ItemId(0), args: EMPTY });
             let mut body = AirBodyBuilder::new(types);
             body.refs.push(RefEntry {
                 key: [0; 4], name_start: 0, name_end: 0, arity: 0, kind: 0, flags: 0,
@@ -6604,9 +6603,9 @@ mod tests {
             let slot = 32 + 8 * method;
             let other = 72 - slot;
             let mut types = PortableTys::new();
-            let byte = types.push(PortableTy::U8, alloc);
-            let table = types.push(PortableTy::RawConst(byte), alloc);
-            let int = types.push(PortableTy::I32, alloc);
+            let byte = types.push(PortableTy::U8);
+            let table = types.push(PortableTy::RawConst(byte));
+            let int = types.push(PortableTy::I32);
             let mut body = AirBodyBuilder::new(types);
             body.flags = blaze_typeck::typed_body::record_flags::HAS_WITNESSES;
             let ret = add_local(&mut body, int, LocalKind::Return);
@@ -6700,8 +6699,8 @@ mod tests {
             let lhs = tape.range(16..256, "first capture");
             let rhs = tape.below(16, "second capture");
             let mut types = PortableTys::new();
-            let int = types.push(PortableTy::I32, alloc);
-            let closure_ty = types.push(PortableTy::Closure { item: ItemId(0), ordinal: 0, args: EMPTY }, alloc);
+            let int = types.push(PortableTy::I32);
+            let closure_ty = types.push(PortableTy::Closure { item: ItemId(0), ordinal: 0, args: EMPTY });
             let mut body = AirBodyBuilder::new(types);
             body.refs.push(RefEntry {
                 key: [0; 4], name_start: 0, name_end: 0, arity: 0, kind: 0, flags: 0,
@@ -6769,8 +6768,8 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut types = PortableTys::new();
-            let int = types.push(PortableTy::I32, alloc);
-            let ptr = types.push(PortableTy::RawConst(int), alloc);
+            let int = types.push(PortableTy::I32);
+            let ptr = types.push(PortableTy::RawConst(int));
             let mut body = AirBodyBuilder::new(types);
             let ret = add_local(&mut body, int, LocalKind::Return);
             add_local(&mut body, ptr, LocalKind::Param(0));
@@ -6884,8 +6883,8 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut types = PortableTys::new();
-            let word = types.push(PortableTy::U32, alloc);
-            let wide = types.push(PortableTy::Adt { item: ItemId(0), args: EMPTY }, alloc);
+            let word = types.push(PortableTy::U32);
+            let wide = types.push(PortableTy::Adt { item: ItemId(0), args: EMPTY });
             let mut body = AirBodyBuilder::new(types);
             body.refs.push(RefEntry {
                 key: [1, 0, 0, 0], name_start: 0, name_end: 0, arity: 0,
@@ -7010,11 +7009,11 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut types = PortableTys::new();
-            let u4 = types.push(PortableTy::BitInt { signed: false, bits: 4 }, alloc);
-            let u6 = types.push(PortableTy::BitInt { signed: false, bits: 6 }, alloc);
-            let u2 = types.push(PortableTy::BitInt { signed: false, bits: 2 }, alloc);
-            let u32_ty = types.push(PortableTy::U32, alloc);
-            let header_ty = types.push(PortableTy::Adt { item: ItemId(0), args: EMPTY }, alloc);
+            let u4 = types.push(PortableTy::BitInt { signed: false, bits: 4 });
+            let u6 = types.push(PortableTy::BitInt { signed: false, bits: 6 });
+            let u2 = types.push(PortableTy::BitInt { signed: false, bits: 2 });
+            let u32_ty = types.push(PortableTy::U32);
+            let header_ty = types.push(PortableTy::Adt { item: ItemId(0), args: EMPTY });
             let mut body = AirBodyBuilder::new(types);
             body.refs.push(RefEntry {
                 key: [1, 0, 0, 0],
@@ -7151,8 +7150,8 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         for signed in [false, true] {
             let mut types = PortableTys::new();
-            let float = types.push(PortableTy::F32, alloc);
-            let narrow = types.push(PortableTy::BitInt { signed, bits: 5 }, alloc);
+            let float = types.push(PortableTy::F32);
+            let narrow = types.push(PortableTy::BitInt { signed, bits: 5 });
             let mut body = AirBodyBuilder::new(types);
             let ret = add_local(&mut body, narrow, LocalKind::Return);
             let param = add_local(&mut body, float, LocalKind::Param(0));
@@ -7188,9 +7187,9 @@ mod tests {
             // Part A: fn widen_i5(x: u32) -> i32 { ((x as i5) + 1i5) as i32 }
             // Tests narrowing to i5, signed i5 wrap (15 + 1 == -16), and exact sign-extension to i32.
             let mut types = PortableTys::new();
-            let u32_ty = types.push(PortableTy::U32, alloc);
-            let i32_ty = types.push(PortableTy::I32, alloc);
-            let i5_ty = types.push(PortableTy::BitInt { signed: true, bits: 5 }, alloc);
+            let u32_ty = types.push(PortableTy::U32);
+            let i32_ty = types.push(PortableTy::I32);
+            let i5_ty = types.push(PortableTy::BitInt { signed: true, bits: 5 });
             let mut body = AirBodyBuilder::new(types);
             let ret = add_local(&mut body, i32_ty, LocalKind::Return);
             let param = add_local(&mut body, u32_ty, LocalKind::Param(0));
@@ -7233,8 +7232,8 @@ mod tests {
             // Part B: fn widen_u5(x: u32) -> u32 { ((x as u5) + 1u5) as u32 }
             // Tests unsigned u5 zero-extension and modulo-32 wrapping (31 + 1 == 0).
             let mut types = PortableTys::new();
-            let u32_ty = types.push(PortableTy::U32, alloc);
-            let u5_ty = types.push(PortableTy::BitInt { signed: false, bits: 5 }, alloc);
+            let u32_ty = types.push(PortableTy::U32);
+            let u5_ty = types.push(PortableTy::BitInt { signed: false, bits: 5 });
             let mut body = AirBodyBuilder::new(types);
             let ret = add_local(&mut body, u32_ty, LocalKind::Return);
             let param = add_local(&mut body, u32_ty, LocalKind::Param(0));
@@ -7279,11 +7278,11 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut types = PortableTys::new();
-            let u4 = types.push(PortableTy::BitInt { signed: false, bits: 4 }, alloc);
-            let u6 = types.push(PortableTy::BitInt { signed: false, bits: 6 }, alloc);
-            let u2 = types.push(PortableTy::BitInt { signed: false, bits: 2 }, alloc);
-            let ptr_u6 = types.push(PortableTy::RawConst(u6), alloc);
-            let header_ty = types.push(PortableTy::Adt { item: ItemId(0), args: EMPTY }, alloc);
+            let u4 = types.push(PortableTy::BitInt { signed: false, bits: 4 });
+            let u6 = types.push(PortableTy::BitInt { signed: false, bits: 6 });
+            let u2 = types.push(PortableTy::BitInt { signed: false, bits: 2 });
+            let ptr_u6 = types.push(PortableTy::RawConst(u6));
+            let header_ty = types.push(PortableTy::Adt { item: ItemId(0), args: EMPTY });
             let mut body = AirBodyBuilder::new(types);
             body.refs.push(RefEntry {
                 key: [2, 0, 0, 0],
@@ -7390,12 +7389,12 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut types = PortableTys::new();
-            let u8_ty = types.push(PortableTy::U8, alloc);
-            let u64_ty = types.push(PortableTy::U64, alloc);
-            let ab_list = types.push_list(&[u64_ty, u8_ty], alloc);
-            let ba_list = types.push_list(&[u8_ty, u64_ty], alloc);
-            let u_ab = types.push(PortableTy::Union(ab_list), alloc);
-            let u_ba = types.push(PortableTy::Union(ba_list), alloc);
+            let u8_ty = types.push(PortableTy::U8);
+            let u64_ty = types.push(PortableTy::U64);
+            let ab_list = types.push_list(&[u64_ty, u8_ty]);
+            let ba_list = types.push_list(&[u8_ty, u64_ty]);
+            let u_ab = types.push(PortableTy::Union(ab_list));
+            let u_ba = types.push(PortableTy::Union(ba_list));
 
             let size_align_of = |member: AirTy| -> Result<(u64, u64), StageBError> {
                 let kind = types.get(member);
@@ -7437,8 +7436,8 @@ mod tests {
             for _ in 0..257 {
                 wide_members.push(u8_ty);
             }
-            let wide_list = types.push_list(wide_members.as_slice(), alloc);
-            let u_wide = types.push(PortableTy::Union(wide_list), alloc);
+            let wide_list = types.push_list(wide_members.as_slice());
+            let u_wide = types.push(PortableTy::Union(wide_list));
             let lay_wide = LinearGuard::new(
                 match UnionStageBLayout::compute(u_wide, &types, |m| {
                     Ok(if m == u8_ty { (1, 1) } else { (8, 8) })
@@ -7631,12 +7630,12 @@ mod tests {
             let mut types = PortableTys::new();
             let ty = if expected == Op::Store {
                 // Pointer-sized niche enum, e.g. an extern-weak optional function pointer.
-                types.push(PortableTy::Adt { item: ItemId(1), args: EMPTY }, alloc)
+                types.push(PortableTy::Adt { item: ItemId(1), args: EMPTY })
             } else if expected == Op::Return {
-                let byte = types.push(PortableTy::U8, alloc);
-                types.push(PortableTy::RawConst(byte), alloc)
+                let byte = types.push(PortableTy::U8);
+                types.push(PortableTy::RawConst(byte))
             } else {
-                types.push(PortableTy::Usize, alloc)
+                types.push(PortableTy::Usize)
             };
             let mut body = AirBodyBuilder::new(types);
             body.refs.push(RefEntry::new(blaze_ids::Fingerprint(1), EMPTY, 0, ref_kind::STATIC, 0));
@@ -7686,7 +7685,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut types = PortableTys::new();
-            let int = types.push(PortableTy::I32, alloc);
+            let int = types.push(PortableTy::I32);
             let mut body = AirBodyBuilder::new(types);
             let ret = add_local(&mut body, int, LocalKind::Return);
             let input = add_local(&mut body, int, LocalKind::Param(0));
@@ -7751,8 +7750,8 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut types = PortableTys::new();
-            let int = types.push(PortableTy::I32, alloc);
-            let boolean = types.push(PortableTy::Bool, alloc);
+            let int = types.push(PortableTy::I32);
+            let boolean = types.push(PortableTy::Bool);
             let mut body = AirBodyBuilder::new(types);
             let ret = add_local(&mut body, int, LocalKind::Return);
             let input = add_local(&mut body, int, LocalKind::Param(0));
@@ -7936,10 +7935,10 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut types = PortableTys::new();
-            let int = types.push(PortableTy::I32, alloc);
-            let word = types.push(PortableTy::Usize, alloc);
-            let arr_ty = types.push(PortableTy::Array(int, 4), alloc);
-            let ptr_ty = types.push(PortableTy::RawMut(int), alloc);
+            let int = types.push(PortableTy::I32);
+            let word = types.push(PortableTy::Usize);
+            let arr_ty = types.push(PortableTy::Array(int, 4));
+            let ptr_ty = types.push(PortableTy::RawMut(int));
 
             let mut body = AirBodyBuilder::new(types);
             let ret = add_local(&mut body, int, LocalKind::Return);
@@ -8058,7 +8057,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut types = PortableTys::new();
-            let int = types.push(PortableTy::I32, alloc);
+            let int = types.push(PortableTy::I32);
             let mut body = AirBodyBuilder::new(types);
             body.refs.push(RefEntry {
                 key: [0; 4], name_start: 0, name_end: 0, arity: 0, kind: 0, flags: 0,

@@ -414,7 +414,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         // so the plant's order by fragment is the order the work happened to finish in.
         if self.plant == CellPlant::ExportsByExpansionTime {
             by_frag.sort_unstable_by_key(|&(f, order, _)| (f, order));
-            out.macro_exports.extend_from_iter(by_frag.iter().map(|&(_, _, d)| d), alloc);
+            out.macro_exports.extend_from_iter(by_frag.iter().map(|&(_, _, d)| d));
         }
         Some((storage, unknown))
     }

@@ -3090,7 +3090,7 @@ fn emit_lir_bound_kernel_verified_gpu_air_e2e() -> Result<(), String> {
         assert_ne!(cert.digest, [0u8; 32], "BLAKE3 safety cert digest must be non-zero");
 
         let Some(msl) = compiled.msl_str() else {
-            compiled.free(alloc);
+            compiled.free();
             return Err("missing MSL output".into());
         };
         assert!(msl.contains("kernel void blaze_tiled_gemm("), "MSL missing entry:\n{msl}");
@@ -3098,7 +3098,7 @@ fn emit_lir_bound_kernel_verified_gpu_air_e2e() -> Result<(), String> {
         assert_eq!(compiled.spirv_stats.map(|stats| stats.loop_merges), Some(1));
         assert!(compiled.ptx_str().is_some_and(|ptx| ptx.contains("bar.sync 0;")));
 
-        compiled.free(alloc);
+        compiled.free();
         cert
     };
 
@@ -3113,7 +3113,7 @@ fn emit_lir_bound_kernel_verified_gpu_air_e2e() -> Result<(), String> {
         )
         .map_err(|err| format!("second compile succeeds: {err:?}"))?;
         let Some(wgsl) = compiled.wgsl_str() else {
-            compiled.free(alloc);
+            compiled.free();
             return Err("missing WGSL output".into());
         };
         assert!(
@@ -3123,7 +3123,7 @@ fn emit_lir_bound_kernel_verified_gpu_air_e2e() -> Result<(), String> {
         assert!(wgsl.contains("fn blaze_tiled_gemm("), "WGSL missing entry:\n{wgsl}");
         assert!(wgsl.contains("workgroupBarrier();"), "WGSL missing barrier:\n{wgsl}");
         let cert = compiled.safety_cert;
-        compiled.free(alloc);
+        compiled.free();
         cert
     };
 

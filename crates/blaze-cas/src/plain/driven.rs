@@ -1459,8 +1459,7 @@ impl<D: Driver, A: Allocator + Clone> Driven<D, A> {
         // What is held is asked of every row, not of the mapped ones alone.
         self.map_all_for_maintenance()?;
         let output_alloc = self.core.alloc().clone();
-        let owner = Erased::new(&output_alloc);
-        { let alloc = owner.handle();
+        { 
             let segments = {
                 let mut missing = cap::Vec::new();
                 missing.try_reserve_exact(keys.len()).map_err(|e| StoreError::Io {
@@ -1497,7 +1496,7 @@ impl<D: Driver, A: Allocator + Clone> Driven<D, A> {
             wanted.try_reserve_exact(segments.len()).map_err(|e| StoreError::Io {
                 doing: "allocating fetch references", file: StoreFile::Directory, error: format!("{} segments: {e}", segments.len()),
             })?;
-            wanted.extend_from_iter(segments.into_values(), alloc);
+            wanted.extend_from_iter(segments.into_values());
             self.pull(source, verifier, namespace, &wanted)
         }
     }

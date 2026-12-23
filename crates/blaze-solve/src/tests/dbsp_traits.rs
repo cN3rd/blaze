@@ -350,7 +350,7 @@ fn zset_algebra_identities_and_bilinear_join() {
             oracle(zero.0.is_empty(), || format!("A + (-A) was non-empty: {:?}", zero.0))?;
 
             // D(I(A, ΔA)) == ΔA
-            let mut a_next = guard(a.0.clone_in(alloc), alloc);
+            let mut a_next = guard(a.0.clone_in(), alloc);
             a_next.0.integrate(&da.0, alloc).map_err(harness)?;
             let diff = guard(ZSet::differentiate(&a.0, &a_next.0, alloc).map_err(harness)?, alloc);
             oracle(diff.0 == da.0, || {
@@ -369,7 +369,7 @@ fn zset_algebra_identities_and_bilinear_join() {
 
             // Exact bilinear incremental join with MANY-TO-ONE projection (consolidating
             // collisions and cancelling products under a shared output key).
-            let mut b_next = guard(b.0.clone_in(alloc), alloc);
+            let mut b_next = guard(b.0.clone_in(), alloc);
             b_next.0.integrate(&db.0, alloc).map_err(harness)?;
             let matches = |x: &u32, y: &u32| (*x % 3) == (*y % 3);
             let project = |x: u32, y: u32| (x + y) % 3;

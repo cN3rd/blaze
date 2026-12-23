@@ -820,11 +820,11 @@ impl ComptimeTypeResolver {
             },
             move |r: Self| r.drop_with(alloc),
         );
-        resolver.register_fn("Partial", ComptimeStructTransform::Partial, alloc)?;
-        resolver.register_fn("Required", ComptimeStructTransform::Required, alloc)?;
-        resolver.register_fn("Diff", ComptimeStructTransform::Diff, alloc)?;
-        resolver.register_fn("SoaColumns", ComptimeStructTransform::SoaColumns, alloc)?;
-        resolver.register_fn("Archived", ComptimeStructTransform::Archived, alloc)?;
+        resolver.register_fn("Partial", ComptimeStructTransform::Partial)?;
+        resolver.register_fn("Required", ComptimeStructTransform::Required)?;
+        resolver.register_fn("Diff", ComptimeStructTransform::Diff)?;
+        resolver.register_fn("SoaColumns", ComptimeStructTransform::SoaColumns)?;
+        resolver.register_fn("Archived", ComptimeStructTransform::Archived)?;
         Ok(LinearGuard::dismiss(resolver))
     }
 
@@ -947,8 +947,7 @@ impl ComptimeTypeResolver {
                     name: self.arena.str_at(field.name),
                     ty: ContentId(field.ty_key.0),
                     visibility,
-                },
-                alloc).map_err(|r| r.why)?;
+                }).map_err(|r| r.why)?;
             }
             let def = ComptimeTypeDef::Struct(SynthStructDef { repr, fields: fields.as_slice() });
             return Ok(self.nominal.intern(key, def, alloc)?);
@@ -969,8 +968,7 @@ impl ComptimeTypeResolver {
                 name: self.arena.str_at(variant.name),
                 discriminant: i128::from(variant.discriminant),
                 fields: SynthVariantFields::Unit,
-            },
-            alloc).map_err(|r| r.why)?;
+            }).map_err(|r| r.why)?;
         }
         let def = ComptimeTypeDef::Enum(SynthEnumDef { repr, variants: variants.as_slice() });
         Ok(self.nominal.intern(key, def, alloc)?)
@@ -1086,7 +1084,7 @@ impl ComptimeTypeResolver {
             } else {
                 self.result_keys.try_insert(key, result_key, alloc).map_err(|e| e.why)?;
             }
-            self.register_alias(alias_name, ty, alloc)?;
+            self.register_alias(alias_name, ty)?;
             return Ok(ComptimeTypeEvalResult::Direct(ty));
         }
         self.publish_nominal_call(key, ty, edition, extensions, alias_name, None, alloc)
@@ -1134,7 +1132,7 @@ impl ComptimeTypeResolver {
         };
         let resolved = LinearGuard::new(resolved, move |r: ResolvedComptimeType| r.drop_with(alloc));
         let (synth_id, digest, cache_hit) = self.intern_outcome(key, ComptimeTypeEvalOutcome::Arena(ty), alloc)?;
-        self.bind_alias(alias_name, ty, revision, alloc)?;
+        self.bind_alias(alias_name, ty, revision)?;
         Ok(ResolvedNominalComptimeType {
             synth_id, digest, cache_hit, resolved: LinearGuard::dismiss(resolved),
         })
@@ -1160,15 +1158,14 @@ impl ComptimeTypeResolver {
     pub fn register_fn(
         &mut self,
         name: &str,
-        transform: ComptimeStructTransform,
-        alloc: Alloc<'_>,
+        transform: ComptimeStructTransform
     ) -> Result<(), ComptimeTypeError> {
         let name = TextHead::of(name);
         if name.is_cut() {
             return Err(ComptimeTypeError::InvalidTypeExpr { expr: name });
         }
         self.fns
-            .try_push(RegisteredComptimeFn { name, transform }, alloc)
+            .try_push(RegisteredComptimeFn { name, transform })
             .map_err(|r| ComptimeTypeError::from(r.why))
     }
 
@@ -1186,18 +1183,16 @@ impl ComptimeTypeResolver {
     pub fn register_alias(
         &mut self,
         name: &str,
-        ty: ComptimeType,
-        alloc: Alloc<'_>,
+        ty: ComptimeType
     ) -> Result<(), ComptimeTypeError> {
-        self.bind_alias(name, ty, None, alloc)
+        self.bind_alias(name, ty, None)
     }
 
     fn bind_alias(
         &mut self,
         name: &str,
         ty: ComptimeType,
-        revision: Option<AliasRevision>,
-        alloc: Alloc<'_>,
+        revision: Option<AliasRevision>
     ) -> Result<(), ComptimeTypeError> {
         if name.is_empty() {
             return Ok(());
@@ -1220,10 +1215,10 @@ impl ComptimeTypeResolver {
         let start = u32::try_from(saved_names).or(Err(limit))?;
         let len = u32::try_from(name.len()).or(Err(limit))?;
         start.checked_add(len).ok_or(limit)?;
-        self.alias_names.try_extend_from_slice(name.as_bytes(), alloc)?;
+        self.alias_names.try_extend_from_slice(name.as_bytes())?;
         let mut binding = AliasBinding { name: TextSpan { start, len }, registered: None, declared: None };
         binding.bind(revision, ty);
-        if let Err(refused) = self.resolved_aliases.try_push(binding, alloc) {
+        if let Err(refused) = self.resolved_aliases.try_push(binding) {
             self.alias_names.truncate(saved_names);
             return Err(refused.why.into());
         }
@@ -1273,7 +1268,7 @@ impl ComptimeTypeResolver {
             self.build_resolved_struct(alias_name, synth_ty, cache_hit, edition, extensions, alloc)?,
             move |s: ResolvedComptimeStruct| s.drop_with(alloc),
         );
-        self.register_alias(alias_name, synth_ty, alloc)?;
+        self.register_alias(alias_name, synth_ty)?;
         Ok(LinearGuard::dismiss(resolved))
     }
 
@@ -1313,8 +1308,7 @@ impl ComptimeTypeResolver {
         trait_key: ItemKey,
         assoc_name: Name,
         fn_name: &str,
-        requires_reflect: bool,
-        alloc: Alloc<'_>,
+        requires_reflect: bool
     ) -> Result<(), ComptimeTypeError> {
         let fn_name = TextHead::of(fn_name);
         if fn_name.is_cut() {
@@ -1326,8 +1320,7 @@ impl ComptimeTypeResolver {
                 assoc_name,
                 fn_name,
                 requires_reflect,
-            },
-            alloc)
+            })
             .map_err(|r| ComptimeTypeError::from(r.why))
     }
 
@@ -1622,7 +1615,7 @@ impl ComptimeTypeResolver {
             let target_ty = self.eval_nested_ty(cx, alias_name, base_expr, 1, alloc)?;
             let field = self.eval_field_type_ty(target_ty, key_name)?;
             if record_non_struct_alias {
-                self.bind_alias(alias_name, field.ty, revision, alloc)?;
+                self.bind_alias(alias_name, field.ty, revision)?;
             }
             return Ok(ResolvedComptimeType::FieldType(field));
         }
@@ -1646,7 +1639,7 @@ impl ComptimeTypeResolver {
                 let target_ty = self.eval_nested_ty(cx, alias_name, target, 1, alloc)?;
                 let resolved = self.eval_key_of_ty(target_ty, alloc)?;
                 if record_non_struct_alias {
-                    self.bind_alias(alias_name, resolved.ty, revision, alloc)?;
+                    self.bind_alias(alias_name, resolved.ty, revision)?;
                 }
                 return Ok(ResolvedComptimeType::KeyOfEnum(resolved));
             }
@@ -1660,7 +1653,7 @@ impl ComptimeTypeResolver {
                 })?;
                 let resolved = self.eval_field_type_ty(target_ty, key_name)?;
                 if record_non_struct_alias {
-                    self.bind_alias(alias_name, resolved.ty, revision, alloc)?;
+                    self.bind_alias(alias_name, resolved.ty, revision)?;
                 }
                 return Ok(ResolvedComptimeType::FieldType(resolved));
             }
@@ -1739,7 +1732,7 @@ impl ComptimeTypeResolver {
             ResolvedComptimeType::from_struct(resolved, alloc)?,
             move |value: ResolvedComptimeType| value.drop_with(alloc),
         );
-        self.bind_alias(alias_name, synth_ty, revision, alloc)?;
+        self.bind_alias(alias_name, synth_ty, revision)?;
         Ok(LinearGuard::dismiss(result))
     }
 
@@ -1945,7 +1938,7 @@ impl ComptimeTypeResolver {
                 let mut clean = LinearGuard::new(BrandedVecIdx::<u8, usize>::new(), |v| v.free(cx));
                 let expr = strip_rust_comments(cx, rhs, &mut clean)?;
                 let ty = self.eval_nested_ty(cx, name, expr, 0, alloc)?;
-                self.bind_alias(name, ty, Some(revision), alloc)?;
+                self.bind_alias(name, ty, Some(revision))?;
             }
             Ok((root_name, root_rhs, revision))
         })
@@ -3000,7 +2993,7 @@ mod tests {
                 &[FieldDesc::pub_field("flag", flag)],
                 alloc,
             )?;
-            resolver.register_alias("A", source, alloc)?;
+            resolver.register_alias("A", source)?;
             let cycle = ComptimeTypeError::AliasCycle { name: TextHead::of("A") };
             assert_eq!(failure(resolver.resolve_type_alias(file.view(), ItemIdx(0), alloc).map(|r| r.drop_with(alloc))), cycle);
             assert_eq!(failure(resolver.eval_type_expr("A", "Required<Partial<A>>", edition, ext, alloc).map(|r| r.drop_with(alloc))), cycle);
@@ -3412,8 +3405,7 @@ mod tests {
             r.register_fn("Wrap", ComptimeStructTransform::WrapGeneric {
                 fn_key: function, repr: StructRepr::Rust,
                 ctor_key: TypeKey::of_named("app::Cell"), ctor_name: TextHead::of("Cell"),
-            },
-            alloc)?;
+            })?;
             let key = comptime_call_key(&r.arena, function, &[ComptimeTypeArg::Type(user)]).map_err(ComptimeTypeError::Evaluation)?;
             let _result = LinearGuard::new(
                 r.eval_type_expr("Wrapped", "Wrap<User>", Edition::Edition2024, Extensions::ALL_BLAZE, alloc)?,

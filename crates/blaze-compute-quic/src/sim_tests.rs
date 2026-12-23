@@ -86,7 +86,7 @@ impl ByteCas {
         #[blaze::consumes] bytes: Vec<u8>,
         alloc: Alloc<'_>,
     ) -> Result<(), AllocFailure> {
-        match sorted_map_try_insert(&mut self.entries, digest, bytes, alloc) {
+        match sorted_map_try_insert(&mut self.entries, digest, bytes) {
             Ok(Some(old)) => {
                 old.drop_with(alloc);
                 Ok(())
@@ -104,7 +104,7 @@ impl<'a> DropWith<Alloc<'a>> for ByteCas {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        self.entries.drop_with_fn(cx, |(_, bytes)| bytes.drop_with(cx));
+        self.entries.drop_with_fn(|(_, bytes)| bytes.drop_with(cx));
     }
 }
 
@@ -334,7 +334,7 @@ fn wire_protocol_canonical_round_trip() {
 
         let mut verifier = LinearGuard::new(KeyedBlake3Verifier::new(), |v| v.drop_with(alloc));
         let decoded_resp = LinearGuard::new(decoded_resp, |v| v.drop_with(alloc));
-        assert_eq!(verifier.try_insert_key(key_id, key, alloc), Ok(None));
+        assert_eq!(verifier.try_insert_key(key_id, key), Ok(None));
         let verified = match verify_slice_response(LinearGuard::dismiss(decoded_resp), &*verifier, alloc) {
             Ok(v) => LinearGuard::new(v, |v| v.drop_with(alloc)),
             Err(err) => {
@@ -576,7 +576,7 @@ fn scheduler_lpt_ordering_and_tie_break_determinism() -> Result<(), ProtocolErro
         let mut verifier = LinearGuard::new(KeyedBlake3Verifier::new(), |v| v.drop_with(alloc));
         let key_id = make_key_id(PeerId(1));
         let key = make_worker_key(PeerId(1));
-        assert_eq!(verifier.try_insert_key(key_id, key, alloc), Ok(None));
+        assert_eq!(verifier.try_insert_key(key_id, key), Ok(None));
 
         let mut cluster =
             LinearGuard::new(ComputeCluster::new(ClusterConfig::DEFAULT), |v| v.drop_with(alloc));
@@ -828,7 +828,7 @@ fn scheduler_blob_deduplication_across_waves() -> Result<(), ProtocolError> {
         let peer = PeerId(1);
         let key_id = make_key_id(peer);
         let key = make_worker_key(peer);
-        assert_eq!(verifier.try_insert_key(key_id, key, alloc), Ok(None));
+        assert_eq!(verifier.try_insert_key(key_id, key), Ok(None));
 
         let mut cluster =
             LinearGuard::new(ComputeCluster::new(ClusterConfig::DEFAULT), |v| v.drop_with(alloc));
@@ -1373,7 +1373,7 @@ fn process_cluster_actions(
         };
         match copy_action {
             CopyAction::ShipBlob { peer_id, digest } => {
-                let inserted = sorted_set_try_insert(shipped_log, (peer_id, digest), alloc)?;
+                let inserted = sorted_set_try_insert(shipped_log, (peer_id, digest))?;
                 if !inserted {
                     return Err(OracleBroken::DuplicateBlobShipped { peer_id, digest });
                 }
@@ -1406,7 +1406,7 @@ fn process_cluster_actions(
             CopyAction::CancelSlice { peer_id, slice_id } => {
                 for wi in 0..workers.len() {
                     if workers[wi].desc.peer_id == peer_id {
-                        sorted_set_try_insert(&mut workers[wi].cancelled_slices, slice_id, alloc)?;
+                        sorted_set_try_insert(&mut workers[wi].cancelled_slices, slice_id)?;
                         break;
                     }
                 }
@@ -1522,7 +1522,7 @@ fn run_cluster_dst(
         for (desc, behavior) in peer_specs {
             let key_id = make_key_id(desc.peer_id);
             let key = make_worker_key(desc.peer_id);
-            assert_eq!(verifier.try_insert_key(key_id, key, alloc)?, None);
+            assert_eq!(verifier.try_insert_key(key_id, key)?, None);
             try_push_linear(
                 &mut workers,
                 SimWorker {
@@ -1544,7 +1544,7 @@ fn run_cluster_dst(
                 PeerDescriptor { peer_id: PeerId(4), kind: PeerKind::Local, max_in_flight: 1 };
             let key_id = make_key_id(desc.peer_id);
             let key = make_worker_key(desc.peer_id);
-            assert_eq!(verifier.try_insert_key(key_id, key, alloc)?, None);
+            assert_eq!(verifier.try_insert_key(key_id, key)?, None);
             try_push_linear(
                 &mut workers,
                 SimWorker {
@@ -1753,7 +1753,7 @@ fn run_cluster_dst(
                                 let mut missing = LinearGuard::new(Vec::<Digest>::new(), |v| v.drop_with(alloc));
                                 for &d in offer.digests.as_slice() {
                                     if !worker.cas.contains_key(&d) {
-                                        missing.try_push(d, alloc).map_err(|refused| refused.why)?;
+                                        missing.try_push(d).map_err(|refused| refused.why)?;
                                     }
                                 }
                                 let slice_id = offer.slice_id;
@@ -2031,7 +2031,7 @@ fn wire_rejects_duplicate_blob_lists_and_transports_empty_replies() -> Result<()
         let key_id = make_key_id(PeerId(1));
         let key = make_worker_key(PeerId(1));
         let mut verifier = LinearGuard::new(KeyedBlake3Verifier::new(), |v| v.drop_with(alloc));
-        assert_eq!(verifier.try_insert_key(key_id, key, alloc), Ok(None));
+        assert_eq!(verifier.try_insert_key(key_id, key), Ok(None));
         let mut response = LinearGuard::new(SignedSliceResponse {
             slice_id: 1, records: Vec::new(), worker_key_id: key_id, auth_tag: [0; AUTH_TAG_LEN],
         }, |v| v.drop_with(alloc));
@@ -2099,7 +2099,7 @@ fn signed_duplicate_task_results_are_rejected() {
         let key_id = make_key_id(peer);
         let key = make_worker_key(peer);
         let mut verifier = LinearGuard::new(KeyedBlake3Verifier::new(), |v| v.drop_with(alloc));
-        assert_eq!(verifier.try_insert_key(key_id, key, alloc), Ok(None));
+        assert_eq!(verifier.try_insert_key(key_id, key), Ok(None));
         let mut records = Vec::with_capacity(2);
         for byte in [1u8, 2] {
             records.push(TaskResultRecord {

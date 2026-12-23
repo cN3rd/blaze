@@ -553,7 +553,7 @@ pub(super) fn plan_jit_build_pgo_warmup<'a>(
     }
     let weights = {
         let mut weights = crate::guarded::Scratch::with_capacity(hot_map.len(), alloc);
-        weights.extend_from_iter(hot_map.iter().map(|(&sym, &weight)| (sym, weight)), alloc);
+        weights.extend_from_iter(hot_map.iter().map(|(&sym, &weight)| (sym, weight)));
         weights.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         weights
     };

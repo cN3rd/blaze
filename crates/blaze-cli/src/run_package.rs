@@ -497,7 +497,7 @@ fn choose<'u, 'f>(snapshot: &'u mut WorkspaceSnapshot<'f>, select: Select<'_>, f
                         }
                     }
                     IndexedDefaults::Absent | IndexedDefaults::Empty => {
-                        { let alloc = Alloc::of(frame); programs.extend_from_iter(members.iter().filter(|member| !member.bins.is_empty()), alloc); }
+                        {  programs.extend_from_iter(members.iter().filter(|member| !member.bins.is_empty())); }
                     }
                     IndexedDefaults::Invalid(err) => {
                         if let Some(err) = err.take() {
@@ -1205,7 +1205,7 @@ fn collect_local_workspace_members<'f>(
                     let listing = crate::sweep::list_dir(cx, here, dir.as_str(), frame)?;
                     let listed_entries: Option<Scratch<'_, Entry<'_>>> = listing.as_ref().map(|listing| {
                         let mut dir_entries = { let alloc = Alloc::of(frame); Scratch::with_capacity(listing.len(), alloc) };
-                        { let alloc = Alloc::of(frame); dir_entries.extend_from_iter(listing.entries().map(|(name, is_dir)| Entry { name, is_dir }), alloc); }
+                        {  dir_entries.extend_from_iter(listing.entries().map(|(name, is_dir)| Entry { name, is_dir })); }
                         dir_entries
                     });
                     layout.listing(dir.as_str(), listed_entries.as_ref().map(|rows| rows.as_slice()));
@@ -1578,7 +1578,7 @@ fn workspace_reaches_parent(cx: &Cx, here: &Dir<ReadWrite>, root: &str, frame: &
                     let listing = crate::sweep::list_dir(cx, here, dir.as_str(), frame)?;
                     let entries: Option<Scratch<'_, Entry<'_>>> = listing.as_ref().map(|listing| {
                         let mut entries = { let alloc = Alloc::of(frame); Scratch::with_capacity(listing.len(), alloc) };
-                        { let alloc = Alloc::of(frame); entries.extend_from_iter(listing.entries().map(|(name, is_dir)| Entry { name, is_dir }), alloc); }
+                        {  entries.extend_from_iter(listing.entries().map(|(name, is_dir)| Entry { name, is_dir })); }
                         entries
                     });
                     layout.listing(dir.as_str(), entries.as_ref().map(|rows| rows.as_slice()));
@@ -2019,7 +2019,7 @@ pub(crate) fn test_selection_with_manifest<'f>(
             IndexedDefaults::Absent => {
                 match members.iter().find(|member| member.is_root) {
                     Some(member) => {  selected.push(member) },
-                    None => { let alloc = Alloc::of(frame); selected.extend_from_iter(members.iter(), alloc) },
+                    None => {  selected.extend_from_iter(members.iter()) },
                 }
             }
             IndexedDefaults::Invalid(err) => {
@@ -2643,7 +2643,7 @@ fn with_layout_inner<'f, T>(
                     }
                     let entries: Option<Scratch<'_, Entry<'_>>> = listing.as_ref().map(|listing| {
                         let mut entries = { let alloc = Alloc::of(frame); Scratch::with_capacity(listing.len(), alloc) };
-                        { let alloc = Alloc::of(frame); entries.extend_from_iter(listing.entries().map(|(name, is_dir)| Entry { name, is_dir }), alloc); }
+                        {  entries.extend_from_iter(listing.entries().map(|(name, is_dir)| Entry { name, is_dir })); }
                         entries
                     });
                     layout.listing(dir.as_str(), entries.as_ref().map(|rows| rows.as_slice()));

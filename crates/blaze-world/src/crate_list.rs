@@ -404,7 +404,7 @@ fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>)
     let Tables {
         order, heap, rows, deps, trees, corrected, by_key, found, modules, module_index, runs, producers, macros, ..
     } = &mut tables;
-    order.extend_from_iter(0..n, alloc);
+    order.extend_from_iter(0..n);
     let key = |&at: &usize| crates.get(at).map(|c| c.input.key.0.0);
     order.sort_unstable_by_key(key);
     for (&a, &b) in order.iter().zip(order.iter().skip(1)) {
@@ -549,7 +549,7 @@ fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>)
     found.sort_unstable_by(|a, b| (a.1.subject, a.0).cmp(&(b.1.subject, b.0)));
     modules.reserve_exact(table_bytes(found.len(), MODULE)?);
     if !found.is_empty() {
-        module_index.extend_from_iter((0..n).map(|_| NONE), alloc);
+        module_index.extend_from_iter((0..n).map(|_| NONE));
     }
     for (e, (at, module)) in found.iter().enumerate() {
         *module_index.get_mut(*at).ok_or(ListError::Form { what: "a module names no row", at: *at })? = u32_of(e, "module index")?;

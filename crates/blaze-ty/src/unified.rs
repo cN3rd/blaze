@@ -607,7 +607,7 @@ impl<A: Allocator + Copy> InternPool<A> {
         let alloc = self.alloc.handle();
         let mut storage = guard(Vec::<u32>::new(), alloc);
         let table = &mut storage.0;
-        ({ table.try_resize(capacity, 0, alloc) })?;
+        ({ table.try_resize(capacity, 0) })?;
         let mut i = 0;
         while i < count {
             let id = InternId(narrow(i));
@@ -635,7 +635,7 @@ impl<A: Allocator + Copy> InternPool<A> {
         }
         let id = narrow(self.items.len());
         assert!(id < u32::MAX);
-        let pushed = { let alloc = self.alloc.handle(); self.items.try_push(item, alloc) };
+        let pushed = {  self.items.try_push(item) };
         pushed.map_err(|e| e.why)?;
         self.item_index[p] = id + 1;
         Ok(id)

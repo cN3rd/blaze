@@ -702,12 +702,11 @@ pub(crate) fn check_blaze_record_layout<'a>(
                 size: metrics.slot_size,
                 align: metrics.slot_align,
                 kind: field.kind,
-            },
-            alloc)
+            })
             .map_err(|r| RecordLayoutError::Allocation(r.why.into()))?;
 
         if let Some((elem_stride, elem_align, verification)) = metrics.slice_info {
-            pending_slices.try_push((field_index, field_offset, elem_stride, elem_align, verification), alloc)
+            pending_slices.try_push((field_index, field_offset, elem_stride, elem_align, verification))
                 .map_err(|r| RecordLayoutError::Allocation(r.why.into()))?;
         }
 
@@ -742,8 +741,7 @@ pub(crate) fn check_blaze_record_layout<'a>(
                 elem_stride,
                 elem_align,
                 verification,
-            },
-            alloc)
+            })
             .map_err(|r| RecordLayoutError::Allocation(r.why.into()))?;
     }
 
@@ -963,8 +961,7 @@ fn check_adt_layout_core<'a, 'w, W: World>(
             size: metrics.slot_size,
             align: metrics.slot_align,
             kind,
-        },
-        alloc) {
+        }) {
             return Ok(Err(RecordLayoutError::Allocation(r.why.into())));
         }
 
@@ -1152,7 +1149,7 @@ fn classify_pty_field<'a, 'w, W: World>(
         Ok(frame) => frame,
         Err(err) => return Ok(Err(err)),
     };
-    if let Err(r) = { stack.try_push(seed, alloc) } {
+    if let Err(r) = { stack.try_push(seed) } {
         return Ok(Err(RecordLayoutError::Allocation(r.why.into())));
     }
 
@@ -1281,7 +1278,7 @@ fn classify_pty_field<'a, 'w, W: World>(
                     Ok(f) => f,
                     Err(err) => return Ok(Err(err)),
                 };
-                if let Err(r) = { stack.try_push(child_frame, alloc) } {
+                if let Err(r) = { stack.try_push(child_frame) } {
                     return Ok(Err(RecordLayoutError::Allocation(r.why.into())));
                 }
             }

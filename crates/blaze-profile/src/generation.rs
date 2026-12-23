@@ -455,11 +455,11 @@ pub fn canonicalize_dir_path(raw: &str, alloc: Alloc<'_>) -> Result<String, Prof
 
     let is_windows_drive = drive.is_some();
     if let Some(upper) = drive {
-        out.try_push(char::from(upper), alloc)?;
-        out.try_push(':', alloc)?;
-        out.try_push('/', alloc)?;
+        out.try_push(char::from(upper))?;
+        out.try_push(':')?;
+        out.try_push('/')?;
     } else {
-        out.try_push('/', alloc)?;
+        out.try_push('/')?;
     }
 
     let rest = raw.get(prefix_len..).ok_or(ProfileError::InvalidPath)?;
@@ -497,7 +497,7 @@ pub fn canonicalize_dir_path(raw: &str, alloc: Alloc<'_>) -> Result<String, Prof
             return Err(ProfileError::InvalidPath);
         }
         if !first {
-            out.try_push('/', alloc)?;
+            out.try_push('/')?;
         }
         first = false;
         Ok::<_, blaze_own::AllocFailure>(out.push_str(segment))?;
@@ -807,7 +807,7 @@ impl<'id> GenerationLog<'id> {
                 }
             }
             let index = self.generations.len();
-            self.generations.try_push(Snapshot { id, parent, pinned, root }, alloc)?;
+            self.generations.try_push(Snapshot { id, parent, pinned, root })?;
             if let Err(refused) = self.gen_index.try_insert(brand, id, index) {
                 let _ = self.generations.pop();
                 return Err(ProfileError::AllocFailed(refused.why));
@@ -836,15 +836,14 @@ impl<'id> GenerationLog<'id> {
     fn write_node(
         &mut self,
         reuse: Option<usize>,
-        node: Node,
-        alloc: Alloc<'_>,
+        node: Node
     ) -> Result<usize, ProfileError> {
         if let Some(i) = reuse {
             *self.nodes.as_mut_slice().get_mut(i).ok_or(ProfileError::WireUnsortedBindings)? = node;
             Ok(i)
         } else {
             let i = self.nodes.len();
-            self.nodes.try_push(node, alloc)?;
+            self.nodes.try_push(node)?;
             Ok(i)
         }
     }
@@ -852,8 +851,7 @@ impl<'id> GenerationLog<'id> {
     fn branch(
         &mut self,
         reuse: Option<usize>,
-        branch: Branch,
-        alloc: Alloc<'_>,
+        branch: Branch
     ) -> Result<usize, ProfileError> {
         let [left, right] = branch.children;
         let nodes = self.nodes.as_slice();
@@ -868,8 +866,7 @@ impl<'id> GenerationLog<'id> {
             first: left.first,
             len: left.len.checked_add(right.len).ok_or(ProfileError::SlabOverflow)?,
             branch: Some(branch),
-        },
-        alloc)
+        })
     }
 
     // Patricia insertion splits at the first differing bit. With no unary
@@ -923,7 +920,7 @@ impl<'id> GenerationLog<'id> {
                     command_name: blaze_own::cap::try_to_owned(name)?,
                     app_hash,
                 };
-                if let Err(refused) = self.leaves.try_push(binding, alloc) {
+                if let Err(refused) = self.leaves.try_push(binding) {
                     refused.value.drop_with(alloc);
                     return Err(ProfileError::AllocFailed(refused.why));
                 }
@@ -932,14 +929,13 @@ impl<'id> GenerationLog<'id> {
             let leaf = self.write_node(reuse, Node {
                 hash: generation_hash(b"BZEX01.radix.leaf", &[name.as_bytes(), app_hash.as_bytes()]),
                 first, len: 1, branch: None,
-            },
-            alloc)?;
+            })?;
             if split == KEY_BITS {
                 leaf
             } else {
                 let peer = current.ok_or(ProfileError::WireUnsortedBindings)?;
                 let children = if side(name, split) == 0 { [leaf, peer] } else { [peer, leaf] };
-                self.branch(None, Branch { bit: split, children }, alloc)?
+                self.branch(None, Branch { bit: split, children })?
             }
         } else {
             let Some((&parent_index, rest)) = ancestors.split_last() else {
@@ -956,7 +952,7 @@ impl<'id> GenerationLog<'id> {
                 .and_then(|node| node.branch).ok_or(ProfileError::WireUnsortedBindings)?;
             *branch.children.get_mut(side(name, branch.bit))
                 .ok_or(ProfileError::WireUnsortedBindings)? = child;
-            child = self.branch((i >= start).then_some(i), branch, alloc)?;
+            child = self.branch((i >= start).then_some(i), branch)?;
         }
         Ok((Some(child), true))
     }
@@ -1040,7 +1036,7 @@ impl<'id> GenerationLog<'id> {
             }
             Err(insert_at) => {
                 let pin_brand = alloc.brand();
-                { let alloc = handle;
+                { 
                     self.dir_pins.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
                     let cmd = blaze_own::cap::try_to_owned(command_name)?;
                     let pin = DirectoryPin {
@@ -1049,7 +1045,7 @@ impl<'id> GenerationLog<'id> {
                         command_name: cmd,
                         app_hash,
                     };
-                    if let Err(refused) = self.dir_pins.try_insert_shift(insert_at, pin, alloc) {
+                    if let Err(refused) = self.dir_pins.try_insert_shift(insert_at, pin) {
                         refused.value.drop_with(handle);
                         return Err(ProfileError::AllocFailed(refused.why));
                     }
@@ -1242,10 +1238,10 @@ impl<'id> GenerationLog<'id> {
             |v| v.drop_with(alloc),
         );
         for _ in self.nodes.as_slice() {
-            nodes.try_push(None::<usize>, alloc)?;
+            nodes.try_push(None::<usize>)?;
         }
         for _ in self.leaves.as_slice() {
-            leaves.try_push(None::<usize>, alloc)?;
+            leaves.try_push(None::<usize>)?;
         }
         let mut removed = 0;
         let mut stack = Frontier::new(None);
@@ -1255,7 +1251,7 @@ impl<'id> GenerationLog<'id> {
                 continue;
             }
             index.try_insert(brand, g.id, survivors.len())?;
-            survivors.try_push(g, alloc)?;
+            survivors.try_push(g)?;
             stack.visit_leaves(
                 g.root,
                 self.nodes.as_slice(),
@@ -1393,7 +1389,7 @@ impl<'id> GenerationLog<'id> {
             command_name: cmd,
             app_hash,
         };
-        if let Err(refused) = self.dir_pins.try_push(pin, alloc) {
+        if let Err(refused) = self.dir_pins.try_push(pin) {
             refused.value.drop_with(alloc);
             return Err(ProfileError::AllocFailed(refused.why));
         }

@@ -38,8 +38,8 @@ pub struct Map<A: Allocator> {
 impl<A: Allocator> Drop for Map<A> {
     fn drop(&mut self) {
         // Release the index before an entry's destructor can unwind.
-        replace_linear(&mut self.order, Vec::new()).drop_with_fn(&self.storage, drop);
-        replace_linear(&mut self.entries, Vec::new()).drop_with_fn(&self.storage, drop);
+        replace_linear(&mut self.order, Vec::new()).drop_with_fn(drop);
+        replace_linear(&mut self.entries, Vec::new()).drop_with_fn(drop);
     }
 }
 
@@ -99,9 +99,8 @@ impl<A: Allocator + Clone> MapBuilder<A> {
             self.map.order.clear();
         }
         let _previous = self.keys.try_insert(key, self.map.len()).map_err(|r| r.why)?;
-        let erased = Erased::new(&self.map.storage);
-        { let alloc = Alloc::of(&erased);
-            self.map.entries.try_push((String::new_in(storage), value), alloc).map_err(|r| r.why)?;
+        { 
+            self.map.entries.try_push((String::new_in(storage), value)).map_err(|r| r.why)?;
         }
         Ok(())
     }
@@ -246,10 +245,9 @@ impl<A: Allocator> Map<A> {
     fn insert_at(&mut self, slot: usize, key: String<A>, value: Value<A>) {
         // Once the index is published the push must not allocate, even on the
         // infallible path where a refused allocation can unwind.
-        let erased = Erased::new(&self.storage);
-        { let alloc = Alloc::of(&erased);
+        { 
             self.entries.reserve(1);
-            self.order.insert_shift(slot, self.entries.len(), alloc);
+            self.order.insert_shift(slot, self.entries.len());
             self.entries.push((key, value));
         }
     }

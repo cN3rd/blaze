@@ -130,10 +130,10 @@ impl<'a> DropWith<Alloc<'a>> for MdTable {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { headers, alignments, rows } = self;
-        headers.drop_with_fn(alloc, |cell| cell.drop_with_alloc_elems(alloc));
+        headers.drop_with_fn(|cell| cell.drop_with_alloc_elems(alloc));
         alignments.drop_with(alloc);
-        rows.drop_with_fn(alloc, |row| {
-            row.drop_with_fn(alloc, |cell| cell.drop_with_alloc_elems(alloc));
+        rows.drop_with_fn(|row| {
+            row.drop_with_fn(|cell| cell.drop_with_alloc_elems(alloc));
         });
     }
 }
@@ -220,7 +220,7 @@ fn parse_blocks(
     };
     let mut raw_lines = LinearGuard::new(Vec::<&str>::new(), |v| v.drop_with(alloc));
     for l in text.lines() {
-        raw_lines.try_push(l, alloc).map_err(|e| e.why)?;
+        raw_lines.try_push(l).map_err(|e| e.why)?;
     }
 
     let total = raw_lines.len();
@@ -269,7 +269,7 @@ fn parse_blocks(
                 }
                 if count < 48 {
                     if count > 0 {
-                        body.try_push('\n', alloc)?;
+                        body.try_push('\n')?;
                     }
                     Ok::<_, blaze_own::AllocFailure>(body.push_str(code_line))?;
                     count = count.saturating_add(1);
@@ -291,7 +291,7 @@ fn parse_blocks(
                     break;
                 }
                 if !first {
-                    html_chunk.try_push('\n', alloc)?;
+                    html_chunk.try_push('\n')?;
                 }
                 Ok::<_, blaze_own::AllocFailure>(html_chunk.push_str(line))?;
                 depth = depth.saturating_add(tag_balance_delta(lt, open_tag));
@@ -394,9 +394,9 @@ fn parse_blocks(
                         break;
                     }
                     if !joined.is_empty() {
-                        joined.try_push(' ', alloc)?;
+                        joined.try_push(' ')?;
                     }
-                    joined.try_push_str(rt, alloc)?;
+                    joined.try_push_str(rt)?;
                     idx = idx.saturating_add(1);
                 } else {
                     break;
@@ -439,9 +439,9 @@ fn parse_blocks(
                 }
                 // Continuation line of list item
                 if !body.is_empty() {
-                    body.try_push(' ', alloc)?;
+                    body.try_push(' ')?;
                 }
-                body.try_push_str(nxt, alloc)?;
+                body.try_push_str(nxt)?;
                 idx = idx.saturating_add(1);
             }
             let indent = u8::try_from((leading_spaces / 2).min(4)).unwrap_or(0);
@@ -467,9 +467,9 @@ fn parse_blocks(
                     break;
                 }
                 if !body.is_empty() {
-                    body.try_push(' ', alloc)?;
+                    body.try_push(' ')?;
                 }
-                body.try_push_str(nxt, alloc)?;
+                body.try_push_str(nxt)?;
                 idx = idx.saturating_add(1);
             }
             let indent = u8::try_from((leading_spaces / 2).min(4)).unwrap_or(0);
@@ -489,14 +489,14 @@ fn parse_blocks(
             }
             // Don't swallow a GFM pipe table starting on the next line.
             if let Some((header_cells, alignments)) = table_header(nxt, raw_lines.get(idx.saturating_add(1)).copied(), alloc)? {
-                header_cells.free(alloc);
-                alignments.free(alloc);
+                header_cells.free();
+                alignments.free();
                 break;
             }
             if !para.is_empty() {
-                para.try_push(' ', alloc)?;
+                para.try_push(' ')?;
             }
-            para.try_push_str(nxt, alloc)?;
+            para.try_push_str(nxt)?;
             idx = idx.saturating_add(1);
         }
         emit_paragraph_with_breaks(blocks, para.as_str(), TextAlign::Left, max_blocks, alloc)?;
@@ -630,7 +630,7 @@ fn lower_html_blocks(
                 let src = if preview_destination(src.as_str()) {
                     src
                 } else {
-                    src.free(alloc);
+                    src.free();
                     blaze_own::cap::try_to_owned("#")?
                 };
                 MdBlock::Image { src, alt: LinearGuard::dismiss(alt), width, height, align }
@@ -711,14 +711,14 @@ fn lower_cells(
     alloc: Alloc<'_>,
 ) -> Result<Vec<Vec<MdSpan>>, AllocFailure> {
     let mut cells = LinearGuard::new(cells, |v| {
-        v.drop_with_fn(alloc, |cell| cell.drop_with_alloc_elems(alloc));
+        v.drop_with_fn(|cell| cell.drop_with_alloc_elems(alloc));
     });
     let mut row = LinearGuard::new(Vec::<Vec<MdSpan>>::new(), |v| {
-        v.drop_with_fn(alloc, |cell| cell.drop_with_alloc_elems(alloc));
+        v.drop_with_fn(|cell| cell.drop_with_alloc_elems(alloc));
     });
     row.try_reserve(cells.len())?;
     while let Some(cell) = cells.pop() {
-        if let Err(Refused { value, why }) = row.try_push(lower_spans(cell, alloc)?, alloc) {
+        if let Err(Refused { value, why }) = row.try_push(lower_spans(cell, alloc)?) {
             value.drop_with_alloc_elems(alloc);
             return Err(why);
         }
@@ -750,8 +750,8 @@ impl MdTable {
         #[blaze::consumes] row: Vec<Vec<MdSpan>>,
         alloc: Alloc<'_>,
     ) -> Result<(), AllocFailure> {
-        if let Err(Refused { value, why }) = self.rows.try_push(row, alloc) {
-            value.drop_with_fn(alloc, |cell| cell.drop_with_alloc_elems(alloc));
+        if let Err(Refused { value, why }) = self.rows.try_push(row) {
+            value.drop_with_fn(|cell| cell.drop_with_alloc_elems(alloc));
             return Err(why);
         }
         Ok(())
@@ -925,7 +925,7 @@ fn split_pipe_row<'s>(line: &'s str, alloc: Alloc<'_>) -> Result<Vec<&'s str>, A
             // Keep one literal backslash per pair at the end of the borrowed cell.
             let end = i.saturating_sub(backslashes / 2);
             if let Some(cell) = trimmed.get(start..end) {
-                out.try_push(cell.trim(), alloc).map_err(|e| e.why)?;
+                out.try_push(cell.trim()).map_err(|e| e.why)?;
             }
             start = i.saturating_add(1);
         }
@@ -933,10 +933,10 @@ fn split_pipe_row<'s>(line: &'s str, alloc: Alloc<'_>) -> Result<Vec<&'s str>, A
     }
     if start < trimmed.len() {
         if let Some(cell) = trimmed.get(start..) {
-            out.try_push(cell.trim(), alloc).map_err(|e| e.why)?;
+            out.try_push(cell.trim()).map_err(|e| e.why)?;
         }
     } else if out.is_empty() && line.trim() == "|" {
-        out.try_push("", alloc).map_err(|e| e.why)?;
+        out.try_push("").map_err(|e| e.why)?;
     }
     Ok(LinearGuard::dismiss(out))
 }
@@ -947,11 +947,11 @@ fn parse_pipe_row(
 ) -> Result<Vec<Vec<MdSpan>>, AllocFailure> {
     let cells = LinearGuard::new(cells, |v| v.drop_with(alloc));
     let mut row = LinearGuard::new(Vec::<Vec<MdSpan>>::new(), |v| {
-        v.drop_with_fn(alloc, |cell| cell.drop_with_alloc_elems(alloc));
+        v.drop_with_fn(|cell| cell.drop_with_alloc_elems(alloc));
     });
     row.try_reserve(cells.len())?;
     for cell in cells.iter() {
-        if let Err(Refused { value, why }) = row.try_push(parse_pipe_cell(cell, alloc)?, alloc) {
+        if let Err(Refused { value, why }) = row.try_push(parse_pipe_cell(cell, alloc)?) {
             value.drop_with_alloc_elems(alloc);
             return Err(why);
         }
@@ -974,7 +974,7 @@ fn parse_pipe_cell(cell: &str, alloc: Alloc<'_>) -> Result<Vec<MdSpan>, AllocFai
         let pairs = before.len().saturating_sub(prefix.len()) / 2;
         let end = prefix.len().saturating_add(pairs);
         Ok::<_, blaze_own::AllocFailure>(decoded.push_str(before.get(..end).unwrap_or(before)))?;
-        decoded.try_push('|', alloc)?;
+        decoded.try_push('|')?;
         rest = after;
     }
     Ok::<_, blaze_own::AllocFailure>(decoded.push_str(rest))?;
@@ -1017,11 +1017,11 @@ fn table_header<'s>(
             (false, true) => TextAlign::Right,
             (true, false) | (false, false) => TextAlign::Left,
         };
-        aligns.try_push(align, alloc).map_err(|e| e.why)?;
+        aligns.try_push(align).map_err(|e| e.why)?;
     }
     let headers = split_pipe_row(header, alloc)?;
     if headers.len() != aligns.len() {
-        headers.free(alloc);
+        headers.free();
         return Ok(None);
     }
     Ok(Some((headers, LinearGuard::dismiss(aligns))))
@@ -1070,7 +1070,7 @@ fn push_md_span(
     let href = href.filter(|url| preview_destination(url));
     if let Some(last) = spans.get_mut_at(spans.len().saturating_sub(1)) {
         if last.style == style && last.href.as_deref() == href {
-            return last.text.try_push_str(text, alloc);
+            return last.text.try_push_str(text);
         }
     }
     let text = LinearGuard::new(blaze_own::cap::try_to_owned(text)?, |s| s.drop_with(alloc));

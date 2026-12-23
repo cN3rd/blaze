@@ -1214,17 +1214,17 @@ impl<'alloc, 'a> ScopeBuilder<'alloc, &'a str> {
     /// `alloc`: equal to the scope that wrote it.
     pub fn from(view: &ScopeView<'a>, alloc: Alloc<'alloc>) -> Self {
         let mut out = LinearGuard::new(ScopeBuilder::new(view.module()), |builder| builder.drop_with(alloc));
-        out.bindings.extend_from_iter(view.bindings(), alloc);
-        out.globs.extend_from_iter(view.globs(), alloc);
+        out.bindings.extend_from_iter(view.bindings());
+        out.globs.extend_from_iter(view.globs());
         let errors = view.errors();
         out.errors.reserve(errors.len());
         for error in errors {
             out.errors.push(error.into_owned_path(alloc));
         }
-        out.textual.extend_from_iter(view.textual(), alloc);
-        out.marks.extend_from_iter(view.marks(), alloc);
-        out.traits.extend_from_iter(view.traits(), alloc);
-        out.macro_exports.extend_from_iter(view.macro_exports(), alloc);
+        out.textual.extend_from_iter(view.textual());
+        out.marks.extend_from_iter(view.marks());
+        out.traits.extend_from_iter(view.traits());
+        out.macro_exports.extend_from_iter(view.macro_exports());
         LinearGuard::dismiss(out)
     }
 }

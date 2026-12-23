@@ -100,13 +100,13 @@ impl<T: Copy> V<'_, T> {
 
 /// A single fallible append to a capability column.
 #[inline]
-pub(crate) fn append<T>(alloc: Alloc<'_>, v: &mut cap::Vec<T>, x: T) -> Result<(), AllocFailure> {
-    v.try_push(x, alloc).map_err(|refused| refused.why)
+pub(crate) fn append<T>(v: &mut cap::Vec<T>, x: T) -> Result<(), AllocFailure> {
+    v.try_push(x).map_err(|refused| refused.why)
 }
 
 #[inline]
 pub(crate) fn push<T>(v: &mut V<'_, T>, x: T) -> Result<(), AllocFailure> {
-    append(v.alloc, &mut v.data, x)
+    append(&mut v.data, x)
 }
 
 /// `len` copies of `value`.
@@ -127,7 +127,7 @@ pub(crate) fn scratch_copy<'a, T: Copy>(src: &[T], alloc: Alloc<'a>) -> Result<V
 /// `src` appended.
 #[inline]
 pub(crate) fn extend<T: Copy>(v: &mut V<'_, T>, src: &[T]) -> Result<(), AllocFailure> {
-    v.data.try_extend_from_slice(src, v.alloc)
+    v.data.try_extend_from_slice(src)
 }
 
 /// `0, 1, .., len - 1`.

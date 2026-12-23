@@ -1449,7 +1449,7 @@ fn find_interchange_candidate<'a, A: Allocator + Copy>(
         let ib_range = view.block(Block(inner_body));
         let mut loads = blaze_own::LinearGuard::new(
             { blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<usize>| { let alloc = wave_alloc; v.free(alloc) },
+            move |v: blaze_own::cap::Vec<usize>| {  v.free() },
         );
         let mut body_ok = true;
         for inst in ib_range.start..(ib_range.end - 1) {
@@ -1687,7 +1687,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
         }
         let mut i_entry_args = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(header_capacity) },
-            move |v: blaze_own::cap::Vec<EmitVal>| { let alloc = wave_alloc; v.free(alloc) },
+            move |v: blaze_own::cap::Vec<EmitVal>| {  v.free() },
         );
         {  i_entry_args.push(j_body_iv_start) };
         for &ja in j_hdr_accs {
@@ -1701,7 +1701,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
         let i_param = push_inst(func, Op::Param, Flags::NONE, plan.iv_ty, 0, 0);
         let mut i_accs = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(num_red) },
-            move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free(alloc) },
+            move |v: blaze_own::cap::Vec<u32>| {  v.free() },
         );
         for red in plan.reductions.iter() {
             let ap = push_inst(func, Op::Param, Flags::NONE, red.ty, 0, 0);
@@ -1726,7 +1726,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
         let i_next = push_bin(func, Op::Add, Flags::NONE, plan.iv_ty, i_param, k1_i);
         let mut i_back_args = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(header_capacity) },
-            move |v: blaze_own::cap::Vec<EmitVal>| { let alloc = wave_alloc; v.free(alloc) },
+            move |v: blaze_own::cap::Vec<EmitVal>| {  v.free() },
         );
         {  i_back_args.push(EmitVal::New(i_next)) };
         for red in plan.reductions.iter() {
@@ -1749,7 +1749,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
         let j_next = push_bin(func, Op::Add, Flags::NONE, plan.iv_ty, j_hdr_iv, k1_j);
         let mut j_back_args = blaze_own::LinearGuard::new(
             {  blaze_own::cap::Vec::with_capacity(header_capacity) },
-            move |v: blaze_own::cap::Vec<EmitVal>| { let alloc = wave_alloc; v.free(alloc) },
+            move |v: blaze_own::cap::Vec<EmitVal>| {  v.free() },
         );
         {  j_back_args.push(EmitVal::New(j_next)) };
         for &ia in i_accs.iter() {
@@ -1863,7 +1863,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
                 let ii_param = push_inst(&mut func, Op::Param, Flags::NONE, plan.iv_ty, 0, 0);
                 let mut tile_accs = blaze_own::LinearGuard::new(
                     {  blaze_own::cap::Vec::with_capacity(num_red) },
-                    move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free(alloc) },
+                    move |v: blaze_own::cap::Vec<u32>| {  v.free() },
                 );
                 for red in plan.reductions.iter() {
                     let ap = push_inst(&mut func, Op::Param, Flags::NONE, red.ty, 0, 0);
@@ -1887,7 +1887,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
                 let i_end = push_bin_emit(&mut func, min_op, Flags::NONE, plan.iv_ty, EmitVal::New(ii_sat), outer_bound_emit, &mut fixups);
                 let mut j_entry_args = blaze_own::LinearGuard::new(
                     {  blaze_own::cap::Vec::with_capacity(header_capacity) },
-                    move |v: blaze_own::cap::Vec<EmitVal>| { let alloc = wave_alloc; v.free(alloc) },
+                    move |v: blaze_own::cap::Vec<EmitVal>| {  v.free() },
                 );
                 {  j_entry_args.push(inner_init_emit) };
                 for &ta in tile_accs.iter() {
@@ -1926,7 +1926,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
                 func.block_kinds.push(normal_kind);
                 let mut tile_back_args = blaze_own::LinearGuard::new(
                     {  blaze_own::cap::Vec::with_capacity(header_capacity) },
-                    move |v: blaze_own::cap::Vec<EmitVal>| { let alloc = wave_alloc; v.free(alloc) },
+                    move |v: blaze_own::cap::Vec<EmitVal>| {  v.free() },
                 );
                 {  tile_back_args.push(EmitVal::New(i_end)) };
                 for &ja in j_accs.iter() {

@@ -303,7 +303,7 @@ impl<A: Allocator + fmt::Debug> fmt::Debug for Captures<A> {
 
 impl<A: Allocator> Drop for Captures<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.groups, cap::Vec::new()).drop_with_fn(&self.storage, drop);
+        replace_linear(&mut self.groups, cap::Vec::new()).drop_with_fn(drop);
     }
 }
 
@@ -407,9 +407,8 @@ impl<A: Allocator> Regex<A> {
         A: Copy,
     {
         let mut ast = parse::parse_pattern_internal(pattern, limits, options, storage, plant)?;
-        let erased = Erased::new(&storage);
-        { let alloc = erased.handle();
-            let nfa = nfa::compile_ast(&mut ast, limits, storage, plant, alloc)?;
+        { 
+            let nfa = nfa::compile_ast(&mut ast, limits, storage, plant)?;
             Ok(Self {
                 nfa,
                 named_captures: blaze_own::cap::try_to_vec(ast.named_captures.as_slice())
@@ -527,7 +526,7 @@ impl<A: Allocator> Regex<A> {
             let Some(m) = vm.match_zero() else {
                 break;
             };
-            out.try_push(m, alloc).map_err(|r| RegexError::alloc(r.why))?;
+            out.try_push(m).map_err(|r| RegexError::alloc(r.why))?;
             if m.end > m.start {
                 search_pos = m.end;
             } else if let Some(next_pos) = next_char_boundary(text, m.end) {
@@ -612,7 +611,6 @@ impl<A: Allocator> Regex<A> {
                     vm.best_slots(),
                     self.nfa.num_groups(),
                     &mut out,
-                    alloc,
                 )?;
             } else {
                 Ok::<_, blaze_own::AllocFailure>(out.push_str(replacement)).map_err(RegexError::alloc)?;
@@ -655,7 +653,7 @@ impl<A: Allocator> Regex<A> {
                 break;
             };
             let piece = text.get(last_end..m.start).unwrap_or("");
-            out.try_push(piece, alloc).map_err(|r| RegexError::alloc(r.why))?;
+            out.try_push(piece).map_err(|r| RegexError::alloc(r.why))?;
             last_end = m.end;
             if m.end > m.start {
                 search_pos = m.end;
@@ -666,7 +664,7 @@ impl<A: Allocator> Regex<A> {
             }
         }
         let tail = text.get(last_end..).unwrap_or("");
-        out.try_push(tail, alloc).map_err(|r| RegexError::alloc(r.why))?;
+        out.try_push(tail).map_err(|r| RegexError::alloc(r.why))?;
         Ok(LinearGuard::dismiss(out))
     }
 }
@@ -685,8 +683,7 @@ fn expand_replacement(
     replacement: &str,
     slots: &[Option<usize>],
     num_groups: usize,
-    out: &mut cap::String,
-    alloc: Alloc<'_>,
+    out: &mut cap::String
 ) -> Result<(), RegexError> {
     let bytes = replacement.as_bytes();
     let mut i = 0usize;
@@ -711,7 +708,7 @@ fn expand_replacement(
         // Found `$` at `i`.
         match bytes.get(i.saturating_add(1)).copied() {
             Some(b'$') => {
-                out.try_push('$', alloc).map_err(RegexError::alloc)?;
+                out.try_push('$').map_err(RegexError::alloc)?;
                 i = i.saturating_add(2);
             }
             Some(b'{') => {
@@ -736,7 +733,7 @@ fn expand_replacement(
                     }
                     i = j.saturating_add(1);
                 } else {
-                    out.try_push('$', alloc).map_err(RegexError::alloc)?;
+                    out.try_push('$').map_err(RegexError::alloc)?;
                     i = i.saturating_add(1);
                 }
             }
@@ -761,7 +758,7 @@ fn expand_replacement(
                 i = j;
             }
             Some(_) | None => {
-                out.try_push('$', alloc).map_err(RegexError::alloc)?;
+                out.try_push('$').map_err(RegexError::alloc)?;
                 i = i.saturating_add(1);
             }
         }

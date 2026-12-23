@@ -298,8 +298,7 @@ impl CapabilityRecorder {
         &mut self,
         kind: CapabilityEventKind,
         input_hash: [u8; 32],
-        payload: &[u8],
-        alloc: Alloc<'_>,
+        payload: &[u8]
     ) -> Result<u64, RecordError>
     {
         if payload.len() > MAX_EVENT_PAYLOAD_BYTES {
@@ -335,8 +334,8 @@ impl CapabilityRecorder {
         header[12..16].copy_from_slice(&payload_len_u32.to_le_bytes());
         header[16..48].copy_from_slice(&input_hash);
 
-        self.body.try_extend_from_slice(&header, alloc).map_err(RecordError::Alloc)?;
-        self.body.try_extend_from_slice(payload, alloc).map_err(RecordError::Alloc)?;
+        self.body.try_extend_from_slice(&header).map_err(RecordError::Alloc)?;
+        self.body.try_extend_from_slice(payload).map_err(RecordError::Alloc)?;
         self.event_count = next_count;
         Ok(seq)
     }
@@ -348,11 +347,11 @@ impl CapabilityRecorder {
         let mut out = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total)?, |v: Vec<u8>| {
             v.drop_with(alloc);
         });
-        out.try_extend_from_slice(&TRACE_MAGIC, alloc)?;
-        out.try_extend_from_slice(&self.code_id, alloc)?;
-        out.try_extend_from_slice(&self.event_count.to_le_bytes(), alloc)?;
-        out.try_extend_from_slice(&digest, alloc)?;
-        out.try_extend_from_slice(self.body.as_slice(), alloc)?;
+        out.try_extend_from_slice(&TRACE_MAGIC)?;
+        out.try_extend_from_slice(&self.code_id)?;
+        out.try_extend_from_slice(&self.event_count.to_le_bytes())?;
+        out.try_extend_from_slice(&digest)?;
+        out.try_extend_from_slice(self.body.as_slice())?;
         Ok(LinearGuard::dismiss(out))
     }
 
@@ -533,7 +532,7 @@ impl<'a> CapabilityReplayer<'a> {
             }
 
             index
-                .try_push(IndexedEvent { kind, input_hash, payload_start, payload_end }, alloc)
+                .try_push(IndexedEvent { kind, input_hash, payload_start, payload_end })
                 .map_err(|r| ReplayError::Alloc(r.why))?;
             offset = payload_end;
         }
@@ -683,27 +682,27 @@ use blaze_own::cap::Vec;
                     r.drop_with(alloc);
                 });
                 assert_eq!(
-                    rec.record_event(CapabilityEventKind::ClockNowNs, clock_in, &clock_ans, alloc)
+                    rec.record_event(CapabilityEventKind::ClockNowNs, clock_in, &clock_ans)
                         .expect("record clock"),
                     0
                 );
                 assert_eq!(
-                    rec.record_event(CapabilityEventKind::RngBytes, rng_in, &rng_ans, alloc)
+                    rec.record_event(CapabilityEventKind::RngBytes, rng_in, &rng_ans)
                         .expect("record rng"),
                     1
                 );
                 assert_eq!(
-                    rec.record_event(CapabilityEventKind::FsRead, fs_in, fs_ans, alloc)
+                    rec.record_event(CapabilityEventKind::FsRead, fs_in, fs_ans)
                         .expect("record fs"),
                     2
                 );
                 assert_eq!(
-                    rec.record_event(CapabilityEventKind::NetRecv, net_in, net_ans, alloc)
+                    rec.record_event(CapabilityEventKind::NetRecv, net_in, net_ans)
                         .expect("record net"),
                     3
                 );
                 assert_eq!(
-                    rec.record_event(CapabilityEventKind::Custom(9), custom_in, &custom_ans, alloc)
+                    rec.record_event(CapabilityEventKind::Custom(9), custom_in, &custom_ans)
                         .expect("record custom"),
                     4
                 );
@@ -813,7 +812,7 @@ use blaze_own::cap::Vec;
 
         // 6. Any tampered byte (payload, header code_id, or magic) is refused on open.
         let mut tampered_payload = LinearGuard::new(
-            { sealed.clone_in(alloc) },
+            { sealed.clone_in() },
             |v: Vec<u8>| v.drop_with(alloc),
         );
         let last_idx = tampered_payload.len() - 1;
@@ -824,7 +823,7 @@ use blaze_own::cap::Vec;
         assert!(matches!(payload_err, ReplayError::DigestMismatch { .. }));
 
         let mut tampered_header = LinearGuard::new(
-            { sealed.clone_in(alloc) },
+            { sealed.clone_in() },
             |v: Vec<u8>| v.drop_with(alloc),
         );
         tampered_header.as_mut_slice()[8] ^= 0x80;
@@ -834,7 +833,7 @@ use blaze_own::cap::Vec;
         assert!(matches!(header_err, ReplayError::DigestMismatch { .. }));
 
         let mut bad_magic = LinearGuard::new(
-            { sealed.clone_in(alloc) },
+            { sealed.clone_in() },
             |v: Vec<u8>| v.drop_with(alloc),
         );
         bad_magic.as_mut_slice()[0] = b'X';

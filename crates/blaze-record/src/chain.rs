@@ -479,7 +479,7 @@ pub struct Filing<'a, A: Allocator> {
 
 impl<A: Allocator> Drop for Filing<'_, A> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.handle(); self.placed.clear_and_free(alloc); }
+        {  self.placed.clear_and_free(); }
     }
 }
 
@@ -498,8 +498,8 @@ impl<'a, A: Allocator> Filing<'a, A> {
 
     fn remember<E>(&mut self, at: Slot, list: &'a [u8]) -> Result<(), Error<E>> {
         if !self.forgetful {
-            { let alloc = self.alloc.handle();
-                self.placed.try_push((at, list), alloc).map_err(|error| Error::Placement { at, why: error.why })?;
+            { 
+                self.placed.try_push((at, list)).map_err(|error| Error::Placement { at, why: error.why })?;
             }
         }
         Ok(())

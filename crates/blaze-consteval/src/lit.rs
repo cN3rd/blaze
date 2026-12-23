@@ -139,7 +139,7 @@ pub(crate) fn bytes<'a>(
                     return Err(Refusal::Literal(LitError::InteriorNul { at }));
                 }
             }
-            out.try_extend_from_slice(body.as_bytes(), alloc).map_err(scratch_failure)?;
+            out.try_extend_from_slice(body.as_bytes()).map_err(scratch_failure)?;
         } else {
             let body = rest.strip_prefix('"').and_then(|b| b.strip_suffix('"')).ok_or(LitError::NotThatKind)?.as_bytes();
             let mut at = 0;
@@ -163,17 +163,17 @@ pub(crate) fn bytes<'a>(
                 }
                 if current != b'\\' || single {
                     let b = u8::try_from(value).map_err(|_| LitError::NotThatKind)?;
-                    out.try_push(b, alloc).map_err(|error| scratch_failure(error.why))?;
+                    out.try_push(b).map_err(|error| scratch_failure(error.why))?;
                 } else {
                     let ch = core::char::from_u32(value).ok_or(LitError::NotThatKind)?;
                     let mut b = [0u8; 4];
-                    out.try_extend_from_slice(ch.encode_utf8(&mut b).as_bytes(), alloc).map_err(scratch_failure)?;
+                    out.try_extend_from_slice(ch.encode_utf8(&mut b).as_bytes()).map_err(scratch_failure)?;
                 }
                 at += used;
             }
         }
         if c {
-            out.try_push(0, alloc).map_err(|error| scratch_failure(error.why))?;
+            out.try_push(0).map_err(|error| scratch_failure(error.why))?;
         }
     }
     Ok(out)

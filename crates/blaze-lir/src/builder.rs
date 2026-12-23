@@ -197,10 +197,9 @@ impl<A: Allocator> BlockScratch<A> {
 
 impl<A: Allocator> Drop for BlockScratch<A> {
     fn drop(&mut self) {
-        let owner = Erased::new(&self.alloc);
-        { let alloc = owner.handle();
-            self.tags.clear_and_free(alloc);
-            self.indices.clear_and_free(alloc);
+        { 
+            self.tags.clear_and_free();
+            self.indices.clear_and_free();
         }
     }
 }

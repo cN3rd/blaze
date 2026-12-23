@@ -192,7 +192,7 @@ pub(crate) fn package_order<'a>(a: &LockPackage<'a>, b: &LockPackage<'a>) -> cor
 pub(crate) fn ordered_packages<'s, 'a>(lock: &'s Lock<'a>, alloc: Alloc<'_>) -> Vec<(usize, &'s LockPackage<'a>)>
 {
     let mut packages = crate::scratch(alloc);
-    packages.extend_from_iter(lock.packages.iter().enumerate(), alloc);
+    packages.extend_from_iter(lock.packages.iter().enumerate());
     packages.sort_by(|(_, a), (_, b)| package_order(a, b));
     LinearGuard::dismiss(packages)
 }

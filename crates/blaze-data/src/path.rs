@@ -220,7 +220,7 @@ impl<A: Allocator> Asked<A> {
 
 impl<A: Allocator> Drop for Asked<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.names, cap::Vec::new()).drop_with_fn(self.index.allocator(), drop);
+        replace_linear(&mut self.names, cap::Vec::new()).drop_with_fn(drop);
     }
 }
 
@@ -269,8 +269,7 @@ impl<'v, 'p, A: Allocator + Clone> Cursor<'v, 'p, A> {
     }
 
     fn reject_extra(&self, map: &'v Map<A>, asked: &Asked<A>) -> Result<(), ShapeError<A>> {
-        let storage = Erased::new(&self.alloc);
-        { let alloc = storage.handle();
+        { 
             let mut extra = cap::Vec::new();
             for (key, _) in map.iter() {
                 if !asked.contains(key) {
@@ -284,7 +283,7 @@ impl<'v, 'p, A: Allocator + Clone> Cursor<'v, 'p, A> {
                 note_unknown(&mut error.note, "field", extra.as_slice(), asked.names.iter().copied());
                 Err(error)
             };
-            extra.free(alloc);
+            extra.free();
             result
         }
     }

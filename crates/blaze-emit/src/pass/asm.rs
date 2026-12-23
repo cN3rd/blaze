@@ -209,9 +209,8 @@ impl<A: Allocator> Pass<'_, '_, A> {
 
         // 1. Registers and `sym` operands: explicit registers and symbols first, then classes.
         let mut placed: [Option<Placed>; OPERANDS_MOST] = [None; OPERANDS_MOST];
-        let scratch = self.scratch;
         let mut syms = blaze_own::LinearGuard::new(blaze_own::cap::Vec::<SymTarget>::new(), |v| {
-            { let alloc = scratch; v.free(alloc); }
+            {  v.free(); }
         });
         let (mut x_used, mut v_used) = (0u32, 0u32);
         let (mut next_input, mut next_member) = (0usize, 0u32);

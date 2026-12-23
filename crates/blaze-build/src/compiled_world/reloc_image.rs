@@ -274,19 +274,19 @@ pub struct RelocWorldWriter<'a> {
     pub code: &'a [RelocCode<'a>],
 }
 
-fn grow(out: &mut CapVec<u8>, len: usize, alloc: Alloc<'_>) -> Result<usize, RelocError> {
+fn grow(out: &mut CapVec<u8>, len: usize) -> Result<usize, RelocError> {
     let start = out.len();
     let end = start.checked_add(len).ok_or(TooLarge)?;
     narrow(end)?;
     if isize::try_from(end).is_err() {
         return Err(TooLarge);
     }
-    out.try_resize(end, 0, alloc).map_err(RelocError::Allocation)?;
+    out.try_resize(end, 0).map_err(RelocError::Allocation)?;
     Ok(start)
 }
 
-fn append(out: &mut CapVec<u8>, data: &[u8], alloc: Alloc<'_>) -> Result<(), RelocError> {
-    let start = grow(out, data.len(), alloc)?;
+fn append(out: &mut CapVec<u8>, data: &[u8]) -> Result<(), RelocError> {
+    let start = grow(out, data.len())?;
     write_at(out, start, data)
 }
 
@@ -294,21 +294,20 @@ fn table(
     out: &mut CapVec<u8>,
     count: usize,
     width: usize,
-    prefix: usize,
-    alloc: Alloc<'_>,
+    prefix: usize
 ) -> Result<usize, RelocError> {
     let len = count.checked_mul(width).and_then(|n| n.checked_add(prefix)).ok_or(TooLarge)?;
-    let at = grow(out, len, alloc)?;
+    let at = grow(out, len)?;
     write_word(out, at, narrow(count)?)?;
     Ok(at)
 }
 
 impl RelocWorldWriter<'_> {
     fn write_symbols(&self, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), RelocError> {
-        let base = table(out, self.items.len(), 48, 16, alloc)?;
+        let base = table(out, self.items.len(), 48, 16)?;
         let count = narrow(self.symbols.len())?;
         write_word(out, base + 4, count)?;
-        let pilots = grow(out, self.symbols.len().checked_mul(20).ok_or(TooLarge)?, alloc)?;
+        let pilots = grow(out, self.symbols.len().checked_mul(20).ok_or(TooLarge)?)?;
         let keys = base + 16 + self.items.len() * 12;
         let order = keys + self.items.len() * 32;
         let mut ids = scratch(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.items.len()).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
@@ -490,10 +489,9 @@ impl RelocWorldWriter<'_> {
     fn write_impls(
         &self,
         out: &mut CapVec<u8>,
-        ids: &[u32],
-        alloc: Alloc<'_>,
+        ids: &[u32]
     ) -> Result<(), RelocError> {
-        let start = table(out, self.impls.len(), 16, 8, alloc)?;
+        let start = table(out, self.impls.len(), 16, 8)?;
         for (i, row) in self.impls.iter().enumerate() {
             if u32_to_usize(row.header_off_and_flags >> 6) >= self.items.len() {
                 return Err(InvalidTable("impl header"));
@@ -508,7 +506,7 @@ impl RelocWorldWriter<'_> {
         let mut first = 0usize;
         for group in super::key_runs(ids, |&id| self.impl_key(id)) {
             let (tr, head) = self.impl_key(*group.first().ok_or(Bounds)?).ok_or(Bounds)?;
-            let at = grow(out, 16, alloc)?;
+            let at = grow(out, 16)?;
             write_word(out, at, tr)?;
             write_word(out, at + 4, head)?;
             write_word(out, at + 8, narrow(first)?)?;
@@ -517,7 +515,7 @@ impl RelocWorldWriter<'_> {
             first += group.len();
         }
         write_word(out, start + 4, groups)?;
-        let at = grow(out, ids.len() * 4, alloc)?;
+        let at = grow(out, ids.len() * 4)?;
         for (i, &id) in ids.iter().enumerate() {
             write_word(out, at + i * 4, id)?;
         }
@@ -560,7 +558,7 @@ impl RelocWorldWriter<'_> {
             return Err(TooLarge);
         }
         let mut ids = scratch(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.impls.len()).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
-        ids.extend_from_iter(0..count, alloc);
+        ids.extend_from_iter(0..count);
         ids.sort_unstable_by_key(|&id| (self.impl_key(id), id));
         let groups = super::key_runs(&ids, |&id| self.impl_key(id)).count();
         let len = self.encoded_len(narrow(groups)?)?;
@@ -572,14 +570,14 @@ impl RelocWorldWriter<'_> {
         write_at(out, 48, &self.target_hash)?;
         for (section, _) in SECTIONS {
             let padding = out.len().wrapping_neg() & 7;
-            grow(out, padding, alloc)?;
+            grow(out, padding)?;
             let start = out.len();
             match section {
-                Crates => self.write_crates(out, alloc)?,
+                Crates => self.write_crates(out)?,
                 Symbols => self.write_symbols(out, alloc)?,
-                Impls => self.write_impls(out, &ids, alloc)?,
-                Heads | Bodies => self.write_blobs(out, section == Bodies, alloc)?,
-                Code => self.write_code(out, alloc)?,
+                Impls => self.write_impls(out, &ids)?,
+                Heads | Bodies => self.write_blobs(out, section == Bodies)?,
+                Code => self.write_code(out)?,
             }
             let len = narrow(out.len() - start)?;
             write_word(out, section.descriptor(), narrow(start)?)?;
@@ -600,8 +598,8 @@ impl RelocWorldWriter<'_> {
         Ok(())
     }
 
-    fn write_crates(&self, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), RelocError> {
-        let start = table(out, self.crates.len(), 52, 4, alloc)?;
+    fn write_crates(&self, out: &mut CapVec<u8>) -> Result<(), RelocError> {
+        let start = table(out, self.crates.len(), 52, 4)?;
         let mut first = 0u32;
         for (i, krate) in self.crates.iter().enumerate() {
             if krate.first_item != first {
@@ -616,7 +614,7 @@ impl RelocWorldWriter<'_> {
             write_at(out, row + 12, &krate.hash.0)?;
             write_word(out, row + 44, krate.first_item)?;
             write_word(out, row + 48, krate.item_count)?;
-            append(out, krate.name, alloc)?;
+            append(out, krate.name)?;
         }
         if first != narrow(self.items.len())? {
             return Err(InvalidTable("crate item count"));
@@ -627,10 +625,9 @@ impl RelocWorldWriter<'_> {
     fn write_blobs(
         &self,
         out: &mut CapVec<u8>,
-        bodies: bool,
-        alloc: Alloc<'_>,
+        bodies: bool
     ) -> Result<(), RelocError> {
-        let start = table(out, self.items.len(), 4, 8, alloc)?;
+        let start = table(out, self.items.len(), 4, 8)?;
         let rows = u32_to_usize(word(out, Symbols.descriptor())) + 16;
         for (i, item) in self.items.iter().enumerate() {
             let off = narrow(out.len() - start)?;
@@ -639,7 +636,7 @@ impl RelocWorldWriter<'_> {
             let column = if bodies { 8 } else { 4 };
             write_word(out, rows + i * 12 + column, if blob.is_some() { off } else { BODYLESS })?;
             if let Some(bytes) = blob {
-                append(out, bytes, alloc)?;
+                append(out, bytes)?;
             }
         }
         let end = narrow(out.len() - start)?;
@@ -647,18 +644,18 @@ impl RelocWorldWriter<'_> {
         Ok(())
     }
 
-    fn write_code(&self, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), RelocError> {
-        let start = table(out, self.code.len(), 16, 4, alloc)?;
+    fn write_code(&self, out: &mut CapVec<u8>) -> Result<(), RelocError> {
+        let start = table(out, self.code.len(), 16, 4)?;
         for (i, entry) in self.code.iter().enumerate() {
             let row = start + 4 + i * 16;
             let off = narrow(out.len() - start)?;
             write_word(out, row, off)?;
             write_word(out, row + 4, narrow(entry.code.len())?)?;
-            append(out, entry.code, alloc)?;
+            append(out, entry.code)?;
             let reloc = narrow(out.len() - start)?;
             write_word(out, row + 8, reloc)?;
             write_word(out, row + 12, narrow(entry.relocations.len())?)?;
-            append(out, entry.relocations, alloc)?;
+            append(out, entry.relocations)?;
         }
         Ok(())
     }
@@ -1595,7 +1592,7 @@ pub(super) mod tests {
             Err(RelocError::DuplicateSymbol)
         );
         let mut buf = scratch(CapVec::new(), Alloc::global());
-        let result = { let alloc = Alloc::global(); table(&mut buf, crate::u32_to_usize(u32::MAX), 16, 4, alloc) };
+        let result = {  table(&mut buf, crate::u32_to_usize(u32::MAX), 16, 4) };
         assert_eq!(result, Err(TooLarge));
         let mut crates = [writer().crates[0]; 2];
         crates[0].item_count = u32::MAX;

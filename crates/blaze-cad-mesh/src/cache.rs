@@ -153,9 +153,9 @@ pub fn optimize_vertex_cache<'a>(view: &MeshView<'_>, opts: CacheOpts<'a, '_>) -
     out.data.parts.clear();
     out.data.roles.clear();
     for &t in order.as_slice().iter() {
-        crate::vecs::append(out.alloc, &mut out.data.triangles, item(view.triangles(), at(t))?)?;
-        crate::vecs::append(out.alloc, &mut out.data.parts, item(view.parts(), at(t))?)?;
-        crate::vecs::append(out.alloc, &mut out.data.roles, item(view.roles(), at(t))?)?;
+        crate::vecs::append(&mut out.data.triangles, item(view.triangles(), at(t))?)?;
+        crate::vecs::append(&mut out.data.parts, item(view.parts(), at(t))?)?;
+        crate::vecs::append(&mut out.data.roles, item(view.roles(), at(t))?)?;
     }
     built(out).map_err(CacheError::Built)
 }
@@ -179,14 +179,14 @@ pub fn optimize_vertex_fetch<'a>(view: &MeshView<'_>, opts: FetchOpts<'a, '_>) -
         out.copy_vertex(view, VertexId(v))?;
     }
     for tri in view.triangles() {
-        crate::vecs::append(out.alloc, &mut out.data.triangles, crate::vecs::rows3(new_index.as_slice(), *tri)?)?;
+        crate::vecs::append(&mut out.data.triangles, crate::vecs::rows3(new_index.as_slice(), *tri)?)?;
     }
-    ({ out.data.parts.try_extend_from_slice(view.parts(), out.alloc) })?;
-    ({ out.data.roles.try_extend_from_slice(view.roles(), out.alloc) })?;
+    ({ out.data.parts.try_extend_from_slice(view.parts()) })?;
+    ({ out.data.roles.try_extend_from_slice(view.roles()) })?;
     for edge in view.creases() {
         let lo = VertexId(item(new_index.as_slice(), edge.lo().index())?);
         let hi = VertexId(item(new_index.as_slice(), edge.hi().index())?);
-        crate::vecs::append(out.alloc, &mut out.data.creases, VertexPair::new(lo, hi))?;
+        crate::vecs::append(&mut out.data.creases, VertexPair::new(lo, hi))?;
     }
     out.data.creases.sort_unstable();
     built(out).map_err(CacheError::Built)

@@ -228,12 +228,10 @@ impl<A: Allocator + Clone> Plain<A> {
             }
         }
         self.view.clear();
-        let storage = Erased::new(&self.alloc);
-        { let alloc = storage.handle();
+        { 
             self.view.extend_from_iter(segs.iter().enumerate().filter_map(|(row, seg)| {
                 (seg.local && !dropped.contains(&seg.id)).then_some(row)
-            }),
-            alloc);
+            }));
         }
         self.view.sort_unstable_by_key(|&row| core::cmp::Reverse((segs.get(row).map(|seg| seg.count), row)));
         self.last_hit = None;

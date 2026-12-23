@@ -152,8 +152,7 @@ fn reference_walk<'w, W: Sources<'w>>(
     vals.extend_from_iter(nodes.iter().map(|n| match n {
         Node::Value(v) => *v,
         Node::Edges { .. } => None,
-    }),
-    alloc);
+    }));
     let bound = 4 * nodes.len() + 2;
     for _ in 0..bound {
         let mut changed = false;

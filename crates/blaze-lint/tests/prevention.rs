@@ -39,7 +39,7 @@ fn stacked_attributes_stop_at_their_own_target() {
 fn deep_and_incomplete_token_streams_reach_the_end_of_the_item_pass() {
     let depth = 2048u32;
     let heap = blaze_own::testing::heap().alloc();
-    { let alloc = heap;
+    { 
         for (prefix, open, middle, close, suffix) in [
             ("fn f() { ", "{", "x", "}", " }"),
             ("fn f() { ", "x.match { _ => ", "x", " }", " }"),
@@ -78,7 +78,7 @@ fn deep_and_incomplete_token_streams_reach_the_end_of_the_item_pass() {
                 assert!(matches!(blaze_lint::Variants::gather(source.as_str(), heap),
                     Err(blaze_lint::LintError::Capped { what: "bracket nesting in one file", .. })));
             }
-            source.free(alloc);
+            source.free();
         }
     }
 }

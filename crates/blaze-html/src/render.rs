@@ -90,10 +90,10 @@ impl<'a> DropWith<Alloc<'a>> for RenderSpan {
 
 impl<'a> DropWith<Alloc<'a>> for RenderTable {
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.headers.drop_with_fn(alloc, |cell| cell.drop_with_alloc_elems(alloc));
+        self.headers.drop_with_fn(|cell| cell.drop_with_alloc_elems(alloc));
         self.alignments.drop_with(alloc);
-        self.rows.drop_with_fn(alloc, |row| {
-            row.drop_with_fn(alloc, |cell| cell.drop_with_alloc_elems(alloc));
+        self.rows.drop_with_fn(|row| {
+            row.drop_with_fn(|cell| cell.drop_with_alloc_elems(alloc));
         });
     }
 }
@@ -733,15 +733,15 @@ fn append_collapsed_text(
 
     for ch in raw.chars() {
         if ch == '\u{00A0}' {
-            buf.try_push(' ', alloc)?;
+            buf.try_push(' ')?;
             prev_ws = false;
         } else if ch.is_ascii_whitespace() {
             if !prev_ws && !(at_start && buf.is_empty()) {
-                buf.try_push(' ', alloc)?;
+                buf.try_push(' ')?;
                 prev_ws = true;
             }
         } else {
-            buf.try_push(ch, alloc)?;
+            buf.try_push(ch)?;
             prev_ws = false;
         }
     }
@@ -751,7 +751,7 @@ fn append_collapsed_text(
     }
     if let Some(last) = spans.get_mut_at(spans.len().saturating_sub(1)) {
         if last.style == style && last.href.as_deref() == href {
-            last.text.try_push_str(buf.as_str(), alloc)?;
+            last.text.try_push_str(buf.as_str())?;
             return Ok(());
         }
     }
@@ -930,7 +930,7 @@ fn collect_table(
             .and_then(|pid| doc.node(pid))
             .map_or(false, |p| matches!(p.kind, NodeKind::Element { tag: Tag::Thead, .. }));
         let mut cells = LinearGuard::new(Vec::<Vec<RenderSpan>>::new(), |v| {
-            v.drop_with_fn(alloc, |cell| cell.drop_with_alloc_elems(alloc))
+            v.drop_with_fn(|cell| cell.drop_with_alloc_elems(alloc))
         });
         let mut cell_aligns = LinearGuard::new(Vec::<TextAlign>::new(), |v| v.drop_with(alloc));
         let mut saw_th = false;
@@ -941,11 +941,11 @@ fn collect_table(
                     saw_th = true;
                 }
                 let cell = collect_inline_spans(doc, cid, cx, alloc)?;
-                if let Err(e) = cells.try_push(cell, alloc) {
+                if let Err(e) = cells.try_push(cell) {
                     e.value.drop_with_alloc_elems(alloc);
                     return Err(e.why);
                 }
-                cell_aligns.try_push(doc.element_align(cid).unwrap_or(TextAlign::Left), alloc).map_err(|e| e.why)?;
+                cell_aligns.try_push(doc.element_align(cid).unwrap_or(TextAlign::Left)).map_err(|e| e.why)?;
             }
         }
         if cells.is_empty() {
@@ -959,10 +959,10 @@ fn collect_table(
             core::mem::swap(&mut table.alignments, &mut *cell_aligns);
         } else {
             for &al in cell_aligns.iter().skip(table.alignments.len()) {
-                table.alignments.try_push(al, alloc).map_err(|e| e.why)?;
+                table.alignments.try_push(al).map_err(|e| e.why)?;
             }
-            if let Err(e) = table.rows.try_push(LinearGuard::dismiss(cells), alloc) {
-                e.value.drop_with_fn(alloc, |cell| cell.drop_with_alloc_elems(alloc));
+            if let Err(e) = table.rows.try_push(LinearGuard::dismiss(cells)) {
+                e.value.drop_with_fn(|cell| cell.drop_with_alloc_elems(alloc));
                 return Err(e.why);
             }
         }
@@ -998,6 +998,6 @@ fn format_ordered_marker(n: u32, alloc: Alloc<'_>) -> Result<String, AllocFailur
     if let Some(slice) = digits.get(idx..).and_then(|s| core::str::from_utf8(s).ok()) {
         Ok::<_, blaze_own::AllocFailure>(out.push_str(slice))?;
     }
-    out.try_push('.', alloc)?;
+    out.try_push('.')?;
     Ok(LinearGuard::dismiss(out))
 }

@@ -112,8 +112,8 @@ fn power_and_reciprocal_pruning_preserve_both_zero_signs() {
         let branch = g.select(reciprocal, x, one);
         let pruned = test_value(prune_branches(&mut g, branch, &bounds));
         let iv = test_value(eval_interval(&g, power, &bounds));
-        { let alloc = heap();
-            let all = test_value(crate::eval_intervals(&g, power, &bounds, alloc));
+        { 
+            let all = test_value(crate::eval_intervals(&g, power, &bounds));
             assert_eq!(all.get(crate::u32_to_usize(power.0)), Some(&Some(iv)));
         }
         assert_eq!(test_value(eval_interval(&g, reciprocal, &bounds)), Interval::ENTIRE);
@@ -375,8 +375,8 @@ fn blaze_sim_property_random_exprs_match_dual_oracle_and_egraph_preserves_value(
 
         let df = oracle_value("diff", diff(&mut g, root, vx))?;
         let simp = oracle_value("simplify", simplify(&mut g, df))?;
-        { let alloc = heap();
-            let rev = oracle_value("grad_reverse", grad_reverse(&mut g, root, &[vx, vy], alloc))?;
+        { 
+            let rev = oracle_value("grad_reverse", grad_reverse(&mut g, root, &[vx, vy]))?;
 
             let dual_x = oracle_value("dual x", eval_dual(&g, root, &env, vx))?;
             let dual_y = oracle_value("dual y", eval_dual(&g, root, &env, vy))?;
@@ -517,9 +517,9 @@ fn grad_hessian_taylor_and_rust_ssa_emitter() {
     let sin_x = x.sin().id();
     let mut g = s.into_graph();
 
-    { let alloc = heap();
-        let gr = test_value(grad(&mut g, f_id, &[vx, vy], alloc));
-        let h = test_value(hessian(&mut g, f_id, &[vx, vy], alloc));
+    { 
+        let gr = test_value(grad(&mut g, f_id, &[vx, vy]));
+        let h = test_value(hessian(&mut g, f_id, &[vx, vy]));
         assert_eq!(gr.len(), 2);
         assert_eq!(h.len(), 4);
         // H_00 = d²f/dx² = 2y; H_01 = H_10 = 2x
@@ -554,9 +554,9 @@ fn reverse_mode_symbolic_grad_jacobian_and_multi_output_ssa_with_planted_bug_con
     let (f_id, g_id) = (f.id(), g_fn.id());
     let mut graph = s.into_graph();
 
-    { let alloc = heap();
-        let rev = test_value(grad_reverse(&mut graph, f_id, &[vx, vy], alloc));
-        let jac = test_value(jacobian(&mut graph, &[f_id, g_id], &[vx, vy], alloc));
+    { 
+        let rev = test_value(grad_reverse(&mut graph, f_id, &[vx, vy]));
+        let jac = test_value(jacobian(&mut graph, &[f_id, g_id], &[vx, vy]));
         assert_eq!(jac.len(), 4);
 
         let env = [0.8, 1.3];
@@ -578,7 +578,6 @@ fn reverse_mode_symbolic_grad_jacobian_and_multi_output_ssa_with_planted_bug_con
             f_id,
             &[vx, vy],
             AlgebraPlant::WrongReverseAdjointAccum,
-            alloc,
         ));
         let buggy_dx = test_value(graph.eval(buggy[0], &env));
         assert!(
@@ -751,8 +750,8 @@ fn select_relu_max_min_clamp_forward_reverse_and_comptime_match_dual_oracle() {
     // on points across multiple branches!
     let df_dx = test_value(diff(&mut g, fid, vx));
     let df_dy = test_value(diff(&mut g, fid, vy));
-    { let alloc = heap();
-        let rev = test_value(grad_reverse(&mut g, fid, &[vx, vy], alloc));
+    { 
+        let rev = test_value(grad_reverse(&mut g, fid, &[vx, vy]));
         let simp_f = test_value(simplify(&mut g, fid));
         let simp_dx = test_value(simplify(&mut g, df_dx));
 
@@ -972,14 +971,14 @@ fn jvp_hvp_and_active_vars_sparsity_match_full_hessian_oracle() {
     let dir = [dx.id(), dy.id(), dz.id()];
     let mut g = s.into_graph();
 
-    { let alloc = heap();
-        let active = test_value(active_vars(&g, f, 3, alloc));
+    { 
+        let active = test_value(active_vars(&g, f, 3));
         assert_eq!(active.as_slice(), &[true, true, false]);
 
         let directional = test_value(jvp(&mut g, f, &[vx, vy, vz], &dir));
-        let hv = test_value(hvp(&mut g, f, &[vx, vy, vz], &dir, alloc));
-        let h = test_value(hessian(&mut g, f, &[vx, vy, vz], alloc));
-        let grad_f = test_value(grad_reverse(&mut g, f, &[vx, vy, vz], alloc));
+        let hv = test_value(hvp(&mut g, f, &[vx, vy, vz], &dir));
+        let h = test_value(hessian(&mut g, f, &[vx, vy, vz]));
+        let grad_f = test_value(grad_reverse(&mut g, f, &[vx, vy, vz]));
 
         let env = [0.7, -1.3, 42.0, 0.4, -0.9, 1.5];
         let v = [env[3], env[4], env[5]];
@@ -1064,8 +1063,8 @@ fn declarative_rules_table_drives_egraph_and_exports_lean4_obligations() {
     let (_, y) = s.var("y");
     let e = (x.exp() * y.exp() + x.ln() + y.ln()).id();
     let mut g = s.into_graph();
-    { let alloc = heap();
-        let rules = test_value(standard_rewrite_rules(RewriteMode::FastMath, alloc));
+    { 
+        let rules = test_value(standard_rewrite_rules(RewriteMode::FastMath));
         let (simp, stats) = test_value(simplify_with_rules(&mut g, e, SimplifyOpts::default(), rules.as_slice()));
         assert!(stats.cost_after < stats.cost_before);
         assert!(close(test_value(g.eval(e, &[1.3, 2.7])), test_value(g.eval(simp, &[1.3, 2.7])), 1e-12));
@@ -1110,8 +1109,8 @@ fn quotient_derivatives_avoid_squaring_extreme_divisors() {
     let quotient = g.div(x, y);
     let dx = test_value(diff(&mut g, quotient, vx));
     let dy = test_value(diff(&mut g, quotient, vy));
-    { let alloc = heap();
-        let reverse = test_value(grad_reverse(&mut g, quotient, &[vx, vy], alloc));
+    { 
+        let reverse = test_value(grad_reverse(&mut g, quotient, &[vx, vy]));
         let env = [f64::from_bits(1), 1e-310];
         let expected = -(env[0] / env[1]) / env[1];
         assert!(expected.is_finite());

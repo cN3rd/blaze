@@ -394,8 +394,7 @@ impl<I: Id, A: Allocator> TableSet<I, A> {
         }
         let word = at / 64;
         if word >= self.storage.words.len() {
-            let erased = Erased::new(&self.storage.alloc);
-            ({ let alloc = erased.handle(); self.storage.words.try_resize(word + 1, 0, alloc) })?;
+            ({  self.storage.words.try_resize(word + 1, 0) })?;
         }
         let bit = 1u64 << (at % 64);
         let Some(slot) = self.storage.words.get_mut(word) else {

@@ -126,10 +126,10 @@ struct Digests<'s> {
 
 impl Drop for Digests<'_> {
     fn drop(&mut self) {
-        { let alloc = self.memo.slots.alloc;
-            self.open.clear_and_free(alloc);
-            self.kids.clear_and_free(alloc);
-            self.done.clear_and_free(alloc);
+        { 
+            self.open.clear_and_free();
+            self.kids.clear_and_free();
+            self.done.clear_and_free();
         }
     }
 }
@@ -975,9 +975,8 @@ const MAP_LINEAR_LIMIT: usize = 8;
 
 impl<V, A: Allocator> Drop for PtyMap<V, A> {
     fn drop(&mut self) {
-        let erased = Erased::new(&self.slots.alloc);
-        { let alloc = erased.handle();
-            self.entries.clear_and_free(alloc);
+        { 
+            self.entries.clear_and_free();
         }
     }
 }
@@ -1064,8 +1063,7 @@ pub(crate) struct IndexSlots<A: Allocator> {
 
 impl<A: Allocator> Drop for IndexSlots<A> {
     fn drop(&mut self) {
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.slots.clear_and_free(alloc); }
+        {  self.slots.clear_and_free(); }
     }
 }
 
@@ -1092,8 +1090,7 @@ impl<A: Allocator> IndexSlots<A> {
         }
         let capacity = len.checked_mul(2).and_then(usize::checked_next_power_of_two).ok_or(overflow)?;
         {
-            let erased = Erased::new(&index.alloc);
-            { let alloc = erased.handle(); index.slots.try_resize(capacity, 0, alloc)?; }
+            {  index.slots.try_resize(capacity, 0)?; }
         }
         index.populate(items, hash_of);
         Ok(index)
@@ -1204,9 +1201,9 @@ pub(crate) struct SparseReach<'s> {
 
 impl Drop for SparseReach<'_> {
     fn drop(&mut self) {
-        { let alloc = self.slots.alloc;
-            self.stack.clear_and_free(alloc);
-            self.children.clear_and_free(alloc);
+        { 
+            self.stack.clear_and_free();
+            self.children.clear_and_free();
         }
     }
 }

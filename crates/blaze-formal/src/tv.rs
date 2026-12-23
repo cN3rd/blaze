@@ -335,7 +335,7 @@ impl SymPool {
         if let Some(&id) = self.ids.get(&node) {
             return Ok(id);
         }
-        self.nodes.try_push(node, alloc).map_err(|_| TvRejection::AllocFailure)?;
+        self.nodes.try_push(node).map_err(|_| TvRejection::AllocFailure)?;
         // One-based IDs leave zero for unassigned SSA slots and absent guards.
         let end = u32::try_from(self.nodes.len()).map_err(|_| TvRejection::DepthExceeded)?;
         let id = SymId(NonZeroU32::new(end).ok_or(TvRejection::DepthExceeded)?);
@@ -398,7 +398,7 @@ impl SymPool {
                 } else if let Some(c) = self.as_const(b) {
                     self.collect_linear(a, scale.wrapping_mul(c), const_acc, terms, depth + 1, alloc)
                 } else {
-                    add_linear_term(terms, id, scale, alloc)
+                    add_linear_term(terms, id, scale)
                 }
             }
             Some(SymNode::Shl(a, b)) => {
@@ -413,7 +413,7 @@ impl SymPool {
                         alloc,
                     );
                 }
-                add_linear_term(terms, id, scale, alloc)
+                add_linear_term(terms, id, scale)
             }
             None | Some(SymNode::Guard { .. }) => Err(TvRejection::InvalidIr),
             Some(
@@ -426,7 +426,7 @@ impl SymPool {
                 | SymNode::CmpLt(..)
                 | SymNode::CmpEq(..)
                 | SymNode::Select { .. },
-            ) => add_linear_term(terms, id, scale, alloc),
+            ) => add_linear_term(terms, id, scale),
         }
     }
 
@@ -758,8 +758,7 @@ impl SymPool {
 fn add_linear_term(
     terms: &mut CompactVec<LinearTerm>,
     base: SymId,
-    coeff: i64,
-    alloc: Alloc<'_>,
+    coeff: i64
 ) -> Result<(), TvRejection> {
     for t in terms.as_mut_slice() {
         if t.base == base {
@@ -768,16 +767,15 @@ fn add_linear_term(
         }
     }
     terms
-        .try_push(LinearTerm { base, coeff }, alloc)
+        .try_push(LinearTerm { base, coeff })
         .map_err(|_| TvRejection::AllocFailure)
 }
 
 fn push_ub(
     ubs: &mut CompactVec<GuardedUb>,
-    item: GuardedUb,
-    alloc: Alloc<'_>,
+    item: GuardedUb
 ) -> Result<(), TvRejection> {
-    ubs.try_push(item, alloc).map_err(|_| TvRejection::AllocFailure)
+    ubs.try_push(item).map_err(|_| TvRejection::AllocFailure)
 }
 
 /// Symbolically evaluates a [`FuncIr`] into its canonical return [`SymId`] and set of
@@ -899,14 +897,13 @@ fn eval_sym_op(
             let sb = lookup_val(env, b)?;
             if let (Some(x), Some(y)) = (pool.as_const(sa), pool.as_const(sb)) {
                 if x.checked_add(y).is_none() {
-                    push_ub(ubs, GuardedUb { guard: active_guard, pred: UbPred::AlwaysUb }, alloc)?;
+                    push_ub(ubs, GuardedUb { guard: active_guard, pred: UbPred::AlwaysUb })?;
                 }
             } else if pool.as_const(sa) != Some(0) && pool.as_const(sb) != Some(0) {
                 let (lo, hi) = if sa <= sb { (sa, sb) } else { (sb, sa) };
                 push_ub(
                     ubs,
                     GuardedUb { guard: active_guard, pred: UbPred::NoSignedAddOverflow(lo, hi) },
-                    alloc,
                 )?;
             }
             pool.mk_add(sa, sb, alloc)
@@ -921,13 +918,12 @@ fn eval_sym_op(
             let sb = lookup_val(env, b)?;
             if let (Some(x), Some(y)) = (pool.as_const(sa), pool.as_const(sb)) {
                 if x.checked_sub(y).is_none() {
-                    push_ub(ubs, GuardedUb { guard: active_guard, pred: UbPred::AlwaysUb }, alloc)?;
+                    push_ub(ubs, GuardedUb { guard: active_guard, pred: UbPred::AlwaysUb })?;
                 }
             } else if sa != sb && pool.as_const(sb) != Some(0) {
                 push_ub(
                     ubs,
                     GuardedUb { guard: active_guard, pred: UbPred::NoSignedSubOverflow(sa, sb) },
-                    alloc,
                 )?;
             }
             pool.mk_sub(sa, sb, alloc)
@@ -942,7 +938,7 @@ fn eval_sym_op(
             let sb = lookup_val(env, b)?;
             if let (Some(x), Some(y)) = (pool.as_const(sa), pool.as_const(sb)) {
                 if x.checked_mul(y).is_none() {
-                    push_ub(ubs, GuardedUb { guard: active_guard, pred: UbPred::AlwaysUb }, alloc)?;
+                    push_ub(ubs, GuardedUb { guard: active_guard, pred: UbPred::AlwaysUb })?;
                 }
             } else if pool.as_const(sa) != Some(0)
                 && pool.as_const(sb) != Some(0)
@@ -953,7 +949,6 @@ fn eval_sym_op(
                 push_ub(
                     ubs,
                     GuardedUb { guard: active_guard, pred: UbPred::NoSignedMulOverflow(lo, hi) },
-                    alloc,
                 )?;
             }
             pool.mk_mul(sa, sb, alloc)
@@ -963,14 +958,13 @@ fn eval_sym_op(
             let sb = lookup_val(env, b)?;
             match (pool.as_const(sa), pool.as_const(sb)) {
                 (None | Some(_), Some(0)) => {
-                    push_ub(ubs, GuardedUb { guard: active_guard, pred: UbPred::AlwaysUb }, alloc)?;
+                    push_ub(ubs, GuardedUb { guard: active_guard, pred: UbPred::AlwaysUb })?;
                 }
                 (Some(x), Some(y)) => {
                     if x == i64::MIN && y == -1 {
                         push_ub(
                             ubs,
                             GuardedUb { guard: active_guard, pred: UbPred::AlwaysUb },
-                            alloc,
                         )?;
                     }
                 }
@@ -981,7 +975,6 @@ fn eval_sym_op(
                     push_ub(
                         ubs,
                         GuardedUb { guard: active_guard, pred: UbPred::DivSafe(sa, sb) },
-                        alloc,
                     )?;
                 }
             }
@@ -993,13 +986,12 @@ fn eval_sym_op(
             match pool.as_const(sb) {
                 Some(sh) if (0..64).contains(&sh) => {}
                 Some(_) => {
-                    push_ub(ubs, GuardedUb { guard: active_guard, pred: UbPred::AlwaysUb }, alloc)?;
+                    push_ub(ubs, GuardedUb { guard: active_guard, pred: UbPred::AlwaysUb })?;
                 }
                 None => {
                     push_ub(
                         ubs,
                         GuardedUb { guard: active_guard, pred: UbPred::ShiftInRange(sb) },
-                        alloc,
                     )?;
                 }
             }
@@ -1011,13 +1003,12 @@ fn eval_sym_op(
             match pool.as_const(sb) {
                 Some(sh) if (0..64).contains(&sh) => {}
                 Some(_) => {
-                    push_ub(ubs, GuardedUb { guard: active_guard, pred: UbPred::AlwaysUb }, alloc)?;
+                    push_ub(ubs, GuardedUb { guard: active_guard, pred: UbPred::AlwaysUb })?;
                 }
                 None => {
                     push_ub(
                         ubs,
                         GuardedUb { guard: active_guard, pred: UbPred::ShiftInRange(sb) },
-                        alloc,
                     )?;
                 }
             }
@@ -1058,14 +1049,13 @@ fn eval_sym_op(
             let sv = lookup_val(env, v)?;
             match pool.as_const(sv) {
                 Some(0) => {
-                    push_ub(ubs, GuardedUb { guard: active_guard, pred: UbPred::AlwaysUb }, alloc)?;
+                    push_ub(ubs, GuardedUb { guard: active_guard, pred: UbPred::AlwaysUb })?;
                 }
                 Some(_) => {}
                 None => {
                     push_ub(
                         ubs,
                         GuardedUb { guard: active_guard, pred: UbPred::NonZero(sv) },
-                        alloc,
                     )?;
                 }
             }
@@ -1297,7 +1287,7 @@ fn check_refinement(
             for i in 0..src_ubs.len() {
                 let item = *src_ubs.as_slice().get(i).ok_or(TvRejection::InvalidIr)?;
                 if let UbPred::DivSafe(_, d) = item.pred {
-                    push_ub(src_ubs, GuardedUb { guard: item.guard, pred: UbPred::NonZero(d) }, alloc)?;
+                    push_ub(src_ubs, GuardedUb { guard: item.guard, pred: UbPred::NonZero(d) })?;
                 }
             }
             src_ubs.as_mut_slice().sort_unstable();

@@ -706,9 +706,9 @@ impl OutlineScratch<'_> {
         let verification = detect_verification_enabled(text);
         let file = crate::lower::fill_file(ZirFile::empty(edition, extensions, verification), |file| {
             file.source_len = source_len;
-            file.strings.try_extend_from_slice(text.as_bytes(), alloc).map_err(ParseError::allocation)?;
-            file.raw_tokens.try_extend_from_slice(words, alloc).map_err(ParseError::allocation)?;
-            file.token_ranges.try_extend_from_slice(ranges, alloc).map_err(ParseError::allocation)
+            file.strings.try_extend_from_slice(text.as_bytes()).map_err(ParseError::allocation)?;
+            file.raw_tokens.try_extend_from_slice(words).map_err(ParseError::allocation)?;
+            file.token_ranges.try_extend_from_slice(ranges).map_err(ParseError::allocation)
         },
         alloc).map_err(TokensRefused::Parse)?;
         crate::lower::lower_tokens_in::<SideBySide, ByTokens>(

@@ -702,9 +702,9 @@ impl<'a> PageMetadata<'a> {
 
 impl Drop for PageMetadata<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.local();
-            self.rows.clear_and_free(alloc);
-            self.files.clear_and_free(alloc);
+        { 
+            self.rows.clear_and_free();
+            self.files.clear_and_free();
         }
     }
 }
@@ -735,7 +735,7 @@ impl Drop for RecordIndex<'_> {
         while let Some((_, worker, rows)) = self.pages.pop() {
             rows.drop_with(worker.local());
         }
-        { let alloc = self.alloc.local(); self.pages.clear_and_free(alloc) };
+        {  self.pages.clear_and_free() };
     }
 }
 
@@ -904,11 +904,11 @@ struct PageBuf<'p, 'm, 'a> {
 impl Drop for PageBuf<'_, '_, '_> {
     fn drop(&mut self) {
         let local = self.alloc.local();
-        { let alloc = local;
+        { 
             for section in &mut self.entries {
-                section.clear_and_free(alloc);
+                section.clear_and_free();
             }
-            self.merged_readers.clear_and_free(alloc);
+            self.merged_readers.clear_and_free();
         }
     }
 }
@@ -1514,9 +1514,9 @@ struct Partitioned<'a, T> {
 
 impl<T> Drop for Partitioned<'_, T> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.local();
-            self.items.clear_and_free(alloc);
-            self.offsets.clear_and_free(alloc);
+        { 
+            self.items.clear_and_free();
+            self.offsets.clear_and_free();
         }
     }
 }
@@ -1801,11 +1801,11 @@ impl<'k, 'a> Collected<'k, 'a> {
 
 impl Drop for Collected<'_, '_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.local();
-            self.names.clear_and_free(alloc);
-            self.cells.clear_and_free(alloc);
-            self.extra_names.clear_and_free(alloc);
-            self.extra_cells.clear_and_free(alloc);
+        { 
+            self.names.clear_and_free();
+            self.cells.clear_and_free();
+            self.extra_names.clear_and_free();
+            self.extra_cells.clear_and_free();
         }
     }
 }
@@ -2165,8 +2165,8 @@ fn intern_from_collected<'k, 'a>(
         },
     );
     drop(names);
-    { let alloc = cells.alloc.local(); cells.names.clear_and_free(alloc) };
-    { let alloc = extras.alloc.local(); extras.extra_names.clear_and_free(alloc) };
+    {  cells.names.clear_and_free() };
+    {  extras.extra_names.clear_and_free() };
     tasks.intern_sorted_names(&names_to_intern)?;
     drop(names_to_intern);
 
@@ -5124,9 +5124,9 @@ use super::{
 
         let mut shard_locks = job_buffer(root.page_shards.len(), alloc);
         let mut page_locks = job_buffer(root.page_count(), alloc);
-        { let alloc = alloc.local();
-            shard_locks.extend_from_iter((0..root.page_shards.len()).map(|_| OnceLock::new()), alloc);
-            page_locks.extend_from_iter((0..root.page_count()).map(|_| OnceLock::new()), alloc);
+        { 
+            shard_locks.extend_from_iter((0..root.page_shards.len()).map(|_| OnceLock::new()));
+            page_locks.extend_from_iter((0..root.page_count()).map(|_| OnceLock::new()));
         }
         let counting = CountingStored {
             root: &root,

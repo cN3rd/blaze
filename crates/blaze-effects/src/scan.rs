@@ -319,9 +319,9 @@ impl<N, E> Exit<N, E> {
 
 type Step<T, F> = Result<T, Exit<<F as EffectFacts>::Need, <F as EffectFacts>::Error>>;
 
-fn append<T: Copy, N, E>(rows: &mut Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), Exit<N, E>>
+fn append<T: Copy, N, E>(rows: &mut Vec<T>, value: T) -> Result<(), Exit<N, E>>
 {
-    match rows.try_push(value, alloc) {
+    match rows.try_push(value) {
         Ok(()) => Ok(()),
         Err(_) => Err(Exit::LIMIT),
     }
@@ -466,7 +466,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
             let exposure = self.slots.get(id).ok_or(Exit::LIMIT)?.exposure;
             if exposure != Exposure::Private {
                 self.charge(1)?;
-                append(&mut self.pending, (Flow::Argument(id), fact), alloc)?;
+                append(&mut self.pending, (Flow::Argument(id), fact))?;
                 if let Fact::Local(_) = fact {
                     if exposure == Exposure::HasLocal {
                         return Ok(());
@@ -477,9 +477,9 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
             let count = self.slots.get(id).ok_or(Exit::LIMIT)?.readers.len();
             self.charge(count)?;
             let slot = self.slots.get_mut(id).ok_or(Exit::LIMIT)?;
-            append(&mut slot.values, fact, alloc)?;
+            append(&mut slot.values, fact)?;
             for &edge in slot.readers.iter() {
-                append(&mut self.pending, (edge, fact), alloc)?;
+                append(&mut self.pending, (edge, fact))?;
             }
         }
         Ok(())
@@ -492,9 +492,9 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
             let count = self.slots.get(id).ok_or(Exit::LIMIT)?.values.len();
             self.charge(count)?;
             let slot = self.slots.get_mut(id).ok_or(Exit::LIMIT)?;
-            append(&mut slot.readers, edge, alloc)?;
+            append(&mut slot.readers, edge)?;
             for &fact in slot.values.iter() {
-                append(&mut self.pending, (edge, fact), alloc)?;
+                append(&mut self.pending, (edge, fact))?;
             }
         }
         Ok(())
@@ -526,7 +526,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
             self.charge(count)?;
             let parent = self.slots.get_mut(a).ok_or(Exit::LIMIT)?;
             for &fact in parent.values.iter() {
-                append(&mut self.pending, (Flow::Argument(a), fact), alloc)?;
+                append(&mut self.pending, (Flow::Argument(a), fact))?;
             }
             let mut exposure = Exposure::NoLocal;
             parent.values.retain_mut(|fact| match *fact {
@@ -611,7 +611,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
             match (row.parent, row.projection) {
                 (Some(parent), Some(proj)) => {
                     let ty = self.body.places.get(parent.index()).ok_or(Exit::LIMIT)?.ty;
-                    append(&mut path, (at, ty, proj), alloc)?;
+                    append(&mut path, (at, ty, proj))?;
                     at = parent;
                 }
                 (None, None) => {
@@ -799,7 +799,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
     ) -> Step<(), F> {
         let ty = self.body.places.get(place.index()).ok_or(Exit::LIMIT)?.ty;
         let target = need_or(self.facts.drop_glue(ty, style))?;
-        append(&mut self.drops, target, alloc)?;
+        append(&mut self.drops, target)?;
         if target.is_some() {
             let pool = self.slot()?;
             self.slots.get_mut(pool).ok_or(Exit::LIMIT)?.exposure = Exposure::NoLocal;
@@ -928,8 +928,7 @@ impl<I: Copy> Scan<I> {
         &mut self,
         region: Region,
         w: Witness<I>,
-        slots: &mut [Option<usize>],
-        alloc: Alloc<'_>,
+        slots: &mut [Option<usize>]
     ) -> Result<(), Exit<N, E>> {
         match region.root {
             Root::Global => self.word(EffectSet::STATE, w),
@@ -945,7 +944,7 @@ impl<I: Copy> Scan<I> {
                     }
                     None => {
                         *slot = Some(self.via.len());
-                        append(&mut self.via, v, alloc)?;
+                        append(&mut self.via, v)?;
                     }
                 }
             }
@@ -1010,7 +1009,7 @@ fn scan_inner<F: EffectFacts>(
     for (local, decl) in body.locals.iter().enumerate().skip(1) {
         let LocalKind::Param(j) = decl.kind else { break };
         let shape = w.shape(decl.ty)?;
-        append(&mut hops, shape.hop(), alloc)?;
+        append(&mut hops, shape.hop())?;
         let fact = match shape {
             Shape::Scalar => None,
             Shape::Ref { .. } | Shape::Ptr { .. } | Shape::Boxed { .. } => {
@@ -1082,7 +1081,7 @@ fn scan_inner<F: EffectFacts>(
         for row in rows {
             let at = row.span;
             if let Some((_, value)) = assignment(body, row.kind)? {
-                value_events(&w, value, at, &mut out, &mut via_slots, &mut subs.remaining, alloc)?;
+                value_events(&w, value, at, &mut out, &mut via_slots, &mut subs.remaining)?;
                 continue;
             }
             match row.kind {
@@ -1092,7 +1091,7 @@ fn scan_inner<F: EffectFacts>(
                         contextual: using_args,
                         explicit: args,
                     };
-                    call_events(&w, callee, args, at, &mut subs, &mut out, &recursion, b, alloc)?;
+                    call_events(&w, callee, args, at, &mut subs, &mut out, &recursion, b)?;
                 }
                 StmtKind::Intrinsic { callee, args, .. } | StmtKind::TailCall { callee, args } => {
                     let args = CallOperands {
@@ -1100,15 +1099,15 @@ fn scan_inner<F: EffectFacts>(
                         contextual: Range::EMPTY,
                         explicit: args,
                     };
-                    call_events(&w, callee, args, at, &mut subs, &mut out, &recursion, b, alloc)?;
+                    call_events(&w, callee, args, at, &mut subs, &mut out, &recursion, b)?;
                 }
                 StmtKind::DropPlace { place, .. } => {
                     let target = drops.next().ok_or(Exit::LIMIT)?;
-                    drop_events(&w, place, None, target, at, &mut subs, &mut out, alloc)?;
+                    drop_events(&w, place, None, target, at, &mut subs, &mut out)?;
                 }
                 StmtKind::DropWith { place, ctx, .. } => {
                     let target = drops.next().ok_or(Exit::LIMIT)?;
-                    drop_events(&w, place, Some(ctx), target, at, &mut subs, &mut out, alloc)?;
+                    drop_events(&w, place, Some(ctx), target, at, &mut subs, &mut out)?;
                 }
                 StmtKind::Assert { cond, expected, msg, .. } => {
                     operand_events(&w, cond, at, &mut out)?;
@@ -1193,8 +1192,7 @@ fn call_events<F: EffectFacts>(
     subs: &mut SubBuf,
     out: &mut Scan<F::Inst>,
     recursion: &recursion::RecursionCtx<'_>,
-    block: usize,
-    alloc: Alloc<'_>,
+    block: usize
 ) -> Step<(), F> {
     let callee = *w.body.callees.get(callee.index()).ok_or(Exit::LIMIT)?;
     let target = match callee {
@@ -1231,7 +1229,7 @@ fn call_events<F: EffectFacts>(
         if needs_subs && !matches!(ty, Some(PortableTy::FnDef { .. } | PortableTy::FnPtr { .. })) {
             let first = u32::from(matches!(ty, Some(PortableTy::Closure { .. })));
             offsets = first..=1;
-            arg_subs_of(w, op, 0, subs, alloc)?;
+            arg_subs_of(w, op, 0, subs)?;
         }
     }
     // Recovering a function item for callback bounds does not turn a value
@@ -1260,7 +1258,7 @@ fn call_events<F: EffectFacts>(
         if needs_subs {
             for offset in offsets.clone() {
                 let arg = param.checked_add(offset).ok_or(Exit::LIMIT)?;
-                arg_subs_of(w, op, arg, subs, alloc)?;
+                arg_subs_of(w, op, arg, subs)?;
             }
         }
         if infer_params && param < u16::BITS && recursion::smaller(recursion, w.facts, block, op, param)? {
@@ -1269,13 +1267,13 @@ fn call_events<F: EffectFacts>(
         if let Some(arg) = explicit_arg {
             if let Some(bound) = need_or(w.facts.bound(bound_callee, arg))? {
                 let value = need_or(w.facts.callable(operand_ty(w.body, op).ok_or(Exit::LIMIT)?))?;
-                append(&mut out.bound_args, BoundArg { at, arg, bound, value }, alloc)?;
+                append(&mut out.bound_args, BoundArg { at, arg, bound, value })?;
             }
         }
     }
     let measure = if smaller == 0 { measure } else { RecursionMeasure::StrictlySmallerParams(smaller) };
     subs.rows.sort_unstable();
-    record_target(target, at, measure, &subs.rows, out, alloc).map_err(Exit::Err)
+    record_target(target, at, measure, &subs.rows, out).map_err(Exit::Err)
 }
 
 fn drop_events<F: EffectFacts>(
@@ -1285,22 +1283,21 @@ fn drop_events<F: EffectFacts>(
     target: Option<Target<F::Inst>>,
     at: Span,
     subs: &mut SubBuf,
-    out: &mut Scan<F::Inst>,
-    alloc: Alloc<'_>,
+    out: &mut Scan<F::Inst>
 ) -> Step<(), F> {
     if let Some(target) = target {
         if matches!(target, Target::Row { .. } | Target::Unseen(_)) {
-            return record_target(target, at, RecursionMeasure::None, &[], out, alloc).map_err(Exit::Err);
+            return record_target(target, at, RecursionMeasure::None, &[], out).map_err(Exit::Err);
         }
         let address = w.places.get(place.index()).copied().flatten().ok_or(Exit::LIMIT)?.address;
         subs.rows.clear();
-        subs_from_facts(w, w.values(address)?, 0, Some(Mode::Excl), subs, alloc)?;
+        subs_from_facts(w, w.values(address)?, 0, Some(Mode::Excl), subs)?;
         if let Some(local) = context {
             let hop = w.shape(w.body.locals.get(local.index()).ok_or(Exit::LIMIT)?.ty)?.hop();
-            subs_from_facts(w, w.values(local.index())?, 1, hop, subs, alloc)?;
+            subs_from_facts(w, w.values(local.index())?, 1, hop, subs)?;
         }
         subs.rows.sort_unstable();
-        record_target(target, at, RecursionMeasure::None, &subs.rows, out, alloc).map_err(Exit::Err)?;
+        record_target(target, at, RecursionMeasure::None, &subs.rows, out).map_err(Exit::Err)?;
     }
     Ok(())
 }
@@ -1311,8 +1308,7 @@ fn record_target<I: Copy, E>(
     at: Span,
     measure: RecursionMeasure,
     arg_subs: &[Sub],
-    out: &mut Scan<I>,
-    alloc: Alloc<'_>,
+    out: &mut Scan<I>
 ) -> Result<(), ScanError<E>> {
     match target {
         Target::Body(i) | Target::Allocator(i) => {
@@ -1323,7 +1319,7 @@ fn record_target<I: Copy, E>(
                 return Err(ScanError::TooManySubs);
             };
             let subs_end = subs_start.checked_add(count).ok_or(ScanError::TooManySubs)?;
-            if out.calls.try_reserve(1).is_err() || out.subs.try_extend_from_slice(arg_subs, alloc).is_err() {
+            if out.calls.try_reserve(1).is_err() || out.subs.try_extend_from_slice(arg_subs).is_err() {
                 return Err(ScanError::TooManySubs);
             }
             let allocator = matches!(target, Target::Allocator(_));
@@ -1342,12 +1338,11 @@ fn arg_subs_of<F: EffectFacts>(
     w: &Walker<'_, '_, F>,
     op: Operand,
     arg: u32,
-    into: &mut SubBuf,
-    alloc: Alloc<'_>,
+    into: &mut SubBuf
 ) -> Step<(), F> {
     let f = w.operand_facts(op)?;
     let hop = w.shape(operand_ty(w.body, op).ok_or(Exit::LIMIT)?)?.hop();
-    subs_from_facts(w, f, arg, hop, into, alloc)
+    subs_from_facts(w, f, arg, hop, into)
 }
 
 /// Substitutions from a value's pointer facts, `hop` the value's own pointer hop (`None` for a
@@ -1358,8 +1353,7 @@ fn subs_from_facts<F: EffectFacts>(
     facts: &[Fact],
     arg: u32,
     hop: Option<Mode>,
-    into: &mut SubBuf,
-    alloc: Alloc<'_>,
+    into: &mut SubBuf
 ) -> Step<(), F> {
     into.remaining = into.remaining.checked_sub(facts.len()).ok_or(Exit::LIMIT)?;
     let mut local = None;
@@ -1375,7 +1369,7 @@ fn subs_from_facts<F: EffectFacts>(
             }
             Fact::Region { root, mode, how: How::Exact | How::Whole } => {
                 external = true;
-                push_sub(into, Sub { arg, root, floor: mode }, alloc)?
+                push_sub(into, Sub { arg, root, floor: mode })?
             }
             Fact::Region { root, mode, how: How::Opaque } => {
                 external = true;
@@ -1385,7 +1379,7 @@ fn subs_from_facts<F: EffectFacts>(
                     Some(h) => mode.join(h),
                     None => mode,
                 };
-                push_sub(into, Sub { arg, root, floor }, alloc)?;
+                push_sub(into, Sub { arg, root, floor })?;
             }
         }
     }
@@ -1396,7 +1390,7 @@ fn subs_from_facts<F: EffectFacts>(
         for f in contents {
             if let Fact::Region { root, mode, .. } = *f {
                 external = true;
-                push_sub(into, Sub { arg, root, floor: mode }, alloc)?;
+                push_sub(into, Sub { arg, root, floor: mode })?;
             }
         }
     }
@@ -1406,7 +1400,7 @@ fn subs_from_facts<F: EffectFacts>(
         let mut reached = None;
         for &fact in contents {
             match fact {
-                Fact::Region { root, mode, .. } => push_sub(into, Sub { arg, root, floor: mode }, alloc)?,
+                Fact::Region { root, mode, .. } => push_sub(into, Sub { arg, root, floor: mode })?,
                 Fact::Local(m) => {
                     let group = w.root(idx(m))?;
                     if reached.is_some_and(|previous| previous != group) {
@@ -1422,7 +1416,7 @@ fn subs_from_facts<F: EffectFacts>(
                 into.remaining = into.remaining.checked_sub(values.len()).ok_or(Exit::LIMIT)?;
                 for &fact in values {
                     if let Fact::Region { root, mode, .. } = fact {
-                        push_sub(into, Sub { arg, root, floor: mode }, alloc)?;
+                        push_sub(into, Sub { arg, root, floor: mode })?;
                     }
                 }
             }
@@ -1449,7 +1443,7 @@ impl DropWith<Alloc<'_>> for SubBuf {
 }
 
 /// Validate both keys because clearing rows between calls leaves stale indices.
-fn push_sub<N, E>(into: &mut SubBuf, s: Sub, alloc: Alloc<'_>) -> Result<(), Exit<N, E>> {
+fn push_sub<N, E>(into: &mut SubBuf, s: Sub) -> Result<(), Exit<N, E>> {
     let slot = match s.root {
         Root::Global => 0,
         Root::Param(j) => idx(j).checked_add(1).ok_or(Exit::LIMIT)?,
@@ -1462,7 +1456,7 @@ fn push_sub<N, E>(into: &mut SubBuf, s: Sub, alloc: Alloc<'_>) -> Result<(), Exi
         }
     }
     *latest = into.rows.len();
-    append(&mut into.rows, s, alloc)
+    append(&mut into.rows, s)
 }
 
 fn operand_events<F: EffectFacts>(
@@ -1493,8 +1487,7 @@ fn value_events<F: EffectFacts>(
     at: Span,
     out: &mut Scan<F::Inst>,
     via_slots: &mut [Option<usize>],
-    remaining: &mut usize,
-    alloc: Alloc<'_>,
+    remaining: &mut usize
 ) -> Step<(), F> {
     match value {
         Value::Use(op) | Value::Repeat { operand: op, .. } | Value::Unary { operand: op, .. } => {
@@ -1534,10 +1527,10 @@ fn value_events<F: EffectFacts>(
                             // Into this body's own local: memory it owns, not `state`.
                             Fact::Local(_) => {}
                             Fact::Region { root, mode, how: How::Exact | How::Whole } => {
-                                out.state_in(Region { root, mode }, wit, via_slots, alloc)?
+                                out.state_in(Region { root, mode }, wit, via_slots)?
                             }
                             Fact::Region { root, mode, how: How::Opaque } => {
-                                out.state_in(Region { root, mode: mode.join(hop) }, wit, via_slots, alloc)?;
+                                out.state_in(Region { root, mode: mode.join(hop) }, wit, via_slots)?;
                             }
                         }
                     }
@@ -1606,7 +1599,7 @@ fn compute_reachable<F: EffectFacts>(
     }
     let mut work = guard(Vec::new(), alloc);
     *cfg.reachable.first_mut().ok_or(Exit::LIMIT)? = true;
-    append(&mut work, Block(0), alloc)?;
+    append(&mut work, Block(0))?;
     while let Some(block) = work.pop() {
         let rows = body.blocks.get(block.index())
             .and_then(|b| body.statements.get(b.stmts.range()))
@@ -1674,7 +1667,7 @@ fn compute_reachable<F: EffectFacts>(
             };
             if !*seen {
                 *seen = true;
-                if work.try_push(to, alloc).is_err() {
+                if work.try_push(to).is_err() {
                     status = Err(Exit::LIMIT);
                 }
             }

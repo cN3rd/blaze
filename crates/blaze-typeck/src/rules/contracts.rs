@@ -484,8 +484,7 @@ fn extract_constraints(
     vars: &VarMap,
     int_lit: &impl Fn(ExprId) -> Option<i64>,
     out: &mut Vec<(ExprId, OctConstraint)>,
-    start_depth: usize,
-    alloc: Alloc<'_>,
+    start_depth: usize
 ) -> Result<(), ContractViolation> {
     let mut stack = [(expr, start_depth); MAX_WORKLIST_ITEMS];
     let mut top: usize = 1;
@@ -527,7 +526,7 @@ fn extract_constraints(
                 if out.len() >= usize::from(u16::MAX) {
                     return Err(FormalError::SizeOverflow.into());
                 }
-                out.try_push((cur, constraint.ok_or(unsupported)?), alloc).map_err(constraint_growth)?;
+                out.try_push((cur, constraint.ok_or(unsupported)?)).map_err(constraint_growth)?;
             }
             PureExpr::Integer | PureExpr::Local(_) | PureExpr::Neg(_) => return Err(unsupported),
         }
@@ -774,7 +773,7 @@ pub fn verify_body_contracts<'a>(
     // 2. Lower `requires(...)` clauses into octagonal constraints.
     let mut req_constraints = crate::scratch_vec::<(ExprId, OctConstraint)>(alloc);
     for &req_expr in body.requires {
-        ({ extract_constraints(body, req_expr, &vars, &int_lit, &mut req_constraints, 0, alloc) })?;
+        ({ extract_constraints(body, req_expr, &vars, &int_lit, &mut req_constraints, 0) })?;
     }
 
     // Reserve the return slot after requires, preserving the variable order used by wire checks.
@@ -795,7 +794,7 @@ pub fn verify_body_contracts<'a>(
     // Postconditions see parameters and the result, never body-local bindings.
     let mut ens_constraints = crate::scratch_vec::<(ExprId, OctConstraint)>(alloc);
     for &ens_expr in body.ensures {
-        ({ extract_constraints(body, ens_expr, &vars, &int_lit, &mut ens_constraints, 0, alloc) })?;
+        ({ extract_constraints(body, ens_expr, &vars, &int_lit, &mut ens_constraints, 0) })?;
     }
 
     // 3. Lower straight-line `let x = expr;` assignments + return value binding.
@@ -814,14 +813,14 @@ pub fn verify_body_contracts<'a>(
             return Err(unsupported);
         }
         let term = extract_lin_term(body, init, &vars, &int_lit, 0, ret_var).ok_or(unsupported)?;
-        ({ assigns.try_push(lin_term_to_assign(vars.intern(pat)?, term), alloc) }).map_err(constraint_growth)?;
+        ({ assigns.try_push(lin_term_to_assign(vars.intern(pat)?, term)) }).map_err(constraint_growth)?;
     }
     // Even an unbound return value can mutate a variable mentioned by an ensures clause.
     if let Some(expr) = root_tail {
         let term = extract_lin_term(body, expr, &vars, &int_lit, 0, ret_var)
             .ok_or(ContractViolation::UnsupportedTail { expr })?;
         if let Some(dst) = ret_var {
-            ({ assigns.try_push(lin_term_to_assign(dst, term), alloc) }).map_err(constraint_growth)?;
+            ({ assigns.try_push(lin_term_to_assign(dst, term)) }).map_err(constraint_growth)?;
         }
     }
 

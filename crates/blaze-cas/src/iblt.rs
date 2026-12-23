@@ -248,8 +248,8 @@ impl<'a> Schedule<'a> {
 
     fn add(&mut self, symbol: CodedSymbol, mapping: RandomMapping) -> Result<(), Error> {
         let item = self.items.len();
-        ({ self.items.try_push(symbol, self.alloc) }).map_err(|error| Error::Allocation(error.why))?;
-        ({ self.mapping.try_push(mapping, self.alloc) }).map_err(|error| Error::Allocation(error.why))?;
+        ({ self.items.try_push(symbol) }).map_err(|error| Error::Allocation(error.why))?;
+        ({ self.mapping.try_push(mapping) }).map_err(|error| Error::Allocation(error.why))?;
         self.next.try_push((mapping.index(), item)).map_err(|error| Error::Allocation(error.why))
     }
 
@@ -369,7 +369,7 @@ impl<'a> Decoder<'a> {
         if self.is_complete() && !cell.is_zero() {
             return Err(Error::Corrupt);
         }
-        ({ self.cells.try_push(CodedSymbol::default(), self.local.alloc) }).map_err(|error| Error::Allocation(error.why))?;
+        ({ self.cells.try_push(CodedSymbol::default()) }).map_err(|error| Error::Allocation(error.why))?;
         self.replace(index, cell)?;
         while let Some(index) = self.work.pop() {
             let pure = *self.cells.get(index).ok_or(Error::Corrupt)?;
@@ -392,7 +392,7 @@ impl<'a> Decoder<'a> {
         if !after.is_zero() {
             self.nonzero += 1;
             if after.pure() {
-                ({ self.work.try_push(index, self.local.alloc) }).map_err(|error| Error::Allocation(error.why))?;
+                ({ self.work.try_push(index) }).map_err(|error| Error::Allocation(error.why))?;
             }
         }
         *cell = after;

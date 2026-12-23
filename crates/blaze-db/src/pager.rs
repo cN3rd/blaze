@@ -423,7 +423,7 @@ struct ClockCache {
 const _: () = assert!(core::mem::size_of::<ClockCache>() == 72);
 
 impl ClockCache {
-    fn new(capacity: usize, alloc: Alloc<'_>) -> Result<Self, DbError> {
+    fn new(capacity: usize) -> Result<Self, DbError> {
         // The cache cannot contain more distinct pages than the volume bitmap.
         let max_pages = usize::try_from(MAX_BITMAP_BLOCKS)?;
         let cap = capacity.clamp(1, max_pages);
@@ -431,7 +431,7 @@ impl ClockCache {
         let blocks = match blaze_own::cap::try_from_elem(Block4K::ZERO, cap) {
             Ok(blocks) => blocks,
             Err(err) => {
-                slots.clear_and_free(alloc);
+                slots.clear_and_free();
                 return Err(err.into());
             }
         };
@@ -641,11 +641,10 @@ pub struct PreparedPagerCommit<A: Allocator> {
 
 impl<A: Allocator> Drop for PreparedPagerCommit<A> {
     fn drop(&mut self) {
-        let heap = Erased::new(&self.alloc);
-        { let alloc = heap.handle();
-            self.pages_to_write.clear_and_free(alloc);
-            self.retired_to_trim.clear_and_free(alloc);
-            self.next_bitmap.clear_and_free(alloc);
+        { 
+            self.pages_to_write.clear_and_free();
+            self.retired_to_trim.clear_and_free();
+            self.next_bitmap.clear_and_free();
         }
     }
 }
@@ -731,8 +730,7 @@ struct PagerBuffers<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> PagerBuffers<A> {
     fn new(alloc: A, cache_slots: usize, bitmap: &[u8]) -> Result<Self, DbError> {
-        let heap = Erased::new(alloc);
-        let cache = { let alloc = heap.handle(); ClockCache::new(cache_slots, alloc)? };
+        let cache = {  ClockCache::new(cache_slots)? };
         let mut buffers = Self {
             alloc,
             committed_bitmap: Vec::new(),
@@ -742,9 +740,9 @@ impl<A: Allocator + Copy> PagerBuffers<A> {
             tx_slots: Vec::new(),
             tx_retired: Vec::new(),
         };
-        { let alloc = heap.handle();
-            buffers.committed_bitmap.try_extend_from_slice(bitmap, alloc)?;
-            buffers.working_bitmap.try_extend_from_slice(bitmap, alloc)?;
+        { 
+            buffers.committed_bitmap.try_extend_from_slice(bitmap)?;
+            buffers.working_bitmap.try_extend_from_slice(bitmap)?;
         }
         Ok(buffers)
     }
@@ -752,15 +750,14 @@ impl<A: Allocator + Copy> PagerBuffers<A> {
 
 impl<A: Allocator + Copy> Drop for PagerBuffers<A> {
     fn drop(&mut self) {
-        let heap = Erased::new(self.alloc);
-        { let alloc = heap.handle();
-            self.tx_retired.clear_and_free(alloc);
-            self.dirty_pages.clear_and_free(alloc);
-            self.tx_slots.clear_and_free(alloc);
-            self.working_bitmap.clear_and_free(alloc);
-            self.committed_bitmap.clear_and_free(alloc);
-            self.cache.slots.clear_and_free(alloc);
-            self.cache.blocks.clear_and_free(alloc);
+        { 
+            self.tx_retired.clear_and_free();
+            self.dirty_pages.clear_and_free();
+            self.tx_slots.clear_and_free();
+            self.working_bitmap.clear_and_free();
+            self.committed_bitmap.clear_and_free();
+            self.cache.slots.clear_and_free();
+            self.cache.blocks.clear_and_free();
         }
     }
 }
@@ -1200,8 +1197,7 @@ impl<D: BlockDriver, A: Allocator + Copy> Pager<D, A> {
         // MAX_BITMAP_BLOCKS, so every in-range PBA fits both usize and this slice.
         if self.buffers.tx_slots.is_empty() {
             let len = self.capacity.truncate_to::<usize>();
-            let heap = Erased::new(self.buffers.alloc);
-            { let alloc = heap.handle(); self.buffers.tx_slots.try_resize(len, TX_UNUSED, alloc)?; }
+            {  self.buffers.tx_slots.try_resize(len, TX_UNUSED)?; }
         } else {
             self.buffers.tx_slots.as_mut_slice().fill(TX_UNUSED);
         }
@@ -1276,8 +1272,7 @@ impl<D: BlockDriver, A: Allocator + Copy> Pager<D, A> {
                 return Err(DbError::CorruptPage { page: pba, reason: "page already retired" });
             }
             TX_UNUSED => {
-                let heap = Erased::new(self.buffers.alloc);
-                { let alloc = heap.handle(); self.buffers.tx_retired.try_push(pba, alloc)?; }
+                {  self.buffers.tx_retired.try_push(pba)?; }
                 *current = TX_RETIRED;
                 return Ok(());
             }
@@ -1335,8 +1330,7 @@ impl<D: BlockDriver, A: Allocator + Copy> Pager<D, A> {
             return Err(DbError::CorruptPage { page: pba, reason: "page already staged" });
         }
         let slot = u16::try_from(self.buffers.dirty_pages.len())?;
-        let heap = Erased::new(self.buffers.alloc);
-        { let alloc = heap.handle(); self.buffers.dirty_pages.try_push((pba, block), alloc)?; }
+        {  self.buffers.dirty_pages.try_push((pba, block))?; }
         *current = slot;
         Ok(())
     }
@@ -1433,8 +1427,7 @@ impl<D: BlockDriver, A: Allocator + Copy> Pager<D, A> {
         }
         self.require_active()?;
         let new_txg = self.committed_sb.txg.checked_add(1).ok_or(DbError::IntegerOverflow)?;
-        let heap = Erased::new(self.buffers.alloc);
-        { let alloc = heap.handle();
+        { 
             // Install the allocation owner before any fallible growth. Early errors
             // release all scratch vectors and leave the active transaction untouched.
             let mut plan = PreparedPagerCommit {
@@ -1447,7 +1440,7 @@ impl<D: BlockDriver, A: Allocator + Copy> Pager<D, A> {
             };
             // A reservation alone must never expose bytes left by a previous owner.
             let next_bitmap = &mut plan.next_bitmap;
-            next_bitmap.try_extend_from_slice(self.buffers.committed_bitmap.as_slice(), alloc)?;
+            next_bitmap.try_extend_from_slice(self.buffers.committed_bitmap.as_slice())?;
             for (pba, _) in self.buffers.dirty_pages.as_slice() {
                 set_bitmap_bit(next_bitmap, *pba);
             }
@@ -1468,8 +1461,8 @@ impl<D: BlockDriver, A: Allocator + Copy> Pager<D, A> {
             let old_bm_pba = self.committed_sb.free_bitmap_pba.pba;
             // retire_page excludes the current bitmap from tx_retired.
             retired.try_reserve_exact(self.buffers.tx_retired.len() + 1).map_err(blaze_own::AllocFailure::from)?;
-            retired.try_extend_from_slice(self.buffers.tx_retired.as_slice(), alloc)?;
-            retired.try_push(old_bm_pba, alloc)?;
+            retired.try_extend_from_slice(self.buffers.tx_retired.as_slice())?;
+            retired.try_push(old_bm_pba)?;
             for &pba in retired.as_slice() {
                 clear_bitmap_bit(next_bitmap, pba);
             }
@@ -1497,8 +1490,8 @@ impl<D: BlockDriver, A: Allocator + Copy> Pager<D, A> {
 
             let pages_to_write = &mut plan.pages_to_write;
             pages_to_write.try_reserve_exact(self.buffers.dirty_pages.len() + 1).map_err(blaze_own::AllocFailure::from)?;
-            pages_to_write.try_extend_from_slice(self.buffers.dirty_pages.as_slice(), alloc)?;
-            pages_to_write.try_push((new_bm_pba, bm_block), alloc)?;
+            pages_to_write.try_extend_from_slice(self.buffers.dirty_pages.as_slice())?;
+            pages_to_write.try_push((new_bm_pba, bm_block))?;
 
             let next_page = self.tx_next_page.max(new_bm_pba + 1);
             plan.next_sb = Superblock {

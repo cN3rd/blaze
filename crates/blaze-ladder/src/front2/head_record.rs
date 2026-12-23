@@ -5145,10 +5145,10 @@ impl FiledRegions {
             each_slot_node(tys, col.ty(), facts, alloc, &mut |_, node, own| {
                 clash |= {
                     match node {
-                        PNode::Adt(k, _) => note(&mut arity.adts, k, own, alloc),
-                        PNode::Opaque(k, _) => note(&mut arity.opaques, k, own, alloc),
-                        PNode::Alias { trait_, name, .. } | PNode::ExProj { trait_, name, .. } => note_alias(&mut arity.aliases, trait_, name, own, alloc),
-                        PNode::ExTrait(k, _) => note(&mut arity.traits, k, own, alloc),
+                        PNode::Adt(k, _) => note(&mut arity.adts, k, own),
+                        PNode::Opaque(k, _) => note(&mut arity.opaques, k, own),
+                        PNode::Alias { trait_, name, .. } | PNode::ExProj { trait_, name, .. } => note_alias(&mut arity.aliases, trait_, name, own),
+                        PNode::ExTrait(k, _) => note(&mut arity.traits, k, own),
                         PNode::Bool | PNode::Char | PNode::Never | PNode::Str | PNode::Int(_) | PNode::Uint(_)
                         | PNode::Float(_) | PNode::Ref(..) | PNode::Ptr(..) | PNode::OutRef(_) | PNode::Slice(_)
                         | PNode::Tuple(_) | PNode::Union(_) | PNode::Dynamic(_) | PNode::FnDef(..) | PNode::ExAuto(_)
@@ -5205,21 +5205,21 @@ impl blaze_typeck::region_facts::HeadRegionRead for FiledRegions {
 }
 
 /// `(k, n)` into the key-sorted `v`; whether `k` was there with another count.
-fn note(v: &mut CapVec<(ItemKey, u32)>, k: ItemKey, n: u32, alloc: Alloc<'_>) -> bool {
+fn note(v: &mut CapVec<(ItemKey, u32)>, k: ItemKey, n: u32) -> bool {
     match v.binary_search_by(|e| e.0.cmp(&k)) {
         Ok(i) => v.get(i).map_or(true, |entry| entry.1 != n),
         Err(i) => {
-            v.insert_shift(i, (k, n), alloc);
+            v.insert_shift(i, (k, n));
             false
         }
     }
 }
 
-fn note_alias(v: &mut CapVec<(ItemKey, Name, u32)>, trait_: ItemKey, name: Name, n: u32, alloc: Alloc<'_>) -> bool {
+fn note_alias(v: &mut CapVec<(ItemKey, Name, u32)>, trait_: ItemKey, name: Name, n: u32) -> bool {
     match v.binary_search_by(|e| (e.0, e.1).cmp(&(trait_, name))) {
         Ok(i) => v.get(i).map_or(true, |entry| entry.2 != n),
         Err(i) => {
-            v.insert_shift(i, (trait_, name, n), alloc);
+            v.insert_shift(i, (trait_, name, n));
             false
         }
     }

@@ -523,8 +523,8 @@ fn push<'a>(root: &'a Path, env: Env<'_>, json: &str, now_s: u64, connect: Conne
                 return Err(CmdError::SegmentNotMapped { id, digest: seg.digest.0 });
             };
             ids.push(id);
-            digests.try_push(SegmentId(seg.digest), alloc).map_err(|err| Failure::Allocation(err.why))?;
-            segments.try_push(bytes, alloc).map_err(|err| Failure::Allocation(err.why))?;
+            digests.try_push(SegmentId(seg.digest)).map_err(|err| Failure::Allocation(err.why))?;
+            segments.try_push(bytes).map_err(|err| Failure::Allocation(err.why))?;
         }
         if segments.is_empty() {
             return Err(CmdError::NothingToPush { namespace: input.namespace, other });
@@ -810,7 +810,7 @@ pub const EXPIRES_SOON_S: u64 = 30 * 86_400;
 pub fn doctor<'a>(root: &'a Path, env: Env<'_>, now_s: u64, alloc: Alloc<'a>) -> Result<LinearGuard<cap::Vec<Row<'a>>, impl FnOnce(cap::Vec<Row<'a>>) + use<'a>>, blaze_own::AllocFailure> {
     let mut rows = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
     let add = |rows: &mut cap::Vec<Row<'a>>, row| {
-        rows.try_push(row, alloc).map_err(|err| err.why)
+        rows.try_push(row).map_err(|err| err.why)
     };
     let row = |what, verdict, said: String<Alloc<'a>>, fix: Option<&'static str>| Row { what, verdict, said, fix };
     let settings = match Settings::read(root, env, alloc) {

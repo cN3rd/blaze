@@ -232,7 +232,6 @@ fn eval_graph(
                     tile_k: u32_to_usize(tile_k.min(seq_len)),
                     scale: f32::from_bits(scale_bits),
                 },
-                alloc,
             )?,
             ComputeOp::Worklist { initial, .. } => {
                 blaze_own::cap::try_to_vec(operand(initial)?).map_err(EvalError::Allocation)?
@@ -498,7 +497,7 @@ struct FlashEval<'b> {
 
 /// Tiled FlashAttention-2 online-softmax evaluator using only `O(tile_k)` scratch memory (never
 /// materializing the `O(seq_len^2)` attention matrix).
-fn eval_flash_attention(p: FlashEval<'_>, alloc: Alloc<'_>) -> Result<Vec<f32>, EvalError> {
+fn eval_flash_attention(p: FlashEval<'_>) -> Result<Vec<f32>, EvalError> {
     let FlashEval { q, k, v, seq_len, head_dim, causal, tile_k, scale } = p;
     let mut out = blaze_own::cap::try_from_elem(0.0_f32, q.len()).map_err(EvalError::Allocation)?;
     if out.is_empty() {
@@ -507,7 +506,7 @@ fn eval_flash_attention(p: FlashEval<'_>, alloc: Alloc<'_>) -> Result<Vec<f32>, 
     let mut scores = match blaze_own::cap::try_from_elem(0.0_f32, tile_k) {
         Ok(scores) => scores,
         Err(err) => {
-            out.free(alloc);
+            out.free();
             return Err(EvalError::Allocation(err));
         }
     };
@@ -585,7 +584,7 @@ fn eval_flash_attention(p: FlashEval<'_>, alloc: Alloc<'_>) -> Result<Vec<f32>, 
         }
     }
 
-    scores.free(alloc);
+    scores.free();
     Ok(out)
 }
 

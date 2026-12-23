@@ -702,11 +702,11 @@ impl<'a> Reader<'a> {
                 let head = *head;
                 let mut rows = LinearGuard::new(cap::Vec::<Row>::new(), |v| v.drop_with(alloc));
                 self.manifest = match outcome.and_then(|()| form::decode_manifest(&bytes, &head, |row| {
-                    rows.try_push(row, alloc).map_err(|error| error.why)
+                    rows.try_push(row).map_err(|error| error.why)
                 }).map_err(Unfetched::Refused)) {
                     Ok(()) => {
                         self.summaries.clear();
-                        self.summaries.try_extend_from_iter((0..rows.len()).map(|_| Held::No), alloc)?;
+                        self.summaries.try_extend_from_iter((0..rows.len()).map(|_| Held::No))?;
                         replace_linear(&mut self.rows, LinearGuard::dismiss(rows)).drop_with(alloc);
                         Held::Yes(())
                     }
@@ -807,7 +807,7 @@ impl<'a> Reader<'a> {
             return Err(Unfetched::Limit { what: "the batch's requests", len: u64::from(self.batch_asks) + 1, most: u64::from(self.limits.asks_most) });
         }
         self.batch_asks += 1;
-        { let alloc = self.alloc; self.queue.try_push((want, object, at, len), alloc).map_err(|error| error.why)?; }
+        {  self.queue.try_push((want, object, at, len)).map_err(|error| error.why)?; }
         Ok(())
     }
 
@@ -942,7 +942,7 @@ impl<'a> Reader<'a> {
                                     what: "key and page pairs", len: crate::wide(PROBES_MOST) + 1, most: crate::wide(PROBES_MOST),
                                 });
                             }
-                            { let alloc = self.alloc; self.probes.try_push(Probe { key, row, page }, alloc).map_err(|error| error.why)?; }
+                            {  self.probes.try_push(Probe { key, row, page }).map_err(|error| error.why)?; }
                         }
                     }
                     Held::Failed(why) => {
@@ -1028,7 +1028,7 @@ impl<'a> Reader<'a> {
             match form::lookup(&page.bytes, row, probe.page, id) {
                 Ok(Some((entry, digest))) => {
                     *found = true;
-                    { let alloc = self.alloc; self.parts.try_push(Part { key: probe.key, row: probe.row, entry, digest }, alloc).map_err(|error| error.why)?; }
+                    {  self.parts.try_push(Part { key: probe.key, row: probe.row, entry, digest }).map_err(|error| error.why)?; }
                 }
                 Ok(None) => {}
                 Err(refused) => {

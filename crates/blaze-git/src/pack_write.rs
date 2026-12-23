@@ -428,7 +428,7 @@ fn write_pack<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEnginePlant>>(
         if !seen.0.contains_key(&oid) {
             pack_count(uniq.len() + 1, most_objects)?;
             seen.0.try_insert(oid, (), alloc).map_err(|err| pack_alloc_error(0, err.why))?;
-            uniq.try_push(oid, alloc).map_err(|err| pack_alloc_error(0, err.why))?;
+            uniq.try_push(oid).map_err(|err| pack_alloc_error(0, err.why))?;
         }
     }
     let count = pack_count(uniq.len(), opts.most_objects)?;
@@ -443,7 +443,7 @@ fn write_pack<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEnginePlant>>(
         let [first, ..] = &mut trailer;
         *first ^= 0xff;
     }
-    out.try_extend_from_slice(&trailer, alloc).map_err(|why| pack_alloc_error(out.len(), why))?;
+    out.try_extend_from_slice(&trailer).map_err(|why| pack_alloc_error(out.len(), why))?;
     Ok(entries)
 }
 
@@ -540,7 +540,7 @@ fn zlib_append<'a>(
         if crate::offset(bytes.len()) > most_bytes.saturating_sub(crate::offset(out.len())) {
             return Err(pack_error(crate::offset(out.len()), ErrorKind::BudgetExceeded));
         }
-        ({ out.try_extend_from_slice(bytes, alloc) })
+        ({ out.try_extend_from_slice(bytes) })
             .map_err(|why| pack_alloc_error(out.len(), why))
     };
     for chunk in input.chunks(64 << 10) {
@@ -706,7 +706,7 @@ fn encode_pack_index(
     let pack_sha = pack_bytes.get(end..).ok_or(pack_error(crate::offset(end), ErrorKind::Malformed))?;
 
     let mut sorted = Scratch::with_capacity(entries.len(), alloc);
-    sorted.extend_from_iter(entries.iter().enumerate(), alloc);
+    sorted.extend_from_iter(entries.iter().enumerate());
     sorted.sort_unstable_by_key(|&(index, entry)| (entry.oid, index));
     if sorted.windows(2).any(|pair| matches!(pair, [a, b] if a.1.oid == b.1.oid)) {
         return Err(pack_error(8, ErrorKind::Malformed));
