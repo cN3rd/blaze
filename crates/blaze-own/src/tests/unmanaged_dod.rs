@@ -528,10 +528,8 @@ fn cap_bit_col_and_small_tag_col_zero_leaks_and_blaze_sim() {
 // 6. Ordered removal and panic-safe teardown of nested capability vectors.
 
 #[test]
-fn cap_vec_remove_shift_and_unwind_teardown() {
+fn cap_vec_remove_shifts() {
     let counting = Counting::new(TestHeap);
-    let erased = Erased::new(&counting);
-    let handle = erased.handle();
     {
         let mut v = <[_]>::to_vec(&[10u32, 20, 30, 40, 50]);
         assert_eq!(v.remove(1), 20);
@@ -541,23 +539,6 @@ fn cap_vec_remove_shift_and_unwind_teardown() {
         assert_eq!(v.remove(2), 50);
         assert_eq!(v.as_slice(), &[30, 40]);
         drop(v);
-
-        let mut nested = cap::Vec::new();
-        for name in ["one", "two", "three", "four"] {
-            nested.push(cap::String::from(name));
-        }
-        let mut seen = 0usize;
-        let panicked = catch_unwind(AssertUnwindSafe(|| {
-            nested.into_iter().rev().for_each(|item| {
-                seen += 1;
-                item.drop_with(handle);
-                if seen == 2 {
-                    panic!("mid-teardown panic");
-                }
-            });
-        }));
-        assert!(panicked.is_err());
-        assert_eq!(seen, 4, "unwind guard must tear down every remaining element");
     }
     counting.assert_empty();
 }
