@@ -941,7 +941,7 @@ fn check_scalar_residual(case: ScalarArms<'_>, exhausted: bool) -> Result<(), cr
         {
             let mut push_literal = |b: &mut Bb, point| {
                 let pat = b.bind_typed_sub("n", ty, Some(point));
-                crate::must_ok({  Ok(arms.push((pat, b.tuple(&[])))) }, "literal arm");
+                arms.push((pat, b.tuple(&[])));
             };
             match case {
                 ScalarArms::TypedByteAlias(value) => {

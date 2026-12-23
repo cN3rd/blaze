@@ -13426,12 +13426,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy, R: one_call::CallRule> Lower<'b, 'c,
             let mut pending = LinearGuard::new(cap::Vec::new(), move |rows: cap::Vec<(PatId, Coverage)>| {
                 rows.drop_with(cap)
             });
-            let push = |this: &Self, work: &mut cap::Vec<(PatId, Coverage)>, p, state| {
-                let result = {  Ok(work.push((p, state))) };
-                result.map_err(|err| Refusal::failure(
-                    this.body.owner, this.pat_range(p), LowerCause::UnionTags { source: source.ty, cause: err.why },
-                ))
-            };
+            let push = |_this: &Self, work: &mut cap::Vec<(PatId, Coverage)>, p, state| work.push((p, state));
             for arm in arms {
                 let pat = arm.pat;
                 let kind = self.ck.union_pat_of(pat);
