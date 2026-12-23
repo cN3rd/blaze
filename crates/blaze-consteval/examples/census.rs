@@ -647,18 +647,9 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
                         row.owner = owner;
                     } else {
                         let row = Row { count: 1, owner, example: String::from(at) };
-                        match Ok(causes.insert(LinearGuard::dismiss(key), row)) {
-                            Ok(None) => {}
-                            Ok(Some(old)) => {
-                                old.example.drop_with(alloc);
-                                panic!("duplicate census cause after lookup");
-                            }
-                            Err(refused) => {
-                                let ((_, cause), row) = refused.value;
-                                cause.drop_with(alloc);
-                                row.example.drop_with(alloc);
-                                panic!("cannot record census cause: {:?}", refused.why);
-                            }
+                        if let Some(old) = causes.insert(LinearGuard::dismiss(key), row) {
+                            old.example.drop_with(alloc);
+                            panic!("duplicate census cause after lookup");
                         }
                     }
                 }

@@ -2224,7 +2224,7 @@ fn box_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
 fn every_failure_catches_a_swallowed_refusal_and_a_leak() -> Result<(), Broke> {
     // Controls (rule 53): a run that ignores a refusal, and one that forgets a block.
     let swallowed = every_failure(&System, |alloc| {
-        let mut v = Vec::new_in(alloc);
+        let mut v = Vec::<u8, _>::new_in(alloc);
         let _ignored = v.try_reserve(1);
         Ok::<(), AllocFailure>(())
     });

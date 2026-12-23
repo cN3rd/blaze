@@ -1284,8 +1284,7 @@ fn diff_field_list<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     let mut names = LinearGuard::new(cap::BTreeSet::new(), |s| s.drop_with(storage));
     let mut claims = LinearGuard::new(cap::BTreeMap::new(), |m| m.drop_with(storage));
     for field in v2_fields {
-        (Ok(names.insert(field.name.as_str())))
-            .map_err(|r| StateError::Alloc(r.why))?;
+        names.insert(field.name.as_str());
         if let Some(source) = field.renamed_from.as_deref() {
             if let Some(duplicate) = claims.get_mut(source) {
                 *duplicate = true;
@@ -1302,8 +1301,7 @@ fn diff_field_list<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
         if let Some(previous) = by_id.get(&f2.id) {
             let source = f2.renamed_from.as_deref().unwrap_or(f2.name.as_str());
             if previous.name.as_str() != source {
-                (Ok(reported.insert(previous.name.as_str())))
-                    .map_err(|r| StateError::Alloc(r.why))?;
+                reported.insert(previous.name.as_str());
                 RenameConflict::<A>::push_name(&mut conflict.removed, previous.name.as_str())?;
                 RenameConflict::<A>::push_name(&mut conflict.added, f2.name.as_str())?;
                 continue;

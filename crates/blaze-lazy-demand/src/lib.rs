@@ -1118,7 +1118,7 @@ where
                             // Always record all segments in `mentioned_idents` (so enum globs like
                             // `use dep_lib::m02::Color::*;` always pull `m02`!).
                             for &seg in path_ref.segments.iter() {
-                                let Ok(inserted) = Ok(mentioned_idents.insert(seg)) else { return None };
+                                let inserted = mentioned_idents.insert(seg);
                                 mentions_dirty |= inserted;
                             }
                             let glob_ctx = GlobResolveCtx {
@@ -1192,7 +1192,7 @@ where
                             }
                         } else {
                             for &seg in path_ref.segments.iter() {
-                                let Ok(inserted) = Ok(mentioned_idents.insert(seg)) else { return None };
+                                let inserted = mentioned_idents.insert(seg);
                                 mentions_dirty |= inserted;
                                 for &(_, root_idx) in range_in_sorted_by_key(local_crate_aliases.as_slice(), seg) {
                                     push_module_edge(idx, root_idx, EdgeKind::ExplicitUse, &mut mod_edges)?;
@@ -1210,7 +1210,7 @@ where
                                 }
                             }
                             if let Some(alias) = path_ref.alias {
-                                let Ok(inserted) = Ok(mentioned_idents.insert(alias)) else { return None };
+                                let inserted = mentioned_idents.insert(alias);
                                 mentions_dirty |= inserted;
                             }
                         }
@@ -1240,7 +1240,7 @@ where
                         &mut macro_call_scratch,
                     )?;
                     for &ident in ident_scratch.iter() {
-                        let Ok(inserted) = Ok(mentioned_idents.insert(ident)) else { return None };
+                        let inserted = mentioned_idents.insert(ident);
                         mentions_dirty |= inserted;
                         for &(_, root_idx) in range_in_sorted_by_key(local_crate_aliases.as_slice(), ident) {
                             push_module_edge(idx, root_idx, EdgeKind::ExplicitUse, &mut mod_edges)?;
@@ -1313,7 +1313,7 @@ where
                         enqueue_module(target_idx, &mut glob_expanded, &mut glob_queue)?;
                     }
                     for &seg in segs.iter() {
-                        let Ok(inserted) = Ok(mentioned_idents.insert(seg)) else { return None };
+                        let inserted = mentioned_idents.insert(seg);
                         mentions_dirty |= inserted;
                     }
                 }
@@ -1343,7 +1343,7 @@ where
                         enqueue_module(target_idx, &mut pulled, &mut queue)?;
                     }
                     for &seg in segs.iter() {
-                        let Ok(inserted) = Ok(mentioned_idents.insert(seg)) else { return None };
+                        let inserted = mentioned_idents.insert(seg);
                         mentions_dirty |= inserted;
                     }
                 }

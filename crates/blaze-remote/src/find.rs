@@ -71,13 +71,10 @@ impl<'a> Cache<'a> {
         let tick = self.block_tick;
         let fresh = (tick, key.0, key.1);
         self.block_lru.insert(fresh);
-        match Ok(self.block_last_use.insert(key, tick)) {
-            Ok(Some(prev)) if prev != tick => { self.block_lru.remove(&(prev, key.0, key.1)); }
-            Ok(Some(_) | None) => {}
-            Err(error) => {
-                self.block_lru.remove(&fresh);
-                return Err(error.why);
-            }
+        if let Some(prev) = self.block_last_use.insert(key, tick)
+            && prev != tick
+        {
+            self.block_lru.remove(&(prev, key.0, key.1));
         }
         Ok(())
     }
