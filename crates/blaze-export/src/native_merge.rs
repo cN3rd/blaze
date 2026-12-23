@@ -375,7 +375,7 @@ pub fn libraries(image: &Image<'_>, alloc: Alloc<'_>) -> Result<Vec<String>, Mer
             return Err(MergeError::Library { library: u32_of_usize(k, "a library index")? });
         }
         let install = library.install();
-        if bases.contains(&install) || seen.try_insert(install, (), alloc).map_err(|e| MergeError::Alloc(e.why))?.is_some() {
+        if bases.contains(&install) || seen.try_put(install, (), alloc).map_err(|e| MergeError::Alloc(e.why))?.is_some() {
             continue;
         }
         paths.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(MergeError::Alloc)?;
@@ -529,7 +529,7 @@ fn resolve_words(
     let mut homes = LinearGuard::new(Map::<Symbol, Option<u64>>::try_with_capacity(capacity, alloc).map_err(MergeError::Alloc)?, |m| m.free(alloc));
     if multiple {
         for export in exports {
-            let _ = homes.try_insert(export.symbol, None, alloc).map_err(|e| MergeError::Alloc(e.why))?;
+            let _ = homes.try_put(export.symbol, None, alloc).map_err(|e| MergeError::Alloc(e.why))?;
         }
         for p in laid.placed.iter() {
             if let Some(slot) = homes.get_mut(&p.symbol) {

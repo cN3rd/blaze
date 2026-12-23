@@ -537,7 +537,7 @@ pub fn check_zir_explicit_variance<'a>(
             };
             let hash = view.name(name)?;
             let previous = {
-                decl.names.value_mut().try_insert(hash, (slots.len(), occurrence), alloc)
+                decl.names.value_mut().try_put(hash, (slots.len(), occurrence), alloc)
             }.map_err(|r| r.why)?;
             if previous.is_some() { return Err(BAD_INDEX); }
             slots.try_push(Slot::new(variance)).map_err(|r| r.why)?;

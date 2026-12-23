@@ -118,7 +118,7 @@ impl<'u> Stream<'u> {
                                 {
                                     { let alloc = sink.alloc;
                                         let bounds = (open, close.min(frame.close));
-                                        let Some(_previous) = sink.record(self.loops.try_insert(key, bounds, alloc)) else { return };
+                                        let Some(_previous) = sink.record(self.loops.try_put(key, bounds, alloc)) else { return };
                                     }
                                 }
                             }

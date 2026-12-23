@@ -368,8 +368,8 @@ impl ActiveRegions {
         self.stack.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         self.names.try_reserve(1, alloc).map_err(table_alloc)?;
         self.patterns.try_reserve(1, alloc).map_err(table_alloc)?;
-        let previous_name = self.names.try_insert(region.name, i, alloc).map_err(|r| table_alloc(r.why))?;
-        let previous_pattern = self.patterns.try_insert(region.pat, i, alloc).map_err(|r| table_alloc(r.why))?;
+        let previous_name = self.names.try_put(region.name, i, alloc).map_err(|r| table_alloc(r.why))?;
+        let previous_pattern = self.patterns.try_put(region.pat, i, alloc).map_err(|r| table_alloc(r.why))?;
         let local = if region.is_caller {
             previous_pattern.and_then(|prev| self.stack.get(prev)?.local)
         } else {
@@ -2954,7 +2954,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if !capture(self, cap, mode)? {
                 return Ok(());
             }
-            let _previous = { resolved_here.try_insert(cap.pat, req_is_mut, alloc) }
+            let _previous = { resolved_here.try_put(cap.pat, req_is_mut, alloc) }
                 .map_err(|r| table_alloc(r.why))?;
             self.call_using_args.try_push((call, ord_u32, cap.pat, pass, final_req_ty)).map_err(|r| table_alloc(r.why))?;
             return Ok(());
@@ -3311,7 +3311,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if !capture(self, cap, mode)? {
                 continue;
             }
-            let _previous = { resolved_here.try_insert(cap.pat, req_is_mut, alloc) }
+            let _previous = { resolved_here.try_put(cap.pat, req_is_mut, alloc) }
                 .map_err(|r| table_alloc(r.why))?;
             if let Some((provide_trait, provide_args)) = provide_sel {
                 self.projected.try_push((call, provide_trait, None, provide_args)).map_err(|r| table_alloc(r.why))?;

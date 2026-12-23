@@ -389,7 +389,7 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
             return Err(SoError::Library { name: library.library().name });
         }
         let soname = library.install();
-        if soname != elf::LIBC && soname != elf::LIBM && seen.try_insert(soname, (), alloc).map_err(|e| SoError::Alloc(e.why))?.is_none() {
+        if soname != elf::LIBC && soname != elf::LIBM && seen.try_put(soname, (), alloc).map_err(|e| SoError::Alloc(e.why))?.is_none() {
             needed.push(soname);
         }
     }

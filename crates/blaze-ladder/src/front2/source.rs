@@ -99,7 +99,7 @@ impl<'n, K: core::hash::Hash + Eq, V: Copy> BoundedMemo<'n, K, V> {
         if map.len() >= self.most {
             return Err(BoundedMemoTryError::Memo);
         }
-        let inserted = { let alloc = self.alloc; map.try_insert(key, value, alloc) };
+        let inserted = { let alloc = self.alloc; map.try_put(key, value, alloc) };
         if inserted.is_err() {
             return Err(BoundedMemoTryError::Memo);
         }

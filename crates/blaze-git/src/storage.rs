@@ -665,7 +665,7 @@ impl<'a> ObjectStore<'a> for MemStore<'a> {
             let bytes = blaze_own::cap::try_to_vec(body)
                 .map_err(|why| GitError::allocation(GitFile::LooseObject(oid), 0, why))?;
             let body = guard(bytes, alloc);
-            self.objects.0.try_insert(oid, StoredObject { kind, body }, alloc)
+            self.objects.0.try_put(oid, StoredObject { kind, body }, alloc)
                 .map_err(|err| GitError::allocation(GitFile::LooseObject(oid), 0, err.why))?;
         }
         Ok(oid)

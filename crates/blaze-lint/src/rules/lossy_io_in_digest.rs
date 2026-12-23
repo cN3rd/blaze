@@ -117,7 +117,7 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
                 if let Some((_, name, update)) = pending.pop() {
                     match update {
                         Update::Bind(source) => {
-                            let Some(previous) = sink.record(locals.try_insert(name, source, alloc)) else { break };
+                            let Some(previous) = sink.record(locals.try_put(name, source, alloc)) else { break };
                             let block = blocks.last().copied().unwrap_or(body);
                             undo.push((block, name, previous));
                         }
@@ -136,7 +136,7 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
                     while undo.last().is_some_and(|&(scope, _, _)| scope == block) {
                         let Some((_, name, previous)) = undo.pop() else { break };
                         if let Some(source) = previous {
-                            let Some(_shadow) = sink.record(locals.try_insert(name, source, alloc)) else { break 'scan };
+                            let Some(_shadow) = sink.record(locals.try_put(name, source, alloc)) else { break 'scan };
                         } else {
                             locals.remove(name);
                         }

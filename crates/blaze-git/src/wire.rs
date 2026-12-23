@@ -139,7 +139,7 @@ fn queue_object(
         if seen.len() >= limit {
             return Err(wire_budget(0));
         }
-        seen.try_insert(oid, expected, alloc).map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
+        seen.try_put(oid, expected, alloc).map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
         current.push(oid);
     }
     Ok(())

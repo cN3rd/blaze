@@ -3380,7 +3380,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     let Some(name) = self.word(self.tok(k)) else { continue };
                     if let Some(ty) = self.handle_type(k) {
                         if !index.fields.contains_key(name) {
-                            if let Err(blaze_own::Refused { why, .. }) = index.fields.try_insert(name, ty, alloc) {
+                            if let Err(blaze_own::Refused { why, .. }) = index.fields.try_put(name, ty, alloc) {
                                 self.refused.get_or_insert(why);
                                 return None;
                             }
@@ -3397,7 +3397,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             let ty = self.handle_type(k).or_else(|| self.handle_value(k));
             if let Some(ty) = ty {
                 if !index.locals.get(name).is_some_and(|&(decl, _)| decl >= from) {
-                    if let Err(blaze_own::Refused { why, .. }) = index.locals.try_insert(name, (k, ty), alloc) {
+                    if let Err(blaze_own::Refused { why, .. }) = index.locals.try_put(name, (k, ty), alloc) {
                         self.refused.get_or_insert(why);
                         return None;
                     }
@@ -5919,7 +5919,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             Some(_) => return,
             None => owner,
         };
-        if let Err(blaze_own::Refused { why, .. }) = handles.owners.try_insert(key, agreed, alloc) {
+        if let Err(blaze_own::Refused { why, .. }) = handles.owners.try_put(key, agreed, alloc) {
             self.refused.get_or_insert(why);
         }
     }
@@ -6052,7 +6052,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         if let Some(binding) = state.active.pop() {
                             let name = self.str_of(binding.name);
                             if let Some(previous) = binding.previous {
-                                let _shadow = state.names.try_insert(name, previous, alloc)?;
+                                let _shadow = state.names.try_put(name, previous, alloc)?;
                             } else {
                                 // No shadowed binding to restore. Only absence matters.
                                 let _removed = state.names.remove(name);
@@ -6067,7 +6067,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 while state.pending.last().is_some_and(|b| b.depth == state.delimiter_depth) {
                     if let Some(mut binding) = state.pending.pop() {
                         binding.depth = state.brace_depth;
-                        binding.previous = state.names.try_insert(self.str_of(binding.name), state.active.len(), alloc)?;
+                        binding.previous = state.names.try_put(self.str_of(binding.name), state.active.len(), alloc)?;
                         state.active.push(binding);
                     }
                 }
@@ -6851,7 +6851,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 if a.word() == W_FOR {
                     if let (Some(idx), Some(xs)) = (self.tok(j + 1), self.tok(j + 6)) {
                         if let Some(&at) = nearest.get(&(self.str_of(xs), self.str_of(idx))) {
-                            if let Err(blaze_own::Refused { why, .. }) = uses.try_insert(j, at, alloc) {
+                            if let Err(blaze_own::Refused { why, .. }) = uses.try_put(j, at, alloc) {
                                 self.refused.get_or_insert(why);
                                 break;
                             }
@@ -6862,7 +6862,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     && self.tok(j + 3).is_some_and(|t| t.k == K::P(b']'))
                 {
                     if let Some(b) = self.tok(j + 2).filter(|t| t.k == K::Ident) {
-                        if let Err(blaze_own::Refused { why, .. }) = nearest.try_insert((self.str_of(a), self.str_of(b)), j, alloc) {
+                        if let Err(blaze_own::Refused { why, .. }) = nearest.try_put((self.str_of(a), self.str_of(b)), j, alloc) {
                             self.refused.get_or_insert(why);
                             break;
                         }

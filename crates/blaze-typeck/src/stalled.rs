@@ -595,7 +595,7 @@ fn drop_implied_projections(
         ) = (o.code, o.because)
         {
             let idx = trait_entries.len();
-            let prev = { trait_head.try_insert((o.at, trait_), idx, alloc) }
+            let prev = { trait_head.try_put((o.at, trait_), idx, alloc) }
                 .map_err(|r| table_alloc(r.why))?.unwrap_or(usize::MAX);
             trait_entries.push((args, prev));
         }

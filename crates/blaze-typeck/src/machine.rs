@@ -2145,7 +2145,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             if let (DiagCode::Unsatisfied, Some((PendingGoal::Trait { trait_, args }, _))) = (o.code, o.unmet) {
                 let idx = trait_entries.len();
                 { let alloc = self.alloc;
-                    let prev = trait_head.value_mut().try_insert((o.at, trait_), idx, alloc)
+                    let prev = trait_head.value_mut().try_put((o.at, trait_), idx, alloc)
                         .map_err(|r| crate::error::table_alloc(r.why))?.unwrap_or(usize::MAX);
                     trait_entries.push((args, prev));
                 }

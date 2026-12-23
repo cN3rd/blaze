@@ -679,7 +679,7 @@ fn sync_peer_seed_pack<'id, A: Allocator>(
             continue;
         }
         { let alloc = erased.handle();
-            let _ = payloads.0.try_insert(item.key, item.payload, alloc)
+            let _ = payloads.0.try_put(item.key, item.payload, alloc)
                 .map_err(|_| RemoteCasClientError::AllocFailure)?;
             peer_keys.0.push(item.key);
         }

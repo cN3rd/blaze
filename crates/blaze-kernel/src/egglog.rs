@@ -284,7 +284,7 @@ impl EGraph {
         self.use_next.try_reserve(args.len()).map_err(blaze_own::AllocFailure::from)?;
         self.hashcons.try_reserve(1, alloc)?;
         self.concrete.try_reserve(1, alloc)?;
-        self.concrete.try_insert(key, node_id, alloc).map_err(EgglogError::refused)?;
+        self.concrete.try_put(key, node_id, alloc).map_err(EgglogError::refused)?;
         self.class_size.push(1);
         self.nodes.push(ConcreteNode { op, arity, args: concrete_args, hash: term_hash });
         self.uf_parent.push(node_id);
@@ -312,7 +312,7 @@ impl EGraph {
             )?;
         } else {
             self.hashcons
-                .try_insert(canon, node_id, alloc)
+                .try_put(canon, node_id, alloc)
                 .map_err(EgglogError::refused)?;
         }
 
@@ -456,7 +456,7 @@ impl EGraph {
                 }
             } else {
                 self.hashcons
-                    .try_insert(canon, node_id, alloc)
+                    .try_put(canon, node_id, alloc)
                     .map_err(EgglogError::refused)?;
             }
             let _ = self.rebuild_worklist.pop();
@@ -632,7 +632,7 @@ impl EGraph {
                         Some(step) => step,
                         None => {
                             let step = self.emit_eq_path(pair.0, pair.1, next_depth, steps, memo, alloc)?;
-                            memo.try_insert(pair, step, alloc).map_err(EgglogError::refused)?;
+                            memo.try_put(pair, step, alloc).map_err(EgglogError::refused)?;
                             step
                         }
                     };
@@ -868,7 +868,7 @@ impl EgglogEngine {
             return Err(EgglogError::NotProvable);
         }
         self.rules.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-        self.rule_ids.try_insert(rule.id, (), alloc).map_err(EgglogError::refused)?;
+        self.rule_ids.try_put(rule.id, (), alloc).map_err(EgglogError::refused)?;
         self.rules.push(rule);
         self.delta_start = 0;
         Ok(())
@@ -944,13 +944,13 @@ impl EgglogEngine {
         self.facts.push(fact);
         self.derivs.push(deriv);
         self.fact_map
-            .try_insert(fact, id, alloc)
+            .try_put(fact, id, alloc)
             .map_err(EgglogError::refused)?;
 
         let prev_rel = self.rel_head.get(&fact.rel).copied().unwrap_or(SENTINEL);
         self.rel_next.push(prev_rel);
         self.rel_head
-            .try_insert(fact.rel, id, alloc)
+            .try_put(fact.rel, id, alloc)
             .map_err(EgglogError::refused)?;
 
         // Update column hash indices for all active columns (`0..arity`).
@@ -962,7 +962,7 @@ impl EgglogEngine {
             // A chain contains at most one entry per previously inserted fact.
             let count = count.checked_add(1).ok_or(EgglogError::AllocFailed)?;
             self.col_head
-                .try_insert(key, (id, count), alloc)
+                .try_put(key, (id, count), alloc)
                 .map_err(EgglogError::refused)?;
         }
         let [next_0, next_1, next_2, next_3] = nexts;
@@ -1043,7 +1043,7 @@ impl EgglogEngine {
                 delta_rel_next.push(prev);
                 let pos_u32 = u32::try_from(pos)?;
                 delta_rel_head
-                    .try_insert(rel, pos_u32, alloc)
+                    .try_put(rel, pos_u32, alloc)
                     .map_err(EgglogError::refused)?;
             }
 
@@ -1415,7 +1415,7 @@ impl EgglogEngine {
                 let step_idx = u32::try_from(steps.len())?;
                 steps.push(ProofStep { fact, derivation: step_deriv });
                 emitted
-                    .try_insert(fid, step_idx, alloc)
+                    .try_put(fid, step_idx, alloc)
                     .map_err(EgglogError::refused)?;
             }
         }

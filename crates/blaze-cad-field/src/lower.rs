@@ -88,7 +88,7 @@ pub fn compile<'a, P: Planted<CadPlant>>(g: &Graph<'_, P>, root: NodeId, o: Comp
             *v = *memo.get(kid).ok_or(CompileError::Foreign { id: child.0 })?;
         }
         let v = post(g, &mut e, &top, vals, plant, o.detail)?;
-        let _previous = { memo.try_insert((top.id, top.at), v, alloc).map_err(|err| CompileError::Alloc(err.why))? };
+        let _previous = { memo.try_put((top.id, top.at), v, alloc).map_err(|err| CompileError::Alloc(err.why))? };
     }
     let r = *memo.get(&(root, [x, y, z])).ok_or(CompileError::Foreign { id: root.0 })?;
     tape::rebuild(Source::of_emit(&e), r, |_, _| Rw::Keep, g.level(root), g.aabb(root), o.limits, o.alloc, plant)

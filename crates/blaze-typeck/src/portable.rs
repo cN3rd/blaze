@@ -1942,7 +1942,7 @@ impl<'a> PortableTys<'a> {
                     site,
                 }))?;
                 self.view().node(arg)?;
-                let _previous = { mapped.value_mut().try_insert(at, arg, alloc) }
+                let _previous = { mapped.value_mut().try_put(at, arg, alloc) }
                     .map_err(|r| table_alloc(r.why))?;
                 continue;
             }
@@ -1964,7 +1964,7 @@ impl<'a> PortableTys<'a> {
                 *child = replacement;
             }
             let value = self.rebuild(node, &children, src.record_defaults_tag(at))?;
-            let _previous = { mapped.value_mut().try_insert(at, value, alloc) }
+            let _previous = { mapped.value_mut().try_put(at, value, alloc) }
                 .map_err(|r| table_alloc(r.why))?;
         }
         mapped.get(&root).copied().ok_or(CheckError::Malformed(Malformed::TypeOrder { node: root.0, child: root.0 }))

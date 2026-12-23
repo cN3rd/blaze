@@ -631,7 +631,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         } else {
             false
         };
-        let _ = { let alloc = self.alloc; ctx.adt_drop.value_mut().try_insert(k, ans, alloc) }.map_err(|r| table_alloc(r.why))?;
+        let _ = { let alloc = self.alloc; ctx.adt_drop.value_mut().try_put(k, ans, alloc) }.map_err(|r| table_alloc(r.why))?;
         Ok(ans)
     }
 
@@ -647,7 +647,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(cached);
         }
         let found = has_adt_marker(&mut self.reads, k, AdtMarker::NegativeFreeze(freeze), HeaderPolicy::Promotion)?;
-        let _ = { let alloc = self.alloc; ctx.adt_neg_freeze.value_mut().try_insert(k, found, alloc) }.map_err(|r| table_alloc(r.why))?;
+        let _ = { let alloc = self.alloc; ctx.adt_neg_freeze.value_mut().try_put(k, found, alloc) }.map_err(|r| table_alloc(r.why))?;
         Ok(found)
     }
 
@@ -665,7 +665,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut active = crate::scratch_vec::<Ty>(self.alloc);
         let alloc = self.alloc;
         let remember = |memo: &mut Map<Ty, bool>, ty: Ty, answer: bool| -> Result<(), CheckError> {
-            let _ = { memo.try_insert(ty, answer, alloc) }.map_err(|r| table_alloc(r.why))?;
+            let _ = { memo.try_put(ty, answer, alloc) }.map_err(|r| table_alloc(r.why))?;
             Ok(())
         };
         let fail = |memo: &mut Map<Ty, bool>, active: &[Ty], t: Ty| -> Result<bool, Stop> {

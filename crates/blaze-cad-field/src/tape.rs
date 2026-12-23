@@ -1019,7 +1019,7 @@ impl<'a> Emit<'a> {
             return Err(CompileError::StorageOverflow);
         }
         {  self.buffers.pool.try_extend_from_slice(values).map_err(CompileError::Alloc)? };
-        let _previous = { let alloc = self.buffers.alloc; self.buffers.by_group.try_insert(key, i, alloc).map_err(|err| CompileError::Alloc(err.why))? };
+        let _previous = { let alloc = self.buffers.alloc; self.buffers.by_group.try_put(key, i, alloc).map_err(|err| CompileError::Alloc(err.why))? };
         Ok(i)
     }
 
@@ -1039,7 +1039,7 @@ impl<'a> Emit<'a> {
         }
         {  self.buffers.data.try_extend_from_slice(rows).map_err(CompileError::Alloc)? };
         {  self.buffers.tables.push(Table { kind, head, start, len }) };
-        let _previous = { let alloc = self.buffers.alloc; self.buffers.by_table.try_insert((kind.byte(), key), i, alloc).map_err(|err| CompileError::Alloc(err.why))? };
+        let _previous = { let alloc = self.buffers.alloc; self.buffers.by_table.try_put((kind.byte(), key), i, alloc).map_err(|err| CompileError::Alloc(err.why))? };
         Ok(i)
     }
 
@@ -1149,7 +1149,7 @@ impl<'a> Emit<'a> {
             return Err(CompileError::TooLong { most: u64::from(self.most) });
         }
         {  self.buffers.instrs.push(i) };
-        let _previous = { let alloc = self.buffers.alloc; self.buffers.by_instr.try_insert(i, v, alloc).map_err(|err| CompileError::Alloc(err.why))? };
+        let _previous = { let alloc = self.buffers.alloc; self.buffers.by_instr.try_put(i, v, alloc).map_err(|err| CompileError::Alloc(err.why))? };
         Ok(v)
     }
 

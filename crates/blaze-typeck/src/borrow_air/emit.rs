@@ -663,7 +663,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                                 self.local(Identity::Binding(p), span)?
                             };
                             if alternatives {
-                                let _ = named.value_mut().try_insert(name, local, alloc).map_err(|r| BorrowAirError::Allocation(r.why))?;
+                                let _ = named.value_mut().try_put(name, local, alloc).map_err(|r| BorrowAirError::Allocation(r.why))?;
                             }
                             local
                         }

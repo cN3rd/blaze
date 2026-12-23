@@ -884,7 +884,7 @@ impl RegionGame {
         let mut owners = LinearGuard::new(Map::<u32, ScopeId>::new(), |m| m.drop_with(alloc));
         for &(val, r) in prog.allocs {
             if !engine.contains_fact(&Fact::new1(REGION_DECL, r.0))
-                || owners.try_insert(val, r, alloc).map_err(EgglogError::refused)?.is_some()
+                || owners.try_put(val, r, alloc).map_err(EgglogError::refused)?.is_some()
             {
                 return Err(GameError::RegionEscapeViolation);
             }
@@ -908,7 +908,7 @@ impl RegionGame {
         let mut ends = LinearGuard::new(Map::<ScopeId, u32>::new(), |m| m.drop_with(alloc));
         for &(r, end_pt) in prog.region_ends {
             if !engine.contains_fact(&Fact::new1(REGION_DECL, r.0))
-                || ends.try_insert(r, end_pt, alloc).map_err(EgglogError::refused)?.is_some()
+                || ends.try_put(r, end_pt, alloc).map_err(EgglogError::refused)?.is_some()
             {
                 return Err(GameError::RegionEscapeViolation);
             }
@@ -939,7 +939,7 @@ impl RegionGame {
                 }
                 if let Some(end) = ends.get(&outer).copied() {
                     let limit = ends.get(&inner).copied().map_or(end, |p| p.min(end));
-                    let _ = ends.try_insert(inner, limit, alloc).map_err(EgglogError::refused)?;
+                    let _ = ends.try_put(inner, limit, alloc).map_err(EgglogError::refused)?;
                 }
             }
         }

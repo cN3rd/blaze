@@ -575,7 +575,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             Err(Halt::Gap(g)) => Err(g),
             Err(Halt::Stop(s)) => return Err(s),
         };
-        let _ = { cp.done.try_insert(owner, got, self.alloc) }.map_err(|r| table_alloc(r.why))?;
+        let _ = { cp.done.try_put(owner, got, self.alloc) }.map_err(|r| table_alloc(r.why))?;
         Ok(got)
     }
 
@@ -605,7 +605,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                     }
                 }
                 None => {
-                    let _ = { strongest.try_insert(c.base, row_mode, alloc) }.map_err(|r| table_alloc(r.why))?;
+                    let _ = { strongest.try_put(c.base, row_mode, alloc) }.map_err(|r| table_alloc(r.why))?;
                 }
             }
         }
@@ -1352,7 +1352,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 }
             }
         };
-        let _ = { cp.copy_cache.try_insert(t, answer, self.alloc) }.map_err(|r| table_alloc(r.why))?;
+        let _ = { cp.copy_cache.try_put(t, answer, self.alloc) }.map_err(|r| table_alloc(r.why))?;
         Ok(answer)
     }
 
@@ -1643,7 +1643,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 break;
             }
         }
-        let _ = { cp.destructors.try_insert(k, answer, self.alloc) }.map_err(|r| table_alloc(r.why))?;
+        let _ = { cp.destructors.try_put(k, answer, self.alloc) }.map_err(|r| table_alloc(r.why))?;
         Ok(answer)
     }
 

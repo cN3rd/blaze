@@ -372,7 +372,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
             return Err(DylibError::Library { name: library.library().name });
         }
         let install = library.install();
-        if install != macho::LIB_SYSTEM && seen.try_insert(install, (), alloc).map_err(|e| DylibError::Alloc(e.why))?.is_none() {
+        if install != macho::LIB_SYSTEM && seen.try_put(install, (), alloc).map_err(|e| DylibError::Alloc(e.why))?.is_none() {
             paths.push(install);
         }
     }

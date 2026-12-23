@@ -1420,7 +1420,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             let id = *id;
             if let Some(n) = name {
                 if self.buffers.names.get(&id).is_none() {
-                    let _previous = { let alloc = self.buffers.alloc; self.buffers.names.try_insert(id, Name::new(n), alloc).map_err(|err| err.why)? };
+                    let _previous = { let alloc = self.buffers.alloc; self.buffers.names.try_put(id, Name::new(n), alloc).map_err(|err| err.why)? };
                 }
             }
             return Ok(id);
@@ -1436,9 +1436,9 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             }
         }
         {  self.buffers.nodes.push(Rec { node, full, coarse, level, aabb }) };
-        let _previous = { let alloc = self.buffers.alloc; self.buffers.by_digest.try_insert(full, id, alloc).map_err(|err| err.why)? };
+        let _previous = { let alloc = self.buffers.alloc; self.buffers.by_digest.try_put(full, id, alloc).map_err(|err| err.why)? };
         if let Some(n) = name {
-            let _previous = { let alloc = self.buffers.alloc; self.buffers.names.try_insert(id, Name::new(n), alloc).map_err(|err| err.why)? };
+            let _previous = { let alloc = self.buffers.alloc; self.buffers.names.try_put(id, Name::new(n), alloc).map_err(|err| err.why)? };
         }
         Ok(id)
     }
@@ -1700,7 +1700,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             },
         };
         {  self.buffers.profiles.push(ProfileRec { digest, level: red.level, bounds: red.bounds, closed }) };
-        let _previous = { let alloc = self.buffers.alloc; self.buffers.profile_by_digest.try_insert(digest, id, alloc).map_err(|err| err.why)? };
+        let _previous = { let alloc = self.buffers.alloc; self.buffers.profile_by_digest.try_put(digest, id, alloc).map_err(|err| err.why)? };
         Ok((id, red.level))
     }
 
@@ -1787,7 +1787,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
         if o.angle.as_microarcsec() == Angle::<Plain>::PER_TURN {
             if let Some(n) = o.name {
                 if self.buffers.names.get(&full).is_none() {
-                    let _previous = { let alloc = self.buffers.alloc; self.buffers.names.try_insert(full, Name::new(n), alloc).map_err(|err| err.why)? };
+                    let _previous = { let alloc = self.buffers.alloc; self.buffers.names.try_put(full, Name::new(n), alloc).map_err(|err| err.why)? };
                 }
             }
             return Ok(Solid::new(full));
@@ -2149,7 +2149,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
         let id = *layer.first().ok_or(CadError::Foreign { id: u32::MAX })?;
         if let Some(n) = name {
             if self.buffers.names.get(&id).is_none() {
-                let _previous = { let alloc = self.buffers.alloc; self.buffers.names.try_insert(id, Name::new(n), alloc).map_err(|err| err.why)? };
+                let _previous = { let alloc = self.buffers.alloc; self.buffers.names.try_put(id, Name::new(n), alloc).map_err(|err| err.why)? };
             }
         }
         Ok(id)
@@ -2449,7 +2449,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             band: o.band.as_m(),
             start,
         };
-        let _previous = { let alloc = self.buffers.alloc; self.buffers.grids.try_insert(inner, g, alloc).map_err(|err| err.why)? };
+        let _previous = { let alloc = self.buffers.alloc; self.buffers.grids.try_put(inner, g, alloc).map_err(|err| err.why)? };
         Ok(())
     }
 

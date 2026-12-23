@@ -168,7 +168,7 @@ impl<'u> Bindings<'u> {
         }
         // Queue the exit first so a refused insertion needs only a non-allocating pop.
         self.macro_shadow_exits.push((scope_end, name, previous));
-        if let Err(blaze_own::Refused { why, .. }) = self.macro_shadows.try_insert(name, scope_end, alloc) {
+        if let Err(blaze_own::Refused { why, .. }) = self.macro_shadows.try_put(name, scope_end, alloc) {
             let _uncommitted = self.macro_shadow_exits.pop();
             self.refused = Some(LintError::Refused(why));
         }
@@ -181,7 +181,7 @@ impl<'u> Bindings<'u> {
         while self.macro_shadow_exits.last().is_some_and(|&(end, ..)| end <= i) {
             let Some((_, name, previous)) = self.macro_shadow_exits.pop() else { break };
             if let Some(parent) = previous {
-                if let Err(blaze_own::Refused { why, .. }) = self.macro_shadows.try_insert(name, parent, alloc) {
+                if let Err(blaze_own::Refused { why, .. }) = self.macro_shadows.try_put(name, parent, alloc) {
                     self.refused = Some(LintError::Refused(why));
                     return;
                 }
@@ -312,7 +312,7 @@ impl<'u> Bindings<'u> {
         let previous = self.names.get(name).copied();
         let binding = Binding { name, previous, body, end, check, overwritten_until: 0 };
         self.stack.push(binding);
-        if let Err(error) = self.names.try_insert(name, index, alloc) {
+        if let Err(error) = self.names.try_put(name, index, alloc) {
             let _uncommitted = self.stack.pop();
             self.refused = Some(error.into());
         }
@@ -390,7 +390,7 @@ impl<'u> Bindings<'u> {
         }) {
             let Some(binding) = self.stack.pop() else { break };
             if let Some(previous) = binding.previous {
-                record_growth(&mut self.refused, self.names.try_insert(binding.name, previous, alloc));
+                record_growth(&mut self.refused, self.names.try_put(binding.name, previous, alloc));
             } else {
                 let _expired = self.names.remove(binding.name);
             }
@@ -569,7 +569,7 @@ impl<'u> Bindings<'u> {
                     } else {
                         Arm::Conditional
                     };
-                    record_growth(&mut self.refused, self.controls.try_insert(open, Control::Branch(end, arm), alloc));
+                    record_growth(&mut self.refused, self.controls.try_put(open, Control::Branch(end, arm), alloc));
                 }
             }
         }
@@ -584,7 +584,7 @@ impl<'u> Bindings<'u> {
                     previous = Some(end);
                     if v.is_ident(to, "if") {
                         if let Some(arrow) = super::string_dispatch::find_top_level_arrow(v, to + 1, end) {
-                            record_growth(&mut self.refused, self.controls.try_insert(arrow, Control::GuardEnd(body), alloc));
+                            record_growth(&mut self.refused, self.controls.try_put(arrow, Control::GuardEnd(body), alloc));
                         }
                         Some(Arm::Conditional)
                     } else {
@@ -595,7 +595,7 @@ impl<'u> Bindings<'u> {
                 };
                 {
                     let control = Control::Pattern { to, start, end, arm };
-                    record_growth(&mut self.refused, self.controls.try_insert(from, control, alloc));
+                    record_growth(&mut self.refused, self.controls.try_put(from, control, alloc));
                 }
             });
         } else if v.is_ident(i, "let") && !conditional_let(v, i) {
@@ -754,7 +754,7 @@ impl<'u> Bindings<'u> {
                 } else {
                     bang + 1
                 };
-                record_growth(&mut self.refused, self.controls.try_insert(start, Control::Quote { close }, alloc));
+                record_growth(&mut self.refused, self.controls.try_put(start, Control::Quote { close }, alloc));
             } else {
                 // Built-in token macros cannot read or overwrite a runtime binding.
                 self.header_end = close + 1;
@@ -770,7 +770,7 @@ impl<'u> Bindings<'u> {
             Some(name @ ("debug_assert" | "debug_assert_eq" | "debug_assert_ne")) => {
                 // Disabled debug assertions skip even the operands, with or without a message.
                 let branch = Control::Branch(close + 1, Arm::Conditional);
-                record_growth(&mut self.refused, self.controls.try_insert(bang + 1, branch, alloc));
+                record_growth(&mut self.refused, self.controls.try_put(bang + 1, branch, alloc));
                 (1 + usize::from(name != "debug_assert"), false)
             }
             Some("write" | "writeln") => (1, false),
@@ -791,7 +791,7 @@ impl<'u> Bindings<'u> {
         // Keep assertion branches live through the capture read at close.
         if conditional_message {
             let branch = Control::Branch(close + 1, Arm::Conditional);
-            record_growth(&mut self.refused, self.controls.try_insert(fmt - 1, branch, alloc));
+            record_growth(&mut self.refused, self.controls.try_put(fmt - 1, branch, alloc));
         }
         let Some(fmt_end) = argument_end(v, fmt, close) else { return };
         // Register labels before the walk can mistake them for assignments.
@@ -808,7 +808,7 @@ impl<'u> Bindings<'u> {
         }
         // Implicit captures read the binding after every explicit argument.
         if fmt_end == fmt + 1 && v.kind(fmt) == Some(K::Lit) {
-            record_growth(&mut self.refused, self.controls.try_insert(close, Control::Format { fmt, close }, alloc));
+            record_growth(&mut self.refused, self.controls.try_put(close, Control::Format { fmt, close }, alloc));
         }
     }
 

@@ -160,7 +160,7 @@ pub fn encode_delta(
         let Some(h) = hash16(block) else { return Ok(false) };
         if !index.0.contains_key(&h) {
             let Ok(offset) = u32::try_from(i * BLOCK) else { return Ok(false) };
-            index.0.try_insert(h, offset, alloc).map_err(|err| pack_alloc_error(i * BLOCK, err.why))?;
+            index.0.try_put(h, offset, alloc).map_err(|err| pack_alloc_error(i * BLOCK, err.why))?;
         }
     }
 
@@ -427,7 +427,7 @@ fn write_pack<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEnginePlant>>(
     for &oid in oids {
         if !seen.0.contains_key(&oid) {
             pack_count(uniq.len() + 1, most_objects)?;
-            seen.0.try_insert(oid, (), alloc).map_err(|err| pack_alloc_error(0, err.why))?;
+            seen.0.try_put(oid, (), alloc).map_err(|err| pack_alloc_error(0, err.why))?;
             uniq.push(oid);
         }
     }
