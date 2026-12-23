@@ -471,10 +471,7 @@ impl<'a, A: Allocator + Copy> ShardSetBuilder<'a, A> {
     pub fn push_item(&mut self, key: ItemKey, content_hash: u128, payload: &'a [u8]) {
         if self.failure.is_none() {
             let item = ShardItem { key, content_hash, payload };
-            let result = {  self.items.try_push(item) };
-            if let Err(refused) = result {
-                self.failure = Some(refused.why);
-            }
+            self.items.push(item);
         }
     }
 
@@ -496,7 +493,7 @@ impl<'a, A: Allocator + Copy> ShardSetBuilder<'a, A> {
             let index = shard_index_for_key(item.key, count);
             let slot = usize::try_from(index.0).map_err(|_| ShardError::Overflow)?;
             let group = groups.get_mut(slot).ok_or(ShardError::WrongShard(item.key))?;
-            ({  group.try_push(item) }).map_err(|err| allocation(err.why))?;
+            group.push(item);
         }
         {  self.items.clear(); self.items.shrink_to_fit(); }
         let mut set = ShardSet::empty_in(count, alloc)?;
@@ -1027,7 +1024,7 @@ impl ToolchainShard {
             }
             let start = bytes.len() - rest.len();
             { 
-                rows.try_push((id, generation, start..start + len)).map_err(|error| allocation(error.why))?;
+                rows.push((id, generation, start..start + len));
             }
             tail = rest.get(len..).ok_or(ShardError::PayloadBounds)?;
         }
@@ -1615,7 +1612,7 @@ impl<A: Allocator + Copy> CrateShardSplit<A> {
                 ShardVisibility::PublicApi => &mut public,
                 ShardVisibility::PrivateImpl => &mut private,
             };
-            ({  target.try_push(entry.item) }).map_err(|err| allocation(err.why))?;
+            target.push(entry.item);
         }
         sort_unique_items(&mut public)?;
         sort_unique_items(&mut private)?;

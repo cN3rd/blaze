@@ -1161,15 +1161,13 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let mut pending = scratch(Vec::new(), alloc);
         let mut seen = guard(blaze_own::cap::BTreeSet::new(), alloc);
         let scratch_error = |cause| BuildError::AirBody(blaze_typeck::typed_body::BodyError::Scratch(cause));
-        pending.try_push(root).map_err(|r| scratch_error(r.why))?;
+        pending.push(root);
         while let Some(id) = pending.pop() {
             if !seen.0.try_insert(id, alloc).map_err(|r| scratch_error(r.why))? {
                 continue;
             }
             let expr = self.expr(id)?;
-            let mut enqueue = |child| {
-                pending.try_push(child).map_err(|r| scratch_error(r.why))
-            };
+            let mut enqueue = |child| pending.push(child);
             if let Expr::Local(local) = expr {
                 if bindings.iter().any(|&(_, pat)| pat == local) {
                     return Ok(true);
@@ -1178,9 +1176,9 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 let rows = self.body.asm_operands.get(list_range(operands)?)
                     .ok_or(malformed("AIR assembly operands"))?;
                 for row in rows {
-                    enqueue(row.expr)?;
+                    enqueue(row.expr);
                     if let Some(out) = row.out_expr {
-                        enqueue(out)?;
+                        enqueue(out);
                     }
                 }
             } else {

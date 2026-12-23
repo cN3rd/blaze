@@ -641,7 +641,7 @@ fn hash_abi_type_inner<F: SchemaFacts>(
 ) -> Result<[u8; 32], HotSigError> {
     let mut h = Hasher::new(HOT_ABI_TY_DOMAIN);
     let mut work = scratch(Vec::new(), alloc);
-    work.try_push(root).map_err(|err| HotSigError::Alloc(err.why))?;
+    work.push(root);
     let mut steps = 0usize;
 
     while let Some(ty) = work.pop() {
@@ -656,15 +656,15 @@ fn hash_abi_type_inner<F: SchemaFacts>(
         match node {
             PNode::Ref(mutbl, inner) => {
                 h.update(&[ABI_TY_REF, mutbl_tag(mutbl)]);
-                work.try_push(inner).map_err(|err| HotSigError::Alloc(err.why))?;
+                work.push(inner);
             }
             PNode::OutRef(inner) => {
                 h.update(&[ABI_TY_OUT_REF]);
-                work.try_push(inner).map_err(|err| HotSigError::Alloc(err.why))?;
+                work.push(inner);
             }
             PNode::Ptr(mutbl, inner) => {
                 h.update(&[ABI_TY_PTR, mutbl_tag(mutbl)]);
-                work.try_push(inner).map_err(|err| HotSigError::Alloc(err.why))?;
+                work.push(inner);
             }
             PNode::FnPtr(sig_list, header) => {
                 let elems = tys.list(sig_list).map_err(|cause| SchemaHashError::TypeList {
@@ -679,7 +679,7 @@ fn hash_abi_type_inner<F: SchemaFacts>(
                 }
                 work.try_reserve(elems.len()).map_err(blaze_own::AllocFailure::from).map_err(HotSigError::Alloc)?;
                 for &e in elems.iter().rev() {
-                    work.try_push(e).map_err(|err| HotSigError::Alloc(err.why))?;
+                    work.push(e);
                 }
             }
             PNode::FnDef(item, args_list) => {
@@ -695,7 +695,7 @@ fn hash_abi_type_inner<F: SchemaFacts>(
                 }
                 work.try_reserve(args.len()).map_err(blaze_own::AllocFailure::from).map_err(HotSigError::Alloc)?;
                 for &a in args.iter().rev() {
-                    work.try_push(a).map_err(|err| HotSigError::Alloc(err.why))?;
+                    work.push(a);
                 }
             }
             PNode::Foreign(item) => {
@@ -714,18 +714,18 @@ fn hash_abi_type_inner<F: SchemaFacts>(
                 }
                 work.try_reserve(elems.len()).map_err(blaze_own::AllocFailure::from).map_err(HotSigError::Alloc)?;
                 for &e in elems.iter().rev() {
-                    work.try_push(e).map_err(|err| HotSigError::Alloc(err.why))?;
+                    work.push(e);
                 }
             }
             PNode::Array(elem, len) => {
                 let n = facts.eval_const_len(len, tys)?;
                 h.update(&[ABI_TY_ARRAY]);
                 h.update(&n.to_le_bytes());
-                work.try_push(elem).map_err(|err| HotSigError::Alloc(err.why))?;
+                work.push(elem);
             }
             PNode::Slice(elem) => {
                 h.update(&[ABI_TY_SLICE]);
-                work.try_push(elem).map_err(|err| HotSigError::Alloc(err.why))?;
+                work.push(elem);
             }
             // All persistable types (primitives, ADTs, records, unions, pattern types, const vals):
             // delegate straight to the one canonical structural schema hasher (Rule 30).
@@ -766,9 +766,7 @@ pub fn fn_sig_hash_from_ptys<F: SchemaFacts>(
     for &p in params {
         let type_hash = hash_abi_type(facts, tys, p, alloc)?;
         let (size, align, pass) = layout_of(p)?;
-        typed_params
-            .try_push(TypedParamAbi { type_hash, size, align, pass })
-            .map_err(|err| HotSigError::Alloc(err.why))?;
+        typed_params.push(TypedParamAbi { type_hash, size, align, pass });
     }
 
     let ret_hash = hash_abi_type(facts, tys, ret, alloc)?;
@@ -781,9 +779,7 @@ pub fn fn_sig_hash_from_ptys<F: SchemaFacts>(
     for &(u_ty, mutability, non_escaping) in using_params {
         let type_hash = hash_abi_type(facts, tys, u_ty, alloc)?;
         let (size, align, pass) = layout_of(u_ty)?;
-        typed_using
-            .try_push(UsingParamAbi { type_hash, mutability, non_escaping, size, align, pass })
-            .map_err(|err| HotSigError::Alloc(err.why))?;
+        typed_using.push(UsingParamAbi { type_hash, mutability, non_escaping, size, align, pass });
     }
 
     let desc = FnSigDesc {

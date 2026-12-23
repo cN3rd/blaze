@@ -103,7 +103,7 @@ impl L1TileArena {
         let block = slab.take(layout).ok_or(AllocError)?;
         // Metadata must live outside the arena it describes, even across resets.
         { 
-            slabs.try_push(slab).map_err(|_| AllocError)?;
+            slabs.push(slab);
         }
         Ok(block)
     }

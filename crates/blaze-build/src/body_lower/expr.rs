@@ -491,7 +491,7 @@ impl<'a, 'b, A: Allocator + Copy> Lower<'a, 'b, '_, '_, '_, '_, '_, A> {
             };
             let src_idx = ix(src_idx)?;
             let dst_idx = ix(dst_idx)?;
-            remap.try_push((src_idx, dst_idx, member)).map_err(|r| scratch_error(r.why))?;
+            remap.push((src_idx, dst_idx, member));
         }
         if !matches!(transfer, UnionTransfer::Widen) && remap.len() != dst_members.len() {
             return Err(malformed("a residual union with members absent from the scrutinee"));
@@ -512,8 +512,7 @@ impl<'a, 'b, A: Allocator + Copy> Lower<'a, 'b, '_, '_, '_, '_, '_, A> {
             let start = ix(self.air.0.cases.len())?;
             for &(src_idx, _, _) in remap.iter() {
                 let target = self.block(BlockKind::Normal)?;
-                self.air.0.cases.try_push(SwitchCase { value: u128::from(src_idx), target })
-                    .map_err(|r| scratch_error(r.why))?;
+                self.air.0.cases.push(SwitchCase { value: u128::from(src_idx), target });
             }
             let cases = Range { start, end: ix(self.air.0.cases.len())? };
             self.emit(StmtKind::SwitchInt { on: tag, cases, otherwise }, span)?;

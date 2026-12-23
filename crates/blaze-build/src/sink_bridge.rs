@@ -606,7 +606,7 @@ fn has_cycle(places: &[u32], edges: &[(Block, Block)], alloc: Alloc<'_>) -> bool
     }
     let mut ready = LinearGuard::new(Vec::new(), |v: Vec<usize>| v.drop_with(alloc));
     for (i, &n) in preds.iter().enumerate() {
-        if n == 0 && ready.try_push(i).is_err() {
+        if n == 0 && ({ ready.push(i); false }) {
             return true;
         }
     }
@@ -621,7 +621,7 @@ fn has_cycle(places: &[u32], edges: &[(Block, Block)], alloc: Alloc<'_>) -> bool
             let Some(pred) = preds.as_mut_slice().get_mut(to.index()) else { return true; };
             let Some(count) = pred.checked_sub(1) else { return true; };
             *pred = count;
-            if *pred == 0 && ready.try_push(to.index()).is_err() {
+            if *pred == 0 && ({ ready.push(to.index()); false }) {
                 return true;
             }
             let Some(&successor) = next.get(index) else { return true; };

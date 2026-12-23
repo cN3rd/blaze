@@ -1664,7 +1664,7 @@ fn compute_block_liveness(
     let mut worklist = scratch(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(num_blocks).map_err(blaze_own::AllocFailure::from).map_err(allocation)?, alloc);
     for (index, &bits) in pending.iter().enumerate() {
         if bits != 0 {
-            worklist.try_push(index).map_err(|refused| allocation(refused.why))?;
+            worklist.push(index);
         }
     }
     while let Some(index) = worklist.pop() {
@@ -1690,7 +1690,7 @@ fn compute_block_liveness(
                 *live |= added;
                 let queued = pending.get_mut(dest).ok_or_else(word_error)?;
                 if *queued == 0 {
-                    worklist.try_push(dest).map_err(|refused| allocation(refused.why))?;
+                    worklist.push(dest);
                 }
                 *queued |= added;
             }

@@ -89,7 +89,7 @@ impl Entry {
         let start = column(self.fields.len())?;
         let mut field = |name, id| -> Result<(), Error> {
             let ty = resolve(id).ok_or(Error::MissingFieldType(id))?;
-            self.fields.try_push(Field { name, ty }).map_err(|r| Error::Alloc(r.why))
+            Ok(self.fields.push(Field { name, ty }))
         };
         let (ctor, count) = match payload {
             SynthVariantFields::Unit => (CtorKind::Unit, 0),
@@ -107,8 +107,7 @@ impl Entry {
             }
         };
         let fields = List { start, len: column(count)? };
-        self.variants.try_push(Variant { key, name, ctor, is_cold: false, fields })
-            .map_err(|r| Error::Alloc(r.why))
+        Ok(self.variants.push(Variant { key, name, ctor, is_cold: false, fields }))
     }
 }
 
@@ -249,7 +248,7 @@ impl<'w> ComptimeTypes<'w> {
                     h.id(&digest).part(v.name.as_bytes());
                     let key = ItemKey(h.finish().fingerprint().0);
                     entry.variant(key, Name::of(v.name), v.fields, &mut field_type)?;
-                    entry.discriminants.try_push(v.discriminant).map_err(|r| r.why)?;
+                    entry.discriminants.push(v.discriminant);
                 }
             }
         }
@@ -263,13 +262,7 @@ impl<'w> ComptimeTypes<'w> {
                 return Err(error);
             }
         }
-        if let Err(refused) = self.entries.try_push(LinearGuard::dismiss(entry)) {
-            for (prior, _) in refused.value.keys(item, alias, row) {
-                self.index.remove(&prior, alloc);
-            }
-            refused.value.drop_with(alloc);
-            return Err(Error::Alloc(refused.why));
-        }
+        self.entries.push(LinearGuard::dismiss(entry));
         Ok(Registered { item, id, digest, cache_hit: false })
     }
 }

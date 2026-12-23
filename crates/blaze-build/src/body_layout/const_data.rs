@@ -225,7 +225,7 @@ impl<'g, A: Allocator + Copy> LowerCx<'_, 'g, '_, A> {
         // Walk dependencies depth-first so every local target has a LIR row
         // when its referring allocation is emitted. A back edge is a cycle.
         let mut pending = scratch_vec(CapVec::new(), scratch);
-        ({  pending.try_push((0usize, 0usize)) }).map_err(|e| refused(e.why))?;
+        pending.push((0usize, 0usize));
         let mut bytes = scratch_vec(CapVec::new(), scratch);
         let mut relocs = scratch_vec(CapVec::new(), scratch);
         while let Some((index, next)) = pending.last_mut() {
@@ -239,7 +239,7 @@ impl<'g, A: Allocator + Copy> LowerCx<'_, 'g, '_, A> {
                     match *slot {
                         Allocation::Unvisited => {
                             *slot = Allocation::Visiting;
-                            ({  pending.try_push((target, 0)) }).map_err(|e| refused(e.why))?;
+                            pending.push((target, 0));
                         }
                         Allocation::Visiting => return Err(BuildError::UnsupportedSig {
                             what: "a constant with a cycle among its allocations",

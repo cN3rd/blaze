@@ -2410,13 +2410,18 @@ def own_okunit(source):
         if node.parent is not None and node.parent.type == "try_expression":
             edits.append((node.parent.start_byte, node.parent.end_byte, inner))
             continue
-        if node.parent is not None and node.parent.type == "arguments":
-            call = node.parent.parent
+        arg = node
+        while arg.parent is not None and (arg.parent.type == "parenthesized_expression" or (arg.parent.type == "block" and len(arg.parent.named_children) == 1)):
+            arg = arg.parent
+        if arg is not node and (arg.parent is None or arg.parent.type != "arguments"):
+            arg = node
+        if arg.parent is not None and arg.parent.type == "arguments":
+            call = arg.parent.parent
             callee = source[call.child_by_field_name("function").start_byte:call.child_by_field_name("function").end_byte].decode()
             stmt = call.parent
             if callee.split("::")[-1] in ("ok", "must_ok", "must") and stmt is not None and stmt.type == "expression_statement":
                 edits.append((stmt.start_byte, stmt.end_byte, inner + ";"))
-            elif source[node.child_by_field_name("function").start_byte:node.child_by_field_name("function").end_byte] == b"Ok":
+            elif arg is node and source[node.child_by_field_name("function").start_byte:node.child_by_field_name("function").end_byte] == b"Ok":
                 edits.append((node.start_byte, node.end_byte, f"Ok::<(), core::convert::Infallible>({inner})"))
             continue
         # A `let`-bound closure only (its callers' `?` then goes, via own-infallible); a

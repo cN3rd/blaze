@@ -963,7 +963,7 @@ fn check_scalar_residual(case: ScalarArms<'_>, exhausted: bool) -> Result<(), cr
                         // Bb's general pattern builder is private to typeck.
                         let slot = b.wild();
                         let range = Pat::Range { lo, hi, inclusive: hi.is_some() };
-                        crate::must_ok({  Ok(ranges.push((slot, range))) }, "range pattern");
+                        ranges.push((slot, range));
                         push_literal(&mut b, slot);
                     }
                 }
@@ -983,10 +983,10 @@ fn check_scalar_residual(case: ScalarArms<'_>, exhausted: bool) -> Result<(), cr
         if !exhausted || extra {
             let other = b.ty(if consume_wide { PNode::Uint(UintTy::U64) } else { PNode::Char });
             let pat = b.bind_typed("other", other);
-            crate::must_ok({  Ok(arms.push((pat, b.tuple(&[])))) }, "consumed member");
+            arms.push((pat, b.tuple(&[])));
         }
         let rest = b.bind("rest");
-        crate::must_ok({  Ok(arms.push((rest, b.tuple(&[])))) }, "residual arm");
+        arms.push((rest, b.tuple(&[])));
         let root = b.match_(input, &arms);
         let mut view = b.view(owner, root);
         let mut pats = fixture_copy(view.pats);

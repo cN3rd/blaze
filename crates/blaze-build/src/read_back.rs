@@ -210,13 +210,11 @@ pub fn read_back<A: Allocator + Clone>(
     let root = b.param(Ty::PTR);
     let out = b.param(Ty::PTR);
     let mut leaves = 0u32;
-    let enqueue = |stack: &mut CapVec<Part>, part| {
-        ({  stack.try_push(part) }).map_err(|r| ReadBackError::Allocation(r.why))
-    };
+    let enqueue = |stack: &mut CapVec<Part>, part| stack.push(part);
     let mut stack = crate::guarded::scratch(CapVec::new(), arena);
     let mut remaining = MAX_READ_PARTS;
     charge_parts(&mut remaining, 1, ty)?;
-    enqueue(&mut stack, Part { ty, ptr: root, off: 0, allocation: 0, offset: 0, tbi: false })?;
+    enqueue(&mut stack, Part { ty, ptr: root, off: 0, allocation: 0, offset: 0, tbi: false });
     let mut parts = crate::guarded::scratch(CapVec::new(), arena);
     let leaf = |b: &mut Builder<A, Full>, v: Value, leaves: &mut u32| -> Result<(), ReadBackError> {
         let wide = match b.ty(v) == Ty::I64 {
@@ -297,7 +295,7 @@ pub fn read_back<A: Allocator + Clone>(
                         if !referent.is_zst() {
                             let (allocation, offset) = target(referent.size)?;
                             charge_parts(&mut remaining, 1, p.ty)?;
-                            enqueue(&mut stack, Part { ty: inner, ptr: addr, off: 0, allocation, offset, tbi: false })?;
+                            enqueue(&mut stack, Part { ty: inner, ptr: addr, off: 0, allocation, offset, tbi: false });
                         }
                     }
                     Some(e) => {
@@ -323,7 +321,7 @@ pub fn read_back<A: Allocator + Clone>(
                         for i in (0..n).rev() {
                             let delta = i * stride;
                             let off = i64::try_from(delta).map_err(|_| refused("an overflowing slice offset"))?;
-                            enqueue(&mut stack, Part { ty: e, ptr: addr, off, allocation, offset: offset + delta, tbi: false })?;
+                            enqueue(&mut stack, Part { ty: e, ptr: addr, off, allocation, offset: offset + delta, tbi: false });
                         }
                     }
                 }
@@ -393,7 +391,7 @@ pub fn read_back<A: Allocator + Clone>(
                             let delta = i.checked_mul(stride).ok_or_else(|| refused("an overflowing array offset"))?;
                             let off = p.off.checked_add_unsigned(delta).ok_or_else(|| refused("an overflowing array offset"))?;
                             let offset = p.offset.checked_add(delta).ok_or_else(outside)?;
-                            enqueue(&mut stack, Part { ty: e, ptr: p.ptr, off, allocation: p.allocation, offset, tbi: false })?;
+                            enqueue(&mut stack, Part { ty: e, ptr: p.ptr, off, allocation: p.allocation, offset, tbi: false });
                         }
                     }
                     Fields::Struct { .. } | Fields::Primitive => {
@@ -411,7 +409,7 @@ pub fn read_back<A: Allocator + Clone>(
                             let ft = *parts.get(index).ok_or(refused("a field type the layout lacks"))?;
                             let off = p.off.checked_add_unsigned(fo).ok_or_else(|| refused("an overflowing field offset"))?;
                             let offset = p.offset.checked_add(fo).ok_or_else(outside)?;
-                            enqueue(&mut stack, Part { ty: ft, ptr: p.ptr, off, allocation: p.allocation, offset, tbi })?;
+                            enqueue(&mut stack, Part { ty: ft, ptr: p.ptr, off, allocation: p.allocation, offset, tbi });
                         }
                     }
                     Fields::Union { .. } => return Err(refused("a union (which field is live is not in the layout)")),

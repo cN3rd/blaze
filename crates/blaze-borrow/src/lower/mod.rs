@@ -13455,7 +13455,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy, R: one_call::CallRule> Lower<'b, 'c,
                 if arm.guard.is_none() {
                     // Carry the original tag through @ and | across unguarded arms.
                     let mut remaining = self.body.pats.len();
-                    push(self, &mut pending, pat, Coverage::Union(source.ty))?;
+                    push(self, &mut pending, pat, Coverage::Union(source.ty));
                     while let Some((p, state)) = pending.pop() {
                         let Some(left) = remaining.checked_sub(1) else { return self.refuse_pat(Form::Bound, p) };
                         remaining = left;
@@ -13467,7 +13467,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy, R: one_call::CallRule> Lower<'b, 'c,
                                 return self.refuse_pat(Form::Bound, p);
                             }
                             for &alt in alternatives {
-                                push(self, &mut pending, alt, state)?;
+                                push(self, &mut pending, alt, state);
                             }
                             continue;
                         }
@@ -13504,7 +13504,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy, R: one_call::CallRule> Lower<'b, 'c,
                             (state, None, matches!((union, pattern), (None, Pat::Wild)))
                         };
                         if let Some(inner) = sub {
-                            push(self, &mut pending, inner, state)?;
+                            push(self, &mut pending, inner, state);
                         } else if let Coverage::Payload { tag, member } = state {
                             use blaze_own::btree::Entry;
                             let range = self.pat_range(p);

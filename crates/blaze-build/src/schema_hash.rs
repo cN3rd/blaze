@@ -691,7 +691,7 @@ fn check_budget(pending: usize, steps: usize) -> Result<(), SchemaHashError> {
 }
 
 fn try_push<T>(vec: &mut Vec<T>, #[blaze::consumes] value: T) -> Result<(), SchemaHashError> {
-    vec.try_push(value).map_err(|err| SchemaHashError::Alloc(err.why))
+    Ok(vec.push(value))
 }
 
 pub(super) fn u64_len(len: usize) -> Result<u64, SchemaHashError> {

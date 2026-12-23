@@ -213,8 +213,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 }
                 Proj::Field(_) | Proj::Fields(_) | Proj::Index(_) | Proj::ConstIndex { .. }
                 | Proj::Subslice { .. } | Proj::Downcast(_) => {
-                    pending.try_push((projection, row.ty))
-                        .map_err(|refused| BuildError::AirBody(BodyError::Scratch(refused.why)))?;
+                    pending.push((projection, row.ty));
                     base = parent;
                 }
             }
