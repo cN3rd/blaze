@@ -29,8 +29,6 @@ use crate::{
     raw,
 };
 
-const BATCH: usize = 8;
-
 /// A map on the hasher `S`, in the allocator `A`; it hashes through [`KeyHash`], a
 /// `BuildHasher`'s `hash_one`, or for `FixedState` and a [`PlainKey`](crate::PlainKey) the
 /// key's bytes.
@@ -315,7 +313,7 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator> Map<K, V, S, A> {
         let _ = self.table.find_bucket_index(hash, |_| false);
     }
 
-    /// The slots of `keys`, warming each probe path before looking up each key.
+    /// The slots of `keys`, probing each key once.
     #[inline]
     pub(crate) fn find_many<Q: ?Sized + Equivalent<K>, const N: usize>(
         &self,
@@ -324,19 +322,10 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator> Map<K, V, S, A> {
     where
         S: KeyHash<Q>,
     {
-        let hashes = keys.map(|key| <S as KeyHash<Q>>::hash_for::<K>(&self.hasher, key));
-        for &hash in &hashes {
-            let _ = self.table.find_bucket_index(hash, |_| false);
-        }
-        let mut slots = [None; N];
-        for ((slot, key), hash) in slots.iter_mut().zip(keys).zip(hashes) {
-            *slot = self.table.find_bucket_index(hash, |(held, _)| key.equivalent(held));
-        }
-        slots
+        keys.map(|key| self.find(key))
     }
 
-    /// Write one answer per key in order, as a pipeline:
-    /// key `at + BATCH` is hashed and its probe path warmed as key `at` is looked up.
+    /// Write one answer per key in order, without an intermediate allocation.
     #[inline]
     pub(crate) fn find_each<Q: Equivalent<K>, R>(
         &self,
@@ -346,41 +335,15 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator> Map<K, V, S, A> {
     ) where
         S: KeyHash<Q>,
     {
-        let mut ahead = keys.iter().map(|key| {
+        for (key, dest) in keys.iter().zip(out) {
             let hash = <S as KeyHash<Q>>::hash_for::<K>(&self.hasher, key);
-            let _ = self.table.find_bucket_index(hash, |_| false);
-            hash
-        });
-        let mut ring = [0u64; BATCH];
-        for (cached, hash) in ring.iter_mut().zip(&mut ahead) {
-            *cached = hash;
-        }
-        for (batch, answers) in keys.chunks(BATCH).zip(out.chunks_mut(BATCH)) {
-            for ((key, dest), cached) in batch.iter().zip(answers).zip(&mut ring) {
-                let this = *cached;
-                if let Some(next) = ahead.next() {
-                    *cached = next;
-                }
-                *dest = answer(self.table.find_bucket_index(this, |(held, _)| key.equivalent(held)));
-            }
+            *dest = answer(self.table.find_bucket_index(hash, |(held, _)| key.equivalent(held)));
         }
     }
 
-    /// [`Map::get`] of each of `keys`, as one batch: on a table larger than the cache, the
-    /// lookups' cache misses overlap instead of queueing. Duplicates and absent keys are
-    /// answered as `get` answers them.
-    ///
-    /// When it pays (`examples/hash_cost.rs batch`, `HashMap<u64, u32>` of 10^7 entries on an
-    /// M-series Mac, against `get` one at a time), by what the caller does with each answer:
-    /// - work between lookups (about 200 instructions a key, so the next lookup is past the
-    ///   out-of-order window): batches of 4 to 8, 1.17 times;
-    /// - a second load from the answer (an id, then its record), with the batch's records
-    ///   prefetched before any is read: batches of 16 to 32, 1.33 times;
-    /// - a tight loop of independent lookups (the control): 1.16 times at 4 for held keys,
-    ///   and 0.65 to 0.83 times for absent ones (the slot line prefetched is wasted).
-    ///
-    /// It loses on a table the cache holds (10^3 to 10^5 entries: 0.83 to 1.03 times in
-    /// every shape), so it is for tables past the cache and keys mostly held.
+    /// [`Map::get`] of each of `keys`. Duplicates and absent keys are answered
+    /// as `get` answers them. Unlike the former raw-table batch, hashbrown does
+    /// not expose its control words for issuing prefetches ahead of probes.
     #[inline]
     pub fn get_many<Q: ?Sized + Equivalent<K>, const N: usize>(
         &self,
@@ -392,8 +355,8 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator> Map<K, V, S, A> {
         self.find_many(keys).map(|slot| slot.map(|index| &bucket(&self.table, index).1))
     }
 
-    /// [`Map::get_many`] of a slice: `out[at]` is the value of `keys[at]`, each
-    /// probe path warmed eight keys before lookup. Panics unless `out` is as long as `keys`.
+    /// [`Map::get_many`] of a slice: `out[at]` is the value of `keys[at]`.
+    /// Panics unless `out` is as long as `keys`.
     pub fn get_many_into<'a, Q: Equivalent<K>>(&'a self, keys: &[Q], out: &mut [Option<&'a V>])
     where
         S: KeyHash<Q>,

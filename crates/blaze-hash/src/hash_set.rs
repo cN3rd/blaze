@@ -279,7 +279,7 @@ impl<T: Eq, S: KeyHash<T>, A: Allocator> Set<T, S, A> {
         self.0.prefetch(value);
     }
 
-    /// [`Set::get`] of each of `values`, as one batch: [`Map::get_many`]'s probe warming.
+    /// [`Set::get`] of each of `values`, as one batch.
     #[inline]
     pub fn get_many<Q: ?Sized + Equivalent<T>, const N: usize>(
         &self,
@@ -291,8 +291,8 @@ impl<T: Eq, S: KeyHash<T>, A: Allocator> Set<T, S, A> {
         self.0.find_many(values).map(|slot| slot.map(|index| &bucket(&self.0.table, index).0))
     }
 
-    /// [`Set::get_many`] of a slice: `out[at]` is the held element equal to `values[at]`, in
-    /// [`Map::get_many_into`]'s pipeline. Panics unless `out` is as long as `values`.
+    /// [`Set::get_many`] of a slice: `out[at]` is the held element equal to `values[at]`.
+    /// Panics unless `out` is as long as `values`.
     pub fn get_many_into<'a, Q: Equivalent<T>>(&'a self, values: &[Q], out: &mut [Option<&'a T>])
     where
         S: KeyHash<Q>,
