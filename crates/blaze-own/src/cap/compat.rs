@@ -72,7 +72,6 @@ fn tear_down<T>(mut items: Vec<T>, mut teardown: impl FnMut(T)) {
 
 /// The arena vector's methods std's `Vec` lacks (see the module).
 pub trait VecCompat<T> {
-    fn try_push(&mut self, value: T) -> Result<(), Refused<T>>;
     fn try_extend_from_slice(&mut self, items: &[T]) -> Result<(), AllocFailure>
     where
         T: Clone;
@@ -86,24 +85,12 @@ pub trait VecCompat<T> {
     fn drop_with_alloc_elems<C: Copy>(self, alloc: C)
     where
         T: DropWith<C>;
-    fn try_insert_shift(&mut self, index: usize, value: T) -> Result<(), Refused<T>>;
-    fn try_extend_from_iter<I: IntoIterator<Item = T>>(&mut self, iter: I) -> Result<(), AllocFailure>;
     fn dedup_with(&mut self, teardown: impl FnMut(T))
     where
         T: PartialEq;
 }
 
 impl<T> VecCompat<T> for Vec<T> {
-    fn try_push(&mut self, value: T) -> Result<(), Refused<T>> {
-        match self.try_reserve(1) {
-            Ok(()) => {
-                self.push(value);
-                Ok(())
-            }
-            Err(failure) => Err(Refused { value, why: refused::<T>(failure, 1) }),
-        }
-    }
-
     fn try_extend_from_slice(&mut self, items: &[T]) -> Result<(), AllocFailure>
     where
         T: Clone,
@@ -143,21 +130,6 @@ impl<T> VecCompat<T> for Vec<T> {
         tear_down(self, |value| value.drop_with(alloc));
     }
 
-    fn try_insert_shift(&mut self, index: usize, value: T) -> Result<(), Refused<T>> {
-        match self.try_reserve(1) {
-            Ok(()) => {
-                self.insert(index, value);
-                Ok(())
-            }
-            Err(failure) => Err(Refused { value, why: refused::<T>(failure, 1) }),
-        }
-    }
-
-    fn try_extend_from_iter<I: IntoIterator<Item = T>>(&mut self, iter: I) -> Result<(), AllocFailure> {
-        self.extend(iter);
-        Ok(())
-    }
-
     fn dedup_with(&mut self, mut teardown: impl FnMut(T))
     where
         T: PartialEq,
@@ -177,24 +149,10 @@ impl<T> VecCompat<T> for Vec<T> {
 
 /// The arena string's methods std's `String` lacks (see the module).
 pub trait StringCompat {
-    fn try_push_str(&mut self, text: &str) -> Result<(), AllocFailure>;
-    fn try_push(&mut self, ch: char) -> Result<(), AllocFailure>;
     fn drop_in_bump(self);
 }
 
 impl StringCompat for String {
-    fn try_push_str(&mut self, text: &str) -> Result<(), AllocFailure> {
-        self.try_reserve(text.len()).map_err(|failure| refused::<u8>(failure, text.len()))?;
-        self.push_str(text);
-        Ok(())
-    }
-
-    fn try_push(&mut self, ch: char) -> Result<(), AllocFailure> {
-        self.try_reserve(ch.len_utf8()).map_err(|failure| refused::<u8>(failure, ch.len_utf8()))?;
-        self.push(ch);
-        Ok(())
-    }
-
     fn drop_in_bump(self) {
         // As for `Vec`: never freed in a bump arena, so callers may still point into it.
         core::mem::forget(self);
