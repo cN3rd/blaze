@@ -164,7 +164,7 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> UiContext<
 
     /// Mark a single entity's visuals dirty (`0` layout nodes will run — patches GPU slab in-place!).
     pub fn mark_paint_dirty(&mut self, entity: Entity) -> Result<(), UiError> {
-        self.dirty_paint.try_insert(entity).map_err(|r| UiError::Alloc(r.why))?;
+        self.dirty_paint.insert(entity);
         Ok(())
     }
 
@@ -193,7 +193,7 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> UiContext<
             self.full_layout_dirty = true;
             self.full_extract_dirty = true;
         } else {
-            self.dirty_layout_roots.try_insert(cur).map_err(|r| UiError::Alloc(r.why))?;
+            self.dirty_layout_roots.insert(cur);
         }
         Ok(())
     }
@@ -821,7 +821,7 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> UiContext<
             alloc,
         )?;
         for &e in self.input.dirty_paint.as_slice() {
-            self.dirty_paint.try_insert(e).map_err(|r| UiError::Alloc(r.why))?;
+            self.dirty_paint.insert(e);
         }
         self.input.dirty_paint.clear();
         if self.input.dirty_layout {
@@ -945,7 +945,7 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> UiContext<
                     }
                     layout_visited = layout_visited.saturating_add(n);
                     for &e in self.layout.paint_order.as_slice() {
-                        self.dirty_paint.try_insert(e).map_err(|r| UiError::Alloc(r.why))?;
+                        self.dirty_paint.insert(e);
                     }
                     self.full_layout_dirty = false;
                 }

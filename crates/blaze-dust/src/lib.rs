@@ -205,7 +205,7 @@ impl DustMachine {
                 // The entry budget bounds the inode set too. Never follow a link.
                 if entry.nlink > 1 {
                     if let Some(ino) = entry.inode {
-                        match self.seen_inodes.try_insert(ino) {
+                        match Ok(self.seen_inodes.insert(ino)) {
                             Ok(true) => {}
                             Ok(false) => return true,
                             Err(_) => {

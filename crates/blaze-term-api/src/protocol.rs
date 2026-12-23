@@ -515,7 +515,7 @@ pub(crate) fn decode_snapshot<'a>(
                 reason: core::convert::identity::<&str>("must be 1..=96 bytes matching [a-zA-Z0-9._:-]").into(),
             });
         }
-        if !names.try_insert(name).map_err(|e| ApiError::Allocation(e.why))? {
+        if !names.insert(name) {
             return Err(ApiError::InvalidField {
                 field: "symbols",
                 reason: formatted(format_args!("duplicate symbol name `{name}`"), alloc),
@@ -525,7 +525,7 @@ pub(crate) fn decode_snapshot<'a>(
         if !(PUA_START..=PUA_END).contains(&codepoint) {
             return Err(ApiError::CodepointOutOfRange { codepoint });
         }
-        if let Some(owner) = owners.try_insert(codepoint, name).map_err(|e| ApiError::Allocation(e.why))? {
+        if let Some(owner) = owners.insert(codepoint, name) {
             return Err(ApiError::CodepointInUse {
                 codepoint,
                 owner: blaze_own::cap::try_to_owned(owner).map_err(ApiError::Allocation)?,
@@ -583,7 +583,7 @@ pub(crate) fn decode_snapshot<'a>(
         let mut ids = LinearGuard::new(BTreeSet::new(), |s| s.drop_with(alloc));
         for entity in entities.iter() {
             let id = &entity.id;
-            if !ids.try_insert((id.kind, id.id.as_str())).map_err(|e| ApiError::Allocation(e.why))? {
+            if !ids.insert((id.kind, id.id.as_str())) {
                 return Err(ApiError::InvalidField {
                     field: "entities",
                     reason: formatted(format_args!("duplicate entity `{}:{}`", id.kind.as_str(), id.id.as_str()), alloc),
@@ -594,7 +594,7 @@ pub(crate) fn decode_snapshot<'a>(
 
     let mut revisions = LinearGuard::new(BTreeSet::new(), |s| s.drop_with(alloc));
     for rev in symbols.iter().map(|s| s.revision).chain(entities.iter().map(|e| e.revision)) {
-        if rev == 0 || rev > revision || !revisions.try_insert(rev).map_err(|e| ApiError::Allocation(e.why))? {
+        if rev == 0 || rev > revision || !revisions.insert(rev) {
             return Err(ApiError::InvalidField {
                 field: "revision",
                 reason: core::convert::identity::<&str>("record revisions must be unique and within 1..=registry revision").into(),
