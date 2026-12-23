@@ -932,7 +932,7 @@ impl<'a> CloneIn<Alloc<'a>> for Guarded<'_, TypeckBody> {
 
     fn try_clone_in(&self, alloc: Alloc<'a>) -> Result<Self::In, blaze_own::AllocFailure> {
         let mut copy = TypeckBody::try_clone_in(self, alloc)?;
-        copy.projected = self.projected.as_ref().map(|rows| blaze_own::Box::try_clone_in(rows, alloc)).transpose()?;
+        copy.projected = self.projected.as_ref().map(|rows| blaze_own::BoxCompat::try_clone_in(rows, alloc)).transpose()?;
         Ok(copy)
     }
 }

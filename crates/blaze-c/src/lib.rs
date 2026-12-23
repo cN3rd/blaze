@@ -185,7 +185,6 @@ impl<'a> WriterIn for RecordIn<'a> {
 }
 
 impl<'a> WriteBuffer for RecordBytes<'a> {
-    type In = RecordIn<'a>;
 
     fn len(&self) -> usize {
         self.bytes.len()

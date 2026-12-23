@@ -162,7 +162,7 @@ impl<T: Send + 'static> Gathered<T> {
         if self.plant != GatherPlant::WorkerOrder {
             items.as_mut_slice().sort_unstable();
         }
-        for (key, value) in items.drain(..) {
+        for (key, value) in items {
             merge(key, value);
         }
         Ok(())

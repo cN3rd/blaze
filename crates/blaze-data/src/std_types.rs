@@ -62,7 +62,9 @@ mod tests {
 
     #[test]
     fn std_types_are_read_and_written_strictly() {
-        let read = |value: &Value<Heap>| Cursor::root(value, heap()).get::<StdVec<StdString>>();
+        let read = |value: &Value<Heap>| {
+            Cursor::root(value, heap()).get::<blaze_own::Vec<StdString, _>>().map(|v| v.into_iter().collect::<StdVec<_>>())
+        };
         let names: StdVec<StdString> = StdVec::from(["a".to_string(), "b".to_string()]);
         let value = names.to_value(heap());
         assert_eq!(value, Value::array(heap()).item("a").item("b").build());

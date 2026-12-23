@@ -567,7 +567,9 @@ impl<A: Allocator + Copy> WsDecoder<A> {
             self.read_pos = 0;
         } else if self.read_pos >= 4096 {
             let cut = self.read_pos;
-            self.buf.drain(..cut);
+            let keep = self.buf.len() - cut;
+            self.buf.copy_within(cut.., 0);
+            self.buf.truncate(keep);
             self.read_pos = 0;
         }
 
