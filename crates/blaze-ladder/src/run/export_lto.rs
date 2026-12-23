@@ -1190,7 +1190,7 @@ fn try_encode_built_lir_sections<A: Allocator, B: Allocator>(
         .saturating_add(built.traps.len().saturating_mul(112))
         .saturating_add(built.c_text.len())
         .saturating_add(declared_len.saturating_mul(48));
-    out.try_reserve(est).map_err(blaze_own::AllocFailure::from).map_err(SectionWriteError::Allocation)?;
+    out.try_grow(est).map_err(SectionWriteError::Allocation)?;
 
     let mut w = SectionTableWriter::<BUILT_LIR_SECTIONS>::begin_with(
         out.len(),

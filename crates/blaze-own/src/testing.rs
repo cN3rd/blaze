@@ -44,7 +44,25 @@ use core::{
 /// as an ambient allocator, as it counts `Alloc::global()`; non-test code takes `&Heap` or an
 /// `Alloc<'_>` from its caller, up to the program's entry ([`Heap::process`](crate::Heap::process)).
 pub fn heap() -> &'static crate::Heap {
+    unwind_refusals();
     crate::Heap::for_tests()
+}
+
+/// A refused allocation in a std collection unwinds instead of aborting the test process,
+/// as blaze's collections panicked (and as `blaze-cli`'s `work::unwind_refusals` does for a
+/// task): std's `handle_alloc_error` aborts by default. Idempotent.
+pub fn unwind_refusals() {
+    extern crate std;
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        std::alloc::set_alloc_error_hook(|layout| {
+            // A true global allocation failure must not recurse: returning to
+            // `handle_alloc_error` keeps its fatal path.
+            if let Ok(payload) = std::boxed::Box::try_new(layout) {
+                std::panic::resume_unwind(payload);
+            }
+        });
+    });
 }
 
 /// The test heap as an allocator TYPE that is `Default`: for a test that must name an

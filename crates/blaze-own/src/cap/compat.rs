@@ -42,6 +42,14 @@ fn refused<T>(failure: TryReserveError, additional: usize) -> AllocFailure {
     refused_as(failure, type_name::<T>(), additional)
 }
 
+/// As [`refused`], the vector's length kept too, as the arena vector's refusals said.
+fn refused_at<T>(failure: TryReserveError, len: usize, additional: usize) -> AllocFailure {
+    match refused::<T>(failure, additional) {
+        AllocFailure::CapacityOverflow { what, additional, .. } => AllocFailure::CapacityOverflow { what, len, additional },
+        other => other,
+    }
+}
+
 impl<T, C> DropWith<C> for Vec<T> {
     #[inline]
     fn drop_with(self, _: C) {}
@@ -81,9 +89,29 @@ fn tear_down<T, A: Allocator>(mut items: Vec<T, A>, mut teardown: impl FnMut(T))
     }
 }
 
+/// Rotates the values appended past `end` down to `index`, on drop: an insert that finishes,
+/// or unwinds out of a clone, leaves what it inserted at `index..`.
+struct RotateBack<'v, T, A: Allocator> {
+    vec: &'v mut Vec<T, A>,
+    index: usize,
+    end: usize,
+}
+
+impl<T, A: Allocator> Drop for RotateBack<'_, T, A> {
+    fn drop(&mut self) {
+        let tail = self.end - self.index;
+        self.vec[self.index..].rotate_left(tail);
+    }
+}
+
 /// The arena vector's methods std's `Vec` lacks (see the module).
 pub trait VecCompat<T> {
     fn try_push(&mut self, value: T) -> Result<(), Refused<T>>;
+    /// `try_reserve`, refusing with an [`AllocFailure`] that names the type, the length and the
+    /// room asked for, as the arena vector's `try_reserve` did (std's error carries neither).
+    fn try_grow(&mut self, additional: usize) -> Result<(), AllocFailure>;
+    /// [`VecCompat::try_grow`] for `try_reserve_exact`.
+    fn try_grow_exact(&mut self, additional: usize) -> Result<(), AllocFailure>;
     fn try_extend_from_slice(&mut self, items: &[T]) -> Result<(), AllocFailure>
     where
         T: Clone;
@@ -123,6 +151,14 @@ pub trait VecCompat<T> {
 }
 
 impl<T, A: Allocator> VecCompat<T> for Vec<T, A> {
+    fn try_grow(&mut self, additional: usize) -> Result<(), AllocFailure> {
+        self.try_reserve(additional).map_err(|failure| refused_at::<T>(failure, self.len(), additional))
+    }
+
+    fn try_grow_exact(&mut self, additional: usize) -> Result<(), AllocFailure> {
+        self.try_reserve_exact(additional).map_err(|failure| refused_at::<T>(failure, self.len(), additional))
+    }
+
     fn try_push(&mut self, value: T) -> Result<(), Refused<T>> {
         match self.try_reserve(1) {
             Ok(()) => {
@@ -179,10 +215,11 @@ impl<T, A: Allocator> VecCompat<T> for Vec<T, A> {
             out_of_bounds("Vec::insert_slice_shift", index, self.len());
         }
         self.try_reserve(values.len()).map_err(|failure| refused::<T>(failure, values.len()))?;
-        // Room is reserved: the clones land at the end, then rotate into place.
+        // Room is reserved: the clones land at the end, then rotate into place, also when a
+        // clone panics (the clones made stay at `index..`, the tail closes up behind them).
         let end = self.len();
-        self.extend_from_slice(values);
-        self[index..].rotate_left(end - index);
+        let into = RotateBack { vec: self, index, end };
+        into.vec.extend_from_slice(values);
         Ok(())
     }
 

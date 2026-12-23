@@ -95,6 +95,7 @@
 #![feature(allocator_ext, coerce_unsized, unsize, dropck_eyepatch, pin_coerce_unsized_trait, fmt_internals)]
 #![feature(fn_traits, unboxed_closures, tuple_trait)]
 #![feature(box_into_inner)]
+#![cfg_attr(any(test, feature = "testing"), feature(alloc_error_hook))]
 #![feature(vec_fallible_shrink)]
 // The fast paths of `spec`: one block copy or one byte search where a generic method would go
 // element by element.

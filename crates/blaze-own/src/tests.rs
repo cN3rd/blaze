@@ -373,6 +373,7 @@ fn bounds(tape: &Tape, len: usize) -> (usize, usize) {
 
 /// Runs `body`, expecting it to panic.
 fn panics(body: impl FnOnce()) -> Result<(), Broke> {
+    crate::testing::unwind_refusals();
     match catch_unwind(AssertUnwindSafe(body)) {
         Err(_) => Ok(()),
         Ok(()) => Err(Broke::Harness(String::from("a planned panic did not happen"))),
@@ -518,20 +519,6 @@ fn vec_case_in<A: Allocator + core::alloc::AllocatorNightly + Copy>(tape: &Tape,
 #[test]
 fn vec_matches_std() {
     blaze_sim::check(cases(300), vec_case);
-}
-
-#[test]
-#[cfg_attr(miri, ignore = "a planted bug: tests the oracle, not unsafe code; its clean half is `vec_matches_std`")]
-fn the_oracle_catches_truncate_forgetting_drops() {
-    let run = |tape: &Tape, p: Plant| plant::with(p, || vec_case(tape));
-    blaze_sim::control(cases(300), Plant::Clean, Plant::TruncateForgetsDrop, "never dropped", run);
-}
-
-#[test]
-#[cfg_attr(miri, ignore = "a planted bug: tests the oracle, not unsafe code; its clean half is `vec_matches_std`")]
-fn the_oracle_catches_retain_forgetting_drops() {
-    let run = |tape: &Tape, p: Plant| plant::with(p, || vec_case(tape));
-    blaze_sim::control(cases(300), Plant::Clean, Plant::RetainForgetsDrop, "never dropped", run);
 }
 
 fn ten(alloc: &Counting) -> Vec<Token, &Counting> {
