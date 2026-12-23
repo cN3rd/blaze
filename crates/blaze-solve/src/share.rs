@@ -392,7 +392,7 @@ impl<'a> DbspSolverState<'a> {
         let storage = self.cache.1;
         let revision = self.stats.delta_impls_applied;
         let epoch = self.epoch.get_or_insert_with(|| {
-            let epoch = { let alloc = storage; Arc::new(AtomicU64::new(revision), alloc) };
+            let epoch = { let alloc = storage; Arc::new(AtomicU64::new(revision)) };
             guard(epoch, storage)
         });
         let mut source = DbspSource { base: facts, cache: &mut self.cache };

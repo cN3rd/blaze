@@ -43,6 +43,7 @@
 //! | `Alloc`, `SharedAlloc`, `Erased` (the handle) | `handle`'s tests: `*_through_a_handle`, `a_handle_is_one_word_and_copies_are_the_same_allocator`, `a_handle_of_an_inline_buffer_grows_in_place_and_refuses_when_full`, `a_vector_over_a_shared_handle_crosses_threads`, `the_global_handle_allocates` |
 //! | the testing allocators (`testing`) | every `*_fail_cleanly_at_every_allocation`, `every_failure_catches_a_swallowed_refusal_and_a_leak` |
 
+use crate::cap::SharedSliceIn;
 use crate::cap::BTreeMapCompat;
 use crate::cap::BTreeSetCompat;
 use crate::cap::VacantEntryCompat;
@@ -2368,7 +2369,7 @@ fn inline_holds_collections_on_the_stack_and_refuses_when_full() -> Result<(), B
     // start, not over padding before it).
     {
         let text = crate::String::try_from_str_in("sixteen bytes!!!", &inline).map_err(|e| Broke::Oracle(format!("{e}")))?;
-        let shared = Rc::try_new_in(7u32, &inline).map_err(|e| Broke::Oracle(format!("{}", e.why)))?;
+        let shared = crate::try_rc_in(7u32, &inline).map_err(|e| Broke::Oracle(format!("{}", e.why)))?;
         let mut rows = Soa::<(u8, u32), _>::new_in(&inline);
         rows.try_push((1, 2)).map_err(|e| Broke::Oracle(format!("{}", e.why)))?;
         if &*text != "sixteen bytes!!!" || *shared != 7 || rows.len() != 1 {

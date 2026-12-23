@@ -23,6 +23,7 @@
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]
 #![feature(btreemap_alloc)]
+#![feature(allocator_ext)]
 
 pub mod answer;
 /// The digests a request and an answer hold: one home for the proc-macro route and the sandbox.

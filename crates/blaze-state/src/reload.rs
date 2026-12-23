@@ -600,7 +600,7 @@ impl<E, A: Allocator + Copy + core::alloc::AllocatorClone> ReloadHost<E, A> {
         if let Some(owner) = &self.owner {
             return Ok(Arc::clone(owner));
         }
-        let owner = Arc::try_new_in((), self.alloc).map_err(|r| StateError::Alloc(r.why))?;
+        let owner = blaze_own::try_arc_in((), self.alloc).map_err(|r| StateError::Alloc(r.why))?;
         self.owner = Some(Arc::clone(&owner));
         Ok(owner)
     }

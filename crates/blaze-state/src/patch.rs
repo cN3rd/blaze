@@ -644,7 +644,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> HotPatchSession<A> {
 
     fn ensure_owner(&mut self) -> Result<(), HotReloadRefused> {
         if self.owner.is_none() {
-            self.owner = Some(Arc::try_new_in((), self.alloc)
+            self.owner = Some(blaze_own::try_arc_in((), self.alloc)
                 .map_err(|r| HotReloadRefused::Alloc(r.why))?);
         }
         Ok(())

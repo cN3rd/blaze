@@ -5992,7 +5992,7 @@ use crate::cap::{StringCompat, VecCompat};
     ) -> bool {
         let mut ok = true;
         // Arc<T>
-        let mut a = crate::cap::Arc::new(42u64, alloc);
+        let mut a = crate::cap::Arc::new(42u64);
         ok &= a.strong_count() == 1;
         let Some(value) = a.get_mut() else { panic!("fresh Arc must be unique") };
         *value = 99;
@@ -6011,24 +6011,24 @@ use crate::cap::{StringCompat, VecCompat};
         ok &= unwrapped == 123;
         b.free(alloc);
 
-        let d1 = crate::cap::Arc::new(CountDrop(arc_drops), alloc);
+        let d1 = crate::cap::Arc::new(CountDrop(arc_drops));
         let d2 = d1.share();
-        d1.free(alloc);
+        drop(d1);
         ok &= arc_drops.get() == 0;
         d2.free(alloc);
         ok &= arc_drops.get() == 1;
 
         // Rc<T>
-        let mut r1 = crate::cap::Rc::new(7u32, alloc);
+        let mut r1 = crate::cap::Rc::new(7u32);
         let r2 = r1.share();
         ok &= r1.strong_count() == 2;
         *r1.make_mut(alloc) = 8;
         ok &= *r1 == 8 && *r2 == 7;
-        r1.free(alloc);
+        drop(r1);
         r2.free(alloc);
 
-        let rd = crate::cap::Rc::new(CountDrop(rc_drops), alloc);
-        rd.free(alloc);
+        let rd = crate::cap::Rc::new(CountDrop(rc_drops));
+        drop(rd);
         ok &= rc_drops.get() == 1;
 
         // ThinArc<H, T>, ThinArcSlice<T>, ThinStr
@@ -6071,9 +6071,9 @@ use crate::cap::{StringCompat, VecCompat};
         counting.assert_empty();
 
         // Explicit DropWith<Alloc> on each handle type.
-        let a = { crate::cap::Arc::new(10u64, handle) };
+        let a = { crate::cap::Arc::new(10u64) };
         a.drop_with(handle);
-        let r = { crate::cap::Rc::new(20u64, handle) };
+        let r = { crate::cap::Rc::new(20u64) };
         r.drop_with(handle);
         let t = { crate::cap::ThinArc::from_header_and_slice(1u8, &[2u8, 3], handle) };
         t.drop_with(handle);
@@ -6088,9 +6088,9 @@ use crate::cap::{StringCompat, VecCompat};
         {
             let erased_bump = Erased::new(&inline);
             let bump = erased_bump.bump();
-            let a = { let alloc = erased_bump.handle(); crate::cap::Arc::new(5u64, alloc) };
+            let a = { let alloc = erased_bump.handle(); crate::cap::Arc::new(5u64) };
             a.drop_with(bump);
-            let r = { let alloc = erased_bump.handle(); crate::cap::Rc::new(6u64, alloc) };
+            let r = { let alloc = erased_bump.handle(); crate::cap::Rc::new(6u64) };
             r.drop_with(bump);
             let t = { let alloc = erased_bump.handle();
                 crate::cap::ThinArc::from_header_and_slice(1u8, &[2u8, 3, 4], alloc)

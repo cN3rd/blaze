@@ -51,6 +51,7 @@
     blaze::implicit_allocator,
     reason = "the public test API still hands out std's `Vec`, `String` and `Box` (`Tape::vec`, `bytes`, `text`, `Any`, `Broke`'s and a note's text, `Given::tape`, the report), which ~1,500 call sites outside the crate take as they are; the engine's own buffers are in `Root`"
 )]
+#![feature(allocator_ext)]
 
 /// The test root (decision D102): the allocator every buffer the engine keeps across a test's
 /// cases lives in (a tape's state and record, the search's points and least tape, a list's
