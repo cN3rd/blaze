@@ -54,7 +54,7 @@ pub(super) struct RingStats {
 /// is a mapped `.telem` file, the simulation's a queue).
 pub(super) trait Ring {
     /// Pops up to `most` events, each appended to `into` as its [`EVENT_BYTES`]; how many.
-    fn drain_into(&mut self, most: usize, into: &mut Vec<u8>, alloc: Alloc<'_>) -> usize;
+    fn drain_into(&mut self, most: usize, into: &mut Vec<u8>) -> usize;
     /// Its counters now.
     fn stats(&self) -> RingStats;
 }
@@ -410,7 +410,7 @@ impl<'a, R: Ring> Pump<'a, R> {
     /// first viewer drops what the rings hold, so a view starts live, as the viewer always
     /// has (with nobody watching the events went nowhere).
     pub(super) fn viewer_joined(&mut self, conn: ConnId) {
-        { let alloc = self.alloc;
+        { 
             if self.viewers.get().0.is_empty() {
                 for run in self.runs.get_mut().0.iter_mut().filter(|run| !run.ended) {
                     let cap = usize::try_from(run.ring.stats().cap).unwrap_or(usize::MAX);
@@ -418,7 +418,7 @@ impl<'a, R: Ring> Pump<'a, R> {
                     // At most a ring's worth: a writer faster than the drop cannot hold it here.
                     while dropped < cap {
                         self.scratch.get_mut().0.clear();
-                        let took = run.ring.drain_into(self.config.drain_most, &mut self.scratch.get_mut().0, alloc);
+                        let took = run.ring.drain_into(self.config.drain_most, &mut self.scratch.get_mut().0);
                         dropped += took;
                         if took < self.config.drain_most {
                             break;
@@ -669,7 +669,7 @@ impl<'a, R: Ring> Pump<'a, R> {
             for run in self.runs.get_mut().0.iter_mut().filter(|run| !run.ended) {
                 self.scratch.get_mut().0.clear();
                 batch_header(&mut self.scratch.get_mut().0, run.id.get().0.as_str());
-                let drained = run.ring.drain_into(most, &mut self.scratch.get_mut().0, alloc);
+                let drained = run.ring.drain_into(most, &mut self.scratch.get_mut().0);
                 if drained > 0 {
                     full |= drained >= most;
                     let bytes = guard(<[_]>::to_vec(self.scratch.as_slice()), self.alloc);

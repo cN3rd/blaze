@@ -227,11 +227,11 @@ fn keys_case(tape: &Tape, plant: KeyPlant) -> Result<(), Broken<KeyBroken>> {
     let mut canon = Canon::new_in(alloc);
     let mut ka = guard(cap::Vec::new(), alloc);
     let mut kb = guard(cap::Vec::new(), alloc);
-    ({ canon.term_into(&tys, &mut ka.0, ta, alloc) }).map_err(|e| harness("canonicalising a", e))?;
+    ({ canon.term_into(&tys, &mut ka.0, ta) }).map_err(|e| harness("canonicalising a", e))?;
     if plant != KeyPlant::SharedCanon {
         canon.clear();
     }
-    ({ canon.term_into(&tys, &mut kb.0, tb, alloc) }).map_err(|e| harness("canonicalising b", e))?;
+    ({ canon.term_into(&tys, &mut kb.0, tb) }).map_err(|e| harness("canonicalising b", e))?;
 
     let keys_equal = ka.0.as_slice() == kb.0.as_slice();
     let (a, b) = (shown(&ma), shown(&mb));
@@ -352,7 +352,7 @@ fn canonical_keys_reject_invalid_integer_and_const_widths() -> Result<(), SolveE
             TyKind::ConstValue(ValTy::Uint(UintTy::Bits(w)), 1),
         ] {
             let bad = tys.mk(kind)?;
-            let result = { canon.term_into(&tys, &mut words.0, bad, alloc) };
+            let result = { canon.term_into(&tys, &mut words.0, bad) };
             assert!(matches!(result, Err(SolveError::Malformed(_))));
             assert!(words.0.is_empty());
         }
@@ -365,7 +365,7 @@ fn canonical_keys_reject_invalid_integer_and_const_widths() -> Result<(), SolveE
         TyKind::ConstValue(unsigned, 1),
     ] {
         let valid = tys.mk(kind)?;
-        ({ canon.term_into(&tys, &mut words.0, valid, alloc) })?;
+        ({ canon.term_into(&tys, &mut words.0, valid) })?;
         canon.clear();
         words.0.clear();
     }

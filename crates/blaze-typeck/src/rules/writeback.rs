@@ -202,7 +202,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
         }
         let mut goals = crate::scratch_vec(self.alloc);
-        self.ty.pending_goals(&mut goals, self.alloc)?;
+        self.ty.pending_goals(&mut goals)?;
         let mut pending = [None; MOST_PENDING_SHOWN];
         let mut shown = 0;
         let mut count = 0u32;

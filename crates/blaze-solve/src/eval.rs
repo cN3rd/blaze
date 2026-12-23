@@ -1000,11 +1000,11 @@ impl<'a, E: Emit> Solver<'a, E> {
         // The key: the clauses' canonical words (rule 21), in the given order.
         self.words.clear();
         let mut universe = 0u32;
-        { let alloc = storage;
+        { 
             for c in all.iter() {
                 self.words.push(c.bound);
                 self.canon.clear();
-                self.canon.pred_into(&*tys, &mut self.words, c.pred, alloc)?;
+                self.canon.pred_into(&*tys, &mut self.words, c.pred)?;
                 universe = universe.max(self.canon.max_universe);
             }
         }
@@ -1584,7 +1584,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             self.scratch.stats.canon_skipped += 1;
             return Ok(input);
         }
-        { let alloc = self.alloc; canon::goal_input(tys, &mut self.canon, &mut self.words, mode, goal, alloc)?; }
+        {  canon::goal_input(tys, &mut self.canon, &mut self.words, mode, goal)?; }
         self.scratch.stats.canonicalized += 1;
         self.scratch.stats.canon_words += crate::len64(self.words.len());
         let input = self.inputs.intern(&self.words)?;
@@ -3174,10 +3174,9 @@ impl<'a, E: Emit> Solver<'a, E> {
         }
         let end = f.vars_lo.checked_add(f.vars).ok_or(SolveError::Limit(Limit::Table))?;
         let vals = self.origs.get(crate::index(f.vars_lo)..crate::index(end)).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
-        { let alloc = self.alloc;
+        { 
             Ok(self.resps.make_for_input(
                 &*tys, &mut self.canon, &mut self.tmp, vals, &self.resp_goals, certainty, Via::None, f.input_universe,
-                alloc,
             )?)
         }
     }

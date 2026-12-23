@@ -33,7 +33,7 @@ pub trait ExecutionBackend: Sync {
     /// Why it cannot run today, or `None` when it can.
     fn absent(&self) -> Option<Absent>;
     /// `spec` run, determined.
-    fn run<'a>(&self, cx: &Cx, spec: &'a HermeticSpec<'a>, files: &dyn RootFiles, alloc: Alloc<'a>) -> Result<HermeticRun<'a>, HermeticError<'a>>;
+    fn run<'a>(&self, cx: &Cx, spec: &'a HermeticSpec<'a>, files: &dyn RootFiles) -> Result<HermeticRun<'a>, HermeticError<'a>>;
 }
 
 /// D175's backend: blaze's launcher against a host-call system layer.
@@ -51,7 +51,7 @@ impl ExecutionBackend for BlazeLauncher {
         Some(LAUNCHER_ABSENT)
     }
 
-    fn run<'a>(&self, _cx: &Cx, spec: &'a HermeticSpec<'a>, _files: &dyn RootFiles, _alloc: Alloc<'a>) -> Result<HermeticRun<'a>, HermeticError<'a>> {
+    fn run<'a>(&self, _cx: &Cx, spec: &'a HermeticSpec<'a>, _files: &dyn RootFiles) -> Result<HermeticRun<'a>, HermeticError<'a>> {
         Err(refusal(self, LAUNCHER_ABSENT, spec))
     }
 }
@@ -65,7 +65,7 @@ impl ExecutionBackend for HypervisorSandbox {
         Some(Absent::OwnerHasNotAllowed)
     }
 
-    fn run<'a>(&self, _cx: &Cx, spec: &'a HermeticSpec<'a>, _files: &dyn RootFiles, _alloc: Alloc<'a>) -> Result<HermeticRun<'a>, HermeticError<'a>> {
+    fn run<'a>(&self, _cx: &Cx, spec: &'a HermeticSpec<'a>, _files: &dyn RootFiles) -> Result<HermeticRun<'a>, HermeticError<'a>> {
         Err(refusal(self, Absent::OwnerHasNotAllowed, spec))
     }
 }

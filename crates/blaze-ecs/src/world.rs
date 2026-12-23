@@ -724,14 +724,13 @@ impl<'a> World<'a> {
     pub fn mark_component_toggleable<T: 'static>(&mut self, alloc: Alloc<'a>) -> Result<ComponentId, EcsError>
 {
         let cid = self.component::<T>(alloc)?;
-        self.mark_component_toggleable_by_id(cid, alloc)?;
+        self.mark_component_toggleable_by_id(cid)?;
         Ok(cid)
     }
 
     pub(crate) fn mark_component_toggleable_by_id(
         &mut self,
-        cid: ComponentId,
-        alloc: Alloc<'a>,
+        cid: ComponentId
     ) -> Result<(), EcsError>
 {
         let meta = self
@@ -744,16 +743,16 @@ impl<'a> World<'a> {
         for table in self.tables.as_mut_slice() {
             if let Some(idx) = table.column_index(cid) {
                 if let Some(entry) = table.columns.get_mut(idx) {
-                    entry.col.enable_toggle(alloc)?;
+                    entry.col.enable_toggle()?;
                 }
             }
         }
         if let Some(col) = self.sparse_components.get_mut(&cid) {
-            col.enable_toggle(alloc)?;
+            col.enable_toggle()?;
         }
         for (&(component, _), col) in self.pair_data.iter_mut() {
             if component == cid {
-                col.enable_toggle(alloc)?;
+                col.enable_toggle()?;
             }
         }
         meta.can_toggle = true;
@@ -2051,7 +2050,7 @@ impl<'a> World<'a> {
 
         let dst_tid = self.find_or_create_table(dismiss(target_arch), alloc)?;
 
-        self.table_mut(dst_tid)?.reserve_row(alloc)?;
+        self.table_mut(dst_tid)?.reserve_row()?;
         self.free_slots.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         let inst = self.spawn()?;
         let (inst_src_tid, inst_src_row) = self.entity_table(inst)?;
@@ -2084,7 +2083,7 @@ impl<'a> World<'a> {
                     .get_mut(d_col_idx)
                     .ok_or(EcsError::MissingComponent(cid))?;
                 let did_copy = {
-                    s_col.col.copy_row_to(src_tid, src_row, cid, d_col.col.as_mut(), alloc)?
+                    s_col.col.copy_row_to(src_tid, src_row, cid, d_col.col.as_mut())?
                 };
                 if !did_copy {
                     return Err(EcsError::ComponentTypeMismatch { component: cid });
@@ -2092,7 +2091,7 @@ impl<'a> World<'a> {
             }
             for &(cid, src_ent) in sparse_sources.0.as_slice() {
                 let col = self.sparse_components.get_mut(&cid).ok_or(EcsError::MissingComponent(cid))?;
-                if !col.copy_entity_to(src_ent, inst, alloc)? {
+                if !col.copy_entity_to(src_ent, inst)? {
                     return Err(EcsError::ComponentTypeMismatch { component: cid });
                 }
             }
@@ -2676,7 +2675,7 @@ impl<'a> World<'a> {
         }
 
         let dst_tid = self.get_or_create_add_edge(src_tid, id, alloc)?;
-        let (dst_row, moved_in_src) = self.move_entity_tables(src_tid, src_row, dst_tid, alloc)?;
+        let (dst_row, moved_in_src) = self.move_entity_tables(src_tid, src_row, dst_tid)?;
         self.table_mut(dst_tid)?.push_component_tick(cid, value, tick)?;
 
         self.record_move(entity, src_row, dst_tid, dst_row, moved_in_src);
@@ -4920,7 +4919,7 @@ impl<'a> World<'a> {
         if let Id::Pair(rel, target) = id {
             self.index_pair_added(entity, rel, target, alloc)?;
         }
-        let (dst_row, moved_in_src) = match self.move_entity_tables(src_tid, src_row, dst_tid, alloc) {
+        let (dst_row, moved_in_src) = match self.move_entity_tables(src_tid, src_row, dst_tid) {
             Ok(moved) => moved,
             Err(err) => {
                 if let Id::Pair(rel, target) = id {
@@ -4941,7 +4940,7 @@ impl<'a> World<'a> {
             return Ok(false);
         }
         let dst_tid = self.get_or_create_remove_edge(src_tid, id, alloc)?;
-        let (dst_row, moved_in_src) = self.move_entity_tables(src_tid, src_row, dst_tid, alloc)?;
+        let (dst_row, moved_in_src) = self.move_entity_tables(src_tid, src_row, dst_tid)?;
         self.record_move(entity, src_row, dst_tid, dst_row, moved_in_src);
         if let Id::Pair(rel, target) = id {
             self.index_pair_removed(entity, rel, target);
@@ -5043,8 +5042,7 @@ impl<'a> World<'a> {
         &mut self,
         src_tid: TableId,
         src_row: usize,
-        dst_tid: TableId,
-        alloc: Alloc<'_>,
+        dst_tid: TableId
     ) -> Result<(usize, Option<Entity>), EcsError>
 {
         if src_tid == dst_tid {
@@ -5060,7 +5058,7 @@ impl<'a> World<'a> {
                 .ok_or(EcsError::InvalidTable(src_tid))?;
             (src, dst)
         };
-        let res = move_row_between_tables(src, src_row, dst, alloc);
+        let res = move_row_between_tables(src, src_row, dst);
         if res.is_ok() {
             self.archetype_moves = self.archetype_moves.saturating_add(1);
         }
@@ -5196,11 +5194,10 @@ impl<'a> World<'a> {
         src_tid: TableId,
         src_row: usize,
         dst_tid: TableId,
-        cid: ComponentId,
-        alloc: Alloc<'_>,
+        cid: ComponentId
     ) -> Result<(), EcsError>
 {
-        match self.move_entity_tables(src_tid, src_row, dst_tid, alloc) {
+        match self.move_entity_tables(src_tid, src_row, dst_tid) {
             Ok((dst_row, moved)) => {
                 self.record_move(entity, src_row, dst_tid, dst_row, moved);
                 Ok(())
@@ -5244,7 +5241,7 @@ impl<'a> World<'a> {
                 reason: "component has no registered SnapshotCodec or ReflectComponent",
             });
         }
-        self.commit_staged_component(entity, src_tid, src_row, dst_tid, cid, alloc)
+        self.commit_staged_component(entity, src_tid, src_row, dst_tid, cid)
     }
 
     pub(crate) fn restore_sparse_component_bytes(
@@ -5436,7 +5433,7 @@ impl<'a> World<'a> {
         self.table_mut(dst_tid)?.push_component_from_value(cid, val, alloc)?;
 
         self.table_mut(dst_tid)?.mark_row_changed(cid, dst_row, tick);
-        self.commit_staged_component(entity, src_tid, src_row, dst_tid, cid, alloc)?;
+        self.commit_staged_component(entity, src_tid, src_row, dst_tid, cid)?;
 
         self.emit_event(EventKind::OnAdd, entity, id)?;
         self.emit_event(EventKind::OnSet, entity, id)?;

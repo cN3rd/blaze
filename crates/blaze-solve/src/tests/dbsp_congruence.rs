@@ -643,7 +643,7 @@ fn bucket_digest_identifies_candidate_rows() -> Result<(), Broke> {
 fn term_words(tys: &TestTys, ty: Ty) -> Result<Guarded<'static, cap::Vec<u32>>, Broke> {
     let alloc = blaze_own::testing::heap().alloc();
     let mut words = guard(cap::Vec::new(), alloc);
-    ({ Canon::new_in(alloc).term_into(tys, &mut words.0, ty, alloc) }).map_err(harness)?;
+    ({ Canon::new_in(alloc).term_into(tys, &mut words.0, ty) }).map_err(harness)?;
     Ok(words)
 }
 

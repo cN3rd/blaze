@@ -382,7 +382,7 @@ pub struct Text(String);
 
 impl Drop for Text {
     fn drop(&mut self) {
-        replace_linear(&mut self.0, String::new()).drop_in_bump();
+        drop(replace_linear(&mut self.0, String::new()));
     }
 }
 

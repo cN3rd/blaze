@@ -1158,7 +1158,7 @@ pub trait DualObjectStore<'a> {
     }
 
     /// Appends all stored [`DualId`]s into `out` in deterministic order.
-    fn list_dual_ids(&self, out: &mut CapVec<DualId>, alloc: Alloc<'a>) -> Result<(), GitError>;
+    fn list_dual_ids(&self, out: &mut CapVec<DualId>) -> Result<(), GitError>;
 }
 
 /// Bind the borrowed or decompressed payload to the requested key before exposing it.
@@ -1260,7 +1260,7 @@ impl<'a, S: DualObjectStore<'a> + ?Sized> ObjectStore<'a> for DualAsGitStore<'_,
 
     fn list_oids_into(&self, out: &mut CapVec<Oid>, alloc: Alloc<'a>) -> Result<(), GitError> {
         let mut duals = Scratch::new(alloc);
-        self.store.list_dual_ids(&mut duals, alloc)?;
+        self.store.list_dual_ids(&mut duals)?;
         let start = out.len();
         for d in &duals {
             out.push(d.sha1);
@@ -1372,7 +1372,7 @@ impl<'a> DualObjectStore<'a> for SimDualStore<'a> {
         Ok(())
     }
 
-    fn list_dual_ids(&self, out: &mut CapVec<DualId>, alloc: Alloc<'a>) -> Result<(), GitError> {
+    fn list_dual_ids(&self, out: &mut CapVec<DualId>) -> Result<(), GitError> {
         let start = out.len();
         for (&b3, obj) in self.by_b3.0.iter() {
             out.push(DualId { b3, sha1: obj.sha1 });

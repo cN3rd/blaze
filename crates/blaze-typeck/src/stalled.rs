@@ -382,7 +382,7 @@ fn decide<'a, 's, W: World>(
             // probe (nothing is bound). It is bounded by the solver's `MAX_WHY_ROWS` and
             // `MAX_WHY_DEPTH`.
             let mut steps = crate::scratch_vec::<PendingWhyStep>(alloc);
-            let undecided = cx.why_maybe_chain(goal, &mut steps, reads, alloc)?.map(|leaf| crate::error::UndecidedLeaf {
+            let undecided = cx.why_maybe_chain(goal, &mut steps, reads)?.map(|leaf| crate::error::UndecidedLeaf {
                 trait_: steps.iter().rev().find_map(|s| s.goal.map(|(t, _)| t)),
                 depth: u32::try_from(steps.len().saturating_sub(1)).unwrap_or(u32::MAX),
                 leaf,
@@ -473,7 +473,7 @@ fn ambiguous_foreign_witness<W: World>(
         return Ok(Some(opaque_witness_gap(opaque, row, reads, alloc)?));
     }
     let mut steps = crate::scratch_vec::<PendingWhyStep>(alloc);
-    match cx.why_maybe_chain(goal, &mut steps, reads, alloc)? {
+    match cx.why_maybe_chain(goal, &mut steps, reads)? {
         Some(WhyLeaf::InteriorUnknown { coroutine: WhyDef::Of { owner, ordinal } }) => {
             return Ok(Some(CheckError::ForeignWitness {
                 gap: crate::EXTERNAL_WITNESS_GAP, item: owner, ordinal: Some(ordinal), at: row.diag.at,
@@ -694,7 +694,7 @@ impl Stalled {
     ) -> Result<Diag, StalledError> {
         let alloc = cx.alloc();
         let mut steps = crate::scratch_vec::<PendingWhyStep>(alloc);
-        let Some(leaf) = cx.why_chain(goal, &mut steps, reads, alloc)? else { return Ok(self.diag) };
+        let Some(leaf) = cx.why_chain(goal, &mut steps, reads)? else { return Ok(self.diag) };
         let start = crate::table_index(c.why.len())?;
         let len = crate::table_index(steps.len())?;
         start.checked_add(len).ok_or(CheckError::Limit(Limit::Table))?;

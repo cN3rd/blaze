@@ -464,7 +464,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let sized = self.lang(LangItem::Sized)?;
         let [_, _, once_trait] = fn_traits;
         let mut obs = crate::scratch_vec::<Obligation>(self.alloc);
-        self.ty.pending_obligations(&mut obs, self.alloc)?;
+        self.ty.pending_obligations(&mut obs)?;
         for &ob in obs.iter() {
             match ob.goal {
                 Goal::Trait { trait_, args }

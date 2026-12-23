@@ -305,7 +305,7 @@ fn push_event(into: &mut CapVec<u8>, event: &Event) {
 }
 
 impl Ring for Mapped {
-    fn drain_into(&mut self, most: usize, into: &mut CapVec<u8>, alloc: Alloc<'_>) -> usize {
+    fn drain_into(&mut self, most: usize, into: &mut CapVec<u8>) -> usize {
         self.0.ring().drain(most, |event| { push_event(into, &event) })
     }
 

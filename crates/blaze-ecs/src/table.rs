@@ -592,12 +592,12 @@ impl<'a> Table<'a> {
     }
 
     /// A decoded destination-only component may already have been staged at the new row.
-    pub(crate) fn reserve_row(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError> {
+    pub(crate) fn reserve_row(&mut self) -> Result<(), EcsError> {
         self.entities.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         let row = self.len();
         for entry in self.columns.as_mut_slice() {
             if entry.col.len() == row {
-                entry.col.reserve_row(alloc)?;
+                entry.col.reserve_row()?;
             }
         }
         Ok(())
@@ -637,8 +637,7 @@ impl<'a, C: crate::guarded::ReleaseIn<'a>> DropWith<C> for Table<'a> {
 pub(crate) fn move_row_between_tables<'a>(
     src: &mut Table<'a>,
     src_row: usize,
-    dst: &mut Table<'a>,
-    alloc: Alloc<'_>,
+    dst: &mut Table<'a>
 ) -> Result<(usize, Option<Entity>), EcsError>
 {
     let src_len = src.entities.len();
@@ -647,7 +646,7 @@ pub(crate) fn move_row_between_tables<'a>(
         row: src_row,
         len: src_len,
     })?;
-    dst.reserve_row(alloc)?;
+    dst.reserve_row()?;
     let src_tid = src.id;
     let src_cols = src.columns.as_mut_slice();
     let dst_cols = dst.columns.as_mut_slice();
@@ -663,7 +662,7 @@ pub(crate) fn move_row_between_tables<'a>(
         }
         if let Some(dc) = dst_cols.get_mut(di) {
             if dc.id == sc.id {
-                sc.col.move_row_to(src_tid, src_row, sc.id, dc.col.as_mut(), alloc)?;
+                sc.col.move_row_to(src_tid, src_row, sc.id, dc.col.as_mut())?;
                 si += 1;
                 di += 1;
                 continue;

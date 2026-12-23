@@ -333,7 +333,7 @@ fn run_bijective_dag_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
 
         // Export ALL objects from DualObjectStore via zero-rehash PACK v2 and unpack into fresh MemStore!
         let mut dual_ids = Scratch::new_in(alloc);
-        ({ dual_store.list_dual_ids(&mut dual_ids, alloc) }).expect("list dual");
+        ({ dual_store.list_dual_ids(&mut dual_ids) }).expect("list dual");
         let export_oids = {
             let mut oids = Scratch::with_capacity(dual_ids.len(), alloc);
             oids.extend(dual_ids.iter().map(|d| d.sha1));
@@ -370,7 +370,7 @@ fn object_lists_preserve_the_callers_prefix() {
     let tree = empty_tree_dual();
     let mut ids = Scratch::from_slice_in(&[tree, DualId::ZERO], alloc);
     let mut oids = Scratch::from_slice_in(&[tree.sha1, DualId::ZERO.sha1], alloc);
-    store.list_dual_ids(&mut ids, alloc).expect("list dual IDs");
+    store.list_dual_ids(&mut ids).expect("list dual IDs");
     DualAsGitStore::new(&store).list_oids_into(&mut oids, alloc).expect("list Git IDs");
     assert_eq!(ids.as_slice(), &[tree, DualId::ZERO, tree]);
     assert_eq!(oids.as_slice(), &[tree.sha1, DualId::ZERO.sha1, tree.sha1]);
@@ -981,7 +981,7 @@ impl<'a, P: Planted<GitEnginePlant>> DualObjectStore<'a> for RecoveredCrashStore
         Err(crate::GitError { file: crate::GitFile::Wal, at: 0, kind: ErrorKind::UnexpectedReply })
     }
 
-    fn list_dual_ids(&self, out: &mut CapVec<DualId>, alloc: Alloc<'a>) -> Result<(), crate::GitError> {
+    fn list_dual_ids(&self, out: &mut CapVec<DualId>) -> Result<(), crate::GitError> {
         let start = out.len();
         if let Some(index) = self.index {
             for i in 0..index.len() {
@@ -1161,7 +1161,7 @@ fn run_wal_crash_recovery_dst<P: Planted<GitEnginePlant>>(plant: P) {
 
             // Capture newly written objects from `put_file` by diffing `mem` before/after!
             let mut before_ids = Scratch::new_in(alloc);
-            ({ mem.list_dual_ids(&mut before_ids, alloc) }).expect("before");
+            ({ mem.list_dual_ids(&mut before_ids) }).expect("before");
             let before_set = {
                 let mut set = guard(Set::with_capacity_and_hasher(before_ids.len(), BuildKeyHasher::default(), alloc), alloc);
                 for d in &before_ids {
@@ -1175,7 +1175,7 @@ fn run_wal_crash_recovery_dst<P: Planted<GitEnginePlant>>(plant: P) {
 
             // Append every newly created object to `live_wal` (unsynced yet!).
             let mut after_ids = Scratch::new_in(alloc);
-            ({ mem.list_dual_ids(&mut after_ids, alloc) }).expect("after");
+            ({ mem.list_dual_ids(&mut after_ids) }).expect("after");
             let mut obj_buf = { Scratch::new(alloc) };
             let comp = if tape.coin("zstd") {
                 SlabCompression::AutoZstd

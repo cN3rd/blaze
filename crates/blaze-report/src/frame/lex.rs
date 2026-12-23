@@ -66,7 +66,7 @@ pub(crate) struct Classes {
 /// scope enclosing a byte is headed. A kind is a unit struct implementing this and a line in
 /// [`highlighter`].
 pub(crate) trait Highlighter {
-    fn index(&self, text: &[u8], classes: &mut Classes, alloc: Alloc<'_>);
+    fn index(&self, text: &[u8], classes: &mut Classes);
 }
 
 /// Rust, from blaze-lex's tokens.
@@ -89,11 +89,11 @@ pub(crate) fn highlighter(path: &str) -> &'static dyn Highlighter {
 }
 
 impl Highlighter for Plain {
-    fn index(&self, _: &[u8], _: &mut Classes, _alloc: Alloc<'_>) {}
+    fn index(&self, _: &[u8], _: &mut Classes) {}
 }
 
 impl Highlighter for Toml {
-    fn index(&self, text: &[u8], classes: &mut Classes, alloc: Alloc<'_>) {
+    fn index(&self, text: &[u8], classes: &mut Classes) {
         let runs = &mut classes.runs;
         let mut at = 0;
         let mut line = 0;
@@ -217,9 +217,9 @@ fn string_end(text: &[u8], at: usize, quote: u8, triple: bool) -> usize {
 }
 
 impl Classes {
-    pub(crate) fn of(kind: &dyn Highlighter, text: &[u8], alloc: Alloc<'_>) -> Classes {
+    pub(crate) fn of(kind: &dyn Highlighter, text: &[u8]) -> Classes {
         let mut classes = Classes { runs: Vec::new(), headers: Vec::new() };
-        kind.index(text.get(..index_of(u32::MAX)).unwrap_or(text), &mut classes, alloc);
+        kind.index(text.get(..index_of(u32::MAX)).unwrap_or(text), &mut classes);
         classes
     }
 
@@ -243,7 +243,7 @@ impl Classes {
 }
 
 impl Highlighter for Rust {
-    fn index(&self, text: &[u8], classes: &mut Classes, alloc: Alloc<'_>) {
+    fn index(&self, text: &[u8], classes: &mut Classes) {
         let source = valid(text);
         let mut tokens: Vec<(u32, u32, TokenKind)> = Vec::new();
         let mut at = 0u32;
@@ -360,11 +360,11 @@ const ITEMS: &[&str] = &["enum", "fn", "impl", "macro_rules", "mod", "static", "
 
 #[test]
 fn headers_follow_nested_items_and_tables() {
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         let source = "impl Thing { #[attr] fn inner() { { x } } y } z";
         let byte = |word| super::tests::at(source, word, 0);
         let (x, y, z) = (byte("x"), byte("y"), byte("z"));
-        let classes = Classes::of(&Rust, source.as_bytes(), alloc);
+        let classes = Classes::of(&Rust, source.as_bytes());
         let x_header = classes.enclosing(None, x);
         let y_header = classes.enclosing(None, y);
         let z_header = classes.enclosing(None, z);
@@ -376,7 +376,7 @@ fn headers_follow_nested_items_and_tables() {
         let source = "[table]\na.b.c = { x = [1,2], y = true }\n[next]\nvalue = 2";
         let byte = |word| super::tests::at(source, word, 0);
         let (y, literal, value) = (byte("y"), byte("true"), byte("value"));
-        let classes = Classes::of(&Toml, source.as_bytes(), alloc);
+        let classes = Classes::of(&Toml, source.as_bytes());
         let key_class = classes.at(y);
         let literal_class = classes.at(literal);
         let literal_header = classes.enclosing(None, literal);

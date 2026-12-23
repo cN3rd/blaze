@@ -1137,7 +1137,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         private_hit: &mut bool,
     ) -> Result<Option<Ty>, Stop> {
         let mut cands = crate::scratch_vec(self.alloc);
-        self.ty.inherent_into(shape, seg.name, &mut self.reads, &mut cands, self.alloc)?;
+        self.ty.inherent_into(shape, seg.name, &mut self.reads, &mut cands)?;
         let mut found = None;
         let mut count = 0u32;
         // Count the first occurrence in world order, including invisible and denied items.

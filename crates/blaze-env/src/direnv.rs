@@ -93,7 +93,7 @@ fn join_store_bin<'a>(
     store_rel_path: &str,
     arena: Arena<'a>,
 ) -> Result<&'a str, EnvError> {
-    let mut out = LinearGuard::new(String::new(), String::drop_in_bump);
+    let mut out = LinearGuard::new(String::new(), drop);
     let base = blaze_home.trim_end_matches('/');
     { 
         Ok::<_, blaze_own::AllocFailure>(out.push_str(base))?;

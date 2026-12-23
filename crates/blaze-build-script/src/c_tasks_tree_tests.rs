@@ -147,7 +147,7 @@ struct Store {
 }
 
 impl CStore for Store {
-    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<bool, StoreFailed> {
+    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>) -> Result<bool, StoreFailed> {
         into.clear();
         match self.held.iter().find(|(k, _)| *k == key) {
             Some((_, bytes)) => {
@@ -188,7 +188,7 @@ impl crate::c_tasks::Area for AlwaysPresentArea {
         Err(crate::c_tasks::StoreFailed)
     }
 
-    fn read(&self, _file: crate::c_tasks::FileRef, _into: &mut blaze_own::cap::Vec<u8>, _alloc: Alloc<'_>) -> Result<(), crate::c_tasks::StoreFailed> {
+    fn read(&self, _file: crate::c_tasks::FileRef, _into: &mut blaze_own::cap::Vec<u8>) -> Result<(), crate::c_tasks::StoreFailed> {
         Err(crate::c_tasks::StoreFailed)
     }
 
@@ -204,7 +204,7 @@ impl crate::c_tasks::Area for EmptyArea {
         Err(crate::c_tasks::StoreFailed)
     }
 
-    fn read(&self, _file: crate::c_tasks::FileRef, _into: &mut blaze_own::cap::Vec<u8>, _alloc: Alloc<'_>) -> Result<(), crate::c_tasks::StoreFailed> {
+    fn read(&self, _file: crate::c_tasks::FileRef, _into: &mut blaze_own::cap::Vec<u8>) -> Result<(), crate::c_tasks::StoreFailed> {
         Err(crate::c_tasks::StoreFailed)
     }
 

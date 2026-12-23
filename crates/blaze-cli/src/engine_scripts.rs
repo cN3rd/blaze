@@ -3078,11 +3078,11 @@ impl Drop for NamesReadiness<'_> {
     fn drop(&mut self) {
         // All six buffers grow in the jobs frame, which reclaims their storage together.
         replace_linear(&mut self.states, cap::Soa::new()).drop_in_bump();
-        replace_linear(&mut self.script_blocked, cap::Vec::new()).drop_in_bump();
-        replace_linear(&mut self.just_finished, cap::Vec::new()).drop_in_bump();
-        replace_linear(&mut self.need_check, cap::Vec::new()).drop_in_bump();
-        replace_linear(&mut self.cascade, cap::Vec::new()).drop_in_bump();
-        replace_linear(&mut self.asked_ready, cap::Vec::new()).drop_in_bump();
+        drop(replace_linear(&mut self.script_blocked, cap::Vec::new()));
+        drop(replace_linear(&mut self.just_finished, cap::Vec::new()));
+        drop(replace_linear(&mut self.need_check, cap::Vec::new()));
+        drop(replace_linear(&mut self.cascade, cap::Vec::new()));
+        drop(replace_linear(&mut self.asked_ready, cap::Vec::new()));
     }
 }
 

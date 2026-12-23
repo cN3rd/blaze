@@ -103,7 +103,7 @@ pub(crate) struct ScopeJob<'j> {
 /// dependency's bytes. `krate` names the dependency for the names tests' watch (sections.rs
 /// `watch`).
 pub(crate) trait DepExports<'j, 's> {
-    fn exports(&mut self, cx: &Cx, store: &mut dyn Store<'s>, input: &Input, krate: &str, frame: &'j Frame, alloc: Alloc<'j>) -> Result<&'j [u8], ReadError>;
+    fn exports(&mut self, cx: &Cx, store: &mut dyn Store<'s>, input: &Input, krate: &str) -> Result<&'j [u8], ReadError>;
 }
 
 /// A crate's resolution as its job made it, owned: what the engine's names stage files.

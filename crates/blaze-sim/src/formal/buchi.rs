@@ -382,8 +382,7 @@ pub trait TransitionSystem {
     fn successors(
         &self,
         state: &Self::State,
-        out: &mut CompactVec<Self::State>,
-        alloc: Alloc<'_>,
+        out: &mut CompactVec<Self::State>
     ) -> Result<(), BuchiError>;
 }
 
@@ -574,8 +573,7 @@ impl<S> ProductGraph<S> {
         node: usize,
         system: &T,
         automaton: &BuchiAutomaton,
-        config: BuchiConfig,
-        alloc: Alloc<'_>,
+        config: BuchiConfig
     ) -> Result<bool, BuchiError>
     where
         S: Clone + Eq,
@@ -598,7 +596,7 @@ impl<S> ProductGraph<S> {
             })?;
 
         self.sys_succ_scratch.clear();
-        system.successors(&sys_state, &mut self.sys_succ_scratch, alloc)?;
+        system.successors(&sys_state, &mut self.sys_succ_scratch)?;
 
         let edge_start = self.edges.len();
         for tr in automaton.transitions.as_slice() {
@@ -698,7 +696,7 @@ pub fn check_liveness<T: TransitionSystem>(
             continue;
         }
 
-        if !graph.ensure_expanded(root_id, system, neg_property, config, alloc)? {
+        if !graph.ensure_expanded(root_id, system, neg_property, config)? {
             return Ok(LivenessOutcome::BoundExceeded {
                 product_states: graph.states.len(),
                 transitions: graph.edges.len(),
@@ -721,7 +719,7 @@ pub fn check_liveness<T: TransitionSystem>(
                 let v = *graph.edges.as_slice().get(cursor).ok_or(bounds)?;
                 graph.blue_stack.as_mut_slice().last_mut().ok_or(bounds)?.edge_cursor = cursor + 1;
                 if *graph.blue_visited.as_slice().get(v).ok_or(bounds)? == 0 {
-                    if !graph.ensure_expanded(v, system, neg_property, config, alloc)? {
+                    if !graph.ensure_expanded(v, system, neg_property, config)? {
                         return Ok(LivenessOutcome::BoundExceeded {
                             product_states: graph.states.len(),
                             transitions: graph.edges.len(),
@@ -768,7 +766,7 @@ pub fn check_liveness<T: TransitionSystem>(
                             return Ok(LivenessOutcome::Violated(LinearGuard::dismiss(lasso)));
                         }
                         if *graph.red_visited.as_slice().get(rv).ok_or(bounds)? == 0 {
-                            if !graph.ensure_expanded(rv, system, neg_property, config, alloc)? {
+                            if !graph.ensure_expanded(rv, system, neg_property, config)? {
                                 return Ok(LivenessOutcome::BoundExceeded {
                                     product_states: graph.states.len(),
                                     transitions: graph.edges.len(),
@@ -820,8 +818,7 @@ impl TransitionSystem for TraceLassoSystem<'_> {
     fn successors(
         &self,
         state: &Self::State,
-        out: &mut CompactVec<Self::State>,
-        alloc: Alloc<'_>,
+        out: &mut CompactVec<Self::State>
     ) -> Result<(), BuchiError> {
         let index = state.0.saturating_add(1);
         let next = if let Some(&mask) = self.props.get(index) {

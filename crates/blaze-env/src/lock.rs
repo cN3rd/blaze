@@ -376,7 +376,7 @@ fn unescape_field<'a>(raw: &'a str, line: u32, arena: Arena<'a>) -> Result<&'a s
     if !raw.contains('\\') {
         return Ok(raw);
     }
-    let mut out = LinearGuard::new(String::new(), String::drop_in_bump);
+    let mut out = LinearGuard::new(String::new(), drop);
     let mut chars = raw.chars();
     while let Some(next) = chars.next() {
         let ch = if next == '\\' {

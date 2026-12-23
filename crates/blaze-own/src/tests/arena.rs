@@ -171,11 +171,11 @@ fn arena_string_matches_std() {
                         model.truncate(at);
                     }
                     if let Err(reason) = same("the string", ours.as_str().chars(), model.chars()) {
-                        ours.drop_in_bump();
+                        drop(ours);
                         return Err(reason);
                     }
                 }
-                ours.drop_in_bump();
+                drop(ours);
                 Ok(())
             }
         })

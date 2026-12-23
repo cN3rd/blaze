@@ -174,7 +174,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
         self.vars.clear();
         self.seen_terms.clear();
         let (work, seen, vars) = (&mut self.work, &mut self.seen_terms, &mut self.vars);
-        let mut each = |t: Ty| { let alloc = self.alloc;
+        let mut each = |t: Ty| { 
             crate::fold::visit_with_fuel(tys, work, t, &mut crate::fold::WalkFuel(crate::fold::MAX_WALK), |term, kind, _| {
                 if tys.flags(term).no_infer() || !seen.insert((term, term))? {
                     return Ok(false);
@@ -184,8 +184,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
                     return Ok(false);
                 }
                 Ok(true)
-            },
-            alloc)
+            })
         };
         match g.pred {
             Pred::Trait { args, .. } | Pred::HostEffect { args, .. } | Pred::ConstHolds { args, .. } => {

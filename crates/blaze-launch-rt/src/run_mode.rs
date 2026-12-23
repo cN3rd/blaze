@@ -318,7 +318,7 @@ pub trait RecordSource {
 
     /// Reads record `id` into `scratch` when backed by files, or borrows directly when in-memory.
     /// Reuse the buffer for transient records to avoid retaining each one for the process lifetime.
-    fn read_into<'a>(&'a self, id: RecordId, scratch: &'a mut cap::Vec<u8>, _alloc: Alloc<'_>) -> Result<&'a [u8], RunModeError> {
+    fn read_into<'a>(&'a self, id: RecordId, scratch: &'a mut cap::Vec<u8>) -> Result<&'a [u8], RunModeError> {
         let _ = scratch;
         self.bytes(id)
     }
@@ -570,8 +570,7 @@ pub trait Memory {
     fn prearm_count_stubs(
         &mut self,
         slots: &[(SlotId, u64)],
-        out_addrs: &mut cap::Vec<u64>,
-        alloc: Alloc<'_>,
+        out_addrs: &mut cap::Vec<u64>
     ) -> Result<(), RunModeError> {
         for &(slot, _) in slots {
             out_addrs.push(self.ensure_observe_stub(slot, ObserveKind::Count)?);
@@ -579,20 +578,19 @@ pub trait Memory {
         Ok(())
     }
     /// Reports hot counters without consuming them, so backpressure never loses heat.
-    fn peek_hot_counters(&self, _hot: &mut cap::Vec<SlotId>, _alloc: Alloc<'_>) {}
+    fn peek_hot_counters(&self, _hot: &mut cap::Vec<SlotId>) {}
     /// Stops reporting this counter as hot while retaining its call count for exit.
     fn ack_hot_counter(&mut self, _slot: SlotId) {}
     /// Drains non-zero observed call counts (`threshold - counter.left > 0`) from all remaining
     /// `ObserveKind::Count` stubs on child exit so persisted `BPG1` ranks real execution heat.
-    fn drain_call_counts(&mut self, _out: &mut cap::Vec<(SlotId, u32)>, _alloc: Alloc<'_>) {}
+    fn drain_call_counts(&mut self, _out: &mut cap::Vec<(SlotId, u32)>) {}
     /// Allocates and flushes a transactional multi-function commit gate (`flag = 0` followed by
     /// one `arch::gate_entry` per `(old_addr, new_addr)` pair), appending each entry's run-view
     /// address into `out_entries` and returning the gate flag's run-view address.
     fn install_gate(
         &mut self,
         pairs: &[(u64, u64)],
-        out_entries: &mut cap::Vec<u64>,
-        _alloc: Alloc<'_>,
+        out_entries: &mut cap::Vec<u64>
     ) -> Result<u64, RunModeError> {
         let _ = (pairs, out_entries);
         Err(RunModeError::NotBuilt { what: "transactional hot-patch gate on this memory implementation" })
@@ -2125,7 +2123,7 @@ impl<'a> RunMode<'a> {
                 let mut stub_addrs = guard({ 
                     cap::Vec::with_capacity(batch_slots.get().0.len())
                 }, self.alloc);
-                { let alloc = self.alloc; memory.prearm_count_stubs(batch_slots.get().0.as_slice(), &mut stub_addrs.get_mut().0, alloc)?; }
+                {  memory.prearm_count_stubs(batch_slots.get().0.as_slice(), &mut stub_addrs.get_mut().0)?; }
                 let mut writes = guard(cap::Vec::new(), self.alloc);
                 for (&(slot, _), &stub_addr) in batch_slots.get().0.iter().zip(stub_addrs.as_slice().iter()) {
                     self.observe.observe(&[Slot(slot.0)], ObserveKind::Count, |_| stub_addr, &mut writes);
@@ -2151,7 +2149,7 @@ impl<'a> RunMode<'a> {
             return Ok(0);
         }
         let mut hot = guard(cap::Vec::new(), self.alloc);
-        { let alloc = self.alloc; memory.peek_hot_counters(&mut hot.get_mut().0, alloc); }
+        {  memory.peek_hot_counters(&mut hot.get_mut().0); }
         let mut queued = 0;
         for &slot in hot.as_slice().iter() {
             if self.tier_up.inflight >= self.tier_up.max_inflight {
@@ -2280,7 +2278,7 @@ impl<'a> RunMode<'a> {
         }
         let _ = self.poll_hot_counters(memory)?;
         let mut counts = guard(cap::Vec::new(), self.alloc);
-        { let alloc = self.alloc; memory.drain_call_counts(&mut counts.get_mut().0, alloc); }
+        {  memory.drain_call_counts(&mut counts.get_mut().0); }
         if counts.as_slice().is_empty() {
             return Ok(());
         }
@@ -2849,7 +2847,7 @@ impl<'a> RunMode<'a> {
                 {  pairs.get_mut().0.push((p.old_body, p.new_body)); }
             }
             let mut gate_entries = guard({  cap::Vec::with_capacity(placed.len()) }, self.alloc);
-            let gate = { let alloc = self.alloc; memory.install_gate(pairs.get().0.as_slice(), &mut gate_entries.get_mut().0, alloc) };
+            let gate = {  memory.install_gate(pairs.get().0.as_slice(), &mut gate_entries.get_mut().0) };
             let gate_at = match gate {
                 Ok(at) => at,
                 Err(RunModeError::AreaFull { .. }) => {
@@ -3417,7 +3415,7 @@ impl RecordSource for Folder<'_> {
     fn bytes(&self, id: RecordId) -> Result<&[u8], RunModeError> {
         let alloc = PROCESS_ALLOC.handle();
         let mut bytes = guard(cap::Vec::new(), alloc);
-        self.read_into(id, &mut bytes.get_mut().0, alloc)?;
+        self.read_into(id, &mut bytes.get_mut().0)?;
         let (bytes, _) = bytes.dismiss();
         let (ptr, len, _) = bytes.into_raw_parts();
         // SAFETY: read_into initialized and verified the entire slice. The process
@@ -3425,7 +3423,7 @@ impl RecordSource for Folder<'_> {
         Ok(unsafe { core::slice::from_raw_parts(ptr, len) })
     }
 
-    fn read_into<'a>(&'a self, id: RecordId, scratch: &'a mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<&'a [u8], RunModeError> {
+    fn read_into<'a>(&'a self, id: RecordId, scratch: &'a mut cap::Vec<u8>) -> Result<&'a [u8], RunModeError> {
         let mut path = [0u8; PATH_MOST];
         let len = crate::native_lib::record_path(self.path, id, &mut path)?;
         let missing = |errno| RunModeError::Missing { record: id, errno };
@@ -4478,8 +4476,7 @@ impl<B: Bind> Memory for NativeMemory<'_, B> {
     fn prearm_count_stubs(
         &mut self,
         slots: &[(SlotId, u64)],
-        out_addrs: &mut cap::Vec<u64>,
-        alloc: Alloc<'_>,
+        out_addrs: &mut cap::Vec<u64>
     ) -> Result<(), RunModeError> {
         #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
         {
@@ -4602,7 +4599,7 @@ impl<B: Bind> Memory for NativeMemory<'_, B> {
         self.tier_up_threshold = threshold.max(1);
     }
 
-    fn peek_hot_counters(&self, hot: &mut cap::Vec<SlotId>, alloc: Alloc<'_>) {
+    fn peek_hot_counters(&self, hot: &mut cap::Vec<SlotId>) {
         for &CountStub { slot, counter_at, acked, .. } in self.count_stubs.get().0.iter() {
             if acked {
                 continue;
@@ -4624,7 +4621,7 @@ impl<B: Bind> Memory for NativeMemory<'_, B> {
         }
     }
 
-    fn drain_call_counts(&mut self, out: &mut cap::Vec<(SlotId, u32)>, alloc: Alloc<'_>) {
+    fn drain_call_counts(&mut self, out: &mut cap::Vec<(SlotId, u32)>) {
         for &CountStub { slot, counter_at, .. } in self.count_stubs.get().0.iter() {
             let ptr = core::ptr::with_exposed_provenance_mut::<crate::observe::Counter>(counter_at);
             // SAFETY: every address in `self.count_stubs` came from `reserve_data(..., 16)` in
@@ -4639,8 +4636,7 @@ impl<B: Bind> Memory for NativeMemory<'_, B> {
     fn install_gate(
         &mut self,
         pairs: &[(u64, u64)],
-        out_entries: &mut cap::Vec<u64>,
-        alloc: Alloc<'_>,
+        out_entries: &mut cap::Vec<u64>
     ) -> Result<u64, RunModeError> {
         let head = usize::try_from(crate::arch::GATE_HEAD).map_err(|_| RunModeError::NotBuilt { what: "gate layout exceeds address space" })?;
         let entry_size = usize::try_from(crate::arch::GATE_ENTRY).map_err(|_| RunModeError::NotBuilt { what: "gate layout exceeds address space" })?;
@@ -8866,7 +8862,7 @@ mod tier_up_tests {
         fn set_count_threshold(&mut self, threshold: u32) {
             self.threshold = threshold;
         }
-        fn peek_hot_counters(&self, hot: &mut cap::Vec<SlotId>, alloc: Alloc<'_>) {
+        fn peek_hot_counters(&self, hot: &mut cap::Vec<SlotId>) {
             for &slot in self.hot_queue.get().0.iter() {
                 hot.push(slot);
             }

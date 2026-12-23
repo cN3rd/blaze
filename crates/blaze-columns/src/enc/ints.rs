@@ -110,8 +110,8 @@ fn write_blocks(
 {
     let len = len32(values.len(), "an integer column")?;
     let blocks = super::groups(values.len(), BLOCK);
-    out.put(&[KIND_BLOCKS], alloc)?;
-    out.put(&len.to_le_bytes(), alloc)?;
+    out.put(&[KIND_BLOCKS])?;
+    out.put(&len.to_le_bytes())?;
     let dir = out.len();
     let _ = out.zeros(ENTRY * blocks, alloc)?;
     let bodies = out.len();
@@ -130,7 +130,7 @@ fn write_blocks(
             .ok_or(EncError::Corrupt { what: "an unlisted block scheme", at })?;
         *count += 1;
     }
-    out.put(&[0; PAD], alloc)?;
+    out.put(&[0; PAD])?;
     Ok(counts)
 }
 
@@ -177,10 +177,10 @@ pub fn encode_ints(
     let (is_dict, blocks) = match dict {
         None => (false, write_blocks(values, policy, out, alloc)?),
         Some((distinct, codes)) => {
-            out.put(&[KIND_DICT], alloc)?;
-            out.put(&len.to_le_bytes(), alloc)?;
+            out.put(&[KIND_DICT])?;
+            out.put(&len.to_le_bytes())?;
             let size_at = out.len();
-            out.put(&[0; 4], alloc)?;
+            out.put(&[0; 4])?;
             let values_at = out.len();
             let _ = write_blocks(&distinct, policy, out, alloc)?;
             let size = len32(out.len() - values_at, "a dictionary's values")?;

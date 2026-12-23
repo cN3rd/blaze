@@ -115,7 +115,7 @@ impl StaticStdin {
 }
 
 impl QueryStdin for StaticStdin {
-    fn read(&mut self, out: &mut CapString, alloc: Alloc<'_>) -> Result<(), CliError> {
+    fn read(&mut self, out: &mut CapString) -> Result<(), CliError> {
         self.reads += 1;
         out.push_str(self.content);
         Ok(())

@@ -946,7 +946,7 @@ impl GitFiles for CheckoutGitFiles<'_> {
         }
     }
 
-    fn read_link(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), LinkUnread> {
+    fn read_link(&mut self, rel: &str, into: &mut Vec<u8>) -> Result<(), LinkUnread> {
         let Some(path) = Self::plain_path(rel) else {
             return Err(LinkUnread::NotALink);
         };

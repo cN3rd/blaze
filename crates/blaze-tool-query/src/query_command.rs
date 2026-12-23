@@ -250,7 +250,7 @@ trait CodeDbQueryTransport {
 }
 
 trait QueryStdin {
-    fn read(&mut self, out: &mut CapString, alloc: Alloc<'_>) -> Result<(), CliError>;
+    fn read(&mut self, out: &mut CapString) -> Result<(), CliError>;
 }
 
 struct HostQueryStdin<'a> {
@@ -259,7 +259,7 @@ struct HostQueryStdin<'a> {
 }
 
 impl QueryStdin for HostQueryStdin<'_> {
-    fn read(&mut self, out: &mut CapString, alloc: Alloc<'_>) -> Result<(), CliError> {
+    fn read(&mut self, out: &mut CapString) -> Result<(), CliError> {
         let input = self.input.as_ref().ok_or(bstd::io::Missing { capability: "input" })?;
         let failed = |err: &dyn fmt::Display| CliError::UsageText(format_usage_text(
             &format_args!("blaze query: failed reading expression from stdin: {err}"),
@@ -908,7 +908,7 @@ fn command_with_transport_and_stdin(
     let mut raw_expr = guard(CapString::new(), alloc);
     let expr = match (inline_expr, file_opt) {
         (Some("-"), None) | (None, Some("-")) | (None, None) => {
-            stdin.read(&mut raw_expr.0, alloc)?;
+            stdin.read(&mut raw_expr.0)?;
             raw_expr.0.as_str()
         }
         (Some(expr), None) => expr,

@@ -1422,7 +1422,7 @@ pub struct Refused<'a> {
 /// The records' store: a key's bytes, written once (other bytes at a held key are refused).
 pub trait CStore {
     /// The bytes at `key` into `into` (cleared first); `false` when there are none.
-    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<bool, StoreFailed>;
+    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>) -> Result<bool, StoreFailed>;
     fn put(&mut self, key: ContentId, bytes: &[u8]) -> Result<(), StoreFailed>;
 }
 
@@ -1433,7 +1433,7 @@ pub struct StoreFailed;
 /// The file area: bytes by sha256.
 pub trait Area {
     fn put(&mut self, bytes: &[u8]) -> Result<FileRef, StoreFailed>;
-    fn read(&self, file: FileRef, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), StoreFailed>;
+    fn read(&self, file: FileRef, into: &mut blaze_own::cap::Vec<u8>) -> Result<(), StoreFailed>;
     /// Whether `file` is still present in the area with its expected byte length.
     /// Auxiliary GC (`v2/build-script/files`) can evict blobs independently of the key-value
     /// store, so a store hit is only valid while its referenced file still exists in the area.
@@ -1518,7 +1518,7 @@ pub fn look<'a, 'b>(
         let mut held = Scratch::new(alloc);
         loop {
             let key = vacancy.key;
-            if !store.get(key, &mut held, alloc).map_err(|StoreFailed| TaskError::Store { package, what: "an object or dependency record" })? {
+            if !store.get(key, &mut held).map_err(|StoreFailed| TaskError::Store { package, what: "an object or dependency record" })? {
                 return Ok(Looked::Miss { pre, free_slot: vacancy });
             }
             if let Some(file) = decode_file_record(&held) {
@@ -1670,7 +1670,7 @@ pub fn archive<'a, 'b>(
         }
         let key = archive_key(plan.name, &members);
         let mut held = Scratch::new(alloc);
-        if store.get(key, &mut held, alloc).map_err(|StoreFailed| TaskError::Store { package, what: "an archive" })? {
+        if store.get(key, &mut held).map_err(|StoreFailed| TaskError::Store { package, what: "an archive" })? {
             match decode_verified_file_record(&held, area) {
                 VerifiedRecord::Present(file) => return Ok((Made { name: plan.name, file: file.file() }, false)),
                 VerifiedRecord::Evicted => {}
@@ -1683,7 +1683,7 @@ pub fn archive<'a, 'b>(
                 return Err(TaskError::Store { package, what: "an object too large for an archive member" });
             }
             let mut body = Scratch::new(alloc);
-            area.read(*file, &mut body, alloc).map_err(|StoreFailed| TaskError::Store { package, what: "an object's bytes" })?;
+            area.read(*file, &mut body).map_err(|StoreFailed| TaskError::Store { package, what: "an object's bytes" })?;
             if crate::wire_len(body.len()) != file.len {
                 return Err(TaskError::Store { package, what: "an object with a mismatched length" });
             }

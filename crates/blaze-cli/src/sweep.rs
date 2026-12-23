@@ -643,8 +643,8 @@ pub struct CapTexts<'f> {
 
 impl Drop for CapTexts<'_> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.bytes, cap::CompactVec::new()).drop_in_bump();
-        blaze_own::replace_linear(&mut self.ends, cap::CompactVec::new()).drop_in_bump();
+        drop(blaze_own::replace_linear(&mut self.bytes, cap::CompactVec::new()));
+        drop(blaze_own::replace_linear(&mut self.ends, cap::CompactVec::new()));
     }
 }
 

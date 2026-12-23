@@ -47,7 +47,7 @@ impl Graph for Nodes {
         self.bodies.get(index(instance)).copied().flatten()
     }
 
-    fn callees(&self, instance: InstanceKey, out: &mut CapVec<Edge>, alloc: Alloc<'_>) {
+    fn callees(&self, instance: InstanceKey, out: &mut CapVec<Edge>) {
         let edges = &self.edges[index(instance)];
         if self.reversed {
             out.extend(edges.iter().rev().copied());

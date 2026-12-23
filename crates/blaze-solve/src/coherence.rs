@@ -205,8 +205,7 @@ fn has_ty_var<T: Tys>(
     tys: &T,
     work: &mut cap::Vec<(Ty, u32)>,
     t: Ty,
-    fuel: &mut fold::WalkFuel,
-    alloc: Alloc<'_>,
+    fuel: &mut fold::WalkFuel
 ) -> Result<bool, SolveError> {
     let mut found = false;
     fold::visit_with_fuel(tys, work, t, fuel, |_, k, depth| {
@@ -220,8 +219,7 @@ fn has_ty_var<T: Tys>(
                 | TyKind::Placeholder(..))
                 || matches!(k, TyKind::Bound(d, _) if d >= depth));
         Ok(!found)
-    },
-    alloc)?;
+    })?;
     Ok(found)
 }
 
@@ -237,11 +235,10 @@ fn orphan_walk<T: Tys, F: Facts, L: Log + ?Sized>(
     args: List,
     in_crate: InCrate,
 ) -> Result<Walk, Stop> {
-    let alloc = buffers.1;
     let (stack, work) = &mut buffers.0;
     let base = stack.len();
     let r = {
-        orphan_walk_inner(tys, ask, reads, stack, work, base, self_ty, args, in_crate, alloc)
+        orphan_walk_inner(tys, ask, reads, stack, work, base, self_ty, args, in_crate)
     };
     stack.truncate(base);
     r
@@ -256,8 +253,7 @@ fn orphan_walk_inner<T: Tys, F: Facts, L: Log + ?Sized>(
     base: usize,
     self_ty: Ty,
     args: List,
-    in_crate: InCrate,
-    alloc: Alloc<'_>,
+    in_crate: InCrate
 ) -> Result<Walk, Stop> {
     // Charge before expanding each batch. A wide fundamental ADT can leave
     // siblings pending at every level, even when the input is a small DAG.
@@ -321,7 +317,7 @@ fn orphan_walk_inner<T: Tys, F: Facts, L: Log + ?Sized>(
             // A rigid alias (and, here, a non-rigid one: see the module doc) may normalize to
             // anything: with a type variable inside, to that variable.
             TyKind::Alias(..) => {
-                if has_ty_var(tys, work, t, &mut fuel, alloc)? {
+                if has_ty_var(tys, work, t, &mut fuel)? {
                     return Ok(var_exit);
                 }
                 // Otherwise non-local, opaque types included (they hide their hidden type).
@@ -789,8 +785,7 @@ fn orphan_check_inner<T: Tys, F: Facts>(
                     first = params.iter().position(|&v| v == x);
                 }
                 true
-            },
-            alloc)?;
+            })?;
             match first {
                 Some(i) => Ok(Orphan::UncoveredParam(crate::error::row(i)?)),
                 // An uncovered term holds a variable, and the only variables are the impl's.
@@ -1110,12 +1105,12 @@ goal u8: Other => maybe";
             let slot = tys.mk(TyKind::Bound(depth, 0))?;
             let io = tys.mk_list(&[slot])?;
             let ptr = tys.mk_fn_ptr(io, FnPtrHeader::RUST, FnBinder { bound_vars: 1, effects: None })?;
-            let found = { has_ty_var(&tys, &mut work.0, ptr, &mut fuel, alloc) }?;
+            let found = { has_ty_var(&tys, &mut work.0, ptr, &mut fuel) }?;
             assert_eq!(found, expected);
         }
         for k in [TyKind::Placeholder(0, CONST_SLOT), TyKind::Bound(0, CONST_SLOT)] {
             let slot = tys.mk(k)?;
-            let found = { has_ty_var(&tys, &mut work.0, slot, &mut fuel, alloc) }?;
+            let found = { has_ty_var(&tys, &mut work.0, slot, &mut fuel) }?;
             assert!(!found);
         }
         Ok(())

@@ -193,7 +193,7 @@ pub(super) fn frames(
         let file = lead.file;
         let Some(source) = input.sources.get(index_of(file)) else { break };
         lines.reset(source.text);
-        let classes = Classes::of(highlighter(source.shown), source.text.get(..index_of(lines.len)).unwrap_or(source.text), alloc);
+        let classes = Classes::of(highlighter(source.shown), source.text.get(..index_of(lines.len)).unwrap_or(source.text));
         while let Some(&(_, first)) = order.get(at) {
             if first.file != file {
                 break;

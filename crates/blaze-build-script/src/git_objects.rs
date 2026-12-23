@@ -998,7 +998,7 @@ fn tracked_line<'a>(entry: &Entry<'_>, work: &str, common: &str, prepared: &Prep
         if want_kind == FileKind::Symlink {
             // A link's blob is its target text (git's `ce_compare_link`); no attribute applies
             // to it, and it is never followed.
-            files.read_link(path, &mut content, alloc).map_err(|why| match why {
+            files.read_link(path, &mut content).map_err(|why| match why {
                 LinkUnread::NotALink => Refused::TypeChanged,
                 LinkUnread::Unreadable | LinkUnread::ReaderCannot => Refused::LinkUnread(why),
             })?;

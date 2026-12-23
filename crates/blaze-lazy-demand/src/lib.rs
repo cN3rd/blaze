@@ -73,7 +73,7 @@ fn scratch<'f, T>(
 ) -> Option<LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'f>> {
     let buffer = {  <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) };
     let Ok(values) = buffer else { return None };
-    Some(LinearGuard::new(values, |v| v.drop_in_bump()))
+    Some(LinearGuard::new(values, |v| drop(v)))
 }
 
 /// Dense crate index inside a [`LazyModuleGraph`].

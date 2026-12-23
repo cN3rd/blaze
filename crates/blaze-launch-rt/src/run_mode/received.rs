@@ -193,7 +193,7 @@ impl<'a> Received<'a> {
             false => {
                 self.files.set(true);
                 let (bytes, alloc) = scratch.get_mut();
-                { let alloc = *alloc; source.read_into(record, bytes, alloc) }
+                {  source.read_into(record, bytes) }
             }
         }
     }

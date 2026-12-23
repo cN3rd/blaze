@@ -453,7 +453,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
     pub(crate) fn resolve_dyn_metadata_unsized(&mut self) -> Result<bool, Stop> {
         let metadata_name = Name::of("Metadata");
         let mut goals = crate::scratch_vec(self.alloc);
-        self.ty.pending_goals(&mut goals, self.alloc)?;
+        self.ty.pending_goals(&mut goals)?;
         if !goals.iter().any(|g| matches!(*g, Goal::Projection { name, .. } if name == metadata_name)) {
             return Ok(false);
         }

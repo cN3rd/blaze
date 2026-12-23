@@ -105,17 +105,17 @@ pub struct TokensBuilder<'b> {
 // All columns are arena-backed and Copy. Consume them just as DropWith<Arena> does.
 impl Drop for TokensBuilder<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.words, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.lexeme_of, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.ctxs, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.origin_values, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.origin_tags, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.joined, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.lexeme_ends, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.lexeme_bytes, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.chain, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.nodes, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.groups, CompactVec::new()).drop_in_bump();
+        drop(replace_linear(&mut self.words, CompactVec::new()));
+        drop(replace_linear(&mut self.lexeme_of, CompactVec::new()));
+        drop(replace_linear(&mut self.ctxs, CompactVec::new()));
+        drop(replace_linear(&mut self.origin_values, CompactVec::new()));
+        drop(replace_linear(&mut self.origin_tags, CompactVec::new()));
+        drop(replace_linear(&mut self.joined, CompactVec::new()));
+        drop(replace_linear(&mut self.lexeme_ends, CompactVec::new()));
+        drop(replace_linear(&mut self.lexeme_bytes, CompactVec::new()));
+        drop(replace_linear(&mut self.chain, CompactVec::new()));
+        drop(replace_linear(&mut self.nodes, CompactVec::new()));
+        drop(replace_linear(&mut self.groups, CompactVec::new()));
     }
 }
 
@@ -133,10 +133,10 @@ fn append_column<T: Copy>(
         let doubled = capacity.saturating_mul(2).min(crate::form::at(u32::MAX));
         let mut next = LinearGuard::new(
             CompactVec::with_capacity(required.max(doubled)),
-            |v: CompactVec<T>| v.drop_in_bump(),
+            |v: CompactVec<T>| drop(v),
         );
         next.extend_from_slice(column.as_slice());
-        replace_linear(column, LinearGuard::dismiss(next)).drop_in_bump();
+        drop(replace_linear(column, LinearGuard::dismiss(next)));
     }
     column.extend_from_slice(values);
     Ok(())

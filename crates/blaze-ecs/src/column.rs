@@ -294,7 +294,7 @@ pub(crate) fn validate_reflected_value<'a, T: ReflectComponent>(
 /// Type-erased contiguous SoA column stored inside an archetype [`super::table::Table`].
 pub trait AnyColumn {
     /// Reserve all parallel storage before an archetype move consumes its source row.
-    fn reserve_row(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError>;
+    fn reserve_row(&mut self) -> Result<(), EcsError>;
 
     /// Number of stored component values (matches the owning table's entity count).
     fn len(&self) -> usize;
@@ -327,7 +327,7 @@ pub trait AnyColumn {
     fn is_toggleable(&self) -> bool;
 
     /// Enable Flecs 4.2 `CanToggle` on this column (initializing all existing rows to enabled).
-    fn enable_toggle(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError>;
+    fn enable_toggle(&mut self) -> Result<(), EcsError>;
 
     /// Set the enabled bit at `row` (returns `ComponentNotToggleable` if not toggleable).
     fn set_row_enabled(
@@ -354,8 +354,7 @@ pub trait AnyColumn {
         table: TableId,
         row: usize,
         cid: ComponentId,
-        dst: &mut dyn AnyColumn,
-        alloc: Alloc<'_>,
+        dst: &mut dyn AnyColumn
     ) -> Result<(), EcsError>
 ;
 
@@ -365,8 +364,7 @@ pub trait AnyColumn {
         table: TableId,
         row: usize,
         cid: ComponentId,
-        dst: &mut dyn AnyColumn,
-        alloc: Alloc<'_>,
+        dst: &mut dyn AnyColumn
     ) -> Result<bool, EcsError>
 ;
 
@@ -720,11 +718,11 @@ impl<'a, T: 'static> AnyColumn for GuardedColumn<'a, T> {
         self.inner.0.enabled.is_some()
     }
 
-    fn enable_toggle(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError> {
+    fn enable_toggle(&mut self) -> Result<(), EcsError> {
         self.inner.0.enable_toggle_mask()
     }
 
-    fn reserve_row(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError> {
+    fn reserve_row(&mut self) -> Result<(), EcsError> {
         self.inner.0.reserve_row()
     }
 
@@ -767,8 +765,7 @@ impl<'a, T: 'static> AnyColumn for GuardedColumn<'a, T> {
         table: TableId,
         row: usize,
         cid: ComponentId,
-        dst: &mut dyn AnyColumn,
-        alloc: Alloc<'_>,
+        dst: &mut dyn AnyColumn
     ) -> Result<(), EcsError>
 {
         let dst_typed = downcast_typed_mut::<T>(dst, cid)?;
@@ -782,8 +779,7 @@ impl<'a, T: 'static> AnyColumn for GuardedColumn<'a, T> {
         table: TableId,
         row: usize,
         cid: ComponentId,
-        dst: &mut dyn AnyColumn,
-        alloc: Alloc<'_>,
+        dst: &mut dyn AnyColumn
     ) -> Result<bool, EcsError>
 {
         let Some(dup) = self.inner.0.duplicator else {
@@ -915,7 +911,7 @@ pub trait AnySparseColumn {
     fn is_entity_enabled(&self, entity: Entity) -> bool;
 
     /// Enable `CanToggle` on this sparse column.
-    fn enable_toggle(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError>;
+    fn enable_toggle(&mut self) -> Result<(), EcsError>;
 
     /// Set enabled bit for `entity`.
     fn set_entity_enabled(
@@ -926,7 +922,7 @@ pub trait AnySparseColumn {
     ) -> Result<(), EcsError>;
 
     /// Copy `src`'s value to `dst` if copyable.
-    fn copy_entity_to(&mut self, src: Entity, dst: Entity, alloc: Alloc<'_>) -> Result<bool, EcsError>
+    fn copy_entity_to(&mut self, src: Entity, dst: Entity) -> Result<bool, EcsError>
 ;
 
     /// Encode `entity`'s value into deterministic snapshot bytes.
@@ -1152,7 +1148,7 @@ impl<'a, T: 'static> AnySparseColumn for GuardedSparseColumn<'a, T> {
         }
     }
 
-    fn enable_toggle(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError> {
+    fn enable_toggle(&mut self) -> Result<(), EcsError> {
         self.inner.0.enable_toggle_mask()
     }
 
@@ -1171,7 +1167,7 @@ impl<'a, T: 'static> AnySparseColumn for GuardedSparseColumn<'a, T> {
         Ok(())
     }
 
-    fn copy_entity_to(&mut self, src: Entity, dst: Entity, alloc: Alloc<'_>) -> Result<bool, EcsError>
+    fn copy_entity_to(&mut self, src: Entity, dst: Entity) -> Result<bool, EcsError>
 {
         let Some(dup) = self.inner.0.duplicator else {
             return Ok(false);
@@ -1372,7 +1368,7 @@ impl ComponentMeta {
             enable(col.as_mut());
         }
         if self.can_toggle {
-            col.enable_toggle(alloc)?;
+            col.enable_toggle()?;
         }
         Ok(col)
     }
@@ -1394,7 +1390,7 @@ impl ComponentMeta {
             enable(col.as_mut());
         }
         if self.can_toggle {
-            col.enable_toggle(alloc)?;
+            col.enable_toggle()?;
         }
         Ok(col)
     }

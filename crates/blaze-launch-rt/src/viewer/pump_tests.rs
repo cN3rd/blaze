@@ -19,7 +19,7 @@ struct Queue {
 }
 
 impl Ring for Queue {
-    fn drain_into(&mut self, most: usize, into: &mut Vec<u8>, alloc: Alloc<'_>) -> usize {
+    fn drain_into(&mut self, most: usize, into: &mut Vec<u8>) -> usize {
         let took = usize::try_from(self.waiting).unwrap_or(usize::MAX).min(most);
         for at in 0..took {
             let number = self.pushed - self.waiting + u64::try_from(at).unwrap_or(0);

@@ -273,10 +273,10 @@ impl RawEnumLayout {
     #[blaze::consumes]
     pub fn drop_in_bump(self) {
         let Self { name, variants, variant_names, variant_fields, .. } = self;
-        name.drop_in_bump();
-        variants.drop_in_bump();
-        variant_names.drop_in_bump();
-        variant_fields.drop_in_bump();
+        drop(name);
+        drop(variants);
+        drop(variant_names);
+        drop(variant_fields);
     }
 }
 

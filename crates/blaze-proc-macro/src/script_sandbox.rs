@@ -2251,7 +2251,7 @@ impl GitFiles for GitView<'_> {
     }
 
     /// A link contributes its own bytes even when its target is outside the tree.
-    fn read_link(&mut self, rel: &str, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), git::LinkUnread> {
+    fn read_link(&mut self, rel: &str, into: &mut blaze_own::cap::Vec<u8>) -> Result<(), git::LinkUnread> {
         let tree: &Tree = self.tree;
         let Tree::Dir(root) = tree else { return Err(git::LinkUnread::NotALink) };
         let path = self.inside(root, rel).ok_or(git::LinkUnread::NotALink)?;

@@ -85,18 +85,18 @@ impl core::error::Error for PatternError {}
 // Standalone patterns preserve their syntax-only error contract. A walk can
 // also report allocator refusal, including while parsing each component.
 trait ParseError: From<PatternError> {
-    fn push<T>(out: &mut cap::Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), Self>;
+    fn push<T>(out: &mut cap::Vec<T>, value: T) -> Result<(), Self>;
 }
 
 impl ParseError for PatternError {
-    fn push<T>(out: &mut cap::Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), Self> {
+    fn push<T>(out: &mut cap::Vec<T>, value: T) -> Result<(), Self> {
         out.push(value);
         Ok(())
     }
 }
 
 impl ParseError for WalkError {
-    fn push<T>(out: &mut cap::Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), Self> {
+    fn push<T>(out: &mut cap::Vec<T>, value: T) -> Result<(), Self> {
         Ok(out.push(value))
     }
 }
@@ -145,8 +145,7 @@ impl Class {
     /// `[ab-z]`'s inside: a `-` between two characters makes a range, anywhere else it is one.
     fn parse<E: ParseError>(
         inside: &[char],
-        out: &mut cap::Vec<Class>,
-        alloc: Alloc<'_>,
+        out: &mut cap::Vec<Class>
     ) -> Result<Range<usize>, E> {
         let start = out.len();
         let mut remaining = inside;
@@ -158,7 +157,7 @@ impl Class {
                 remaining = tail;
                 Class::One(first)
             };
-            E::push(out, class, alloc)?;
+            E::push(out, class)?;
         }
         Ok(start..out.len())
     }
@@ -234,7 +233,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
     ) -> Result<bool, E> {
         let mut chars = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
         for ch in pattern.chars() {
-            E::push(&mut chars, ch, alloc)?;
+            E::push(&mut chars, ch)?;
         }
         let chars = chars.as_slice();
         let mut meta = false;
@@ -283,7 +282,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
                     let invalid = PatternError { pos: at, refusal: Refusal::InvalidRange };
                     let tail = chars.get(from + 1..).ok_or(invalid)?;
                     let close = from + 1 + tail.iter().position(|it| *it == ']').ok_or(invalid)?;
-                    let range = Class::parse::<E>(chars.get(from..close).ok_or(invalid)?, classes, alloc)?;
+                    let range = Class::parse::<E>(chars.get(from..close).ok_or(invalid)?, classes)?;
                     at = close + 1;
                     if negated { Token::AnyExcept(range) } else { Token::AnyWithin(range) }
                 }
@@ -292,7 +291,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
                     Token::Char(c)
                 }
             };
-            E::push(tokens, token, alloc)?;
+            E::push(tokens, token)?;
         }
         Ok(meta)
     }

@@ -485,7 +485,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         for &step in steps.iter() {
             if let Some(shape) = self.shape(step.ty) {
                 inh_buf.clear();
-                self.ty.inherent_into(shape, name, &mut self.reads, &mut inh_buf, self.alloc)?;
+                self.ty.inherent_into(shape, name, &mut self.reads, &mut inh_buf)?;
                 for it in inh_buf.as_slice() {
                     if let AssocKind::Fn { self_param } = it.kind {
                         let c = Cand { container: it.container, item: it.item, is_trait: false, is_method: self_param, on: None, denied: false };
@@ -660,7 +660,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// a variable the walk made or is not a positive trait goal ([`TypeCtx::why_chain`]).
     fn failed_impl_clause(&mut self, trait_: ItemKey, args: TyList) -> Result<Option<(ItemKey, TyList)>, Stop> {
         let mut steps = crate::scratch_vec::<PendingWhyStep>(self.alloc);
-        if self.ty.why_chain(Goal::Trait { trait_, args }, &mut steps, &mut self.reads, self.alloc)?.is_none() {
+        if self.ty.why_chain(Goal::Trait { trait_, args }, &mut steps, &mut self.reads)?.is_none() {
             return Ok(None);
         }
         let Some(&PendingWhyStep { goal, reached: WhyReached::ImplClause { .. } }) = steps.get(1) else {

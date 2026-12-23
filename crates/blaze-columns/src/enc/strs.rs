@@ -160,14 +160,14 @@ fn write_plain(
     alloc: Alloc<'_>,
 ) -> Result<(), EncError> {
     let (ends, _) = ends(strs, alloc)?;
-    out.put(&[KIND_PLAIN], alloc)?;
-    out.put(&len32(strs.len(), "a string column")?.to_le_bytes(), alloc)?;
+    out.put(&[KIND_PLAIN])?;
+    out.put(&len32(strs.len(), "a string column")?.to_le_bytes())?;
     let size_at = out.len();
-    out.put(&[0; 4], alloc)?;
+    out.put(&[0; 4])?;
     let offsets = encode_ints(&ends, IntPolicy::CONSTANT, out, alloc)?;
     patch32(out, size_at, len32(offsets.bytes, "a string column's offsets")?)?;
     for s in strs {
-        out.put(s, alloc)?;
+        out.put(s)?;
     }
     Ok(())
 }
@@ -185,15 +185,15 @@ fn write_fsst(
         table.encode(s, &mut codes)?;
         ends.push(codes.len().widen_to::<u64>());
     }
-    out.put(&[KIND_FSST], alloc)?;
-    out.put(&len32(strs.len(), "a string column")?.to_le_bytes(), alloc)?;
-    out.put(&len32(table.size(), "a symbol table")?.to_le_bytes(), alloc)?;
+    out.put(&[KIND_FSST])?;
+    out.put(&len32(strs.len(), "a string column")?.to_le_bytes())?;
+    out.put(&len32(table.size(), "a symbol table")?.to_le_bytes())?;
     let size_at = out.len();
-    out.put(&[0; 4], alloc)?;
+    out.put(&[0; 4])?;
     table.write(out.zeros(table.size(), alloc)?);
     let offsets = encode_ints(&ends, IntPolicy::CONSTANT, out, alloc)?;
     patch32(out, size_at, len32(offsets.bytes, "a string column's offsets")?)?;
-    out.put(&codes, alloc)
+    out.put(&codes)
 }
 
 /// Appends `strs` as a column under `policy`. Supply the allocator of `out` for both
@@ -253,10 +253,10 @@ pub fn encode_strs(
             write_fsst(strs, &table, out, alloc)?;
         }
         StrScheme::DictPlain | StrScheme::DictFsst => {
-            out.put(&[KIND_DICT], alloc)?;
-            out.put(&count.to_le_bytes(), alloc)?;
+            out.put(&[KIND_DICT])?;
+            out.put(&count.to_le_bytes())?;
             let size_at = out.len();
-            out.put(&[0; 4], alloc)?;
+            out.put(&[0; 4])?;
             let inner_at = out.len();
             if scheme == StrScheme::DictFsst {
                 let table = match dict_table {
