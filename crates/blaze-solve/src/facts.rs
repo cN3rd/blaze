@@ -343,7 +343,7 @@ fn optional_columns_must_cover_every_padded_row() {
         let goal = [1u8; WIDTH];
         filter(&goal, columns, &mut out);
         filter_scalar(&goal, columns, &mut out);
-        assert_eq!(filter_n::<32, _>(&goal, columns, |i| out.try_push(i).map_err(|e| e.why)), Ok(()));
+        assert_eq!(filter_n::<32, _>(&goal, columns, |i| { out.push(i); Ok::<(), blaze_own::AllocFailure>(()) }), Ok(()));
         assert_eq!(out.as_slice(), &[0, 1, 0, 1, 0, 1]);
     }
 }
@@ -575,7 +575,7 @@ pub trait Log {
 
 impl Log for blaze_own::Vec<Read, blaze_own::Alloc<'_>> {
     fn note(&mut self, r: Read) -> Result<(), crate::error::SolveError> {
-        self.try_push(r).map_err(|e| crate::error::SolveError::Allocation(e.why))
+        Ok(self.push(r))
     }
 }
 

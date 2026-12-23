@@ -279,7 +279,7 @@ impl<'a, C: Copy + Ord> Walk<'a, C> {
     ) -> Result<Option<(C, Call)>, VerifyError> {
         while let Some((ctx, item)) = self.pending.pop() {
             steps.step()?;
-            if self.seen.try_insert((ctx, item)).map_err(|_| VerifyError::AllocFailure)? {
+            if self.seen.insert((ctx, item)) {
                 if let Some(node) = item {
                     children(ir, node, |child| self.push(ctx, Some(child)))?;
                     if let Node::Expr(id) = node {
@@ -329,7 +329,7 @@ fn argument_key(
             Some(&id) => id,
             None => {
                 let id = prefixes.len().checked_add(1).ok_or(VerifyError::AllocFailure)?;
-                let _previous = prefixes.try_insert(key, id).map_err(|_| VerifyError::AllocFailure)?;
+                let _previous = prefixes.insert(key, id);
                 id
             }
         };
@@ -404,7 +404,7 @@ pub fn instantiate_spec_definitions<'id>(
     while let Some((remaining, call)) = walk.next(ir, steps)? {
         if let Some(def) = env.spec_def(call.func) {
             let args = argument_key(&mut prefixes, ir.app_args(call.start, call.len))?;
-            if calls.try_insert((call.func, args, remaining)).map_err(|_| VerifyError::AllocFailure)? {
+            if calls.insert((call.func, args, remaining)) {
                 match remaining.consume() {
                     None => {
                         if result.residual_spec_sym.is_none() {
@@ -415,7 +415,7 @@ pub fn instantiate_spec_definitions<'id>(
                         // Public callers can construct an environment without the
                         // module driver's termination pass. Even one equation
                         // f(x) = 1 + f(x) would make every goal provable.
-                        if checked.try_insert(call.func).map_err(|_| VerifyError::AllocFailure)? {
+                        if checked.insert(call.func) {
                             let mut limits = ir.limits();
                             limits.max_steps = limits.max_steps.min(steps.limit() - steps.used());
                             let termination = crate::solver::verify_spec_def_termination(
@@ -439,7 +439,7 @@ pub fn instantiate_spec_definitions<'id>(
                             None => equation,
                         };
                         hypotheses.push(equation);
-                        if digests.try_insert(def.definition_digest).map_err(|_| VerifyError::AllocFailure)? {
+                        if digests.insert(def.definition_digest) {
                             result.unfolded_spec_digests.push(def.definition_digest);
                         }
                         walk.push(next, Some(Node::Expr(body)))?;

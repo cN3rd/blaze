@@ -1079,9 +1079,9 @@ fn encode_fse_weights<A: Allocator + Copy>(
 
     // Reserve the length byte and append both streams directly to the reusable payload.
     let header = dst.len();
-    dst.try_push(0).map_err(|r| r.why)?;
+    dst.push(0);
     let start = dst.len();
-    let mut write_byte = |byte| dst.try_push(byte).map_err(|r| r.why);
+    let mut write_byte = |byte| Ok(dst.push(byte));
     write_fse_header(norm_slice, acc_log, &mut write_byte)?;
     let mut bw = FwdBitWriter::new(write_byte);
     for i in (0..(n - 2)).rev() {
@@ -1464,12 +1464,12 @@ pub(crate) fn encode_huffman_literals_into<A: Allocator + Copy>(
         let explicit_slice = weights.get(..num_explicit).ok_or(ZstdError::CorruptHuffman)?;
         if num_explicit <= 128 {
             let header_byte = (127usize + num_explicit).truncate_to::<u8>();
-            payload.try_push(header_byte).map_err(|r| r.why)?;
+            payload.push(header_byte);
             let mut i: usize = 0;
             while i < num_explicit {
                 let hi = explicit_slice.get(i).copied().unwrap_or(0);
                 let lo = explicit_slice.get(i + 1).copied().unwrap_or(0);
-                payload.try_push((hi << 4) | (lo & 0x0F)).map_err(|r| r.why)?;
+                payload.push((hi << 4) | (lo & 0x0F));
                 i += 2;
             }
         } else if !encode_fse_weights(explicit_slice, payload)? {

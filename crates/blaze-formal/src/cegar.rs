@@ -267,8 +267,7 @@ fn verify_branded<'id>(
             move |set: BTreeSet<AbstractCube>| set.drop_with(alloc),
         );
         let init_cube = abstract_cube(&init_oct, preds.as_slice()).map_err(CegarError::Domain)?;
-        seen.try_insert(init_cube)
-            .map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
+        seen.insert(init_cube);
         nodes.push(
                 BfsNode { cube: init_cube, parent: None, via_transition: 0 },
             );
@@ -341,8 +340,7 @@ fn verify_branded<'id>(
                             .ok_or(CegarError::Domain(FormalError::SizeOverflow))?;
                         let tr_id = u16::try_from(t_idx)
                             .map_err(|_| CegarError::Domain(FormalError::SizeOverflow))?;
-                        seen.try_insert(next_cube)
-                            .map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
+                        seen.insert(next_cube);
                         nodes.push(BfsNode {
                             cube: next_cube,
                             parent: Some(parent_id),

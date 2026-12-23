@@ -156,7 +156,7 @@ fn read_schema<A: Allocator + Clone>(schema: Tab<'_>, alloc: &A) -> Result<Schem
             let (scalar, phys) = leaf_of(at, tag, Some(table), field.table(4)?)?;
             (Type::One(scalar), Leaf { phys, list: false })
         };
-        fields.try_push(Field { name, ty, nullable }).map_err(|r| r.why)?;
+        fields.push(Field { name, ty, nullable });
         if let Phys::Dict { id, .. } = leaf.phys {
             layout.dicts.try_reserve(1)?;
             layout.dicts.entry(id).or_insert((at, None));
@@ -169,7 +169,7 @@ fn read_schema<A: Allocator + Clone>(schema: Tab<'_>, alloc: &A) -> Result<Schem
         let pair = pairs.nth(at)?;
         let key = String::try_from_str_in(pair.bounded_string(0, &mut remaining)?.unwrap_or(""), alloc.clone())?;
         let value = String::try_from_str_in(pair.bounded_string(1, &mut remaining)?.unwrap_or(""), alloc.clone())?;
-        metadata.try_push((key, value)).map_err(|r| r.why)?;
+        metadata.push((key, value));
     }
     Ok(Schema { fields, layout, metadata })
 }
@@ -252,7 +252,7 @@ impl<'a> Parts<'a> {
         }
         let mut out = Vec::try_with_capacity_in(rows.min(4096), alloc.clone()).map_err(blaze_own::AllocFailure::from)?;
         for bit in bitmap(bytes, rows) {
-            out.try_push(bit).map_err(|r| r.why)?;
+            out.push(bit);
         }
         Ok(out)
     }
@@ -305,7 +305,7 @@ impl<'a> Parts<'a> {
             if out.last().is_some_and(|last| *last > rebased) {
                 return Err(corrupt);
             }
-            out.try_push(rebased).map_err(|r| r.why)?;
+            out.push(rebased);
         }
         Ok((out, first.unwrap_or(0)))
     }
@@ -374,7 +374,7 @@ impl<'a> Parts<'a> {
                 0
             };
             let Ok(value) = T::try_from(value) else { return Err(corrupt) };
-            out.try_push(value).map_err(|r| r.why)?;
+            out.push(value);
         }
         Ok(out)
     }
@@ -389,7 +389,7 @@ impl<'a> Parts<'a> {
         let bytes = self.fixed::<N>(count, field)?;
         let mut values = Vec::try_with_capacity_in(count.min(4096), alloc.clone()).map_err(blaze_own::AllocFailure::from)?;
         for raw in bytes {
-            values.try_push(decode(raw)).map_err(|r| r.why)?;
+            values.push(decode(raw));
         }
         Ok(Values::F64(values))
     }
@@ -468,13 +468,13 @@ fn record<A: Allocator + Clone>(
             let values = parts.values(leaf.phys, scalar, rows, at, valid.as_deref(), &schema.layout.dicts, alloc)?;
             Column::try_new(values, valid)
         };
-        columns.try_push(column.map_err(|error| IpcError::Column { field: at, error })?).map_err(|r| r.why)?;
+        columns.push(column.map_err(|error| IpcError::Column { field: at, error })?);
     }
     parts.finish()?;
     let mut fields = Vec::try_with_capacity_in(schema.fields.len(), alloc.clone()).map_err(blaze_own::AllocFailure::from)?;
     for field in schema.fields.iter() {
         let name = Name::Owned(String::try_from_str_in(field.name(), alloc.clone())?);
-        fields.try_push(Field { name, ty: field.ty, nullable: field.nullable }).map_err(|r| r.why)?;
+        fields.push(Field { name, ty: field.ty, nullable: field.nullable });
     }
     Batch::try_new(fields, columns).map_err(|error| IpcError::Column { field: 0, error })
 }
@@ -603,7 +603,7 @@ pub fn messages<A: Allocator + Clone>(bytes: &[u8], alloc: A) -> Result<Vec<Mess
             Raw::Message { tag: header::RECORD, header: it, body } => Message::Batch { rows: Parts::of(header(it)?, body)?.rows },
             Raw::Message { tag, .. } => return Err(IpcError::Unsupported { field: None, what: "a message", code: i64::from(tag) }),
         };
-        out.try_push(item).map_err(|r| r.why)?;
+        out.push(item);
         at = next;
     }
     Ok(out)
@@ -671,7 +671,7 @@ impl<A: Allocator + Clone> StreamReader<A> {
                 (header::SCHEMA, Some(_)) => return Err(IpcError::Order { what: "a second schema before the stream's end" }),
                 (_, None) => return Err(IpcError::Order { what: "a batch before the stream's schema" }),
                 (header::DICTIONARY, Some(schema)) => dictionary(schema, header, body, &self.alloc)?,
-                (header::RECORD, Some(schema)) => into.try_push(record(schema, header, body, &self.alloc)?).map_err(|r| r.why)?,
+                (header::RECORD, Some(schema)) => into.push(record(schema, header, body, &self.alloc)?),
                 (tag, Some(_)) => return Err(IpcError::Unsupported { field: None, what: "a message", code: i64::from(tag) }),
             }
         }
@@ -788,7 +788,7 @@ pub fn read_file<A: Allocator + Clone>(bytes: &[u8], alloc: A) -> Result<Read<A>
         if tag == header::DICTIONARY {
             dictionary(&mut schema, header, body, &alloc)?;
         } else {
-            batches.try_push(record(&schema, header, body, &alloc)?).map_err(|r| r.why)?;
+            batches.push(record(&schema, header, body, &alloc)?);
         }
     }
     Ok(Read { fields: schema.fields, metadata: schema.metadata, batches })

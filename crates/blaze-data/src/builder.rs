@@ -197,7 +197,7 @@ impl<A: core::alloc::AllocatorClone> ArrayBuilder<A> {
     }
 
     pub(crate) fn try_push_value(&mut self, value: Value<A>) -> Result<(), Refused<Value<A>>> {
-        self.items.try_push(value)
+        Ok(self.items.push(value))
     }
 
     /// Encode and append an item.

@@ -387,9 +387,8 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
                 .ok_or_else(|| unsupported(field.name(), "a column chunk in another file", 0))?;
             let leaf = self.schema.leaves.get(column).ok_or_else(|| corrupt(field.name(), "a missing leaf"))?;
             let read = self.chunk(field.name(), *leaf, meta, rows)?;
-            fields.try_push(copy_field(field, self.schema.alloc)?)
-                .map_err(|r| allocation(field.name(), r.why))?;
-            out.try_push(read).map_err(|r| allocation(field.name(), r.why))?;
+            fields.push(copy_field(field, self.schema.alloc)?);
+            out.push(read);
         }
         Batch::try_new(fields, out).map_err(|error| ParquetError::Column { column: column_name(""), error })
     }
@@ -416,7 +415,7 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
         let mut out = Vec::try_with_capacity_in(self.row_groups().min(INITIAL_CAPACITY), self.schema.alloc)
             .map_err(|why| allocation("", blaze_own::AllocFailure::from(why)))?;
         for group in 0..self.row_groups() {
-            out.try_push(self.read_group(group, &all)?).map_err(|r| allocation("", r.why))?;
+            out.push(self.read_group(group, &all)?);
         }
         Ok(out)
     }
@@ -673,7 +672,7 @@ impl<A: Allocator + Copy> Sink<A> {
             Scalar::F64 => Sink::F64(Vec::try_with_capacity_in(capacity, alloc).map_err(blaze_own::AllocFailure::from).map_err(refused)?),
             Scalar::Text | Scalar::Dict => {
                 let mut offsets = Vec::try_with_capacity_in(capacity + 1, alloc).map_err(blaze_own::AllocFailure::from).map_err(refused)?;
-                offsets.try_push(0).map_err(|r| refused(r.why))?;
+                offsets.push(0);
                 let texts = Texts::from_parts(offsets, String::new_in(alloc))
                     .map_err(|error| ParquetError::Column { column: column_name(name), error })?;
                 Sink::Text(texts, room)
@@ -697,13 +696,13 @@ impl<A: Allocator + Copy> Sink<A> {
     /// A null row's place.
     fn zero(&mut self, name: &str) -> Result<(), ParquetError> {
         match self {
-            Sink::Bool(it) => it.try_push(false).map_err(|r| allocation(name, r.why))?,
-            Sink::I32(it) => it.try_push(0).map_err(|r| allocation(name, r.why))?,
-            Sink::U16(it) => it.try_push(0).map_err(|r| allocation(name, r.why))?,
-            Sink::U32(it) => it.try_push(0).map_err(|r| allocation(name, r.why))?,
-            Sink::I64(it) => it.try_push(0).map_err(|r| allocation(name, r.why))?,
-            Sink::U64(it) => it.try_push(0).map_err(|r| allocation(name, r.why))?,
-            Sink::F64(it) => it.try_push(0.0).map_err(|r| allocation(name, r.why))?,
+            Sink::Bool(it) => it.push(false),
+            Sink::I32(it) => it.push(0),
+            Sink::U16(it) => it.push(0),
+            Sink::U32(it) => it.push(0),
+            Sink::I64(it) => it.push(0),
+            Sink::U64(it) => it.push(0),
+            Sink::F64(it) => it.push(0.0),
             Sink::Text(it, _) => it.try_push("").map_err(|error| ParquetError::Column { column: column_name(name), error })?,
         }
         Ok(())
@@ -713,13 +712,13 @@ impl<A: Allocator + Copy> Sink<A> {
     fn copy(&mut self, from: &Sink<A>, at: usize, name: &str) -> Result<(), ParquetError> {
         let invalid = || corrupt(name, "a dictionary index past its dictionary");
         match (self, from) {
-            (Sink::Bool(it), Sink::Bool(from)) => it.try_push(*from.get(at).ok_or_else(invalid)?).map_err(|r| allocation(name, r.why))?,
-            (Sink::I32(it), Sink::I32(from)) => it.try_push(*from.get(at).ok_or_else(invalid)?).map_err(|r| allocation(name, r.why))?,
-            (Sink::U16(it), Sink::U16(from)) => it.try_push(*from.get(at).ok_or_else(invalid)?).map_err(|r| allocation(name, r.why))?,
-            (Sink::U32(it), Sink::U32(from)) => it.try_push(*from.get(at).ok_or_else(invalid)?).map_err(|r| allocation(name, r.why))?,
-            (Sink::I64(it), Sink::I64(from)) => it.try_push(*from.get(at).ok_or_else(invalid)?).map_err(|r| allocation(name, r.why))?,
-            (Sink::U64(it), Sink::U64(from)) => it.try_push(*from.get(at).ok_or_else(invalid)?).map_err(|r| allocation(name, r.why))?,
-            (Sink::F64(it), Sink::F64(from)) => it.try_push(*from.get(at).ok_or_else(invalid)?).map_err(|r| allocation(name, r.why))?,
+            (Sink::Bool(it), Sink::Bool(from)) => it.push(*from.get(at).ok_or_else(invalid)?),
+            (Sink::I32(it), Sink::I32(from)) => it.push(*from.get(at).ok_or_else(invalid)?),
+            (Sink::U16(it), Sink::U16(from)) => it.push(*from.get(at).ok_or_else(invalid)?),
+            (Sink::U32(it), Sink::U32(from)) => it.push(*from.get(at).ok_or_else(invalid)?),
+            (Sink::I64(it), Sink::I64(from)) => it.push(*from.get(at).ok_or_else(invalid)?),
+            (Sink::U64(it), Sink::U64(from)) => it.push(*from.get(at).ok_or_else(invalid)?),
+            (Sink::F64(it), Sink::F64(from)) => it.push(*from.get(at).ok_or_else(invalid)?),
             (Sink::Text(it, room), Sink::Text(from, _)) => {
                 if at >= from.len() {
                     return Err(invalid());
@@ -772,13 +771,13 @@ fn decimal(raw: i64, scale: i32) -> f64 {
 /// An INT32 value read into `sink` as the leaf says.
 fn int32<A: Allocator>(sink: &mut Sink<A>, raw: i32, leaf: Leaf, name: &str) -> Result<(), ParquetError> {
     match sink {
-        Sink::I32(it) => it.try_push(raw).map_err(|r| allocation(name, r.why))?,
+        Sink::I32(it) => it.push(raw),
         Sink::U16(it) => {
             let Ok(value) = u16::try_from(raw) else { return Err(corrupt(name, "a 16-bit value past 16 bits")) };
-            it.try_push(value).map_err(|r| allocation(name, r.why))?;
+            it.push(value);
         }
-        Sink::U32(it) => it.try_push(u32::from_ne_bytes(raw.to_ne_bytes())).map_err(|r| allocation(name, r.why))?,
-        Sink::F64(it) => it.try_push(decimal(raw.into(), leaf.scale.unwrap_or(0))).map_err(|r| allocation(name, r.why))?,
+        Sink::U32(it) => it.push(u32::from_ne_bytes(raw.to_ne_bytes())),
+        Sink::F64(it) => it.push(decimal(raw.into(), leaf.scale.unwrap_or(0))),
         Sink::Bool(_) | Sink::I64(_) | Sink::U64(_) | Sink::Text(_, _) => return Err(corrupt(name, "an INT32 read as another type")),
     }
     Ok(())
@@ -787,9 +786,9 @@ fn int32<A: Allocator>(sink: &mut Sink<A>, raw: i32, leaf: Leaf, name: &str) -> 
 /// An INT64 value read into `sink` as the leaf says.
 fn int64<A: Allocator>(sink: &mut Sink<A>, raw: i64, leaf: Leaf, name: &str) -> Result<(), ParquetError> {
     match sink {
-        Sink::I64(it) => it.try_push(raw).map_err(|r| allocation(name, r.why))?,
-        Sink::U64(it) => it.try_push(u64::from_ne_bytes(raw.to_ne_bytes())).map_err(|r| allocation(name, r.why))?,
-        Sink::F64(it) => it.try_push(decimal(raw, leaf.scale.unwrap_or(0))).map_err(|r| allocation(name, r.why))?,
+        Sink::I64(it) => it.push(raw),
+        Sink::U64(it) => it.push(u64::from_ne_bytes(raw.to_ne_bytes())),
+        Sink::F64(it) => it.push(decimal(raw, leaf.scale.unwrap_or(0))),
         Sink::Bool(_) | Sink::I32(_) | Sink::U16(_) | Sink::U32(_) | Sink::Text(_, _) => return Err(corrupt(name, "an INT64 read as another type")),
     }
     Ok(())
@@ -865,7 +864,7 @@ fn decode<A: Allocator + Copy>(
             let before = out.len();
             let Ok(used) = levels::decode(bytes, 1, present, |it| {
                 if failed.is_none() {
-                    failed = out.try_push(it == 1).err().map(|r| allocation(name, r.why));
+                    failed = Ok(out.push(it == 1)).err().map(|r| allocation(name, r.why));
                 }
             }) else {
                 return Err(corrupt(name, "invalid boolean runs"));
@@ -1014,7 +1013,7 @@ impl<'b> Plain<'b> {
         match (leaf.physical, sink) {
             (physical::BOOLEAN, Sink::Bool(it)) => {
                 let byte = *self.bytes.get(self.at).ok_or_else(|| corrupt(name, "a page ends inside a value"))?;
-                it.try_push(byte >> self.bit & 1 == 1).map_err(|r| allocation(name, r.why))?;
+                it.push(byte >> self.bit & 1 == 1);
                 self.bit += 1;
                 if self.bit == 8 {
                     self.bit = 0;
@@ -1023,8 +1022,8 @@ impl<'b> Plain<'b> {
             }
             (physical::INT32, sink) => int32(sink, i32::from_le_bytes(self.take::<4>(name)?), leaf, name)?,
             (physical::INT64, sink) => int64(sink, i64::from_le_bytes(self.take::<8>(name)?), leaf, name)?,
-            (physical::FLOAT, Sink::F64(it)) => it.try_push(f64::from(f32::from_le_bytes(self.take::<4>(name)?))).map_err(|r| allocation(name, r.why))?,
-            (physical::DOUBLE, Sink::F64(it)) => it.try_push(f64::from_le_bytes(self.take::<8>(name)?)).map_err(|r| allocation(name, r.why))?,
+            (physical::FLOAT, Sink::F64(it)) => it.push(f64::from(f32::from_le_bytes(self.take::<4>(name)?))),
+            (physical::DOUBLE, Sink::F64(it)) => it.push(f64::from_le_bytes(self.take::<8>(name)?)),
             (physical::BYTE_ARRAY, sink @ Sink::Text(_, _)) => {
                 let Ok(len) = usize::try_from(i32::from_le_bytes(self.take::<4>(name)?)) else {
                     return Err(corrupt(name, "a negative text length"));
@@ -1066,7 +1065,7 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
     fn new(name: &'n str, leaf: Leaf, rows: usize, room: usize, alloc: A) -> Result<State<'n, A>, ParquetError> {
         let mut offsets = Vec::new_in(alloc);
         if leaf.list {
-            offsets.try_push(0).map_err(|r| allocation(name, r.why))?;
+            offsets.push(0);
         }
         Ok(State {
             name,
@@ -1225,10 +1224,10 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
             if !leaf.list {
                 if def == leaf.max_def {
                     next(&mut self.values)?;
-                    self.valid.try_push(true).map_err(|r| allocation(name, r.why))?;
+                    self.valid.push(true);
                 } else {
                     self.values.zero(name)?;
-                    self.valid.try_push(false).map_err(|r| allocation(name, r.why))?;
+                    self.valid.push(false);
                 }
                 self.begun += 1;
                 continue;
@@ -1245,13 +1244,13 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
                     let Ok(end) = self.values.len().narrow::<u32>() else {
                         return Err(corrupt(name, "a list column past 2^32 elements"));
                     };
-                    self.offsets.try_push(end).map_err(|r| allocation(name, r.why))?;
+                    self.offsets.push(end);
                 }
                 self.begun += 1;
                 if self.begun > self.rows {
                     return Err(corrupt(name, "a list column of more rows than its row group"));
                 }
-                self.valid.try_push(def >= leaf.list_def()).map_err(|r| allocation(name, r.why))?;
+                self.valid.push(def >= leaf.list_def());
             }
             if def <= leaf.list_def() {
                 // A null or an empty list: nothing more of the row.
@@ -1286,7 +1285,7 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
                 return Err(corrupt(name, "a list column past 2^32 elements"));
             };
             if self.begun > 0 {
-                self.offsets.try_push(end).map_err(|r| allocation(name, r.why))?;
+                self.offsets.push(end);
             }
             Column::list(self.offsets, valid, self.values.into_values()).map_err(wrap)
         } else {

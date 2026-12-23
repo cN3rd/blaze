@@ -1620,7 +1620,7 @@ fn propagate_bindings_in<'id>(
         budget.step()?;
         b.validate(ir)?;
         for var in [b.current, b.prophecy] {
-            if !seen.try_insert(var).map_err(|_| VerifyError::AllocFailure)? {
+            if !seen.insert(var) {
                 return Err(VerifyError::InvalidVar { var, count: ir.var_count() });
             }
         }

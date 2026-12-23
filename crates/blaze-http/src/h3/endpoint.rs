@@ -796,14 +796,14 @@ impl<'a> Endpoint<'a> {
         };
         // QUIC has installed CID routes already. Roll them back if either table refuses admission.
         let registered = { let alloc = self.alloc.local();
-            self.handles.try_insert(handle.0, id).map_err(|err| err.why)
+            Ok(self.handles.insert(handle.0, id))
         };
         if let Err(why) = registered {
             drop(self.quic.handle_event(handle, blaze_quic::EndpointEvent::Drained));
             return Err(error(alloc, Some(peer), Step::Handshake,
                 format_args!("cannot register connection handle: {why:?}")));
         }
-        let inserted = { let alloc = self.alloc.local(); self.conns.try_insert(id, conn) };
+        let inserted = { let alloc = self.alloc.local(); Ok(self.conns.insert(id, conn)) };
         if let Err(err) = inserted {
             { let alloc = self.alloc.local(); self.handles.remove(&handle.0); }
             drop(self.quic.handle_event(handle, blaze_quic::EndpointEvent::Drained));
@@ -994,7 +994,7 @@ impl<'a> Endpoint<'a> {
         let stream = StreamId::new(Side::Client, Dir::Bi, 0);
         if let Some(conn) = self.conns.get_mut(&id) {
             let session = Session { state: State::Waiting, capsules: Scratch::new(alloc) };
-            let inserted = { let alloc = conn.alloc.local(); conn.sessions.try_insert(stream, session) };
+            let inserted = { let alloc = conn.alloc.local(); Ok(conn.sessions.insert(stream, session)) };
             if let Err(err) = inserted {
                 conn.quic.close(self.now, h3_code(code::H3_EXCESSIVE_LOAD), b"session allocation failed");
                 self.drive(id);
@@ -1113,7 +1113,7 @@ impl<'a> Endpoint<'a> {
             varint::put(&mut stream.out, signal);
             varint::put(&mut stream.out, session.stream);
             let Some(id) = conn.quic.streams().open(direction.quic()) else { return Ok(None) };
-            let inserted = { let alloc = conn.alloc.local(); conn.streams.try_insert(id, stream) };
+            let inserted = { let alloc = conn.alloc.local(); Ok(conn.streams.insert(id, stream)) };
             if let Err(err) = inserted {
                 let code = h3_code(code::H3_EXCESSIVE_LOAD);
                 if direction == Direction::Bi {
@@ -1641,7 +1641,7 @@ impl<'a> Conn<'a> {
                             self.forget_if_done(id);
                             return;
                         }
-                        let inserted = { let alloc = self.alloc.local(); self.acking.try_insert(id, session) };
+                        let inserted = { let alloc = self.alloc.local(); Ok(self.acking.insert(id, session)) };
                         if let Err(err) = inserted {
                             return self.fail(code::H3_EXCESSIVE_LOAD, Step::Stream,
                                 format_args!("cannot track acknowledgement for {id}: {:?}", err.why), cx);
@@ -1736,7 +1736,7 @@ impl<'a> Conn<'a> {
                     self.seen_bidi(id);
                 }
                 let stream = Stream::new(kind, self.alloc);
-                let inserted = { let alloc = self.alloc.local(); self.streams.try_insert(id, stream) };
+                let inserted = { let alloc = self.alloc.local(); Ok(self.streams.insert(id, stream)) };
                 if let Err(err) = inserted {
                     return self.fail(code::H3_EXCESSIVE_LOAD, Step::Stream,
                         format_args!("cannot store peer stream {id}: {:?}", err.why), cx);
@@ -1835,7 +1835,7 @@ impl<'a> Conn<'a> {
         }
         varint::put(&mut control.out, frame::STREAM_CONTROL);
         frame::put_settings(&mut control.out);
-        let inserted = { let alloc = self.alloc.local(); self.streams.try_insert(id, control) };
+        let inserted = { let alloc = self.alloc.local(); Ok(self.streams.insert(id, control)) };
         if let Err(err) = inserted {
             return self.fail(code::H3_EXCESSIVE_LOAD, Step::Settings,
                 format_args!("cannot store control stream: {:?}", err.why), cx);
@@ -2419,7 +2419,7 @@ impl<'a> Conn<'a> {
             }
         }
         let stream = Stream::new(Kind::Request, self.alloc);
-        let inserted = { let alloc = self.alloc.local(); self.streams.try_insert(sid, stream) };
+        let inserted = { let alloc = self.alloc.local(); Ok(self.streams.insert(sid, stream)) };
         if let Err(err) = inserted {
             return self.fail(code::H3_EXCESSIVE_LOAD, Step::Connect,
                 format_args!("cannot store CONNECT stream: {:?}", err.why), cx);
@@ -2613,7 +2613,7 @@ impl<'a> Conn<'a> {
             (State::Held(request), None)
         };
         let session = Session { state, capsules: Scratch::new(alloc) };
-        let inserted = { let alloc = self.alloc.local(); self.sessions.try_insert(id, session) };
+        let inserted = { let alloc = self.alloc.local(); Ok(self.sessions.insert(id, session)) };
         if let Err(err) = inserted {
             return self.fail(code::H3_EXCESSIVE_LOAD, Step::Connect,
                 format_args!("cannot store CONNECT session: {:?}", err.why), cx);

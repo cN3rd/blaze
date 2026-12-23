@@ -795,9 +795,7 @@ fn read_column_meta<A: Allocator + Copy>(input: &mut In<'_>, alloc: A) -> Result
                 input.require_type(ty, LIST, "a column's path is not a list")?;
                 input.list(BINARY, "a column's path is not strings", |input| {
                     input.charge(size_of::<String<A>>())?;
-                    it.path.try_push(owned(input.string()?, alloc)?).map_err(|_| ParquetError::TooLarge {
-                        column: crate::column_name(""), what: "column path allocation refused",
-                    })
+                    Ok(it.path.push(owned(input.string()?, alloc)?))
                 })?;
             }
             4 => it.codec = i32_field(input, ty, "a column's codec is not an i32")?,
@@ -876,9 +874,7 @@ fn read_row_group<A: Allocator + Copy>(input: &mut In<'_>, alloc: A) -> Result<R
                     if chunk.file_offset < 0 {
                         return Err(ParquetError::Thrift { what: "a missing or negative chunk offset", at: input.read() });
                     }
-                    it.columns.try_push(chunk).map_err(|_| ParquetError::TooLarge {
-                        column: crate::column_name(""), what: "column chunk allocation refused",
-                    })
+                    Ok(it.columns.push(chunk))
                 })?;
             }
             2 => it.total_byte_size = i64_field(input, ty, "a row group's size is not an i64")?,
@@ -958,9 +954,7 @@ pub(crate) fn read_file_meta<A: Allocator + Copy>(bytes: &[u8], alloc: A) -> Res
                 input.list(STRUCT, "the footer's row groups are not structs", |input| {
                     input.charge(size_of::<RowGroup<A>>())?;
                     let group = read_row_group(input, alloc)?;
-                    it.row_groups.try_push(group).map_err(|_| ParquetError::TooLarge {
-                        column: crate::column_name(""), what: "row group allocation refused",
-                    })
+                    Ok(it.row_groups.push(group))
                 })?;
             }
             5 => {
@@ -987,9 +981,7 @@ pub(crate) fn read_file_meta<A: Allocator + Copy>(bytes: &[u8], alloc: A) -> Res
                     if !has_key {
                         return Err(ParquetError::Thrift { what: "metadata without a key", at: input.read() });
                     }
-                    it.key_value.try_push(kv).map_err(|_| ParquetError::TooLarge {
-                        column: crate::column_name(""), what: "key-value metadata allocation refused",
-                    })
+                    Ok(it.key_value.push(kv))
                 })?;
             }
             6 => {

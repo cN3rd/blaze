@@ -773,7 +773,7 @@ impl<A: Allocator + Copy> Chunk<A> {
             (Plan::Plain, Kind::Bool) => {
                 for group in self.bools.chunks(8) {
                     let byte = group.iter().enumerate().fold(0u8, |byte, (bit, value)| byte | (value << bit));
-                    body.try_push(byte).map_err(|r| refused_alloc(r.why))?;
+                    body.push(byte);
                 }
             }
             (Plan::Plain, Kind::Text) => {
@@ -803,7 +803,7 @@ impl<A: Allocator + Copy> Chunk<A> {
                 self.dict_used = true;
                 let last = checked_size(self.dict_distinct().saturating_sub(1), "too many dictionary entries")?;
                 let width = levels::bit_width(last);
-                body.try_push(width).map_err(|r| refused_alloc(r.why))?;
+                body.push(width);
                 let codes = self.dict_codes().get(before..).filter(|it| it.len() == n)
                     .ok_or_else(|| ParquetError::Field { column: column_name(""), why: "wrong number of dictionary codes" })?;
                 levels::try_encode(body, n, width, |i| codes.get(i).copied()).map_err(refused)?;
@@ -1138,10 +1138,10 @@ impl<A: Allocator + Copy> WriteState<A> {
             let leaf = chunk.leaf;
             let statistics = chunk.stats.finish(leaf, self.alloc)?;
             let mut path = Vec::new_in(self.alloc);
-            path.try_push(String::try_from_str_in(field.name(), self.alloc).map_err(refused_alloc)?).map_err(|r| refused_alloc(r.why))?;
+            path.push(String::try_from_str_in(field.name(), self.alloc).map_err(refused_alloc)?);
             if leaf.list {
-                path.try_push(String::try_from_str_in("list", self.alloc).map_err(refused_alloc)?).map_err(|r| refused_alloc(r.why))?;
-                path.try_push(String::try_from_str_in("element", self.alloc).map_err(refused_alloc)?).map_err(|r| refused_alloc(r.why))?;
+                path.push(String::try_from_str_in("list", self.alloc).map_err(refused_alloc)?);
+                path.push(String::try_from_str_in("element", self.alloc).map_err(refused_alloc)?);
             }
             let encodings = { 
                 let mut encodings = match <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(chunk.encodings.len().saturating_add(2)) {
@@ -1161,7 +1161,7 @@ impl<A: Allocator + Copy> WriteState<A> {
                 }
                 encodings
             };
-            columns.try_push(ColumnChunk {
+            columns.push(ColumnChunk {
                 file_path: None,
                 file_offset: offset,
                 meta: Some(ColumnMeta {
@@ -1178,7 +1178,7 @@ impl<A: Allocator + Copy> WriteState<A> {
                     dictionary_page_offset: chunk.dict_used.then_some(offset),
                     statistics: (!leaf.list).then_some(statistics),
                 }),
-            }).map_err(|r| refused_alloc(r.why))?;
+            });
             chunk.reset();
         }
         let size = checked_size(out.byte_len() - group_start, "compressed group size overflow")?;
@@ -1186,14 +1186,14 @@ impl<A: Allocator + Copy> WriteState<A> {
         let ordinal = (self.groups.len() <= 32767).then(|| self.groups.len().truncate_to::<i16>());
         let rows = checked_size(self.group_rows, "row count overflow")?;
         self.rows = self.rows.checked_add(rows).ok_or_else(|| too_large("row count overflow"))?;
-        self.groups.try_push(RowGroup {
+        self.groups.push(RowGroup {
             columns,
             total_byte_size: group_uncompressed,
             num_rows: rows,
             file_offset: Some(checked_size(group_start, "group offset overflow")?),
             total_compressed_size: Some(size),
             ordinal,
-        }).map_err(|r| refused_alloc(r.why))?;
+        });
         self.group_rows = 0;
         Ok(())
     }
@@ -1205,10 +1205,10 @@ impl<A: Allocator + Copy> WriteState<A> {
         let alloc = self.alloc;
         let mut key_value = Vec::try_with_capacity_in(metadata.len().min(1024), alloc).map_err(blaze_own::AllocFailure::from).map_err(refused_alloc)?;
         for (key, value) in metadata {
-            key_value.try_push(KeyValue {
+            key_value.push(KeyValue {
                 key: String::try_from_str_in(key, alloc).map_err(refused_alloc)?,
                 value: Some(String::try_from_str_in(value, alloc).map_err(refused_alloc)?),
-            }).map_err(|r| refused_alloc(r.why))?;
+            });
         }
         let storage = Erased::new(&alloc);
         let mut footer = FileMeta {

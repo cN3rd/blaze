@@ -616,7 +616,7 @@ impl BlockEncState {
         match fse_mode {
             BlockFseMode::Predefined { reuse } => {
                 let mode_byte: u8 = if reuse { 0xFC } else { 0x00 };
-                self.comp_buf.try_push(mode_byte).map_err(|r| r.why)?;
+                self.comp_buf.push(mode_byte);
                 pack_raw_sequences_fse(
                     self.raw_seqs.as_slice(),
                     &self.predef.ll,
@@ -708,19 +708,19 @@ impl BlockEncState {
                 SeqTableChoice::Repeat => 3,
             };
             let mode_byte = (ll_mode << 6) | (of_mode << 4) | (ml_mode << 2);
-            self.comp_buf.try_push(mode_byte).map_err(|r| r.why)?;
+            self.comp_buf.push(mode_byte);
 
             // Emit FSE / RLE table descriptions in RFC 8878 §3.1.1.3.2 order: LL, OF, ML.
             for choice in [&ll_choice, &of_choice, &ml_choice] {
                 match *choice {
                     SeqTableChoice::Predefined | SeqTableChoice::Repeat => {}
                     SeqTableChoice::Rle(sym) => {
-                        self.comp_buf.try_push(sym).map_err(|r| r.why)?;
+                        self.comp_buf.push(sym);
                     }
                     SeqTableChoice::Custom { ref norm, max_sym, log } => {
                         let slice = norm.get(..=max_sym).ok_or(ZstdError::CorruptFse)?;
                         write_fse_header(slice, log, |byte| {
-                            self.comp_buf.try_push(byte).map_err(|r| r.why)
+                            Ok(self.comp_buf.push(byte))
                         })?;
                     }
                 }

@@ -535,7 +535,7 @@ impl<'a> Endpoint<'a> {
                 most: 0,
                 exact: None,
             };
-            let inserted = { let alloc = conn.alloc.local(); conn.reqs.gets.try_insert(n, get) };
+            let inserted = { let alloc = conn.alloc.local(); Ok(conn.reqs.gets.insert(n, get)) };
             inserted.map_err(|err| fail(format_args!("cannot store request {n}: {:?}", err.why)))?;
             if let Some(last) = conn.reqs.goaway {
                 let why = NotStarted::GoAway { last };
@@ -784,7 +784,7 @@ impl<'a> Conn<'a> {
         }
         frame::put(&mut stream.out, frame::HEADERS, head.as_slice());
         stream.fin = true;
-        let inserted = { let alloc = self.alloc.local(); self.streams.try_insert(id, stream) };
+        let inserted = { let alloc = self.alloc.local(); Ok(self.streams.insert(id, stream)) };
         if let Err(err) = inserted {
             return self.fail(code::H3_EXCESSIVE_LOAD, Step::Request,
                 format_args!("cannot store request stream {id}: {:?}", err.why), cx);
@@ -1276,7 +1276,7 @@ impl<'a> Conn<'a> {
             remaining,
             framing: Framing::default(),
         };
-        let inserted = { let alloc = self.alloc.local(); self.reqs.served.try_insert(n, incoming) };
+        let inserted = { let alloc = self.alloc.local(); Ok(self.reqs.served.insert(n, incoming)) };
         if let Err(err) = inserted {
             self.fail(code::H3_EXCESSIVE_LOAD, Step::Request,
                 format_args!("cannot store request on stream {id}: {:?}", err.why), cx);

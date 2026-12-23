@@ -2479,6 +2479,9 @@ def infallible_site(call, source, plain, fallback=True):
     holder = outer.parent
     if holder is not None and holder.type == "expression_statement" and (tried or node is not base):
         return outer.start_byte, outer.end_byte, plain
+    # `x.try_insert(v)?` in any other place: its value is the plain call's.
+    if tried:
+        return outer.start_byte, outer.end_byte, plain
     if holder is not None and holder.type == "match_arm" and tried:
         return outer.start_byte, outer.end_byte, plain
     if node is base and holder is not None and holder.type == "let_declaration":

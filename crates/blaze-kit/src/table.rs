@@ -145,7 +145,7 @@ impl<I: Id, T, A: Allocator> Table<I, T, A> {
         let Some(id) = self.next_id() else {
             return Err(Refused { value, why: overflow(type_name::<Self>(), self.values.len(), 1) });
         };
-        self.values.try_push(value)?;
+        self.values.push(value);
         Ok(id)
     }
 

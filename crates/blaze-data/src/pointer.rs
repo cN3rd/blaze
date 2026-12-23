@@ -345,8 +345,7 @@ fn set_planted<A: Allocator + Copy>(
         }
         Value::List(list) => {
             if last_token == "-" {
-                list.try_push(value)
-                    .map_err(|r| PointerError::Alloc(r.why))?;
+                list.push(value);
                 return Ok(());
             }
             let Some(idx) = parse_array_index(last_token) else {
@@ -816,7 +815,7 @@ fn eval_parsed_path<'a, A: Allocator + Copy>(
     // Alternate frontiers so the last step always writes directly into the public result.
     let mut in_result = steps.len() % 2 == 0;
     if in_result {
-        result.try_push(root).map_err(|r| PointerError::Alloc(r.why))?;
+        result.push(root);
     } else {
         scratch.push(root);
     }
@@ -926,7 +925,7 @@ fn push_match<'a, A: Allocator>(
         return Err(PointerError::TooManyMatches { limit: most_matches });
     }
     match out {
-        Matches::Result(v) => v.try_push(val),
+        Matches::Result(v) => Ok(v.push(val)),
         Matches::Scratch(v) => Ok(v.push(val)),
     }
     .map_err(|r| PointerError::Alloc(r.why))

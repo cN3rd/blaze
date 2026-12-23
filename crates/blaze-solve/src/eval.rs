@@ -1579,7 +1579,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         if let Some((input, single_orig)) = key.and_then(|(k, orig)| self.plain.get(&k).map(|&i| (i, orig))) {
             self.canon.clear();
             if let Some(orig) = single_orig {
-                self.canon.orig.try_push(orig).map_err(|e| SolveError::Allocation(e.why))?;
+                self.canon.orig.push(orig);
             }
             self.scratch.stats.canon_skipped += 1;
             return Ok(input);

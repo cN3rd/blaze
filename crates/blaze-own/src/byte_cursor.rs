@@ -110,7 +110,7 @@ impl<'a, A: Allocator> ByteCursor<'a, A> {
     /// Append a single byte, reserving capacity if needed.
     #[inline(always)]
     pub fn try_push(&mut self, byte: u8) -> Result<(), AllocFailure> {
-        self.vec.try_push(byte).map_err(|r| r.why)
+        Ok(self.vec.push(byte))
     }
 
     /// Append `bytes` if enough spare capacity is already reserved. Returns `false` otherwise.

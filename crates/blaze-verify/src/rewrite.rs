@@ -64,7 +64,7 @@ fn bind<'a>(
         ir.var_info(var)?;
         ir.expr(value)?;
         supplied += 1;
-        if bindings.try_insert(var, value).map_err(|_| VerifyError::AllocFailure)?.is_some() {
+        if bindings.insert(var, value).is_some() {
             return Err(VerifyError::SubstitutionArity { params: bindings.len(), args: supplied });
         }
     }
@@ -257,13 +257,11 @@ fn rewrite<'id, 'a>(
                 match node {
                     Node::Expr(id) => {
                         let replacement = rebuild_expr(ir, id, &mut done, substitutions, alloc)?;
-                        let _previous = done.exprs.try_insert(id, (replacement, height))
-                            .map_err(|_| VerifyError::AllocFailure)?;
+                        let _previous = done.exprs.insert(id, (replacement, height));
                     }
                     Node::Pred(id) => {
                         let replacement = rebuild_pred(ir, id, &done)?;
-                        let _previous = done.preds.try_insert(id, (replacement, height))
-                            .map_err(|_| VerifyError::AllocFailure)?;
+                        let _previous = done.preds.insert(id, (replacement, height));
                     }
                 }
             }

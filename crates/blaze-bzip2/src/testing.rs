@@ -97,7 +97,7 @@ impl<A: Allocator> Bits<'_, A> {
         while self.n >= 8 {
             self.n -= 8;
             let [byte, ..] = (self.acc >> self.n).to_le_bytes();
-            self.out.try_push(byte).map_err(|r| r.why)?;
+            self.out.push(byte);
         }
         Ok(())
     }

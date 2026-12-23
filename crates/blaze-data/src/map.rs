@@ -95,11 +95,11 @@ impl<A: core::alloc::AllocatorClone> MapBuilder<A> {
         if self.keys.is_empty() {
             for (index, (name, _)) in self.map.entries.as_mut_slice().iter_mut().enumerate() {
                 let name = mem::replace(name, String::new_in(storage.clone()));
-                let _previous = self.keys.try_insert(name, index).map_err(|r| r.why)?;
+                let _previous = self.keys.insert(name, index);
             }
             self.map.order.clear();
         }
-        let _previous = self.keys.try_insert(key, self.map.len()).map_err(|r| r.why)?;
+        let _previous = self.keys.insert(key, self.map.len());
         { 
             self.map.entries.push((String::new_in(storage), value));
         }

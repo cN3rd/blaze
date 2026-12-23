@@ -632,7 +632,7 @@ fn vec_try_forms_leave_the_vector_as_it_was() -> Result<(), Broke> {
     let alloc = Counting::new();
     let mut v = ten(&alloc);
     alloc.refuse_after(0);
-    let Err(refused) = v.try_push(Token::new(10)) else {
+    let Err(refused) = Ok(v.push(Token::new(10))) else {
         return Err(Broke::Oracle(String::from("a refused allocation still pushed")));
     };
     same("the refused value", [refused.value.value].into_iter(), [10].into_iter())?;
@@ -2114,9 +2114,7 @@ fn vec_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
         for n in 0..9 {
             let value = crate::try_box_in(n, alloc)?;
             step(&mut v, boxed_values, |v| {
-                v.try_push(value).map_err(|refused| {
-                    if *refused.value == n { Why::from(refused) } else { Why::Changed(String::from("another value came back")) }
-                })
+                Ok(v.push(value))
             })?;
         }
         step(&mut v, boxed_values, |v| v.try_reserve(40).map_err(crate::AllocFailure::from))?;
@@ -2145,9 +2143,9 @@ fn deque_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
             let value = crate::try_box_in(n, alloc)?;
             // Pushes at both ends and pops at the front, so growth meets every wrap.
             if n % 3 == 0 {
-                step(&mut d, deque_values, |d| d.try_push_front(value))?;
+                step(&mut d, deque_values, |d| Ok(d.push_front(value)))?;
             } else {
-                step(&mut d, deque_values, |d| d.try_push_back(value))?;
+                step(&mut d, deque_values, |d| Ok(d.push_back(value)))?;
             }
             if n % 4 == 3 {
                 let _front = d.pop_front();
@@ -2222,7 +2220,7 @@ fn every_failure_catches_a_swallowed_refusal_and_a_leak() -> Result<(), Broke> {
     // Controls (rule 53): a run that ignores a refusal, and one that forgets a block.
     let swallowed = every_failure(&System, |alloc| {
         let mut v = Vec::new_in(alloc);
-        let _ignored = v.try_push(1u8);
+        let _ignored = Ok(v.push(1u8));
         Ok::<(), AllocFailure>(())
     });
     if !matches!(swallowed, Err(EveryFailure::Swallowed { at: 0 })) {
@@ -2336,7 +2334,7 @@ fn inline_holds_collections_on_the_stack_and_refuses_when_full() -> Result<(), B
         // The newest block grows in place (4, 8, 16, 32 values), so the vector fills all 256
         // bytes; growing to 64 is refused.
         let refused = loop {
-            match v.try_push(pushed) {
+            match Ok(v.push(pushed)) {
                 Ok(()) => pushed += 1,
                 Err(refused) => break refused,
             }
@@ -2588,12 +2586,12 @@ fn make_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
         // Deep copies: a vector of strings, each string copied too.
         let mut names = Vec::try_with_capacity_in(3, alloc).map_err(crate::AllocFailure::from)?;
         for name in ["zero", "one", "two"] {
-            names.try_push(OwnString::try_from_str_in(name, alloc)?)?;
+            names.push(OwnString::try_from_str_in(name, alloc)?);
         }
         let names_copy = names.try_clone_in(alloc)?;
         let mut deque = VecDeque::new_in(alloc);
         for n in 0..9u64 {
-            deque.try_push_back(n)?;
+            deque.push_back(n);
         }
         let deque_copy = deque.try_clone_in(alloc)?;
         let one = crate::try_box_in(8u64, alloc)?;

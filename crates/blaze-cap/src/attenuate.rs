@@ -532,7 +532,7 @@ fn intersect_pairs<'id, T: Copy + Ord, A: Allocator>(
         for b in right.iter() {
             if let Some(rule) = intersect(a, b) {
                 let fresh = { let alloc = erased.handle();
-                    seen.try_insert(rule).map_err(|r| CapError::Alloc(r.why))?
+                    seen.insert(rule)
                 };
                 if fresh {
                     out.try_extend_from_slice(&[rule])?;

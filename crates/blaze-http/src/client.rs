@@ -923,12 +923,7 @@ impl<'a> Client<'a> {
             decoded: 0,
             gzip: None,
         };
-        if let Err(refused) = self.exchanges.try_insert(id, exchange) {
-            let kind = Kind::Io {
-                step: Step::Connect, host: String::new_in(alloc), port: 0, why: IoWhy::Alloc(refused.why),
-            };
-            return Err(Error { url: refused.value.1.request.url, kind });
-        }
+        self.exchanges.insert(id, exchange);
         self.start(id);
         Ok(())
     }
@@ -1210,7 +1205,7 @@ impl<'a> Client<'a> {
                 };
                 // Do not publish a connect or advance the ID until insertion succeeds.
                 let started = first.and_then(|io| {
-                    self.conns.try_insert(conn, made).map(|_| io).map_err(|refused| refused.why)
+                    Ok(self.conns.insert(conn, made)).map(|_| io).map_err(|refused| refused.why)
                 });
                 match started {
                     Ok(io) => { let alloc = self.config.alloc.local(); self.io.push_back(io, alloc) },
@@ -1497,7 +1492,7 @@ impl<'a> Client<'a> {
             let mut name = String::try_from_str_in(name, alloc)?;
             name.make_ascii_lowercase();
             let value = String::try_from_str_in(value, alloc)?;
-            headers.try_push((name, value)).map_err(|refused| refused.why)
+            Ok(headers.push((name, value)))
         });
         // Restore the request before reporting a failure so its connection closes.
         let Some(it) = self.conns.get_mut(&conn) else { return };

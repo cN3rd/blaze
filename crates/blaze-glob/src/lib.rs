@@ -586,11 +586,7 @@ impl WalkPath {
                 drop(key.1);
             } else {
                 self.id = edges.len() + 1;
-                if let Err(refused) = edges.try_insert(key, self.id) {
-                    let ((_, name), _) = refused.value;
-                    drop(name);
-                    return Err(refused.why);
-                }
+                edges.insert(key, self.id);
             }
         }
         Ok(())
@@ -677,7 +673,7 @@ pub fn glob_in<T: Tree>(
                     // Only a second ** can reach the same directory at the same
                     // pattern position through different partitions of a path.
                     let overlap = at > first_recursive && part.recursive();
-                    if !overlap || expanded.try_insert((at, path.id)).map_err(|refused| refused.why)? {
+                    if !overlap || expanded.insert((at, path.id)) {
                         match tree.list(path.text.as_str(), alloc) {
                             Ok(names) => {
                                 let mut names = LinearGuard::new(names, move |v| v.drop_with_alloc_elems(alloc));

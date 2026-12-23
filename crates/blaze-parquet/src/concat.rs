@@ -334,22 +334,22 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
                 }
                 compressed = compressed.checked_add(column.total_compressed_size).ok_or_else(|| too_large("group size overflow"))?;
                 uncompressed = uncompressed.checked_add(column.total_uncompressed_size).ok_or_else(|| too_large("group size overflow"))?;
-                columns.try_push(ColumnChunk {
+                columns.push(ColumnChunk {
                     file_path: None,
                     file_offset: new_start,
                     meta: Some(column),
-                }).map_err(|r| too_large(r.why.what()))?;
+                });
             }
             // The optional ordinal is omitted for groups beyond the signed i16 range.
             let ordinal = (self.groups.len() <= 32767).then(|| self.groups.len().truncate_to::<i16>());
-            self.groups.try_push(RowGroup {
+            self.groups.push(RowGroup {
                 columns,
                 total_byte_size: uncompressed,
                 num_rows: group.num_rows,
                 file_offset: Some(group_start),
                 total_compressed_size: group.total_compressed_size.map(|_| compressed),
                 ordinal,
-            }).map_err(|r| too_large(r.why.what()))?;
+            });
             self.at = (input_at, group_at + 1);
             if self.out.len() >= self.piece {
                 return self.hand_out();
@@ -377,14 +377,14 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
             .map_err(blaze_own::AllocFailure::from).map_err(|why| refused(why.what()))?;
         for kv in first.key_value.iter().filter(|it| it.key.as_str() != self.rows_key) {
             let copy = kv.try_clone_in(alloc).map_err(|error| failed("copying footer metadata", error))?;
-            key_value.try_push(copy).map_err(|r| refused(r.why.what()))?;
+            key_value.push(copy);
         }
         let mut rows = String::try_with_capacity_in(20, alloc).map_err(|why| refused(why.what()))?;
         if write!(rows, "{}", self.rows).is_err() {
             return Err(failed("writing the merged rows' count", ParquetError::TooLarge { column: crate::column_name(""), what: "a count" }));
         }
         let key = String::try_from_str_in(self.rows_key, alloc).map_err(|why| refused(why.what()))?;
-        key_value.try_push(KeyValue { key, value: Some(rows) }).map_err(|r| refused(r.why.what()))?;
+        key_value.push(KeyValue { key, value: Some(rows) });
         let storage = Erased::new(&alloc);
         let created_by = match &first.created_by {
             Some(creator) => {

@@ -436,7 +436,7 @@ fn collect_rules<T: Copy + Ord>(
     let mut seen = crate::Scoped::new(BTreeSet::new(), alloc);
     for rule in rules {
         let rule = rule?;
-        if seen.try_insert(rule).map_err(|r| CapError::Alloc(r.why))? {
+        if seen.insert(rule) {
             out.push(rule);
         }
     }
